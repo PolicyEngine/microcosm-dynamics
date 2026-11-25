@@ -109,6 +109,23 @@ def test_guard_refuses_each_barred_name_and_names_the_importer(
     assert barred_module_guard.find_spec("json") is None
 
 
+def test_guard_is_strict_exactly_when_only_this_folder_runs(
+    barred_module_guard, pytestconfig
+):
+    here = Path(__file__).resolve().parent
+    invocation_dir = Path(pytestconfig.invocation_params.dir)
+
+    def inside(arg):
+        path = Path(arg.split("::", 1)[0])
+        if not path.is_absolute():
+            path = invocation_dir / path
+        return path.resolve().is_relative_to(here)
+
+    args = list(pytestconfig.args)
+    expected = bool(args) and all(inside(arg) for arg in args)
+    assert barred_module_guard.strict is expected
+
+
 def test_guard_outside_frame_start_refuses_only_in_strict_mode(
     barred_module_guard,
 ):
