@@ -320,13 +320,20 @@ def test_nonbytes_records_refuse(INVENTED_sources, record):
         _read(INVENTED_sources, [record])
 
 
-@pytest.mark.parametrize("items", [["unknown"], ["occupation"], ["industry"]])
-def test_unknown_and_absent_items_refuse(INVENTED_sources, items):
+@pytest.mark.parametrize(
+    ("items", "reason"),
+    [
+        (["unknown"], "unknown requested item"),
+        (["occupation"], "absent from this wave"),
+        (["industry"], "absent from this wave"),
+    ],
+)
+def test_unknown_and_absent_items_refuse(INVENTED_sources, items, reason):
     def INVENTED_records():
         pytest.fail("an uncovered item must refuse before consuming records")
         yield b""
 
-    with pytest.raises(CrosswalkError, match="requested item"):
+    with pytest.raises(CrosswalkError, match=reason):
         _read(INVENTED_sources, INVENTED_records(), items=items)
 
 
@@ -518,20 +525,25 @@ def test_person_attachment_has_exact_declared_cardinality(
 
 
 @pytest.mark.parametrize(
-    "people",
+    ("people", "reason"),
     [
-        {},
-        {b"0001": {"head": "INVENTED_H"}},
-        {b"0001": {}},
-        {b"0001": {"head": "INVENTED_H", "spouse": "INVENTED_H"}},
-        {b"0001": {"head": True, "spouse": "INVENTED_S"}},
-        {b"0001": {"other": "INVENTED_O"}},
-        {b"0002": {"head": "INVENTED_H", "spouse": "INVENTED_S"}},
+        ({}, None),
+        ({b"0001": {"head": "INVENTED_H"}}, None),
+        ({b"0001": {}}, None),
+        (
+            {b"0001": {"head": "INVENTED_H", "spouse": "INVENTED_H"}},
+            "ambiguous family or role",
+        ),
+        ({b"0001": {"head": True, "spouse": "INVENTED_S"}}, None),
+        ({b"0001": {"other": "INVENTED_O"}}, None),
+        ({b"0002": {"head": "INVENTED_H", "spouse": "INVENTED_S"}}, None),
     ],
 )
-def test_missing_or_ambiguous_person_links_refuse(INVENTED_sources, people):
+def test_missing_or_ambiguous_person_links_refuse(
+    INVENTED_sources, people, reason
+):
     raw = _read(INVENTED_sources, [_invented_record()])
-    with pytest.raises(CrosswalkError):
+    with pytest.raises(CrosswalkError, match=reason):
         attach_person_ids(raw, people)
 
 
