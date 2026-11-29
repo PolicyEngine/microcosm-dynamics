@@ -16711,7 +16711,7 @@
       "spec_path": "scratch/review/round25-mutation-proof_keeps_last_40.json"
     }
   ],
-  "round_25_note": "proof_keeps_last_40 fails the named test with the July onset. At 4ab97297, with the August onset, the same cap, written as (elapsed[-40:], 20) past 40 quarters, passed all 1,997 cases in the 41 insured test modules. A later round's list takes round 24's 135 mutations and this one.",
+  "round_25_note": "proof_keeps_last_40 fails the named test with the July onset. Round 26's list will carry round 24's 135 mutations, this one, and every round 17 and 18 mutation that still applies.",
   "round_25_test_sha256": {
     "tests/test_track_b_insured_status_fix_round_17.py": "c6fa611f7ba7b031c97dc09c7fc937853d5f949d5449bfd1921d9c9b29dd1065"
   },
