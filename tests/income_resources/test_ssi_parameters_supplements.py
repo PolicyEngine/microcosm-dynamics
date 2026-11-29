@@ -181,6 +181,9 @@ def test_invented_frozen_result_and_parser_print_no_amounts(
 ):
     invented_poms(tmp_path, value=654321)
     result = frozen(tmp_path)
+    assert result.cells
     assert "654321" not in repr(result)
+    # The cells stay out of the repr, not only their amounts.
+    assert "AggregateCell" not in repr(result)
     captured = capsys.readouterr()
     assert captured.out == captured.err == caplog.text == ""
