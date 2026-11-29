@@ -179,6 +179,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # OP1 wraps the sealed loop through an explicit opt-in package.
     Path("src/populace_dynamics/open_population/__init__.py"),
     Path("src/populace_dynamics/open_population/errors.py"),
+    Path("src/populace_dynamics/open_population/live_fertility.py"),
     Path("src/populace_dynamics/open_population/events.py"),
     Path("src/populace_dynamics/open_population/exits.py"),
     Path("src/populace_dynamics/open_population/births.py"),
