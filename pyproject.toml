@@ -61,6 +61,11 @@ dev = [
     "ipython>=8.12.0",
     "jupyter>=1.0.0",
     "pre-commit>=3.0.0",
+    "h5py>=3.9",
+]
+# The frame reader (populace_dynamics.frame_start) opens HDF5 files.
+frame = [
+    "h5py>=3.9",
 ]
 model = [
     "numpy>=1.24.0",
