@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "generated_utc": "2026-11-12T04:13:51.682393+00:00",
+  "rulespec_us_commit": "fe62a527af2315170d653c413345e27834a5d221",
+  "rulespec_module_sha256": "502268310fe317b035772003201f91a2006fab334630e90ead5b2cc591433048",
+  "parameters_sha256": "6cee8ab7234baed3ca33254d9ba0da6783751520eda219493c36d1223178c281",
+  "generator_sha256": "9132012ba60eb847c5b584b265fda64983d40ed8010f3e148a44645dd634b53b",
+  "generated_test_sha256": "f8387c71dc03e57575ed9990c9fc84fc1692590b1d5f4345124747b1274b3ee3",
+  "generated_case_count": 251,
+  "random_seed": 1382,
+  "random_case_count": 240,
+  "engine_commit": "ffd8213271947b0189a9dd61a055c1e0e78908a0",
+  "axiom_encode_commit": "6bb247e2b11ded4e50c7004aa87199eb2273a576",
+  "rulespec_toolchain_engine_commit": "89571cc2a938707fd60a5489b951135345697296",
+  "toolchain_note": "The pinned engine ffd821327 predates the engine commit 89571cc2a938707fd60a5489b951135345697296 pinned by rulespec-us. Agreement is diagnostic only.",
+  "credential_environment_removed": true,
+  "validator_arguments": [
+    "validate",
+    "--skip-reviewers",
+    "--json",
+    "us/statutes/42/1382f/a.yaml"
+  ],
+  "validator_result": {
+    "return_code": 0,
+    "stdout": "{\n  \"file\": \"/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-20261106/.build/ssi1-rulespec-8yw2zv4n/us/statutes/42/1382f/a.yaml\",\n  \"ci_pass\": true,\n  \"scores\": {\n    \"rulespec_reviewer\": null,\n    \"formula_reviewer\": null,\n    \"parameter_reviewer\": null,\n    \"integration_reviewer\": null\n  },\n  \"oracle_scores\": null,\n  \"oracle_passed\": null,\n  \"oracle_issues\": null,\n  \"oracle_coverage\": null,\n  \"all_passed\": true,\n  \"errors\": [],\n  \"duration_ms\": 31215\n}\n",
+    "stderr": "",
+    "json": {
+      "file": "/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-20261106/.build/ssi1-rulespec-8yw2zv4n/us/statutes/42/1382f/a.yaml",
+      "ci_pass": true,
+      "scores": {
+        "rulespec_reviewer": null,
+        "formula_reviewer": null,
+        "parameter_reviewer": null,
+        "integration_reviewer": null
+      },
+      "oracle_scores": null,
+      "oracle_passed": null,
+      "oracle_issues": null,
+      "oracle_coverage": null,
+      "all_passed": true,
+      "errors": [],
+      "duration_ms": 31215
+    }
+  },
+  "negative_control_result": {
+    "return_code": 1,
+    "stdout": "{\n  \"file\": \"/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-20261106/.build/ssi1-rulespec-8yw2zv4n/us/statutes/42/1382f/a.yaml\",\n  \"ci_pass\": false,\n  \"scores\": {\n    \"rulespec_reviewer\": null,\n    \"formula_reviewer\": null,\n    \"parameter_reviewer\": null,\n    \"integration_reviewer\": null\n  },\n  \"oracle_scores\": null,\n  \"oracle_passed\": null,\n  \"oracle_issues\": null,\n  \"oracle_coverage\": null,\n  \"all_passed\": false,\n  \"errors\": [\n    \"ci: Test case `INVENTED_carryover` output `us:statutes/42/1382f/a#amount_after_subsection_a_increase` expected integer 1332, got decimal 1320.\"\n  ],\n  \"duration_ms\": 6324\n}\n",
+    "stderr": "",
+    "json": {
+      "file": "/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-20261106/.build/ssi1-rulespec-8yw2zv4n/us/statutes/42/1382f/a.yaml",
+      "ci_pass": false,
+      "scores": {
+        "rulespec_reviewer": null,
+        "formula_reviewer": null,
+        "parameter_reviewer": null,
+        "integration_reviewer": null
+      },
+      "oracle_scores": null,
+      "oracle_passed": null,
+      "oracle_issues": null,
+      "oracle_coverage": null,
+      "all_passed": false,
+      "errors": [
+        "ci: Test case `INVENTED_carryover` output `us:statutes/42/1382f/a#amount_after_subsection_a_increase` expected integer 1332, got decimal 1320."
+      ],
+      "duration_ms": 6324
+    },
+    "case_name": "INVENTED_carryover",
+    "generated_test_sha256": "65d0212bb113f256ec60b04e0658e778daf753b2db6479a29247838ddf1466b1",
+    "corrupted_expected_output": 1332,
+    "expected_engine_output": 1320,
+    "engine_value_reported": true
+  }
+}
