@@ -43,7 +43,9 @@ male rule requires it, blindness, disability periods, and year-keyed covered
 earnings or direct QCs. Post-1977 direct QCs are annual counts; pre-1978
 direct QCs identify quarters. No year is implicitly zero. Each year has
 observed, named convention-filled or unknown provenance. A coverage-end
-month stops assignment while elapsed-year and recent-work clocks continue.
+month ends covered history with its year: later years earn no QCs, while the
+exit year's annual QCs stay assignable to any quarter of that year a QC may
+otherwise take, and the elapsed-year and recent-work clocks continue.
 A nonempty foreign-totalization input is explicitly refused until encoded.
 
 The encoding must output annual QC ranges, favorable assigned-quarter
@@ -141,7 +143,9 @@ case inventory, preserving its coverage labels. In particular:
   earned-basis, old-law and totalization inputs. A coverage refusal is not
   evidence that the published person's legal conclusion was negative.
 
-Properties must establish QC and status monotonicity, DLI monotonicity,
+Properties must establish QC and status monotonicity, DLI monotonicity on a
+fixed insured basis (one more QC can move a current special period from
+404.130(c) alone to 404.130(b) and so bring its DLI earlier),
 0–4 calendar-year bounds, exact window lengths after exclusions,
 disability-implies-fully, deterministic order independence, unknown-year
 bound soundness and convention transparency. Require at least eight

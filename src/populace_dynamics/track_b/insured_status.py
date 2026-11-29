@@ -1094,6 +1094,47 @@ def _pre1956_alternate_possible(
     )
 
 
+def _pre1956_counts_on_every_placement(
+    person, credits, quarter, month, exit_month
+):
+    """Whether B.1's counts hold at ``quarter`` on every annual placement.
+
+    ``_pre1956_counts`` asks whether some placement meets RS00301.480 B.1 by
+    a prior's first quarter, in a world where later quarters haven't begun.
+    A later test places the same annual QCs in any quarter its own world
+    allows (RS00301.230 B), and only a placement that began the listed prior
+    agrees with it. So the prior holds apart from placement only where B.1's
+    counts hold on every placement some later world can choose: any quarter
+    begun by ``month`` and not after death, with no period's interior
+    barred, in each year from 1951 through the prior's start. B.1's
+    continuity runs from 1951, and more credits only help its counts, so
+    lower credits speak for every completion.
+    """
+    rows, _ = _world(person, credits, _qid(month), exit_month, False)
+    years = sorted(
+        year
+        for year, (_, count, _) in rows.items()
+        if count and 1951 <= year <= quarter // 4
+    )
+    options = [_assignment_candidates(*rows[year]) for year in years]
+    if prod(map(len, options)) > 4096:
+        _refuse(
+            InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
+            "More than 4096 placements before a listed prior's start",
+        )
+    for choices in product(*options):
+        filling = dict(credits)
+        filling.update(
+            {
+                year: (chosen, 0)
+                for year, chosen in zip(years, choices, strict=True)
+            }
+        )
+        if not _pre1956_counts(person, filling, quarter, exit_month):
+            return False
+    return True
+
+
 def _twenty_of_forty_by(person, credits, first, last, exit_month):
     """Whether some quarter from ``first`` through ``last`` has 20 of 40."""
     for quarter in range(first, last + 1):
@@ -1888,10 +1929,12 @@ def _prior_basis(person, lower, upper, index, month, exit_month, **options):
     through 1955 on its own counts, and a listed prior's establishment shows
     its application conditions were met. Such a prior holds, and returns
     None because placement can't move it, where B.1's counts hold at its
-    start on every completion and no completion has 20 of 40 in a quarter
-    from its start through September 1960, which RS00301.480 A would read
-    as excluding the route. Where only some completion or one reading of A
-    supports it, it refuses by that route's name. Where every completion
+    start on every completion and every annual placement
+    (``_pre1956_counts_on_every_placement``) and no completion has 20 of 40
+    in a quarter from its start through September 1960, which RS00301.480 A
+    would read as excluding the route. Where only some completion, some
+    placement or one reading of A supports it, it refuses by that route's
+    name. Where every completion
     has 20 of 40 in a quarter the prior covers, both readings exclude the
     route. Any other prior no placement supports rests on credits or facts
     this record omits, and those could move other results, so the rule
@@ -1957,7 +2000,15 @@ def _prior_basis(person, lower, upper, index, month, exit_month, **options):
             ) and not _twenty_of_forty_by(
                 earlier, upper, first, 1960 * 4 + 2, exit_month
             ):
-                return None
+                if _pre1956_counts_on_every_placement(
+                    earlier, lower, first, month, exit_month
+                ):
+                    return None
+                _refuse(
+                    InsuredUnsupportedReason.DISABILITY_BEFORE_1956,
+                    "Annual placement decides whether RS00301.480 began a "
+                    "listed prior before 1956",
+                )
             _refuse(
                 InsuredUnsupportedReason.DISABILITY_BEFORE_1956,
                 "RS00301.480 may have begun a listed prior before 1956",
