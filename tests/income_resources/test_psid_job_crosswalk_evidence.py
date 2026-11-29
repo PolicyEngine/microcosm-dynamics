@@ -1,0 +1,483 @@
+"""Evidence and differential guards on INVENTED metadata only.
+
+No staged survey source, real record or existing test module is imported.
+All apparent source documents, code values and hashes below are invented.
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+from copy import deepcopy
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from populace_dynamics.data import psid_job_crosswalk_evidence as evidence
+from populace_dynamics.data.psid_job_crosswalk_registry import (
+    SCHEMA_VERSION,
+    CrosswalkError,
+)
+
+
+def INVENTED_value(code, text, meaning, facts=None):
+    return {
+        "code": str(code),
+        "source_text": text,
+        "disposition": "substantive",
+        "meaning": meaning,
+        "alternatives": [],
+        "facts": {} if facts is None else facts,
+    }
+
+
+def INVENTED_row(item, values, *, slot="job_1"):
+    return {
+        "row_id": "INVENTED_" + item,
+        "role": "head",
+        "slot": slot,
+        "item": item,
+        "variable": "INVENTED_" + item.upper(),
+        "label": "INVENTED " + item,
+        "start": 2,
+        "end": 4,
+        "codebook_page": 1,
+        "question": "INVENTED Q1",
+        "frame": "INVENTED frame",
+        "frame_text": "INVENTED source frame",
+        "universe": "INVENTED respondent",
+        "values": values,
+    }
+
+
+INVENTED_REGISTRY = {
+    "schema_version": SCHEMA_VERSION,
+    "wave": 1994,
+    "setup": {"relative_path": "family/1994/INVENTED.sps", "sha256": "a" * 64},
+    "codebook": {
+        "relative_path": "family/1994/INVENTED_codebook.pdf",
+        "sha256": "b" * 64,
+    },
+    "record_width": 4,
+    "interview": {
+        "variable": "INVENTED_ID",
+        "label": "INVENTED ID",
+        "start": 1,
+        "end": 1,
+    },
+    "rows": [
+        INVENTED_row(
+            "government_level",
+            [
+                INVENTED_value(
+                    1,
+                    "Federal government",
+                    "federal",
+                    {"federal_service": "establishes"},
+                ),
+                INVENTED_value(2, "Other", "other"),
+            ],
+        ),
+        INVENTED_row(
+            "occupation",
+            [
+                INVENTED_value(
+                    1,
+                    "Private Household Workers",
+                    "frame_category",
+                    {"domestic_service": "establishes"},
+                ),
+            ],
+        ),
+        INVENTED_row(
+            "industry",
+            [
+                INVENTED_value(
+                    1,
+                    "Transportation",
+                    "frame_category",
+                    {"railroad_covered_employer": "candidate_only"},
+                ),
+            ],
+        ),
+    ],
+    "absences": [],
+}
+INVENTED_MODERN_ROW = {
+    "wave": 1994,
+    "item": "government_level",
+    "variable": "INVENTED_GOVERNMENT_LEVEL",
+    "label": "INVENTED government_level",
+    "start": 2,
+    "end": 4,
+    "role": "head",
+    "slot": "job_1",
+}
+INVENTED_SOURCE = {
+    "path": "INVENTED_modern.json",
+    "sha256": "c" * 64,
+    "kind": "modern",
+    "rows": [INVENTED_MODERN_ROW],
+}
+
+
+def INVENTED_fact(table, fact):
+    return next(row for row in table["rows"] if row["fact"] == fact)
+
+
+def test_fact_table_has_every_fact_and_only_named_conditional_cases():
+    table = evidence.build_fact_evidence([deepcopy(INVENTED_REGISTRY)])
+    assert (
+        tuple(row["fact"] for row in table["rows"]) == evidence.FIELD_PURPOSES
+    )
+    for fact in ("government_level", "federal_service", "domestic_service"):
+        row = INVENTED_fact(table, fact)
+        assert row["status"] == "identified"
+        assert row["cases"]
+        assert {case["code"] for case in row["cases"]} == {"1"}
+    for row in table["rows"]:
+        if row["status"] == "identified":
+            assert row["items"] and row["cases"]
+    assert INVENTED_fact(table, "amount")["status"] == "awaiting_ce2"
+    assert "amount" in table["awaiting_part_b"]
+    evidence.validate_fact_evidence(table, [INVENTED_REGISTRY])
+
+
+def test_candidate_category_does_not_establish_covered_railroad_employer():
+    table = evidence.build_fact_evidence([INVENTED_REGISTRY])
+    row = INVENTED_fact(table, "railroad_covered_employer")
+    assert row["status"] == "awaiting_ce2"
+    assert not row["cases"] and row["candidates"]
+
+
+def test_unmapped_state_range_and_unspecified_government_do_not_identify():
+    candidate = deepcopy(INVENTED_REGISTRY)
+    candidate["rows"][0]["values"] = [
+        INVENTED_value(1, "Government", "government_unspecified")
+    ]
+    candidate["rows"].append(
+        INVENTED_row(
+            "state_of_residence",
+            [
+                INVENTED_value(
+                    "1:51", "Actual state (PSID State code)", "frame_category"
+                )
+            ],
+        )
+    )
+    table = evidence.build_fact_evidence([candidate])
+    for fact in ("government_level", "state_of_residence"):
+        row = INVENTED_fact(table, fact)
+        assert row["status"] == "awaiting_ce2" and row["candidates"]
+
+
+def test_unresolved_source_slot_remains_explicit_in_conditional_case():
+    candidate = deepcopy(INVENTED_REGISTRY)
+    candidate["rows"][0][
+        "slot"
+    ] = "universe_e_unresolved_extra_job_slot_INVENTED"
+    table = evidence.build_fact_evidence([candidate])
+    assert (
+        INVENTED_fact(table, "federal_service")["cases"][0]["job_attachment"]
+        == "unresolved_source_slot"
+    )
+
+
+def test_sought_occupation_does_not_establish_service_performed():
+    candidate = deepcopy(INVENTED_REGISTRY)
+    candidate["rows"][1]["slot"] = "head_job_sought"
+    table = evidence.build_fact_evidence([candidate])
+    row = INVENTED_fact(table, "domestic_service")
+    assert row["status"] == "awaiting_ce2" and row["candidates"]
+
+
+@pytest.mark.parametrize(
+    "text", ["Not federal government", "No federal service"]
+)
+def test_negated_government_text_cannot_establish_federal_fact(text):
+    candidate = deepcopy(INVENTED_REGISTRY)
+    candidate["rows"][0]["values"][0]["source_text"] = text
+    with pytest.raises(CrosswalkError):
+        evidence.build_fact_evidence([candidate])
+
+
+def test_fact_claim_on_unsupported_item_refuses():
+    candidate = deepcopy(INVENTED_REGISTRY)
+    candidate["rows"].append(
+        INVENTED_row(
+            "incorporation",
+            [
+                INVENTED_value(
+                    1,
+                    "Unincorporated",
+                    "not_incorporated",
+                    {"domestic_service": "establishes"},
+                )
+            ],
+        )
+    )
+    with pytest.raises(CrosswalkError):
+        evidence.build_fact_evidence([candidate])
+
+
+@pytest.mark.parametrize("mutation", ["status", "code", "item", "frequency"])
+def test_fabricated_or_omitted_fact_evidence_refuses(mutation):
+    table = evidence.build_fact_evidence([INVENTED_REGISTRY])
+    if mutation == "status":
+        INVENTED_fact(table, "amount")["status"] = "identified"
+    elif mutation == "code":
+        INVENTED_fact(table, "federal_service")["cases"][0]["code"] = "99"
+    elif mutation == "item":
+        INVENTED_fact(table, "federal_service")["cases"][0][
+            "item"
+        ] = "incorporation"
+    else:
+        table["percent"] = 1
+    with pytest.raises(CrosswalkError):
+        evidence.validate_fact_evidence(table, [INVENTED_REGISTRY])
+
+
+@pytest.mark.parametrize(
+    "wave,fact",
+    [(1995, "amount"), (True, "amount"), (1994, "INVENTED_UNKNOWN")],
+)
+def test_unknown_wave_or_fact_refuses(wave, fact):
+    table = evidence.build_fact_evidence([INVENTED_REGISTRY])
+    with pytest.raises(CrosswalkError):
+        evidence.fact_evidence_for(table, wave, fact, [INVENTED_REGISTRY])
+
+
+def test_fact_lookup_is_detached_from_validated_table():
+    table = evidence.build_fact_evidence([INVENTED_REGISTRY])
+    row = evidence.fact_evidence_for(
+        table, 1994, "federal_service", [INVENTED_REGISTRY]
+    )
+    row["cases"].clear()
+    assert INVENTED_fact(table, "federal_service")["cases"]
+
+
+@given(st.permutations((0, 1, 2)), st.booleans())
+@settings(deadline=None)
+def test_fact_evidence_is_independent_of_source_row_and_code_order(
+    order, reverse
+):
+    candidate = deepcopy(INVENTED_REGISTRY)
+    candidate["rows"] = [candidate["rows"][index] for index in order]
+    if reverse:
+        for row in candidate["rows"]:
+            row["values"].reverse()
+    assert evidence.build_fact_evidence(
+        [candidate]
+    ) == evidence.build_fact_evidence([INVENTED_REGISTRY])
+
+
+def test_differential_preserves_each_exact_difference_and_source_pin():
+    source = deepcopy(INVENTED_SOURCE)
+    source["rows"][0].update(
+        variable="INVENTED_CHANGED", label="INVENTED drift", start=3, end=5
+    )
+    report = evidence.build_differential([INVENTED_REGISTRY], [source])
+    assert {row["field"] for row in report["differences"]} == {
+        "variable",
+        "label",
+        "start",
+        "end",
+    }
+    assert report["comparison_sources"][0]["sha256"] == source["sha256"]
+    assert all(
+        row["comparison_path"] == source["path"]
+        for row in report["differences"]
+    )
+    assert source["rows"][0]["label"] == "INVENTED drift"
+    evidence.validate_differential(report, [INVENTED_REGISTRY], [source])
+    report["differences"].pop()
+    with pytest.raises(CrosswalkError):
+        evidence.validate_differential(report, [INVENTED_REGISTRY], [source])
+
+
+def test_modern_named_field_absence_is_an_explicit_difference():
+    source = deepcopy(INVENTED_SOURCE)
+    source["rows"][0].update(variable="INVENTED_MISSING", slot="job_4")
+    report = evidence.build_differential([INVENTED_REGISTRY], [source])
+    assert [row["field"] for row in report["differences"]] == ["presence"]
+
+
+@given(st.sampled_from(("count", "percent", "code_map")))
+@settings(deadline=None)
+def test_comparison_projection_has_closed_frequency_free_schema(field):
+    source = deepcopy(INVENTED_SOURCE)
+    source["rows"][0][field] = "INVENTED forbidden extra"
+    with pytest.raises(CrosswalkError):
+        evidence.build_differential([INVENTED_REGISTRY], [source])
+
+
+@given(st.permutations((0, 1)))
+@settings(deadline=None)
+def test_differential_is_independent_of_comparison_row_order(order):
+    source = deepcopy(INVENTED_SOURCE)
+    changed = deepcopy(source["rows"][0])
+    changed.update(
+        variable="INVENTED_OTHER",
+        item="occupation",
+        label="INVENTED occupation",
+        slot="job_1",
+    )
+    source["rows"].append(changed)
+    reordered = deepcopy(source)
+    reordered["rows"] = [source["rows"][index] for index in order]
+    assert evidence.build_differential([INVENTED_REGISTRY], [source]) == (
+        evidence.build_differential([INVENTED_REGISTRY], [reordered])
+    )
+
+
+def test_loader_projects_no_legacy_code_map_and_pins_original_bytes():
+    modern = {
+        "rows": [
+            {
+                "interview_wave": 1994,
+                "reader_field_id": "government_employer_raw",
+                "raw_field_id": "INVENTED_GOVERNMENT_LEVEL",
+                "exact_short_label": "INVENTED government_level",
+                "layout_start_1indexed": 2,
+                "layout_end_1indexed": 4,
+                "reader_role": "head",
+                "reader_job_slot": "job_1",
+            }
+        ]
+    }
+    earlier = {
+        "field_evidence_columns": [
+            "interview_wave",
+            "raw_field_id",
+            "exact_codebook_short_label",
+            "layout_start",
+            "layout_end",
+            "code_map",
+        ],
+        "field_evidence": [
+            [
+                1994,
+                "INVENTED_GOVERNMENT_LEVEL",
+                "INVENTED government_level",
+                2,
+                4,
+                {"INVENTED_DO_NOT_COPY": "INVENTED source-only content"},
+            ]
+        ],
+    }
+    modern_raw = json.dumps(modern).encode()
+    earlier_raw = json.dumps(earlier).encode()
+    with patch.object(
+        Path,
+        "read_bytes",
+        lambda path: (
+            modern_raw
+            if path.name == Path(evidence.MODERN_PATH).name
+            else earlier_raw
+        ),
+    ):
+        sources = evidence.load_comparison_sources(Path("INVENTED_ROOT"))
+    assert sources[0]["sha256"] == hashlib.sha256(modern_raw).hexdigest()
+    assert "INVENTED_DO_NOT_COPY" not in json.dumps(sources)
+    report = evidence.build_differential([INVENTED_REGISTRY], sources)
+    assert report["overlaps"] and not report["differences"]
+
+
+def test_every_printed_frame_names_all_eight_special_facts():
+    table = evidence.build_frame_capabilities([INVENTED_REGISTRY])
+    assert {frame["item"] for frame in table["frames"]} == {
+        "industry",
+        "occupation",
+    }
+    for frame in table["frames"]:
+        assert tuple(fact["fact"] for fact in frame["facts"]) == evidence.FACTS
+        assert frame["row_ids"]
+    evidence.validate_frame_capabilities(table, [INVENTED_REGISTRY])
+
+
+@given(st.sampled_from(evidence.FACTS))
+@settings(deadline=None)
+def test_unsupported_frame_identification_refuses(fact):
+    table = evidence.build_frame_capabilities([INVENTED_REGISTRY])
+    frame = next(
+        frame for frame in table["frames"] if frame["item"] == "industry"
+    )
+    row = next(row for row in frame["facts"] if row["fact"] == fact)
+    assert row["status"] == "awaiting_ce2"
+    row["status"] = "identified"
+    with pytest.raises(CrosswalkError):
+        evidence.validate_frame_capabilities(table, [INVENTED_REGISTRY])
+
+
+@pytest.mark.parametrize(
+    "text", ["Private non-government", "Private nongovernment"]
+)
+def test_reviewed_private_government_text_retains_non_government_evidence(
+    text,
+):
+    candidate = deepcopy(INVENTED_REGISTRY)
+    candidate["rows"][0]["values"] = [INVENTED_value(1, text, "private")]
+    table = evidence.build_fact_evidence([candidate])
+    assert INVENTED_fact(table, "government_level")["status"] == "identified"
+
+
+def test_reviewed_group_heading_can_identify_domestic_service():
+    candidate = deepcopy(INVENTED_REGISTRY)
+    candidate["rows"][1]["values"][0][
+        "source_text"
+    ] = "SERVICE WORKERS: Private household workers (980-984)"
+    table = evidence.build_fact_evidence([candidate])
+    assert INVENTED_fact(table, "domestic_service")["status"] == "identified"
+
+
+def test_frozen_fact_vocabulary_equals_named_authority_ast_fragment():
+    authority = (
+        Path(__file__).resolve().parents[2]
+        / "src/populace_dynamics/data/historical_coverage_rule_validation.py"
+    )
+    fragment = "\n".join(authority.read_text().splitlines()[65:102])
+    parsed = ast.parse(fragment)
+    assignment = next(
+        node
+        for node in parsed.body
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "FIELD_PURPOSES"
+            for target in node.targets
+        )
+    )
+    assert ast.literal_eval(assignment.value) == evidence.FIELD_PURPOSES
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "LABORERS: Farm laborers and foremen",
+        "LABORERS: Farm laborers and foremen (821-824)",
+    ],
+)
+def test_reviewed_group_heading_can_identify_agricultural_service(text):
+    candidate = deepcopy(INVENTED_REGISTRY)
+    value = candidate["rows"][1]["values"][0]
+    value["source_text"] = text
+    value["facts"] = {"agricultural_service": "establishes"}
+    table = evidence.build_fact_evidence([candidate])
+    assert (
+        INVENTED_fact(table, "agricultural_service")["status"] == "identified"
+    )
+
+
+def test_both_family_interests_do_not_identify_one_jobs_incorporation():
+    INVENTED_both = deepcopy(INVENTED_REGISTRY)
+    INVENTED_both["rows"] = [
+        INVENTED_row("incorporation", [INVENTED_value(3, "Both", "both")])
+    ]
+    table = evidence.build_fact_evidence([INVENTED_both])
+    fact = INVENTED_fact(table, "incorporation")
+    assert fact["status"] == "awaiting_ce2"
+    assert fact["cases"] == []
+    assert fact["candidates"][0]["meaning"] == "both"

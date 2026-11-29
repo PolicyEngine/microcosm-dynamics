@@ -1,0 +1,4291 @@
+{
+  "schema_version": "psid_job_crosswalk.v1",
+  "wave": 1983,
+  "setup": {
+    "relative_path": "family/1983/FAM1983.sps",
+    "sha256": "685e7c076eb68a79a5a7c5e4f6a6bbe94fa7769ba5c5883775978b7b2ece0f3e"
+  },
+  "codebook": {
+    "relative_path": "family/1983/FAM1983_codebook.pdf",
+    "sha256": "b38d4acfb0af7f9b40f44c8a04846dff1eefd0821cb6e0edcbc5952150d3f3d3"
+  },
+  "record_width": 1315,
+  "interview": {
+    "variable": "V8802",
+    "label": "1983 INTERVIEW NUMBER",
+    "start": 2,
+    "end": 5
+  },
+  "rows": [
+    {
+      "row_id": "1983:family:psid_state_code:state_of_residence:V8803",
+      "role": "family",
+      "slot": "psid_state_code",
+      "item": "state_of_residence",
+      "variable": "V8803",
+      "label": "CURRENT STATE",
+      "start": 6,
+      "end": 7,
+      "codebook_page": 2,
+      "question": null,
+      "frame": "psid_state_codes",
+      "frame_text": "State of Residence at Time of 1983 Interview\nPlease refer to PSID state codes here\nhttp://psidonline.isr.umich.edu/data/Documentation/PSIDStateCodes.pdf\nThe value text names the state code frame. It lists an actual-state range without state names; postal mapping requires the wave-referenced code frame and remains open.",
+      "universe": "State of Residence at Time of 1983 Interview\nPlease refer to PSID state codes here\nhttp://psidonline.isr.umich.edu/data/Documentation/PSIDStateCodes.pdf",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: U.S. territory or foreign country",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1:51",
+          "source_text": "Actual state (PSID State code)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [
+            "postal_mapping_requires_wave_referenced_code_frame"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "99",
+          "source_text": "DK; NA",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:head:universe_e_unresolved_job_scope_question_c2:employee_self_or_mixed:V9006",
+      "role": "head",
+      "slot": "universe_e_unresolved_job_scope_question_c2",
+      "item": "employee_self_or_mixed",
+      "variable": "V9006",
+      "label": "C2 WORK SELF/OTR?(HD-E)",
+      "start": 576,
+      "end": 576,
+      "codebook_page": 57,
+      "question": "C2",
+      "frame": "psid_wave_1983_questionnaire_employee_self_or_mixed",
+      "frame_text": "C2. Do you work for someone else, yourself, or what?",
+      "universe": "C2. Do you work for someone else, yourself, or what?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: unemployed, retired, permanently disabled, housewife, student, other (V9005=3-8)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Someone else",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Both someone else and self",
+          "disposition": "substantive",
+          "meaning": "both",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Self only",
+          "disposition": "substantive",
+          "meaning": "self",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:head:universe_e_unresolved_job_scope_question_c3:government_level:V9007",
+      "role": "head",
+      "slot": "universe_e_unresolved_job_scope_question_c3",
+      "item": "government_level",
+      "variable": "V9007",
+      "label": "C3 WORK FOR GOVT?(HD-E)",
+      "start": 577,
+      "end": 577,
+      "codebook_page": 57,
+      "question": "C3",
+      "frame": "psid_wave_1983_questionnaire_government_level",
+      "frame_text": "C3. (In your work for someone else,) do you work for the federal, state, or local\ngovernment?",
+      "universe": "C3. (In your work for someone else,) do you work for the federal, state, or local\ngovernment?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: unemployed, retired, permanently disabled, housewife, student, other (V9005=3-8); works for self only (V9006=3 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "federal",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "state",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "local",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "private",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:head:universe_e_main_job:occupation:V9011",
+      "role": "head",
+      "slot": "universe_e_main_job",
+      "item": "occupation",
+      "variable": "V9011",
+      "label": "C7-8 MAIN OCC:3DIG(H-E)",
+      "start": 583,
+      "end": 585,
+      "codebook_page": 58,
+      "question": "C7",
+      "frame": "census_1970_occupation_as_documented_in_wave_1983",
+      "frame_text": "C7. What is your main occupation?     What sort of work do you do?\nC8. What are your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "C7. What is your main occupation?     What sort of work do you do?\nC8. What are your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: unemployed, retired, permanently disabled, housewife, student, other (V9005=3-8)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1:195",
+          "source_text": "Professional, Technical, and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "201:245",
+          "source_text": "Managers and Administrators, except Farm",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "260:285",
+          "source_text": "Sales Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "301:395",
+          "source_text": "Clerical and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "401:600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "601:695",
+          "source_text": "Operatives, except Transport",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "701:715",
+          "source_text": "Transport Equipment Operatives",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "740:785",
+          "source_text": "Laborers, except Farm",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "801:802",
+          "source_text": "Farmers and Farm Managers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "821:824",
+          "source_text": "Farm Laborers and Farm Foremen",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "establishes"
+          }
+        },
+        {
+          "code": "901:965",
+          "source_text": "Service Workers, except Private Household",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "980:984",
+          "source_text": "Private Household Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "domestic_service": "establishes"
+          }
+        },
+        {
+          "code": "999",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:head:universe_e_main_job:industry:V9012",
+      "role": "head",
+      "slot": "universe_e_main_job",
+      "item": "industry",
+      "variable": "V9012",
+      "label": "C9 MAIN IND:3 DIGT(H-E)",
+      "start": 586,
+      "end": 588,
+      "codebook_page": 59,
+      "question": "C9",
+      "frame": "census_1970_industry_as_documented_in_wave_1983",
+      "frame_text": "C9. What kind of business or industry is that in?\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix 2, Wave XIV documentation,\nfor complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "C9. What kind of business or industry is that in?\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix 2, Wave XIV documentation,\nfor complete listings.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: unemployed, retired, permanently disabled, housewife, student, other (V9005=3-8)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "17:28",
+          "source_text": "Agriculture, Forestry, and Fisheries",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "47:57",
+          "source_text": "Mining",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "67:77",
+          "source_text": "Construction",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "107:398",
+          "source_text": "Manufacturing",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "407:479",
+          "source_text": "Transportation, Communications, and Other Public Utilities",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "railroad_covered_employer": "candidate_only"
+          }
+        },
+        {
+          "code": "507:698",
+          "source_text": "Wholesale and Retail Trade",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "707:718",
+          "source_text": "Finance, Insurance, and Real Estate",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "727:759",
+          "source_text": "Business and Repair Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "769:798",
+          "source_text": "Personal Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "807:809",
+          "source_text": "Entertainment and Recreation Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "828:897",
+          "source_text": "Professional and Related Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "907:937",
+          "source_text": "Public Administration",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "999",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:head:universe_e_extra_job_1:occupation:V9038",
+      "role": "head",
+      "slot": "universe_e_extra_job_1",
+      "item": "occupation",
+      "variable": "V9038",
+      "label": "C37 OCC-XTRA JOBS (HD-E)",
+      "start": 643,
+      "end": 644,
+      "codebook_page": 66,
+      "question": "C37",
+      "frame": "psid_wave_1983_occupation_2_digit_printed_groups_with_census_1970_comparables",
+      "frame_text": "C37. What did you do?\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit code values from the 1970 Census occupation code. See V9011 for a full\ndescription of this volume.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "C37. What did you do?\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit code values from the 1970 Census occupation code. See V9011 for a full\ndescription of this volume.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: unemployed, retired, permanently disabled, housewife, student, other (V9005=3-8); no extra jobs (V9037=5 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "10",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Physicians (medical & osteopathic), Dentists (062,065)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "11",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Other Medical and Paramedical: chiropractors, optometrists, pharmacists, veterinarians, nurses, therapists, healers, dieticians (except medical and dental technicians, see 16) (061,063,064,071-076)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "12",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Accountants and Auditors (001)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "13",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Teachers, Primary and Secondary Schools (including NA type) (141-145)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "14",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Teachers, College; Social Scientists; Librarians; Archivists (032-036,091-096,102-140)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "15",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Architects; Chemists; Engineers; Physical and Biological Scientists (002,006-023,042-054)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "16",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Technicians: Airplane pilots and navigators, designers, draftsmen, foresters and conservationists, embalmers, photographers, radio operators, surveyors, technicians (medical, dental, testing, n.e.c.) (003-005,025,055,080- 085,150-173,183,191)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "17",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Public Advisors: Clergymen, editors and reporters, farm and home management advisors, personnel and labor relations workers, public relations persons, publicity workers, religious, social and welfare workers (024,026,056,086,090,100-101,184,192)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "ministerial_service": "candidate_only",
+            "religious_order_service": "candidate_only"
+          }
+        },
+        {
+          "code": "18",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Judges; Lawyers (030,031)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "19",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Professional, technical and kindred workers not listed above (174,175-182,185,190,193-195)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "20",
+          "source_text": "MANAGERS, OFFICIALS AND PROPRIETORS (EXCEPT FARM) (201- 245): Not self-employed",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "31",
+          "source_text": "MANAGERS, OFFICIALS AND PROPRIETORS (EXCEPT FARM) (201- 245): Self-employed (unincorporated businesses)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "40",
+          "source_text": "CLERICAL AND KINDRED WORKERS: Secretaries, stenographers, typists (370-372,376,391)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "41",
+          "source_text": "CLERICAL AND KINDRED WORKERS: Other Clerical Workers: agents (n.e.c.) library assistants and attendants, bank tellers, cashiers, bill collectors, ticket, station and express agents, etc., receptionists (301-364,374- 375,381,392-395)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "45",
+          "source_text": "SALES WORKERS: Retail store salesmen and sales clerks, newsboys, hucksters, peddlers, traveling salesmen, advertising agents and salesmen, insurance agents, brokers, and salesmen, etc. (260-280)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "50",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Foremen, n.e.c. (441)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "51",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Other craftsmen and kindred workers (401-440,442-580)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "52",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Government protective service workers: firemen, police, marshals, and constables (960-965)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "55",
+          "source_text": "MILITARY PERSONNEL: Members of armed forces",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
+        },
+        {
+          "code": "61",
+          "source_text": "OPERATIVES AND KINDRED WORKERS: Transport equipment operatives (701-715)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "62",
+          "source_text": "OPERATIVES AND KINDRED WORKERS: Operatives, except transport (601-695)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "70",
+          "source_text": "LABORERS: Unskilled laborers--nonfarm (740-785)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "71",
+          "source_text": "LABORERS: Farm laborers and foremen (821-824)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "establishes"
+          }
+        },
+        {
+          "code": "73",
+          "source_text": "SERVICE WORKERS: Private household workers (980-984)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "domestic_service": "establishes"
+          }
+        },
+        {
+          "code": "75",
+          "source_text": "SERVICE WORKERS: Other service workers: barbers, beauticians, manicurists, bartenders, boarding and lodging housekeepers, counter and fountain workers, housekeepers and stewards, waiters, cooks, midwives, practical nurses, babysitters, attendants in physicians' and dentists' offices (901-965 except 960-965 when work for local, state, or federal government)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "80",
+          "source_text": "FARMERS AND FARM MANAGERS: Farmers (owners and tenants) and managers (except code 71) (801-802)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "99",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:head:universe_u_job_sought:occupation:V9098",
+      "role": "head",
+      "slot": "universe_u_job_sought",
+      "item": "occupation",
+      "variable": "V9098",
+      "label": "D1 OCC-JOB SOUGHT(HD-U)",
+      "start": 736,
+      "end": 737,
+      "codebook_page": 89,
+      "question": "D1",
+      "frame": "psid_wave_1983_occupation_2_digit_printed_groups_with_census_1970_comparables",
+      "frame_text": "D1. What kind of job are you looking for?\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit code values from the 1970 Census occupation code. See V9011 for a full\ndescription of this volume.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "D1. What kind of job are you looking for?\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit code values from the 1970 Census occupation code. See V9011 for a full\ndescription of this volume.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: employed, retired, permanently disabled, housewife, student (V9005=1-2 or 4-7)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "10",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Physicians (medical & osteopathic), Dentists (062,065)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "11",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Other Medical and Paramedical: chiropractors, optometrists, pharmacists, veterinarians, nurses, therapists, healers, dieticians (except medical and dental technicians, see 16) (061,063,064,071-076)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "12",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Accountants and Auditors (001)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "13",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Teachers, Primary and Secondary Schools (including NA type) (141-145)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "14",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Teachers, College; Social Scientists; Librarians; Archivists (032-036,091-096,102-140)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "15",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Architects; Chemists; Engineers; Physical and Biological Scientists (002,006-023,042-054)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "16",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Technicians: Airplane pilots and navigators, designers, draftsmen, foresters and conservationists, embalmers, photographers, radio operators, surveyors, technicians (medical, dental, testing, n.e.c.) (003-005,025,055,080- 085,150-173,183,191)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "17",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Public Advisors: Clergymen, editors and reporters, farm and home management advisors, personnel and labor relations workers, public relations persons, publicity workers, religious, social and welfare workers (024,026,056,086,090,100-101,184,192)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "ministerial_service": "candidate_only",
+            "religious_order_service": "candidate_only"
+          }
+        },
+        {
+          "code": "18",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Judges; Lawyers (030,031)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "19",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Professional, technical and kindred workers not listed above (174,175-182,185,190,193-195)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "20",
+          "source_text": "MANAGERS, OFFICIALS AND PROPRIETORS (EXCEPT FARM) (201- 245): Not self-employed",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "31",
+          "source_text": "MANAGERS, OFFICIALS AND PROPRIETORS (EXCEPT FARM) (201- 245): Self-employed (unincorporated businesses)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "40",
+          "source_text": "CLERICAL AND KINDRED WORKERS: Secretaries, stenographers, typists (370-372,376,391)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "41",
+          "source_text": "CLERICAL AND KINDRED WORKERS: Other Clerical Workers: agents (n.e.c.) library assistants and attendants, bank tellers, cashiers, bill collectors, ticket, station and express agents, etc., receptionists (301-364,374- 375,381,392-395)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "45",
+          "source_text": "SALES WORKERS: Retail store salesmen and sales clerks, newsboys, hucksters, peddlers, traveling salesmen, advertising agents and salesmen, insurance agents, brokers, and salesmen, etc. (260-280)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "50",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Foremen, n.e.c. (441)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "51",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Other craftsmen and kindred workers (401-440,442-580)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "52",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Government protective service workers; firemen, police, marshals, and constables (960-965)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "55",
+          "source_text": "MILITARY PERSONNEL: Members of armed forces",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
+        },
+        {
+          "code": "61",
+          "source_text": "OPERATIVES AND KINDRED WORKERS: Transport equipment operatives (701-715)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "62",
+          "source_text": "OPERATIVES AND KINDRED WORKERS: Operatives, except transport (601-695)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "70",
+          "source_text": "LABORERS: Unskilled laborers--nonfarm (740-785)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "71",
+          "source_text": "LABORERS: Farm laborers and foremen (821-824)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "73",
+          "source_text": "SERVICE WORKERS: Private household workers (980-984)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "domestic_service": "candidate_only"
+          }
+        },
+        {
+          "code": "75",
+          "source_text": "SERVICE WORKERS: Other service workers: barbers, beauticians, manicurists, bartenders, boarding and lodging housekeepers, counter and fountain workers, housekeepers and stewards, waiters, cooks, midwives, practical nurses, babysitters, attendants in physicians' and dentists' offices (901-965 except 960-965 when work for local, state, or federal government)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "80",
+          "source_text": "FARMERS AND FARM MANAGERS: Farmers (owners and tenants) and managers (except code 71) (801-802)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "99",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:head:universe_u_last_job:occupation:V9105",
+      "role": "head",
+      "slot": "universe_u_last_job",
+      "item": "occupation",
+      "variable": "V9105",
+      "label": "D8-9 OCC-LAST JOB (H-U)",
+      "start": 749,
+      "end": 751,
+      "codebook_page": 92,
+      "question": "D8",
+      "frame": "census_1970_occupation_as_documented_in_wave_1983",
+      "frame_text": "D8. What sort of work did you do on your last job? What was your occupation?\nD9. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "D8. What sort of work did you do on your last job? What was your occupation?\nD9. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: employed, retired, permanently disabled, housewife, student (V9005=1-2 or 4-7); never worked (V9104=5 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1:195",
+          "source_text": "Professional, Technical, and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "201:245",
+          "source_text": "Managers and Administrators, except Farm",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "260:285",
+          "source_text": "Sales Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "301:395",
+          "source_text": "Clerical and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "401:600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "601:695",
+          "source_text": "Operatives, except Transport",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "701:715",
+          "source_text": "Transport Equipment Operatives",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "740:785",
+          "source_text": "Laborers, except Farm",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "801:802",
+          "source_text": "Farmers and Farm Managers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "821:824",
+          "source_text": "Farm Laborers and Farm Foremen",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "establishes"
+          }
+        },
+        {
+          "code": "901:965",
+          "source_text": "Service Workers, except Private Household",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "980:984",
+          "source_text": "Private Household Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "domestic_service": "establishes"
+          }
+        },
+        {
+          "code": "999",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:head:universe_u_last_job:industry:V9106",
+      "role": "head",
+      "slot": "universe_u_last_job",
+      "item": "industry",
+      "variable": "V9106",
+      "label": "D10 IND-LAST JOB (HD-U)",
+      "start": 752,
+      "end": 754,
+      "codebook_page": 93,
+      "question": "D10",
+      "frame": "census_1970_industry_as_documented_in_wave_1983",
+      "frame_text": "D10. What kind of business or industry was that in?\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix 2, Wave XIV documentation,\nfor complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "D10. What kind of business or industry was that in?\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix 2, Wave XIV documentation,\nfor complete listings.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: employed, retired, permanently disabled, housewife, student (V9005=1-2 or 4-7); never worked (V9104=5 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "17:28",
+          "source_text": "Agriculture, Forestry, and Fisheries",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "47:57",
+          "source_text": "Mining",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "67:77",
+          "source_text": "Construction",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "107:398",
+          "source_text": "Manufacturing",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "407:479",
+          "source_text": "Transportation, Communications, and Other Public Utilities",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "railroad_covered_employer": "candidate_only"
+          }
+        },
+        {
+          "code": "507:698",
+          "source_text": "Wholesale and Retail Trade",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "707:718",
+          "source_text": "Finance, Insurance, and Real Estate",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "727:759",
+          "source_text": "Business and Repair Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "769:798",
+          "source_text": "Personal Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "807:809",
+          "source_text": "Entertainment and Recreation Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "828:897",
+          "source_text": "Professional and Related Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "907:937",
+          "source_text": "Public Administration",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "999",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:head:universe_u_extra_job_1:occupation:V9122",
+      "role": "head",
+      "slot": "universe_u_extra_job_1",
+      "item": "occupation",
+      "variable": "V9122",
+      "label": "D26 OCC-XTRA JOBS (HD-U)",
+      "start": 778,
+      "end": 779,
+      "codebook_page": 98,
+      "question": "D26",
+      "frame": "psid_wave_1983_occupation_2_digit_printed_groups_with_census_1970_comparables",
+      "frame_text": "D26. What did you do?\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit code values from the 1970 Census occupation code. See V9105 for a full\ndescription of this volume.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "D26. What did you do?\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit code values from the 1970 Census occupation code. See V9105 for a full\ndescription of this volume.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: employed, retired, permanently disabled, housewife, student (V9005=1-2 or 4-7); never worked (V9104=5 or 9); no extra jobs (V9121=5 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "10",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Physicians (medical & osteopathic), Dentists (062,065)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "11",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Other Medical and Paramedical: chiropractors, optometrists, pharmacists, veterinarians, nurses, therapists, healers, dieticians (except medical and dental technicians, see 16) (061,063,064,071-076)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "12",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Accountants and Auditors (001)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "13",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Teachers, Primary and Secondary Schools (including NA type) (141-145)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "14",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Teachers, College; Social Scientists; Librarians; Archivists (032-036,091-096,102-140)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "15",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Architects; Chemists; Engineers; Physical and Biological Scientists (002,006-023,042-054)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "16",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Technicians: Airplane pilots and navigators, designers, draftsmen, foresters and conservationists, embalmers, photographers, radio operators, surveyors, technicians (medical, dental, testing, n.e.c.) (003-005,025,055,080- 085,150-173,183,191)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "17",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Public Advisors: Clergymen, editors and reporters, farm and home management advisors, personnel and labor relations workers, public relations persons, publicity workers, religious, social and welfare workers (024,026,056,086,090,100-101,184,192)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "ministerial_service": "candidate_only",
+            "religious_order_service": "candidate_only"
+          }
+        },
+        {
+          "code": "18",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Judges; Lawyers (030,031)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "19",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Professional, technical and kindred workers not listed above (174,175-182,185,190,193-195)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "20",
+          "source_text": "MANAGERS, OFFICIALS AND PROPRIETORS (EXCEPT FARM) (201- 245): Not self-employed",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "31",
+          "source_text": "MANAGERS, OFFICIALS AND PROPRIETORS (EXCEPT FARM) (201- 245): Self-employed (unincorporated businesses)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "40",
+          "source_text": "CLERICAL AND KINDRED WORKERS: Secretaries, stenographers, typists (370-372,376,391)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "41",
+          "source_text": "CLERICAL AND KINDRED WORKERS: Other Clerical Workers: agents (n.e.c.) library assistants and attendants, bank tellers, cashiers, bill collectors, ticket, station and express agents, etc., receptionists (301-364,374- 375,381,392-395)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "45",
+          "source_text": "SALES WORKERS: Retail store salesmen and sales clerks, newsboys, hucksters, peddlers, traveling salesmen, advertising agents and salesmen, insurance agents, brokers, and salesmen, etc. (260-280)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "50",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Foremen, n.e.c. (441)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "51",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Other craftsmen and kindred workers (401-440,442-580)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "52",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Government protective service workers: firemen, police, marshals, and constables (960-965)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "55",
+          "source_text": "MILITARY PERSONNEL: Members of armed forces",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
+        },
+        {
+          "code": "61",
+          "source_text": "OPERATIVES AND KINDRED WORKERS: Transport equipment operatives (701-715)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "62",
+          "source_text": "OPERATIVES AND KINDRED WORKERS: Operatives, except transport (601-695)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "70",
+          "source_text": "LABORERS: Unskilled laborers--nonfarm (740-785)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "71",
+          "source_text": "LABORERS: Farm laborers and foremen (821-824)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "establishes"
+          }
+        },
+        {
+          "code": "73",
+          "source_text": "SERVICE WORKERS: Private household workers (980-984)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "domestic_service": "establishes"
+          }
+        },
+        {
+          "code": "75",
+          "source_text": "SERVICE WORKERS: Other service workers: barbers, beauticians, manicurists, bartenders, boarding and lodging housekeepers, counter and fountain workers, housekeepers and stewards, waiters, cooks, midwives, practical nurses, babysitters, attendants in physicians' and dentists' offices (901-965 except 960-965 when work for local, state, or federal government)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "80",
+          "source_text": "FARMERS AND FARM MANAGERS: Farmers (owners and tenants) and managers (except code 71) (801-802)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "99",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:head:universe_r_unresolved_job_scope_question_e4:occupation:V9176",
+      "role": "head",
+      "slot": "universe_r_unresolved_job_scope_question_e4",
+      "item": "occupation",
+      "variable": "V9176",
+      "label": "E4-5 OCCUPATION    (HD-R)",
+      "start": 862,
+      "end": 864,
+      "codebook_page": 120,
+      "question": "E4",
+      "frame": "census_1970_occupation_as_documented_in_wave_1983",
+      "frame_text": "E4. What kind of work did you do? What was your occupation?\nE5. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "E4. What kind of work did you do? What was your occupation?\nE5. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, wave XIV\ndocumentation, for complete listings.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: employed, unemployed (V9005=1-3); did not work for money in 1982 (V9175=5 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1:195",
+          "source_text": "Professional, Technical, and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "201:245",
+          "source_text": "Managers and Administrators, except Farm",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "260:285",
+          "source_text": "Sales Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "301:395",
+          "source_text": "Clerical and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "401:600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "601:695",
+          "source_text": "Operatives, except Transport",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "701:715",
+          "source_text": "Transport Equipment Operatives",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "740:785",
+          "source_text": "Laborers, except Farm",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "801:802",
+          "source_text": "Farmers and Farm Managers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "821:824",
+          "source_text": "Farm Laborers and Farm Foremen",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "establishes"
+          }
+        },
+        {
+          "code": "901:965",
+          "source_text": "Service Workers, except Private Household",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "980:984",
+          "source_text": "Private Household Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "domestic_service": "establishes"
+          }
+        },
+        {
+          "code": "999",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:head:universe_r_unresolved_job_scope_question_e6:industry:V9177",
+      "role": "head",
+      "slot": "universe_r_unresolved_job_scope_question_e6",
+      "item": "industry",
+      "variable": "V9177",
+      "label": "E6 INDUSTRY      (HD-R)",
+      "start": 865,
+      "end": 867,
+      "codebook_page": 120,
+      "question": "E6",
+      "frame": "census_1970_industry_as_documented_in_wave_1983",
+      "frame_text": "E6. What kind of business or industry was that in?\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix 2, wave XIV documentation,\nfor complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "E6. What kind of business or industry was that in?\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix 2, wave XIV documentation,\nfor complete listings.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: employed, unemployed (V9005=1-3); did not work for money in 1982 (V9175=5 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "17:28",
+          "source_text": "Agriculture, Forestry, and Fisheries",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "47:57",
+          "source_text": "Mining",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "67:77",
+          "source_text": "Construction",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "107:398",
+          "source_text": "Manufacturing",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "407:479",
+          "source_text": "Transportation, Communications, and Other Public Utilities",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "railroad_covered_employer": "candidate_only"
+          }
+        },
+        {
+          "code": "507:698",
+          "source_text": "Wholesale and Retail Trade",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "707:718",
+          "source_text": "Finance, Insurance, and Real Estate",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "727:759",
+          "source_text": "Business and Repair Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "769:798",
+          "source_text": "Personal Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "807:809",
+          "source_text": "Entertainment and Recreation Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "828:897",
+          "source_text": "Professional and Related Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "907:937",
+          "source_text": "Public Administration",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "999",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:spouse:universe_e_unresolved_job_scope_question_f3:employee_self_or_mixed:V9189",
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f3",
+      "item": "employee_self_or_mixed",
+      "variable": "V9189",
+      "label": "F3 WORK FOR SELF?(WF-E)",
+      "start": 882,
+      "end": 882,
+      "codebook_page": 124,
+      "question": "F3",
+      "frame": "psid_wave_1983_questionnaire_employee_self_or_mixed",
+      "frame_text": "F3. Does your (Wife/friend) work for someone else, herself, or what?",
+      "universe": "F3. Does your (Wife/friend) work for someone else, herself, or what?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V9187=2 or 3); unemployed, retired, permanently disabled, housewife, student, other (V9188=3-8)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Someone else",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Both someone else and self",
+          "disposition": "substantive",
+          "meaning": "both",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Self only",
+          "disposition": "substantive",
+          "meaning": "self",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:spouse:universe_e_unresolved_job_scope_question_f4:government_level:V9190",
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f4",
+      "item": "government_level",
+      "variable": "V9190",
+      "label": "F4 WRK FOR GOVT? (WF-E)",
+      "start": 883,
+      "end": 883,
+      "codebook_page": 124,
+      "question": "F4",
+      "frame": "psid_wave_1983_questionnaire_government_level",
+      "frame_text": "F4. (In her work for someone else) does she work for the federal, state, or local\ngovernment, a private company, or what?",
+      "universe": "F4. (In her work for someone else) does she work for the federal, state, or local\ngovernment, a private company, or what?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V9187=2 or 3); unemployed, retired, permanently disabled, housewife, student, other (V9188=3-8); works for self only (V9189=3 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "federal",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "state",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "local",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "private",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:spouse:universe_e_main_job:occupation:V9194",
+      "role": "spouse",
+      "slot": "universe_e_main_job",
+      "item": "occupation",
+      "variable": "V9194",
+      "label": "F8-9 OCCUPATION  (WF-E)",
+      "start": 889,
+      "end": 891,
+      "codebook_page": 125,
+      "question": "F8",
+      "frame": "census_1970_occupation_as_documented_in_wave_1983",
+      "frame_text": "F8. What is your (Wife's/friend's) main occupation? What sort of work does she do?\nF9. What are her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "F8. What is your (Wife's/friend's) main occupation? What sort of work does she do?\nF9. What are her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, wave XIV\ndocumentation, for complete listings.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V9187=2 or 3); unemployed, retired, permanently disabled, housewife, student, other (V9188=3-8)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1:195",
+          "source_text": "Professional, Technical, and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "201:245",
+          "source_text": "Managers and Administrators, except Farm",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "260:285",
+          "source_text": "Sales Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "301:395",
+          "source_text": "Clerical and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "401:600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "601:695",
+          "source_text": "Operatives, except Transport",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "701:715",
+          "source_text": "Transport Equipment Operatives",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "740:785",
+          "source_text": "Laborers, except Farm",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "801:802",
+          "source_text": "Farmers and Farm Managers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "821:824",
+          "source_text": "Farm Laborers and Farm Foremen",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "establishes"
+          }
+        },
+        {
+          "code": "901:965",
+          "source_text": "Service Workers, except Private Household",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "980:984",
+          "source_text": "Private Household Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "domestic_service": "establishes"
+          }
+        },
+        {
+          "code": "999",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:spouse:universe_e_unresolved_job_scope_question_f10:industry:V9195",
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f10",
+      "item": "industry",
+      "variable": "V9195",
+      "label": "F10 INDUSTRY     (WF-E)",
+      "start": 892,
+      "end": 894,
+      "codebook_page": 126,
+      "question": "F10",
+      "frame": "census_1970_industry_as_documented_in_wave_1983",
+      "frame_text": "F10. What kind of business or industry is that in?\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix 2, wave XIV documentation,\nfor complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "F10. What kind of business or industry is that in?\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix 2, wave XIV documentation,\nfor complete listings.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V9187=2 or 3); unemployed, retired, permanently disabled, housewife, student, other (V9188=3-8)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "17:28",
+          "source_text": "Agriculture, Forestry, and Fisheries",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "47:57",
+          "source_text": "Mining",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "67:77",
+          "source_text": "Construction",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "107:398",
+          "source_text": "Manufacturing",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "407:479",
+          "source_text": "Transportation, Communications, and Other Public Utilities",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "railroad_covered_employer": "candidate_only"
+          }
+        },
+        {
+          "code": "507:698",
+          "source_text": "Wholesale and Retail Trade",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "707:718",
+          "source_text": "Finance, Insurance, and Real Estate",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "727:759",
+          "source_text": "Business and Repair Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "769:798",
+          "source_text": "Personal Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "807:809",
+          "source_text": "Entertainment and Recreation Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "828:897",
+          "source_text": "Professional and Related Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "907:937",
+          "source_text": "Public Administration",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "999",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:spouse:universe_e_extra_job_1:occupation:V9216",
+      "role": "spouse",
+      "slot": "universe_e_extra_job_1",
+      "item": "occupation",
+      "variable": "V9216",
+      "label": "F33 OCC-XTRA JOB (WF-E)",
+      "start": 932,
+      "end": 933,
+      "codebook_page": 132,
+      "question": "F33",
+      "frame": "psid_wave_1983_occupation_2_digit_printed_groups_with_census_1970_comparables",
+      "frame_text": "F33. What did she do?\nThe values in parentheses to the right of the code descriptions represent the comparable\n3-digit code values from the 1970 Census occupation code. See V9194 for a full\ndescription of this volume.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "F33. What did she do?\nThe values in parentheses to the right of the code descriptions represent the comparable\n3-digit code values from the 1970 Census occupation code. See V9194 for a full\ndescription of this volume.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V9187=2 or 3); unemployed, retired, permanently disabled, housewife, student, other (V9188=3-8); no extra jobs (V9215=5 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "10",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Physicians (medical & osteopathic), Dentists (062,065)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "11",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Other Medical and Paramedical: chiropractors, optometrists, pharmacists, veterinarians, nurses, therapists, healers, dieticians (except medical and dental technicians, see 16) (061,063,064,071-076)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "12",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Accountants and Auditors (001)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "13",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Teachers, Primary and Secondary Schools (including NA type) (141-145)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "14",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Teachers, College; Social Scientists; Librarians; Archivists (032-036,091-096,102-140)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "15",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Architects; Chemists; Engineers; Physical and Biological Scientists (002,006-023,042-054)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "16",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Technicians: Airplane pilots and navigators, designers, draftsmen, foresters and conservationists, embalmers, photographers, radio operators, surveyors, technicians (medical, dental, testing, n.e.c.) (003-005,025,055,080- 085,150-173,183,191)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "17",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Public Advisors: Clergymen, editors and reporters, farm and home management advisors, personnel and labor relations workers, public relations persons, publicity workers, religious, social and welfare workers (024,026,056,086,090,100-101,184,192)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "ministerial_service": "candidate_only",
+            "religious_order_service": "candidate_only"
+          }
+        },
+        {
+          "code": "19",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Professional, technical and kindred workers not listed above (174,175-182,185,190,193-195)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "20",
+          "source_text": "MANAGERS, OFFICIALS AND PROPRIETORS (EXCEPT FARM) (201- 245): Not self-employed",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "31",
+          "source_text": "MANAGERS, OFFICIALS AND PROPRIETORS (EXCEPT FARM) (201- 245): Self-employed (unincorporated businesses)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "40",
+          "source_text": "CLERICAL AND KINDRED WORKERS: Secretaries, stenographers, typists (370-372,376,391)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "41",
+          "source_text": "CLERICAL AND KINDRED WORKERS: Other Clerical Workers: agents (n.e.c.) library assistants and attendants, bank tellers, cashiers, bill collectors, ticket, station and express agents, etc., receptionists (301-364,374- 375,381,392-395)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "45",
+          "source_text": "SALES WORKERS: Retail store salesmen and sales clerks, newsboys, hucksters, peddlers, traveling salesmen, advertising agents and salesmen, insurance agents, brokers, and salesmen, etc. (260-280)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "50",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Foremen, n.e.c. (441)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "51",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Other craftsmen and kindred workers (401-440,442-580)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "52",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Government protective service workers; firemen, police, marshals, and constables (960-965)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "55",
+          "source_text": "MILITARY PERSONNEL: Members of armed forces",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
+        },
+        {
+          "code": "61",
+          "source_text": "OPERATIVES AND KINDRED WORKERS: Transport equipment operatives (701-715)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "62",
+          "source_text": "OPERATIVES AND KINDRED WORKERS: Operatives, except transport (601-695)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "70",
+          "source_text": "LABORERS: Unskilled laborers--nonfarm (740-785)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "71",
+          "source_text": "LABORERS: Farm laborers and foremen (821-824)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "establishes"
+          }
+        },
+        {
+          "code": "73",
+          "source_text": "SERVICE WORKERS: Private household workers (980-984)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "domestic_service": "establishes"
+          }
+        },
+        {
+          "code": "75",
+          "source_text": "SERVICE WORKERS: Other service workers: barbers, beauticians, manicurists, bartenders, boarding and lodging housekeepers, counter and fountain workers, housekeepers and stewards, waiters, cooks, midwives, practical nurses, babysitters, attendants in physicians' and dentists' offices (901-965 except 960-965 when work for local, state or federal government)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "80",
+          "source_text": "FARMERS AND FARM MANAGERS: Farmers (owners and tenants) and managers (except code 71) (801-802)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "99",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:spouse:universe_u_job_sought:occupation:V9229",
+      "role": "spouse",
+      "slot": "universe_u_job_sought",
+      "item": "occupation",
+      "variable": "V9229",
+      "label": "G1 OCC-JOB SOUGHT(WF-U)",
+      "start": 953,
+      "end": 954,
+      "codebook_page": 138,
+      "question": "G1",
+      "frame": "psid_wave_1983_occupation_2_digit_printed_groups_with_census_1970_comparables",
+      "frame_text": "G1. What kind of job is your (Wife/friend) looking for?\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit code values from the 1970 Census occupation code. See V9194 for a full\ndescription of this volume.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "G1. What kind of job is your (Wife/friend) looking for?\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit code values from the 1970 Census occupation code. See V9194 for a full\ndescription of this volume.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V9187=2 or 3); employed, retired, permanently disabled, housewife, student (V9188=1-2 or 4-7)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "10",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Physicians (medical & osteopathic), Dentists (062,065)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "11",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Other Medical and Paramedical: chiropractors, optometrists, pharmacists, veterinarians, nurses, therapists, healers, dieticians (except medical and dental technicians, see 16) (061,063,064,071-076)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "12",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Accountants and Auditors (001)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "13",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Teachers, Primary and Secondary Schools (including NA type) (141-145)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "15",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Architects; Chemists; Engineers; Physical and Biological Scientists (002,006-023,042-054)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "16",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Technicians: Airplane pilots and navigators, designers, draftsmen, foresters and conservationists, embalmers, photographers, radio operators, surveyors, technicians (medical, dental, testing, n.e.c.) (003-005,025,055,080- 085,150-173,183,191)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "17",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Public Advisors: Clergymen, editors and reporters, farm and home management advisors, personnel and labor relations workers, public relations persons, publicity workers, religious, social and welfare workers (024,026,056,086,090,100-101,184,192)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "ministerial_service": "candidate_only",
+            "religious_order_service": "candidate_only"
+          }
+        },
+        {
+          "code": "18",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Judges; Lawyers (030,031)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "19",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Professional, technical and kindred workers not listed above (174,175-182,185,190,193-195)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "20",
+          "source_text": "MANAGERS, OFFICIALS AND PROPRIETORS (EXCEPT FARM) (201- 245): Not self-employed",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "31",
+          "source_text": "MANAGERS, OFFICIALS AND PROPRIETORS (EXCEPT FARM) (201- 245): Self-employed (unincorporated businesses)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "40",
+          "source_text": "CLERICAL AND KINDRED WORKERS: Secretaries, stenographers, typists (370-372,376,391)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "41",
+          "source_text": "CLERICAL AND KINDRED WORKERS: Other Clerical Workers: agents (n.e.c.) library assistants and attendants, bank tellers, cashiers, bill collectors, ticket, station and express agents, etc., receptionists (301-364,374- 375,381,392-395)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "45",
+          "source_text": "SALES WORKERS: Retail store salesmen and sales clerks, newsboys, hucksters, peddlers, traveling salesmen, advertising agents and salesmen, insurance agents, brokers, and salesmen, etc. (260-280)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "50",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Foremen, n.e.c. (441)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "52",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Government protective service workers; firemen, police, marshals, and constables (960-965)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "55",
+          "source_text": "MILITARY PERSONNEL: Members of armed forces",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
+        },
+        {
+          "code": "62",
+          "source_text": "OPERATIVES AND KINDRED WORKERS: Operatives, except transport (601-695)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "70",
+          "source_text": "LABORERS: Unskilled laborers--nonfarm (740-785)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "71",
+          "source_text": "LABORERS: Farm laborers and foremen (821-824)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "73",
+          "source_text": "SERVICE WORKERS: Private household workers (980-984)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "domestic_service": "candidate_only"
+          }
+        },
+        {
+          "code": "75",
+          "source_text": "SERVICE WORKERS: Other service workers: barbers, beauticians, manicurists, bartenders, boarding and lodging housekeepers, counter and fountain workers, housekeepers and stewards, waiters, cooks, midwives, practical nurses, babysitters, attendants in physicians' and dentists' offices (901-965 except 960-965 when working for local, state, or federal government)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "80",
+          "source_text": "FARMERS AND FARM MANAGERS: Farmers (owners and tenants) and managers (except code 71) (801-802)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "99",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:spouse:universe_u_last_job:occupation:V9234",
+      "role": "spouse",
+      "slot": "universe_u_last_job",
+      "item": "occupation",
+      "variable": "V9234",
+      "label": "G6-7 OCC-LAST JOB(WF-U)",
+      "start": 960,
+      "end": 962,
+      "codebook_page": 141,
+      "question": "G6",
+      "frame": "census_1970_occupation_as_documented_in_wave_1983",
+      "frame_text": "G6. What sort of work did your (Wife/friend) do on her last job? What was her occupation?\nG7. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "G6. What sort of work did your (Wife/friend) do on her last job? What was her occupation?\nG7. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, wave XIV\ndocumentation, for complete listings.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V9187=2 or 3); employed, retired, permanently disabled, housewife, student (V9188=1-2 or 4-7); never worked (V9233=5 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1:195",
+          "source_text": "Professional, Technical, and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "201:245",
+          "source_text": "Managers and Administrators, except Farm",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "260:285",
+          "source_text": "Sales Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "301:395",
+          "source_text": "Clerical and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "401:600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "601:695",
+          "source_text": "Operatives, except Transport",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "701:715",
+          "source_text": "Transport Equipment Operatives",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "740:785",
+          "source_text": "Laborers, except Farm",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "801:802",
+          "source_text": "Farmers and Farm Managers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "821:824",
+          "source_text": "Farm Laborers and Farm Foremen",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "establishes"
+          }
+        },
+        {
+          "code": "901:965",
+          "source_text": "Service Workers, except Private Household",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "980:984",
+          "source_text": "Private Household Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "domestic_service": "establishes"
+          }
+        },
+        {
+          "code": "999",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:spouse:universe_u_last_job:industry:V9235",
+      "role": "spouse",
+      "slot": "universe_u_last_job",
+      "item": "industry",
+      "variable": "V9235",
+      "label": "G8 IND-LAST JOB  (WF-U)",
+      "start": 963,
+      "end": 965,
+      "codebook_page": 142,
+      "question": "G8",
+      "frame": "census_1970_industry_as_documented_in_wave_1983",
+      "frame_text": "G8. What kind of business or industry was that in?\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix 2, wave XIV documentation,\nfor complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "G8. What kind of business or industry was that in?\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix 2, wave XIV documentation,\nfor complete listings.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V9187=2 or 3); employed, retired, permanently disabled, housewife, student (V9188=1-2 or 4-7); never worked (V9233=5 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "17:28",
+          "source_text": "Agriculture, Forestry, and Fisheries",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "47:57",
+          "source_text": "Mining",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "67:77",
+          "source_text": "Construction",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "107:398",
+          "source_text": "Manufacturing",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "407:479",
+          "source_text": "Transportation, Communications, and Other Public Utilities",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "railroad_covered_employer": "candidate_only"
+          }
+        },
+        {
+          "code": "507:698",
+          "source_text": "Wholesale and Retail Trade",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "707:718",
+          "source_text": "Finance, Insurance, and Real Estate",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "727:759",
+          "source_text": "Business and Repair Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "769:798",
+          "source_text": "Personal Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "807:809",
+          "source_text": "Entertainment and Recreation Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "828:897",
+          "source_text": "Professional and Related Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "907:937",
+          "source_text": "Public Administration",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "999",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:spouse:universe_u_extra_job_1:occupation:V9251",
+      "role": "spouse",
+      "slot": "universe_u_extra_job_1",
+      "item": "occupation",
+      "variable": "V9251",
+      "label": "G24 OCC-XTRA JOB(W-U)",
+      "start": 989,
+      "end": 990,
+      "codebook_page": 147,
+      "question": "G24",
+      "frame": "psid_wave_1983_occupation_2_digit_printed_groups_with_census_1970_comparables",
+      "frame_text": "G24. What did she do?\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit code values from the 1970 Census occupation code. See V9234 for a full\ndescription of this volume.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "G24. What did she do?\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit code values from the 1970 Census occupation code. See V9234 for a full\ndescription of this volume.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V9187=2 or 3); employed, retired, permanently disabled, housewife, student (V9188=1-2 or 4-7); never worked (V9233=5 or 9); no extra jobs (V9250=5 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "10",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Physicians (medical & osteopathic), Dentists (062,065)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "11",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Other Medical and Paramedical: chiropractors, optometrists, pharmacists, veterinarians, nurses, therapists, healers, dieticians (except medical and dental technicians, see 16) (061,063,064,071-076)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "12",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Accountants and Auditors (001)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "13",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Teachers, Primary and Secondary Schools (including NA type) (141-145)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "14",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Teachers, College; Social Scientists; Librarians; Archivists (032-036,091-096,102-140)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "15",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Architects; Chemists; Engineers; Physical and Biological Scientists (002,006-023,042-054)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "16",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Technicians: Airplane pilots and navigators, designers, draftsmen, foresters and conservationists, embalmers, photographers, radio operators, surveyors, technicians (medical, dental, testing, n.e.c.) (003-005,025,055,080- 085,150-173,183,191)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "17",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Public Advisors: Clergymen, editors and reporters, farm and home management advisors, personnel and labor relations workers, public relations persons, publicity workers, religious, social and welfare workers (024,026,056,086,090,100-101,184,192)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "ministerial_service": "candidate_only",
+            "religious_order_service": "candidate_only"
+          }
+        },
+        {
+          "code": "18",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Judges; Lawyers (030,031)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "19",
+          "source_text": "PROFESSIONAL, TECHNICAL AND KINDRED WORKERS (001-195): Professional, technical and kindred workers not listed above (174,175-182,185,190,193-195)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "20",
+          "source_text": "MANAGERS, OFFICIALS AND PROPRIETORS (EXCEPT FARM) (201- 245): Not self-employed",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "31",
+          "source_text": "MANAGERS, OFFICIALS AND PROPRIETORS (EXCEPT FARM) (201- 245): Self-employed (unincorporated businesses)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "40",
+          "source_text": "CLERICAL AND KINDRED WORKERS: Secretaries, stenographers, typists (370-372,376,391)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "41",
+          "source_text": "CLERICAL AND KINDRED WORKERS: Other Clerical Workers: agents (n.e.c.) library assistants and attendants, bank tellers, cashiers, bill collectors, ticket, station and express agents, etc., receptionists (301-364,374- 375,381,392-395)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "45",
+          "source_text": "SALES WORKERS: Retail store salesmen and sales clerks, newsboys, hucksters, peddlers, traveling salesmen, advertising agents and salesmen, insurance agents, brokers, and salesmen, etc. (260-280)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "50",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Foremen, n.e.c. (441)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "51",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Other craftsmen and kindred workers (401-440,442-580)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "52",
+          "source_text": "CRAFTSMEN, FOREMEN, AND KINDRED WORKERS: Government protective service workers; firemen, police, marshals, and constables (960-965)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "55",
+          "source_text": "MILITARY PERSONNEL: Members of armed forces",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
+        },
+        {
+          "code": "61",
+          "source_text": "OPERATIVES AND KINDRED WORKERS: Transport equipment operatives (701-715)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "62",
+          "source_text": "OPERATIVES AND KINDRED WORKERS: Operatives, except transport (601-695)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "70",
+          "source_text": "LABORERS: Unskilled laborers--nonfarm (740-785)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "71",
+          "source_text": "LABORERS: Farm laborers and foremen (821-824)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "establishes"
+          }
+        },
+        {
+          "code": "73",
+          "source_text": "SERVICE WORKERS: Private household workers (980-984)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "domestic_service": "establishes"
+          }
+        },
+        {
+          "code": "75",
+          "source_text": "SERVICE WORKERS: Other service workers: barbers, beauticians, manicurists, bartenders, boarding and lodging housekeepers, counter and fountain workers, housekeepers and stewards, waiters, cooks, midwives, practical nurses, babysitters, attendants in physicians' and dentists' offices (901-965 except 960-965 when work for local, state or federal government)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "80",
+          "source_text": "FARMERS AND FARM MANAGERS: Farmers (owners and tenants) and managers (except code 71) (801-802)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "99",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:spouse:universe_r_unresolved_job_scope_question_h4:occupation:V9267",
+      "role": "spouse",
+      "slot": "universe_r_unresolved_job_scope_question_h4",
+      "item": "occupation",
+      "variable": "V9267",
+      "label": "H4-5 OCCUPATION  (WF-R)",
+      "start": 1014,
+      "end": 1016,
+      "codebook_page": 153,
+      "question": "H4",
+      "frame": "census_1970_occupation_as_documented_in_wave_1983",
+      "frame_text": "H4. What kind of work did she do? What was her occupation?\nH5. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "H4. What kind of work did she do? What was her occupation?\nH5. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, wave XIV\ndocumentation, for complete listings.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V9187=2 or 3); employed, unemployed (V9188=1-3); did not work for money in 1982 (V9266=5 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1:195",
+          "source_text": "Professional, Technical, and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "201:245",
+          "source_text": "Managers and Administrators, except Farm",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "260:285",
+          "source_text": "Sales Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "301:395",
+          "source_text": "Clerical and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "401:600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "601:695",
+          "source_text": "Operatives, except Transport",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "701:715",
+          "source_text": "Transport Equipment Operatives",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "740:785",
+          "source_text": "Laborers, except Farm",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "801:802",
+          "source_text": "Farmers and Farm Managers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "821:824",
+          "source_text": "Farm Laborers and Farm Foremen",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "establishes"
+          }
+        },
+        {
+          "code": "901:965",
+          "source_text": "Service Workers, except Private Household",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "980:984",
+          "source_text": "Private Household Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "domestic_service": "establishes"
+          }
+        },
+        {
+          "code": "999",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:spouse:universe_r_unresolved_job_scope_question_h6:industry:V9268",
+      "role": "spouse",
+      "slot": "universe_r_unresolved_job_scope_question_h6",
+      "item": "industry",
+      "variable": "V9268",
+      "label": "H6 INDUSTRY      (WF-R)",
+      "start": 1017,
+      "end": 1019,
+      "codebook_page": 154,
+      "question": "H6",
+      "frame": "census_1970_industry_as_documented_in_wave_1983",
+      "frame_text": "H6. What kind of business or industry was that in?\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix 2, wave XIV documentation,\nfor complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "H6. What kind of business or industry was that in?\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix 2, wave XIV documentation,\nfor complete listings.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V9187=2 or 3); employed, unemployed (V9188=1-3); did not work for money in 1982 (V9266=5 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "17:28",
+          "source_text": "Agriculture, Forestry, and Fisheries",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "47:57",
+          "source_text": "Mining",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "67:77",
+          "source_text": "Construction",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "107:398",
+          "source_text": "Manufacturing",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "407:479",
+          "source_text": "Transportation, Communications, and Other Public Utilities",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "railroad_covered_employer": "candidate_only"
+          }
+        },
+        {
+          "code": "507:698",
+          "source_text": "Wholesale and Retail Trade",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "707:718",
+          "source_text": "Finance, Insurance, and Real Estate",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "727:759",
+          "source_text": "Business and Repair Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "769:798",
+          "source_text": "Personal Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "807:809",
+          "source_text": "Entertainment and Recreation Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "828:897",
+          "source_text": "Professional and Related Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "907:937",
+          "source_text": "Public Administration",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "999",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:family:family_businesses:incorporation:V9289",
+      "role": "family",
+      "slot": "family_businesses",
+      "item": "incorporation",
+      "variable": "V9289",
+      "label": "K6 CORP/UNINCORP BUSINES",
+      "start": 1048,
+      "end": 1048,
+      "codebook_page": 159,
+      "question": "K6",
+      "frame": "psid_wave_1983_questionnaire_incorporation",
+      "frame_text": "K6. Was it a corporation or an unincorporated business, or did you have an interest in\nboth kinds?",
+      "universe": "K6. Was it a corporation or an unincorporated business, or did you have an interest in\nboth kinds?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: does not own a business (V9288=5 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Corporation",
+          "disposition": "substantive",
+          "meaning": "incorporated",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Unincorporated",
+          "disposition": "substantive",
+          "meaning": "not_incorporated",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Both",
+          "disposition": "substantive",
+          "meaning": "both",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1983:head:universe_source_questionnaire_first_job_as_labeled:occupation:V9325",
+      "role": "head",
+      "slot": "universe_source_questionnaire_first_job_as_labeled",
+      "item": "occupation",
+      "variable": "V9325",
+      "label": "M4 FIRST OCCUPATION-HD",
+      "start": 1102,
+      "end": 1102,
+      "codebook_page": 172,
+      "question": "M4",
+      "frame": "psid_wave_1983_occupation_1_digit_printed_groups",
+      "frame_text": "M4. Thinking of your (HEAD'S) first full-time regular job, what did you do?\nV9320-V9358 are asked only when the FU acquires a new Head. In cases where the Head has\nremained the same person from the previous interview, these variables have been carried\nforward from the previous year's data with no updating or other changes.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "M4. Thinking of your (HEAD'S) first full-time regular job, what did you do?\nV9320-V9358 are asked only when the FU acquires a new Head. In cases where the Head has\nremained the same person from the previous interview, these variables have been carried\nforward from the previous year's data with no updating or other changes.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: never worked",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Professional, technical, and kindred workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Managers, officials, and proprietors",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Self-employed businessmen",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Clerical and sales workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Craftsmen, foremen, and kindred workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "6",
+          "source_text": "Operatives and kindred workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Laborers and service workers, farm laborers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "Farmers and farm managers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "Miscellaneous (armed services, protective workers); NA; DK",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "source_miscellaneous_substantive_category",
+            "source_named_missing_or_unknown"
+          ],
+          "facts": {}
+        }
+      ]
+    }
+  ],
+  "absences": [
+    {
+      "role": "family",
+      "slot": "family_businesses",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "family",
+      "slot": "family_businesses",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "family",
+      "slot": "family_businesses",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "family",
+      "slot": "family_businesses",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "family",
+      "slot": "family_businesses",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "family",
+      "slot": "psid_state_code",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "family",
+      "slot": "psid_state_code",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "family",
+      "slot": "psid_state_code",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "family",
+      "slot": "psid_state_code",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "family",
+      "slot": "psid_state_code",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_extra_job_1",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_extra_job_1",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_extra_job_1",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_extra_job_1",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_extra_job_1",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_main_job",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_main_job",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_main_job",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_main_job",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_unresolved_job_scope_question_c2",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_unresolved_job_scope_question_c2",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_unresolved_job_scope_question_c2",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_unresolved_job_scope_question_c2",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_unresolved_job_scope_question_c2",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_unresolved_job_scope_question_c3",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_unresolved_job_scope_question_c3",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_unresolved_job_scope_question_c3",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_unresolved_job_scope_question_c3",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_unresolved_job_scope_question_c3",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_r_unresolved_job_scope_question_e4",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_r_unresolved_job_scope_question_e4",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_r_unresolved_job_scope_question_e4",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_r_unresolved_job_scope_question_e4",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_r_unresolved_job_scope_question_e4",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_r_unresolved_job_scope_question_e6",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_r_unresolved_job_scope_question_e6",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_r_unresolved_job_scope_question_e6",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_r_unresolved_job_scope_question_e6",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_r_unresolved_job_scope_question_e6",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_source_questionnaire_first_job_as_labeled",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_source_questionnaire_first_job_as_labeled",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_source_questionnaire_first_job_as_labeled",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_source_questionnaire_first_job_as_labeled",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_source_questionnaire_first_job_as_labeled",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_extra_job_1",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_extra_job_1",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_extra_job_1",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_extra_job_1",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_extra_job_1",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_job_sought",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_job_sought",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_job_sought",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_job_sought",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_job_sought",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_last_job",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_last_job",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_last_job",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_last_job",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_extra_job_1",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_extra_job_1",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_extra_job_1",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_extra_job_1",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_extra_job_1",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_main_job",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_main_job",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_main_job",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_main_job",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_main_job",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f10",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f10",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f10",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f10",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f10",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f3",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f3",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f3",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f3",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f3",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f4",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f4",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f4",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f4",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_unresolved_job_scope_question_f4",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_r_unresolved_job_scope_question_h4",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_r_unresolved_job_scope_question_h4",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_r_unresolved_job_scope_question_h4",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_r_unresolved_job_scope_question_h4",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_r_unresolved_job_scope_question_h4",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_r_unresolved_job_scope_question_h6",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_r_unresolved_job_scope_question_h6",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_r_unresolved_job_scope_question_h6",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_r_unresolved_job_scope_question_h6",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_r_unresolved_job_scope_question_h6",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_u_extra_job_1",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_u_extra_job_1",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_u_extra_job_1",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_u_extra_job_1",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_u_extra_job_1",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_u_job_sought",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_u_job_sought",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_u_job_sought",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_u_job_sought",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_u_job_sought",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_u_last_job",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_u_last_job",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_u_last_job",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_u_last_job",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": null,
+      "item": "incorporation",
+      "statement": "No separate head incorporation field was located in the pinned setup and codebook. This is a statement about those sources, not whether a questionnaire ever asked the item."
+    },
+    {
+      "role": "head",
+      "slot": null,
+      "item": "state_of_residence",
+      "statement": "No separate head state_of_residence field was located in the pinned setup and codebook. This is a statement about those sources, not whether a questionnaire ever asked the item."
+    },
+    {
+      "role": "spouse",
+      "slot": null,
+      "item": "incorporation",
+      "statement": "No separate spouse incorporation field was located in the pinned setup and codebook. This is a statement about those sources, not whether a questionnaire ever asked the item."
+    },
+    {
+      "role": "spouse",
+      "slot": null,
+      "item": "state_of_residence",
+      "statement": "No separate spouse state_of_residence field was located in the pinned setup and codebook. This is a statement about those sources, not whether a questionnaire ever asked the item."
+    },
+    {
+      "role": "family",
+      "slot": null,
+      "item": "government_level",
+      "statement": "No separate family government_level field was located in the pinned setup and codebook. This is a statement about those sources, not whether a questionnaire ever asked the item."
+    },
+    {
+      "role": "family",
+      "slot": null,
+      "item": "industry",
+      "statement": "No separate family industry field was located in the pinned setup and codebook. This is a statement about those sources, not whether a questionnaire ever asked the item."
+    },
+    {
+      "role": "family",
+      "slot": null,
+      "item": "occupation",
+      "statement": "No separate family occupation field was located in the pinned setup and codebook. This is a statement about those sources, not whether a questionnaire ever asked the item."
+    },
+    {
+      "role": "family",
+      "slot": null,
+      "item": "employee_self_or_mixed",
+      "statement": "No separate family employee_self_or_mixed field was located in the pinned setup and codebook. This is a statement about those sources, not whether a questionnaire ever asked the item."
+    }
+  ]
+}
