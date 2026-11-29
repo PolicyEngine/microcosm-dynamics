@@ -292,7 +292,7 @@ def _decimal_entry_year_probability(annual, share):
 
 
 def test_a_tiny_annual_risk_keeps_its_exact_share():
-    """Half of a tiny annual risk is exactly half, with no cancellation."""
+    """Half of a tiny risk rounds exactly to half, with no cancellation."""
     half = ExitTimingConvention(0.5, INVENTED)
     with np.errstate(all="raise"):
         result = half.entry_year_probability([2.0**-100])[0]
@@ -307,6 +307,52 @@ def test_a_tiny_share_keeps_the_hazard_formula_accurate():
     expected = _decimal_entry_year_probability(0.36, 2.0**-100)
     assert 0 < expected < 2.0**-100
     assert abs(result - expected) <= math.ulp(expected)
+
+
+# The host's worst error over this grid is two units of rounding. Eight leaves
+# room for another platform's ``log1p`` and ``expm1``. An approximation that
+# drops the curvature for small risks, or the cancellation near one, misses by
+# a million units or more.
+_GRID_ULPS = 8
+_GRID_ANNUAL = tuple(
+    sorted(
+        {2.0**-k for k in range(1, 61)}
+        | {1 - 2.0**-k for k in range(1, 54)}
+        | {0.01, 0.1, 0.2, 0.36, 0.75, 0.9, 0.99}
+    )
+)
+_GRID_SHARES = tuple(
+    sorted(
+        {2.0**-k for k in (100, 80, 60, 40, 30, 20, 10, 5, 3, 2, 1)}
+        | {1 - 2.0**-k for k in (2, 5, 10, 20, 30, 40, 53)}
+        | {0.01, 0.1, 0.36, 0.75}
+    )
+)
+
+
+@pytest.mark.parametrize("share", _GRID_SHARES, ids=float.hex)
+def test_entry_year_probability_tracks_the_formula_across_a_grid(share):
+    """Every invented pair on the grid stays within a few units of rounding."""
+    convention = ExitTimingConvention(share, INVENTED)
+    results = convention.entry_year_probability(_GRID_ANNUAL)
+    misses = []
+    for annual, result in zip(_GRID_ANNUAL, results, strict=True):
+        expected = _decimal_entry_year_probability(annual, share)
+        error = abs(float(result) - expected) / math.ulp(expected)
+        if error > _GRID_ULPS:
+            misses.append((annual.hex(), float(result).hex(), expected.hex()))
+    assert misses == []
+
+
+@pytest.mark.parametrize("annual", (2.0**-30, 1 - 2.0**-53), ids=float.hex)
+def test_half_share_matches_the_square_root(annual):
+    """At share one-half the formula is ``1 - sqrt(1 - annual)``."""
+    half = ExitTimingConvention(0.5, INVENTED)
+    result = half.entry_year_probability([annual])[0]
+    with localcontext() as context:
+        context.prec = 200
+        expected = float(1 - (1 - Decimal(annual)).sqrt())
+    assert abs(float(result) - expected) <= _GRID_ULPS * math.ulp(expected)
 
 
 def test_shared_columns_are_distinct():
