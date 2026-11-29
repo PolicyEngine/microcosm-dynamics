@@ -1,0 +1,35 @@
+# SSI1 pinned public sources. Store the bytes exactly as captured.
+# www.ssa.gov refused plain requests on 2026-11-06. The three SSA
+# sources use late-October 2026 Internet Archive copies, with id_ URLs
+# preserving the archived page bytes. These are existing supplied captures.
+# rulespec-us commit fe62a527af2315170d653c413345e27834a5d221.
+# URL https://web.archive.org/web/20261026012916id_/https://www.ssa.gov/oact/cola/SSIamts.html
+# HTTP 200
+2026-11-06T11:10:17Z 5dc79701ba1dfeed6181a3a0c19eb52a6526dbe36b5be38dd3dca3f2b5050d80 40029 ssa_ssiamts_wayback.html
+# URL https://www.law.cornell.edu/uscode/text/42/1382f
+# HTTP 200
+2026-11-06T11:10:18Z 58078380e67d3c31d5f11c8bdf5e906bc7f8d64e68196ed209db03c0b8778388 37179 lii_42_1382f.html
+# URL https://raw.githubusercontent.com/TheAxiomFoundation/rulespec-us/fe62a527af2315170d653c413345e27834a5d221/us/statutes/42/1382f/a.yaml
+# HTTP 200
+2026-11-06T11:10:18Z 502268310fe317b035772003201f91a2006fab334630e90ead5b2cc591433048 9640 rulespec_1382f_a.yaml
+# URL https://raw.githubusercontent.com/TheAxiomFoundation/rulespec-us/fe62a527af2315170d653c413345e27834a5d221/us/statutes/42/1382f/a.test.yaml
+# HTTP 200
+2026-11-06T11:10:18Z a62f596468b9cae9e65222fe0b67886c811d3d5c9c9f093a2e17db823e3f2681 3558 rulespec_1382f_a.test.yaml
+# URL https://raw.githubusercontent.com/TheAxiomFoundation/rulespec-us/fe62a527af2315170d653c413345e27834a5d221/us/statutes/42/1382f/c.yaml
+# HTTP 200
+2026-11-06T11:10:19Z e908d91c7e6e4c1d52c25b341e0b8ee521ec54d453ba4db9965e8815109fc73a 5027 rulespec_1382f_c.yaml
+# URL https://web.archive.org/web/20261027014124id_/https://www.ssa.gov/oact/cola/colaseries.html
+# HTTP 200
+2026-11-06T11:16:42Z 57b3d8b887b64dee9d3ec9b0e858c04913d4715d1220b7f24cadaad15f45eb57 38261 ssa_colaseries_wayback.html
+# URL https://web.archive.org/web/20261026002956id_/https://www.ssa.gov/oact/cola/SSI.html
+# HTTP 200
+2026-11-06T11:16:42Z 37de8991dd9b32d2a218ea4fc5f93014c8b52c7b615479787cc88505fb4a7f9a 34166 ssa_ssi_determination_wayback.html
+# URL https://www.law.cornell.edu/uscode/text/42/1382
+# HTTP 200
+2026-11-06T11:19:37Z 7611482b9b04a164cd37b2e117e53b2a08ce078a68e205a05f6aa66b3ec128dd 273616 lii_42_1382.html
+# URL https://www.law.cornell.edu/uscode/text/42/1382a
+# HTTP 200
+2026-11-06T11:19:37Z 74b802327646240d0a2002f69e39e02ea69edd1160586ef5e3e13ffdf29fa772 119778 lii_42_1382a.html
+# URL https://www.law.cornell.edu/uscode/text/42/415
+# HTTP 200
+2026-11-06T11:19:37Z c3262e82e8e674caf43709c522ce60760eafb0b133e1f99221ca7aa97d54ea3a 481427 lii_42_415.html

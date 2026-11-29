@@ -1,0 +1,687 @@
+"""SSI1 arithmetic and adapter checks using invented amounts and cases only."""
+
+from dataclasses import replace
+from decimal import Decimal
+from fractions import Fraction
+from inspect import Parameter, signature
+from math import prod
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from populace_dynamics.income_resources.aggregate_tables import (
+    TableStructureError,
+    parse_html,
+)
+from populace_dynamics.income_resources.ssi import (
+    parameter_evidence as evidence,
+)
+from populace_dynamics.income_resources.ssi import parameters as ssi1
+from populace_dynamics.income_resources.ssi.runner import (
+    OVERRIDABLE_PARAMETERS,
+    prepare,
+)
+
+INVENTED_ANNUAL_VALUES = st.builds(
+    Fraction,
+    st.integers(min_value=0, max_value=1_000_000),
+    st.integers(min_value=1, max_value=10_000),
+)
+INVENTED_PERCENTAGES = st.builds(
+    Fraction,
+    st.integers(min_value=0, max_value=1_000),
+    st.integers(min_value=1, max_value=100),
+)
+INVENTED_PATHS = st.lists(INVENTED_PERCENTAGES, max_size=8)
+INVENTED_SEEDS = {
+    "individual": Fraction(1199),
+    "couple": Fraction(1807),
+    "essential_person": Fraction(611),
+}
+
+
+def invented_step(percentage, *, year=2026):
+    return ssi1.COLAStep(year, percentage, ssi1.COLABasis.CPI, None)
+
+
+def invented_replay(amount, percentages):
+    results = []
+    for index, percentage in enumerate(percentages):
+        amount = ssi1.statutory_step(
+            amount, invented_step(percentage, year=2026 + index)
+        )
+        results.append(amount)
+    return results
+
+
+def assert_condition(condition, callable_, *args, **kwargs):
+    with pytest.raises(ssi1.ParameterError) as error:
+        callable_(*args, **kwargs)
+    assert error.value.condition == condition
+
+
+@pytest.mark.parametrize(
+    "unrounded",
+    [Fraction(125, 3), Decimal("41.666"), "41.666", 41],
+)
+def test_annual_amount_preserves_exact_inputs(unrounded):
+    amount = ssi1.annual_amount(unrounded)
+    assert amount.annual_unrounded == Fraction(unrounded)
+    assert amount.annual_rounded == 36
+    assert amount.monthly == 3
+
+
+@given(INVENTED_ANNUAL_VALUES, INVENTED_PERCENTAGES)
+@settings(deadline=None, derandomize=True)
+def test_rounded_amount_and_monthly_units(unrounded, percentage):
+    result = ssi1.statutory_step(
+        ssi1.annual_amount(unrounded), invented_step(percentage)
+    )
+    assert isinstance(result.annual_rounded, int)
+    assert result.annual_rounded % 12 == 0
+    assert isinstance(result.monthly, int)
+    assert result.monthly * 12 == result.annual_rounded
+    assert result.annual_rounded <= result.annual_unrounded
+    assert result.annual_unrounded - result.annual_rounded < 12
+
+
+@given(INVENTED_ANNUAL_VALUES, INVENTED_PATHS)
+@settings(deadline=None, derandomize=True)
+def test_path_matches_compound_product_without_rounding_losses(
+    unrounded, percentages
+):
+    start = ssi1.annual_amount(unrounded)
+    results = invented_replay(start, percentages)
+    for index, result in enumerate(results, start=1):
+        compound = unrounded * prod(
+            (1 + percentage / 100 for percentage in percentages[:index]),
+            start=Fraction(1),
+        )
+        assert result.annual_unrounded == compound
+        assert result.annual_rounded == (compound // 12) * 12
+    reversed_results = invented_replay(start, list(reversed(percentages)))
+    assert (results[-1] if results else start) == (
+        reversed_results[-1] if reversed_results else start
+    )
+
+
+def test_earlier_rounding_is_restored_before_the_next_increase():
+    first, second = invented_replay(ssi1.annual_amount(1199), [10, 10])
+    assert first.annual_unrounded == Fraction(13189, 10)
+    assert first.annual_rounded == 1308
+    assert second.annual_unrounded == Fraction(145079, 100)
+    assert second.annual_rounded == 1440
+
+
+@given(INVENTED_ANNUAL_VALUES)
+@settings(deadline=None, derandomize=True)
+def test_zero_percent_changes_neither_rounded_nor_carry(unrounded):
+    amount = ssi1.annual_amount(unrounded)
+    assert ssi1.statutory_step(amount, invented_step(0)) == amount
+    assert (
+        ssi1.statutory_step(
+            amount,
+            ssi1.COLAStep(2026, 0, ssi1.COLABasis.WAGE, 0),
+        )
+        == amount
+    )
+
+
+@given(
+    INVENTED_ANNUAL_VALUES,
+    st.lists(INVENTED_PERCENTAGES, min_size=1, max_size=8),
+    INVENTED_PERCENTAGES,
+    st.data(),
+)
+@settings(deadline=None, derandomize=True)
+def test_increasing_any_step_never_lowers_later_amounts(
+    unrounded, percentages, increment, data
+):
+    raised_index = data.draw(st.integers(0, len(percentages) - 1))
+    raised = list(percentages)
+    raised[raised_index] += increment
+    start = ssi1.annual_amount(unrounded)
+    baseline_results = invented_replay(start, percentages)
+    raised_results = invented_replay(start, raised)
+    for baseline, result in zip(baseline_results, raised_results, strict=True):
+        assert result.annual_unrounded >= baseline.annual_unrounded
+        assert result.annual_rounded >= baseline.annual_rounded
+        assert result.monthly >= baseline.monthly
+
+
+@given(
+    INVENTED_ANNUAL_VALUES,
+    INVENTED_PERCENTAGES,
+    INVENTED_PERCENTAGES,
+)
+@settings(deadline=None, derandomize=True)
+def test_cpi_uses_stated_percentage_and_wage_uses_the_larger(
+    unrounded, stated, cpi
+):
+    amount = ssi1.annual_amount(unrounded)
+    cpi_result = ssi1.statutory_step(amount, invented_step(stated))
+    wage_result = ssi1.statutory_step(
+        amount,
+        ssi1.COLAStep(2026, stated, ssi1.COLABasis.WAGE, cpi),
+    )
+    assert cpi_result.annual_unrounded == unrounded * (1 + stated / 100)
+    assert wage_result.annual_unrounded == unrounded * (
+        1 + max(stated, cpi) / 100
+    )
+
+
+@pytest.mark.parametrize(
+    "wage,cpi,expected", [(2, 4, 4), (4, 2, 4), (0, 2, 2)]
+)
+def test_wage_basis_branch_examples(wage, cpi, expected):
+    result = ssi1.statutory_step(
+        ssi1.annual_amount(1200),
+        ssi1.COLAStep(2026, wage, ssi1.COLABasis.WAGE, cpi),
+    )
+    assert result == ssi1.annual_amount(1200 + 12 * expected)
+
+
+def test_exact_multiple_is_not_rounded_down_again():
+    result = ssi1.statutory_step(ssi1.annual_amount(1200), invented_step(1))
+    assert result == ssi1.AnnualAmount(1212, Fraction(1212))
+    assert result.monthly == 101
+
+
+@given(INVENTED_ANNUAL_VALUES, INVENTED_PATHS)
+@settings(deadline=None, derandomize=True)
+def test_same_arguments_give_identical_results(unrounded, percentages):
+    start = ssi1.annual_amount(unrounded)
+    assert invented_replay(start, percentages) == invented_replay(
+        start, percentages
+    )
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        1.0,
+        True,
+        False,
+        float("nan"),
+        float("inf"),
+        -1,
+        "NaN",
+        "Infinity",
+        None,
+    ],
+)
+def test_invalid_unrounded_amounts_refuse(invalid):
+    assert_condition("INVALID_AMOUNT", ssi1.annual_amount, invalid)
+
+
+@pytest.mark.parametrize(
+    "rounded,unrounded",
+    [
+        (-12, Fraction(0)),
+        (True, Fraction(1)),
+        (12.0, Fraction(12)),
+        (13, Fraction(13)),
+        (24, Fraction(13)),
+        (0, Fraction(12)),
+        (12, 12.0),
+        (0, Fraction(-1)),
+    ],
+)
+def test_inconsistent_annual_amounts_refuse(rounded, unrounded):
+    assert_condition("INVALID_AMOUNT", ssi1.AnnualAmount, rounded, unrounded)
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        -1,
+        Fraction(-1, 100),
+        1.0,
+        True,
+        False,
+        float("nan"),
+        float("inf"),
+        Decimal("NaN"),
+        Decimal("Infinity"),
+        "NaN",
+        "Infinity",
+        "not a percentage",
+        None,
+    ],
+)
+def test_invalid_cola_percentages_refuse(invalid):
+    assert_condition("INVALID_PERCENTAGE", invented_step, invalid)
+
+
+@given(st.integers(max_value=-1))
+@settings(deadline=None, derandomize=True)
+def test_every_negative_percentage_refuses(negative):
+    assert_condition("INVALID_PERCENTAGE", invented_step, negative)
+
+
+@given(st.floats())
+@settings(deadline=None, derandomize=True)
+def test_every_float_percentage_refuses(value):
+    assert_condition("INVALID_PERCENTAGE", invented_step, value)
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [-1, 1.0, True, float("inf"), Decimal("NaN"), "Infinity"],
+)
+def test_invalid_wage_basis_cpi_percentages_refuse(invalid):
+    assert_condition(
+        "INVALID_PERCENTAGE",
+        ssi1.COLAStep,
+        2026,
+        1,
+        ssi1.COLABasis.WAGE,
+        invalid,
+    )
+
+
+def test_wage_basis_requires_an_explicit_cpi_percentage():
+    assert_condition(
+        "MISSING_CPI_PERCENTAGE",
+        ssi1.COLAStep,
+        2026,
+        1,
+        ssi1.COLABasis.WAGE,
+        None,
+    )
+
+
+@pytest.mark.parametrize("invalid", [None, "", "wages", 0, True])
+def test_invalid_basis_refuses(invalid):
+    assert_condition("INVALID_BASIS", ssi1.COLAStep, 2026, 1, invalid, None)
+
+
+@pytest.mark.parametrize("invalid", [True, 2026.0, "2026", None, 0, -1])
+def test_invalid_effective_year_refuses(invalid):
+    assert_condition("INVALID_YEAR", invented_step, 1, year=invalid)
+
+
+def test_cola_fields_and_last_realized_year_have_no_defaults():
+    parameters = signature(ssi1.COLAStep).parameters
+    for name in ("effective_year", "percentage", "basis", "cpi_percentage"):
+        assert parameters[name].default is Parameter.empty
+    assert (
+        signature(ssi1.project_parameters)
+        .parameters["last_realized_year"]
+        .default
+        is Parameter.empty
+    )
+    assert (
+        signature(ssi1.project_parameters).parameters["cola_path"].default
+        is Parameter.empty
+    )
+
+
+def invented_projection(percentages, *, seed_year=2026):
+    """Supply invented carries; this helper reads no published seed."""
+    steps = [
+        invented_step(percentage, year=seed_year + index)
+        for index, percentage in enumerate(percentages)
+    ]
+    with patch.object(ssi1, "seed_unrounded", return_value=INVENTED_SEEDS):
+        return ssi1.project_parameters(
+            last_realized_year=seed_year, cola_path=steps
+        )
+
+
+@pytest.mark.parametrize("seed_year", [2026, 2027])
+def test_december_cola_reaches_the_following_january(seed_year):
+    with patch.object(
+        ssi1, "seed_unrounded", return_value=INVENTED_SEEDS
+    ) as read_seed:
+        result = ssi1.project_parameters(
+            last_realized_year=seed_year,
+            cola_path=[invented_step(10, year=seed_year)],
+        )
+    read_seed.assert_called_once_with(seed_year)
+    assert [row.year for row in result] == [seed_year + 1]
+    for name, seed in INVENTED_SEEDS.items():
+        assert getattr(result[0], name) == ssi1.annual_amount(seed * 11 / 10)
+
+
+@given(INVENTED_PATHS)
+@settings(deadline=None, derandomize=True)
+def test_projection_preserves_each_series_compound_carry(percentages):
+    projected = invented_projection(percentages)
+    assert [row.year for row in projected] == list(
+        range(2027, 2027 + len(percentages))
+    )
+    for index, row in enumerate(projected, start=1):
+        multiplier = prod(
+            (1 + percentage / 100 for percentage in percentages[:index]),
+            start=Fraction(1),
+        )
+        for name, seed in INVENTED_SEEDS.items():
+            assert getattr(row, name) == ssi1.annual_amount(seed * multiplier)
+
+
+@given(INVENTED_PATHS)
+@settings(deadline=None, derandomize=True)
+def test_nominal_limits_and_exclusions_do_not_follow_any_cola_path(
+    percentages,
+):
+    projected = invented_projection(percentages)
+    for row in projected:
+        assert row.nominal == ssi1.NominalAmounts()
+        assert row.nominal.resource_individual == 2000
+        assert row.nominal.resource_couple == 3000
+        assert row.nominal.general_annual == 240
+        assert row.nominal.earned_annual == 780
+        assert row.nominal.earned_share == Fraction(1, 2)
+
+
+@given(INVENTED_PATHS)
+@settings(deadline=None, derandomize=True)
+def test_projection_order_and_iterable_form_do_not_change_results(
+    percentages,
+):
+    steps = [
+        invented_step(percentage, year=2026 + index)
+        for index, percentage in enumerate(percentages)
+    ]
+    with patch.object(ssi1, "seed_unrounded", return_value=INVENTED_SEEDS):
+        first = ssi1.project_parameters(
+            last_realized_year=2026, cola_path=steps
+        )
+        reversed_path = ssi1.project_parameters(
+            last_realized_year=2026, cola_path=reversed(steps)
+        )
+        repeated = ssi1.project_parameters(
+            last_realized_year=2026, cola_path=iter(steps)
+        )
+    assert first == reversed_path == repeated
+
+
+@given(st.integers(min_value=1, max_value=10))
+@settings(deadline=None, derandomize=True)
+def test_missing_first_or_interior_cola_year_refuses(gap):
+    for steps in (
+        [invented_step(0, year=2026 + gap)],
+        [invented_step(0), invented_step(0, year=2027 + gap)],
+    ):
+        assert_condition(
+            "MISSING_COLA_YEAR",
+            ssi1.project_parameters,
+            last_realized_year=2026,
+            cola_path=steps,
+        )
+
+
+@given(st.integers(min_value=1000, max_value=2025))
+@settings(deadline=None, derandomize=True)
+def test_cola_before_seed_refuses_instead_of_backcasting(year):
+    assert_condition(
+        "YEAR_BEFORE_SEED",
+        ssi1.project_parameters,
+        last_realized_year=2026,
+        cola_path=[invented_step(1, year=year)],
+    )
+
+
+@pytest.mark.parametrize("invalid", [True, 2026.0, "2026", None, 0, -1])
+def test_invalid_last_realized_year_refuses(invalid):
+    assert_condition(
+        "INVALID_YEAR",
+        ssi1.project_parameters,
+        last_realized_year=invalid,
+        cola_path=[],
+    )
+
+
+@given(
+    st.integers(min_value=1000, max_value=9999).filter(
+        lambda year: year not in (2026, 2027)
+    )
+)
+@settings(deadline=None, derandomize=True)
+def test_unsupported_seed_year_refuses_instead_of_selecting_another(year):
+    assert_condition(
+        "UNSUPPORTED_SEED",
+        ssi1.project_parameters,
+        last_realized_year=year,
+        cola_path=[],
+    )
+
+
+@pytest.mark.parametrize("percentages", [(1, 1), (1, 2)])
+def test_duplicate_cola_year_refuses_even_if_percentages_agree(percentages):
+    assert_condition(
+        "DUPLICATE_COLA_YEAR",
+        ssi1.project_parameters,
+        last_realized_year=2026,
+        cola_path=[invented_step(value) for value in percentages],
+    )
+
+
+def test_cola_cannot_make_a_five_digit_payment_year():
+    assert_condition(
+        "INVALID_YEAR",
+        ssi1.project_parameters,
+        last_realized_year=2026,
+        cola_path=[invented_step(1, year=9999)],
+    )
+
+
+@pytest.mark.parametrize("invalid", [None, True, 2026])
+def test_noniterable_cola_path_refuses(invalid):
+    assert_condition(
+        "INVALID_COLA_PATH",
+        ssi1.project_parameters,
+        last_realized_year=2026,
+        cola_path=invalid,
+    )
+
+
+@pytest.mark.parametrize("invalid", [None, {}, 1, "2.8"])
+def test_nonstep_path_entry_refuses(invalid):
+    assert_condition(
+        "INVALID_COLA_STEP",
+        ssi1.project_parameters,
+        last_realized_year=2026,
+        cola_path=[invalid],
+    )
+
+
+@pytest.mark.parametrize("invalid", [None, {}, 1200])
+def test_statutory_step_requires_a_carried_amount(invalid):
+    assert_condition(
+        "INVALID_AMOUNT", ssi1.statutory_step, invalid, invented_step(1)
+    )
+
+
+@pytest.mark.parametrize("invalid", [None, {}, 1])
+def test_statutory_step_requires_a_complete_step(invalid):
+    assert_condition(
+        "INVALID_COLA_STEP",
+        ssi1.statutory_step,
+        ssi1.annual_amount(1200),
+        invalid,
+    )
+
+
+@pytest.mark.parametrize("invalid", [None, {}, 1200])
+@pytest.mark.parametrize(
+    "series", ["individual", "couple", "essential_person"]
+)
+def test_projected_parameters_require_a_carry_for_every_series(
+    invalid, series
+):
+    amounts = {
+        name: ssi1.annual_amount(value)
+        for name, value in INVENTED_SEEDS.items()
+    }
+    amounts[series] = invalid
+    assert_condition(
+        "INVALID_AMOUNT", ssi1.ProjectedParameters, 2027, **amounts
+    )
+
+
+@pytest.mark.parametrize("invalid", [True, 2027.0, "2027", None, 0, 10000])
+def test_projected_parameters_require_a_valid_year(invalid):
+    assert_condition(
+        "INVALID_YEAR",
+        ssi1.ProjectedParameters,
+        invalid,
+        **{
+            name: ssi1.annual_amount(value)
+            for name, value in INVENTED_SEEDS.items()
+        },
+    )
+
+
+@given(INVENTED_ANNUAL_VALUES, INVENTED_ANNUAL_VALUES)
+@settings(deadline=None, derandomize=True)
+def test_adapter_uses_monthly_fbr_exclusions_and_stock_resources(
+    individual, couple
+):
+    projected = ssi1.ProjectedParameters(
+        2027,
+        ssi1.annual_amount(individual),
+        ssi1.annual_amount(couple),
+        ssi1.annual_amount(611),
+    )
+    overrides = ssi1.ssi0_overrides(projected)
+    assert set(overrides) == OVERRIDABLE_PARAMETERS
+    assert overrides == {
+        "gov.ssa.ssi.amount.individual": projected.individual.monthly,
+        "gov.ssa.ssi.amount.couple": projected.couple.monthly,
+        "gov.ssa.ssi.eligibility.resources.limit.individual": 2000,
+        "gov.ssa.ssi.eligibility.resources.limit.couple": 3000,
+        "gov.ssa.ssi.income.exclusions.general": 20,
+        "gov.ssa.ssi.income.exclusions.earned": 65,
+        "gov.ssa.ssi.income.exclusions.earned_share": 0.5,
+    }
+    assert overrides["gov.ssa.ssi.income.exclusions.general"] * 12 == 240
+    assert overrides["gov.ssa.ssi.income.exclusions.earned"] * 12 == 780
+
+
+def test_adapter_omits_uncertified_essential_person_amount():
+    projected = invented_projection([2])[0]
+    changed = replace(projected, essential_person=ssi1.annual_amount(120_000))
+    assert ssi1.ssi0_overrides(projected) == ssi1.ssi0_overrides(changed)
+
+
+@given(INVENTED_ANNUAL_VALUES, INVENTED_ANNUAL_VALUES)
+@settings(deadline=None, derandomize=True)
+def test_adapter_values_pass_real_prepare_on_an_invented_household(
+    individual, couple
+):
+    from .ssi_invented import invented_case
+
+    projected = ssi1.ProjectedParameters(
+        2027,
+        ssi1.annual_amount(individual),
+        ssi1.annual_amount(couple),
+        ssi1.annual_amount(611),
+    )
+    overrides = ssi1.ssi0_overrides(projected)
+    case = replace(
+        invented_case(), period=projected.year, parameter_overrides=overrides
+    )
+    job, _ = prepare(case)
+    assert job["year"] == 2027
+    assert job["reform"] == overrides
+
+
+@pytest.mark.parametrize(
+    "invalid", ["-1", "1e3", "NaN", "Infinity", "", "abc"]
+)
+def test_invented_invalid_source_number_refuses(invalid):
+    with pytest.raises(TableStructureError, match="unrecognized number"):
+        evidence._number(invalid)
+
+
+def invented_grid(*rows):
+    return tuple(
+        tuple(SimpleNamespace(text=value, flags=()) for value in row)
+        for row in rows
+    )
+
+
+@pytest.mark.parametrize("invalid_year", [None, "INVALID", "2026.0", "202"])
+def test_invented_invalid_history_year_refuses(invalid_year):
+    grid = invented_grid(
+        ("Year", "COLA", "Eligible individual", "Eligible couple"),
+        (invalid_year, "1", "100", "200"),
+    )
+    with (
+        patch.object(evidence, "_document", return_value=None),
+        patch.object(evidence, "_grids", return_value=(grid,)),
+        pytest.raises((TableStructureError, TypeError)),
+    ):
+        evidence.read_history()
+
+
+def test_invented_incomplete_history_refuses():
+    grid = invented_grid(
+        ("Year", "COLA", "Eligible individual", "Eligible couple"),
+        ("2026", "1", "100", "200"),
+    )
+    with (
+        patch.object(evidence, "_document", return_value=None),
+        patch.object(evidence, "_grids", return_value=(grid,)),
+        pytest.raises(TableStructureError, match="coverage changed"),
+    ):
+        evidence.read_history()
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_invented_incomplete_or_duplicate_cola_series_refuses(duplicate):
+    rows = [("Year", "COLA"), ("2026", "1")]
+    if duplicate:
+        rows.append(("2026", "2"))
+    grid = invented_grid(*rows)
+    with (
+        patch.object(evidence, "_document", return_value=None),
+        patch.object(evidence, "_grids", return_value=(grid,)),
+        pytest.raises(
+            TableStructureError,
+            match="duplicated" if duplicate else "coverage changed",
+        ),
+    ):
+        evidence.read_cola_series()
+
+
+@pytest.mark.parametrize(
+    "problem", ["missing", "duplicate", "headings", "series"]
+)
+def test_invented_seed_table_structure_changes_refuse(problem):
+    grid = invented_grid(
+        ("Recipient", "Annual", "Annual", "Monthly"),
+        ("Recipient", "2026", "2027", "2027"),
+        ("Eligible individual", "1200", "1212", "101"),
+        ("Eligible couple", "1800", "1812", "151"),
+        ("Essential person", "600", "612", "51"),
+    )
+    grids = (grid,)
+    if problem == "missing":
+        grids = ()
+    elif problem == "duplicate":
+        grids = (grid, grid)
+    elif problem == "headings":
+        grid[1][1].text = "2025"
+    else:
+        grids = (grid[:-1],)
+    with (
+        patch.object(evidence, "_document", return_value=None),
+        patch.object(evidence, "_grids", return_value=grids),
+        pytest.raises(TableStructureError),
+    ):
+        evidence.seed_unrounded(2026)
+
+
+def test_invented_missing_source_note_refuses():
+    document = parse_html(b"<p>INVENTED source without a required note.</p>")
+    with (
+        patch.object(evidence, "_document", return_value=document),
+        pytest.raises(TableStructureError, match="source note is missing"),
+    ):
+        evidence.evidence_notes()

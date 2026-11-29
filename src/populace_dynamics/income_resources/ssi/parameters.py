@@ -1,0 +1,410 @@
+"""SSI1 parameters under 42 U.S.C. 1382f(a), without computing SSI.
+
+Each amount carries its own exact ``Fraction`` annual value. Paragraph (1)
+restores the prior rounding loss; paragraph (2) increases that restored
+amount, then floors it to a multiple of $12. Percentages are percentage
+points (``"2.8"`` means 2.8 percent), never binary floats. A COLA effective
+in December Y supplies the amounts payable from January Y + 1. Callers
+must select the last realized year (2026 or 2027) and every COLA input.
+SSA's captured determination table supplies each seed's unrounded amount.
+
+Invariants, checked by examples, Hypothesis and captured-source replays:
+* Rounded annual amounts are multiples of $12; monthly amounts are whole
+  dollars equal to annual rounded / 12.
+* Rounded <= unrounded, with a gap less than $12.
+* Path independence: the unrounded result equals the seed times the
+  compound product; only that result determines the rounded amount.
+* Rounding never compounds: a prior rounding loss cannot reduce later
+  unrounded amounts. A zero effective percentage changes neither amount.
+* Raising any effective percentage never lowers a later amount.
+* CPI uses the stated percentage; wage uses the larger of wage and CPI.
+* Nominal resource limits and income exclusions never follow COLAs.
+* Frozen supplements retain identical D4 cells, missing values, flags and
+  named date alternatives in every projected year, with the assumption
+  STATE_SUPPLEMENTS_FROZEN_AT_LAST_REALIZED_YEAR on each result.
+* Identical arguments give identical results. Invalid amounts, percentages,
+  years, bases, missing CPI inputs and discontinuous paths refuse by name;
+  no required argument falls back to a default.
+* SSI0 adapter keys equal its certified OVERRIDABLE_PARAMETERS. FBR and
+  income exclusions use monthly dollars, resources use stock dollars, and
+  earned_share is one-half. The essential-person amount has no certified
+  override and is omitted. Supplements have no certified override either.
+* Published monthly individual/couple history matches January 1984–2027;
+  1975–1983 have different rounding/effective-month rules and are excluded
+  from that replay. SSA's 2026 to 2027 unrounded values match to the cent.
+  The long replay's cent-level carry difference remains a stated limit:
+  SSA's own unrounded carry is not published year by year in the captures.
+
+Nominal amounts come from the pinned Cornell LII captures: 42 U.S.C.
+1382(a)(3)(A)–(B), $3,000/$2,000 from January 1, 1989;
+1382a(b)(2)(A), $240 per year; and 1382a(b)(4)(C), $780 per year plus
+one-half of remaining earned income. SSI0's certified monthly scale is
+shown in its inventory and invented policy fixture. This module does not
+select eligibility, compute countable income or calculate a benefit.
+
+Frozen POMS cells describe federally administered SI 01415 charts only.
+Their source year and effective dates remain unchanged; ``year`` on the
+wrapper is the projection year. Published FBR/total columns remain source
+context, not projected federal amounts. No source amount is logged.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from decimal import Decimal
+from enum import Enum
+from fractions import Fraction
+from pathlib import Path
+
+from ..aggregate_poms import (
+    poms_code_alternatives,
+    poms_living_arrangements,
+)
+from ..aggregate_tables import (
+    AggregateCell,
+    TableSpec,
+    parse_table,
+    read_verified,
+)
+
+STATE_SUPPLEMENTS_FROZEN_AT_LAST_REALIZED_YEAR = (
+    "STATE_SUPPLEMENTS_FROZEN_AT_LAST_REALIZED_YEAR"
+)
+_ROOT = Path(__file__).resolve().parents[4]
+_POMS_REGISTRY = Path(
+    "data/external/snapshots/income_resources_d4_v1/poms_registry.json"
+)
+Exact = int | str | Decimal | Fraction
+
+
+class ParameterError(ValueError):
+    """A named refusal, with no inferred replacement input."""
+
+    def __init__(self, condition: str, detail: str):
+        self.condition = condition
+        super().__init__(f"{condition}: {detail}")
+
+
+def _exact(value: Exact, condition: str) -> Fraction:
+    if isinstance(value, bool) or not isinstance(
+        value, (int, str, Decimal, Fraction)
+    ):
+        raise ParameterError(condition, "Supply a finite exact value")
+    if isinstance(value, Decimal) and not value.is_finite():
+        raise ParameterError(condition, "Supply a finite exact value")
+    try:
+        number = Fraction(value)
+    except (ValueError, ZeroDivisionError, OverflowError) as exc:
+        raise ParameterError(condition, "Supply a finite exact value") from exc
+    if number < 0:
+        raise ParameterError(condition, "Negative values are unsupported")
+    return number
+
+
+def _year(value: int) -> int:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or not (1000 <= value <= 9999)
+    ):
+        raise ParameterError(
+            "INVALID_YEAR", "Supply a four-digit integer year"
+        )
+    return value
+
+
+class COLABasis(str, Enum):
+    CPI = "cpi"
+    WAGE = "wage"
+
+
+@dataclass(frozen=True)
+class COLAStep:
+    """An increase effective in December, with every basis input explicit."""
+
+    effective_year: int
+    percentage: Exact
+    basis: COLABasis | str
+    cpi_percentage: Exact | None
+
+    def __post_init__(self):
+        _year(self.effective_year)
+        object.__setattr__(
+            self, "percentage", _exact(self.percentage, "INVALID_PERCENTAGE")
+        )
+        try:
+            basis = COLABasis(self.basis)
+        except (ValueError, TypeError) as exc:
+            raise ParameterError("INVALID_BASIS", "Name CPI or wage") from exc
+        object.__setattr__(self, "basis", basis)
+        if self.cpi_percentage is None:
+            if basis == COLABasis.WAGE:
+                raise ParameterError(
+                    "MISSING_CPI_PERCENTAGE", "Wage basis requires CPI"
+                )
+        else:
+            object.__setattr__(
+                self,
+                "cpi_percentage",
+                _exact(self.cpi_percentage, "INVALID_PERCENTAGE"),
+            )
+
+    @property
+    def effective_percentage(self) -> Fraction:
+        if self.basis == COLABasis.WAGE:
+            return max(self.percentage, self.cpi_percentage)
+        return self.percentage
+
+
+@dataclass(frozen=True)
+class AnnualAmount:
+    """One listed amount's rounded dollars and separate unrounded carry."""
+
+    annual_rounded: int
+    annual_unrounded: Exact
+
+    def __post_init__(self):
+        unrounded = _exact(self.annual_unrounded, "INVALID_AMOUNT")
+        rounded = self.annual_rounded
+        if (
+            isinstance(rounded, bool)
+            or not isinstance(rounded, int)
+            or rounded < 0
+            or rounded % 12
+            or not 0 <= unrounded - rounded < 12
+        ):
+            raise ParameterError(
+                "INVALID_AMOUNT", "Rounded annual dollars must floor the carry"
+            )
+        object.__setattr__(self, "annual_unrounded", unrounded)
+
+    @property
+    def monthly(self) -> int:
+        return self.annual_rounded // 12
+
+
+def annual_amount(unrounded: Exact) -> AnnualAmount:
+    """Floor an exact annual amount once, retaining its entire carry."""
+    value = _exact(unrounded, "INVALID_AMOUNT")
+    return AnnualAmount((value // 12) * 12, value)
+
+
+def statutory_step(amount: AnnualAmount, cola: COLAStep) -> AnnualAmount:
+    """Apply both paragraphs of 1382f(a) to one separately carried amount."""
+    if not isinstance(amount, AnnualAmount):
+        raise ParameterError("INVALID_AMOUNT", "Supply an AnnualAmount")
+    if not isinstance(cola, COLAStep):
+        raise ParameterError("INVALID_COLA_STEP", "Supply a complete COLAStep")
+    percentage = cola.effective_percentage
+    if percentage == 0:
+        return amount
+    # (1) rounded + (unrounded - rounded) restores the entire prior loss.
+    restored = amount.annual_rounded + (
+        amount.annual_unrounded - amount.annual_rounded
+    )
+    # (2) Increase first, then floor. The carry is never floored or quantized.
+    return annual_amount(restored * (1 + percentage / 100))
+
+
+@dataclass(frozen=True)
+class NominalAmounts:
+    """Statutory dollar amounts fixed since 1989, with annual exclusions."""
+
+    resource_individual: int = field(default=2000, init=False)
+    resource_couple: int = field(default=3000, init=False)
+    general_annual: int = field(default=240, init=False)
+    earned_annual: int = field(default=780, init=False)
+    earned_share: Fraction = field(default=Fraction(1, 2), init=False)
+
+
+@dataclass(frozen=True)
+class ProjectedParameters:
+    year: int
+    individual: AnnualAmount
+    couple: AnnualAmount
+    essential_person: AnnualAmount
+    nominal: NominalAmounts = field(default_factory=NominalAmounts, init=False)
+
+    def __post_init__(self):
+        _year(self.year)
+        if not all(
+            isinstance(value, AnnualAmount)
+            for value in (self.individual, self.couple, self.essential_person)
+        ):
+            raise ParameterError(
+                "INVALID_AMOUNT", "Each series needs its carry"
+            )
+
+
+def seed_unrounded(year: int) -> Mapping[str, Fraction]:
+    """Read SSA's verified published seed; kept separate for invented tests."""
+    from .parameter_evidence import seed_unrounded as read_seed
+
+    return read_seed(year)
+
+
+def project_parameters(
+    *, last_realized_year: int, cola_path: Iterable[COLAStep]
+) -> tuple[ProjectedParameters, ...]:
+    """Return later January amounts on a contiguous December COLA path.
+
+    The path may be supplied in any order; repeated or missing effective
+    years refuse. No backcast or implicit zero-COLA year is inserted.
+    """
+    _year(last_realized_year)
+    if last_realized_year not in (2026, 2027):
+        raise ParameterError("UNSUPPORTED_SEED", "Select SSA 2026 or 2027")
+    try:
+        steps = tuple(cola_path)
+    except TypeError as exc:
+        raise ParameterError(
+            "INVALID_COLA_PATH", "Supply explicit steps"
+        ) from exc
+    by_year = {}
+    for step in steps:
+        if not isinstance(step, COLAStep):
+            raise ParameterError("INVALID_COLA_STEP", "Supply complete steps")
+        if step.effective_year < last_realized_year:
+            raise ParameterError("YEAR_BEFORE_SEED", "No COLA before the seed")
+        _year(step.effective_year + 1)
+        if step.effective_year in by_year:
+            raise ParameterError("DUPLICATE_COLA_YEAR", "One COLA per year")
+        by_year[step.effective_year] = step
+    ordered = sorted(by_year)
+    if ordered and ordered != list(range(last_realized_year, ordered[-1] + 1)):
+        raise ParameterError("MISSING_COLA_YEAR", "Every year needs a COLA")
+    seeds = seed_unrounded(last_realized_year)
+    amounts = {
+        name: annual_amount(seeds[name])
+        for name in ("individual", "couple", "essential_person")
+    }
+    output = []
+    for year in ordered:
+        amounts = {
+            name: statutory_step(amount, by_year[year])
+            for name, amount in amounts.items()
+        }
+        output.append(ProjectedParameters(year + 1, **amounts))
+    return tuple(output)
+
+
+def ssi0_overrides(parameters: ProjectedParameters) -> dict[str, int | float]:
+    """Return all seven certified SSI0 scalars in the engine's monthly scale."""
+    nominal = parameters.nominal
+    return {
+        "gov.ssa.ssi.amount.individual": parameters.individual.monthly,
+        "gov.ssa.ssi.amount.couple": parameters.couple.monthly,
+        "gov.ssa.ssi.eligibility.resources.limit.individual": nominal.resource_individual,
+        "gov.ssa.ssi.eligibility.resources.limit.couple": nominal.resource_couple,
+        "gov.ssa.ssi.income.exclusions.general": nominal.general_annual // 12,
+        "gov.ssa.ssi.income.exclusions.earned": nominal.earned_annual // 12,
+        # One-half has an exact binary representation and is JSON-compatible.
+        "gov.ssa.ssi.income.exclusions.earned_share": float(
+            nominal.earned_share
+        ),
+    }
+
+
+@dataclass(frozen=True)
+class FrozenSupplementTable:
+    """Unmodified D4 cells and unresolved choices, never a chosen date."""
+
+    table: str
+    cells: tuple[AggregateCell, ...] = field(repr=False)
+    date_options: tuple[tuple[str, str | None], ...]
+    living_arrangement_definition: str | None = field(repr=False)
+
+
+@dataclass(frozen=True)
+class FrozenSupplements:
+    year: int
+    last_realized_year: int
+    state: str
+    claimant_type: str
+    code: str
+    tables: tuple[FrozenSupplementTable, ...]
+    assumptions: tuple[str, ...] = field(
+        default=(STATE_SUPPLEMENTS_FROZEN_AT_LAST_REALIZED_YEAR,), init=False
+    )
+
+    @property
+    def cells(self) -> tuple[AggregateCell, ...]:
+        return tuple(cell for table in self.tables for cell in table.cells)
+
+
+def frozen_state_supplements(
+    *,
+    last_realized_year: int,
+    year: int,
+    state: str,
+    claimant_type: str,
+    code: str,
+    root: Path | None = None,
+) -> FrozenSupplements:
+    """Expose only the last realized year's represented State/code charts.
+
+    No earlier chart supplies a missing state, claimant or code. Undefined
+    living-arrangement definitions remain None when D4 leaves them open.
+    Cells retain their original year, missing values, footnotes and dates.
+    """
+    _year(last_realized_year)
+    _year(year)
+    if year < last_realized_year:
+        raise ParameterError("YEAR_BEFORE_SEED", "No supplement backcast")
+    if not all(isinstance(v, str) and v for v in (state, claimant_type, code)):
+        raise ParameterError(
+            "STATE_SUPPLEMENT_UNAVAILABLE", "Name a chart/code"
+        )
+    directory = root if root is not None else _ROOT
+    # Read only D4 part 1, without loading unrelated registry fragments.
+    entries = json.loads((directory / _POMS_REGISTRY).read_text())
+    specs = []
+    for entry in entries:
+        selector = entry.get("selector", {})
+        if (
+            entry.get("parser") != "poms"
+            or entry.get("record_kind", "table") != "table"
+            or selector.get("nominal_year") != last_realized_year
+            or selector.get("state") != state
+            or selector.get("claimant_type") != claimant_type
+        ):
+            continue
+        entry = dict(entry)
+        for key in ("units", "years", "geography"):
+            entry[key] = tuple(entry[key])
+        specs.append(TableSpec(**entry))
+    tables = []
+    for spec in specs:
+        payload = read_verified(spec, directory)
+        cells = parse_table(spec, directory)
+        selected = []
+        for cell in cells:
+            components = cell.row_key.split(" | ")
+            state_codes = [
+                part.removeprefix("State OS code=")
+                for part in components
+                if part.startswith("State OS code=")
+            ]
+            if any(code in poms_code_alternatives(c) for c in state_codes):
+                selected.append(cell)
+        if selected:
+            definitions = poms_living_arrangements(spec, payload)
+            tables.append(
+                FrozenSupplementTable(
+                    spec.identifier,
+                    tuple(selected),
+                    tuple(spec.selector.get("date_options", {}).items()),
+                    definitions.get(code),
+                )
+            )
+    if not tables:
+        raise ParameterError(
+            "STATE_SUPPLEMENT_UNAVAILABLE",
+            "No federally administered chart for that realized year/state/code; "
+            "state-administered programs are not represented",
+        )
+    return FrozenSupplements(
+        year, last_realized_year, state, claimant_type, code, tuple(tables)
+    )
