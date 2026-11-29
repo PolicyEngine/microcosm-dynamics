@@ -1,6 +1,7 @@
 """Invented conventions for the demographic phase's shared inputs (§§5.4, 8)."""
 
 import math
+from decimal import Decimal, localcontext
 from types import MappingProxyType
 
 import numpy as np
@@ -263,8 +264,9 @@ def test_a_platform_rounding_high_cannot_lift_a_result_past_the_annual(
     assert convention.entry_year_probability([0.7])[0] == 0.7
 
 
-def test_a_certain_exit_stays_certain_at_any_positive_share():
-    convention = ExitTimingConvention(0.25, INVENTED)
+@pytest.mark.parametrize("share", (2.0**-1074, 2.0**-100, 0.25, 1 - 2.0**-53))
+def test_a_certain_exit_stays_certain_at_any_positive_share(share):
+    convention = ExitTimingConvention(share, INVENTED)
     with np.errstate(all="raise"):
         assert convention.entry_year_probability([1.0])[0] == 1.0
 
@@ -275,6 +277,36 @@ def test_entry_year_probability_reads_a_constant_hazard():
     once = half.entry_year_probability([0.36])[0]
     assert once == pytest.approx(0.2)
     assert 1 - (1 - once) ** 2 == pytest.approx(0.36)
+
+
+def _decimal_entry_year_probability(annual, share):
+    """Return ``1 - (1 - annual) ** share`` from 200-digit arithmetic.
+
+    Both floats convert to decimals exactly, so the only rounding of note is
+    the final conversion back to a float, which Python rounds correctly.
+    """
+    with localcontext() as context:
+        context.prec = 200
+        hazard = (1 - Decimal(annual)).ln() * Decimal(share)
+        return float(1 - hazard.exp())
+
+
+def test_a_tiny_annual_risk_keeps_its_exact_share():
+    """Half of a tiny annual risk is exactly half, with no cancellation."""
+    half = ExitTimingConvention(0.5, INVENTED)
+    with np.errstate(all="raise"):
+        result = half.entry_year_probability([2.0**-100])[0]
+    assert result == 2.0**-101
+    assert _decimal_entry_year_probability(2.0**-100, 0.5) == 2.0**-101
+
+
+def test_a_tiny_share_keeps_the_hazard_formula_accurate():
+    """A tiny share of an ordinary risk stays within one unit of rounding."""
+    tiny = ExitTimingConvention(2.0**-100, INVENTED)
+    result = tiny.entry_year_probability([0.36])[0]
+    expected = _decimal_entry_year_probability(0.36, 2.0**-100)
+    assert 0 < expected < 2.0**-100
+    assert abs(result - expected) <= math.ulp(expected)
 
 
 def test_shared_columns_are_distinct():
