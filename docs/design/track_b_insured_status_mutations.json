@@ -16686,5 +16686,163 @@
     "tests/test_track_b_insured_status_status_stress.py": "882e3b1f0a1c91fd126d8ba85da50fd7672b475b13b81eb48e132d470cd27bed"
   },
   "round_24_replay": "Write round_24_runner_source to scratch/review/run_round24_named.py. For each round_24_mutations record, write name/source_sha256/changes to its spec_path, then execute its exact command at d30e4426. Mutations apply only in memory.",
-  "round_24_final_source_sha256": "7d2d202b02bfcc14ee4d988cb35bef8706bf28de7af494fd6bad2f674ca80c89"
+  "round_24_final_source_sha256": "7d2d202b02bfcc14ee4d988cb35bef8706bf28de7af494fd6bad2f674ca80c89",
+  "b1_placement_mutations": [
+    {
+      "changes": [
+        {
+          "before": "                if _pre1956_counts_on_every_placement(\n                    earlier, lower, first, month, exit_month\n                ):\n                    return None\n",
+          "after": "                if True:\n                    return None\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/review/b1/b1_every_placement_skipped.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/review/b1/hyp/b1_every_placement_skipped python scratch/review/run_round24_named.py -p no:xdist -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.DISABILITY]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.DISABILITY]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[True-False-InsuredTest.DISABILITY]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19400-start0]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19400-start1]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19401-start1]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[2-qcs_19400-start0]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[2-qcs_19400-start1]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[2-qcs_19401-start1]"
+      ],
+      "log": "scratch/review/b1/b1_every_placement_skipped.log",
+      "name": "b1_every_placement_skipped",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a582187be890732bee2bd3873967b848c1a0207675de5d6d94f0a5aa64f16396",
+      "spec_path": "scratch/review/b1/b1_every_placement_skipped.json"
+    },
+    {
+      "changes": [
+        {
+          "before": "        if count and 1951 <= year <= quarter // 4\n",
+          "after": "        if count and 1951 <= year < quarter // 4\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/review/b1/b1_placement_skips_the_start_year.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/review/b1/hyp/b1_placement_skips_the_start_year python scratch/review/run_round24_named.py -p no:xdist -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.DISABILITY]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.DISABILITY]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[True-False-InsuredTest.DISABILITY]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19400-start0]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19400-start1]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19401-start1]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[2-qcs_19400-start0]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[2-qcs_19400-start1]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[2-qcs_19401-start1]"
+      ],
+      "log": "scratch/review/b1/b1_placement_skips_the_start_year.log",
+      "name": "b1_placement_skips_the_start_year",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a582187be890732bee2bd3873967b848c1a0207675de5d6d94f0a5aa64f16396",
+      "spec_path": "scratch/review/b1/b1_placement_skips_the_start_year.json"
+    },
+    {
+      "changes": [
+        {
+          "before": "    rows, _ = _world(person, credits, _qid(month), exit_month, False)\n    years = sorted(\n",
+          "after": "    rows, _ = _world(person, credits, quarter, exit_month, False)\n    years = sorted(\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/review/b1/b1_placement_world_stops_at_the_start.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/review/b1/hyp/b1_placement_world_stops_at_the_start python scratch/review/run_round24_named.py -p no:xdist -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.DISABILITY]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.DISABILITY]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[True-False-InsuredTest.DISABILITY]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19400-start0]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[2-qcs_19400-start0]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[2-qcs_19400-start1]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[2-qcs_19401-start1]"
+      ],
+      "log": "scratch/review/b1/b1_placement_world_stops_at_the_start.log",
+      "name": "b1_placement_world_stops_at_the_start",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a582187be890732bee2bd3873967b848c1a0207675de5d6d94f0a5aa64f16396",
+      "spec_path": "scratch/review/b1/b1_placement_world_stops_at_the_start.json"
+    },
+    {
+      "changes": [
+        {
+          "before": "        if not _pre1956_counts(person, filling, quarter, exit_month):\n            return False\n    return True\n",
+          "after": "        if _pre1956_counts(person, filling, quarter, exit_month):\n            return True\n    return False\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/review/b1/b1_some_placement_suffices.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/review/b1/hyp/b1_some_placement_suffices python scratch/review/run_round24_named.py -p no:xdist -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.DISABILITY]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.DISABILITY]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[True-False-InsuredTest.DISABILITY]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19400-start0]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19400-start1]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19401-start1]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[2-qcs_19400-start0]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[2-qcs_19400-start1]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[2-qcs_19401-start1]"
+      ],
+      "log": "scratch/review/b1/b1_some_placement_suffices.log",
+      "name": "b1_some_placement_suffices",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a582187be890732bee2bd3873967b848c1a0207675de5d6d94f0a5aa64f16396",
+      "spec_path": "scratch/review/b1/b1_some_placement_suffices.json"
+    },
+    {
+      "changes": [
+        {
+          "before": "                _refuse(\n                    InsuredUnsupportedReason.DISABILITY_BEFORE_1956,\n                    \"Annual placement decides whether RS00301.480 began a \"\n",
+          "after": "                _refuse(\n                    InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,\n                    \"Annual placement decides whether RS00301.480 began a \"\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/review/b1/b1_refusal_names_assignment.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/review/b1/hyp/b1_refusal_names_assignment python scratch/review/run_round24_named.py -p no:xdist -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.DISABILITY]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.DISABILITY]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[True-False-InsuredTest.DISABILITY]"
+      ],
+      "log": "scratch/review/b1/b1_refusal_names_assignment.log",
+      "name": "b1_refusal_names_assignment",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a582187be890732bee2bd3873967b848c1a0207675de5d6d94f0a5aa64f16396",
+      "spec_path": "scratch/review/b1/b1_refusal_names_assignment.json"
+    }
+  ],
+  "b1_placement_note": "The audit of ecbee31e found that _prior_basis returned None for a pre-1956 prior that only some annual placement begins. These five mutations each undo one part of the fix in _pre1956_counts_on_every_placement or its call. Each ran against this source and failed a named test in tests/test_track_b_insured_status_b1_placement.py, with no restricted open and no subprocess.",
+  "b1_placement_test_sha256": "ea33ac6aa755b3ae37f96fec2b93e27d79f1fe307e4290ffc6745f0b5777af68",
+  "b1_placement_replay": "Write round_24_runner_source to scratch/review/run_round24_named.py. For each b1_placement_mutations record, write name/source_sha256/changes to its spec_path, then execute its exact command under bash at the final source. Each command's python names an interpreter with the repository's dev dependencies; these runs used the repository's .venv. Mutations apply only in memory.",
+  "b1_placement_final_source_sha256": "a582187be890732bee2bd3873967b848c1a0207675de5d6d94f0a5aa64f16396"
 }
