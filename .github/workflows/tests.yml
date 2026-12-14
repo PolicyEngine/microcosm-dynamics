@@ -20,14 +20,11 @@ jobs:
     # With a fresh .test_durations the four shards' test sessions took 21 to
     # 33 minutes (run 38006981101, 2026-10-10). A shard far above that
     # suggests the file has gone stale: refresh it as
-    # described below. The usual cap is 90 minutes, 15 over the 75 the
-    # slowest shard took before that refresh, and it frees a hung shard's
-    # runner after 1.5 h instead of GitHub's 6 h default. A shard that times
-    # out uploads no durations, so if one ever does, raise the cap for the
-    # refresh run. On 2026-12-14 shard 2 took 83 minutes and then reached
-    # the 90-minute cap, on master's push run 49305801803 as well, so the
-    # cap is 150 until the refresh. The refresh PR sets it back to 90.
-    timeout-minutes: 150
+    # described below. The cap leaves 15 minutes over the 75 the slowest
+    # shard took before that refresh, and frees a hung shard's runner after
+    # 1.5 h instead of GitHub's 6 h default. A shard that times out uploads
+    # no durations, so if one ever does, raise the cap for the refresh run.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
