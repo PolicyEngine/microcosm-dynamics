@@ -284,7 +284,8 @@ def _decimal_entry_year_probability(annual, share, digits=200):
 
     Both floats convert to decimals exactly, so the only rounding of note is
     the final conversion back to a float, which Python rounds correctly, as
-    long as ``digits`` resolves ``1 - annual``.
+    long as ``digits`` leaves enough significant digits in both ``1 - annual``
+    and ``1 - exp(hazard)``. Either subtraction can cancel.
     """
     with localcontext() as context:
         context.prec = digits
@@ -346,14 +347,36 @@ def test_entry_year_probability_tracks_the_formula_across_a_grid(share):
     assert misses == []
 
 
-# Each pair sits where a shortcut for one region would escape the grid: a
-# share between its two nearest to one, an annual risk far below its smallest,
-# and a share far below its smallest. Resolving ``1 - 2**-1000`` takes over
+# Each pair sits where a shortcut for one region would escape the grid and the
+# checks above. Two shares lie between the grid's two nearest to one, the
+# second only 3 * 2**-51 short of one. Two annual risks lie below the grid's
+# smallest, one of them subnormal, and two shares below its smallest. The
+# grid's small values are powers of two, which survive a cast to float32, so
+# one risk and one share sit a part in 2**28 off a power of two. Resolving
+# ``1 - 2**-1000``, or ``1 - exp(hazard)`` at a share of 2**-1000, takes over
 # 300 digits, so the oracle uses 1,100.
 @pytest.mark.parametrize(
     "annual, share",
-    ((2.0**-30, 1 - 2.0**-48), (2.0**-1000, 0.5), (0.36, 2.0**-150)),
-    ids=("share-near-one", "annual-below-grid", "share-below-grid"),
+    (
+        (2.0**-30, 1 - 2.0**-48),
+        (2.0**-30, 1 - 3 * 2.0**-51),
+        (2.0**-1000, 0.5),
+        (2.0**-1023, 0.5),
+        (0.36, 2.0**-150),
+        (0.5, 2.0**-1000),
+        (0.36, 2.0**-70 * (1 + 2.0**-28)),
+        (2.0**-30 * (1 + 2.0**-28), 0.5),
+    ),
+    ids=(
+        "share-near-one",
+        "share-nearer-one",
+        "annual-below-grid",
+        "annual-subnormal",
+        "share-below-grid",
+        "share-far-below-grid",
+        "share-off-a-power-of-two",
+        "annual-off-a-power-of-two",
+    ),
 )
 def test_entry_year_probability_holds_off_the_grid(annual, share):
     """Off-grid regions keep the formula's accuracy, not a shortcut's."""
