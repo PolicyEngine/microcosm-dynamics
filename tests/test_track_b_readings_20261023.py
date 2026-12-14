@@ -15,11 +15,14 @@ capture as ``source_text`` normalizes it, with each run of whitespace in
 the capture read as one space. Reads: every test here runs with ``Path.open``
 and ``Path``'s listings patched (``track_b_reads_only``) to fail on
 anything but the Track B package, the notes named ``track_b_*.md`` and the
-statute captures. A direct ``open()`` or ``os`` listing would pass it.
+statute captures. The guard misses a direct ``open()``, an ``os`` listing,
+a read at import and a read through a ``Path`` method saved before a test
+starts.
 """
 
 import fnmatch
 import html
+import os
 import re
 import unicodedata
 from pathlib import Path
@@ -83,8 +86,10 @@ ID = r"us:oasdi-[a-z0-9]+(?:-[a-z0-9]+)*"
 #: The one marker form, with exactly this spelling, case and spacing. Its
 #: id ends at a colon, whitespace or the end of the file.
 MARKER = re.compile(rf"# Source conflict ({ID})(?=:|\s|$)")
-#: What a scanned file may hold only inside a marker, in any case. A
-#: letter here is one of A to Z, and a digit one of 0 to 9.
+#: What a scanned file may hold only inside a marker, in any case. The
+#: words match case-insensitively under Python's Unicode rules, so "\u017f"
+#: reads as "s" and "\u0131" as "i". A letter or digit beside them is one
+#: of A to Z or 0 to 9.
 STRAYS = (
     # "source" or "sources", with no letter just before it, then
     # "conflict", with nothing but whitespace, "#", "-" or "_" between.
@@ -121,12 +126,14 @@ HTML_HEADINGS = tuple(
     )
     for tag in TAG_ENDS
 )
-#: What the first two ``_letters`` readings remove: HTML tags, a "<" with
-#: at least one character before the ">" that ``TAG_ENDS`` ends it at, and
-#: Markdown link targets, a "(...)" or "[...]" right after a "]", each up
-#: to its first ")" or "]".
+#: What the first two ``_letters`` readings remove: HTML tags, from a "<"
+#: and then a letter A to Z, "/", "!" or "?" up to the ">" that
+#: ``TAG_ENDS`` ends it at, and Markdown link targets, a "(...)" or "[...]"
+#: right after a "]", each up to its first ")" or "]". The patterns look
+#: behind for that "]" without consuming it, so one target can follow
+#: another directly.
 HIDDEN = tuple(
-    re.compile(rf"<(?=[^>]){tag}>|\](?:\([^)]*\)|\[[^\]]*\])")
+    re.compile(rf"<(?=[A-Za-z/!?]){tag}>|(?<=\])(?:\([^)]*\)|\[[^\]]*\])")
     for tag in TAG_ENDS
 )
 #: How the letters of an open judgment item start: "Needs Max's judgment",
@@ -142,7 +149,11 @@ def _module_markers():
     this check while some of its text still matches ``STRAYS``.
     """
     found = {}
-    for path in sorted(MODULES.rglob("*")):
+    paths = sorted(MODULES.rglob("*"))
+    # rglob skips a folder it can't list, without an error.
+    for folder in (MODULES, *(path for path in paths if path.is_dir())):
+        assert os.access(folder, os.R_OK | os.X_OK), folder
+    for path in paths:
         name = path.relative_to(MODULES).as_posix()
         if (
             name in OWN_REGISTERS
@@ -199,15 +210,20 @@ def _openings(text):
 def _letters(text):
     """The letters of a text, read three ways.
 
-    It decodes HTML entities, then reads the text once with each of the
-    two ``HIDDEN`` patterns removed and once as written. Each reading
-    applies Unicode compatibility decomposition (NFKD) and keeps only the
-    letters A to Z, in lower case.
+    It reads the text once with each of the two ``HIDDEN`` patterns
+    removed and once as written. Each reading then decodes HTML entities,
+    so escaped text stays, applies Unicode compatibility decomposition
+    (NFKD) and keeps only the letters A to Z, in lower case.
     """
-    text = html.unescape(text)
+    readings = (*(hidden.sub("", text) for hidden in HIDDEN), text)
     return [
-        "".join(re.findall("[a-z]", unicodedata.normalize("NFKD", t).lower()))
-        for t in (*(hidden.sub("", text) for hidden in HIDDEN), text)
+        "".join(
+            re.findall(
+                "[a-z]",
+                unicodedata.normalize("NFKD", html.unescape(t)).lower(),
+            )
+        )
+        for t in readings
     ]
 
 
@@ -226,19 +242,34 @@ def _clear_capture_caches():
             reader.cache_clear()
 
 
+def _trusted(root):
+    """The package, notes and captures folders under ``root``.
+
+    Each must resolve to itself, with no link on its path below ``root``,
+    so that the guard trusts no folder reached through a link.
+    """
+    folders = (
+        root / "src/populace_dynamics/track_b",
+        root / "docs/design",
+        root / "tests/data/track_b/gross_benefit_sources",
+    )
+    for folder in folders:
+        assert folder.resolve() == folder, folder
+    return folders
+
+
 def _path_guard(opened, **originals):
     """The checked ``Path`` methods that ``track_b_reads_only`` installs.
 
     Its paths come from this file's location, not from the constants
-    above, so a change to those constants fails it. A listing must start
+    above, so a change to those constants fails it, and ``_trusted``
+    refuses a folder that a link moves. A listing must start
     from one of the pairs it allows, and each path it returns must be
     ``listed``. A file opened must be ``listed`` or a capture. The guard
     test passes stand-ins for ``Path``'s own methods as ``originals``.
     """
     root = Path(__file__).resolve().parents[1]
-    package = (root / "src/populace_dynamics/track_b").resolve()
-    design = (root / "docs/design").resolve()
-    captures = (root / "tests/data/track_b/gross_benefit_sources").resolve()
+    package, design, captures = _trusted(root)
     path_open = originals.get("open", Path.open)
     glob = originals.get("glob", Path.glob)
     rglob = originals.get("rglob", Path.rglob)
@@ -302,7 +333,10 @@ def track_b_reads_only(monkeypatch):
     So that a blind role can run this module without reaching a restricted
     file, every test runs with the ``_path_guard`` methods in place of
     ``Path``'s. The capture helper's caches start empty, so its reads run
-    under them too. The fixture returns the files opened.
+    under them too. The fixture returns the files opened. It sees only
+    reads that a test makes through ``Path`` methods looked up while it
+    runs: not a read at import, nor one through a method saved before the
+    fixture starts. Neither this module nor the capture helper makes one.
     """
     opened = []
     _clear_capture_caches()
@@ -348,10 +382,21 @@ def test_each_note_names_its_readings_and_opens_no_judgment_item(note):
         ("## Needs Max's judgment", True),
         ('<b title=">x">Needs Max\'s judgment</b>', True),
         ("<span title='a>b'>Needs Max's judgment</span>", True),
+        # Only the reading that ends a tag at its first ">" removes this one.
+        ("<b title='broken>Needs Max\u2019s judgment</b>", True),
         ("[Needs](a) Max's judgment", True),
+        ("[Needs][ref](url) Max's judgment", True),
+        ("[Needs][a][b] Max's judgment", True),
+        ("## <b>Needs &lt;Max\u2019s&gt; judgment</b>", True),
         ('An explanation <h2 class="a>b">Needs Max\'s judgment</h2>', True),
         ("An explanation <h1-widget>Needs Max's judgment</h1-widget>", False),
         ("An explanation <h2:widget>Needs Max's judgment</h2:widget>", False),
+        # The test keeps a "<" as text unless a letter, "/", "!" or "?"
+        # follows it. It reads an autolink as a tag, so it flags the phrase
+        # after one.
+        ("## 2 < x > 1 Needs Max's judgment", False),
+        ("## <?x?> Needs Max's judgment", True),
+        ("## <https://example.org> Needs Max's judgment", True),
         # What the stated rules let through: a target with a nested or
         # escaped ")", a comment holding a ">", a letter A to Z that a
         # reading keeps, and a letter that the readings drop.
@@ -361,10 +406,45 @@ def test_each_note_names_its_readings_and_opens_no_judgment_item(note):
         ("## \u2122 Needs Max's judgment", False),
         ("## N\u0435eds Max's judgment", False),
         ("## Nee\u0111s Max's judgment", False),
+        # The test ends a heading at its first closing tag, even one inside
+        # quotes or a comment.
+        (
+            'Intro <h2><span title="</h2>">Needs Max\'s judgment</span></h2>',
+            False,
+        ),
+        ("Intro <h3>Needs Max<!-- </h3> -->'s judgment</h3>", False),
     ],
 )
 def test_openings_follow_the_stated_rules(line, opens):
     assert bool(_open_judgment_items(f"Some text.\n\n{line}\n")) is opens
+
+
+def test_the_scan_fails_at_a_folder_it_cannot_list(monkeypatch):
+    # rglob skips the files of a folder it can't list, without an error.
+    folder = MODULES / "parameters"
+    assert folder.is_dir()
+    access = os.access
+    monkeypatch.setattr(
+        os, "access", lambda path, mode: path != folder and access(path, mode)
+    )
+    with pytest.raises(AssertionError, match="parameters"):
+        _module_markers()
+
+
+def test_the_guard_trusts_no_folder_a_link_moves(monkeypatch):
+    root = Path(__file__).resolve().parents[1]
+    assert _trusted(root)
+    moved = root / "tests/data/track_b/gross_benefit_sources"
+    resolve = Path.resolve
+
+    def linked(path, *args, **kwargs):
+        if path == moved:
+            return root / "scratch" / "captures"
+        return resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", linked)
+    with pytest.raises(AssertionError):
+        _trusted(root)
 
 
 STATUTE_QUOTES = (
@@ -403,9 +483,7 @@ def test_the_checks_list_and_open_only_track_b_paths(track_b_reads_only):
     # The guard refuses each reach below, and it sees every read the checks
     # above make, each of their parameters included.
     root = Path(__file__).resolve().parents[1]
-    package = (root / "src/populace_dynamics/track_b").resolve()
-    design = (root / "docs/design").resolve()
-    captures = (root / "tests/data/track_b/gross_benefit_sources").resolve()
+    package, design, captures = _trusted(root)
     for reach in (
         lambda: (root / "pyproject.toml").open(),
         lambda: (design / "other.md").open(),

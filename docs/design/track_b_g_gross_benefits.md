@@ -3283,14 +3283,18 @@ matched the pinned 402 SHA-256 byte for byte.
   package (`insured_status.py` and `_insured_status_qc.py`). Those keep
   their own register of readings, with a test of its own, and this test
   does not read them. It reads these files and the design notes as
-  UTF-8, so a file that doesn't decode fails.
+  UTF-8, so it fails on a file that doesn't decode. It also fails at any
+  folder in the package that it can't list, since Python's `rglob` skips
+  such a folder's files without an error.
 - **Markers.** Code logs a reading only as the text
   `# Source conflict <id>`, with exactly that spelling, case and spacing.
   An id is `us:oasdi-` and then one or more words of the letters a to z
   and the digits 0 to 9, joined by single hyphens, and it ends at a
   colon, whitespace or the end of the file. With those markers removed, a
-  file the test reads may not contain any of the following, in any case,
-  where a letter is one of A to Z and a digit one of 0 to 9:
+  file the test reads may not contain any of the following. The test
+  matches their words in any case under Python's Unicode rules, so it
+  reads a long s (U+017F) as "s" and a dotless i (U+0131) as "i". A
+  letter or digit beside them is one of A to Z or 0 to 9:
   - "source" or "sources", with no letter just before it, then
     "conflict", with nothing but whitespace, `#`, `-` or `_` between;
   - "us", with no letter or digit just before it, then "oasdi", with at
@@ -3320,25 +3324,36 @@ matched the pinned 402 SHA-256 byte for byte.
   the end of the note, also counts as an opening. The test ends a tag
   name at whitespace, `/` or `>`, so it finds no heading in
   `<h1-widget>`. It reads each heading tag as ending at its first `>`,
-  and again as ending at its first `>` outside quotes.
+  and again as ending at its first `>` outside quotes. It ends the
+  heading's text at the first closing tag it finds, even one inside a
+  quoted attribute or a comment.
 
-  The test decodes HTML entities in each opening and reads it three
-  times: twice with HTML tags and Markdown link targets removed, and once
-  as written. It takes a link target to be each `(...)` or `[...]` right
-  after a `]`, up to its first `)` or `]`. In the first reading it ends
-  each tag at its first `>`, and in the second at its first `>` outside
-  quotes. In each reading, it applies Unicode compatibility decomposition
-  (NFKD) and keeps only the letters A to Z, in lower case. The test fails
-  an opening when any reading starts with "needsmaxsjudgment" or its
-  variant "needsmaxsjudgement".
+  The test reads each opening three times: twice with HTML tags and
+  Markdown link targets removed, and once as written. It takes a tag to
+  start at a `<` followed by a letter A to Z, `/`, `!` or `?`, the
+  characters after which an HTML parser reads markup. So it keeps the
+  text `2 < x > 1`, and it reads a processing instruction such as
+  `<?x?>` and an autolink such as `<https://example.org>` as tags. In
+  the first reading it ends each tag at its first `>`, and in the second
+  at its first `>` outside quotes. It takes a link target to be each
+  `(...)` or `[...]` right after a `]`, up to its first `)` or `]`. It
+  also counts the `]` that ends one target as the `]` before the next,
+  as in `[Needs][ref](url)`. Only then does it decode HTML entities, so
+  it keeps escaped text such as `&lt;Max’s&gt;` in the reading. In each
+  reading, it applies Unicode compatibility decomposition (NFKD) and
+  keeps only the letters A to Z, in lower case. The test fails an
+  opening when any reading starts with "needsmaxsjudgment" or its
+  variant spelling "needsmaxsjudgement".
 
   So punctuation, apostrophes of any kind, digits, whitespace and
   invisible characters can't hide the phrase. Letters can. Markup can
   hide it when the test removes it only in part and leaves letters ahead
   of the phrase. For example, a target can hold a nested or escaped `)`,
   as in `[Needs](a(b)c) Max's judgment`, and a comment ahead of the
-  phrase can hold a `>`, as in `<!-- a > b -->`. A letter A to Z that the
-  test keeps can hide it too, including one that a character such as
+  phrase can hold a `>`, as in `<!-- a > b -->`. The test also stops a
+  heading's text at a closing tag inside quotes or a comment, as in
+  `<h2><span title="</h2>">`. A letter A to Z that the test keeps can
+  hide it too, including one that a character such as
   U+2122 (the trademark sign) decomposes to. So can a letter that the
   test drops because it has no decomposition to the letters A to Z. For
   example, the test drops the Cyrillic U+0435, which looks like a Latin
@@ -3355,8 +3370,11 @@ matched the pinned 402 SHA-256 byte for byte.
   restricted file, a fixture runs every test in it with `Path.open` and
   `Path`'s listings patched. The fixture builds its paths from the test
   file's own location, and it empties the capture helper's caches first,
-  so the helper opens its files under the patches too. A test may list only
-  the Track B package and the notes in `docs/design` named
+  so the helper opens its files under the patches too. Before it patches
+  anything, it checks that the package, notes and captures folders each
+  resolve to themselves, so it trusts no folder reached through a link. A
+  test may list only the Track B package and the notes in `docs/design`
+  named
   `track_b_*.md` in that exact case. It may open only those files and
   the captures under `tests/data/track_b/gross_benefit_sources/`. The
   fixture fails a listing at the first path it returns outside that
@@ -3364,8 +3382,10 @@ matched the pinned 402 SHA-256 byte for byte.
   `test_the_checks_list_and_open_only_track_b_paths` checks that the
   fixture refuses reaches outside the scope and sees the reads that the
   marker, note and quote checks make, each parameter included. The
-  fixture patches nothing else, so a direct `open()` or `os` listing
-  would pass it. The module and the capture helper use neither.
+  fixture sees only reads that a test makes through `Path` methods looked
+  up while it runs. It misses a direct `open()`, an `os` listing, a read
+  at import and a read through a `Path` method saved before it starts.
+  The module and the capture helper make none of these.
 
 The invented conformance lattice stays the same; only the
 `parent_benefit` witness moved to two parents in the band.
