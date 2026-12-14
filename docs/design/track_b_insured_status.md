@@ -772,7 +772,7 @@ allocation or adjudicate application facts.
 
 | Condition | Observable trigger or absent fact |
 | --- | --- |
-| `SIMPLIFIED_PRE1951` | Raw 1937–1950 quarterly wages provide an aggregate divided by $400; post1950 upper QCs and the fully insured prerequisite bound whether it could decide status (213(c); 404.110(d); RS .315). UNKNOWN pre1951 years can supply unbounded raw wages and therefore also trigger the refusal. Direct `qc_quarters` declare credited quarters rather than raw wages and add nothing to the aggregate, so declaring pre-1951 years as flags waives this route: RS 00301.315 C.1's John Doe, born 1926-09-08, with 1949 declared as four QC flags, computes FULLY false at 27 of 37 in September 1991, while $5,700 of 1949 wages or an UNKNOWN 1949 refuses by this name (round 23). The simplified method does not apply to a disability claim. Filing, retroactivity, and section 227 facts remain unmodeled. |
+| `SIMPLIFIED_PRE1951` | Raw 1937–1950 quarterly wages provide an aggregate divided by $400; post1950 upper QCs and the fully insured prerequisite bound whether it could decide status (213(c); 404.110(d); RS .315). UNKNOWN pre1951 years can supply unbounded raw wages and therefore also trigger the refusal. Direct `qc_quarters` declare credited quarters rather than raw wages and add nothing to the aggregate, so declaring pre-1951 years as flags waives this route: RS 00301.315 C.1's John Doe, born 1926-09-08, with 1949 declared as four QC flags, computes FULLY false at 27 of 37 in September 1991, while $5,700 of 1949 wages or an UNKNOWN 1949 refuses by this name (round 23). RS 00301.315 B.1 says the simplified method doesn't apply to disability claims. Act 223(c)(1)(A), 216(i)(3)(A) and 404.132 reach the fully insured prerequisite of disability insured status, so the rule follows them and refuses by this name wherever the aggregate could decide a disability result (`us:oasdi-insured-simplified-pre1951-disability-scope`). Filing, retroactivity, and section 227 facts remain unmodeled. |
 | `DISABILITY_BEFORE_1956` | The explicit flag adds no route beyond this automatic check. Medical onset and QCs reveal a possible RS .480 alternative: at least 20 total QCs and every counted quarter from 1951Q1 through the quarter before a qualifying 1952Q3–1955Q4 candidate quarter at or after onset, with at least six such quarters, under favorable all-period use or disregard (RS .132 B.2, C.2). For declared current establishment, that candidate must fit the immutable declared-end/continuity/death/FRA horizon. RS .480 A excludes the route when the lower-credit filling has 20/40 in the rule's disabled-quarter scan before October 1960; if only some fillings do, the alternate remains possible. Refuse automatically when this could change a failed disability predicate. Application conditions remain unmodeled. |
 | `DEEMED_FULLY_INSURED` | Wages and dates do not identify covered nonprofit employment or veteran status; retain the explicit flag (404.111–.112; RS .106/.107/.470). |
 | `TRANSITIONAL_INSURED` | Cohort dates alone do not identify the necessary historical benefit/application facts; retain the explicit flag (RS .101's transitional-benefit referrals). |
@@ -3953,6 +3953,135 @@ These tests execute the invariants this round adds:
 - no completion of an input error exceeds 4,096 boundary assignments
   (`test_a_middle_completion_past_the_boundary_cap_refuses`,
   `test_the_boundary_guard_refuses_only_past_4096`).
+
+## Audit of `ecbee31e`: a pre-1956 prior on every placement
+
+Verification class: statutory conformance on invented declarations only. This
+correction admits no population, behavioral, payment, or forecast claim. An
+independent audit of `ecbee31e`, #562's last head, ran after the merge and
+reported one medium, three lows and a nit.
+
+### A placement that leaves the prior unbegun
+
+Under RS 00301.480, a listed prior can begin in a quarter by whose end the
+worker had 20 QCs (A(b)), where every quarter from 1951Q1 up to it is a QC and
+at least six are (A(c)). Under B.1, such a start falls from July 1, 1952
+through December 31, 1955. Where those counts held at the prior's start on
+every completion, `_prior_basis` returned None, and the rule left the prior out
+of its search for a placement that agrees with every listed prior. The rule
+still uses the prior for the fully insured requirement, since SSA doesn't count
+a year wholly or partly in a period of disability as an elapsed year
+(404.110(c)). `_pre1956_counts` tests a world in which no quarter after the
+start has begun, so it can only place a start-year annual QC by the start. A
+later test places the same QC in any quarter its own world allows (RS 00301.230
+B). Under Act 213(a)(2)(B)(iv) and 404.141(c)(2), SSA assigns pre-1978
+agricultural QCs to other quarters of their year where that lets the worker
+meet a requirement.
+
+The audit's record has 19 QCs before 1955, so its one 1955 agricultural QC has
+to sit in 1955Q1 to begin a prior that starts on January 1, 1955. The
+disability test at 1965Q3 put that QC in 1955Q4 instead, reached 20 of 40, and
+reported DISABILITY true with a DLI of September 30, 1965. Every placement
+that begins the prior leaves 19 QCs in each later 40-quarter window, so the
+coherent status is false, as a declaration with the QC fixed in 1955Q1 gives.
+
+The rule now returns None for such a prior only where B.1's counts hold at its
+start on every placement some later world can choose
+(`_pre1956_counts_on_every_placement`). That covers any quarter begun by the
+query month and not after death, with no period's interior barred, in each
+year from 1951 through the start year. B.1's continuity runs from 1951, and
+more credits only help its counts, so lower credits speak for every
+completion. Elsewhere the rule refuses by `disability_before_1956_unsupported`
+and the row keeps its weight. More than 4,096 placements refuse by
+`disability_boundary_assignments_unsupported`.
+
+The refusal also takes in records that a coherent placement would settle. For
+example, with three 1940 QCs and $200 of 1955 agricultural pay, a QC in 1955Q1
+begins the prior and a second one in 1955Q4 reaches 20 of 40, so the worker is
+disability insured, and the rule refuses the record. Settling such records
+needs a search over the placements that begin the prior, run jointly with
+every later result; issue #612 tracks it.
+
+### An impossible current period stays an input error
+
+In round 1, the reviewer found a record that master rejects as an input error
+and this change refused. She was born in February 1915, with a prior from
+January through September 1955 and an established current period from a July
+1965 onset. Her QCs fall in three quarters of 1940 and all of 1951 through
+1954, plus $100 of 1955 agricultural pay. A QC in 1955Q1 begins the prior, and
+no placement insures a quarter of the current period, so master raised
+`InvalidFamilyInput`. Before it raises, the rule checks that the record holds
+each listed prior (`_refuse_unsupported_priors`, `_refuse_undecided_priors`),
+and those checks called the strengthened `_prior_basis`. It refused because
+another placement leaves the prior unbegun.
+
+A returned status may rest on any placement, so it needs the prior on every
+one. An impossibility the rule proved on every placement holds on those that
+begin the prior, so the support checks now ask only for some placement that
+begins it (`every_placement=False`). The rule raises the input error on that
+record again, with 1966 observed or UNKNOWN and on each of 1966's 16
+completions. With two 1940 QCs, no placement begins the prior, and the rule
+still refuses by name. `_flag_carries_prior` asks the same. It runs only after
+`_prior_basis` has refused on the same B.1 counts, so its answer doesn't change
+today.
+
+### The lows and the nit
+
+- The rulespec dispatch now says the exit year ends covered history while its
+  annual QCs stay assignable within that year, as `_world` assigns them.
+- In the dispatch, we ask for DLI monotonicity only where the insured route
+  and the period's boundaries stay fixed. With one more QC, a current special
+  period can rest on 404.130(b) in place of 404.130(c) alone
+  (`test_one_more_qc_can_bring_the_dli_earlier_intended`), or a period can
+  start a quarter earlier, so that its old first quarter falls inside it and
+  stops counting (`test_an_earlier_start_can_bring_the_dli_earlier_intended`).
+  In either case the DLI can fall earlier.
+- The `SIMPLIFIED_PRE1951` row now gives RS 00301.315 B.1's disability limit as
+  the manual's and states what the rule does instead, as its register entry
+  does.
+- Issue #612 also holds the nit: nine legal quotations in this note use
+  ellipses or change a letter's case.
+
+### Mutations
+
+`b1_placement_mutations` in `track_b_insured_status_mutations.json` lists
+seven mutations of this change:
+
+- `b1_every_placement_skipped` returns None without the new check;
+- `b1_placement_skips_the_start_year` and
+  `b1_placement_world_stops_at_the_start` drop the start year or its later
+  quarters from the search;
+- `b1_some_placement_suffices` passes when one placement holds;
+- `b1_refusal_names_assignment` refuses under the wrong name;
+- `b1_support_check_asks_every_placement` and
+  `b1_undecided_check_asks_every_placement` make the support checks ask for
+  every placement.
+
+Each failed a named test in the new module under the audit hook, with no
+restricted open and no subprocess. On `331ae7de`'s `insured_status.py`, 11 of
+the module's 26 tests fail. On three of its eight grid records that source
+reports DISABILITY true where every placement that begins the prior gives
+false. On `724e3c8f`'s, round 1's head, the three input-error cases with an
+annual 1955 amount fail.
+
+These tests execute the invariant this change adds:
+
+- a listed pre-1956 prior that some placement leaves unbegun refuses by name
+  and keeps the row's weight, on observed, UNKNOWN-later-year and
+  frozen-exit records
+  (`test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name`,
+  `test_an_unknown_later_year_still_refuses_all_and_keeps_the_row`);
+- a prior every placement begins keeps the favorable placement
+  (`test_a_prior_every_placement_begins_keeps_the_favorable_placement`);
+- a current period no placement insures stays an input error where some
+  placement begins the prior, and refuses by name where none does
+  (`test_an_impossible_current_period_stays_an_input_error`,
+  `test_each_1966_completion_stays_an_input_error`,
+  `test_a_prior_no_placement_begins_keeps_the_row`);
+- across a grid of start quarters, 1940 credits and 1955 agricultural pay, a
+  supported answer says insured exactly when some fixed placement that begins
+  the prior does
+  (`test_a_supported_flexible_answer_matches_a_placement_that_begins_it`).
 
 ## Not in scope
 
