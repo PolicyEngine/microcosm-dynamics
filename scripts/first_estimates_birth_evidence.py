@@ -264,6 +264,13 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # beside the sealed ss.benefits and leaves its 48-month cap unchanged;
     # the historical ledger never imports the new convention selector.
     Path("src/populace_dynamics/ss/statutory_delayed_credit.py"),
+    # The opt-in starting-stock package (T7) holds pure functions for the
+    # PIA behind a benefit in payment; nothing in the historical projection
+    # imports it.
+    Path("src/populace_dynamics/starting_stock/__init__.py"),
+    Path("src/populace_dynamics/starting_stock/claim_age.py"),
+    Path("src/populace_dynamics/starting_stock/limits.py"),
+    Path("src/populace_dynamics/starting_stock/pia.py"),
     # The opt-in Track M layer (DynaSim exercise 4, the minimum benefit)
     # calls the oracle but is never imported by the historical reducer;
     # the transitive reachability test guards it.
