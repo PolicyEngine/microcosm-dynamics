@@ -349,8 +349,9 @@ _INSTANCE_SINKS = frozenset(
         "__getitem__",
     }
 )
-# Decorators that leave a function's or a class's annotations unread, by
-# the path they resolve to. A name the module rebinds resolves to nothing.
+# Decorators whose annotation mentions the catch-all trusts, by resolved
+# path. Dataclass evaluates annotations; their code still gets specific
+# checks. A name the module rebinds resolves to nothing.
 _BENIGN_DECORATORS = frozenset(
     {
         "builtins.staticmethod",
@@ -417,7 +418,8 @@ _BINDING_NODES = (
 )
 # Re-exports are followed at most this many steps, so a cycle ends.
 _RESOLVE_STEPS = 16
-# A hint's nested strings are parsed into at most this many parts.
+# The hint checks stop between parts once this many exist. Unwalked parts
+# count as naming a tracked class, so this cap never hides a mention.
 _HINT_PARTS = 64
 # Every kind of hit. A specific check names what the code does; the
 # catch-all names any other use of a tracked class, module or instance.
@@ -947,13 +949,14 @@ class _FoldMemo(dict):
         self.path = path
         self.held = 0
         self._walk = None
+        self.read_only = False
 
     @property
     def walk(self) -> _FoldMemo:
         """Return the memo the walk through a module's hints spends from.
 
-        The walk's own memo is its own walk, so a hint inside what a hint
-        runs spends from the same budget.
+        The walk's own memo is its own walk, so a hint inside a suite the
+        walk finds, run or kept as data, spends from the same budget.
         """
         if self._walk is None:
             self._walk = _FoldMemo()
@@ -972,6 +975,12 @@ def _fold(node: ast.AST, memo: _FoldMemo):
     cannot exhaust recursion, and ``memo`` keeps each node's value. Every
     value but a source literal counts against ``_FOLD_BUDGET``.
     """
+    if getattr(memo, "read_only", False):
+        entry = memo.get(id(node))
+        assert (
+            entry is not None and entry[0] is node
+        ), "a hint check requested an unwalked expression"
+        return entry[1]
 
     def known(item):
         entry = memo.get(id(item))
@@ -1198,7 +1207,7 @@ def _relocate(tree: ast.AST, origin: ast.AST) -> None:
 
 
 def _annotations(tree: ast.AST) -> list[ast.expr]:
-    """List every annotation in a tree."""
+    """List every annotation in the scan's breadth-first order."""
     hints = []
     for node in ast.walk(tree):
         if isinstance(node, ast.arg | ast.AnnAssign) and node.annotation:
@@ -1209,22 +1218,33 @@ def _annotations(tree: ast.AST) -> list[ast.expr]:
     return hints
 
 
-def _spelled(node: ast.AST, memo: _FoldMemo) -> ast.expr | None:
+def _spelled(
+    node: ast.AST,
+    memo: _FoldMemo,
+    star: bool = True,
+    cache: dict[str, ast.expr] | None = None,
+) -> ast.expr | None:
     """Return the expression a node's text spells, if it spells one.
 
-    ``typing`` compiles a text that starts with ``*`` as ``(*x,)[0]``, so
-    the parser reads it that way too.
+    With ``star``, the parser uses typing's ``(*x,)[0]`` rewrite, preserving
+    the original text's comment and newline. Code calls other than
+    ``ForwardRef`` parse their literal as written, without that rewrite.
+    A hint's cache keeps one successful tree per guard key. The raw parse
+    still decides whether this spelling succeeds before the cache is read.
     """
     text = _static_text(node, memo) if isinstance(node, ast.expr) else None
     if text is None:
         return None
-    text = text.strip()
-    if text.startswith("*"):
+    key = text.strip()
+    if star and text.lstrip().startswith("*"):
         text = f"({text},)[0]"
+    else:
+        text = text.strip()
     try:
-        return ast.parse(text, mode="eval").body
+        parsed = ast.parse(text, mode="eval").body
     except (SyntaxError, ValueError):
         return None
+    return parsed if cache is None else cache.setdefault(key, parsed)
 
 
 def _expanded(
@@ -1233,6 +1253,7 @@ def _expanded(
     unexpanded: set[int],
     depth: int,
     anchor: ast.AST,
+    expressions: list[ast.expr],
 ) -> list[ast.Module]:
     """Parse the literal code a call runs, nested code too.
 
@@ -1251,7 +1272,10 @@ def _expanded(
         unexpanded.add(id(anchor))
         return []
     _relocate(parsed, call)
-    return [parsed, *_embedded(parsed, memo, unexpanded, depth + 1)]
+    return [
+        parsed,
+        *_embedded(parsed, memo, unexpanded, depth + 1, expressions),
+    ]
 
 
 def _hint_code(
@@ -1261,15 +1285,21 @@ def _hint_code(
     unexpanded: set[int],
     depth: int,
     seen: set[str],
+    expressions: list[ast.expr],
+    cache: dict[str, ast.expr],
 ) -> list[ast.Module]:
-    """Parse the statement suites a hint's code calls hold, nested too.
+    """Parse a hint's code literals, keeping expressions separate from suites.
 
     Python evaluates a string in a hint as the expression it spells, so
     each string that spells one is a level of code, counted as a code
-    call's literal is. Its expression is the hint checks' to read, so the
-    walk only follows it, one level deeper, for a suite inside. A sixth
-    level is not followed: ``hint`` goes in ``unexpanded``. Nor is a text
-    the walk has followed before in this hint, in ``seen``, so the work
+    call's literal is. A code call's expression literal also goes to the
+    specific checks, without the catch-all, so a bare class name stays
+    trusted. The walk follows each expression one level deeper for a suite
+    inside. Each level parses each text it holds at most three times.
+    Successful spellings share trees within this hint, so the expression
+    checks reuse the values this walk already folded, on its own budget.
+    A sixth level is not followed: ``hint`` goes in ``unexpanded``. Nor is
+    a text the walk has followed before in this hint, in ``seen``, so the work
     stays with the hint's distinct texts: the first visit found what the
     text holds, or marked the hint. The walk also reads the pieces the
     folder builds a text from, because the folder takes ``str`` to mean
@@ -1283,7 +1313,7 @@ def _hint_code(
     while stack:
         node = stack.pop()
         text = _static_text(node, memo) if isinstance(node, ast.expr) else None
-        spelled = None if text is None else _spelled(node, memo)
+        spelled = None if text is None else _spelled(node, memo, cache=cache)
         if spelled is not None and text.strip() not in seen:
             seen.add(text.strip())
             if depth > _EMBED_DEPTH:
@@ -1291,40 +1321,66 @@ def _hint_code(
             else:
                 _relocate(spelled, hint)
                 found += _hint_code(
-                    spelled, hint, memo, unexpanded, depth + 1, seen
+                    spelled,
+                    hint,
+                    memo,
+                    unexpanded,
+                    depth + 1,
+                    seen,
+                    expressions,
+                    cache,
                 )
-        if (
-            isinstance(node, ast.Call)
-            and node.args
-            and _code_call(node.func)
-            and _spelled(node.args[0], memo) is None
-        ):
-            if part is not hint and _static_text(node.args[0], memo) is None:
-                unexpanded.add(id(hint))
-            found += _expanded(node, memo, unexpanded, depth, hint)
+        if isinstance(node, ast.Call) and node.args and _code_call(node.func):
+            expression = _spelled(
+                node.args[0],
+                memo,
+                star=_call_name(node.func) == "ForwardRef",
+                cache=cache,
+            )
+            if expression is None:
+                if (
+                    part is not hint
+                    and _static_text(node.args[0], memo) is None
+                ):
+                    unexpanded.add(id(hint))
+                found += _expanded(
+                    node, memo, unexpanded, depth, hint, expressions
+                )
+            else:
+                _relocate(expression, hint)
+                expressions.append(expression)
         stack.extend(ast.iter_child_nodes(node))
     return found
 
 
 def _embedded(
-    tree: ast.AST, memo: _FoldMemo, unexpanded: set[int], depth: int = 1
+    tree: ast.AST,
+    memo: _FoldMemo,
+    unexpanded: set[int],
+    depth: int = 1,
+    expressions: list[ast.expr] | None = None,
 ) -> list[ast.Module]:
     """Parse the literal code a module evaluates, nested code too.
 
     A literal passed to ``eval``, ``exec``, ``compile`` or ``ForwardRef``
     is code the module runs, so the scan checks it as part of the module.
     Inside an annotation the hint checks read literals that spell an
-    expression, and ``_hint_code`` finds the rest.
+    expression. A code call's expression literal also gets specific checks
+    through ``expressions``, and ``_hint_code`` finds suites inside it.
 
     Most of what that walk reads Python never runs, so it spends from a
     budget of its own, and the module's stays for what the module holds. All
     of a module's hints share that budget, since a fresh one for each hint
-    inside what a hint runs would multiply the work at every level. A hint
-    the walk cannot finish, past the budget or on a text too deep for the
-    parser, goes in ``unexpanded`` in place of all the walk found, so no
-    mark outlives the tree it names. When the failure comes inside what a
-    hint runs, the outermost hint takes it.
+    inside a suite the walk finds, run or kept as data, would multiply the
+    work at every level. A hint the walk cannot finish, past the budget or
+    on a text too deep for the parser, goes in ``unexpanded`` in place of all
+    the walk found, so no mark outlives the tree it names. When a nested
+    walk fails, the outermost
+    hint takes it. Each hint the scan reaches after it, breadth first,
+    spends from the same exhausted budget.
     """
+    if expressions is None:
+        expressions = []
     hints = _annotations(tree)
     hinted = {id(item) for hint in hints for item in ast.walk(hint)}
     found = []
@@ -1335,15 +1391,46 @@ def _embedded(
             and _code_call(node.func)
             and id(node) not in hinted
         ):
-            found += _expanded(node, memo, unexpanded, depth, node)
+            found += _expanded(
+                node, memo, unexpanded, depth, node, expressions
+            )
     for hint in hints:
         marks: set[int] = set()
+        hinted_expressions: list[ast.expr] = []
         try:
-            found += _hint_code(hint, hint, memo.walk, marks, depth, set())
+            suites = _hint_code(
+                hint,
+                hint,
+                memo.walk,
+                marks,
+                depth,
+                set(),
+                hinted_expressions,
+                {},
+            )
         except (ScanError, MemoryError, RecursionError):
             if memo.walk is memo:
                 raise
             marks = {id(hint)}
+        else:
+            found += suites
+            kept: set[int] = set()
+            for expression in hinted_expressions:
+                if id(expression) in kept:
+                    continue
+                # A guard may first meet this text beyond the depth bound.
+                # Check only trees whose values the successful walk kept;
+                # their later checks must spend nothing from either budget.
+                if all(
+                    (entry := memo.walk.get(id(node))) is not None
+                    and entry[0] is node
+                    for node in ast.walk(expression)
+                    if isinstance(node, ast.expr)
+                ):
+                    expressions.append(expression)
+                    kept.add(id(expression))
+                else:
+                    marks.add(id(hint))
         unexpanded |= marks
     return found
 
@@ -1412,6 +1499,7 @@ class _ModuleBindings:
         # their parents stay known.
         self.hint_cache: dict[int, tuple[ast.expr, list[ast.expr]]] = {}
         self.hint_parents: dict[int, ast.AST] = {}
+        self.truncated_hints: set[int] = set()
 
     def _from_base(self, node: ast.ImportFrom) -> str:
         if not node.level:
@@ -1860,16 +1948,33 @@ class _ModuleBindings:
             set(self.assigned),
         )
 
-    def bind(self, nodes: list[ast.AST]) -> None:
+    def bind(
+        self,
+        nodes: list[ast.AST],
+        hint_nodes: list[ast.AST] | None = None,
+    ) -> None:
         """Bind to a fixed point, so chained aliases resolve in any order.
 
         ``nodes`` are the module's binding nodes. Bindings only accumulate,
         over the module's finitely many names, so the loop ends.
+        Expression literals contribute ``hint_nodes`` using only values
+        their successful hint walk kept, without spending either budget.
         """
         while True:
             before = self._state()
             for node in nodes:
                 self._visit(node)
+            if hint_nodes:
+                module_memo = self.memo
+                self.memo = module_memo.walk
+                previous = self.memo.read_only
+                self.memo.read_only = True
+                try:
+                    for node in hint_nodes:
+                        self._visit(node)
+                finally:
+                    self.memo.read_only = previous
+                    self.memo = module_memo
             if before == self._state():
                 return
 
@@ -1929,7 +2034,7 @@ class _ModuleBindings:
                         properties.discard(statement.name)
 
     def _benign_decorator(self, node: ast.expr) -> bool:
-        """Return whether a decorator leaves annotations unread.
+        """Return whether the catch-all trusts a decorator's hint mentions.
 
         A dispatcher's ``register`` reads only the hint it dispatches on,
         which is checked on its own; called with a class, it reads none.
@@ -1945,7 +2050,7 @@ class _ModuleBindings:
         return self._decorator_path(target) in _BENIGN_DECORATORS
 
     def trusts_class(self, node: ast.ClassDef) -> bool:
-        """Return whether a class leaves its annotations unread.
+        """Return whether the catch-all trusts a class's hint mentions.
 
         Its decorators must all be benign, and it may have no base but
         ``object`` and no keywords, since a base or metaclass may read them.
@@ -1981,6 +2086,8 @@ class _ModuleBindings:
         Python evaluates a string hint as the expression it spells, and a
         string inside that again, so ``"'R'"`` and ``ForwardRef("R")`` both
         name ``R``. Each parsed part takes the hint's location.
+        When the cap leaves parts unwalked, the hint counts as naming a
+        tracked class, even if those parts would name none.
         """
         cached = self.hint_cache.get(id(hint))
         if cached is not None and cached[0] is hint:
@@ -1998,6 +2105,8 @@ class _ModuleBindings:
                         self.hint_parents[id(child)] = item
                 parts.append(parsed)
             index += 1
+        if index < len(parts):
+            self.truncated_hints.add(id(hint))
         self.hint_cache[id(hint)] = (hint, parts)
         return parts
 
@@ -2012,10 +2121,11 @@ class _ModuleBindings:
         return text is not None and (_names_class(text) or _names_module(text))
 
     def mentions(self, hint: ast.expr) -> bool:
-        """Return whether a hint names a tracked class, strings included."""
-        return any(
+        """Return whether a hint names a class or has parts left unread."""
+        parts = self._hint_parts(hint)
+        return id(hint) in self.truncated_hints or any(
             isinstance(node, ast.expr) and self._names_tracked(node)
-            for part in self._hint_parts(hint)
+            for part in parts
             for node in ast.walk(part)
         )
 
@@ -2445,18 +2555,29 @@ class _ModuleBindings:
             )
         return found
 
-    def hits(self, tree: ast.Module) -> set[ScanHit]:
+    def hits(
+        self, tree: ast.AST, references: bool = True, hint: bool = False
+    ) -> set[ScanHit]:
         """Report the specific checks, then every other use.
 
         A specific check is reported at the outermost node that makes it,
         and nothing under that node is reported again, except in the body
         of a function whose dispatch hint was reported.
+        Code-call expression literals in hints use only the specific
+        checks, so their bare class names keep the hint's catch-all trust.
+        With ``hint``, those checks can only reuse their walk's values.
         """
         self.parents = {
             id(child): node
             for node in ast.walk(tree)
             for child in ast.iter_child_nodes(node)
         }
+        module_memo = self.memo
+        previous = None
+        if hint:
+            self.memo = module_memo.walk
+            previous = self.memo.read_only
+            self.memo.read_only = True
         try:
             found = set()
             claimed: set[int] = set()
@@ -2472,9 +2593,14 @@ class _ModuleBindings:
                         claimed.add(id(node))
                         continue
                 stack.extend(ast.iter_child_nodes(node))
-            return found | self.references(tree, claimed)
+            return found | (
+                self.references(tree, claimed) if references else set()
+            )
         finally:
             self.parents = {}
+            if hint:
+                self.memo.read_only = previous
+                self.memo = module_memo
 
 
 def _parse(source: ScanSource) -> ast.Module:
@@ -2613,6 +2739,7 @@ def scan_sources(
     sources = tuple(sources)
     trees = {}
     embedded = {}
+    expressions: dict[str, list[ast.expr]] = {}
     memos = {source.path: _FoldMemo(source.path) for source in sources}
     unexpanded: dict[str, set[int]] = {}
     for source in sources:
@@ -2622,6 +2749,7 @@ def scan_sources(
             trees[source.path],
             memos[source.path],
             unexpanded.setdefault(source.path, set()),
+            expressions=expressions.setdefault(source.path, []),
         )
     binders = {
         path: [
@@ -2631,6 +2759,15 @@ def scan_sources(
             if isinstance(node, _BINDING_NODES)
         ]
         for path, tree in trees.items()
+    }
+    hint_binders = {
+        path: [
+            node
+            for root in roots
+            for node in ast.walk(root)
+            if isinstance(node, _BINDING_NODES)
+        ]
+        for path, roots in expressions.items()
     }
     exports = set(TRACKED_CLASSES)
     instance_exports: set[tuple[str, str]] = set()
@@ -2652,7 +2789,7 @@ def scan_sources(
                 module_exports,
                 memos[source.path],
             )
-            scope.bind(binders[source.path])
+            scope.bind(binders[source.path], hint_binders[source.path])
             scopes[source.path] = scope
         found = {
             (scope.source.module, name)
@@ -2688,6 +2825,8 @@ def scan_sources(
         scope.introspected = introspected
         for root in (trees[path], *embedded[path]):
             hits |= scope.hits(root)
+        for expression in expressions[path]:
+            hits |= scope.hits(expression, references=False, hint=True)
     return tuple(sorted(hits))
 
 
@@ -4368,14 +4507,14 @@ HINT_TEXT_CASES = {
     "a countdown 50 levels deep": (
         _hinted(_countdown(50)),
         [True, False],
-        [(9, "dynamic-code")],
+        [(9, "dynamic-code"), (11, "annotation-read")],
     ),
     "a countdown 1002 levels deep": (
         _hinted(
             _countdown(1002), f"sys.setrecursionlimit(50000)\n{_HINT_READ}"
         ),
         [True, False],
-        [(9, "dynamic-code")],
+        [(9, "dynamic-code"), (12, "annotation-read")],
     ),
     "a Literal value": (
         _hinted(f"typing.Literal[{_RUN_SUITE!r}]"),
@@ -4503,7 +4642,8 @@ def _wide_hint(count=100):
 def test_scan_reports_a_hint_past_the_walk_budget(place):
     """The walk's values fill the walk's budget, and the module's stays.
 
-    The module's own check still reports beside the hint. At ``7a830f39``,
+    The module's own check still reports beside the hint and the explicit
+    annotation read at the hint checks' part cap. At ``7a830f39``,
     whose walk spent the module's budget, this source stopped the scan,
     though the hints run no code.
     """
@@ -4518,6 +4658,7 @@ def test_scan_reports_a_hint_past_the_walk_budget(place):
         hits = scan_sources([_invented(text)], prune=prune)
         assert [(hit.line, hit.kind) for hit in hits] == [
             (line, "dynamic-code"),
+            (4, "annotation-read"),
             (6, "isinstance"),
         ], describe(hits)
 
@@ -4542,9 +4683,10 @@ def test_scan_reports_a_hint_past_the_walk_budget_whatever_the_module_binds(
 def test_scan_shares_the_walk_budget_across_a_module():
     """Each of two hints fits the budget, and together they spend it.
 
-    The second hint reports, and so does every hint after it, as the working
-    check in the last one shows. The first keeps its reading, and the checks'
-    lighter reading of the first two fits the module's budget.
+    The second hint reports, and so does each hint the scan reaches after
+    it, breadth first, as the working check in the last one shows. The first
+    keeps its reading, and the checks' lighter reading fits the module's
+    budget.
     """
     text = (
         f"{_IMPORT} as R\n"
@@ -4559,6 +4701,334 @@ def test_scan_shares_the_walk_budget_across_a_module():
         assert [(hit.line, hit.kind) for hit in hits] == [
             (4, "dynamic-code"),
             (6, "dynamic-code"),
+            (8, "annotation-read"),
+        ], describe(hits)
+
+
+def _dataclass_hint(hint):
+    """Invent a class whose dataclass decorator evaluates its field hint."""
+    return (
+        f"import dataclasses\n{_IMPORT} as R\n"
+        "def f(x):\n    return False\n"
+        "@dataclasses.dataclass\nclass C:\n"
+        f"    v: {hint}\n"
+    )
+
+
+_SET_CHECK_CODE = (
+    "setattr(f, '__code__', (lambda x: isinstance(x, R)).__code__)"
+)
+_SET_CHECK_GLOBAL = "globals().__setitem__('f', lambda x: isinstance(x, R))"
+REVIEW_R3_HINT_CASES = {
+    "Source A, a starred exec suite writing globals": (
+        _dataclass_hint(f"exec({f'*[{_SET_CHECK_GLOBAL}], 0'!r})"),
+        [(7, "annotation-read"), (7, "isinstance")],
+    ),
+    "Source B, a starred exec suite setting code": (
+        _dataclass_hint(f"exec({f'*[{_SET_CHECK_CODE}], 0'!r})"),
+        [(7, "isinstance")],
+    ),
+    "Source F, an eval expression setting code": (
+        _dataclass_hint(f"eval({_SET_CHECK_CODE!r})"),
+        [(7, "isinstance")],
+    ),
+    "Source F with exec": (
+        _dataclass_hint(f"exec({_SET_CHECK_CODE!r})"),
+        [(7, "isinstance")],
+    ),
+    "an exec expression writing globals": (
+        _dataclass_hint(f"exec({f'[{_SET_CHECK_GLOBAL}], 0'!r})"),
+        [(7, "annotation-read"), (7, "isinstance")],
+    ),
+    "Source E, a star hint with a trailing comment and newline": (
+        f"import typing\n{_IMPORT} as R\n"
+        "def f(x):\n    return False\n"
+        f"def g(v: {f'*({_RUN_SUITE},) # c' + chr(10)!r}):\n"
+        "    pass\ntyping.get_type_hints(g)\n",
+        [(5, "isinstance")],
+    ),
+    "N1, a star hint with leading space": (
+        f"import typing\n{_IMPORT} as R\n"
+        "def f(x):\n    return False\n"
+        f"def g(v: {f' *({_RUN_SUITE},)'!r}):\n"
+        "    pass\ntyping.get_type_hints(g)\n",
+        [(5, "isinstance")],
+    ),
+    "N2, a star hint naming the registry": (
+        f"import typing\n{_IMPORT} as R\n"
+        "def g(v: '*(R,)'):\n    pass\n"
+        "def f(x):\n    return typing.get_type_hints(g)['v'] is type(x)\n",
+        [(6, "annotation-read")],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", tuple(REVIEW_R3_HINT_CASES))
+def test_scan_reads_review_r3_hint_code(case):
+    """Each review source runs a check, and both prune modes report it."""
+    text, expected = REVIEW_R3_HINT_CASES[case]
+    assert _answers(text) == [True, False]
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == expected, describe(
+            hits
+        )
+
+
+@pytest.mark.parametrize(
+    "hint",
+    (
+        "exec('*[R], 0')",
+        "eval('*[R], 0')",
+        "compile('*[R], 0', 'f', 'exec')",
+    ),
+)
+def test_scan_keeps_non_typing_star_literals_as_suites(hint):
+    """A code call's star suite also receives the catch-all's checks."""
+    text = _dataclass_hint(hint)
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (7, "class-reference")
+        ], describe(hits)
+
+
+@pytest.mark.parametrize("depth", (1, 5, 6))
+@pytest.mark.parametrize("form", ("code", "quoted", "module literal"))
+def test_scan_bounds_expression_literals_in_hints(depth, form):
+    """Expressions keep specific checks through five levels at each place.
+
+    At level five the literal ``'__code__'`` adds a sixth level of data,
+    so the walk also reports dynamic code. The check itself still reports.
+    """
+    expression = _SET_CHECK_CODE
+    for _ in range(depth):
+        expression = f"eval({expression!r})"
+    text = _dataclass_hint(expression)
+    if form == "quoted":
+        text = (
+            f"import typing\n{_IMPORT} as R\n"
+            "def f(x):\n    return False\n"
+            f"def g(v: {expression!r}):\n    pass\n"
+            "typing.get_type_hints(g)\n"
+        )
+    elif form == "module literal":
+        text = f"exec({text!r})\n"
+    assert _answers(text) == [True, False]
+    levels = depth + (form != "code")
+    line = {"module literal": 1, "quoted": 5, "code": 7}[form]
+    kind = "isinstance" if levels <= _EMBED_DEPTH else "dynamic-code"
+    expected = [(line, kind)]
+    if levels == _EMBED_DEPTH:
+        expected.insert(0, (line, "dynamic-code"))
+    if form == "module literal":
+        expected.insert(0, (1, "class-name-string"))
+    if form == "quoted":
+        expected.append((7, "annotation-read"))
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == expected, describe(
+            hits
+        )
+
+
+@pytest.mark.parametrize("count", (2, 6))
+@pytest.mark.parametrize("form", ("code", "quoted", "binding"))
+def test_expression_roots_reuse_values_the_hint_walk_already_keeps(
+    count, form
+):
+    """Specific expression checks add no charge to either folding budget.
+
+    The first hint item makes the name check return early. At six items,
+    folding the expression again in the module memo exceeded its budget,
+    though the original scan read this source cleanly.
+    """
+    value = "(" + ", ".join(["'x' * 4096 * 16"] * count) + ",)"
+    expression = f"(saved := {value})" if form == "binding" else value
+    hint = f"(R, eval({expression!r}))"
+    if form == "quoted":
+        hint = repr(hint)
+    text = f"{_IMPORT} as R\nTEXT = {value}\n" f"def g(v: {hint}):\n    pass\n"
+    for prune in (True, False):
+        assert scan_sources([_invented(text)], prune=prune) == ()
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+def test_a_cached_spelling_still_parses_each_code_calls_raw_literal(reverse):
+    """A cached ForwardRef expression cannot turn an exec suite into a hint."""
+    items = ["exec('*[R], 0')", "ForwardRef('*[R], 0')"]
+    if reverse:
+        items.reverse()
+    text = "from typing import ForwardRef\n" + _dataclass_hint(
+        f"({', '.join(items)})"
+    )
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (8, "class-reference")
+        ], describe(hits)
+
+
+def test_expression_roots_keep_each_hints_location():
+    """The same expression in two hints reports on both original lines."""
+    expression = f"eval({_SET_CHECK_CODE!r})"
+    text = (
+        _dataclass_hint(expression)
+        + "@dataclasses.dataclass\nclass D:\n"
+        + f"    v: {expression}\n"
+    )
+    assert _answers(text) == [True, False]
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (7, "isinstance"),
+            (10, "isinstance"),
+        ], describe(hits)
+
+
+def test_expression_roots_bind_checker_defaults_with_kept_values():
+    """Expression bindings share the fixed point without folding again."""
+    expression = (
+        "globals().__setitem__('f', "
+        "lambda x, check=isinstance: check(x, R))"
+    )
+    text = _dataclass_hint(f"eval({expression!r})")
+    assert _answers(text) == [True, False]
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (7, "annotation-read"),
+            (7, "isinstance"),
+        ], describe(hits)
+
+
+def test_read_only_folding_reuses_a_value_and_refuses_new_work():
+    """Read-only checks keep the memo's values and weight unchanged."""
+    memo = _FoldMemo()
+    known = ast.parse("'x' * 16", mode="eval").body
+    unknown = ast.parse("'y' * 16", mode="eval").body
+    expected = _fold(known, memo)
+    held, count = memo.held, len(memo)
+    memo.read_only = True
+    assert _fold(known, memo) == expected
+    with pytest.raises(AssertionError, match="unwalked expression"):
+        _fold(unknown, memo)
+    assert (memo.held, len(memo)) == (held, count)
+
+
+@pytest.mark.parametrize("first_at_limit", (True, False))
+def test_expression_roots_retain_the_first_spelling_depth(first_at_limit):
+    """A root first seen at the sixth level keeps the hint's dynamic mark."""
+    expression = "isinstance(x, R)"
+    call = f"eval({expression!r})"
+    deep = _strings(expression, 6)
+    items = (call, deep) if first_at_limit else (deep, call)
+    text = f"{_IMPORT} as R\ndef g(v: ({', '.join(items)})):\n    pass\n"
+    kind = "dynamic-code" if first_at_limit else "isinstance"
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [(2, kind)], describe(
+            hits
+        )
+
+
+@pytest.mark.parametrize("earlier", ("int", "str"))
+def test_expression_calls_keep_a_spelling_walked_within_the_depth_bound(
+    earlier,
+):
+    """A late call reuses an earlier reading; unknown deep text still marks."""
+    deep = _strings("eval('int')", 5)
+    text = (
+        f"def g(v: ({deep}, {earlier!r})):\n    pass\n"
+        "def f(x):\n    return False\ng.__annotations__\n"
+    )
+    assert _answers(text) == [False, False]
+    expected = [] if earlier == "int" else [(1, "dynamic-code")]
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == expected, describe(
+            hits
+        )
+
+
+@pytest.mark.parametrize("star", (True, False), ids=("Source D", "plain"))
+def test_scan_keeps_a_mention_past_the_hint_parts_cap(star):
+    """Unwalked parts may name a class, for star texts and plain texts."""
+    padding = ", ".join([repr("*(int,)" if star else "int")] * 63)
+    text = (
+        f"import typing\n{_IMPORT} as R\n"
+        f"def g(v: typing.Tuple[{padding}, \"'R'\"]):\n    pass\n"
+        "def f(x):\n"
+        "    return typing.get_type_hints(g)['v'].__args__[-1] is type(x)\n"
+    )
+    assert _answers(text) == [True, False]
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (6, "annotation-read")
+        ], describe(hits)
+
+
+@pytest.mark.parametrize("dispatch", (False, True))
+def test_scan_overapproximates_a_hint_past_the_parts_cap(dispatch):
+    """Even an innocent unread part counts as naming a tracked class."""
+    padding = ", ".join([repr("int")] * 63)
+    decorator = "@f.register\n" if dispatch else ""
+    text = (
+        f"{decorator}def g(v: ({padding}, \"'int'\")):\n    pass\n"
+        "g.__annotations__\n"
+    )
+    expected = (
+        [(2, "dispatch-annotation")] if dispatch else [(3, "annotation-read")]
+    )
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == expected, describe(
+            hits
+        )
+
+
+def test_scan_gives_each_module_its_own_walk_budget():
+    """N7: two modules each fit, though their combined walk would not."""
+    sources = [
+        _invented(
+            f"def {name}(v: {_wide_hint(50)}):\n    pass\n",
+            f"populace_dynamics.engine.invented_{name}",
+        )
+        for name in ("a", "b")
+    ]
+    for prune in (True, False):
+        assert scan_sources(sources, prune=prune) == ()
+
+
+@pytest.mark.parametrize("place", ("module", "earlier hint"))
+def test_a_failed_hint_keeps_code_found_before_it(place):
+    """N10: a failed walk drops only that hint's work, in breadth order."""
+    code = f"exec({_SUITE!r})"
+    earlier = (
+        f"{code}\n" if place == "module" else f"def a(v: {code}):\n    pass\n"
+    )
+    text = f"{_IMPORT} as R\n{earlier}def g(v: {_wide_hint()}):\n    pass\n"
+    failed_line = 3 if place == "module" else 4
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (2, "isinstance"),
+            (failed_line, "dynamic-code"),
+        ], describe(hits)
+
+
+def test_a_failed_hint_keeps_an_earlier_expression_root():
+    """A failed hint keeps the specific check found in an earlier hint."""
+    text = (
+        _dataclass_hint(f"eval({_SET_CHECK_CODE!r})")
+        + f"def g(v: {_wide_hint()}):\n    pass\n"
+    )
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (7, "isinstance"),
+            (8, "dynamic-code"),
         ], describe(hits)
 
 
@@ -4604,7 +5074,8 @@ def test_scan_keeps_a_hint_within_the_walk_budget_off_the_module_budget():
     """The hint fits the walk's budget, and the checks fit the module's.
 
     At ``7a830f39`` the walk's values, added to what the hint checks read,
-    took the module past its budget.
+    took the module past its budget. The hint checks now reach their part
+    cap, so the explicit read reports an intentional annotation hit.
     """
     values = []
     for index in range(70):
@@ -4614,7 +5085,10 @@ def test_scan_keeps_a_hint_within_the_walk_budget_off_the_module_budget():
         values.append(repr(expression))
     text = f"def g(v: ({', '.join(values)})):\n    pass\ng.__annotations__\n"
     for prune in (True, False):
-        assert scan_sources([_invented(text)], prune=prune) == ()
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (3, "annotation-read")
+        ], describe(hits)
 
 
 def test_a_hint_past_the_walk_budget_marks_only_itself():
@@ -4693,7 +5167,8 @@ def test_scan_stops_at_a_text_too_deep_for_the_parser(form, deep):
 def test_scan_follows_a_hint_text_once(padding):
     """A hint that spells itself is read once, so the walk ends.
 
-    The module's own check is the only hit. With 600 characters of padding,
+    The module's own check reports beside an annotation read, because the
+    hint checks reach their part cap. With 600 characters of padding,
     following the text again at every level ran the folder past its budget.
     """
     template = "{0!r}.format({0!r})" + " " * padding
@@ -4707,7 +5182,8 @@ def test_scan_follows_a_hint_text_once(padding):
     for prune in (True, False):
         hits = scan_sources([_invented(text)], prune=prune)
         assert [(hit.line, hit.kind) for hit in hits] == [
-            (6, "isinstance")
+            (4, "annotation-read"),
+            (6, "isinstance"),
         ], describe(hits)
 
 
@@ -4753,7 +5229,7 @@ def test_scan_trusts_code_in_a_hint_that_reaches_no_class(hint):
 
 
 def test_scan_leaves_expression_literals_in_hints_to_the_hint_checks():
-    """A trusted hint stays trusted: only a suite counts as code."""
+    """Specific checks leave bare class names in trusted hints alone."""
     text = (
         f"{_REGISTRY_IMPORT}"
         "from typing import ForwardRef\n"
@@ -4761,6 +5237,41 @@ def test_scan_leaves_expression_literals_in_hints_to_the_hint_checks():
         "def h(v: eval('ProjectionRNGRegistry')):\n    pass\n"
     )
     assert scan_sources([_invented(text)]) == ()
+
+
+@pytest.mark.parametrize(
+    "hint",
+    (
+        "ForwardRef('ProjectionRNGRegistry')",
+        "eval('ProjectionRNGRegistry')",
+        "ForwardRef('*[ProjectionRNGRegistry], 0')",
+        "compile('ProjectionRNGRegistry', 'f', 'eval')",
+    ),
+)
+def test_scan_trusts_code_call_expression_names_in_hints(hint):
+    """An expression root gets specific checks, without the catch-all."""
+    text = (
+        f"{_REGISTRY_IMPORT}from typing import ForwardRef\n"
+        f"def g(v: {hint}):\n    pass\n"
+    )
+    for prune in (True, False):
+        assert scan_sources([_invented(text)], prune=prune) == ()
+
+
+def test_a_failed_hint_drops_its_expression_roots():
+    """No expression collected before a hint's failure outlives its walk."""
+    text = (
+        f"def g(v: ({_wide_hint()}, exec({_SET_CHECK_CODE!r}))):\n"
+        "    pass\n"
+    )
+    tree = ast.parse(text)
+    expressions = []
+    unexpanded = set()
+    assert (
+        _embedded(tree, _FoldMemo(), unexpanded, expressions=expressions) == []
+    )
+    assert expressions == []
+    assert unexpanded == {id(_annotations(tree)[0])}
 
 
 def test_scan_reads_a_suite_in_a_hint_as_it_reads_one_in_a_statement():
@@ -5418,7 +5929,7 @@ def test_scan_stops_at_the_folder_budget_naming_only_the_path(
     "form", ("exec({!r})\n", "def g(v: exec({!r})):\n    pass\n")
 )
 def test_scan_stops_at_the_budget_on_a_suite_a_hint_runs(form):
-    """A suite a hint runs joins the module's code, as a statement's does."""
+    """A suite the walk finds, run or kept as data, joins the module's code."""
     suite = "".join(
         f"TEXT_{index} = {_BUDGET_TEXTS['built']}\n" for index in range(20)
     )
@@ -5428,6 +5939,24 @@ def test_scan_stops_at_the_budget_on_a_suite_a_hint_runs(form):
         "invented/invented_case.py: literal expressions past the folder's "
         "budget"
     )
+
+
+def test_scan_charges_a_suite_kept_as_hint_data_to_the_module_budget():
+    """A Literal value runs no code, but the suite the walk finds counts."""
+    suite = "".join(
+        f"TEXT_{index} = {_BUDGET_TEXTS['built']}\n" for index in range(20)
+    )
+    text = (
+        "import typing\n"
+        f"def g(v: typing.Literal[{f'exec({suite!r})'!r}]):\n    pass\n"
+    )
+    for prune in (True, False):
+        with pytest.raises(ScanError) as raised:
+            scan_sources([_invented(text)], prune=prune)
+        assert str(raised.value) == (
+            "invented/invented_case.py: literal expressions past the "
+            "folder's budget"
+        )
 
 
 # One call to each method and builtin the folder runs; a name dropped from
