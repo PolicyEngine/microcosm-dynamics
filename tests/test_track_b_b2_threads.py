@@ -305,21 +305,26 @@ def test_candidate3_fit_and_projection_are_deterministic(tmp_path):
     assert set(recorded["recorded_threads"]) == {1}
 
 
-def test_state_digest_sees_every_field_but_the_recorded_threads():
-    """The digest changes with any field, except the named exception."""
+def _small_fitted_model():
     from sklearn.ensemble import HistGradientBoostingClassifier
 
     rng = np.random.default_rng(7)
     features = rng.normal(size=(200, 2))
     labels = (features[:, 0] > 0).astype(int)
     model = HistGradientBoostingClassifier(max_iter=5, random_state=0)
-    model.fit(features, labels)
+    return model.fit(features, labels)
+
+
+def test_state_digest_sees_every_field_but_the_recorded_threads():
+    """The digest changes with any field, except the named exception."""
+    model = _small_fitted_model()
     base, skipped = state_digest({"gate": model, "w": np.arange(3.0)})
-    assert skipped and all(isinstance(value, int) for value in skipped)
 
     (field,) = [
         f for f in RECORDED_THREADS[1] if hasattr(model._bin_mapper, f)
     ]
+    assert skipped == [getattr(model._bin_mapper, field)]
+    assert isinstance(skipped[0], int)
     setattr(model._bin_mapper, field, skipped[0] + 3)
     assert state_digest({"gate": model, "w": np.arange(3.0)})[0] == base
 
@@ -331,6 +336,41 @@ def test_state_digest_sees_every_field_but_the_recorded_threads():
     frame = pd.DataFrame({"a": [1.0, 2.0]})
     other = pd.DataFrame({"a": [1.0, 2.5]})
     assert state_digest(frame)[0] != state_digest(other)[0]
+
+
+def test_state_digest_sees_every_other_bin_mapper_field():
+    """Replacing any bin-mapper field but the recorded threads changes it."""
+    model = _small_fitted_model()
+    mapper = model._bin_mapper
+    base, _ = state_digest(model)
+    (threads,) = [f for f in RECORDED_THREADS[1] if f in vars(mapper)]
+    others = sorted(set(vars(mapper)) - {threads})
+    assert "random_state" in others and "bin_thresholds_" in others
+    for field in others:
+        saved = getattr(mapper, field)
+        setattr(mapper, field, "replaced")
+        try:
+            assert state_digest(model)[0] != base, field
+        finally:
+            setattr(mapper, field, saved)
+    assert state_digest(model)[0] == base
+
+
+def test_state_digest_skips_the_thread_names_only_on_the_bin_mapper():
+    """Another class's n_threads and max_n_threads count in the digest."""
+
+    class Other:
+        def __init__(self, threads: int) -> None:
+            self.n_threads = threads
+            self.max_n_threads = threads
+
+    base, skipped = state_digest(Other(1))
+    assert skipped == []
+    assert state_digest(Other(2))[0] != base
+    for field in RECORDED_THREADS[1]:
+        other = Other(1)
+        setattr(other, field, 2)
+        assert state_digest(other)[0] != base, field
 
 
 if __name__ == "__main__":
