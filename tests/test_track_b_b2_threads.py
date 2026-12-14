@@ -16,8 +16,9 @@ projection loop hangs in the participation gates'
 thread (see ``b2.thread_settings``), so no multi-threaded run is compared.
 Field by field, the only thread-dependent state is the thread count that
 ``HistGradientBoostingClassifier`` records on its bin mapper
-(``_BinMapper.n_threads``). ``state_digest`` leaves it out and returns its
-values, and the probe records them.
+(``_BinMapper.n_threads``, renamed ``max_n_threads`` in scikit-learn 1.10).
+``state_digest`` leaves it out and returns its values, and the probe records
+them.
 """
 
 from __future__ import annotations
@@ -39,8 +40,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 #: The one field allowed to differ: the thread count a
-#: ``HistGradientBoostingClassifier`` records on its bin mapper.
-RECORDED_THREADS = ("_BinMapper", "n_threads")
+#: ``HistGradientBoostingClassifier`` records on its bin mapper, named
+#: ``n_threads`` before scikit-learn 1.10 and ``max_n_threads`` from 1.10.
+RECORDED_THREADS = ("_BinMapper", ("n_threads", "max_n_threads"))
 _SCALARS = (int, float, complex, str, bytes, bool, type(None), np.generic)
 
 
@@ -115,8 +117,10 @@ def state_digest(value: Any) -> tuple[str, list[Any]]:
         name = type(item).__qualname__
         if hasattr(item, "__dict__"):
             state = dict(vars(item))
-            if name == RECORDED_THREADS[0] and RECORDED_THREADS[1] in state:
-                skipped.append(state.pop(RECORDED_THREADS[1]))
+            if name == RECORDED_THREADS[0]:
+                for field in RECORDED_THREADS[1]:
+                    if field in state:
+                        skipped.append(state.pop(field))
             walk(state, f"{path}<{name}>")
             if hasattr(type(item), "__getstate__") and not isinstance(
                 item, np.random.Generator
@@ -128,7 +132,8 @@ def state_digest(value: Any) -> tuple[str, list[Any]]:
                 if isinstance(extra, dict):
                     extra = dict(extra)
                     if name == RECORDED_THREADS[0]:
-                        extra.pop(RECORDED_THREADS[1], None)
+                        for field in RECORDED_THREADS[1]:
+                            extra.pop(field, None)
                     walk(extra, f"{path}<{name}>.getstate")
             return
         try:
@@ -312,7 +317,10 @@ def test_state_digest_sees_every_field_but_the_recorded_threads():
     base, skipped = state_digest({"gate": model, "w": np.arange(3.0)})
     assert skipped and all(isinstance(value, int) for value in skipped)
 
-    model._bin_mapper.n_threads = skipped[0] + 3
+    (field,) = [
+        f for f in RECORDED_THREADS[1] if hasattr(model._bin_mapper, f)
+    ]
+    setattr(model._bin_mapper, field, skipped[0] + 3)
     assert state_digest({"gate": model, "w": np.arange(3.0)})[0] == base
 
     model._bin_mapper.n_bins_non_missing_[0] += 1
