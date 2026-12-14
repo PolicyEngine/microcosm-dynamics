@@ -48,14 +48,11 @@ jobs:
       - name: Install package
         run: pip install -e ".[dev]" pytest-split
 
-      # Some tests clone this checkout into a temporary directory, commit
-      # there, and delete the directory. After a commit, Git starts
-      # `git maintenance run --auto` in the background, and it can still be
-      # writing in the clone (a commit-graph, for one) when the test deletes
-      # it. rmtree then fails with "Directory not empty", as
-      # tests/test_validate_amendment13_execution_law.py did in runs
-      # 43613599605 and 44375310930. Those tests' Git helpers drop every
-      # GIT_* variable, so global config is the place to switch it off.
+      # A commit in a temporary clone can leave Git maintenance writing
+      # a commit-graph during cleanup. This could explain the "Directory
+      # not empty" errors in tests/test_validate_amendment13_execution_law.py
+      # in runs 43613599605 and 44375310930. Its Git helpers discard
+      # inherited GIT_* variables but keep HOME, so use global config.
       - name: Turn off Git's background maintenance
         run: |
           git config --global maintenance.auto false
