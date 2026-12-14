@@ -40,7 +40,32 @@
       "nchs",
       "popest"
     ],
-    "j_first_still_binds": "Every source the ruling doesn't name, OP0.2's SSA picks for gate_ssa_totals among them.",
+    "source_releases": {
+      "acs": [
+        "ACS PUMS"
+      ],
+      "cbo": [
+        "CBO projections"
+      ],
+      "census2020": [
+        "2020 Census counts",
+        "2020 Demographic Analysis coverage tables"
+      ],
+      "census2023": [
+        "Census 2023 national population projections"
+      ],
+      "cps_fertility": [
+        "June 2012",
+        "June 2014"
+      ],
+      "nchs": [
+        "NCHS natality"
+      ],
+      "popest": [
+        "Census resident population estimates"
+      ]
+    },
+    "j_first_still_binds": "Every other CPS release and every source the ruling doesn't name, OP0.2's SSA picks for gate_ssa_totals among them.",
     "leaves_in_place": [
       "\"No unit\" clears no year, and each record keeps its upstream-exposure disclosures.",
       "B3's and B4's own rows stay with the overlap rule.",
@@ -77,7 +102,7 @@
       "name": "NCHS NVSS natality",
       "url": "https://www.cdc.gov/nchs/data_access/vitalstatsonline.htm",
       "documentation_url": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/Dataset_Documentation/DVS/natality/UserGuide2015.pdf",
-      "licence_or_terms": "Public-use release under NCHS release policy; applicable file terms must be pinned at capture.",
+      "licence_or_terms": "See the project's data-access record. Pin the applicable file terms at capture.",
       "public": true,
       "documentation_reachability": "confirmed",
       "reachability": "unverified",
@@ -88,7 +113,7 @@
       "name": "ACS annual 1-year PUMS",
       "url": "https://www.census.gov/programs-surveys/acs/microdata/documentation.html",
       "documentation_url": "https://www2.census.gov/programs-surveys/acs/tech_docs/pums/ACS2014_PUMS_README.pdf",
-      "licence_or_terms": "Public federal statistical release, free of charge; attribute Census. File-specific conditions remain to confirm.",
+      "licence_or_terms": "See the project's data-access record. Confirm file-specific conditions at capture.",
       "public": true,
       "documentation_reachability": "confirmed",
       "reachability": "unverified",
@@ -99,7 +124,7 @@
       "name": "OACT TR2026 demographic assumptions",
       "url": "https://www.ssa.gov/oact/tr/2026/lrIndex.html",
       "documentation_url": "https://www.ssa.gov/oact/Downloadables/CY/index.html",
-      "licence_or_terms": "Public official catalog; separate dataset licence not established.",
+      "licence_or_terms": "See the project's data-access record. The lane has yet to establish a separate dataset licence.",
       "public": true,
       "documentation_reachability": "confirmed",
       "reachability": "unverified",
@@ -110,7 +135,7 @@
       "name": "2020 Census and 2020 coverage measurement",
       "url": "https://www.census.gov/data/tables/2023/dec/2020-census-dhc.html",
       "documentation_url": "https://www.census.gov/programs-surveys/decennial-census/about/coverage-measurement/similarities-differences-da-pes.html",
-      "licence_or_terms": "Public federal statistical release; attribute Census. Product-specific conditions remain to confirm.",
+      "licence_or_terms": "See the project's data-access record. Confirm product-specific conditions at capture.",
       "public": true,
       "documentation_reachability": "confirmed",
       "reachability": "unverified",
@@ -121,7 +146,7 @@
       "name": "Census 2023 national population projections",
       "url": "https://www.census.gov/data/tables/2023/demo/popproj/2023-summary-tables.html",
       "documentation_url": "https://www2.census.gov/programs-surveys/popproj/technical-documentation/methodology/methodstatement23.pdf",
-      "licence_or_terms": "Public federal statistical release; attribute Census. File-specific conditions remain to confirm.",
+      "licence_or_terms": "See the project's data-access record. Confirm file-specific conditions at capture.",
       "public": true,
       "documentation_reachability": "confirmed",
       "reachability": "unverified",
@@ -132,7 +157,7 @@
       "name": "CBO demographic projections",
       "url": "https://www.cbo.gov/publication/61879",
       "documentation_url": "https://www.cbo.gov/recurring-data/57059",
-      "licence_or_terms": "Public official release; separate dataset licence not established.",
+      "licence_or_terms": "See the project's data-access record. The lane has yet to establish a separate dataset licence.",
       "public": true,
       "documentation_reachability": "confirmed",
       "reachability": "unverified",
@@ -143,7 +168,7 @@
       "name": "CPS June Fertility Supplement",
       "url": "https://www.census.gov/programs-surveys/cps/technical-documentation/complete/2012.html",
       "documentation_url": "https://www2.census.gov/programs-surveys/cps/techdocs/cpsjun12.pdf",
-      "licence_or_terms": "Public federal survey proposed as parity-seed source; release-specific terms not checked.",
+      "licence_or_terms": "See the project's data-access record. The parity seed remains a proposal. The lane has yet to check release-specific terms.",
       "public": true,
       "documentation_reachability": "confirmed",
       "reachability": "unverified",
@@ -154,7 +179,7 @@
       "name": "Census resident population estimates",
       "url": "https://www.census.gov/data/developers/data-sets/popest-popproj/popest/popest-vars.Vintage_2013.html",
       "documentation_url": "https://www2.census.gov/programs-surveys/popest/technical-documentation/methodology/2010-2013/2013-natstcopr-meth.pdf",
-      "licence_or_terms": "Public federal statistical source; release-specific terms not checked.",
+      "licence_or_terms": "See the project's data-access record. The lane has yet to check release-specific terms.",
       "public": true,
       "documentation_reachability": "confirmed",
       "reachability": "unverified",
@@ -240,7 +265,7 @@
           {
             "with": "Track B J",
             "years": [],
-            "reason": "J takes no unit from NCHS natality, ACS PUMS, Census estimates or the CPS June files under the coordinator's ruling. This record's freeze request names NCHS 2015, and the coordinator answers with any B3 or B4 row that overlaps it."
+            "reason": "J takes no unit from NCHS natality, ACS PUMS, Census estimates or the June 2012 and June 2014 CPS files under the coordinator's ruling. This record's freeze request names NCHS 2015, and the coordinator answers with any B3 or B4 row that overlaps it."
           },
           {
             "with": "Track B J (PSID panel)",
@@ -358,7 +383,7 @@
       "fitted_support": [
         {
           "component": "fertility",
-          "support": "Candidate 16 female person-years; ages 15–49, parity categories 0,1,2,3 with 3 meaning 3+; probabilities keyed by(age,min(parity,3),birth decade). Training uses age-kernel bandwidth 3 and only represented cohort/parity exposure. Committed seed metadata lists decades 1880–2000 by 10 for seeds 0,1,2,4 and 1890–2000 for seed 3; no 2010+ cohort.",
+          "support": "OP2 fits the fertility kernel on the PSID panel. Candidate 16 female person-years; ages 15–49, parity categories 0,1,2,3 with 3 meaning 3+; probabilities keyed by(age,min(parity,3),birth decade). Training uses age-kernel bandwidth 3 and only represented cohort/parity exposure. Committed seed metadata lists decades 1880–2000 by 10 for seeds 0,1,2,4 and 1890–2000 for seed 3; no 2010+ cohort.",
           "outside_rule": "Historical component initializes absent cells to zero, clips age indices/caps parity and returns zero for unknown cohort. This is existing behavior, not a ratified extrapolation rule for OP2. Recommend refuse unsupported cohort/stratum until Max ratifies a labeled terminal-cohort or other continuation; do not silently claim post 2030 fertility support."
         },
         {
@@ -373,7 +398,7 @@
           "name": "NCHS NVSS natality",
           "url": "https://www.cdc.gov/nchs/data_access/vitalstatsonline.htm",
           "documentation_url": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/Dataset_Documentation/DVS/natality/UserGuide2015.pdf",
-          "licence_or_terms": "Public-use release under NCHS release policy; applicable file terms must be pinned at capture.",
+          "licence_or_terms": "See the project's data-access record. Pin the applicable file terms at capture.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -385,7 +410,7 @@
           "name": "ACS annual 1-year PUMS",
           "url": "https://www.census.gov/programs-surveys/acs/microdata/documentation.html",
           "documentation_url": "https://www2.census.gov/programs-surveys/acs/tech_docs/pums/ACS2014_PUMS_README.pdf",
-          "licence_or_terms": "Public federal statistical release, free of charge; attribute Census. File-specific conditions remain to confirm.",
+          "licence_or_terms": "See the project's data-access record. Confirm file-specific conditions at capture.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -397,7 +422,7 @@
           "name": "Census resident population estimates",
           "url": "https://www.census.gov/data/developers/data-sets/popest-popproj/popest/popest-vars.Vintage_2013.html",
           "documentation_url": "https://www2.census.gov/programs-surveys/popest/technical-documentation/methodology/2010-2013/2013-natstcopr-meth.pdf",
-          "licence_or_terms": "Public federal statistical source; release-specific terms not checked.",
+          "licence_or_terms": "See the project's data-access record. The lane has yet to check release-specific terms.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -409,7 +434,7 @@
           "name": "CPS June Fertility Supplement",
           "url": "https://www.census.gov/programs-surveys/cps/technical-documentation/complete/2012.html",
           "documentation_url": "https://www2.census.gov/programs-surveys/cps/techdocs/cpsjun12.pdf",
-          "licence_or_terms": "Public federal survey proposed as parity-seed source; release-specific terms not checked.",
+          "licence_or_terms": "See the project's data-access record. The parity seed remains a proposal. The lane has yet to check release-specific terms.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -648,7 +673,7 @@
           "name": "ACS annual 1-year PUMS",
           "url": "https://www.census.gov/programs-surveys/acs/microdata/documentation.html",
           "documentation_url": "https://www2.census.gov/programs-surveys/acs/tech_docs/pums/ACS2014_PUMS_README.pdf",
-          "licence_or_terms": "Public federal statistical release, free of charge; attribute Census. File-specific conditions remain to confirm.",
+          "licence_or_terms": "See the project's data-access record. Confirm file-specific conditions at capture.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -660,7 +685,7 @@
           "name": "OACT TR2026 demographic assumptions",
           "url": "https://www.ssa.gov/oact/tr/2026/lrIndex.html",
           "documentation_url": "https://www.ssa.gov/oact/Downloadables/CY/index.html",
-          "licence_or_terms": "Public official catalog; separate dataset licence not established.",
+          "licence_or_terms": "See the project's data-access record. The lane has yet to establish a separate dataset licence.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -672,7 +697,7 @@
           "name": "Census 2023 national population projections",
           "url": "https://www.census.gov/data/tables/2023/demo/popproj/2023-summary-tables.html",
           "documentation_url": "https://www2.census.gov/programs-surveys/popproj/technical-documentation/methodology/methodstatement23.pdf",
-          "licence_or_terms": "Public federal statistical release; attribute Census. File-specific conditions remain to confirm.",
+          "licence_or_terms": "See the project's data-access record. Confirm file-specific conditions at capture.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -888,7 +913,7 @@
           "name": "OACT TR2026 demographic assumptions",
           "url": "https://www.ssa.gov/oact/tr/2026/lrIndex.html",
           "documentation_url": "https://www.ssa.gov/oact/Downloadables/CY/index.html",
-          "licence_or_terms": "Public official catalog; separate dataset licence not established.",
+          "licence_or_terms": "See the project's data-access record. The lane has yet to establish a separate dataset licence.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -900,7 +925,7 @@
           "name": "Census 2023 national population projections",
           "url": "https://www.census.gov/data/tables/2023/demo/popproj/2023-summary-tables.html",
           "documentation_url": "https://www2.census.gov/programs-surveys/popproj/technical-documentation/methodology/methodstatement23.pdf",
-          "licence_or_terms": "Public federal statistical release; attribute Census. File-specific conditions remain to confirm.",
+          "licence_or_terms": "See the project's data-access record. Confirm file-specific conditions at capture.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -912,7 +937,7 @@
           "name": "ACS annual 1-year PUMS",
           "url": "https://www.census.gov/programs-surveys/acs/microdata/documentation.html",
           "documentation_url": "https://www2.census.gov/programs-surveys/acs/tech_docs/pums/ACS2014_PUMS_README.pdf",
-          "licence_or_terms": "Public federal statistical release, free of charge; attribute Census. File-specific conditions remain to confirm.",
+          "licence_or_terms": "See the project's data-access record. Confirm file-specific conditions at capture.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -1000,6 +1025,11 @@
             "with": "Track B J (OACT V.A1 and V.A2)",
             "years": [],
             "reason": "OP0.1 reserves no OACT unit. If J's author uses V.A1 or V.A2, each side's registration names the other: the earlier record carries a pointer, and the later one names the use. If J holds out a unit from a series OP uses as a control, J's registration says it doesn't test that margin independently."
+          },
+          {
+            "with": "Track B J (PSID panel)",
+            "years": [],
+            "reason": "OP6 uses OP2's PSID-fitted fertility kernel to replay births in the fresh aligned run. OP holds out no PSID year, so both records name the panel, and it isn't a held-out conflict. B0.2's exposure inventory lists the fit, and if J's candidate shares PSID units with that panel, J's registration excludes them or discloses the overlap."
           }
         ],
         "registry_rule": "This record holds out no year. J first still binds any source the coordinator's ruling doesn't name, and absence from the registry clears no year."
@@ -1178,6 +1208,11 @@
       ],
       "fitted_support": [
         {
+          "component": "fertility",
+          "support": "OP6 uses OP2's PSID-fitted fertility kernel to replay births in the fresh aligned run.",
+          "outside_rule": "Apply OP2's support rule in both replays."
+        },
+        {
           "component": "fertility margin bridge",
           "support": "NCHS 2024 derived shape ages 14–49, or pinned CBO rates 2021–2099 by nativity.",
           "outside_rule": "Max/coordinator chooses registered bridge; OACT unsupported single-age fertility remains not_available. Refuse undeclared extensions."
@@ -1194,7 +1229,7 @@
           "name": "OACT TR2026 demographic assumptions",
           "url": "https://www.ssa.gov/oact/tr/2026/lrIndex.html",
           "documentation_url": "https://www.ssa.gov/oact/Downloadables/CY/index.html",
-          "licence_or_terms": "Public official catalog; separate dataset licence not established.",
+          "licence_or_terms": "See the project's data-access record. The lane has yet to establish a separate dataset licence.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -1206,7 +1241,7 @@
           "name": "CBO demographic projections",
           "url": "https://www.cbo.gov/publication/61879",
           "documentation_url": "https://www.cbo.gov/recurring-data/57059",
-          "licence_or_terms": "Public official release; separate dataset licence not established.",
+          "licence_or_terms": "See the project's data-access record. The lane has yet to establish a separate dataset licence.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -1218,7 +1253,7 @@
           "name": "NCHS NVSS natality",
           "url": "https://www.cdc.gov/nchs/data_access/vitalstatsonline.htm",
           "documentation_url": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/Dataset_Documentation/DVS/natality/UserGuide2015.pdf",
-          "licence_or_terms": "Public-use release under NCHS release policy; applicable file terms must be pinned at capture.",
+          "licence_or_terms": "See the project's data-access record. Pin the applicable file terms at capture.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -1358,7 +1393,7 @@
           {
             "with": "Track B J (PSID panel)",
             "years": [],
-            "reason": "The fertility kernel this record consumes fits on the PSID panel (`models/family_transitions/components/fertility.py`, through `data/transitions.py` and `data/births.py`). OP holds out no PSID year, so both records name the panel, and it isn't a held-out conflict. B0.2's exposure inventory lists the fit, and if J's candidate shares PSID units with that panel, J's registration excludes them or discloses the overlap."
+            "reason": "The population gate refits fertility and marital inputs from the PSID panel within their declared support. It resamples OP5 households under the ACS design. OP holds out no PSID year, so both records name the panel, and it isn't a held-out conflict. B0.2's exposure inventory lists the fit, and if J's candidate shares PSID units with that panel, J's registration excludes them or discloses the overlap."
           }
         ],
         "registry_rule": "J takes no unit from this record's held-out sources under the coordinator's ruling, and J first still binds any source the ruling doesn't name. Absence from the registry clears no year, and no pick freezes until the coordinator's registry PR lands and the pick sits in the registry.",
@@ -1479,7 +1514,7 @@
       "fitted_support": [
         {
           "component": "retrodiction laws and assumptions",
-          "support": "Proposed 2013-vintage information set through registered fit boundary; exact fertility/marital/mortality/exit supports not yet frozen.",
+          "support": "The fertility and marital inputs use the PSID panel. Proposed 2013-vintage information set through registered fit boundary; exact fertility/marital/mortality/exit supports not yet frozen.",
           "outside_rule": "Refuse law without declared support/continuation. Exposed NCHS or realized controls need separately labeled conditional/regression arm."
         }
       ],
@@ -1489,7 +1524,7 @@
           "name": "ACS annual 1-year PUMS",
           "url": "https://www.census.gov/programs-surveys/acs/microdata/documentation.html",
           "documentation_url": "https://www2.census.gov/programs-surveys/acs/tech_docs/pums/ACS2014_PUMS_README.pdf",
-          "licence_or_terms": "Public federal statistical release, free of charge; attribute Census. File-specific conditions remain to confirm.",
+          "licence_or_terms": "See the project's data-access record. Confirm file-specific conditions at capture.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -1501,7 +1536,7 @@
           "name": "2020 Census and 2020 coverage measurement",
           "url": "https://www.census.gov/data/tables/2023/dec/2020-census-dhc.html",
           "documentation_url": "https://www.census.gov/programs-surveys/decennial-census/about/coverage-measurement/similarities-differences-da-pes.html",
-          "licence_or_terms": "Public federal statistical release; attribute Census. Product-specific conditions remain to confirm.",
+          "licence_or_terms": "See the project's data-access record. Confirm product-specific conditions at capture.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -1513,7 +1548,7 @@
           "name": "Census resident population estimates",
           "url": "https://www.census.gov/data/developers/data-sets/popest-popproj/popest/popest-vars.Vintage_2013.html",
           "documentation_url": "https://www2.census.gov/programs-surveys/popest/technical-documentation/methodology/2010-2013/2013-natstcopr-meth.pdf",
-          "licence_or_terms": "Public federal statistical source; release-specific terms not checked.",
+          "licence_or_terms": "See the project's data-access record. The lane has yet to check release-specific terms.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -1525,7 +1560,7 @@
           "name": "OACT TR2026 demographic assumptions",
           "url": "https://www.ssa.gov/oact/tr/2026/lrIndex.html",
           "documentation_url": "https://www.ssa.gov/oact/Downloadables/CY/index.html",
-          "licence_or_terms": "Public official catalog; separate dataset licence not established.",
+          "licence_or_terms": "See the project's data-access record. The lane has yet to establish a separate dataset licence.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -1537,7 +1572,7 @@
           "name": "Census 2023 national population projections",
           "url": "https://www.census.gov/data/tables/2023/demo/popproj/2023-summary-tables.html",
           "documentation_url": "https://www2.census.gov/programs-surveys/popproj/technical-documentation/methodology/methodstatement23.pdf",
-          "licence_or_terms": "Public federal statistical release; attribute Census. File-specific conditions remain to confirm.",
+          "licence_or_terms": "See the project's data-access record. Confirm file-specific conditions at capture.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -1634,7 +1669,7 @@
           {
             "with": "Track B J (PSID panel)",
             "years": [],
-            "reason": "The fertility kernel this record consumes fits on the PSID panel (`models/family_transitions/components/fertility.py`, through `data/transitions.py` and `data/births.py`). OP holds out no PSID year, so both records name the panel, and it isn't a held-out conflict. B0.2's exposure inventory lists the fit, and if J's candidate shares PSID units with that panel, J's registration excludes them or discloses the overlap."
+            "reason": "The horizon uses the PSID-fitted fertility kernel and lists the native PSID marital and household composition panels through 2022 (design §2.4). B4 has yet to admit forward support. OP holds out no PSID year, so both records name the panel, and it isn't a held-out conflict. B0.2's exposure inventory lists the fit, and if J's candidate shares PSID units with that panel, J's registration excludes them or discloses the overlap."
           }
         ],
         "registry_rule": "No empirical future holdout reserved; any future retrospective test follows the registry's order, with J first for any source the coordinator's ruling doesn't name."
@@ -1770,12 +1805,12 @@
       "fitted_support": [
         {
           "component": "fertility",
-          "support": "Candidate 16 female person-years; ages 15–49, parity categories 0,1,2,3 with 3 meaning 3+; probabilities keyed by(age,min(parity,3),birth decade). Training uses age-kernel bandwidth 3 and only represented cohort/parity exposure. Committed seed metadata lists decades 1880–2000 by 10 for seeds 0,1,2,4 and 1890–2000 for seed 3; no 2010+ cohort. Baseline alternatives: derived NCHS 2024 ages 14–49; CBO single-age/nativity 2021–2099.",
+          "support": "OP10a uses OP2's PSID-fitted fertility kernel. Candidate 16 female person-years; ages 15–49, parity categories 0,1,2,3 with 3 meaning 3+; probabilities keyed by(age,min(parity,3),birth decade). Training uses age-kernel bandwidth 3 and only represented cohort/parity exposure. Committed seed metadata lists decades 1880–2000 by 10 for seeds 0,1,2,4 and 1890–2000 for seed 3; no 2010+ cohort. Baseline alternatives: derived NCHS 2024 ages 14–49; CBO single-age/nativity 2021–2099.",
           "outside_rule": "Historical component initializes absent cells to zero, clips age indices/caps parity and returns zero for unknown cohort. This is existing behavior, not a ratified extrapolation rule for OP2. Recommend refuse unsupported cohort/stratum until Max ratifies a labeled terminal-cohort or other continuation; do not silently claim post 2030 fertility support. CBO 2100 also needs a registered bridge or refusal."
         },
         {
           "component": "marital/household",
-          "support": "Existing certified native panel support through 2022; forward B4 support and entrant coverage not yet admitted (approved design §2.4).",
+          "support": "The certified native PSID panels cover marital status and household composition through 2022. B4 has yet to admit forward support and entrant coverage (design §2.4).",
           "outside_rule": "No silent native-panel carry-forward as admitted law; require B4 declared forward support and explicit terminal-decade rule, otherwise refuse."
         },
         {
@@ -1800,7 +1835,7 @@
           "name": "OACT TR2026 demographic assumptions",
           "url": "https://www.ssa.gov/oact/tr/2026/lrIndex.html",
           "documentation_url": "https://www.ssa.gov/oact/Downloadables/CY/index.html",
-          "licence_or_terms": "Public official catalog; separate dataset licence not established.",
+          "licence_or_terms": "See the project's data-access record. The lane has yet to establish a separate dataset licence.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -1812,7 +1847,7 @@
           "name": "CBO demographic projections",
           "url": "https://www.cbo.gov/publication/61879",
           "documentation_url": "https://www.cbo.gov/recurring-data/57059",
-          "licence_or_terms": "Public official release; separate dataset licence not established.",
+          "licence_or_terms": "See the project's data-access record. The lane has yet to establish a separate dataset licence.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
@@ -1824,7 +1859,7 @@
           "name": "Census 2023 national population projections",
           "url": "https://www.census.gov/data/tables/2023/demo/popproj/2023-summary-tables.html",
           "documentation_url": "https://www2.census.gov/programs-surveys/popproj/technical-documentation/methodology/methodstatement23.pdf",
-          "licence_or_terms": "Public federal statistical release; attribute Census. File-specific conditions remain to confirm.",
+          "licence_or_terms": "See the project's data-access record. Confirm file-specific conditions at capture.",
           "public": true,
           "documentation_reachability": "confirmed",
           "reachability": "unverified",
