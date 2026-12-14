@@ -192,33 +192,65 @@ def _integers(
     Strict inputs need integer types. Other fields may arrive as floats from
     ``engine/steps.py:485–507``; admit only finite whole floats below 2**53
     in magnitude, where conversion is exact. Keep missing values missing.
+    Integer columns and floats of at most eight bytes convert at once, under
+    the rule ``_integers_by_value`` applies to everything else.
     """
+    dtype = getattr(values, "dtype", None)
     try:
-        integers = []
-        for value in values:
-            if not pd.api.types.is_scalar(value) or isinstance(
-                value, (bool, np.bool_)
-            ):
-                raise TypeError("an integer field needs numeric scalars")
-            if pd.isna(value):
-                integers.append(pd.NA)
-            elif isinstance(value, Integral):
-                integers.append(int(value))
-            elif (
-                not strict
-                and isinstance(value, (float, np.floating))
-                and np.isfinite(value)
-                and abs(value) < 2**53
-                and value == int(value)
-            ):
-                integers.append(int(value))
-            else:
-                raise TypeError("an integer field cannot coerce this value")
-        return pd.array(integers, dtype="Int64")
+        if pd.api.types.is_integer_dtype(dtype):
+            return pd.array(values, dtype="Int64")
+        if pd.api.types.is_float_dtype(dtype) and dtype.itemsize <= 8:
+            return _whole_floats(values, strict)
+        return _integers_by_value(values, strict)
     except (TypeError, ValueError, OverflowError) as error:
         raise NewbornPacketRefused(
             f"{what} must hold nullable integers"
         ) from error
+
+
+def _whole_floats(values: object, strict: bool) -> pd.arrays.IntegerArray:
+    """Convert a float column at once, under ``_integers_by_value``'s rule.
+
+    A float of at most eight bytes converts to float64 exactly, so the
+    checks below see each value as given.
+    """
+    floats = pd.array(values, dtype="Float64")
+    missing = np.asarray(floats.isna(), dtype=bool)
+    data = floats.to_numpy(dtype=np.float64, na_value=0.0)
+    present = data[~missing]
+    if present.size and (
+        strict
+        or not np.isfinite(present).all()
+        or not (np.abs(present) < 2**53).all()
+        or not (present == np.trunc(present)).all()
+    ):
+        raise TypeError("an integer field cannot coerce this value")
+    return pd.arrays.IntegerArray(data.astype(np.int64), missing)
+
+
+def _integers_by_value(values: object, strict: bool) -> pd.arrays.IntegerArray:
+    """Check and convert one value at a time: the rule every path follows."""
+    integers = []
+    for value in values:
+        if not pd.api.types.is_scalar(value) or isinstance(
+            value, (bool, np.bool_)
+        ):
+            raise TypeError("an integer field needs numeric scalars")
+        if pd.isna(value):
+            integers.append(pd.NA)
+        elif isinstance(value, Integral):
+            integers.append(int(value))
+        elif (
+            not strict
+            and isinstance(value, (float, np.floating))
+            and np.isfinite(value)
+            and abs(value) < 2**53
+            and value == int(value)
+        ):
+            integers.append(int(value))
+        else:
+            raise TypeError("an integer field cannot coerce this value")
+    return pd.array(integers, dtype="Int64")
 
 
 def append_newborn_packet(

@@ -32,6 +32,7 @@ from populace_dynamics.engine.steps import (
     apply_mortality,
     materialize_maternal_births,
 )
+from populace_dynamics.open_population import newborn as newborn_module
 from populace_dynamics.open_population.conventions import (
     BIRTH_ORDER_COLUMN,
     FOREIGN_BORN_COLUMN,
@@ -59,6 +60,8 @@ from populace_dynamics.open_population.newborn import (
     NewbornPacketRefused,
     NewbornPacketStep,
     SexRatioPin,
+    _integers,
+    _integers_by_value,
     append_newborn_packet,
     read_second_parents,
 )
@@ -957,9 +960,18 @@ def test_packet_refuses_a_roster_missing_required_columns(column):
 
 @pytest.mark.parametrize("kind", ["duplicate", "missing"])
 def test_packet_refuses_nonunique_or_missing_roster_identifiers(kind):
+    """The packet names the roster's IDs, before any mother check runs."""
     frame = _frame()
     frame.loc[1, "person_id"] = 11 if kind == "duplicate" else pd.NA
-    with pytest.raises(NewbornPacketRefused):
+    with pytest.raises(NewbornPacketRefused, match="unique nonmissing IDs"):
+        _append(frame, _births([11]))
+
+
+def test_a_mother_sharing_her_id_with_a_man_is_refused_by_the_id_check():
+    """A duplicate ID is named as such, not as a mother of the wrong sex."""
+    frame = _frame()
+    frame.loc[4, "person_id"] = 11
+    with pytest.raises(NewbornPacketRefused, match="unique nonmissing IDs"):
         _append(frame, _births([11]))
 
 
@@ -1550,3 +1562,220 @@ def test_gate_accounts_labels_delays_mortality_and_repeats_equal_slices(
         assert draws == (
             [] if event.year == horizon else [(event.year + 1, 0)]
         )
+
+
+@pytest.mark.parametrize("mother", [11, 33], ids=("linked", "unlinked"))
+@pytest.mark.parametrize(
+    "fault,message",
+    [
+        ("self", "own parent"),
+        ("off roster", "off roster"),
+        ("unregistered reason", "not registered"),
+    ],
+)
+def test_an_injected_reader_is_refused_for_the_fault_it_makes(
+    mother, fault, message
+):
+    """Each reader guard names its fault, whatever the canonical link."""
+    pair = {
+        "self": (mother, pd.NA),
+        "off roster": (999, pd.NA),
+        "unregistered reason": (pd.NA, "invented_reason"),
+    }[fault]
+    context = _context()
+    with pytest.raises(NewbornPacketRefused, match=message):
+        _append(
+            births=_births([mother]),
+            context=context,
+            second_parents=lambda *args: {mother: pair},
+        )
+    assert context.synthetic_id_allocator.next_id == 100
+
+
+@pytest.mark.parametrize(
+    "result", [{}, {11: (44, pd.NA)}], ids=("empty", "other")
+)
+def test_a_reader_must_answer_for_an_unlinked_mother(result):
+    """A reader that skips a mother with no partner is refused, not filled."""
+    context = _context()
+    with pytest.raises(NewbornPacketRefused, match="lost a mother"):
+        _append(
+            births=_births([33]),
+            context=context,
+            second_parents=lambda *args: result,
+        )
+    assert context.synthetic_id_allocator.next_id == 100
+
+
+@pytest.mark.parametrize("error", [TypeError, ValueError, OverflowError])
+def test_every_conversion_failure_becomes_a_named_refusal(monkeypatch, error):
+    """A conversion that fails in any of these ways is refused by name."""
+
+    def fail(*arguments):
+        raise error("an invented conversion failure")
+
+    monkeypatch.setattr(newborn_module, "_integers_by_value", fail)
+    with pytest.raises(
+        NewbornPacketRefused, match="invented field must hold"
+    ) as caught:
+        _integers(pd.Series([1], dtype=object), "invented field")
+    assert type(caught.value.__cause__) is error
+
+
+def _kept(convert, values, strict):
+    """Return what a conversion keeps, with None for missing, or a refusal."""
+    try:
+        converted = convert(values, strict)
+    except (NewbornPacketRefused, TypeError, ValueError, OverflowError):
+        return "refused"
+    return [None if pd.isna(value) else int(value) for value in converted]
+
+
+def _by_column(values, strict):
+    return _integers(values, "invented field", strict=strict)
+
+
+_LIMIT = 2**53
+_REFUSED = "refused"
+# Each case gives what a non-strict and a strict field keep.
+_CONVERSION_CASES = {
+    "float +2**53": (np.array([float(_LIMIT)]), _REFUSED, _REFUSED),
+    "float -2**53": (np.array([-float(_LIMIT)]), _REFUSED, _REFUSED),
+    "float +(2**53 - 1)": (
+        np.array([float(_LIMIT - 1)]),
+        [_LIMIT - 1],
+        _REFUSED,
+    ),
+    "float -(2**53 - 1)": (
+        np.array([-float(_LIMIT - 1)]),
+        [-(_LIMIT - 1)],
+        _REFUSED,
+    ),
+    "float fraction": (np.array([1.0, 2.5]), _REFUSED, _REFUSED),
+    "float +inf": (np.array([np.inf]), _REFUSED, _REFUSED),
+    "float -inf": (np.array([-np.inf]), _REFUSED, _REFUSED),
+    "float -0.0": (np.array([-0.0]), [0], _REFUSED),
+    "float empty": (np.array([], dtype=np.float64), [], []),
+    "float all missing": (
+        np.array([np.nan, np.nan]),
+        [None, None],
+        [None, None],
+    ),
+    "float whole and missing": (
+        np.array([1.0, np.nan, 3.0]),
+        [1, None, 3],
+        _REFUSED,
+    ),
+    "nullable float with NA": (
+        pd.array([1.0, pd.NA], dtype="Float64"),
+        [1, None],
+        _REFUSED,
+    ),
+    "float32 whole": (
+        np.array([3.0, 16777216.0], dtype=np.float32),
+        [3, 16777216],
+        _REFUSED,
+    ),
+    "float32 fraction": (
+        np.array([0.5], dtype=np.float32),
+        _REFUSED,
+        _REFUSED,
+    ),
+    "uint64 above int64": (
+        np.array([2**63], dtype=np.uint64),
+        _REFUSED,
+        _REFUSED,
+    ),
+    "uint64 small": (np.array([5], dtype=np.uint64), [5], [5]),
+    "nullable uint64 above int64": (
+        pd.array([2**63], dtype="UInt64"),
+        _REFUSED,
+        _REFUSED,
+    ),
+    "numpy bool": (np.array([True, False]), _REFUSED, _REFUSED),
+    "nullable boolean": (
+        pd.array([True, pd.NA], dtype="boolean"),
+        _REFUSED,
+        _REFUSED,
+    ),
+    "int64": (np.array([1, 2**62]), [1, 2**62], [1, 2**62]),
+    "nullable int64 with NA": (
+        pd.array([1, pd.NA], dtype="Int64"),
+        [1, None],
+        [1, None],
+    ),
+    "int8": (np.array([-128, 127], dtype=np.int8), [-128, 127], [-128, 127]),
+    "object ints, floats and None": (
+        pd.Series([1, 2.0, None], dtype=object),
+        [1, 2, None],
+        _REFUSED,
+    ),
+    "object bool": (pd.Series([True], dtype=object), _REFUSED, _REFUSED),
+    "object string": (pd.Series(["1"], dtype=object), _REFUSED, _REFUSED),
+}
+
+
+@pytest.mark.parametrize(
+    "values, loose, strict",
+    _CONVERSION_CASES.values(),
+    ids=list(_CONVERSION_CASES),
+)
+def test_column_conversion_keeps_the_value_rule_at_its_edges(
+    values, loose, strict
+):
+    """Each column converts as the value rule says, at once or by value."""
+    for convert in (_by_column, _integers_by_value):
+        assert _kept(convert, values, False) == loose
+        assert _kept(convert, values, True) == strict
+
+
+@settings(max_examples=60, deadline=None, derandomize=True)
+@given(
+    values=st.lists(
+        st.sampled_from(
+            [0.0, -0.0, 1.0, -3.0, 0.5, np.nan, np.inf, -np.inf, 1e300]
+            + [float(_LIMIT), float(_LIMIT - 1), -float(_LIMIT)]
+        ),
+        max_size=12,
+    ),
+    strict=st.booleans(),
+)
+def test_float_columns_convert_as_the_value_rule_would(values, strict):
+    """A float column at once gives what the same values give one by one."""
+    column = np.array(values, dtype=np.float64)
+    assert _kept(_by_column, column, strict) == _kept(
+        _integers_by_value, list(column), strict
+    )
+
+
+@pytest.mark.parametrize(
+    "values",
+    (
+        np.array([1, 2]),
+        pd.array([1, pd.NA], dtype="Int64"),
+        np.array([1.0, np.nan]),
+        pd.array([2.0, pd.NA], dtype="Float64"),
+        np.array([3.0], dtype=np.float32),
+    ),
+    ids=("int64", "nullable int64", "float64", "nullable float", "float32"),
+)
+def test_integer_and_float_columns_skip_the_value_loop(monkeypatch, values):
+    """Only object columns, lists, booleans and wide floats go by value."""
+
+    def refuse(*arguments):
+        raise AssertionError("a numeric column went value by value")
+
+    monkeypatch.setattr(newborn_module, "_integers_by_value", refuse)
+    assert len(_integers(values, "invented field")) == len(values)
+
+
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).nmant <= 52,
+    reason="long double is float64 on this platform",
+)
+def test_a_wide_float_keeps_a_fraction_float64_would_round_away():
+    """A long double fraction is refused, not rounded to a whole float64."""
+    values = np.array([np.longdouble(2**52) + np.longdouble(0.5)])
+    assert values[0] != np.trunc(values[0])
+    with pytest.raises(NewbornPacketRefused):
+        _integers(values, "invented field")
