@@ -48,6 +48,19 @@ jobs:
       - name: Install package
         run: pip install -e ".[dev]" pytest-split
 
+      # Some tests clone this checkout into a temporary directory, commit
+      # there, and delete the directory. After a commit, Git starts
+      # `git maintenance run --auto` in the background, and it can still be
+      # writing in the clone (a commit-graph, for one) when the test deletes
+      # it. rmtree then fails with "Directory not empty", as
+      # tests/test_validate_amendment13_execution_law.py did in runs
+      # 43613599605 and 44375310930. Those tests' Git helpers drop every
+      # GIT_* variable, so global config is the place to switch it off.
+      - name: Turn off Git's background maintenance
+        run: |
+          git config --global maintenance.auto false
+          git config --global gc.auto 0
+
       # pytest-split reads the committed .test_durations to choose this
       # shard. When the session ends it overwrites the file in this checkout
       # (--store-durations --clean-durations) with only the durations it
