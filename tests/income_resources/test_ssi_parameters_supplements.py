@@ -2,12 +2,14 @@
 
 import json
 from dataclasses import asdict, replace
+from datetime import date
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from populace_dynamics.income_resources.aggregate_poms import (
@@ -21,11 +23,18 @@ from populace_dynamics.income_resources.aggregate_tables import (
 from populace_dynamics.income_resources.ssi import parameters as p
 
 
-def invented_poms(root, *, ambiguous=False, value=123):
-    date = (
+def invented_poms(
+    root,
+    *,
+    ambiguous=False,
+    value=123,
+    effective=date(2030, 1, 1),
+    section=2030,
+):
+    date_text = (
         "August 1, 2029 retroactive to January 1, 2030"
         if ambiguous
-        else "January 1, 2030"
+        else effective.strftime("%m/%d/%Y")
     )
     payload = (
         "<p>Effective Dates: 02/03/2040 - Present</p>"
@@ -33,7 +42,7 @@ def invented_poms(root, *, ambiguous=False, value=123):
         "<table><tr><th>Code</th><th>Definition</th></tr>"
         "<tr><td>A/B</td><td>Invented independent arrangement</td></tr>"
         "</table>"
-        f"<p>Monthly payment levels effective {date}</p>"
+        f"<p>Monthly payment levels effective {date_text}</p>"
         "<h4>a. Individual payment levels for California</h4><table>"
         "<tr><th>Federal Code</th><th>State OS Code</th><th>Category</th>"
         "<th>FBR</th><th>State Supplement Level</th>"
@@ -44,18 +53,18 @@ def invented_poms(root, *, ambiguous=False, value=123):
         "<td>100</td><td>10</td><td>110</td></tr></table>"
     ).encode()
     selector = describe_poms_tables(payload)[0]
-    selector["nominal_year"] = 2030
+    selector["nominal_year"] = section
     spec = TableSpec(
-        identifier="INVENTED_POMS",
+        identifier=f"INVENTED_POMS_{section}",
         publisher="INVENTED publisher",
         edition="INVENTED edition",
         url="https://example.invalid/INVENTED",
-        capture_file="INVENTED_poms.html",
+        capture_file=f"INVENTED_poms_{section}.html",
         sha256=sha256(payload).hexdigest(),
         byte_size=len(payload),
         retrieved_at="2040-02-03T00:00:00Z",
         units=("USD per month",),
-        years=(2029, 2030) if ambiguous else (2030,),
+        years=(2029, 2030) if ambiguous else (effective.year,),
         geography=("California",),
         parser="poms",
         role="INVENTED chart",
@@ -101,6 +110,31 @@ def test_invented_supplements_freeze_every_cell(later, value, ambiguous):
         assert result.year == later
         assert result.last_realized_year == 2030
         assert result == frozen(root, later)
+
+
+@settings(deadline=None, max_examples=20, derandomize=True)
+@given(effective=st.dates(date(2031, 1, 1), date(2039, 12, 31)))
+@example(effective=date(2031, 1, 1))
+def test_invented_future_chart_refuses_without_fallback(effective):
+    with TemporaryDirectory(prefix="ssi1-invented-") as directory:
+        root = Path(directory)
+        prior, _ = invented_poms(
+            root, section=2029, effective=date(2029, 1, 1)
+        )
+        future, _ = invented_poms(root, effective=effective)
+        assert future.selector["effective_from"] == effective.isoformat()
+        (root / p._POMS_REGISTRY).write_text(
+            json.dumps([asdict(prior), asdict(future)])
+        )
+        for year in (2030, 2040):
+            with pytest.raises(p.ParameterError) as exc:
+                frozen(root, year)
+            assert exc.value.condition == "STATE_SUPPLEMENT_UNAVAILABLE"
+
+
+def test_invented_chart_effective_on_december_31_is_available(tmp_path):
+    invented_poms(tmp_path, effective=date(2030, 12, 31))
+    assert frozen(tmp_path).cells[0].effective_from == "2030-12-31"
 
 
 def test_invented_missing_cells_footnotes_and_dates_survive(tmp_path):
@@ -167,6 +201,21 @@ def test_invented_state_administered_reference_is_not_a_payment_chart(
     )
     with pytest.raises(p.ParameterError, match="STATE_SUPPLEMENT_UNAVAILABLE"):
         frozen(tmp_path)
+
+
+def test_invented_chart_and_definitions_share_one_read(tmp_path):
+    spec, _ = invented_poms(tmp_path)
+    capture = (tmp_path / spec.capture_file).resolve()
+    read = Path.read_bytes
+    with patch.object(
+        Path, "read_bytes", autospec=True, side_effect=read
+    ) as reads:
+        result = frozen(tmp_path)
+    reads.assert_called_once_with(capture)
+    assert result.cells
+    assert result.tables[0].living_arrangement_definition == (
+        "Invented independent arrangement"
+    )
 
 
 def test_invented_frozen_source_refuses_changed_bytes(tmp_path):

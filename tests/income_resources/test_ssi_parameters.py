@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from populace_dynamics.income_resources.aggregate_tables import (
@@ -168,13 +168,12 @@ def test_cpi_uses_stated_percentage_and_wage_uses_the_larger(
         ssi1.COLAStep(2026, stated, ssi1.COLABasis.WAGE, cpi),
     )
     assert cpi_result.annual_unrounded == unrounded * (1 + stated / 100)
-    assert wage_result.annual_unrounded == unrounded * (
-        1 + max(stated, cpi) / 100
-    )
+    effective = max(stated, cpi) if stated else Fraction(0)
+    assert wage_result.annual_unrounded == unrounded * (1 + effective / 100)
 
 
 @pytest.mark.parametrize(
-    "wage,cpi,expected", [(2, 4, 4), (4, 2, 4), (0, 2, 2)]
+    "wage,cpi,expected", [(2, 4, 4), (4, 2, 4), (0, 2, 0)]
 )
 def test_wage_basis_branch_examples(wage, cpi, expected):
     result = ssi1.statutory_step(
@@ -182,6 +181,47 @@ def test_wage_basis_branch_examples(wage, cpi, expected):
         ssi1.COLAStep(2026, wage, ssi1.COLABasis.WAGE, cpi),
     )
     assert result == ssi1.annual_amount(1200 + 12 * expected)
+
+
+@pytest.mark.parametrize("basis", ["cpi", "wage"])
+def test_zero_title_ii_leaves_amount_unchanged(basis):
+    amount = ssi1.annual_amount(1200)
+    result = ssi1.statutory_step(amount, ssi1.COLAStep(2026, 0, basis, 2))
+    assert result == amount
+    assert result.monthly == 100
+
+
+@given(
+    st.lists(
+        st.tuples(
+            st.sampled_from(["cpi", "wage"]),
+            INVENTED_PERCENTAGES,
+            INVENTED_PERCENTAGES,
+        ),
+        min_size=2,
+        max_size=8,
+    )
+)
+@example([("cpi", 3, 5), ("wage", 0, 2), ("wage", 1, 4)])
+@settings(deadline=None, derandomize=True)
+def test_mixed_basis_projection_compounds_only_title_ii_increases(path):
+    steps = [
+        ssi1.COLAStep(2026 + index, stated, basis, cpi)
+        for index, (basis, stated, cpi) in enumerate(path)
+    ]
+    with patch.object(ssi1, "seed_unrounded", return_value=INVENTED_SEEDS):
+        rows = ssi1.project_parameters(
+            last_realized_year=2026, cola_path=steps
+        )
+    factor = Fraction(1)
+    for row, (basis, stated, cpi) in zip(rows, path, strict=True):
+        if stated:
+            increase = stated if basis == "cpi" else max(stated, cpi)
+            factor *= 1 + Fraction(increase, 100)
+        for name, seed in INVENTED_SEEDS.items():
+            amount = getattr(row, name)
+            assert amount.annual_unrounded == seed * factor
+            assert amount.annual_rounded == (seed * factor // 12) * 12
 
 
 def test_exact_multiple_is_not_rounded_down_again():
@@ -341,10 +381,30 @@ def test_december_cola_reaches_the_following_january(seed_year):
             last_realized_year=seed_year,
             cola_path=[invented_step(10, year=seed_year)],
         )
-    read_seed.assert_called_once_with(seed_year)
+    read_seed.assert_called_once_with(seed_year, root=None)
     assert [row.year for row in result] == [seed_year + 1]
     for name, seed in INVENTED_SEEDS.items():
         assert getattr(result[0], name) == ssi1.annual_amount(seed * 11 / 10)
+
+
+def test_installed_projection_forwards_capture_root(tmp_path):
+    for reader in (ssi1.project_parameters, ssi1.seed_unrounded):
+        root = signature(reader).parameters["root"]
+        assert root.kind == Parameter.KEYWORD_ONLY
+        assert root.default is None
+    with patch.object(
+        evidence, "seed_unrounded", return_value=INVENTED_SEEDS
+    ) as read_seed:
+        (result,) = ssi1.project_parameters(
+            last_realized_year=2026,
+            cola_path=[invented_step(3)],
+            root=tmp_path,
+        )
+    read_seed.assert_called_once_with(2026, root=tmp_path)
+    assert (
+        result.individual.annual_unrounded
+        == INVENTED_SEEDS["individual"] * 103 / 100
+    )
 
 
 @given(INVENTED_PATHS)
@@ -480,6 +540,32 @@ def test_noniterable_cola_path_refuses(invalid):
     )
 
 
+@given(st.one_of(st.text(), st.binary(), st.binary().map(bytearray)))
+@example("")
+@example(b"")
+@example(bytearray())
+@settings(deadline=None, derandomize=True)
+def test_scalar_cola_path_refuses(invalid):
+    with patch.object(ssi1, "seed_unrounded", return_value=INVENTED_SEEDS):
+        assert_condition(
+            "INVALID_COLA_PATH",
+            ssi1.project_parameters,
+            last_realized_year=2026,
+            cola_path=invalid,
+        )
+
+
+def test_empty_list_and_iterator_are_valid_paths():
+    with patch.object(ssi1, "seed_unrounded", return_value=INVENTED_SEEDS):
+        for path in ([], iter(())):
+            assert (
+                ssi1.project_parameters(
+                    last_realized_year=2026, cola_path=path
+                )
+                == ()
+            )
+
+
 @pytest.mark.parametrize("invalid", [None, {}, 1, "2.8"])
 def test_nonstep_path_entry_refuses(invalid):
     assert_condition(
@@ -535,6 +621,42 @@ def test_projected_parameters_require_a_valid_year(invalid):
             for name, value in INVENTED_SEEDS.items()
         },
     )
+
+
+@given(st.integers())
+@example(-1)
+@settings(deadline=None, derandomize=True)
+def test_invalid_projected_parameters_refuse(monthly):
+    invented = SimpleNamespace(
+        individual=SimpleNamespace(monthly=monthly),
+        couple=SimpleNamespace(monthly=100),
+        nominal=ssi1.NominalAmounts(),
+    )
+    for invalid in (invented, None):
+        assert_condition(
+            "INVALID_PROJECTED_PARAMETERS", ssi1.ssi0_overrides, invalid
+        )
+
+
+@pytest.mark.parametrize("series", ["individual", "couple"])
+@given(exponent=st.integers(min_value=309, max_value=500))
+@example(exponent=309)
+@settings(deadline=None, derandomize=True)
+def test_monthly_overflow_refuses(series, exponent):
+    amount = ssi1.annual_amount(12 * 10**exponent)
+    projected = replace(invented_projection([0])[0], **{series: amount})
+    assert getattr(projected, series).monthly == 10**exponent
+    assert_condition(
+        "SSI0_OVERRIDE_OUT_OF_RANGE", ssi1.ssi0_overrides, projected
+    )
+
+
+def test_nonfinite_monthly_refuses():
+    projected = invented_projection([0])[0]
+    with patch("math.isfinite", return_value=False):
+        assert_condition(
+            "SSI0_OVERRIDE_OUT_OF_RANGE", ssi1.ssi0_overrides, projected
+        )
 
 
 @given(INVENTED_ANNUAL_VALUES, INVENTED_ANNUAL_VALUES)

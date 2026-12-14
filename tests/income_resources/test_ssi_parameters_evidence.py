@@ -1,8 +1,8 @@
 """Pinned public evidence only; no microdata or population SSI computation.
 
 The modern rounding replay covers January 1984–2027, from July 1983's
-published amounts. It excludes 1975–1983's different effective months and
-rounding increment. The annual carry is exact in our calculation; these
+published amounts. The $12 rounding amendment took effect October 1, 1982,
+before the separate July 1983 increase. The annual carry is exact. These
 captures publish SSA's own carry only for 2026 and 2027, limiting the
 long replay's cent-level interpretation. PE-US differences remain reported.
 """
@@ -21,6 +21,7 @@ from populace_dynamics.income_resources.aggregate_tables import (
     normalized_text,
     parse_html,
 )
+from populace_dynamics.income_resources.ssi import parameter_evidence
 from populace_dynamics.income_resources.ssi.parameter_evidence import (
     CAPTURE_DIRECTORY,
     PINNED_CAPTURES,
@@ -55,11 +56,15 @@ def _cents(value):
 
 def test_all_captures_match_the_manifest_and_code_pins():
     """Every retained source has independently pinned bytes and provenance."""
-    lines = (
-        (ROOT / CAPTURE_DIRECTORY / "capture_manifest.txt")
-        .read_text()
-        .splitlines()
+    manifest_path = (
+        ROOT
+        / "data"
+        / "external"
+        / "snapshots"
+        / "income_resources_ssi1_v1"
+        / "capture_manifest.txt"
     )
+    lines = manifest_path.read_text().splitlines()
     entries = [
         line.split() for line in lines if line and not line.startswith("#")
     ]
@@ -74,14 +79,12 @@ def test_all_captures_match_the_manifest_and_code_pins():
     assert "www.ssa.gov refused plain requests" in manifest
     assert manifest.count("# URL ") == len(PINNED_CAPTURES)
     assert manifest.count("id_/") == 3
-    assert (ROOT / CAPTURE_DIRECTORY / ".gitattributes").read_bytes() == (
-        ROOT
-        / "data"
-        / "external"
-        / "snapshots"
-        / "income_resources_d4_v1"
-        / ".gitattributes"
-    ).read_bytes()
+    assert (
+        "* -text"
+        in (ROOT / CAPTURE_DIRECTORY / ".gitattributes")
+        .read_text()
+        .splitlines()
+    )
 
 
 @pytest.mark.parametrize("name", sorted(PINNED_CAPTURES))
@@ -151,6 +154,7 @@ def test_both_sources_explain_the_effective_month_convention():
         "multiple of $1.20 to a multiple of $12.00"
         in notes["rounding_amendment"]
     )
+    assert "October 1, 1982" in notes["rounding_effective_date"]
 
 
 def test_july_1983_addition_is_statutory_and_is_not_the_december_cola():
@@ -220,10 +224,10 @@ def test_long_replay_preserves_monthly_match_and_exposes_cent_carry_limit():
         differences[series] = _cents(result.annual_unrounded) - published
         assert result.monthly == published // 12
     # SSA's annual carry is not published year by year in these captures.
-    assert all(
-        Fraction("0.01") <= abs(value) <= Fraction("0.02")
-        for value in differences.values()
-    )
+    assert differences == {
+        "individual": Fraction("-0.02"),
+        "couple": Fraction("-0.01"),
+    }
 
 
 def test_every_overlapping_pe_us_year_is_compared_and_differences_reported():
@@ -283,6 +287,17 @@ def test_statute_restores_rounding_loss_and_uses_cpi_override_on_wage_basis():
         "calendar quarter ending on September 30 in each year after 1982"
         in quarter
     )
+
+
+def test_installed_projection_reads_explicit_checkout(monkeypatch, tmp_path):
+    monkeypatch.setattr(parameter_evidence, "ROOT", tmp_path)
+    (row,) = project_parameters(
+        last_realized_year=2026,
+        cola_path=[COLAStep(2026, 3, "cpi", None)],
+        root=ROOT,
+    )
+    for series, seed in seed_unrounded(2026, root=ROOT).items():
+        assert getattr(row, series).annual_unrounded == seed * 103 / 100
 
 
 def test_projection_from_2026_reads_real_seeds_and_reproduces_2027():

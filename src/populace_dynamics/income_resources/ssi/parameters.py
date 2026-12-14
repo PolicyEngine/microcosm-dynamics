@@ -1,11 +1,12 @@
 """SSI1 parameters under 42 U.S.C. 1382f(a), without computing SSI.
 
-Each amount carries its own exact ``Fraction`` annual value. Paragraph (1)
-restores the prior rounding loss; paragraph (2) increases that restored
-amount, then floors it to a multiple of $12. Percentages are percentage
-points (``"2.8"`` means 2.8 percent), never binary floats. A COLA effective
-in December Y supplies the amounts payable from January Y + 1. Callers
-must select the last realized year (2026 or 2027) and every COLA input.
+Each amount carries its own exact ``Fraction`` annual value. When Title II
+benefits increase, paragraph (1) restores the prior rounding loss and
+paragraph (2) increases the restored amount, then floors it to a multiple
+of $12. Percentages are percentage points (``"2.8"`` means 2.8 percent),
+never binary floats. A COLA effective in December Y supplies the amounts
+payable from January Y + 1. Callers must select the last realized year
+(2026 or 2027) and every COLA input.
 SSA's captured determination table supplies each seed's unrounded amount.
 
 Invariants, checked by examples, Hypothesis and captured-source replays:
@@ -17,23 +18,30 @@ Invariants, checked by examples, Hypothesis and captured-source replays:
 * Rounding never compounds: a prior rounding loss cannot reduce later
   unrounded amounts. A zero effective percentage changes neither amount.
 * Raising any effective percentage never lowers a later amount.
-* CPI uses the stated percentage; wage uses the larger of wage and CPI.
+* Without a Title II increase, both amounts stay unchanged on either basis.
+  For a positive increase, CPI uses the stated percentage and wage uses
+  the larger of the stated percentage and CPI (1382f(a), 415(i)).
 * Nominal resource limits and income exclusions never follow COLAs.
-* Frozen supplements retain identical D4 cells, missing values, flags and
+* A chart with a known start date after the realized year is unavailable.
+  Frozen supplements retain identical D4 cells, missing values, flags and
   named date alternatives in every projected year, with the assumption
   STATE_SUPPLEMENTS_FROZEN_AT_LAST_REALIZED_YEAR on each result.
 * Identical arguments give identical results. Invalid amounts, percentages,
   years, bases, missing CPI inputs and discontinuous paths refuse by name;
   no required argument falls back to a default.
-* SSI0 adapter keys equal its certified OVERRIDABLE_PARAMETERS. FBR and
+* The SSI0 adapter requires ProjectedParameters with finite monthly rates.
+  Its keys equal SSI0's certified OVERRIDABLE_PARAMETERS. FBR and
   income exclusions use monthly dollars, resources use stock dollars, and
   earned_share is one-half. The essential-person amount has no certified
   override and is omitted. Supplements have no certified override either.
-* Published monthly individual/couple history matches January 1984–2027;
-  1975–1983 have different rounding/effective-month rules and are excluded
-  from that replay. SSA's 2026 to 2027 unrounded values match to the cent.
-  The long replay's cent-level carry difference remains a stated limit:
-  SSA's own unrounded carry is not published year by year in the captures.
+* Published monthly individual/couple history matches January 1984–2027.
+  SSA lists July effective amounts through 1983. The $12 rounding amendment
+  took effect October 1, 1982. The replay starts with the separate July
+  1983 increases under 1382f(c).
+  Starting from 2026 reproduces SSA's 2027 unrounded values to the cent.
+  Starting from July 1983 leaves the 2027 annual carry short by $0.02 for
+  individuals and $0.01 for couples. The captures do not publish SSA's
+  unrounded carry year by year.
 
 Nominal amounts come from the pinned Cornell LII captures: 42 U.S.C.
 1382(a)(3)(A)–(B), $3,000/$2,000 from January 1, 1989;
@@ -51,6 +59,7 @@ context, not projected federal amounts. No source amount is logged.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -59,13 +68,13 @@ from fractions import Fraction
 from pathlib import Path
 
 from ..aggregate_poms import (
+    parse_poms,
     poms_code_alternatives,
     poms_living_arrangements,
 )
 from ..aggregate_tables import (
     AggregateCell,
     TableSpec,
-    parse_table,
     read_verified,
 )
 
@@ -153,7 +162,7 @@ class COLAStep:
 
     @property
     def effective_percentage(self) -> Fraction:
-        if self.basis == COLABasis.WAGE:
+        if self.basis == COLABasis.WAGE and self.percentage > 0:
             return max(self.percentage, self.cpi_percentage)
         return self.percentage
 
@@ -238,24 +247,33 @@ class ProjectedParameters:
             )
 
 
-def seed_unrounded(year: int) -> Mapping[str, Fraction]:
-    """Read SSA's verified published seed; kept separate for invented tests."""
+def seed_unrounded(
+    year: int, *, root: Path | None = None
+) -> Mapping[str, Fraction]:
+    """Read SSA's verified published seed from the supplied checkout."""
     from .parameter_evidence import seed_unrounded as read_seed
 
-    return read_seed(year)
+    return read_seed(year, root=root)
 
 
 def project_parameters(
-    *, last_realized_year: int, cola_path: Iterable[COLAStep]
+    *,
+    last_realized_year: int,
+    cola_path: Iterable[COLAStep],
+    root: Path | None = None,
 ) -> tuple[ProjectedParameters, ...]:
     """Return later January amounts on a contiguous December COLA path.
 
     The path may be supplied in any order; repeated or missing effective
     years refuse. No backcast or implicit zero-COLA year is inserted.
+    Installed callers must pass the checkout containing the SSI1 captures
+    as ``root``. A source checkout defaults to its own captures.
     """
     _year(last_realized_year)
     if last_realized_year not in (2026, 2027):
         raise ParameterError("UNSUPPORTED_SEED", "Select SSA 2026 or 2027")
+    if isinstance(cola_path, (str, bytes, bytearray)):
+        raise ParameterError("INVALID_COLA_PATH", "Supply explicit steps")
     try:
         steps = tuple(cola_path)
     except TypeError as exc:
@@ -275,7 +293,7 @@ def project_parameters(
     ordered = sorted(by_year)
     if ordered and ordered != list(range(last_realized_year, ordered[-1] + 1)):
         raise ParameterError("MISSING_COLA_YEAR", "Every year needs a COLA")
-    seeds = seed_unrounded(last_realized_year)
+    seeds = seed_unrounded(last_realized_year, root=root)
     amounts = {
         name: annual_amount(seeds[name])
         for name in ("individual", "couple", "essential_person")
@@ -292,10 +310,26 @@ def project_parameters(
 
 def ssi0_overrides(parameters: ProjectedParameters) -> dict[str, int | float]:
     """Return all seven certified SSI0 scalars in the engine's monthly scale."""
+    if not isinstance(parameters, ProjectedParameters):
+        raise ParameterError(
+            "INVALID_PROJECTED_PARAMETERS", "Supply ProjectedParameters"
+        )
+    individual = parameters.individual.monthly
+    couple = parameters.couple.monthly
+    for rate in (individual, couple):
+        try:
+            finite = math.isfinite(rate)
+        except OverflowError:
+            finite = False
+        if not finite:
+            raise ParameterError(
+                "SSI0_OVERRIDE_OUT_OF_RANGE",
+                "Monthly benefit rates must be finite in SSI0",
+            )
     nominal = parameters.nominal
     return {
-        "gov.ssa.ssi.amount.individual": parameters.individual.monthly,
-        "gov.ssa.ssi.amount.couple": parameters.couple.monthly,
+        "gov.ssa.ssi.amount.individual": individual,
+        "gov.ssa.ssi.amount.couple": couple,
         "gov.ssa.ssi.eligibility.resources.limit.individual": nominal.resource_individual,
         "gov.ssa.ssi.eligibility.resources.limit.couple": nominal.resource_couple,
         "gov.ssa.ssi.income.exclusions.general": nominal.general_annual // 12,
@@ -345,8 +379,10 @@ def frozen_state_supplements(
 ) -> FrozenSupplements:
     """Expose only the last realized year's represented State/code charts.
 
-    No earlier chart supplies a missing state, claimant or code. Undefined
-    living-arrangement definitions remain None when D4 leaves them open.
+    Only charts in that section effective by year end qualify. Unresolved
+    dates keep their alternatives. No earlier section supplies a missing
+    state, claimant or code. Cells and definitions use the same verified
+    bytes. Definitions remain None when D4 leaves them open.
     Cells retain their original year, missing values, footnotes and dates.
     """
     _year(last_realized_year)
@@ -371,6 +407,12 @@ def frozen_state_supplements(
             or selector.get("claimant_type") != claimant_type
         ):
             continue
+        effective_from = selector.get("effective_from")
+        if (
+            effective_from is not None
+            and effective_from > f"{last_realized_year:04d}-12-31"
+        ):
+            continue
         entry = dict(entry)
         for key in ("units", "years", "geography"):
             entry[key] = tuple(entry[key])
@@ -378,7 +420,7 @@ def frozen_state_supplements(
     tables = []
     for spec in specs:
         payload = read_verified(spec, directory)
-        cells = parse_table(spec, directory)
+        cells = parse_poms(spec, payload)
         selected = []
         for cell in cells:
             components = cell.row_key.split(" | ")

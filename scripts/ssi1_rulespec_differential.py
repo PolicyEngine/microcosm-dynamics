@@ -3,11 +3,15 @@
 This copies RuleSpec unchanged and generates only its companion test cases.
 Expected annual amounts come from SSI1's exact statutory step. Agreement is
 diagnostic: it does not certify the independent encoding. The recorded hashes
-bind both implementations, this generator, and all generated cases. CI reads
-the recorded artifact without requiring Axiom or access to its repositories.
+bind both implementations, this generator, the pinned engine executable,
+and all generated cases. CI reads the recorded artifact without requiring
+Axiom or access to its repositories.
 
 Run with AXIOM_ENCODE_BIN and AXIOM_RULES_ENGINE_BIN_DIR explicitly set. The
 validator uses the real engine, no API-key variables, and no paid API calls.
+Success requires a clean JSON pass for the corpus and a specific mismatch
+for the corrupted control. Bisection retains a witnessed failure at each
+step, including failures that require a whole group of cases.
 """
 
 from __future__ import annotations
@@ -17,7 +21,6 @@ import hashlib
 import json
 import os
 import random
-import re
 import subprocess
 import tempfile
 import time
@@ -48,7 +51,8 @@ MODULE_SHA256 = (
 )
 RULESPEC_COMMIT = "fe62a527af2315170d653c413345e27834a5d221"
 RULESPEC_TOOLCHAIN_ENGINE_COMMIT = "89571cc2a938707fd60a5489b951135345697296"
-PINNED_ENGINE_PREFIX = "ffd821327"
+PINNED_ENGINE_COMMIT = "ffd8213271947b0189a9dd61a055c1e0e78908a0"
+ENGINE_NAME = "axiom-rules-engine"
 RANDOM_SEED = 1382
 RANDOM_CASE_COUNT = 240
 PREFIX = "us:statutes/42/1382f/a#"
@@ -261,7 +265,16 @@ def executable_paths(environ: dict[str, str]) -> tuple[Path, Path]:
         raise DifferentialSetupError("AXIOM_ENCODE_BIN must be executable")
     if not engine.is_dir():
         raise DifferentialSetupError("AXIOM_RULES_ENGINE_BIN_DIR must exist")
-    return encode, engine
+    executable = engine / ENGINE_NAME
+    if (
+        executable.resolve().parent != engine
+        or not executable.is_file()
+        or not os.access(executable, os.X_OK)
+    ):
+        raise DifferentialSetupError(
+            f"Require the {ENGINE_NAME} engine executable in {engine}"
+        )
+    return encode, executable
 
 
 def _commit(directory: Path, env: dict[str, str]) -> str:
@@ -310,9 +323,42 @@ def _validate(
     return record
 
 
+def positive_passed(record: dict[str, Any]) -> bool:
+    """Require a successful exit and both JSON verdicts without errors."""
+    result = record.get("json")
+    return (
+        record.get("return_code") == 0
+        and isinstance(result, dict)
+        and result.get("ci_pass") is True
+        and result.get("all_passed") is True
+        and result.get("errors") == []
+    )
+
+
+def control_passed(record: dict[str, Any], case: InventedCase) -> bool:
+    """Require the validator's mismatch for the deliberately changed output."""
+    result = record.get("json")
+    actual = case.expected()
+    mismatch = (
+        f"ci: Test case `{case.name}` output `{PREFIX}{output_name(case)}` "
+        f"expected integer {actual + 12}, got decimal {actual}."
+    )
+    code = record.get("return_code")
+    return (
+        isinstance(code, int)
+        and code != 0
+        and isinstance(result, dict)
+        and result.get("ci_pass") is False
+        and result.get("all_passed") is False
+        and isinstance(result.get("errors"), list)
+        and mismatch in result["errors"]
+    )
+
+
 def _minimise_disagreement(
     cases: tuple[InventedCase, ...],
     *,
+    full_result: dict[str, Any],
     encode: Path,
     tree: Path,
     env: dict[str, str],
@@ -324,13 +370,24 @@ def _minimise_disagreement(
     def fails(selected: tuple[InventedCase, ...]) -> dict[str, Any] | None:
         test_path.write_bytes(generated_test_bytes(selected))
         record = _validate(encode, tree, env, deadline)
-        return record if record["return_code"] != 0 else None
+        return None if positive_passed(record) else record
 
     remaining = cases
+    failure = full_result
     while len(remaining) > 1:
         midpoint = len(remaining) // 2
         left, right = remaining[:midpoint], remaining[midpoint:]
-        remaining = left if fails(left) is not None else right
+        for half in (left, right):
+            result = fails(half)
+            if result is not None:
+                remaining, failure = half, result
+                break
+        else:
+            return {
+                "corpus_yaml": generated_test_bytes(remaining).decode(),
+                "validator_result": failure,
+                "method": "neither half reproduced the corpus failure",
+            }
     case = remaining[0]
     original = generated_test_bytes((case,)).decode()
     for field in ("annual_unrounded", "percentage", "cpi_percentage"):
@@ -346,13 +403,13 @@ def _minimise_disagreement(
             if smaller >= value:
                 continue
             candidate = replace(case, **{field: smaller})
-            if fails((candidate,)) is not None:
-                case, value = candidate, smaller
-    final_result = fails((case,))
+            result = fails((candidate,))
+            if result is not None:
+                case, value, failure = candidate, smaller, result
     return {
         "original_case_yaml": original,
         "minimised_case_yaml": generated_test_bytes((case,)).decode(),
-        "validator_result": final_result,
+        "validator_result": failure,
         "method": "case bisection, then greedy exact numeric shrinking",
     }
 
@@ -365,7 +422,14 @@ def run_differential(
     """Execute positive and corrupt-output runs and record their evidence."""
     source_env = dict(os.environ if environ is None else environ)
     encode, engine = executable_paths(source_env)
-    env = engine_environment(source_env, engine)
+    env = engine_environment(source_env, engine.parent)
+    env["AXIOM_RULES_ENGINE_BIN_DIR"] = str(engine.parent)
+    engine_commit = _commit(engine.parent, env)
+    if engine_commit != PINNED_ENGINE_COMMIT:
+        raise DifferentialSetupError(
+            f"Unexpected engine commit {engine_commit}"
+        )
+    engine_digest = sha256(engine.read_bytes())
     module = pinned_module_bytes(capture_root)
     cases = generated_cases()
     tests = generated_test_bytes(cases)
@@ -381,12 +445,14 @@ def run_differential(
         "generated_case_count": len(cases),
         "random_seed": RANDOM_SEED,
         "random_case_count": RANDOM_CASE_COUNT,
-        "engine_commit": _commit(engine, env),
+        "engine_commit": engine_commit,
+        "engine_executable": engine.name,
+        "engine_sha256": engine_digest,
         "axiom_encode_commit": _commit(encode.parent, env),
         "rulespec_toolchain_engine_commit": RULESPEC_TOOLCHAIN_ENGINE_COMMIT,
         "toolchain_note": (
-            "The pinned engine ffd821327 predates the engine commit "
-            "89571cc2a938707fd60a5489b951135345697296 pinned by rulespec-us. "
+            f"The pinned engine {engine_commit} predates the engine commit "
+            f"{RULESPEC_TOOLCHAIN_ENGINE_COMMIT} pinned by rulespec-us. "
             "Agreement is diagnostic only."
         ),
         "credential_environment_removed": True,
@@ -412,7 +478,6 @@ def run_differential(
         negative = generated_test_bytes((cases[0],), corrupt_first=True)
         test_path.write_bytes(negative)
         negative_result = _validate(encode, tree, env, deadline)
-        reported = negative_result["stdout"] + negative_result["stderr"]
         actual = cases[0].expected()
         negative_result.update(
             {
@@ -420,17 +485,22 @@ def run_differential(
                 "generated_test_sha256": sha256(negative),
                 "corrupted_expected_output": actual + 12,
                 "expected_engine_output": actual,
-                "engine_value_reported": bool(
-                    re.search(rf"(?<!\d){actual}(?!\d)", reported)
+                "engine_value_reported": control_passed(
+                    negative_result, cases[0]
                 ),
             }
         )
         artifact["negative_control_result"] = negative_result
         # Preserve the initial two runs even if shrinking is interrupted.
         output_path.write_text(json.dumps(artifact, indent=2) + "\n")
-        if artifact["validator_result"]["return_code"] != 0:
+        if not positive_passed(artifact["validator_result"]):
             artifact["disagreement"] = _minimise_disagreement(
-                cases, encode=encode, tree=tree, env=env, deadline=deadline
+                cases,
+                full_result=artifact["validator_result"],
+                encode=encode,
+                tree=tree,
+                env=env,
+                deadline=deadline,
             )
             output_path.write_text(json.dumps(artifact, indent=2) + "\n")
     return artifact
@@ -450,11 +520,9 @@ def main() -> int:
         TimeoutError,
     ) as exc:
         parser.exit(2, f"SSI1 differential refused: {exc}\n")
-    positive_ok = artifact["validator_result"]["return_code"] == 0
+    positive_ok = positive_passed(artifact["validator_result"])
     negative = artifact["negative_control_result"]
-    negative_ok = (
-        negative["return_code"] != 0 and negative["engine_value_reported"]
-    )
+    negative_ok = control_passed(negative, generated_cases()[0])
     print(
         json.dumps(
             {

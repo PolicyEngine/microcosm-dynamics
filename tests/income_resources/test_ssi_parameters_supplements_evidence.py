@@ -85,6 +85,19 @@ def test_published_d4_cells_are_preserved_including_open_choices(
     assert captured.out == captured.err == caplog.text == ""
 
 
+@pytest.mark.parametrize("claimant_type", ["individual", "couple"])
+def test_iowa_2000_charts_first_effective_in_2001_refuse(claimant_type):
+    with pytest.raises(ParameterError) as exc:
+        frozen_state_supplements(
+            last_realized_year=2000,
+            year=2000,
+            state="Iowa",
+            claimant_type=claimant_type,
+            code="A",
+        )
+    assert exc.value.condition == "STATE_SUPPLEMENT_UNAVAILABLE"
+
+
 def test_2027_seed_does_not_reach_back_to_2026_poms():
     with pytest.raises(ParameterError, match="STATE_SUPPLEMENT_UNAVAILABLE"):
         frozen_state_supplements(

@@ -3,10 +3,10 @@
 Every public capture reader verifies byte size and SHA-256 before parsing.
 SSA tables pass through D4's ``parse_html`` and ``expand_html_table``; no
 history is transcribed into Python. January Y uses December Y - 1's COLA.
-1975–1983 are outside the modern-rounding replay: SSA gives July effective
-months, and 42 U.S.C. 1382f's amendment note records the earlier $1.20
-rounding increment. July 1983 is the replay's starting amount, with the
-legislated addition in 42 U.S.C. 1382f(c), rather than a normal COLA.
+SSA lists July effective amounts through 1983. The amendment changing
+the rounding increment from $1.20 to $12 took effect October 1, 1982
+(42 U.S.C. 1382f, amendment note). The January replay starts from the
+July 1983 amounts Congress raised separately under 42 U.S.C. 1382f(c).
 
 The captures expose only 2026 and 2027 unrounded annual amounts. A replay
 from July 1983 reproduces monthly dollars, but cannot establish SSA's
@@ -243,6 +243,9 @@ def evidence_notes(*, root: Path | None = None) -> dict[str, str]:
         ),
         "rounding_amendment": passage(
             statute, "p", "increased base for rounding-off"
+        ),
+        "rounding_effective_date": passage(
+            statute, "div", "shall become effective on October 1, 1982"
         ),
     }
 
