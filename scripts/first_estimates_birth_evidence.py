@@ -382,6 +382,13 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/bridge/invented_population.py"),
     Path("src/populace_dynamics/bridge/population.py"),
     Path("src/populace_dynamics/bridge/population_summary.py"),
+    # The opt-in frame reader (T1) reads the frame that later projections
+    # start from; nothing in the historical projection imports it.
+    Path("src/populace_dynamics/frame_start/__init__.py"),
+    Path("src/populace_dynamics/frame_start/columns.py"),
+    Path("src/populace_dynamics/frame_start/invented.py"),
+    Path("src/populace_dynamics/frame_start/pin.py"),
+    Path("src/populace_dynamics/frame_start/reader.py"),
     # The opt-in EPUF reader, measurement operator, cell statistics, gate
     # algebra and scoring path (the proposed EPUF gate) read SSA's public
     # earnings file after the fact; nothing historical imports them.
