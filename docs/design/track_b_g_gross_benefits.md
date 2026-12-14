@@ -3317,36 +3317,55 @@ matched the pinned 402 SHA-256 byte for byte.
   starts with markup such as `#`, `*`, `-`, `>`, `|` or `<`, always opens.
   What a line opens runs to the end of its run of non-blank lines. The
   text after each `<h1>` to `<h6>` opening tag, up to its closing tag or
-  the end of the note, also counts as an opening. The test reads that
-  tag as ending at its first `>`, and again as ending at its first `>`
-  outside quotes.
+  the end of the note, also counts as an opening. The test ends a tag
+  name at whitespace, `/` or `>`, so it finds no heading in
+  `<h1-widget>`. It reads each heading tag as ending at its first `>`,
+  and again as ending at its first `>` outside quotes.
 
-  The test decodes HTML entities in each opening and reads it twice:
-  once with HTML tags and Markdown link targets (a `(...)` or `[...]`
-  right after a `]`) removed, and once as written. Each reading applies
-  Unicode compatibility decomposition (NFKD) and keeps only the letters
-  A to Z, in lower case. An opening fails when either reading starts
-  with "needsmaxsjudgment" or "needsmaxsjudgement". So punctuation,
-  apostrophes of any kind, digits, whitespace, markup and invisible
-  characters can't hide the phrase. Only letters can: a letter A to Z
-  that a reading keeps, including one that a character such as U+2122
-  (the trademark sign) decomposes to, or a letter from another script
-  that looks like a Latin one, such as the Cyrillic U+0435, which the
-  readings drop. These rules can flag lines that CommonMark would not
-  read as opening a block, such as lines in code blocks.
+  The test decodes HTML entities in each opening and reads it three
+  times: twice with HTML tags and Markdown link targets removed, and once
+  as written. It takes a link target to be each `(...)` or `[...]` right
+  after a `]`, up to its first `)` or `]`. In the first reading it ends
+  each tag at its first `>`, and in the second at its first `>` outside
+  quotes. In each reading, it applies Unicode compatibility decomposition
+  (NFKD) and keeps only the letters A to Z, in lower case. The test fails
+  an opening when any reading starts with "needsmaxsjudgment" or its
+  variant "needsmaxsjudgement".
+
+  So punctuation, apostrophes of any kind, digits, whitespace and
+  invisible characters can't hide the phrase. Letters can. Markup can
+  hide it when the test removes it only in part and leaves letters ahead
+  of the phrase. For example, a target can hold a nested or escaped `)`,
+  as in `[Needs](a(b)c) Max's judgment`, and a comment ahead of the
+  phrase can hold a `>`, as in `<!-- a > b -->`. A letter A to Z that the
+  test keeps can hide it too, including one that a character such as
+  U+2122 (the trademark sign) decomposes to. So can a letter that the
+  test drops because it has no decomposition to the letters A to Z. For
+  example, the test drops the Cyrillic U+0435, which looks like a Latin
+  "e", and the Latin U+0111, a "d" with a stroke.
+  `test_openings_follow_the_stated_rules` runs each of these cases. The
+  test can flag lines that CommonMark would not read as opening a block,
+  such as lines in code blocks.
 - **Quotes.** Each statutory passage the test quotes must appear in the
   capture verbatim, once each run of whitespace in the capture reads as
   one space. Before that, the capture helper reads zero-width spaces
   (U+200B) and non-breaking spaces as spaces, and U+2019 as a straight
   apostrophe.
 - **Reads.** So that a blind role can run this module without reaching a
-  restricted file, `test_the_checks_list_and_open_only_track_b_paths`
-  runs the other checks with `Path.open` and `Path`'s listings patched.
-  The checks may list only the Track B package and
-  `docs/design/track_b_*.md`, and open only those files and the captures
-  under `tests/data/track_b/gross_benefit_sources/`. The guard patches
-  nothing else, so a direct `open()` or `os` listing would pass it. The
-  module and the capture helper use neither.
+  restricted file, a fixture runs every test in it with `Path.open` and
+  `Path`'s listings patched. The fixture builds its paths from the test
+  file's own location, and it empties the capture helper's caches first,
+  so the helper opens its files under the patches too. A test may list only
+  the Track B package and the notes in `docs/design` named
+  `track_b_*.md` in that exact case. It may open only those files and
+  the captures under `tests/data/track_b/gross_benefit_sources/`. The
+  fixture fails a listing at the first path it returns outside that
+  scope, whatever options the caller passed.
+  `test_the_checks_list_and_open_only_track_b_paths` checks that the
+  fixture refuses reaches outside the scope and sees the reads that the
+  marker, note and quote checks make, each parameter included. The
+  fixture patches nothing else, so a direct `open()` or `os` listing
+  would pass it. The module and the capture helper use neither.
 
 The invented conformance lattice stays the same; only the
 `parent_benefit` witness moved to two parents in the band.

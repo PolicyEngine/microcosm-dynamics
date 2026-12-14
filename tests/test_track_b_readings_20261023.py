@@ -12,11 +12,13 @@ note. Notes: G, R2 and R3 name their ``READINGS`` the same way, and none
 has an opening, as ``_openings`` reads them, whose ``_letters`` start
 with ``JUDGMENT``. Quotes: each new statutory excerpt appears in its
 capture as ``source_text`` normalizes it, with each run of whitespace in
-the capture read as one space. Reads: those checks list and open only the
-Track B package, the notes named ``track_b_*.md`` and the statute captures,
-and a guard test patches ``Path`` to fail on anything else.
+the capture read as one space. Reads: every test here runs with ``Path.open``
+and ``Path``'s listings patched (``track_b_reads_only``) to fail on
+anything but the Track B package, the notes named ``track_b_*.md`` and the
+statute captures. A direct ``open()`` or ``os`` listing would pass it.
 """
 
+import fnmatch
 import html
 import re
 import unicodedata
@@ -24,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import track_b_gross_benefit_support as capture_helper
 from tests.track_b_gross_benefit_support import source_text
 
 ROOT = Path(__file__).parents[1]
@@ -104,21 +107,28 @@ DOCUMENTED = re.compile(rf"(?<![A-Za-z0-9_-]){ID}(?![A-Za-z0-9_-])")
 
 #: Leading whitespace and then a letter A to Z.
 LETTER = re.compile(r"(\s*)[A-Za-z]")
+#: The rest of an HTML tag: once up to its first ">", and once up to its
+#: first ">" outside quotes.
+TAG_ENDS = (r"[^>]*", r"""(?:[^>"']|"[^"]*"|'[^']*')*""")
 #: The text after each h1 to h6 opening tag, up to its closing tag or the
-#: end of the note: once with the tag ending at its first ">", and once
-#: with it ending at its first ">" outside quotes. The lookahead lets an
-#: unclosed tag's text overlap the next heading's.
+#: end of the note, read once with each of the ``TAG_ENDS``. The tag name
+#: ends at whitespace, "/" or ">". The lookahead lets an unclosed tag's
+#: text overlap the next heading's.
 HTML_HEADINGS = tuple(
     re.compile(
-        rf"<h([1-6])\b{tag}>(?=(.*?)(?:</h\1\s*>|\Z))",
+        rf"<h([1-6])(?=[\s/>]){tag}>(?=(.*?)(?:</h\1\s*>|\Z))",
         re.IGNORECASE | re.DOTALL,
     )
-    for tag in (r"[^>]*", r"""(?:[^>"']|"[^"]*"|'[^']*')*""")
+    for tag in TAG_ENDS
 )
-#: What the first of the two ``_letters`` readings removes: HTML tags,
-#: each up to its first ">", and Markdown link targets, a "(...)" or
-#: "[...]" right after a "]".
-HIDDEN = re.compile(r"<[^>]+>|\](?:\([^)]*\)|\[[^\]]*\])")
+#: What the first two ``_letters`` readings remove: HTML tags, a "<" with
+#: at least one character before the ">" that ``TAG_ENDS`` ends it at, and
+#: Markdown link targets, a "(...)" or "[...]" right after a "]", each up
+#: to its first ")" or "]".
+HIDDEN = tuple(
+    re.compile(rf"<(?=[^>]){tag}>|\](?:\([^)]*\)|\[[^\]]*\])")
+    for tag in TAG_ENDS
+)
 #: How the letters of an open judgment item start: "Needs Max's judgment",
 #: or "judgement", as ``_letters`` reads it.
 JUDGMENT = ("needsmaxsjudgment", "needsmaxsjudgement")
@@ -187,17 +197,17 @@ def _openings(text):
 
 
 def _letters(text):
-    """The letters of a text, read two ways.
+    """The letters of a text, read three ways.
 
-    It decodes HTML entities, then reads the text once with ``HIDDEN``
-    removed and once as written. Each reading applies Unicode
-    compatibility decomposition (NFKD) and keeps only the letters A to Z,
-    in lower case.
+    It decodes HTML entities, then reads the text once with each of the
+    two ``HIDDEN`` patterns removed and once as written. Each reading
+    applies Unicode compatibility decomposition (NFKD) and keeps only the
+    letters A to Z, in lower case.
     """
     text = html.unescape(text)
     return [
         "".join(re.findall("[a-z]", unicodedata.normalize("NFKD", t).lower()))
-        for t in (HIDDEN.sub("", text), text)
+        for t in (*(hidden.sub("", text) for hidden in HIDDEN), text)
     ]
 
 
@@ -207,6 +217,98 @@ def _open_judgment_items(text):
         for opening in _openings(text)
         if any(read.startswith(JUDGMENT) for read in _letters(opening))
     ]
+
+
+def _clear_capture_caches():
+    """Empty the capture helper's caches, so its next reads open files."""
+    for reader in vars(capture_helper).values():
+        if callable(getattr(reader, "cache_clear", None)):
+            reader.cache_clear()
+
+
+def _path_guard(opened, **originals):
+    """The checked ``Path`` methods that ``track_b_reads_only`` installs.
+
+    Its paths come from this file's location, not from the constants
+    above, so a change to those constants fails it. A listing must start
+    from one of the pairs it allows, and each path it returns must be
+    ``listed``. A file opened must be ``listed`` or a capture. The guard
+    test passes stand-ins for ``Path``'s own methods as ``originals``.
+    """
+    root = Path(__file__).resolve().parents[1]
+    package = (root / "src/populace_dynamics/track_b").resolve()
+    design = (root / "docs/design").resolve()
+    captures = (root / "tests/data/track_b/gross_benefit_sources").resolve()
+    path_open = originals.get("open", Path.open)
+    glob = originals.get("glob", Path.glob)
+    rglob = originals.get("rglob", Path.rglob)
+    # Path.walk is new in Python 3.12.
+    walk = originals.get("walk", getattr(Path, "walk", None))
+
+    def listed(path):
+        resolved = path.resolve()
+        return resolved.is_relative_to(package) or (
+            resolved.parent == design
+            and fnmatch.fnmatchcase(resolved.name, "track_b_*.md")
+        )
+
+    def checked_open(path, *args, **kwargs):
+        resolved = path.resolve()
+        assert listed(path) or resolved.is_relative_to(captures), resolved
+        opened.append(resolved)
+        return path_open(path, *args, **kwargs)
+
+    def returned(paths):
+        for path in paths:
+            assert listed(path), path
+            yield path
+
+    def checked(listing, allowed):
+        def checked_listing(path, pattern, *args, **kwargs):
+            assert (path.resolve(), str(pattern)) in allowed, (path, pattern)
+            return returned(listing(path, pattern, *args, **kwargs))
+
+        return checked_listing
+
+    def walked(entries):
+        for entry in entries:
+            top, folders, files = entry
+            for reached in (top, *(top / name for name in folders + files)):
+                assert listed(reached), reached
+            yield entry
+
+    def checked_walk(path, *args, **kwargs):
+        # On Python 3.12, rglob walks the folder it lists.
+        assert path.resolve() == package, path
+        return walked(walk(path, *args, **kwargs))
+
+    def unchecked(path, *args, **kwargs):
+        raise AssertionError(f"listing of {path}")
+
+    # From Python 3.13, rglob calls glob with "**/" before its pattern.
+    return {
+        "open": checked_open,
+        "glob": checked(glob, {(design, "track_b_*.md"), (package, "**/*")}),
+        "rglob": checked(rglob, {(package, "*")}),
+        "iterdir": unchecked,
+        "walk": checked_walk,
+    }
+
+
+@pytest.fixture(autouse=True)
+def track_b_reads_only(monkeypatch):
+    """Let each test here list and open only Track B paths.
+
+    So that a blind role can run this module without reaching a restricted
+    file, every test runs with the ``_path_guard`` methods in place of
+    ``Path``'s. The capture helper's caches start empty, so its reads run
+    under them too. The fixture returns the files opened.
+    """
+    opened = []
+    _clear_capture_caches()
+    for name, method in _path_guard(opened).items():
+        monkeypatch.setattr(Path, name, method, raising=False)
+    return opened
 
 
 def test_markers_and_logged_readings_match_in_both_directions():
@@ -238,6 +340,31 @@ def test_each_note_names_its_readings_and_opens_no_judgment_item(note):
     named = set(DOCUMENTED.findall(text))
     for name in READINGS[note]:
         assert name in named, (note, name)
+
+
+@pytest.mark.parametrize(
+    ("line", "opens"),
+    [
+        ("## Needs Max's judgment", True),
+        ('<b title=">x">Needs Max\'s judgment</b>', True),
+        ("<span title='a>b'>Needs Max's judgment</span>", True),
+        ("[Needs](a) Max's judgment", True),
+        ('An explanation <h2 class="a>b">Needs Max\'s judgment</h2>', True),
+        ("An explanation <h1-widget>Needs Max's judgment</h1-widget>", False),
+        ("An explanation <h2:widget>Needs Max's judgment</h2:widget>", False),
+        # What the stated rules let through: a target with a nested or
+        # escaped ")", a comment holding a ">", a letter A to Z that a
+        # reading keeps, and a letter that the readings drop.
+        ("[Needs](a(b)c) Max's judgment", False),
+        ("[Needs](a\\)b) Max's judgment", False),
+        ("<!-- a > b -->Needs Max's judgment", False),
+        ("## \u2122 Needs Max's judgment", False),
+        ("## N\u0435eds Max's judgment", False),
+        ("## Nee\u0111s Max's judgment", False),
+    ],
+)
+def test_openings_follow_the_stated_rules(line, opens):
+    assert bool(_open_judgment_items(f"Some text.\n\n{line}\n")) is opens
 
 
 STATUTE_QUOTES = (
@@ -272,57 +399,18 @@ def test_new_statutory_excerpts_are_quoted_verbatim(quote):
     assert quote in " ".join(source_text("lii_usc_402_415").split())
 
 
-def test_the_checks_list_and_open_only_track_b_paths(monkeypatch):
-    # So that a blind role can run this module without reaching a restricted
-    # file, these checks may list only the package and the notes named
-    # track_b_*.md, and open only those files and the statute captures. The
-    # guard checks each Path listing and open before it runs, and it spells
-    # out its paths so that a change to the constants above fails it.
-    package = (ROOT / "src/populace_dynamics/track_b").resolve()
-    design = (ROOT / "docs/design").resolve()
-    captures = (ROOT / "tests/data/track_b/gross_benefit_sources").resolve()
-    path_open, glob, rglob = Path.open, Path.glob, Path.rglob
-    walk = getattr(Path, "walk", None)  # New in Python 3.12.
-    opened = []
-
-    def checked_open(path, *args, **kwargs):
-        resolved = path.resolve()
-        assert (
-            resolved.is_relative_to(package)
-            or resolved.is_relative_to(captures)
-            or (resolved.parent == design and resolved.match("track_b_*.md"))
-        ), resolved
-        opened.append(resolved)
-        return path_open(path, *args, **kwargs)
-
-    def checked(listing, allowed):
-        def checked_listing(path, pattern, *args, **kwargs):
-            assert (path.resolve(), str(pattern)) in allowed, (path, pattern)
-            return listing(path, pattern, *args, **kwargs)
-
-        return checked_listing
-
-    def checked_walk(path, *args, **kwargs):
-        # On Python 3.12, rglob walks the folder it lists.
-        assert path.resolve() == package, path
-        return walk(path, *args, **kwargs)
-
-    def unchecked(path, *args, **kwargs):
-        raise AssertionError(f"listing of {path}")
-
-    monkeypatch.setattr(Path, "open", checked_open)
-    # From Python 3.13, rglob calls glob with "**/" before its pattern.
-    monkeypatch.setattr(
-        Path,
-        "glob",
-        checked(glob, {(design, "track_b_*.md"), (package, "**/*")}),
-    )
-    monkeypatch.setattr(Path, "rglob", checked(rglob, {(package, "*")}))
-    monkeypatch.setattr(Path, "iterdir", unchecked)
-    monkeypatch.setattr(Path, "walk", checked_walk, raising=False)
+def test_the_checks_list_and_open_only_track_b_paths(track_b_reads_only):
+    # The guard refuses each reach below, and it sees every read the checks
+    # above make, each of their parameters included.
+    root = Path(__file__).resolve().parents[1]
+    package = (root / "src/populace_dynamics/track_b").resolve()
+    design = (root / "docs/design").resolve()
+    captures = (root / "tests/data/track_b/gross_benefit_sources").resolve()
     for reach in (
-        lambda: (ROOT / "pyproject.toml").open(),
+        lambda: (root / "pyproject.toml").open(),
         lambda: (design / "other.md").open(),
+        lambda: (design / "TRACK_B_G_GROSS_BENEFITS.MD").open(),
+        lambda: (package / ".." / "__init__.py").open(),
         lambda: design.glob("*.md"),
         lambda: design.rglob("track_b_*.md"),
         lambda: package.parent.rglob("*"),
@@ -333,10 +421,34 @@ def test_the_checks_list_and_open_only_track_b_paths(monkeypatch):
         with pytest.raises(AssertionError):
             reach()
 
+    # Whatever its options, a listing fails at the first path it returns
+    # outside the package and the notes. Stand-in listings return such paths.
+    def returning(*paths):
+        return lambda path, *args, **kwargs: iter(paths)
+
+    for method, start, pattern, outside in (
+        ("glob", design, "track_b_*.md", design / "TRACK_B_PROBE.MD"),
+        ("glob", design, "track_b_*.md", design / "track_b_probe.txt"),
+        ("glob", package, "**/*", package / "link" / ".." / ".." / "x.py"),
+        ("rglob", package, "*", root / "scratch" / "sentinel.txt"),
+    ):
+        guard = _path_guard([], **{method: returning(outside)})
+        with pytest.raises(AssertionError):
+            list(guard[method](start, pattern))
+    for entry in (
+        (root, [], []),
+        (package, ["../.."], []),
+        (package, [], ["../x"]),
+    ):
+        guard = _path_guard([], walk=returning(entry))
+        with pytest.raises(AssertionError):
+            list(guard["walk"](package))
+
     def reads(check, *arguments):
-        opened.clear()
+        _clear_capture_caches()
+        track_b_reads_only.clear()
         check(*arguments)
-        return set(opened)
+        return set(track_b_reads_only)
 
     notes = {path.resolve() for path in NOTES.values()}
     assert package / "gross_benefits.py" in reads(
@@ -354,11 +466,10 @@ def test_the_checks_list_and_open_only_track_b_paths(monkeypatch):
             for note in NOTES
         )
     )
-    source_text.cache_clear()
-    assert {captures} == {
-        path.parent
-        for path in reads(
-            test_new_statutory_excerpts_are_quoted_verbatim,
-            STATUTE_QUOTES[0],
-        )
-    }
+    for quote in STATUTE_QUOTES:
+        assert {captures} == {
+            path.parent
+            for path in reads(
+                test_new_statutory_excerpts_are_quoted_verbatim, quote
+            )
+        }
