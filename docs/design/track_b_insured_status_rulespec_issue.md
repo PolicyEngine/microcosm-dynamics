@@ -143,13 +143,18 @@ case inventory, preserving its coverage labels. In particular:
   earned-basis, old-law and totalization inputs. A coverage refusal is not
   evidence that the published person's legal conclusion was negative.
 
-Properties must establish QC and status monotonicity, DLI monotonicity on a
-fixed insured basis (one more QC can move a current special period from
-404.130(c) alone to 404.130(b) and so bring its DLI earlier),
-0–4 calendar-year bounds, exact window lengths after exclusions,
-disability-implies-fully, deterministic order independence, unknown-year
-bound soundness and convention transparency. Require at least eight
-one-line mutations, report failing test names and revert every mutation.
+Properties must establish QC and status monotonicity, and DLI monotonicity
+where the insured route and the period's boundaries stay fixed. With one more
+QC, a current period can rest on 404.130(b) in place of 404.130(c) alone, or
+start earlier, and its DLI can then fall earlier. For example, a woman born in
+February 1926, with an established period of disability from a January 1963
+onset through December 1967 and QCs only from 1958Q2 through 1962Q4 and in
+1963Q2, meets 20 of 40 from 1963Q2, with a DLI of 1972-09-30. With a 1954Q1 QC
+added, her period starts in 1963Q1 and her DLI falls to 1968-12-31. They must
+also establish 0–4 calendar-year bounds, exact window lengths after
+exclusions, disability-implies-fully, deterministic order independence,
+unknown-year bound soundness and convention transparency. Require at least
+eight one-line mutations, report failing test names and revert every mutation.
 
 ## Verbatim captured law
 

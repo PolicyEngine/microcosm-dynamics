@@ -6,12 +6,14 @@ RS00301.480 B.1 can begin a listed prior from July 1952 through 1955 on its
 own counts. Where an annual QC of a year through the prior's start can sit in
 a quarter that begins the prior or in one that doesn't, only the placements
 that begin it agree with the record, so the rule may not hand a later test a
-placement that left the prior unbegun.
+placement that left the prior unbegun. Where credits alone rule out an
+established current period, one placement that begins the prior shows the
+record holds it, and the record stays an input error.
 """
 
 from datetime import date
 from fractions import Fraction
-from itertools import combinations
+from itertools import combinations, product
 
 import pytest
 
@@ -208,3 +210,132 @@ def test_a_supported_flexible_answer_matches_a_placement_that_begins_it(
         return
     assert coherent
     assert row.result.disability.insured is any(coherent)
+
+
+UNKNOWN_YEAR = i.CoverageYear(i.EarningsProvenance.UNKNOWN)
+
+
+def _impossible(y1955, *, qcs_1940=(True, True, True, False), y1966=None):
+    """The round 1 review's record, with no credits after 1955.
+
+    No placement of these credits insures a quarter of the established
+    current period that begins in July 1965.
+    """
+    person = i.Person(
+        date(1915, 2, 2),
+        sex=i.Sex.FEMALE,
+        prior_disability_periods=(
+            i.DisabilityPeriod(date(1955, 1, 1), date(1955, 9, 30)),
+        ),
+        prior_disability_periods_provenance=OBSERVED,
+        disability_onset=date(1965, 7, 15),
+        current_disability_period_established=True,
+        current_disability_period_provenance=OBSERVED,
+        current_disability_period_end_provenance=(
+            i.EarningsProvenance.UNKNOWN
+        ),
+        sspa211_applies=False,
+        sspa211_provenance=OBSERVED,
+    )
+    years = {
+        year: i.CoverageYear(OBSERVED, qc_quarters=(False,) * 4)
+        for year in range(1937, 1969)
+    }
+    years[1940] = i.CoverageYear(OBSERVED, qc_quarters=qcs_1940)
+    for year in range(1951, 1955):
+        years[year] = i.CoverageYear(OBSERVED, qc_quarters=(True,) * 4)
+    years[1955] = y1955
+    if y1966 is not None:
+        years[1966] = y1966
+    return person, years
+
+
+def _disability(person, years):
+    return i.insured_status(
+        person, years, QUERY, test=i.InsuredTest.DISABILITY
+    )
+
+
+@pytest.mark.parametrize("y1966", [None, UNKNOWN_YEAR], ids=["known", "1966"])
+@pytest.mark.parametrize(
+    "y1955",
+    [
+        AGRICULTURAL,
+        i.CoverageYear(OBSERVED, qc_quarters=(True, False, False, False)),
+    ],
+    ids=["annual", "first_quarter"],
+)
+def test_an_impossible_current_period_stays_an_input_error(y1955, y1966):
+    # A 1955Q1 QC begins the prior, so the record holds it on that
+    # placement, and no placement insures the current period there or
+    # anywhere else. Only a returned status needs the prior on every
+    # placement.
+    person, years = _impossible(y1955, y1966=y1966)
+    with pytest.raises(i.InvalidFamilyInput, match="no possible insured"):
+        _disability(person, years)
+
+
+def test_each_1966_completion_stays_an_input_error():
+    for flags in product((False, True), repeat=4):
+        person, years = _impossible(
+            AGRICULTURAL, y1966=i.CoverageYear(OBSERVED, qc_quarters=flags)
+        )
+        with pytest.raises(i.InvalidFamilyInput, match="no possible insured"):
+            _disability(person, years)
+
+
+@pytest.mark.parametrize("y1966", [None, UNKNOWN_YEAR], ids=["known", "1966"])
+def test_a_prior_no_placement_begins_keeps_the_row(y1966):
+    # Two 1940 QCs leave 19 by 1955Q1 on every placement, so the record
+    # omits what began the prior, and the rule refuses by name.
+    person, years = _impossible(
+        AGRICULTURAL, qcs_1940=(True, True, False, False), y1966=y1966
+    )
+    row = i.evaluate_insured_status(
+        "b1", Fraction(5, 2), lambda: _disability(person, years)
+    )
+    assert row.unsupported is not None
+    assert (
+        row.unsupported.reason
+        is i.InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY
+    )
+    assert count_family_outcomes((row,)).weight == Fraction(5, 2)
+
+
+def _dli_record(extra_1954):
+    person = i.Person(
+        date(1926, 2, 2),
+        sex=i.Sex.FEMALE,
+        prior_disability_periods=(),
+        prior_disability_periods_provenance=OBSERVED,
+        disability_onset=date(1963, 1, 15),
+        current_disability_period_established=True,
+        current_disability_period_provenance=OBSERVED,
+        current_disability_period_end=date(1967, 12, 31),
+        current_disability_period_end_provenance=OBSERVED,
+        sspa211_applies=False,
+        sspa211_provenance=OBSERVED,
+    )
+    flags = {year: [False] * 4 for year in range(1937, 1978)}
+    for quarter in range(1958 * 4 + 1, 1963 * 4):
+        flags[quarter // 4][quarter % 4] = True
+    flags[1963][1] = True
+    flags[1954][0] = extra_1954
+    years = {
+        year: i.CoverageYear(OBSERVED, qc_quarters=tuple(row))
+        for year, row in flags.items()
+    }
+    return i.insured_status(
+        person, years, date(1977, 1, 1), test=i.InsuredTest.DISABILITY
+    )
+
+
+def test_an_earlier_start_can_bring_the_dli_earlier_intended():
+    # The 1954Q1 QC lets the period start in 1963Q1, so 1963Q2 turns into an
+    # interior quarter and stops counting (Act 213(a)(2)(B)(i)). The route
+    # stays 20 of 40, and the DLI falls earlier.
+    before, after = _dli_record(False), _dli_record(True)
+    assert before.disability.rule == after.disability.rule
+    assert after.disability.rule == "disability_20_of_40"
+    assert before.dli.lower == before.dli.upper == date(1972, 9, 30)
+    assert after.dli.lower == after.dli.upper == date(1968, 12, 31)

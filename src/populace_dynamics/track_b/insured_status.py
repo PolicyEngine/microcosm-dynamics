@@ -1908,7 +1908,17 @@ def _every_placement_begins(
     )
 
 
-def _prior_basis(person, lower, upper, index, month, exit_month, **options):
+def _prior_basis(
+    person,
+    lower,
+    upper,
+    index,
+    month,
+    exit_month,
+    *,
+    every_placement=True,
+    **options,
+):
     """Whether past blindness alone can support a listed prior's start.
 
     A period begins in a quarter its holder was insured (404.320(b)(2),
@@ -1934,7 +1944,10 @@ def _prior_basis(person, lower, upper, index, month, exit_month, **options):
     in a quarter from its start through September 1960, which RS00301.480 A
     would read as excluding the route. Where only some completion, some
     placement or one reading of A supports it, it refuses by that route's
-    name. Where every completion
+    name. A result needs the prior on every placement, since it may rest on
+    any of them. ``every_placement=False`` asks only whether some placement
+    begins the prior, as a check that the record omits nothing needs
+    (``_refuse_unsupported_priors``). Where every completion
     has 20 of 40 in a quarter the prior covers, both readings exclude the
     route. Any other prior no placement supports rests on credits or facts
     this record omits, and those could move other results, so the rule
@@ -2000,7 +2013,7 @@ def _prior_basis(person, lower, upper, index, month, exit_month, **options):
             ) and not _twenty_of_forty_by(
                 earlier, upper, first, 1960 * 4 + 2, exit_month
             ):
-                if _pre1956_counts_on_every_placement(
+                if not every_placement or _pre1956_counts_on_every_placement(
                     earlier, lower, first, month, exit_month
                 ):
                     return None
@@ -2031,12 +2044,23 @@ def _refuse_unsupported_priors(person, lower, upper, month, exit_month):
     from a start the record doesn't give, as the possibility check reads it
     (``_recent_rule_possible``), so a prior the flag can carry shows nothing
     missing. An input error also needs that support on every completion
-    (``_refuse_undecided_priors``).
+    (``_refuse_undecided_priors``). One placement that begins a prior shows
+    the record holds it, so these checks don't ask for every placement
+    (``_prior_basis``): an impossibility the caller proved on every placement
+    holds on the ones that begin the prior.
     """
     flagged = bool(person.conditions & _FULLY_INSURED_ROUTE_CONDITIONS)
     for index in range(len(person.prior_disability_periods)):
         try:
-            _prior_basis(person, lower, upper, index, month, exit_month)
+            _prior_basis(
+                person,
+                lower,
+                upper,
+                index,
+                month,
+                exit_month,
+                every_placement=False,
+            )
         except InsuredConfigurationUnsupported:
             if not (
                 flagged
@@ -2076,7 +2100,13 @@ def _refuse_undecided_priors(person, lower, upper, month, exit_month):
         for credits in completions:
             try:
                 _prior_basis(
-                    person, credits, credits, index, month, exit_month
+                    person,
+                    credits,
+                    credits,
+                    index,
+                    month,
+                    exit_month,
+                    every_placement=False,
                 )
             except InsuredConfigurationUnsupported:
                 if not (
@@ -2165,7 +2195,8 @@ def _flag_carries_prior(person, lower, upper, index, month, exit_month):
     """Whether a listed prior begins once a flag supplies fully insured status.
 
     Past blindness asks for nothing more (404.130(e)); other bases still need
-    their counts on some completion.
+    their counts on some completion and some placement, as the support checks
+    that call this ask (``_refuse_unsupported_priors``).
     """
     if _blind_basis(person, index):
         return True
@@ -2177,6 +2208,7 @@ def _flag_carries_prior(person, lower, upper, index, month, exit_month):
             index,
             month,
             exit_month,
+            every_placement=False,
             ignore_fully_insured=True,
         )
     except InsuredConfigurationUnsupported:
