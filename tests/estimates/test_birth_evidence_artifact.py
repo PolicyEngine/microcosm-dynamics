@@ -152,6 +152,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/uniform_cut_track_u/runner.py"),
         Path("src/populace_dynamics/ss/statutory_aime.py"),
         Path("src/populace_dynamics/ss/statutory_delayed_credit.py"),
+        Path("src/populace_dynamics/trust_fund_accounts.py"),
         Path("src/populace_dynamics/min_benefit_track_m/__init__.py"),
         Path("src/populace_dynamics/min_benefit_track_m/coverage.py"),
         Path("src/populace_dynamics/min_benefit_track_m/policy.py"),
@@ -764,6 +765,11 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
     assert track_u_modules.isdisjoint(reachable), (
         "the opt-in Track U layer became reachable from the "
         f"birth-evidence reducer: {sorted(track_u_modules & reachable)}"
+    )
+    assert "populace_dynamics.trust_fund_accounts" in module_paths
+    assert "populace_dynamics.trust_fund_accounts" not in reachable, (
+        "the opt-in F4 trust-fund-accounts module became reachable "
+        "from the birth-evidence reducer"
     )
     statutory_ss_modules = {
         "populace_dynamics.ss.statutory_aime",
