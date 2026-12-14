@@ -678,12 +678,11 @@ two minor findings and two nits, which this section answers by stating what
 the scan leaves out. In the next slot the branch merged master `a747bafa`
 and recounted again.
 
-**Host checks pending after scanfix-r3.** Every host timing, RSS figure and
-real-tree result retained in §6 describes its named earlier revision. The
-main session must rerun each group marked below on this working tree before
-it commits; these fixes supply no replacement host measurement. These are
-reruns of the corresponding checks on the fixed tree, not requests to
-recreate each historical revision.
+**Host checks after scanfix-r3.** On 14 December the main session reran the
+host groups at `57e36517`, the commit that holds review scanfix-r3's fixes.
+The `57e36517` group at the end of this section gives the results, and each
+place below that the rerun covers points to it. Every other host timing, RSS
+figure and real-tree result in §6 describes its named earlier revision.
 
 ### Mechanism
 
@@ -812,8 +811,9 @@ computes, and the runs listed above check that on the paths they take.
 of `src/populace_dynamics/` outside `open_population/`: 302 modules at
 `a747bafa`, once the five excluded modules below are dropped.
 
-**Host rerun required after scanfix-r3:** the module census, exact excluded
-set, pinned hit and real-tree comparisons retained throughout this section.
+At `57e36517` the walk still reads 302 modules, the exclusion pins pass,
+the scan gives exactly the pinned hit, and the scans at `30b0df81` and
+`57e36517` agree on the real tree (the `57e36517` group below).
 
 - **What it reads.** The project's data-access record keeps two modules out
   of automated reads: `estimates/adjusted_poverty.py` and
@@ -1160,9 +1160,13 @@ set, pinned hit and real-tree comparisons retained throughout this section.
   4.8 s. A process that parses the tree peaks near
   1.2 GB, mostly while parsing the largest data module.
 
-  **Host rerun required after scanfix-r3:** the retained module and node
-  counts, pruning comparison, real-tree scan and census timings, and peak
-  RSS in this Cost group.
+  At `57e36517` pruning keeps the same 178, 78 and 7 nodes of the three
+  data modules, and 934,121 of 2,007,909 in all 302 modules. On 14
+  December, at a five-minute load near 128, the real-tree test took
+  99.28 s and the census 13.62 s, and a process that parses the tree
+  peaked near 1.5 GB. By process CPU time, a real-tree scan took 23.31 to
+  23.95 s at `57e36517` and 22.67 to 24.00 s at `30b0df81`, over three
+  alternating runs each, so this follow-up adds no measurable scan cost.
 
 - **Its own tests.**
   - `test_scan_catches_every_spelling_of_a_registry_type_check` covers
@@ -1411,8 +1415,9 @@ configurations. The build had zipped the 2100 runs to three; the
 coordinator's ruling asked for the full product. The nine 2100 pairs took
 0.76 to 0.97 s each on the host.
 
-**Host rerun required after scanfix-r3:** the full identity grid and its
-retained per-pair timings.
+At `57e36517` all 18 configurations passed again on 14 December. With the
+host at a one-minute load near 108, the nine 2100 pairs took 5.09 to 8.19 s
+each.
 
 Each run draws:
 - a mortality person stream for everyone;
@@ -1475,8 +1480,11 @@ size.
 These are single runs on a loaded host, so the ratios are indicative, not
 bounds. The full-size measurement is still due before OP10a.
 
-**Host rerun required after scanfix-r3:** the three-mode projection hashes,
-projection and CPU times, RSS, ratios and microbenchmark costs in this group.
+At `57e36517` on 14 December the same command, with its output kept
+outside the repository, gave the same hashes and reconciliation. Loads
+there ran from 41 to 323, so only its process CPU times compare: at 400
+people the direct default took 12% of the `registry` mode's time and 20%
+of `direct_emigration`'s (the `57e36517` group below).
 
 **4, by reader.** `test_every_stream_reader_is_run_or_named` takes a census
 of sealed code: each function, class or module that uses `rng_registry`,
@@ -1503,8 +1511,8 @@ A new place, a moved one or a removed one fails the census. Like the scan,
 the census is a heuristic: a function handed the registry under another
 name is found only through the call that hands it over.
 
-**Host rerun required after scanfix-r3:** the retained 23-place reader
-census, its pin and the runs assigned to each reader.
+At `57e36517` the census still finds exactly its 23 pinned places, and each
+reader's run passes (the `57e36517` group below).
 
 `test_each_stream_reader_gives_the_same_output_from_either_class` runs the
 ten readers, and `composition_rngs_from_registry` at period 0 and at the
@@ -1902,17 +1910,18 @@ retained values without folding again; that source is now a regression
 test. Sources A, B, D, E and F and the four surviving mutants' sources
 now have regressions in both prune modes. The invariant states at most three
 parses per text at each level, the budget description names breadth-first
-order, and suites kept as data count against the module's budget too. The
-main session must rerun the host groups below and the mutant sweep before
-committing these fixes.
+order, and suites kept as data count against the module's budget too. A
+GPT-6.1 Sol fix build wrote these fixes; the main session committed its two files
+unchanged as `57e36517` and reran the host groups and the mutant sweeps
+there. The `57e36517` group below gives the results.
 
 ### Commands and results
 
-All dated host groups below retain their original figures. Each is marked
-for a fresh host run after scanfix-r3; the old figures remain historical
-evidence, not measurements of this working tree. The reruns must cover the
-named-module suites and collection, real-tree scan and census, pruning and
-budget figures, and revision differentials, along with timings and RSS.
+Each dated host group below gives the figures of its named revision. The
+last, at `57e36517`, is the current one: it reran the named-module suites
+and collection, the real-tree scan and census, the pruning and budget
+figures, the revision differential and the mutant sweeps on the commit
+that holds review scanfix-r3's fixes.
 
 ```sh
 .venv/bin/python -m pytest -q -p no:cacheprovider tests/open_population tests/estimates/test_birth_evidence_artifact.py tests/test_entrant_schedule.py tests/test_entrant_domains.py tests/test_entrant_id_allocation.py
@@ -1948,15 +1957,10 @@ new tests took 12.7 (the hash grid), 6.8 (the every-period differential) and
 2.3 (the scan) sandbox CPU seconds. The main session's host rerun gives the
 times that count.
 
-**Host rerun required after scanfix-r3:** the retained host production-test
-baseline used in this sandbox comparison.
-
 On the host, at `441b9f77`, the main session first ran the required
 command with the real-tree scan test deselected, pending the ruling on
 which modules the scan reads: 337 passed and 1 strict xfail in
 `tests/open_population`, and 104 passed in the other four modules.
-
-**Host rerun required after scanfix-r3: `441b9f77` result group below.**
 
 After the rulings were applied, it ran the required command again, in two
 named-module processes at one-minute loads under 8:
@@ -1988,8 +1992,6 @@ After the fixes for review inject-r1, the main session ran the same
 commands on the host from 10:53 to 10:58 UTC on 26 October, at one-minute
 loads of 18 to 25, each process under the load-check plugin:
 
-**Host rerun required after scanfix-r3: inject-r1 result group.**
-
 - `tests/open_population`: **437 passed and 1 strict xfail** in 34.13 s.
   These are OP1's 238 and the 200 tests this follow-up adds: 175 in
   `test_stream_injection.py` and 25 in `test_streams.py`.
@@ -2019,8 +2021,6 @@ After the fixes for review inject-r2 and the coordinator's steer, the main
 session ran the same commands on the host from 17:12 to 17:19 UTC on 26
 October. Each test process ran under the load-check audit hook and started
 only at a one-minute load under 100:
-
-**Host rerun required after scanfix-r3: inject-r2 result group.**
 
 - `tests/open_population`: **614 passed and 1 strict xfail** in 68.59 s.
   These are OP1's 238 and the 377 tests this follow-up adds: 352 in
@@ -2066,8 +2066,6 @@ the recount, the main session ran the same commands on the host at
 `ec888be7` from 21:18 to 21:38 UTC on 26 October. The next commit changes
 only this report. Each process ran under the load-check audit hook and
 started only at a one-minute load under 100:
-
-**Host rerun required after scanfix-r3: `ec888be7` result group.**
 
 - `tests/open_population`: **694 passed and 1 strict xfail** in 67.08 s.
   These are OP1's 238 and the 457 tests this follow-up adds: 432 in
@@ -2129,8 +2127,6 @@ and the real-tree scan ran again because the tree they read changed. Each
 process ran under the load-check audit hook and started only at a
 one-minute load under 100:
 
-**Host rerun required after scanfix-r3: `ed2c0e90` result group.**
-
 - `tests/open_population`: **694 passed and 1 strict xfail** in 47.57 s.
 - The other four modules: 104 passed in 2.40 s.
 - The two Track B holdout-registry modules: 230 passed and 2 skipped;
@@ -2162,8 +2158,6 @@ commands on the host at `35ba6e5c` from 19:11 to 19:53 UTC on 1 November,
 against base `6413d842`. The next commit changes only this report. Each
 process ran under the load-check audit hook and started only at a
 one-minute load under 100:
-
-**Host rerun required after scanfix-r3: `35ba6e5c` result group.**
 
 - `tests/open_population`: **739 passed and 1 strict xfail** in 71.97 s.
   The 45 tests this follow-up adds all sit in `test_stream_injection.py`.
@@ -2223,8 +2217,6 @@ at `50e7e61c` from 14:50 to 15:02 UTC on 2 November, against base
 under the load-check audit hook and started only at a one-minute load under
 100:
 
-**Host rerun required after scanfix-r3: `50e7e61c` result group.**
-
 - `tests/open_population`: **769 passed and 1 strict xfail** in 60.37 s.
   The 75 tests this follow-up adds all sit in `test_stream_injection.py`.
 - The other four modules: 104 passed in 3.41 s.
@@ -2276,8 +2268,6 @@ at `181f40ca` from 12:36 to 13:19 UTC on 6 November, against base
 under the load-check audit hook. The first steps started only at a
 one-minute load under 100, and the rest under 130, the mark the coordinator
 set that day:
-
-**Host rerun required after scanfix-r3: `181f40ca` result group.**
 
 - `tests/open_population`: **812 passed and 1 strict xfail** in 169.14 s.
   The 118 tests this follow-up adds all sit in `test_stream_injection.py`.
@@ -2337,6 +2327,78 @@ showed that no test pinned where a failure inside what a hint runs goes.
 `test_a_failure_inside_what_a_hint_runs_goes_to_the_outermost_hint` now
 kills it at the committed module (control 548 passed, 2 deselected). The
 module came back byte for byte each time. None ran against the real tree.
+
+After review scanfix-r3, the main session committed the fix build's two
+files unchanged as `57e36517` and ran the same commands on the host there,
+from 13:17 to 18:02 UTC on 14 December, against base `6413d842`. The next
+commit changes only this report. The test runs, the real-tree scripts and
+the run-size script ran under the load-check audit hook, and the one-process
+run under a call-count hook. Each step started only at a one-minute load
+under 110, the mark the coordinator set that day. The host stayed busy, with
+five-minute loads of 82 to 137 at the step starts, so these wall times run
+well above the earlier groups':
+
+- `tests/open_population`: **861 passed and 1 strict xfail** in 334.90 s.
+  The 167 tests this follow-up adds all sit in `test_stream_injection.py`.
+- The other four modules: 104 passed in 9.70 s.
+- The two Track B holdout-registry modules: 230 passed and 2 skipped. The
+  required command plus those two modules, in one process under the
+  call-count hook: **1,195 passed, 2 skipped and 1 strict xfail**.
+- Peak RSS was 1.44 GB.
+- The slowest tests took 99.28 s (the real-tree scan), 25.81 s (a long
+  chain) and 13.62 s (the census). By process CPU time, three alternating
+  real-tree scans took 23.31 to 23.95 s each at `57e36517` and 22.67 to
+  24.00 s at `30b0df81`, so the long wall times are the host's load.
+- Nothing opened a file under a bar, the pattern line named only
+  `baselines/asfr.py`, and a call-count hook on the one-process run counted
+  no call to a barred function.
+- `--collect-only -m unit tests/open_population` collects all 862.
+  Black, Ruff and `git diff --check 6413d842` are clean, `git diff --stat
+  6413d842` lists this report and `test_stream_injection.py`, and the
+  sealed-path `git diff --quiet` exits 0.
+- On the real tree the scan gives exactly the pinned hit, the census pin
+  holds, every module's folded values weigh under 16,384, the heaviest memo
+  outside `baselines/asfr.py` weighs 10,433, the heaviest walk outside it
+  weighs 1,241, and pruning keeps 934,121 of 2,007,909 nodes. Through
+  `repository_sources()` the scans at `30b0df81` and `57e36517` give the
+  same single hit on all 302 modules.
+- The 18 identity configurations pass. With the host at a one-minute load
+  near 108, the nine 2100 pairs took 5.09 to 8.19 s each.
+- Against `30b0df81`, pruned and unpruned, the scans give the same hits on
+  all 178 sources of the base corpus. Of the 617 sources this branch adds,
+  nine differ in both modes, each as the tests at `57e36517` require: the
+  new scan keeps the old hits and adds an `annotation-read` hit at the hint
+  checks' 64-part cap. They are the 50- and 1002-level countdowns, the
+  three quines, and the past-budget hint at a class, an argument, a return
+  and an async return.
+- The new scan's pruned and unpruned hits agree on all 795 sources.
+- `op1_run_size.py --sizes 25 100 400`, with its output kept outside the
+  repository: all nine workers reconcile 75 periods with zero residuals and
+  revaluations, each record's source hashes match the files at
+  `57e36517`, and for each size the three modes give §2's projection hash.
+  Peak RSS ranged from 181.0 to 192.8 MB. One-minute loads ran from 41 to
+  323 across the projection starts, so wall times there are not usable; by
+  process CPU time, at 400 people the direct default took 12% of the
+  `registry` mode's time and 20% of `direct_emigration`'s. The
+  microbenchmark ran at a load near 325, and its record states that its
+  medians fix no relation between cost and horizon.
+
+Sixty-eight mutants ran against the deterministic scan tests at `57e36517`,
+after an unmutated control (597 passed, 2 deselected), under a memory cap
+with Hypothesis's explain phase off. Twenty-four are the fix build's mutants
+of its own fixes, and 44 are those of the sweep above's 66 whose text
+survives at `57e36517`. Sixty-seven fail a test. The survivor drops the
+relocation of a code call's expression root onto its hint's line
+(`test_stream_injection.py:1350`). Two probes tested it: an assertion,
+where the walk keeps a hint's expression roots, that every located node
+sits on the hint's line, alone and with the mutant. Both passed every test
+(597 passed, 2 deselected). A root is kept only once its nodes are walked,
+and the walk reaches them only through the string child's own visit (line
+1322), which relocates the same cached tree before walking it. The main
+session reads the survivor as equivalent on that argument, which the probes
+confirm for every case the suite exercises, and adds no test for it. The
+module came back byte for byte each time. No mutant ran against the real
+tree.
 
 ### Restricted-files statement
 
@@ -2404,3 +2466,19 @@ session removed it from its own saved outputs.
 The main session read the coordinator's eighth, ninth and tenth pending
 entries on 6 November. They close further paths, and none of those paths
 sits in this branch's tree.
+
+The fixes for review scanfix-r3 followed the same rules. The fix build read
+`RESTRICTED-FILES.md` at its pinned hash and all twelve pending entries
+before source work, and hashed them again before it finished. Its report
+lists one departure: a named-file grep of this report displayed a line about
+`baselines/asfr.py`'s folded weight. It repeated no value, opened no source
+of that file and computed nothing from it, and every later display of this
+report dropped each line that names the file, with the lines beside it. The
+main session checked those lines with every digit masked: none states a
+figure about that file alone. It read the coordinator's eleventh and twelfth
+pending entries before committing; they bind another lane, and this work
+reads none of the paths they name. It read the thirteenth to fifteenth, filed
+on 14 December, before committing too; none names a file in the repository.
+The 14 December host group ran under the
+same audit hooks, and its real-tree scripts printed paths, line numbers,
+node kinds, counts and times only.
