@@ -220,7 +220,6 @@ def _whole_floats(values: object, strict: bool) -> pd.arrays.IntegerArray:
     present = data[~missing]
     if present.size and (
         strict
-        or not np.isfinite(present).all()
         or not (np.abs(present) < 2**53).all()
         or not (present == np.trunc(present)).all()
     ):
