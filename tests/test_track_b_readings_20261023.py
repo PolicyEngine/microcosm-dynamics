@@ -4,7 +4,9 @@ Verification class: statutory conformance and documentation integrity on
 captured sources only. No population, behavioral or forecast claim.
 Markers: the scan reads, as UTF-8, every file in the Track B package,
 subpackages included, whose suffix in any case is in ``SOURCES``, except
-the ``OWN_REGISTERS`` at the top of the package. With its markers
+the ``OWN_REGISTERS`` at the top of the package. It fails instead of
+skipping a folder it can't list or a path it can't stat, and it fails at a
+link or any other special file (``_package_files``). With its markers
 removed, a scanned file must hold nothing ``STRAYS`` matches. The
 ``MARKER`` ids are exactly ``READINGS`` plus ``OTHER_ROUNDS``, each in the
 G, R2, R3 or grace module, and each is ``DOCUMENTED`` in a Track B design
@@ -12,20 +14,24 @@ note. Notes: G, R2 and R3 name their ``READINGS`` the same way, and none
 has an opening, as ``_openings`` reads them, whose ``_letters`` start
 with ``JUDGMENT``. Quotes: each new statutory excerpt appears in its
 capture as ``source_text`` normalizes it, with each run of whitespace in
-the capture read as one space. Reads: every test here runs with ``Path.open``
-and ``Path``'s listings patched (``track_b_reads_only``) to fail on
-anything but the Track B package, the notes named ``track_b_*.md`` and the
-statute captures. The guard misses a direct ``open()``, an ``os`` listing,
-a read at import and a read through a ``Path`` method saved before a test
-starts.
+the capture read as one space. Reads: every test here runs under
+``track_b_reads_only``, a tripwire for this module's and the capture
+helper's own reads. It lets ``Path.open``, ``read_text`` and
+``read_bytes`` reach only the Track B package, the notes named
+``track_b_*.md`` and the statute captures, lets ``iterdir`` list only the
+package and ``glob`` only those notes, lets the ``METADATA`` methods run,
+and refuses every other public method that ``Path`` adds to ``PurePath``.
+It is not a sandbox: code that calls ``open()`` or ``os`` itself, or a
+``Path`` method saved before a test starts, reads past it.
 """
 
 import fnmatch
 import html
 import os
 import re
+import stat
 import unicodedata
-from pathlib import Path
+from pathlib import Path, PurePath
 
 import pytest
 
@@ -141,6 +147,25 @@ HIDDEN = tuple(
 JUDGMENT = ("needsmaxsjudgment", "needsmaxsjudgement")
 
 
+def _package_files():
+    """Every file in the Track B package, subpackages included.
+
+    ``Path.iterdir`` raises when it can't list a folder, and ``Path.lstat``
+    when it can't read a path's metadata, so the walk fails instead of
+    skipping files. It also fails at a link or any other special file.
+    """
+    files, folders = [], [MODULES]
+    while folders:
+        for path in folders.pop().iterdir():
+            kind = stat.S_IFMT(path.lstat().st_mode)
+            if kind == stat.S_IFDIR:
+                folders.append(path)
+            else:
+                assert kind == stat.S_IFREG, path
+                files.append(path)
+    return sorted(files)
+
+
 def _module_markers():
     """Marker ids by file, across the files the scan reads.
 
@@ -149,17 +174,9 @@ def _module_markers():
     this check while some of its text still matches ``STRAYS``.
     """
     found = {}
-    paths = sorted(MODULES.rglob("*"))
-    # rglob skips a folder it can't list, without an error.
-    for folder in (MODULES, *(path for path in paths if path.is_dir())):
-        assert os.access(folder, os.R_OK | os.X_OK), folder
-    for path in paths:
+    for path in _package_files():
         name = path.relative_to(MODULES).as_posix()
-        if (
-            name in OWN_REGISTERS
-            or path.suffix.lower() not in SOURCES
-            or not path.is_file()
-        ):
+        if name in OWN_REGISTERS or path.suffix.lower() not in SOURCES:
             continue
         text = path.read_text(encoding="utf-8")
         rest = MARKER.sub("", text)
@@ -210,19 +227,19 @@ def _openings(text):
 def _letters(text):
     """The letters of a text, read three ways.
 
-    It reads the text once with each of the two ``HIDDEN`` patterns
-    removed and once as written. Each reading then decodes HTML entities,
-    so escaped text stays, applies Unicode compatibility decomposition
-    (NFKD) and keeps only the letters A to Z, in lower case.
+    The first two readings find the spans one of the ``HIDDEN`` patterns
+    matches in the text as written, remove them, and decode HTML entities
+    in each run of text between them on its own, so a removal can't join
+    two runs into one entity. The third decodes the text as written. Each
+    reading then applies Unicode compatibility decomposition (NFKD) and
+    keeps only the letters A to Z, in lower case.
     """
-    readings = (*(hidden.sub("", text) for hidden in HIDDEN), text)
+    readings = (
+        *("".join(map(html.unescape, h.split(text))) for h in HIDDEN),
+        html.unescape(text),
+    )
     return [
-        "".join(
-            re.findall(
-                "[a-z]",
-                unicodedata.normalize("NFKD", html.unescape(t)).lower(),
-            )
-        )
+        "".join(re.findall("[a-z]", unicodedata.normalize("NFKD", t).lower()))
         for t in readings
     ]
 
@@ -245,8 +262,8 @@ def _clear_capture_caches():
 def _trusted(root):
     """The package, notes and captures folders under ``root``.
 
-    Each must resolve to itself, with no link on its path below ``root``,
-    so that the guard trusts no folder reached through a link.
+    Each must exist and resolve to itself, so that no link sits on its
+    path below ``root`` and the guard trusts no folder reached through one.
     """
     folders = (
         root / "src/populace_dynamics/track_b",
@@ -254,27 +271,68 @@ def _trusted(root):
         root / "tests/data/track_b/gross_benefit_sources",
     )
     for folder in folders:
-        assert folder.resolve() == folder, folder
+        assert folder.resolve(strict=True) == folder, folder
     return folders
 
 
+#: The ``Path`` methods that read only metadata, which the guard lets run.
+METADATA = frozenset(
+    {
+        "absolute",
+        "cwd",
+        "exists",
+        "expanduser",
+        "from_uri",
+        "group",
+        "home",
+        "info",
+        "is_block_device",
+        "is_char_device",
+        "is_dir",
+        "is_fifo",
+        "is_file",
+        "is_junction",
+        "is_mount",
+        "is_socket",
+        "is_symlink",
+        "lstat",
+        "owner",
+        "readlink",
+        "resolve",
+        "samefile",
+        "stat",
+    }
+)
+#: The ``Path`` methods that this module and the capture helper read with,
+#: which the guard checks.
+GUARDED = frozenset({"open", "read_text", "read_bytes", "glob", "iterdir"})
+
+
+def _path_methods():
+    """The public methods that ``Path`` adds to ``PurePath`` here."""
+    return sorted(
+        name
+        for name in set(dir(Path)) - set(dir(PurePath))
+        if not name.startswith("_")
+    )
+
+
 def _path_guard(opened, **originals):
-    """The checked ``Path`` methods that ``track_b_reads_only`` installs.
+    """The ``Path`` methods that ``track_b_reads_only`` installs.
 
     Its paths come from this file's location, not from the constants
     above, so a change to those constants fails it, and ``_trusted``
-    refuses a folder that a link moves. A listing must start
-    from one of the pairs it allows, and each path it returns must be
-    ``listed``. A file opened must be ``listed`` or a capture. The guard
-    test passes stand-ins for ``Path``'s own methods as ``originals``.
+    refuses a folder reached through a link. ``open``, ``read_text`` and
+    ``read_bytes`` may reach only a file that is ``listed`` or a capture.
+    ``iterdir`` may list only the package and its folders, and ``glob``
+    only the notes, and each path either returns must be ``listed``. Every
+    other public method that ``Path`` adds to ``PurePath``, apart from the
+    ``METADATA`` ones, raises. The guard test passes stand-ins for
+    ``Path``'s own methods as ``originals``.
     """
     root = Path(__file__).resolve().parents[1]
     package, design, captures = _trusted(root)
-    path_open = originals.get("open", Path.open)
-    glob = originals.get("glob", Path.glob)
-    rglob = originals.get("rglob", Path.rglob)
-    # Path.walk is new in Python 3.12.
-    walk = originals.get("walk", getattr(Path, "walk", None))
+    real = {name: originals.get(name, getattr(Path, name)) for name in GUARDED}
 
     def listed(path):
         resolved = path.resolve()
@@ -283,66 +341,71 @@ def _path_guard(opened, **originals):
             and fnmatch.fnmatchcase(resolved.name, "track_b_*.md")
         )
 
-    def checked_open(path, *args, **kwargs):
-        resolved = path.resolve()
-        assert listed(path) or resolved.is_relative_to(captures), resolved
-        opened.append(resolved)
-        return path_open(path, *args, **kwargs)
+    def reading(name):
+        def checked_read(path, *args, **kwargs):
+            resolved = path.resolve()
+            assert listed(path) or resolved.is_relative_to(captures), resolved
+            opened.append(resolved)
+            return real[name](path, *args, **kwargs)
+
+        return checked_read
 
     def returned(paths):
         for path in paths:
             assert listed(path), path
             yield path
 
-    def checked(listing, allowed):
-        def checked_listing(path, pattern, *args, **kwargs):
-            assert (path.resolve(), str(pattern)) in allowed, (path, pattern)
-            return returned(listing(path, pattern, *args, **kwargs))
+    def checked_glob(path, pattern, *args, **kwargs):
+        start = (path.resolve(), str(pattern))
+        assert start == (design, "track_b_*.md"), (path, pattern)
+        return returned(real["glob"](path, pattern, *args, **kwargs))
 
-        return checked_listing
+    def checked_iterdir(path):
+        assert path.resolve().is_relative_to(package), path
+        return returned(real["iterdir"](path))
 
-    def walked(entries):
-        for entry in entries:
-            top, folders, files = entry
-            for reached in (top, *(top / name for name in folders + files)):
-                assert listed(reached), reached
-            yield entry
+    def refusing(name):
+        def refused(*args, **kwargs):
+            raise AssertionError(f"Path.{name}")
 
-    def checked_walk(path, *args, **kwargs):
-        # On Python 3.12, rglob walks the folder it lists.
-        assert path.resolve() == package, path
-        return walked(walk(path, *args, **kwargs))
+        return refused
 
-    def unchecked(path, *args, **kwargs):
-        raise AssertionError(f"listing of {path}")
-
-    # From Python 3.13, rglob calls glob with "**/" before its pattern.
-    return {
-        "open": checked_open,
-        "glob": checked(glob, {(design, "track_b_*.md"), (package, "**/*")}),
-        "rglob": checked(rglob, {(package, "*")}),
-        "iterdir": unchecked,
-        "walk": checked_walk,
+    checked = {
+        **{
+            name: reading(name) for name in ("open", "read_text", "read_bytes")
+        },
+        "glob": checked_glob,
+        "iterdir": checked_iterdir,
     }
+    return {
+        name: checked.get(name) or refusing(name)
+        for name in _path_methods()
+        if name not in METADATA
+    }
+
+
+def _install_guard(monkeypatch):
+    """Install the ``_path_guard`` methods, and return the files opened."""
+    opened = []
+    _clear_capture_caches()
+    for name, method in _path_guard(opened).items():
+        monkeypatch.setattr(Path, name, method)
+    return opened
 
 
 @pytest.fixture(autouse=True)
 def track_b_reads_only(monkeypatch):
-    """Let each test here list and open only Track B paths.
+    """Let each test here read only Track B paths.
 
     So that a blind role can run this module without reaching a restricted
     file, every test runs with the ``_path_guard`` methods in place of
     ``Path``'s. The capture helper's caches start empty, so its reads run
-    under them too. The fixture returns the files opened. It sees only
-    reads that a test makes through ``Path`` methods looked up while it
-    runs: not a read at import, nor one through a method saved before the
-    fixture starts. Neither this module nor the capture helper makes one.
+    under them too. The fixture returns the files opened. It is a tripwire
+    for this module's and the capture helper's own reads, not a sandbox:
+    code that calls ``open()`` or ``os`` itself, or a ``Path`` method saved
+    before the fixture starts, reads past it.
     """
-    opened = []
-    _clear_capture_caches()
-    for name, method in _path_guard(opened).items():
-        monkeypatch.setattr(Path, name, method, raising=False)
-    return opened
+    return _install_guard(monkeypatch)
 
 
 def test_markers_and_logged_readings_match_in_both_directions():
@@ -380,6 +443,8 @@ def test_each_note_names_its_readings_and_opens_no_judgment_item(note):
     ("line", "opens"),
     [
         ("## Needs Max's judgment", True),
+        # The reading as written flags a phrase that a removal cuts.
+        ("[Needs](Max's judgment)", True),
         ('<b title=">x">Needs Max\'s judgment</b>', True),
         ("<span title='a>b'>Needs Max's judgment</span>", True),
         # Only the reading that ends a tag at its first ">" removes this one.
@@ -388,6 +453,12 @@ def test_each_note_names_its_readings_and_opens_no_judgment_item(note):
         ("[Needs][ref](url) Max's judgment", True),
         ("[Needs][a][b] Max's judgment", True),
         ("## <b>Needs &lt;Max\u2019s&gt; judgment</b>", True),
+        # The test decodes each run of text between removed spans on its
+        # own, so a removal can't join two runs into a new entity, and it
+        # keeps escaped markup as text.
+        ("## <b>Needs &#</b>65;Max\u2019s judgment", True),
+        ("## <b>Needs &#</b>77;ax\u2019s judgment", False),
+        ("## &lt;b&gt;Needs Max's judgment", False),
         ('An explanation <h2 class="a>b">Needs Max\'s judgment</h2>', True),
         ("An explanation <h1-widget>Needs Max's judgment</h1-widget>", False),
         ("An explanation <h2:widget>Needs Max's judgment</h2:widget>", False),
@@ -395,14 +466,18 @@ def test_each_note_names_its_readings_and_opens_no_judgment_item(note):
         # follows it. It reads an autolink as a tag, so it flags the phrase
         # after one.
         ("## 2 < x > 1 Needs Max's judgment", False),
+        ("## </b>Needs Max's judgment", True),
+        ("## <!-- x -->Needs Max's judgment", True),
         ("## <?x?> Needs Max's judgment", True),
         ("## <https://example.org> Needs Max's judgment", True),
         # What the stated rules let through: a target with a nested or
         # escaped ")", a comment holding a ">", a letter A to Z that a
-        # reading keeps, and a letter that the readings drop.
+        # reading keeps, from an entity or a character, and a letter that
+        # the readings drop.
         ("[Needs](a(b)c) Max's judgment", False),
         ("[Needs](a\\)b) Max's judgment", False),
         ("<!-- a > b -->Needs Max's judgment", False),
+        ("## Needs&#65; Max's judgment", False),
         ("## \u2122 Needs Max's judgment", False),
         ("## N\u0435eds Max's judgment", False),
         ("## Nee\u0111s Max's judgment", False),
@@ -419,32 +494,95 @@ def test_openings_follow_the_stated_rules(line, opens):
     assert bool(_open_judgment_items(f"Some text.\n\n{line}\n")) is opens
 
 
-def test_the_scan_fails_at_a_folder_it_cannot_list(monkeypatch):
-    # rglob skips the files of a folder it can't list, without an error.
-    folder = MODULES / "parameters"
-    assert folder.is_dir()
-    access = os.access
+def _failing_at(method, reached):
+    """A stand-in for a ``Path`` method that fails as the system would."""
+
+    def failing(path, *args, **kwargs):
+        if path == reached:
+            raise PermissionError(13, "Permission denied", str(path))
+        return method(path, *args, **kwargs)
+
+    return failing
+
+
+@pytest.mark.parametrize(
+    ("method", "reached"),
+    [
+        ("iterdir", MODULES / "parameters"),
+        ("lstat", MODULES / "parameters"),
+        ("lstat", MODULES / "gross_benefits.py"),
+    ],
+)
+def test_the_scan_fails_where_it_cannot_list_or_stat(
+    monkeypatch, method, reached
+):
+    # The faults sit in the two Path calls the scan makes.
+    assert reached.exists()
     monkeypatch.setattr(
-        os, "access", lambda path, mode: path != folder and access(path, mode)
+        Path, method, _failing_at(getattr(Path, method), reached)
     )
-    with pytest.raises(AssertionError, match="parameters"):
+    with pytest.raises(PermissionError):
         _module_markers()
 
 
+def test_the_scan_fails_at_a_link(monkeypatch):
+    linked = MODULES / "gross_benefits.py"
+    lstat = Path.lstat
+
+    def as_link(path, *args, **kwargs):
+        result = lstat(path, *args, **kwargs)
+        if path == linked:
+            return os.stat_result((stat.S_IFLNK | 0o777, *tuple(result)[1:10]))
+        return result
+
+    monkeypatch.setattr(Path, "lstat", as_link)
+    with pytest.raises(AssertionError, match="gross_benefits"):
+        _module_markers()
+
+
+def test_the_scan_skips_no_file_whose_stat_fails(monkeypatch):
+    # The scan calls lstat, not stat, so a failing stat skips no file.
+    # Path.is_file calls Path.stat before Python 3.14 and os.stat from it,
+    # so both fail here.
+    module = MODULES / "gross_benefits.py"
+    monkeypatch.setattr(Path, "stat", _failing_at(Path.stat, module))
+    real_stat, target = os.stat, str(module)
+
+    def failing_stat(path, *args, **kwargs):
+        if isinstance(path, (str, os.PathLike)) and os.fspath(path) == target:
+            raise PermissionError(13, "Permission denied", target)
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", failing_stat)
+    assert "gross_benefits.py" in set().union(*_module_markers().values())
+
+
+def test_the_notes_check_fails_on_an_empty_listing(monkeypatch):
+    # Path.glob returns nothing for a folder it can't list.
+    monkeypatch.setattr(Path, "glob", lambda path, *args, **kwargs: iter(()))
+    with pytest.raises(AssertionError):
+        test_every_marker_names_a_reading_documented_in_a_design_note()
+
+
+def test_the_guard_trusts_no_missing_folder():
+    with pytest.raises(OSError):
+        _trusted(Path(__file__).resolve().parent / "missing-root")
+
+
 def test_the_guard_trusts_no_folder_a_link_moves(monkeypatch):
+    # The fault sits in Path.resolve, and the fixture's installer meets it.
     root = Path(__file__).resolve().parents[1]
-    assert _trusted(root)
-    moved = root / "tests/data/track_b/gross_benefit_sources"
+    moved = root / "docs" / "design"
     resolve = Path.resolve
 
     def linked(path, *args, **kwargs):
         if path == moved:
-            return root / "scratch" / "captures"
+            return root / "scratch" / "design"
         return resolve(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "resolve", linked)
-    with pytest.raises(AssertionError):
-        _trusted(root)
+    with pytest.raises(AssertionError, match="design"):
+        _install_guard(monkeypatch)
 
 
 STATUTE_QUOTES = (
@@ -484,43 +622,53 @@ def test_the_checks_list_and_open_only_track_b_paths(track_b_reads_only):
     # above make, each of their parameters included.
     root = Path(__file__).resolve().parents[1]
     package, design, captures = _trusted(root)
+    outside = root / "pyproject.toml"
     for reach in (
-        lambda: (root / "pyproject.toml").open(),
+        lambda: outside.open(),
+        lambda: outside.read_text(),
+        lambda: outside.read_bytes(),
         lambda: (design / "other.md").open(),
         lambda: (design / "TRACK_B_G_GROSS_BENEFITS.MD").open(),
         lambda: (package / ".." / "__init__.py").open(),
         lambda: design.glob("*.md"),
-        lambda: design.rglob("track_b_*.md"),
-        lambda: package.parent.rglob("*"),
-        lambda: package.iterdir(),
-        lambda: design.walk(),
-        lambda: package.parent.walk(),
+        lambda: package.glob("*"),
+        lambda: package.parent.iterdir(),
+        lambda: design.iterdir(),
     ):
         with pytest.raises(AssertionError):
             reach()
 
-    # Whatever its options, a listing fails at the first path it returns
-    # outside the package and the notes. Stand-in listings return such paths.
+    # Every other public method that Path adds to PurePath raises, whatever
+    # it's given: the copying, moving, linking and writing methods and the
+    # other listings among them.
+    refused = set(_path_methods()) - METADATA - GUARDED
+    assert {"rename", "replace", "rglob", "symlink_to", "write_text"} <= (
+        refused
+    )
+    for name in sorted(refused):
+        with pytest.raises(AssertionError, match=rf"Path\.{name}$"):
+            getattr(package / "gross_benefits.py", name)(outside)
+
+    # Each reader checks its path itself, even one that doesn't call open.
+    for method in ("open", "read_text", "read_bytes"):
+        guard = _path_guard([], **{method: lambda path, *args, **kwargs: ""})
+        with pytest.raises(AssertionError):
+            guard[method](outside)
+
+    # A listing fails at the first path it returns outside the package and
+    # the notes. Stand-in listings return such paths.
     def returning(*paths):
         return lambda path, *args, **kwargs: iter(paths)
 
-    for method, start, pattern, outside in (
-        ("glob", design, "track_b_*.md", design / "TRACK_B_PROBE.MD"),
-        ("glob", design, "track_b_*.md", design / "track_b_probe.txt"),
-        ("glob", package, "**/*", package / "link" / ".." / ".." / "x.py"),
-        ("rglob", package, "*", root / "scratch" / "sentinel.txt"),
+    for method, start, pattern, reached in (
+        ("glob", design, ("track_b_*.md",), design / "TRACK_B_PROBE.MD"),
+        ("glob", design, ("track_b_*.md",), design / "track_b_probe.txt"),
+        ("iterdir", package, (), package / "a" / ".." / ".." / "x.py"),
+        ("iterdir", package, (), root / "scratch" / "sentinel.txt"),
     ):
-        guard = _path_guard([], **{method: returning(outside)})
+        guard = _path_guard([], **{method: returning(reached)})
         with pytest.raises(AssertionError):
-            list(guard[method](start, pattern))
-    for entry in (
-        (root, [], []),
-        (package, ["../.."], []),
-        (package, [], ["../x"]),
-    ):
-        guard = _path_guard([], walk=returning(entry))
-        with pytest.raises(AssertionError):
-            list(guard["walk"](package))
+            list(guard[method](start, *pattern))
 
     def reads(check, *arguments):
         _clear_capture_caches()

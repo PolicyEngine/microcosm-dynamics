@@ -3282,16 +3282,19 @@ matched the pinned 402 SHA-256 byte for byte.
   except the two insured-status modules that #562 adds at the top of the
   package (`insured_status.py` and `_insured_status_qc.py`). Those keep
   their own register of readings, with a test of its own, and this test
-  does not read them. It reads these files and the design notes as
-  UTF-8, so it fails on a file that doesn't decode. It also fails at any
-  folder in the package that it can't list, since Python's `rglob` skips
-  such a folder's files without an error.
+  does not read them. The test walks the package with `Path.iterdir` and
+  `Path.lstat`, which raise when they can't list a folder or read a
+  path's metadata, so it fails instead of skipping files. It also fails
+  at a link or any other special file in the package. It reads the files
+  and the design notes as UTF-8, so it fails on a file that doesn't
+  decode. If it can't list the design notes, it finds none of the ids
+  they document and fails.
 - **Markers.** Code logs a reading only as the text
   `# Source conflict <id>`, with exactly that spelling, case and spacing.
   An id is `us:oasdi-` and then one or more words of the letters a to z
   and the digits 0 to 9, joined by single hyphens, and it ends at a
   colon, whitespace or the end of the file. With those markers removed, a
-  file the test reads may not contain any of the following. The test
+  scanned file may not contain any of the following. The test
   matches their words in any case under Python's Unicode rules, so it
   reads a long s (U+017F) as "s" and a dotless i (U+0131) as "i". A
   letter or digit beside them is one of A to Z or 0 to 9:
@@ -3329,63 +3332,77 @@ matched the pinned 402 SHA-256 byte for byte.
   quoted attribute or a comment.
 
   The test reads each opening three times: twice with HTML tags and
-  Markdown link targets removed, and once as written. It takes a tag to
-  start at a `<` followed by a letter A to Z, `/`, `!` or `?`, the
-  characters after which an HTML parser reads markup. So it keeps the
-  text `2 < x > 1`, and it reads a processing instruction such as
-  `<?x?>` and an autolink such as `<https://example.org>` as tags. In
-  the first reading it ends each tag at its first `>`, and in the second
-  at its first `>` outside quotes. It takes a link target to be each
-  `(...)` or `[...]` right after a `]`, up to its first `)` or `]`. It
-  also counts the `]` that ends one target as the `]` before the next,
-  as in `[Needs][ref](url)`. Only then does it decode HTML entities, so
-  it keeps escaped text such as `&lt;Max’s&gt;` in the reading. In each
-  reading, it applies Unicode compatibility decomposition (NFKD) and
-  keeps only the letters A to Z, in lower case. The test fails an
-  opening when any reading starts with "needsmaxsjudgment" or its
-  variant spelling "needsmaxsjudgement".
+  Markdown link targets removed, and once as written. It finds both in the
+  text as written. It takes a tag to start at a `<` followed by a letter A
+  to Z, `/`, `!` or `?`, the characters after which an HTML parser reads
+  markup. So it keeps the text `2 < x > 1`, and it reads a processing
+  instruction such as `<?x?>` and an autolink such as
+  `<https://example.org>` as tags. In the first reading it ends each tag
+  at its first `>`, and in the second at its first `>` outside quotes. It
+  takes a link target to be each `(...)` or `[...]` right after a `]`, up
+  to its first `)` or `]`. It also counts the `]` that ends one target as
+  the `]` before the next, as in `[Needs][ref](url)`. After removing them,
+  it decodes HTML entities in each run of text between removed spans on
+  its own, so it can't join two runs into a new entity when it removes
+  markup between them, as in `&#</b>65;`. It keeps escaped text such as
+  `&lt;Max’s&gt;` and escaped markup such as `&lt;b&gt;` as text, as a
+  reader sees them. In the reading as written, it decodes the text whole.
+  In each reading, it applies Unicode compatibility decomposition (NFKD)
+  and keeps only the letters A to Z, in lower case. The test fails an
+  opening when any reading starts with the letters "needsmaxsjudgment" or
+  with the variant spelling "needsmaxsjudgement". Since it also reads
+  every opening as written, it never flags fewer openings for removing
+  markup, even where it removes words a reader sees, as in `<b and c>`. An
+  opening that holds a character reference of more than 4,300 digits, too
+  long for Python to decode, makes the test error.
 
-  So punctuation, apostrophes of any kind, digits, whitespace and
-  invisible characters can't hide the phrase. Letters can. Markup can
-  hide it when the test removes it only in part and leaves letters ahead
-  of the phrase. For example, a target can hold a nested or escaped `)`,
-  as in `[Needs](a(b)c) Max's judgment`, and a comment ahead of the
-  phrase can hold a `>`, as in `<!-- a > b -->`. The test also stops a
-  heading's text at a closing tag inside quotes or a comment, as in
-  `<h2><span title="</h2>">`. A letter A to Z that the test keeps can
-  hide it too, including one that a character such as
-  U+2122 (the trademark sign) decomposes to. So can a letter that the
-  test drops because it has no decomposition to the letters A to Z. For
-  example, the test drops the Cyrillic U+0435, which looks like a Latin
-  "e", and the Latin U+0111, a "d" with a stroke.
+  In each reading the test drops every character that doesn't decompose to
+  a letter A to Z, so it still finds the phrase through punctuation,
+  apostrophes of any kind, digits, whitespace and invisible characters,
+  unless they spell an entity for a letter. Letters can hide it, and so
+  can markup that the test removes only in part, leaving letters ahead of
+  the phrase. For example, a target can hold a nested or escaped `)`, as
+  in `[Needs](a(b)c) Max's judgment`, and a comment ahead of the phrase
+  can hold a `>`, as in `<!-- a > b -->`. The test also stops a heading's
+  text at a closing tag inside quotes or a comment, as in `<h2><span
+  title="</h2>">`. A letter A to Z that the test keeps can hide it too,
+  including one that an entity such as `&#65;` decodes to or a character
+  such as U+2122 (the trademark sign) decomposes to. So can a letter that
+  the test drops because it has no decomposition to the letters A to Z.
+  For example, the test drops the Cyrillic U+0435, which looks like a
+  Latin "e", and the Latin U+0111, a "d" with a stroke.
   `test_openings_follow_the_stated_rules` runs each of these cases. The
   test can flag lines that CommonMark would not read as opening a block,
-  such as lines in code blocks.
-- **Quotes.** Each statutory passage the test quotes must appear in the
-  capture verbatim, once each run of whitespace in the capture reads as
-  one space. Before that, the capture helper reads zero-width spaces
-  (U+200B) and non-breaking spaces as spaces, and U+2019 as a straight
-  apostrophe.
-- **Reads.** So that a blind role can run this module without reaching a
-  restricted file, a fixture runs every test in it with `Path.open` and
-  `Path`'s listings patched. The fixture builds its paths from the test
-  file's own location, and it empties the capture helper's caches first,
-  so the helper opens its files under the patches too. Before it patches
-  anything, it checks that the package, notes and captures folders each
-  resolve to themselves, so it trusts no folder reached through a link. A
-  test may list only the Track B package and the notes in `docs/design`
-  named
-  `track_b_*.md` in that exact case. It may open only those files and
-  the captures under `tests/data/track_b/gross_benefit_sources/`. The
-  fixture fails a listing at the first path it returns outside that
-  scope, whatever options the caller passed.
-  `test_the_checks_list_and_open_only_track_b_paths` checks that the
-  fixture refuses reaches outside the scope and sees the reads that the
-  marker, note and quote checks make, each parameter included. The
-  fixture sees only reads that a test makes through `Path` methods looked
-  up while it runs. It misses a direct `open()`, an `os` listing, a read
-  at import and a read through a `Path` method saved before it starts.
-  The module and the capture helper make none of these.
+  such as lines in code blocks. - **Quotes.** Each statutory passage the
+  test quotes must appear in the capture verbatim, once each run of
+  whitespace in the capture reads as one space. Before that, the capture
+  helper reads zero-width spaces (U+200B) and non-breaking spaces as
+  spaces, and U+2019 as a straight apostrophe. - **Reads.** So that a
+  blind role can run this module without reaching a restricted file, a
+  fixture runs every test in it with `Path`'s methods replaced. It is a
+  tripwire for the reads that this module and the capture helper make,
+  which go through `Path.open`, `read_text`, `read_bytes`, the notes'
+  `glob` and the package's `iterdir`. The fixture builds its paths from
+  the test file's own location, and it first checks that the package,
+  notes and captures folders each exist and resolve to themselves, so it
+  trusts no folder reached through a link. It empties the capture helper's
+  caches, so the helper reads its files under the replacements too. While
+  a test runs, `open`, `read_text` and `read_bytes` may reach only the
+  Track B package, the notes in `docs/design` named `track_b_*.md` in that
+  exact case, and the captures under
+  `tests/data/track_b/gross_benefit_sources/`. `iterdir` may list only the
+  package and its folders, and `glob` only those notes, and each fails at
+  the first path it returns outside the package and the notes. Metadata
+  methods such as `stat`, `exists` and `resolve` run as usual. Every other
+  public method that `Path` adds to `PurePath` raises, whatever it's
+  given, including the copying, moving, linking and writing methods and
+  any that a later Python adds.
+  `test_the_checks_list_and_open_only_track_b_paths` checks each refusal,
+  and it checks that the fixture records the files each check needs: a
+  package module for the marker check, the notes for the note checks and
+  each quote's captures. The fixture is not a sandbox: code that calls
+  `open()` or `os` itself, or a `Path` method saved before the test
+  starts, reads past it.
 
 The invented conformance lattice stays the same; only the
 `parent_benefit` witness moved to two parents in the band.
