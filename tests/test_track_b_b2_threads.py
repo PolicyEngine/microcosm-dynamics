@@ -325,8 +325,12 @@ def test_state_digest_sees_every_field_but_the_recorded_threads():
     ]
     assert skipped == [getattr(model._bin_mapper, field)]
     assert isinstance(skipped[0], int)
-    setattr(model._bin_mapper, field, skipped[0] + 3)
-    assert state_digest({"gate": model, "w": np.arange(3.0)})[0] == base
+    changed = skipped[0] + 3
+    setattr(model._bin_mapper, field, changed)
+    after, recorded = state_digest({"gate": model, "w": np.arange(3.0)})
+    assert after == base
+    assert recorded == [changed]
+    assert type(recorded[0]) is int
 
     model._bin_mapper.n_bins_non_missing_[0] += 1
     assert state_digest({"gate": model, "w": np.arange(3.0)})[0] != base
@@ -371,6 +375,35 @@ def test_state_digest_skips_the_thread_names_only_on_the_bin_mapper():
         other = Other(1)
         setattr(other, field, 2)
         assert state_digest(other)[0] != base, field
+
+
+@pytest.mark.parametrize("field", RECORDED_THREADS[1])
+def test_state_digest_keeps_another_class_getstate_threads(field):
+    """A thread name in another class's ``__getstate__`` state counts."""
+    count = 1
+
+    class Other:
+        def __getstate__(self):
+            return {field: count}
+
+    other = Other()
+    base, skipped = state_digest(other)
+    assert skipped == []
+    count = 2
+    after, skipped = state_digest(other)
+    assert skipped == []
+    assert after != base
+
+
+def test_state_digest_records_each_bin_mapper_thread_count():
+    """Two fitted models give two recorded counts, in the order walked."""
+    first, second = _small_fitted_model(), _small_fitted_model()
+    for model, count in ((first, 2), (second, 5)):
+        (field,) = [
+            f for f in RECORDED_THREADS[1] if hasattr(model._bin_mapper, f)
+        ]
+        setattr(model._bin_mapper, field, count)
+    assert state_digest([first, second])[1] == [2, 5]
 
 
 if __name__ == "__main__":
