@@ -3355,7 +3355,8 @@ periods both cover stays an input error
 prior now, so round 23 removes the overlap search, its 4,096-filling limit and
 the fixed-overlap proof, and retires I13 and B15. 404.321(b) and (c) end a
 period on a month's last day, so under UNKNOWN priors a prior can end in the
-onset quarter only before a February or March onset
+onset quarter only before an onset in the second or third month of that
+quarter
 (`test_unknown_priors_may_end_before_a_later_onset_in_its_quarter`).
 
 The register entry `us:oasdi-insured-flag-first-insured-quarter` read a
@@ -3953,6 +3954,49 @@ These tests execute the invariants this round adds:
 - no completion of an input error exceeds 4,096 boundary assignments
   (`test_a_middle_completion_past_the_boundary_cap_refuses`,
   `test_the_boundary_guard_refuses_only_past_4096`).
+
+## Round 25 the whole-period test takes a July onset
+
+Verification class: statutory conformance on invented declarations only. This
+correction admits no population, behavioral, payment, or forecast claim.
+
+`_unknown_prior_joint_shortfall` finds the first quarter in which a prior could
+start, the first by which her QCs meet the fully insured requirement, or the
+birth quarter where a flag supplies fully insured status. From that quarter it
+keeps every QC and the quarter it tests on its clock and drops the other
+uncredited quarters, and where no quarter qualifies it keeps them all. Since
+round 23 it also drops an uncredited onset quarter when it tests that quarter
+and a prior can end there.
+
+`test_unknown_prior_history_keeps_its_row_on_the_whole_period` had an August
+1975 onset, so a prior could end on July 31, and the proof dropped 1975Q3 when
+it tested that quarter. The clock's last 40 quarters, 1965Q3 to 1975Q2, then
+held 20 QCs, so the proof's ordinary 20-of-40 check kept the row before
+`special_recent` ran, and the reading there made no difference. This test
+caught round 17's `proof_keeps_last_40`, and none of the lists from round 18
+through 24 carried that mutation.
+
+The test now has a July onset. July opens 1975Q3, so no prior ends in that
+quarter before the onset, and the proof keeps 1975Q3 when it tests it. The
+clock's last 40 quarters then hold 19 QCs, as they do at each later start
+through 1976Q2. A special prior could start by 1974Q4, before age 31, so at
+1975Q3 the proof also applies `special_recent`, which counts 42 elapsed
+quarters, 1965Q2 to 1975Q3, half of which the 21 QCs meet. With the
+regulation's 20 of the last 40 in `special_recent`, the proof finds no start
+that passes, `insured_status` raises `InvalidFamilyInput` on this record, and
+this test catches `proof_keeps_last_40` again. The proof took round 23's drop
+and the ordinary exit on the August record and takes neither on the July
+record.
+
+In round 25 we changed only the test, this note and the mutation record. To
+replay `proof_keeps_last_40`, follow `round_25_replay` in
+`track_b_insured_status_mutations.json`. We'll run round 26 with round 24's 135
+mutations and every round 17 and 18 mutation that still has code to target,
+`proof_keeps_last_40` among them.
+
+Round 23's sentence on month ends named only February and March onsets, so it
+held for a first quarter alone. In round 25 we rewrote it for an onset in any
+quarter.
 
 ## Not in scope
 
