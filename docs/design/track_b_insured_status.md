@@ -3957,36 +3957,44 @@ These tests execute the invariants this round adds:
 
 ## Round 25 the whole-period test takes a July onset
 
-Verification class: statutory conformance on invented declarations only. This
-correction admits no population, behavioral, payment, or forecast claim.
+We checked statutory conformance on invented declarations only, and we draw no
+population, behavioral, payment or forecast conclusion from it.
 
-`_unknown_prior_joint_shortfall` finds the first quarter in which a prior could
-start, the first by which her QCs meet the fully insured requirement, or the
-birth quarter where a flag supplies fully insured status. From that quarter it
-keeps every QC and the quarter it tests on its clock and drops the other
-uncredited quarters, and where no quarter qualifies it keeps them all. Since
-round 23 it also drops an uncredited onset quarter when it tests that quarter
-and a prior can end there.
+`_unknown_prior_joint_shortfall` tests insured status on an optimistic clock.
+It first sets `earliest`, a quarter before which no prior can start. Where her
+record declares a fully insured route or `_aggregate_establishment_possible`
+finds one, it takes her birth quarter. Otherwise it searches from her first QC
+to the earlier of the onset and horizon quarters for the first quarter by which
+her QCs meet the fully insured requirement. Where none in that range does, it
+sets no `earliest`. It doesn't check that a prior starting at `earliest` could
+end before the onset. From `earliest` on, the clock keeps every QC and the
+quarter the proof tests and drops the other uncredited quarters, and without an
+`earliest` it keeps them all. Since round 23 the clock also drops an uncredited
+onset quarter when the proof tests that quarter and a prior can end there.
+
+Past 40 counted quarters, the section on the cap for a long subsequent-special
+period gives two readings. The Act asks for QCs in half of the whole period. In
+the capped reading, 404.130(d)(2) requires 20 QCs in the last 40 counted
+quarters, though its text doesn't say which 40.
 
 `test_unknown_prior_history_keeps_its_row_on_the_whole_period` had an August
 1975 onset, so a prior could end on July 31, and the proof dropped 1975Q3 when
-it tested that quarter. The clock's last 40 quarters, 1965Q3 to 1975Q2, then
-held 20 QCs, so the proof's ordinary 20-of-40 check kept the row before
-`special_recent` ran, and the reading there made no difference. This test
-caught round 17's `proof_keeps_last_40`, and none of the lists from round 18
-through 24 carried that mutation.
+it tested that quarter. The last 40 of the 81 quarters on the clock, 1965Q3 to
+1975Q2, then held 20 QCs. So the proof returned at its ordinary 20-of-40 check
+without calling `special_recent` for 1975Q3, and the test passed under either
+reading. In round 17 this test caught `proof_keeps_last_40`, which puts the
+capped reading in `special_recent`, and we left that mutation out of the lists
+for rounds 18 to 24.
 
 The test now has a July onset. July opens 1975Q3, so no prior ends in that
-quarter before the onset, and the proof keeps 1975Q3 when it tests it. The
-clock's last 40 quarters then hold 19 QCs, as they do at each later start
+quarter before the onset, and the proof keeps 1975Q3 when it tests it. The last
+40 quarters on the clock then hold 19 QCs, as they do at each later start
 through 1976Q2. A special prior could start by 1974Q4, before age 31, so at
-1975Q3 the proof also applies `special_recent`, which counts 42 elapsed
-quarters, 1965Q2 to 1975Q3, half of which the 21 QCs meet. With the
-regulation's 20 of the last 40 in `special_recent`, the proof finds no start
-that passes, `insured_status` raises `InvalidFamilyInput` on this record, and
-this test catches `proof_keeps_last_40` again. The proof took round 23's drop
-and the ordinary exit on the August record and takes neither on the July
-record.
+1975Q3 the proof also calls `special_recent`, which counts 42 elapsed quarters,
+1965Q2 to 1975Q3, half of which the 21 QCs meet. Under the capped reading,
+`special_recent` fails at every start from 1975Q3 to 1976Q2, `insured_status`
+raises `InvalidFamilyInput` on this record, and this test catches
+`proof_keeps_last_40` again.
 
 In round 25 we changed only the test, this note and the mutation record. To
 replay `proof_keeps_last_40`, follow `round_25_replay` in

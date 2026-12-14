@@ -184,18 +184,18 @@ def test_an_age_62_fully_request_keeps_its_row(exit_month, last):
 
 def test_unknown_prior_history_keeps_its_row_on_the_whole_period():
     # Fixed QCs sit in 1965Q2, 1965Q3, 1967Q1 to Q3 and 1971Q3 to 1975Q2. From
-    # 1971Q3, the first quarter a prior could start, the joint proof keeps
-    # every QC and the quarter it tests on its clock and drops the other
-    # uncredited quarters. It also drops an uncredited onset quarter it tests
-    # where a prior can end in that quarter. July opens 1975Q3, so no prior
-    # ends there before the onset, and the proof keeps 1975Q3 when it tests
-    # it. The last 40 quarters hold 19 QCs there and at each later start
-    # through 1976Q2. A special prior could start by 1974Q4, before age 31,
-    # so at 1975Q3 special_recent also runs and counts 42 elapsed quarters,
-    # 1965Q2 to 1975Q3, half of which the 21 QCs meet. So the proof must not
-    # reject the row. With an August onset a prior can end in July, the proof
-    # drops 1975Q3, and the 40 quarters to 1975Q2 hold 20 QCs, so that record
-    # keeps its row on either reading.
+    # 1971Q3, the first quarter by which her QCs meet the fully insured
+    # requirement, the joint proof keeps every QC and the quarter it tests on
+    # its clock and drops the other uncredited quarters. It also drops an
+    # uncredited onset quarter it tests where a prior can end in that quarter.
+    # July opens 1975Q3, so no prior ends there before the onset, and the proof
+    # keeps 1975Q3 when it tests it. The last 40 quarters hold 19 QCs there and
+    # at each later start through 1976Q2. A special prior could start by
+    # 1974Q4, before age 31, so at 1975Q3 special_recent also runs and counts
+    # 42 elapsed quarters, 1965Q2 to 1975Q3, half of which the 21 QCs meet. So
+    # the proof must not reject the row. With an August onset a prior can end
+    # in July, the proof drops 1975Q3, and the 40 quarters to 1975Q2 hold 20
+    # QCs, so that record keeps its row on either reading.
     person = i.Person(
         date(1944, 2, 2),
         sex=i.Sex.FEMALE,

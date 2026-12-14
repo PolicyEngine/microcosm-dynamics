@@ -16711,9 +16711,9 @@
       "spec_path": "scratch/review/round25-mutation-proof_keeps_last_40.json"
     }
   ],
-  "round_25_note": "proof_keeps_last_40 fails the named test with the July onset. None of the lists from round 18 through round 24 carried it. We'll run round 26 with round 24's 135 mutations and every round 17 and 18 mutation that still has code to target, proof_keeps_last_40 among them.",
+  "round_25_note": "proof_keeps_last_40 fails the named test with the July onset. We left it out of the lists for rounds 18 to 24. We'll run round 26 with round 24's 135 mutations and every round 17 and 18 mutation that still has code to target, proof_keeps_last_40 among them.",
   "round_25_test_sha256": {
-    "tests/test_track_b_insured_status_fix_round_17.py": "5ed2d53393f618d6dded2b3417261d948bfd8165225864aa890bb9ed9108d1a2"
+    "tests/test_track_b_insured_status_fix_round_17.py": "77cf90f4c3eb9a352ba7ba8437803fc94fdea77e71da44cf58440d302da2585b"
   },
   "round_25_replay": "Write round_24_runner_source to scratch/review/run_round24_named.py. Write the round_25_mutations record's name/source_sha256/changes to its spec_path, then execute its exact command. Mutations apply only in memory.",
   "round_25_final_source_sha256": "7d2d202b02bfcc14ee4d988cb35bef8706bf28de7af494fd6bad2f674ca80c89"
