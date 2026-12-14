@@ -124,10 +124,38 @@ def test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name(
 
 
 def test_an_unknown_later_year_still_refuses_all_and_keeps_the_row():
+    # ALL asks CURRENTLY first, and an UNKNOWN 1966 decides that status
+    # before DISABILITY reaches the prior's placement.
     person, years, options = _record(y1955=AGRICULTURAL, unknown_1966=True)
-    row = _row(person, years, options, i.InsuredTest.ALL)
-    assert row.unsupported is not None
-    assert count_family_outcomes((row,)).weight == Fraction(5, 2)
+    for test in (i.InsuredTest.ALL, i.InsuredTest.CURRENTLY):
+        row = _row(person, years, options, test)
+        assert row.unsupported is not None
+        assert (
+            row.unsupported.reason
+            is i.InsuredUnsupportedReason.UNKNOWN_EARNINGS
+        )
+        assert count_family_outcomes((row,)).weight == Fraction(5, 2)
+
+
+def test_a_prior_the_ordinary_route_begins_never_reaches_b1(monkeypatch):
+    # Four 1949 QCs and 1951-54 give 20 of 40 in 1955Q1, so 404.130(b)
+    # begins the prior on every placement, and the late 1955 QC may meet
+    # 20 of 40 in 1965Q3.
+    person, years, options = _record(y1955=AGRICULTURAL, qcs_1940=(False,) * 4)
+    years[1949] = i.CoverageYear(OBSERVED, qc_quarters=(True,) * 4)
+    bases = []
+    real = i._prior_basis
+
+    def recorded(*args, **kwargs):
+        bases.append(real(*args, **kwargs))
+        return bases[-1]
+
+    monkeypatch.setattr(i, "_prior_basis", recorded)
+    result = i.insured_status(person, years, QUERY, **options)
+    assert bases and set(bases) == {False}
+    assert result.disability.insured
+    assert result.disability.qc_count_lower == 20
+    assert result.dli.lower == result.dli.upper == date(1965, 9, 30)
 
 
 @pytest.mark.parametrize("frozen", [False, True])
@@ -339,3 +367,479 @@ def test_an_earlier_start_can_bring_the_dli_earlier_intended():
     assert after.disability.rule == "disability_20_of_40"
     assert before.dli.lower == before.dli.upper == date(1972, 9, 30)
     assert after.dli.lower == after.dli.upper == date(1968, 12, 31)
+
+
+# Round 2 of the audit: two listed priors that need one annual QC in two
+# quarters. The 1955 prior needs the $100 QC in 1955Q1 to reach 20 QCs by its
+# start (RS00301.480 B.1). The July 1965 prior needs it in 1955Q4 to reach 20
+# of 40 in 1965Q3. Each check alone finds its placement, but no placement
+# begins both, so the record omits a fact and the row keeps its weight.
+
+TWO_PRIOR_QUERY = date(1977, 3, 1)
+
+
+def _two_priors(
+    y1955,
+    *,
+    y1966=None,
+    exit_month=None,
+    conditions=frozenset(),
+):
+    """Round 2's record, with an established current period from July 1976.
+
+    Nothing after 1965Q3 is credited, so no placement insures a quarter of
+    the current period, and an input error stands where the priors hold.
+    """
+    person = i.Person(
+        date(1915, 2, 2),
+        sex=i.Sex.FEMALE,
+        prior_disability_periods=(
+            i.DisabilityPeriod(date(1955, 1, 1), date(1955, 9, 30)),
+            i.DisabilityPeriod(date(1965, 7, 1), date(1966, 9, 30)),
+        ),
+        prior_disability_periods_provenance=OBSERVED,
+        disability_onset=date(1976, 7, 15),
+        current_disability_period_established=True,
+        current_disability_period_provenance=OBSERVED,
+        current_disability_period_end_provenance=(
+            i.EarningsProvenance.UNKNOWN
+        ),
+        sspa211_applies=False,
+        sspa211_provenance=OBSERVED,
+        conditions=frozenset(conditions),
+    )
+    last = exit_month.year if exit_month else TWO_PRIOR_QUERY.year
+    years = {
+        year: i.CoverageYear(OBSERVED, qc_quarters=(False,) * 4)
+        for year in range(1937, last + 1)
+    }
+    years[1940] = i.CoverageYear(
+        OBSERVED, qc_quarters=(True, True, True, False)
+    )
+    for year in (*range(1951, 1955), *range(1961, 1965)):
+        years[year] = i.CoverageYear(OBSERVED, qc_quarters=(True,) * 4)
+    years[1965] = i.CoverageYear(
+        OBSERVED, qc_quarters=(True, True, True, False)
+    )
+    years[1955] = y1955
+    if y1966 is not None:
+        years[1966] = y1966
+    options = {"coverage_end_month": exit_month} if exit_month else {}
+    return person, years, options
+
+
+def _outcome(person, years, options):
+    """``invalid`` for an input error, else the row's refusal reason or ok."""
+    try:
+        row = i.evaluate_insured_status(
+            "two",
+            Fraction(5, 2),
+            lambda: i.insured_status(
+                person,
+                years,
+                TWO_PRIOR_QUERY,
+                test=i.InsuredTest.DISABILITY,
+                **options,
+            ),
+        )
+    except i.InvalidFamilyInput:
+        return "invalid"
+    assert count_family_outcomes((row,)).weight == Fraction(5, 2)
+    return row.unsupported.reason.value if row.unsupported else "ok"
+
+
+def _pay(count):
+    return i.CoverageYear(OBSERVED, agricultural_wages=Fraction(100 * count))
+
+
+def _placed(quarters):
+    return i.CoverageYear(
+        OBSERVED, qc_quarters=tuple(q in quarters for q in range(4))
+    )
+
+
+EXIT_1970 = date(1970, 12, 1)
+TWO_PRIOR_VARIANTS = {
+    "plain": {},
+    "exit": {"exit_month": EXIT_1970},
+    **{
+        f"flag_{condition.value}": {"conditions": {condition}}
+        for condition in sorted(
+            i._FULLY_INSURED_ROUTE_CONDITIONS, key=lambda c: c.value
+        )
+    },
+}
+
+
+def test_two_priors_by_hand():
+    before = frozenset(range(1940 * 4, 1940 * 4 + 3)) | frozenset(
+        range(1951 * 4, 1955 * 4)
+    )
+    later = frozenset(range(1961 * 4, 1965 * 4 + 3))
+    # The 1955 prior begins only where the QC sits by 1955Q1.
+    assert len(before | {1955 * 4}) == 20
+    # The 1965 prior's 40 quarters end in 1965Q3 and, with the 1955 period
+    # excluded or disregarded, reach back to 1955Q4 alone.
+    window = frozenset(range(1965 * 4 + 2 - 39, 1965 * 4 + 3))
+    assert min(window) == 1955 * 4 + 3
+    assert len((later | {1955 * 4}) & window) == 19
+    assert len((later | {1955 * 4 + 3}) & window) == 20
+
+
+@pytest.mark.parametrize("variant", sorted(TWO_PRIOR_VARIANTS))
+def test_two_priors_one_qc_keep_the_row(variant):
+    person, years, options = _two_priors(
+        _pay(1), **TWO_PRIOR_VARIANTS[variant]
+    )
+    assert _outcome(person, years, options) == (
+        i.InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY.value
+    )
+    with pytest.raises(
+        i.InsuredConfigurationUnsupported,
+        match="No one annual placement begins every listed prior",
+    ):
+        i.insured_status(
+            person,
+            years,
+            TWO_PRIOR_QUERY,
+            test=i.InsuredTest.DISABILITY,
+            **options,
+        )
+
+
+def test_two_priors_one_qc_and_an_unknown_later_year_keep_the_row():
+    person, years, options = _two_priors(_pay(1), y1966=UNKNOWN_YEAR)
+    assert _outcome(person, years, options) == (
+        i.InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY.value
+    )
+
+
+@pytest.mark.parametrize("variant", sorted(TWO_PRIOR_VARIANTS))
+def test_two_qcs_in_q1_and_q4_begin_both_priors_so_the_error_stands(variant):
+    person, years, options = _two_priors(
+        _pay(2), **TWO_PRIOR_VARIANTS[variant]
+    )
+    assert _outcome(person, years, options) == "invalid"
+
+
+@pytest.mark.parametrize("count", [1, 2])
+@pytest.mark.parametrize("variant", sorted(TWO_PRIOR_VARIANTS))
+def test_the_annual_record_errs_only_where_a_fixed_placement_does(
+    variant, count
+):
+    """An input error needs one fixed placement that errs.
+
+    A fixed 1955 declaration that leaves a prior unbegun keeps its row, so
+    the fixed placements that err are the ones that begin both priors. The
+    annual record raises the input error exactly when one of them does, and
+    otherwise keeps its weight.
+    """
+    person, years, options = _two_priors(
+        _pay(count), **TWO_PRIOR_VARIANTS[variant]
+    )
+    fixed = []
+    for quarters in combinations(range(4), count):
+        placed = dict(years)
+        placed[1955] = _placed(quarters)
+        fixed.append(_outcome(person, placed, options))
+    assert ("invalid" in fixed) is (count == 2)
+    assert (_outcome(person, years, options) == "invalid") is (
+        "invalid" in fixed
+    )
+
+
+def test_an_unknown_later_year_keeps_the_row_on_every_fixed_placement():
+    person, years, options = _two_priors(_pay(1), y1966=UNKNOWN_YEAR)
+    for quarters in combinations(range(4), 1):
+        for flags in product((False, True), repeat=4):
+            placed = dict(years)
+            placed[1955] = _placed(quarters)
+            placed[1966] = i.CoverageYear(OBSERVED, qc_quarters=flags)
+            assert _outcome(person, placed, options) != "invalid"
+
+
+# Where UNKNOWN earnings are left to decide the current period, the rule has
+# proved nothing on every placement, so a prior that only some placements
+# begin refuses by its own name (round 2 of the audit).
+
+
+def _open_year(open_year, y1955):
+    """The 1955 prior, an established period from July 1965, one open year.
+
+    Credits run 1961Q1 to 1965Q3 apart from ``open_year``. Even the full year
+    reaches 20 of 40 only by putting the 1955 QC in 1955Q4, which leaves the
+    prior unbegun.
+    """
+    person, years = _impossible(y1955)
+    for year in range(1961, 1965):
+        years[year] = i.CoverageYear(OBSERVED, qc_quarters=(True,) * 4)
+    years[1965] = i.CoverageYear(
+        OBSERVED, qc_quarters=(True, True, True, False)
+    )
+    years[open_year] = UNKNOWN_YEAR
+    return person, years
+
+
+def _row_at(person, years):
+    return i.evaluate_insured_status(
+        "open", Fraction(5, 2), lambda: _disability(person, years)
+    )
+
+
+@pytest.mark.parametrize("open_year", [1961, 1964])
+def test_an_open_year_names_the_placement_conflict(open_year):
+    person, years = _open_year(open_year, AGRICULTURAL)
+    row = _row_at(person, years)
+    assert (
+        row.unsupported.reason
+        is i.InsuredUnsupportedReason.DISABILITY_BEFORE_1956
+    )
+    assert row.unsupported.detail == (
+        "Annual placement decides whether RS00301.480 began a listed prior "
+        "before 1956"
+    )
+    assert count_family_outcomes((row,)).weight == Fraction(5, 2)
+
+
+@pytest.mark.parametrize("open_year", [1961, 1964])
+def test_with_the_qc_fixed_in_q1_every_completion_errs(open_year):
+    person, years = _open_year(open_year, _placed((0,)))
+    for flags in product((False, True), repeat=4):
+        completed = dict(years)
+        completed[open_year] = i.CoverageYear(OBSERVED, qc_quarters=flags)
+        with pytest.raises(i.InvalidFamilyInput, match="no possible insured"):
+            _disability(person, completed)
+
+
+def test_unknown_earnings_still_decide_where_the_prior_is_fixed():
+    # With the QC fixed in 1955Q1 and credits through 1965Q2, 1966's
+    # completions decide whether the current period has an insured start.
+    person, years = _impossible(_placed((0,)), y1966=UNKNOWN_YEAR)
+    for year in range(1961, 1965):
+        years[year] = i.CoverageYear(OBSERVED, qc_quarters=(True,) * 4)
+    years[1965] = i.CoverageYear(
+        OBSERVED, qc_quarters=(True, True, False, False)
+    )
+    row = _row_at(person, years)
+    assert (
+        row.unsupported.reason is i.InsuredUnsupportedReason.UNKNOWN_EARNINGS
+    )
+    assert row.unsupported.detail == (
+        "Unknown earnings may decide a valid established current period"
+    )
+    outcomes = set()
+    for flags in product((False, True), repeat=4):
+        completed = dict(years)
+        completed[1966] = i.CoverageYear(OBSERVED, qc_quarters=flags)
+        try:
+            _disability(person, completed)
+        except i.InvalidFamilyInput:
+            outcomes.add("invalid")
+        except i.InsuredConfigurationUnsupported:
+            outcomes.add("refused")
+        else:
+            outcomes.add("valid")
+    assert {"invalid", "valid"} <= outcomes
+
+
+# Two ordinary priors can want one annual QC in different quarters too. Each
+# passes even the every-placement check, since neither rests on B.1, so
+# where UNKNOWN earnings are left to decide the current period only the joint
+# check names the conflict.
+
+PAIR_QUERY = date(1981, 3, 1)
+PAIR_UNKNOWN = tuple(range(1975, 1980))
+
+
+def _ordinary_pair(y1960, unknown):
+    """Priors from 1960Q1 and 1970Q3 that share one 1960 QC.
+
+    The 19 QCs from 1955Q2 through 1959Q4 reach 20 of 40 at 1960Q1 only with
+    the 1960 QC in 1960Q1. The 19 from 1961Q1 through 1965Q3 reach 20 of 40
+    at 1970Q3 only with it in 1960Q4. Only the ``unknown`` years can insure
+    the established period from July 1980.
+    """
+    person = i.Person(
+        date(1925, 2, 2),
+        sex=i.Sex.FEMALE,
+        prior_disability_periods=(
+            i.DisabilityPeriod(date(1960, 1, 1), date(1960, 9, 30)),
+            i.DisabilityPeriod(date(1970, 7, 1), date(1971, 6, 30)),
+        ),
+        prior_disability_periods_provenance=OBSERVED,
+        disability_onset=date(1980, 7, 15),
+        current_disability_period_established=True,
+        current_disability_period_provenance=OBSERVED,
+        current_disability_period_end_provenance=(
+            i.EarningsProvenance.UNKNOWN
+        ),
+        sspa211_applies=False,
+        sspa211_provenance=OBSERVED,
+    )
+    years = {
+        year: i.CoverageYear(OBSERVED, qc_quarters=(False,) * 4)
+        for year in range(1937, 1978)
+    }
+    years.update(
+        (year, i.CoverageYear(OBSERVED, qc_count=0))
+        for year in range(1978, PAIR_QUERY.year + 1)
+    )
+    years[1955] = i.CoverageYear(
+        OBSERVED, qc_quarters=(False, True, True, True)
+    )
+    for year in (*range(1956, 1960), *range(1961, 1965)):
+        years[year] = i.CoverageYear(OBSERVED, qc_quarters=(True,) * 4)
+    years[1965] = i.CoverageYear(
+        OBSERVED, qc_quarters=(True, True, True, False)
+    )
+    years[1960] = y1960
+    for year in unknown:
+        years[year] = UNKNOWN_YEAR
+    return person, years
+
+
+def _pair_outcome(person, years):
+    try:
+        row = i.evaluate_insured_status(
+            "pair",
+            Fraction(5, 2),
+            lambda: i.insured_status(
+                person, years, PAIR_QUERY, test=i.InsuredTest.DISABILITY
+            ),
+        )
+    except i.InvalidFamilyInput:
+        return "invalid"
+    assert count_family_outcomes((row,)).weight == Fraction(5, 2)
+    return row.unsupported.reason.value if row.unsupported else "ok"
+
+
+def test_two_ordinary_priors_one_qc_keep_the_row_with_unknown_earnings():
+    person, years = _ordinary_pair(_pay(1), PAIR_UNKNOWN)
+    with pytest.raises(
+        i.InsuredConfigurationUnsupported,
+        match="No one annual placement begins every listed prior",
+    ):
+        i.insured_status(
+            person, years, PAIR_QUERY, test=i.InsuredTest.DISABILITY
+        )
+    assert _pair_outcome(person, years) == (
+        i.InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY.value
+    )
+
+
+@pytest.mark.parametrize("unknown", [(), PAIR_UNKNOWN], ids=["known", "open"])
+@pytest.mark.parametrize("count", [1, 2])
+def test_two_ordinary_priors_follow_the_fixed_placements(count, unknown):
+    """The annual record errs, or leaves the period to UNKNOWN earnings,
+    exactly where a fixed placement that begins both priors does."""
+    person, years = _ordinary_pair(_pay(count), unknown)
+    fixed = set()
+    for quarters in combinations(range(4), count):
+        placed = dict(years)
+        placed[1960] = _placed(quarters)
+        fixed.add(_pair_outcome(person, placed))
+    left = (
+        "invalid"
+        if not unknown
+        else (i.InsuredUnsupportedReason.UNKNOWN_EARNINGS.value)
+    )
+    assert (left in fixed) is (count == 2)
+    assert (_pair_outcome(person, years) == left) is (left in fixed)
+
+
+def test_an_open_year_before_the_last_start_decides_the_joint_placement():
+    # Any 1966 QC gives the 1970 prior 20 of 40 without the 1960 QC, so
+    # one placement, 1960Q1, begins both priors. With none, the priors
+    # conflict as above. Each prior holds on every completion, and no
+    # completion can insure the current period.
+    person, years = _ordinary_pair(_pay(1), ())
+    years[1966] = UNKNOWN_YEAR
+    with pytest.raises(
+        i.InsuredConfigurationUnsupported,
+        match="Unknown earnings decide whether one placement begins every "
+        "listed prior",
+    ):
+        i.insured_status(
+            person, years, PAIR_QUERY, test=i.InsuredTest.DISABILITY
+        )
+    assert _pair_outcome(person, years) == (
+        i.InsuredUnsupportedReason.UNKNOWN_EARNINGS.value
+    )
+    for flags in product((False, True), repeat=4):
+        completed = dict(years)
+        completed[1966] = i.CoverageYear(OBSERVED, qc_quarters=flags)
+        errs = any(flags)
+        assert (_pair_outcome(person, completed) == "invalid") is errs
+        for quarter in range(4):
+            placed = dict(completed)
+            placed[1960] = _placed((quarter,))
+            assert (_pair_outcome(person, placed) == "invalid") is (
+                errs and quarter == 0
+            )
+
+
+def test_more_than_4096_fillings_refuse_by_name():
+    # Three open years give 4,096 completions. The search tries at least one
+    # filling on each, and all four where the open years hold no QC.
+    person, years = _ordinary_pair(_pay(1), ())
+    for year in (1966, 1967, 1968):
+        years[year] = UNKNOWN_YEAR
+    with pytest.raises(
+        i.InsuredConfigurationUnsupported,
+        match="More than 4096 fillings decide whether one placement begins "
+        "every listed prior",
+    ):
+        i.insured_status(
+            person, years, PAIR_QUERY, test=i.InsuredTest.DISABILITY
+        )
+    assert _pair_outcome(person, years) == (
+        i.InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY.value
+    )
+
+
+def _status_record(extra_1954, test):
+    """Round 2's CURRENTLY case: a period's start moves with one more QC."""
+    person = i.Person(
+        date(1926, 2, 2),
+        sex=i.Sex.FEMALE,
+        prior_disability_periods=(),
+        prior_disability_periods_provenance=OBSERVED,
+        disability_onset=date(1963, 1, 15),
+        current_disability_period_established=True,
+        current_disability_period_provenance=OBSERVED,
+        current_disability_period_end=date(1967, 12, 31),
+        current_disability_period_end_provenance=OBSERVED,
+        sspa211_applies=False,
+        sspa211_provenance=OBSERVED,
+    )
+    flags = {year: [False] * 4 for year in range(1937, 1969)}
+    credited = (
+        *range(1955 * 4, 1958 * 4 + 2),
+        *range(1961 * 4, 1962 * 4 + 1),
+        1963 * 4 + 1,
+    )
+    for quarter in credited:
+        flags[quarter // 4][quarter % 4] = True
+    flags[1954][0] = extra_1954
+    years = {
+        year: i.CoverageYear(OBSERVED, qc_quarters=tuple(row))
+        for year, row in flags.items()
+    }
+    return i.insured_status(person, years, date(1968, 1, 1), test=test)
+
+
+@pytest.mark.parametrize("test", [i.InsuredTest.ALL, i.InsuredTest.CURRENTLY])
+def test_a_qc_that_moves_the_period_start_can_end_currently_insured(test):
+    # Without the 1954Q1 QC the period starts in 1963Q2, an endpoint that
+    # keeps its credit, and CURRENTLY counts 6 of 13 at 1968Q1. With it the
+    # period starts in 1963Q1, 1963Q2 becomes an interior quarter (404.120(b))
+    # and the count falls to 5. Status is monotone only where the route and
+    # the period's boundaries stay fixed.
+    before = _status_record(False, test)
+    after = _status_record(True, test)
+    assert before.current_disability_period_start == date(1963, 4, 1)
+    assert after.current_disability_period_start == date(1963, 1, 15)
+    assert before.currently.insured and not after.currently.insured
+    assert before.currently.qc_count_lower == 6
+    assert after.currently.qc_count_lower == 5
+    assert before.currently.required == after.currently.required == 6

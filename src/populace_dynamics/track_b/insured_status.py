@@ -2032,7 +2032,9 @@ def _prior_basis(
     )
 
 
-def _refuse_unsupported_priors(person, lower, upper, month, exit_month):
+def _refuse_unsupported_priors(
+    person, lower, upper, month, exit_month, *, every_placement
+):
     """Refuse by name where a listed prior shows the record is incomplete.
 
     A listed prior that no completion of these credits supports rests on
@@ -2043,11 +2045,19 @@ def _refuse_unsupported_priors(person, lower, upper, month, exit_month):
     refusal keeps the row. A fully-route flag supplies fully insured status
     from a start the record doesn't give, as the possibility check reads it
     (``_recent_rule_possible``), so a prior the flag can carry shows nothing
-    missing. An input error also needs that support on every completion
-    (``_refuse_undecided_priors``). One placement that begins a prior shows
-    the record holds it, so these checks don't ask for every placement
-    (``_prior_basis``): an impossibility the caller proved on every placement
-    holds on the ones that begin the prior.
+    missing.
+
+    Before an input error, one placement that begins a prior shows the record
+    holds it, so that caller passes ``every_placement=False``: an
+    impossibility it proved on every placement holds on the ones that begin
+    the prior. That needs the support on every completion
+    (``_refuse_undecided_priors``) and one placement that begins every
+    listed prior at once (``_refuse_incoherent_priors``). Where UNKNOWN
+    earnings are left to decide the current period, the caller passes
+    ``every_placement=True``. It has proved nothing on every placement, and a
+    prior that only some placements begin may want its annual QCs where no
+    current start can use them, so the rule names that conflict rather than
+    imply that some completion starts the period.
     """
     flagged = bool(person.conditions & _FULLY_INSURED_ROUTE_CONDITIONS)
     for index in range(len(person.prior_disability_periods)):
@@ -2059,13 +2069,19 @@ def _refuse_unsupported_priors(person, lower, upper, month, exit_month):
                 index,
                 month,
                 exit_month,
-                every_placement=False,
+                every_placement=every_placement,
             )
         except InsuredConfigurationUnsupported:
             if not (
                 flagged
                 and _flag_carries_prior(
-                    person, lower, upper, index, month, exit_month
+                    person,
+                    lower,
+                    upper,
+                    index,
+                    month,
+                    exit_month,
+                    every_placement=every_placement,
                 )
             ):
                 raise
@@ -2157,6 +2173,98 @@ def _refuse_boundary_completions(person, lower, upper):
         )
 
 
+def _refuse_incoherent_priors(person, lower, upper, month, exit_month):
+    """Refuse by name where no one placement begins every listed prior.
+
+    The checks above take each listed prior on its own, so two priors can
+    each find a placement that begins them while no one placement begins
+    both. One may need a year's annual QC by its start, and another the same
+    QC late in that year for its 20 of 40. SSA assigns each annual QC to one
+    quarter (RS 00301.230 B; Act 213(a)(2)(B)), so such a record omits a
+    fact, as a prior no placement supports does (``_prior_basis``). An input
+    error therefore needs, on every completion of the years open through the
+    last prior's start, one placement that begins every listed prior at once.
+
+    The search fixes each year whose placement can move some prior's first
+    quarter (``_prior_sensitive_years``), and for a prior RS 00301.480 B.1
+    may begin, each year from 1951 through its start, as
+    ``_pre1956_counts_on_every_placement`` does. A year after the last
+    start moves no prior's first quarter, and upper credits speak for every
+    completion of it, as in ``_refuse_undecided_priors``. One prior needs no
+    more than its own checks. Where only some completions have such a
+    placement, UNKNOWN earnings decide; where none does, or more than 4096
+    fillings would be tried, the rule refuses by name and the row keeps its
+    weight.
+    """
+    periods = person.prior_disability_periods
+    if len(periods) < 2:
+        return
+    flagged = bool(person.conditions & _FULLY_INSURED_ROUTE_CONDITIONS)
+    last = max(period.start.year for period in periods)
+    sensitive = _prior_sensitive_years(
+        person, tuple((index, False) for index in range(len(periods)))
+    )
+    for period in periods:
+        if date(1952, 7, 1) <= period.start < date(1956, 1, 1):
+            sensitive |= set(range(1951, period.start.year + 1))
+
+    def begins(filling, index):
+        try:
+            _prior_basis(
+                person,
+                filling,
+                filling,
+                index,
+                month,
+                exit_month,
+                every_placement=False,
+            )
+        except InsuredConfigurationUnsupported:
+            return flagged and _flag_carries_prior(
+                person, filling, filling, index, month, exit_month
+            )
+        return True
+
+    supported = []
+    tried = 0
+    for credits in _completions(lower, upper, last):
+        # Every quarter begun by the query month and not after death, with
+        # no period's interior barred, as later worlds can place them.
+        rows, _ = _world(person, credits, _qid(month), exit_month, False)
+        years = sorted(y for y in sensitive if y in rows and rows[y][1])
+        options = [_assignment_candidates(*rows[y]) for y in years]
+        found = False
+        for choices in product(*options):
+            tried += 1
+            if tried > 4096:
+                _refuse(
+                    InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
+                    "More than 4096 fillings decide whether one placement "
+                    "begins every listed prior",
+                )
+            filling = dict(credits)
+            filling.update(
+                (year, (choice, 0))
+                for year, choice in zip(years, choices, strict=True)
+            )
+            if all(begins(filling, index) for index in range(len(periods))):
+                found = True
+                break
+        supported.append(found)
+    if all(supported):
+        return
+    if any(supported):
+        _refuse(
+            InsuredUnsupportedReason.UNKNOWN_EARNINGS,
+            "Unknown earnings decide whether one placement begins every "
+            "listed prior",
+        )
+    _refuse(
+        InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
+        "No one annual placement begins every listed prior",
+    )
+
+
 def _completions(lower, upper, last):
     """Credits for each completion of the years open through ``last``.
 
@@ -2191,12 +2299,14 @@ def _completions(lower, upper, last):
         yield {**upper, **dict(zip(years, chosen, strict=True))}
 
 
-def _flag_carries_prior(person, lower, upper, index, month, exit_month):
+def _flag_carries_prior(
+    person, lower, upper, index, month, exit_month, *, every_placement=False
+):
     """Whether a listed prior begins once a flag supplies fully insured status.
 
     Past blindness asks for nothing more (404.130(e)); other bases still need
-    their counts on some completion and some placement, as the support checks
-    that call this ask (``_refuse_unsupported_priors``).
+    their counts on some completion and on the placements the support check
+    that calls this asks for (``_refuse_unsupported_priors``).
     """
     if _blind_basis(person, index):
         return True
@@ -2208,7 +2318,7 @@ def _flag_carries_prior(person, lower, upper, index, month, exit_month):
             index,
             month,
             exit_month,
-            every_placement=False,
+            every_placement=every_placement,
             ignore_fully_insured=True,
         )
     except InsuredConfigurationUnsupported:
@@ -3372,12 +3482,20 @@ def insured_status(
     if not possible:
         try:
             _refuse_unsupported_priors(
-                person, lower, upper, month, coverage_end_month
+                person,
+                lower,
+                upper,
+                month,
+                coverage_end_month,
+                every_placement=False,
             )
             _refuse_undecided_priors(
                 person, lower, upper, month, coverage_end_month
             )
             _refuse_boundary_completions(person, lower, upper)
+            _refuse_incoherent_priors(
+                person, lower, upper, month, coverage_end_month
+            )
         except InsuredConfigurationUnsupported:
             # A deferred row keeps its own reason, as it does once a
             # possible declaration survives.
@@ -3450,11 +3568,23 @@ def insured_status(
         except InvalidFamilyInput:
             if unknown:
                 _refuse_unsupported_priors(
+                    person,
+                    lower,
+                    upper,
+                    month,
+                    coverage_end_month,
+                    every_placement=True,
+                )
+                _refuse_incoherent_priors(
                     person, lower, upper, month, coverage_end_month
                 )
+                # No search here asks whether one placement both begins the
+                # priors and starts the current period, so the detail says
+                # "may".
                 _refuse(
                     InsuredUnsupportedReason.UNKNOWN_EARNINGS,
-                    "Unknown earnings decide a valid established current period",
+                    "Unknown earnings may decide a valid established current "
+                    "period",
                 )
             # Only an automatic aggregate route can reach this point with
             # known credits and no ordinary start.

@@ -266,7 +266,7 @@ def _assert_earnings_refusal_row(person, years, month):
         row.unsupported.reason is i.InsuredUnsupportedReason.UNKNOWN_EARNINGS
     )
     assert row.unsupported.detail == (
-        "Unknown earnings decide a valid established current period"
+        "Unknown earnings may decide a valid established current period"
     )
     assert count_family_outcomes((row,)).rows == 1
 
