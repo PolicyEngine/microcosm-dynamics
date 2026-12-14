@@ -359,6 +359,11 @@ def test_state_digest_sees_every_other_bin_mapper_field():
             setattr(mapper, field, saved)
     assert state_digest(model)[0] == base
 
+    mapper.bin_thresholds_ = [np.array([1.0, 2.0]), np.array([3.0, 4.0])]
+    before = state_digest(model)[0]
+    mapper.bin_thresholds_[0][0] = np.nextafter(1.0, 2.0)
+    assert state_digest(model)[0] != before
+
 
 def test_state_digest_skips_the_thread_names_only_on_the_bin_mapper():
     """Another class's n_threads and max_n_threads count in the digest."""
@@ -367,6 +372,9 @@ def test_state_digest_skips_the_thread_names_only_on_the_bin_mapper():
         def __init__(self, threads: int) -> None:
             self.n_threads = threads
             self.max_n_threads = threads
+
+        def __getstate__(self):
+            return {}
 
     base, skipped = state_digest(Other(1))
     assert skipped == []
@@ -394,16 +402,25 @@ def test_state_digest_keeps_another_class_getstate_threads(field):
     assert skipped == []
     assert after != base
 
+    other.marker = 0
+    before, skipped = state_digest(other)
+    assert skipped == []
+    count = 3
+    after, skipped = state_digest(other)
+    assert skipped == []
+    assert after != before
+
 
 def test_state_digest_records_each_bin_mapper_thread_count():
     """Two fitted models give two recorded counts, in the order walked."""
     first, second = _small_fitted_model(), _small_fitted_model()
-    for model, count in ((first, 2), (second, 5)):
-        (field,) = [
-            f for f in RECORDED_THREADS[1] if hasattr(model._bin_mapper, f)
-        ]
-        setattr(model._bin_mapper, field, count)
-    assert state_digest([first, second])[1] == [2, 5]
+    for counts in ([2, 5], [5, 2], [5, 5]):
+        for model, count in zip((first, second), counts, strict=True):
+            (field,) = [
+                f for f in RECORDED_THREADS[1] if hasattr(model._bin_mapper, f)
+            ]
+            setattr(model._bin_mapper, field, count)
+        assert state_digest([first, second])[1] == counts
 
 
 if __name__ == "__main__":
