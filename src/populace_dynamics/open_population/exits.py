@@ -65,9 +65,10 @@ def _draw_ids(
     method = hazard.exit_unit_leads
     if not callable(method):
         raise ExitLeadInvalid("declare a callable exit_unit_leads")
-    leads = np.asarray(
-        method(survivors.copy(deep=True), context), dtype=object
-    )
+    raw = method(survivors.copy(deep=True), context)
+    if np.ma.isMaskedArray(raw):
+        raise ExitLeadInvalid("supply an unmasked vector of lead IDs")
+    leads = np.asarray(raw, dtype=object)
     if leads.shape != probabilities.shape:
         raise ExitLeadInvalid("supply one lead per surviving row")
     if any(

@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from dataclasses import fields, replace
 from decimal import Decimal, localcontext
+from enum import Enum
+from fractions import Fraction
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -24,7 +26,10 @@ from populace_dynamics.engine.loop import (
     PeriodModules,
     ProjectionEngine,
 )
-from populace_dynamics.engine.rng import ProjectionModule
+from populace_dynamics.engine.rng import (
+    ProjectionModule,
+    ProjectionRNGRegistry,
+)
 from populace_dynamics.engine.steps import advance_age
 from populace_dynamics.open_population import exit_law
 from populace_dynamics.open_population.conventions import (
@@ -41,6 +46,7 @@ from populace_dynamics.open_population.errors import (
     IdOrStreamCollision,
     UniverseBridgeUnresolved,
 )
+from populace_dynamics.open_population.events import EventLedger
 from populace_dynamics.open_population.exit_law import (
     AlignedExitLaw,
     ExitBracketInvalid,
@@ -59,6 +65,7 @@ from populace_dynamics.open_population.exit_law import (
 from populace_dynamics.open_population.exits import (
     EMIGRATION_STREAM_TAG,
     ExitLeadInvalid,
+    _ExitAdapter,
     no_marital_transitions,
 )
 from populace_dynamics.open_population.gates import GateRunRequest, run_gate
@@ -236,9 +243,13 @@ def test_expected_exits_and_order_invariance(case):
             if color != "pooled"
             else np.ones(len(frame), bool)
         )
-        actual = math.fsum(frame.weight.to_numpy()[selected] * p[selected])
-        assert expected[color] == actual
-        assert math.isclose(actual, 1000 * thousands, rel_tol=1e-12)
+        actual = sum(
+            Fraction(w) * Fraction(q)
+            for w, q in zip(frame.weight[selected], p[selected], strict=True)
+        )
+        goal = Fraction(1000 * thousands)
+        assert expected[color] == float(actual)
+        assert abs(actual - goal) * 10**12 <= goal
         if thousands == 0:
             assert not p[selected].any()
     if law.units.unit_column is None:
@@ -330,24 +341,15 @@ def test_entry_year_endpoints_and_kind(share):
     np.testing.assert_allclose(law(frame, _context()), expected, rtol=1e-12)
 
 
-def test_only_current_immigrants_read_the_shared_method():
-    frame = _roster()
+def test_timing_applies_only_to_this_years_immigrants():
+    frame, context = _roster(), _context()
     law = _law(share=0.5)
-    method = ExitTimingConvention.entry_year_probability
-    with patch.object(
-        ExitTimingConvention,
-        "entry_year_probability",
-        autospec=True,
-        side_effect=method,
-    ) as read:
-        law(frame.assign(entry_year=YEAR - 1), _context())
-        read.assert_not_called()
-        law(frame, _context())
-        assert read.called
-        for call in read.call_args_list:
-            convention, probabilities = call.args
-            assert convention is law.timing
-            assert probabilities.shape == (1,)
+    full = replace(law, timing=ExitTimingConvention(1, SOURCE))
+    earlier = frame.assign(entry_year=YEAR - 1)
+    np.testing.assert_array_equal(
+        law(earlier, context), full(earlier, context)
+    )
+    assert not np.array_equal(law(frame, context), full(frame, context))
 
 
 def test_fractional_exposure_close_to_the_cap():
@@ -443,7 +445,14 @@ def test_zero_and_full_controls_include_zero_weight_units():
         rtol=1e-12,
     )
     full = _law(2, 0.0, column="family", share=0)
-    np.testing.assert_array_equal(full(frame, _context()), [1, 1, 1, 0, 1, 1])
+    np.testing.assert_array_equal(
+        full(frame, _context()), [0.5, 0.5, 1, 0, 1, 1 / 6]
+    )
+
+
+def test_full_control_saturates_the_smallest_positive_risk():
+    law = _pair_law([math.ulp(0.0), 0], 1)
+    np.testing.assert_array_equal(law(_roster().iloc[:1], _context()), [1])
 
 
 def test_tiny_risks_and_controls_still_use_relative_tolerance():
@@ -463,6 +472,241 @@ def _pair_law(risks, thousands, column=None):
     return replace(
         _law(0, thousands, column=column), shape=ExitLawShape(table, SOURCE)
     )
+
+
+def _within_one_ulp(values, reference):
+    """Measure errors against the high-precision values before rounding."""
+    for actual, exact in zip(values, reference, strict=True):
+        error = abs(Fraction(actual) - Fraction(exact))
+        assert error <= Fraction(math.ulp(float(exact)))
+
+
+def _mixed_reference(w, target, share):
+    """Solve directly for the entrant's probability on invented pairs.
+
+    The incumbent alone meets the target at the entrant's cap. If the
+    entrant exits with probability p, its annual survival must be w*p/T.
+    """
+    with localcontext() as ctx:
+        ctx.prec = 100
+        ratio = Decimal(w) / Decimal(target)
+        low, high = Decimal(0), Decimal(1)
+        for _ in range(180):
+            p = (low + high) / 2
+            if p < 1 - (ratio * p) ** Decimal(share):
+                low = p
+            else:
+                high = p
+        return p, ratio * p
+
+
+@pytest.mark.parametrize(
+    "risks,weights,share,target,draw",
+    [
+        ((0.375, 0.75), (1000.0, 1e-17), 0.01, 500.0, 2),
+        ((0.4375, 0.875), (1000.0, 0.0), 0.01, 500.0, 2),
+        ((0.375, 0.75), (1000.0, 1e-17), 0.5, 500.0, None),
+        ((1.0, 1.0), (1e16, 1.0), 0.01, 1e16, 677),
+        ((0.5, 0.5), (1000.0, 1000.0), 1e-20, 1000.0, None),
+        ((0.5, 0.5), (1000.0, 1000.0), 1e-7, 1000.0, None),
+        ((1.0, 1.0), (1e308, 1e-304), 0.0001, 1e308, None),
+    ],
+)
+def test_mixed_exposure_at_the_entrant_cap(
+    risks, weights, share, target, draw
+):
+    frame = _roster().iloc[:2].assign(weight=list(weights))
+    frame.loc[1, ["entry_kind", "entry_year"]] = [ENTRY_KIND_IMMIGRANT, YEAR]
+    law = replace(
+        _pair_law(risks, target / 1000),
+        timing=ExitTimingConvention(share, SOURCE),
+    )
+    p, survival = _mixed_reference(weights[1], target, share)
+    expected = [(1 - Fraction(survival)) * Fraction(risks[0] / risks[1]), p]
+    _within_one_ulp(law(frame, _context()), expected)
+    if draw is not None:
+        result = run_gate(
+            frame.iloc[:1],
+            _modules(_unchanged),
+            GateRunRequest(YEAR, draw),
+            scheduled_entries={YEAR: frame.iloc[1:]},
+            emigration_hazard=law,
+        )
+        assert _exits(result, PopulationEventKind.EMIGRATION) == {11, 13}
+
+
+def test_fractional_capacity_stops_at_the_last_weighted_cap():
+    frame = (
+        _roster()
+        .iloc[:2]
+        .assign(
+            weight=[1000.0, 0.0],
+            entry_year=YEAR,
+            entry_kind=ENTRY_KIND_IMMIGRANT,
+        )
+    )
+    law = replace(
+        _pair_law([0.5, 0.375], 1.0), timing=ExitTimingConvention(0.5, SOURCE)
+    )
+    np.testing.assert_array_equal(law(frame, _context()), [1.0, 0.5])
+
+
+@pytest.mark.parametrize("share", [math.ulp(0.0), 1e-80, 1e-5])
+def test_common_cap_resolves_even_at_a_tiny_share(share):
+    frame, _ = _adjacent_risks(0.9)
+    law = replace(
+        _law(0, 0.25, share=share),
+        shape=ExitLawShape(_table().assign(probability=0.75), SOURCE),
+    )
+    np.testing.assert_array_equal(law(frame, _context()), [0.125, 0.125])
+
+
+@pytest.mark.parametrize("risk", [1e-40, 1e-100, 1e-200, 1e-310])
+def test_tiny_product_beside_a_full_target(risk):
+    frame = _roster().iloc[:2].assign(weight=[1e308, 1e-304])
+    law = _pair_law([0.75, risk], 1e305)
+    scale = Fraction(1e308) / (
+        Fraction(1e308) * Fraction(0.75) + Fraction(1e-304) * Fraction(risk)
+    )
+    assert scale < Fraction(4, 3)
+    np.testing.assert_array_equal(
+        law(frame, _context()),
+        [float(scale * r) for r in map(Fraction, [0.75, risk])],
+    )
+
+
+def test_cell_weight_keeps_a_single_person_beside_a_large_weight():
+    frame = (
+        _roster()
+        .iloc[[0, 0, 1]]
+        .assign(person_id=[11, 12, 13], weight=[1e16, 1.0, 8.0])
+    )
+    law = _pair_law([1.0, 0.125], (1e16 + 2) / 1000)
+    np.testing.assert_array_equal(law(frame, _context()), [1.0, 1.0, 0.125])
+
+
+def test_report_rounds_only_once():
+    frame = _roster().iloc[:2].assign(weight=[1.0, 5.0])
+    law = _pair_law([0.5, 0.5], 0.001)
+    p = law(frame, _context())
+    np.testing.assert_array_equal(p, [1 / 6, 1 / 6])
+    assert math.fsum(frame.weight * p) < 1
+    assert law.expected_exits(frame, _context()) == {"pooled": 1.0}
+
+
+@pytest.mark.parametrize(
+    "j,weight", [(2, 1845043342217373.5), (10, 1846519081595520.8)]
+)
+def test_final_tolerance_uses_exact_products(j, weight):
+    thousands = math.ldexp(10000 + j, -1010)
+    goal = Fraction(thousands) * 1000
+    nearest = float(goal / Fraction(weight))
+    actual = Fraction(weight) * Fraction(nearest)
+    assert (abs(actual - goal) * 10**12 <= goal) == (j == 2)
+    frame = _roster().iloc[:1].assign(weight=weight)
+    law = _law(0, thousands)
+    if j == 2:
+        np.testing.assert_array_equal(law(frame, _context()), [nearest])
+        assert law.expected_exits(frame, _context()) == {
+            "pooled": float(actual)
+        }
+    else:
+        with pytest.raises(ExitPrecisionUnavailable, match="1e-12"):
+            law(frame, _context())
+
+
+def _pair_reference(risks, weights, target, share):
+    """Solve two invented rows independently, with the second arriving."""
+    if share == 1:
+        # The sum of two minima is the minimum of four linear forms.
+        # Below capacity all three nonconstant forms must reach the goal.
+        a, b = map(Fraction, risks)
+        u, v = map(Fraction, weights)
+        goal = Fraction(target)
+        scale = max(
+            goal / (u * a + v * b), (goal - u) / (v * b), (goal - v) / (u * a)
+        )
+        return [float(min(1, r * scale)) for r in (a, b)]
+    with localcontext() as ctx:
+        ctx.prec = 90
+        a, b = map(Decimal, risks)
+        u, v = map(Decimal, weights)
+        low, high = Decimal(0), 1 / min(a, b)
+        for _ in range(200):
+            scale = (low + high) / 2
+            p = min(Decimal(1), a * scale)
+            q = 1 - max(Decimal(0), 1 - b * scale) ** Decimal(share)
+            if u * p + v * q < Decimal(target):
+                low = scale
+            else:
+                high = scale
+        return [p, q]
+
+
+@settings(max_examples=24, deadline=None, derandomize=True)
+@given(
+    risks=st.tuples(*[st.floats(0.0625, 1)] * 2),
+    weights=st.tuples(*[st.integers(1, 32)] * 2),
+    share=st.sampled_from([1.0, 0.25, 0.5, 0.875]),
+    part=st.integers(1, 15),
+    power=st.integers(-960, 960),
+)
+@example(risks=(0.75, 0.125), weights=(1, 4), share=1.0, part=14, power=-900)
+@example(risks=(0.125, 0.75), weights=(3, 1), share=0.5, part=8, power=900)
+@example(risks=(1.0, 1.0), weights=(1, 1), share=0.5, part=10, power=1)
+def test_pair_accuracy_monotonicity_scaling_and_splitting(
+    risks, weights, share, part, power
+):
+    weights = [1000.0 * w for w in weights]
+    frame = _roster().iloc[:2].assign(weight=weights)
+    frame.loc[1, ["entry_kind", "entry_year"]] = [ENTRY_KIND_IMMIGRANT, YEAR]
+    step = sum(weights) / 16
+    target = part * step
+
+    def sized(rows, goal):
+        law = replace(
+            _pair_law(list(risks), goal / 1000),
+            timing=ExitTimingConvention(share, SOURCE),
+        )
+        return law(rows, _context())
+
+    p = sized(frame, target)
+    reference = _pair_reference(risks, weights, target, share)
+    if share == 1:
+        np.testing.assert_array_equal(p, reference)
+    else:
+        _within_one_ulp(p, reference)
+    actual = sum(
+        Fraction(w) * Fraction(q) for w, q in zip(weights, p, strict=True)
+    )
+    assert abs(actual - Fraction(target)) * 10**12 <= Fraction(target)
+    assert np.all(p <= sized(frame, target + step))
+    scaled = frame.assign(weight=np.ldexp(weights, power))
+    np.testing.assert_array_equal(sized(scaled, math.ldexp(target, power)), p)
+    split = frame.iloc[[0, 1, 1]].assign(
+        person_id=[11, 13, 17],
+        weight=[weights[0], weights[1] / 4, 3 * weights[1] / 4],
+    )
+    np.testing.assert_array_equal(sized(split, target), p[[0, 1, 1]])
+
+
+@settings(max_examples=18, deadline=None, derandomize=True)
+@given(
+    weights=st.lists(st.floats(0, 1e308), min_size=3, max_size=3),
+    p=st.lists(st.floats(0, 1), min_size=3, max_size=3),
+)
+@example(weights=[0.0, 0.0, 0.0], p=[0.9, 0.1, 0.5])
+@example(weights=[math.ulp(0.0), 0.0, 0.0], p=[0.25, 0.75, 0.0])
+@example(weights=[1e308, 1e308, 1e-304], p=[0.1, 0.2, 0.9])
+@example(weights=[0.1, 0.7, 0.9], p=[0.3, 0.3, 0.3])
+def test_unit_mean_rounds_only_once(weights, p):
+    mass = list(map(Fraction, weights)) if any(weights) else [1] * 3
+    exact = sum(w * Fraction(q) for w, q in zip(mass, p, strict=True))
+    expected = float(exact / sum(mass))
+    got = exit_law._unit_means(
+        np.zeros(3, int), np.array(weights), np.array(p)
+    )
+    np.testing.assert_array_equal(got, [expected] * 3)
 
 
 @settings(max_examples=8, deadline=None, derandomize=True)
@@ -584,17 +828,21 @@ def test_invalid_risks_cannot_start_a_scale_search(invalid):
         )
 
 
-@pytest.mark.parametrize(
-    "value, reason", [(np.nan, "nonfinite"), (0.0, "stalled")]
-)
-def test_refuse_nonfinite_or_stalled_bracket(value, reason):
+def test_raise_precision_or_refuse_a_tiny_share():
     frame = _roster().iloc[:2].assign(weight=1000.0)
-    with patch.object(
-        exit_law, "_expose", return_value=np.full(2, value)
-    ) as evaluate:
-        with pytest.raises(ExitBracketInvalid, match=reason):
-            _law(0.375, 0)(frame, _context())
-        assert evaluate.call_count <= 12 + 2
+    frame.loc[1, ["entry_kind", "entry_year"]] = [ENTRY_KIND_IMMIGRANT, YEAR]
+    law = replace(
+        _law(0, 0.25, share=1e-60),
+        shape=ExitLawShape(_table().assign(probability=0.5), SOURCE),
+    )
+    with patch.object(exit_law, "_PRECISIONS", (40,)):
+        with pytest.raises(ExitPrecisionUnavailable, match="certify"):
+            law(frame, _context())
+    # At this share the change in annual risk is below 1e-60.
+    with localcontext() as ctx:
+        ctx.prec = 110
+        entrant = 1 - Decimal("0.75") ** Decimal(1e-60)
+    _within_one_ulp(law(frame, _context()), [0.25, entrant])
 
 
 def _unchanged(frame, *args):
@@ -639,6 +887,20 @@ def test_zero_exposure_excludes_scheduled_member_from_family(mode):
     assert result.projection.slices[-1].person_id.tolist() == [19]
     with pytest.raises(ExitControlBeyondRiskSet):
         _law(0, 1.001, column="family", share=0)(frame, _context())
+
+
+def test_excluded_relatives_each_keep_their_own_lead():
+    frame = (
+        _roster()
+        .iloc[[0, 3, 5]]
+        .assign(weight=1000.0, family=12, color=["red", "blue", "red"])
+    )
+    frame.loc[5, ["entry_kind", "entry_year"]] = [ENTRY_KIND_IMMIGRANT, YEAR]
+    law = _law(0.125, 0, column="family", pooled=False, share=0)
+    np.testing.assert_array_equal(law(frame, _context()), [0.125, 0, 0])
+    np.testing.assert_array_equal(
+        law.exit_unit_leads(frame, _context()), frame.person_id
+    )
 
 
 @pytest.mark.parametrize("mode", ["direct", "registry"])
@@ -752,6 +1014,11 @@ def test_mock_is_a_plain_hazard(mode):
         ([11, 11.0], [1, 1], ExitLeadInvalid),
         ([11, True], [1, 1], ExitLeadInvalid),
         ([13, pd.NA], [1, 1], ExitLeadInvalid),
+        (np.ma.array([11, 13], mask=[0, 1]), [0.5, 0.5], ExitLeadInvalid),
+        (np.ma.array([11, 11], mask=True), [0.5, 0.5], ExitLeadInvalid),
+        (np.ma.array([11, 11], mask=False), [0.5, 0.5], ExitLeadInvalid),
+        (pd.array([11, None], dtype="Int64"), [0.5, 0.5], ExitLeadInvalid),
+        ([11, 11], [0.5, math.nextafter(0.5, 0)], ExitLeadInvalid),
     ],
 )
 def test_invalid_leads_refuse_before_drawing(
@@ -932,6 +1199,24 @@ def test_adapter_isolates_lead_input_and_refuses_unknown_lead():
         run()
 
 
+def test_plain_hazard_refuses_a_missing_ordinal_before_drawing():
+    ledger = EventLedger()
+    adapter = _ExitAdapter(_unchanged, ledger, Mock(return_value=[1.0] * 6))
+    context = _context()
+    ordinals = dict(context.person_ordinals)
+    del ordinals[29]
+    context = replace(
+        context,
+        person_ordinals=ordinals,
+        rng_registry=ProjectionRNGRegistry(0, 1),
+    )
+    with patch.object(DirectRNGStreams, "tagged_child_generator") as draw:
+        with pytest.raises(IdOrStreamCollision, match="no projection RNG"):
+            adapter(_roster(), context, np.random.default_rng(1))
+        draw.assert_not_called()
+    assert not ledger.events
+
+
 def test_leads_use_surviving_ordinals_instead_of_id_order():
     frame = _roster().iloc[::-1]
     law = _law(column="family")
@@ -1000,6 +1285,18 @@ def test_refuse_unnamed_empty_or_non_callable_rules():
         ExitCategoryRule({"red": COMPONENTS}, None, SOURCE)
     with pytest.raises(ExitUnitInvalid):
         ExitUnitRule(" ", SOURCE)
+
+
+def test_category_callback_cannot_expand_the_roster():
+    def label(frame, context):
+        frame.loc[len(frame)] = frame.iloc[0]
+        return ["pooled"] * len(frame)
+
+    law = _law()
+    with pytest.raises(ExitCategoryInvalid, match="per survivor"):
+        replace(law, categories=replace(law.categories, category_of=label))(
+            _roster(), _context()
+        )
 
 
 def test_refuse_a_unit_split_across_categories_even_with_zero_targets():
@@ -1137,6 +1434,32 @@ def test_refuse_overlap_including_a_shared_endpoint(index, column, value):
     table.loc[index, column] = value
     with pytest.raises(ExitShapeInvalid, match="overlapping"):
         ExitLawShape(table.iloc[::-1], SOURCE)
+
+
+def test_enum_label_keeps_its_value_through_lookup_and_replacement():
+    class Sex(str, Enum):
+        A = "a"
+
+    table = _table()
+    table["sex"] = pd.Series([Sex.A, "a", "b", "a", "a", "b"], dtype=object)
+    frame = _roster().iloc[:2].assign(weight=1000.0)
+    base = _law(0, 0.375)
+    shape = ExitLawShape(table, SOURCE)
+    assert shape.table.sex.iloc[0] == "a"
+    np.testing.assert_array_equal(
+        replace(base, shape=shape)(frame, _context()), [0.125, 0.25]
+    )
+    extra = table.iloc[:1].assign(sex="Sex.A", probability=1.0)
+    combined = pd.concat([table, extra], ignore_index=True)
+    frame["sex"] = pd.Series(["Sex.A", Sex.A], dtype=object)
+    for ordered in (combined, combined.iloc[::-1]):
+        shape = ExitLawShape(ordered, SOURCE)
+        for candidate in (shape, replace(shape)):
+            np.testing.assert_array_equal(
+                replace(base, shape=candidate)(frame, _context()), [0.3, 0.075]
+            )
+        with pytest.raises(ExitShapeInvalid, match="overlapping"):
+            ExitLawShape(pd.concat([ordered, extra.assign(sex="a")]), SOURCE)
 
 
 def test_freeze_checks_every_source_and_accepts_only_a_fully_frozen_set():
