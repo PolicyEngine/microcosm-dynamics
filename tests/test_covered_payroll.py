@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
-from hypothesis import Phase, given, settings
+from hypothesis import Phase, example, given, settings
 from hypothesis import strategies as st
 
 from populace_dynamics.covered_payroll import (
@@ -440,6 +440,23 @@ def test_statutory_church_threshold_uses_aggregate():
     assert row.covered_seca_base_uncapped == 11_082
 
 
+def test_reducing_loss_coverage_releases_taxable_gain():
+    # INVENTED: the covered loss puts the ordinary unit below its floor.
+    parameters = invented_parameters(
+        net_earnings_tax_rate=0, se_threshold_cents=40_000
+    )
+    gain = component(40_000, "covered_self_employment")
+    taxable = []
+    for covered in (D, D // 2, 0):
+        loss = EarningsComponent(
+            -1, StatusProbabilities(0, covered, D - covered, 0), "ordinary"
+        )
+        taxable.append(
+            calculate([gain, loss], parameters).oasdi_person_taxable_payroll
+        )
+    assert taxable == [0, 20_000, 40_000]
+
+
 @PROPERTY
 @given(
     CENTS,
@@ -448,6 +465,7 @@ def test_statutory_church_threshold_uses_aggregate():
     st.integers(min_value=0, max_value=D),
     st.sampled_from(("covered_wage", "covered_self_employment")),
 )
+@example(17, 200_000, 0, D, "covered_wage")
 def test_noncoverage_probability_monotonicity(
     amount, other, first, second, covered_status
 ):
@@ -476,6 +494,27 @@ def test_noncoverage_probability_monotonicity(
         results[1].oasdi_person_taxable_payroll
         <= results[0].oasdi_person_taxable_payroll
     )
+    if covered_status == "covered_wage":
+        assert (
+            results[1].oasdi_taxable_wages_person
+            <= results[0].oasdi_taxable_wages_person
+        )
+
+
+@PROPERTY
+@given(
+    CENTS,
+    st.integers(min_value=0, max_value=D),
+    st.integers(min_value=0, max_value=D),
+)
+def test_isolated_se_noncoverage_monotonicity(amount, first, second):
+    # With no other earnings the SE channel belongs to this component alone.
+    taxable = []
+    for noncoverage in sorted((first, second)):
+        probs = StatusProbabilities(0, D - noncoverage, noncoverage, 0)
+        row = calculate([EarningsComponent(amount, probs, "ordinary")])
+        taxable.append(row.oasdi_taxable_se_person)
+    assert taxable[1] <= taxable[0]
 
 
 @PROPERTY
@@ -495,8 +534,9 @@ def test_cap_monotonicity(components, first, second):
 
 
 def brute_force(components, outcomes, parameters):
-    """Independently tabulate each INVENTED joint state's exact monetary fields."""
+    """Independently tabulate each INVENTED joint state's exact amounts and earner indicator."""
     expected = dict.fromkeys(MONEY, Fraction())
+    expected["covered_earner_probability"] = Fraction()
     for statuses, probability in outcomes:
         amounts = {name: Fraction() for name in MONEY}
         wage = sum(
@@ -555,7 +595,28 @@ def brute_force(components, outcomes, parameters):
             )
         for name in MONEY:
             expected[name] += probability * amounts[name]
+        if wage > 0 or base > 0:
+            expected["covered_earner_probability"] += probability
     return expected
+
+
+def assert_joint_expectations(source, outcomes, parameters):
+    expected = brute_force(source.components, outcomes, parameters)
+    row = compute_person_year(source, parameters)
+    assert {name: getattr(row, name) for name in expected} == expected
+
+    annual = build_annual_payroll([source], {source.year: parameters})[0]
+    for name in MONEY:
+        assert getattr(annual, name) == source.weight * expected[name]
+    assert annual.weighted_taxable_payroll == (
+        source.weight * expected["oasdi_person_taxable_payroll"]
+    )
+    earner = expected["covered_earner_probability"]
+    assert annual.unweighted_covered_earner_count == earner
+    assert annual.weighted_covered_earner_count == source.weight * earner
+    assert annual.unweighted_person_year_count == 1
+    assert annual.weighted_person_year_count == source.weight
+    assert annual.odd_year_carry_affected == source.odd_year_carry_affected
 
 
 @PROPERTY
@@ -575,14 +636,11 @@ def test_independent_joint_enumeration(components):
                 (tuple(status for status, _ in choice), probability)
             )
     parameters = invented_parameters()
-    row = calculate(components, parameters)
     assert (
         sum(out.probability for out in independent_joint_outcomes(components))
         == 1
     )
-    assert {name: getattr(row, name) for name in MONEY} == brute_force(
-        components, outcomes, parameters
-    )
+    assert_joint_expectations(person(components), outcomes, parameters)
 
 
 @PROPERTY
@@ -602,13 +660,11 @@ def test_correlated_joint_enumeration(wage, se, numerator):
     )
     parameters = invented_parameters()
     source = person(components, outcomes=outcomes)
-    row = compute_person_year(source, parameters)
-    oracle = brute_force(
-        components,
+    assert_joint_expectations(
+        source,
         [(out.statuses, out.probability) for out in outcomes],
         parameters,
     )
-    assert {name: getattr(row, name) for name in MONEY} == oracle
 
 
 def test_joint_nonlinearity_and_dependence():
@@ -661,6 +717,43 @@ def test_determinism_component_outcome_and_row_order(components):
         assert_conservation(annual)
 
 
+def test_annual_cap_by_year():
+    # INVENTED: the same two-cent wage faces different maxima.
+    first = replace(person([component(2, "covered_wage")]), weight=Fraction(1))
+    annual = build_annual_payroll(
+        [first, replace(first, year=2021)],
+        {
+            2020: invented_parameters(taxable_maximum_cents=1),
+            2021: invented_parameters(taxable_maximum_cents=2),
+        },
+    )
+    assert [row.weighted_taxable_payroll for row in annual] == [1, 2]
+
+
+def test_annual_self_employment_only():
+    # INVENTED: 1/2 * 40000 * 1/10 * 3/2 = 3000 contribution cents.
+    source = person(
+        [
+            EarningsComponent(
+                40_000, StatusProbabilities(0, D // 2, D // 2, 0), "ordinary"
+            )
+        ]
+    )
+    parameters = invented_parameters(
+        taxable_maximum_cents=50_001,
+        self_employment_rate=Fraction(1, 10),
+        net_earnings_tax_rate=0,
+        se_threshold_cents=40_000,
+    )
+    row = compute_person_year(source, parameters)
+    annual = build_annual_payroll([source], {source.year: parameters})[0]
+    assert row.covered_earner_probability == Fraction(1, 2)
+    assert annual.unweighted_covered_earner_count == Fraction(1, 2)
+    assert annual.weighted_covered_earner_count == Fraction(3, 4)
+    assert annual.self_employment_contributions == 3_000
+    assert annual.total_contributions == 3_000
+
+
 def test_annual_weights_expected_counts_and_reporting():
     # INVENTED: probability 1/2 of 10000-cent wages at weight 3/2.
     uncertain = EarningsComponent(
@@ -697,6 +790,141 @@ def test_reporting_rounds_binary64_ties_to_even():
     even_upper = replace(row, total_earnings=100 * (1 + Fraction(3, 2**53)))
     assert report_payroll(even_lower)["total_earnings"] == 1.0
     assert report_payroll(even_upper)["total_earnings"] == 1.0000000000000004
+
+
+@pytest.mark.parametrize(
+    "dtype,numerator,denominator,wage",
+    [("int8", 2, 3, 64), ("int64", 2**20, 2**20 + 1, 2**43)],
+)
+def test_fixed_width_employee_rate(dtype, numerator, denominator, wage):
+    # INVENTED: both products are one past the signed maximum.
+    scalar = pd.Series([numerator], dtype=dtype).iloc[0]
+    parameters = PayrollParameters(
+        wage, Fraction(scalar, denominator), 0, 0, 0, 0, 0
+    )
+    row = calculate([component(wage, "covered_wage")], parameters)
+    assert row.employee_contributions == Fraction(
+        wage * numerator, denominator
+    )
+
+
+@pytest.mark.parametrize(
+    "rate,status,channel",
+    [
+        ("employer_rate", "covered_wage", "employer_contributions"),
+        (
+            "self_employment_rate",
+            "covered_self_employment",
+            "self_employment_contributions",
+        ),
+        (
+            "net_earnings_tax_rate",
+            "covered_self_employment",
+            "covered_seca_base_uncapped",
+        ),
+    ],
+)
+def test_fixed_width_other_rates(rate, status, channel):
+    # INVENTED: both the direct rate and 1 - (2/3)/2 give 2/3.
+    scalar = pd.Series([2], dtype="int8").iloc[0]
+    parameters = replace(
+        PayrollParameters(64, 0, 0, 0, 0, 0, 0), **{rate: Fraction(scalar, 3)}
+    )
+    row = calculate([component(64, status)], parameters)
+    assert getattr(row, channel) == Fraction(128, 3)
+
+
+def test_fixed_width_denominator():
+    # INVENTED: adding the legs requires a denominator of 7 * 29.
+    seven = pd.Series([7], dtype="int8").iloc[0]
+    parameters = invented_parameters(
+        employee_rate=Fraction(1, seven), employer_rate=Fraction(1, 29)
+    )
+    row = calculate([component(1, "covered_wage")], parameters)
+    assert row.combined_contributions == Fraction(36, 203)
+
+
+def test_fixed_width_weight():
+    two = pd.Series([2], dtype="int8").iloc[0]
+    source = replace(
+        person([component(64, "covered_wage")]), weight=Fraction(two, 3)
+    )
+    annual = build_annual_payroll([source], {2020: invented_parameters()})[0]
+    assert annual.weighted_taxable_payroll == Fraction(128, 3)
+
+
+def test_fixed_width_joint_probability():
+    three = pd.Series([3], dtype="int8").iloc[0]
+    wage = EarningsComponent(
+        65, StatusProbabilities(3 * D // 4, 0, D // 4, 0), "ordinary"
+    )
+    outcomes = (
+        JointOutcome(("covered_wage",), Fraction(three, 4)),
+        JointOutcome(("noncovered",), Fraction(1, 4)),
+    )
+    source = person([wage], outcomes=outcomes)
+    row = compute_person_year(source, invented_parameters())
+    assert row.oasdi_taxable_wages_person == Fraction(195, 4)
+
+
+def test_refuse_substitute_probabilities():
+    vector = StatusProbabilities(D, 0, 0, 0)
+    substitute = SimpleNamespace(
+        **vars(vector), probability=vector.probability
+    )
+    with pytest.raises(PayrollInputError):
+        EarningsComponent(64, substitute, "ordinary")
+
+
+@pytest.mark.parametrize("probabilities", [(1.0,), (2, -1)])
+def test_refuse_substitute_outcomes(probabilities):
+    outcomes = tuple(
+        SimpleNamespace(statuses=("covered_wage",), probability=p)
+        for p in probabilities
+    )
+    with pytest.raises(PayrollInputError):
+        person([component(64, "covered_wage")], outcomes=outcomes)
+
+
+def test_refuse_substitute_component():
+    loss = SimpleNamespace(
+        amount_cents=-1,
+        se_unit="ordinary",
+        probabilities=StatusProbabilities(D, 0, 0, 0),
+    )
+    with pytest.raises(PayrollInputError):
+        person([loss], outcomes=[JointOutcome(("covered_wage",), 1)])
+
+
+def test_refuse_substitute_independent_component():
+    substitute = SimpleNamespace(**vars(component(64, "covered_wage")))
+    with pytest.raises(PayrollInputError):
+        independent_joint_outcomes((substitute,))
+
+
+def test_refuse_substitute_person():
+    source = SimpleNamespace(**vars(person([component(64, "covered_wage")])))
+    loss = SimpleNamespace(**vars(source.components[0]))
+    loss.amount_cents = -1
+    source.components = (loss,)
+    with pytest.raises(PayrollInputError):
+        compute_person_year(source, invented_parameters())
+
+
+def test_refuse_substitute_annual_person():
+    with pytest.raises(PayrollInputError):
+        build_annual_payroll(
+            [SimpleNamespace()], {2020: invented_parameters()}
+        )
+
+
+def test_refuse_substitute_parameters():
+    parameters = SimpleNamespace(**vars(invented_parameters()))
+    parameters.employee_rate = 0.5
+    with pytest.raises(PayrollInputError):
+        compute_person_year(
+            person([component(64, "covered_wage")]), parameters
+        )
 
 
 @pytest.mark.parametrize("bad", [-1, 2**63, 1.0, True])
@@ -774,9 +1002,41 @@ def test_differential_all_covered_wages(invented_rows):
             combined_for=lambda year: 0.11,
         ),
     )
+    assert_wage_differential(
+        {year: invented_rows for year in range(2014, 2023)},
+        {year: parameters for year in range(2015, 2023)},
+        proxy,
+    )
+
+
+def test_differential_varying_years():
+    # INVENTED: one wage below and one above each cap, with fixed weights.
+    rows_by_year = {}
+    parameters_by_year = {}
+    for step, year in enumerate(range(2014, 2023)):
+        rows_by_year[year] = [(101 + 7 * step, 2), (801 + 13 * step, 3)]
+        parameters_by_year[year] = invented_parameters(
+            taxable_maximum_cents=300 + 11 * step,
+            employee_rate=Fraction(2 + step, 100),
+            employer_rate=Fraction(3 + 2 * step, 100),
+        )
+    proxy = SimpleNamespace(
+        ssa=SimpleNamespace(
+            wage_base_for=lambda year: (300 + 11 * (year - 2014)) / 100
+        ),
+        rates=SimpleNamespace(
+            employee_for=lambda year: (2 + year - 2014) / 100,
+            employer_for=lambda year: (3 + 2 * (year - 2014)) / 100,
+            combined_for=lambda year: (5 + 3 * (year - 2014)) / 100,
+        ),
+    )
+    assert_wage_differential(rows_by_year, parameters_by_year, proxy)
+
+
+def assert_wage_differential(rows_by_year, parameters_by_year, proxy):
     frames = []
     people = []
-    for year in range(2014, 2023):
+    for year, invented_rows in rows_by_year.items():
         records = []
         for index, (earnings, weight) in enumerate(invented_rows):
             identifier = f"INVENTED {index}"
@@ -804,9 +1064,7 @@ def test_differential_all_covered_wages(invented_rows):
     existing = build_revenue_ledger(
         SimpleNamespace(slices=frames, draw_index=0), proxy
     )
-    annual = build_annual_payroll(
-        people, {year: parameters for year in range(2015, 2023)}
-    )
+    annual = build_annual_payroll(people, parameters_by_year)
     for actual, expected in zip(annual, existing.annual_rows, strict=True):
         reported = report_payroll(actual)
         for field in fields(RevenueAnnualRow):

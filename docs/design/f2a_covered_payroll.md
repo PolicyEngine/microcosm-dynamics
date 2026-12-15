@@ -49,6 +49,8 @@ The standard-library module `populace_dynamics.covered_payroll` exposes:
 any covered-wage probability on a negative component. `ChurchEmployeeLossError`
 refuses any covered-self-employment probability on negative church income,
 because that unit represents gross church employee income without deductions.
+The module rebuilds each fraction from plain integers and refuses substitutes
+for its input types.
 
 ## Channels and units
 
@@ -141,9 +143,11 @@ explicitly invented zero-deduction factor. They do not invent statutory rounding
   `test_threshold_uses_aggregate_example` catches per-component thresholding.
 - Channels conserve total cents in outcomes, expectations and annual rows:
   the bounds, status-exclusion and order properties call `assert_conservation`.
-- Moving probability from a nonnegative covered component to noncoverage,
-  holding the other independent law fixed, cannot raise expected taxable
-  payroll: `test_noncoverage_probability_monotonicity`. Negative components
+- `test_noncoverage_probability_monotonicity` raises a nonnegative component's
+  noncoverage probability while holding other earnings fixed. It checks that
+  expected taxable payroll never rises and checks taxable wages directly for
+  a wage component. `test_isolated_se_noncoverage_monotonicity` checks taxable
+  self-employment with no other earnings. Negative components
   themselves supply no taxable amount. Removing coverage from a loss can
   release another component's gain; this invariant does not claim that doing
   so lowers that other component's taxable amount. Raising the cap never lowers

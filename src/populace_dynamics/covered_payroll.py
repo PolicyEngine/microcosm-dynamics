@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import operator
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, fields
 from fractions import Fraction
@@ -46,7 +47,15 @@ def _integer(value: int, name: str, *, signed: bool = False) -> None:
 def _rational(value: int | Fraction, name: str) -> Fraction:
     if type(value) not in (int, Fraction):
         raise PayrollInputError(f"{name} must be an int or Fraction")
-    return Fraction(value)
+    # Fraction(value) can preserve fixed-width integer arithmetic.
+    return Fraction(
+        operator.index(value.numerator), operator.index(value.denominator)
+    )
+
+
+def _require_type(value: object, expected: type) -> None:
+    if type(value) is not expected:
+        raise PayrollInputError(f"expected {expected.__name__}")
 
 
 @dataclass(frozen=True)
@@ -83,6 +92,7 @@ class EarningsComponent:
 
     def __post_init__(self) -> None:
         _integer(self.amount_cents, "amount_cents", signed=True)
+        _require_type(self.probabilities, StatusProbabilities)
         if self.se_unit not in _UNITS:
             raise PayrollInputError("unknown statutory self-employment unit")
         if self.amount_cents < 0:
@@ -121,14 +131,16 @@ def independent_joint_outcomes(
     components: tuple[EarningsComponent, ...],
 ) -> tuple[JointOutcome, ...]:
     """Enumerate independent components for invented data and tests only."""
-    choices = [
-        tuple(
-            (status, component.probabilities.probability(status))
-            for status in STATUSES
-            if component.probabilities.probability(status)
+    choices = []
+    for component in components:
+        _require_type(component, EarningsComponent)
+        choices.append(
+            tuple(
+                (status, component.probabilities.probability(status))
+                for status in STATUSES
+                if component.probabilities.probability(status)
+            )
         )
-        for component in components
-    ]
     return tuple(
         JointOutcome(
             tuple(status for status, _ in choice),
@@ -197,6 +209,10 @@ class PersonYear:
             or type(self.outcomes) is not tuple
         ):
             raise PayrollInputError("components and outcomes must be tuples")
+        for component in self.components:
+            _require_type(component, EarningsComponent)
+        for outcome in self.outcomes:
+            _require_type(outcome, JointOutcome)
         if sum((out.probability for out in self.outcomes), Fraction()) != 1:
             raise PayrollInputError(
                 "joint probabilities must sum to one exactly"
@@ -346,6 +362,8 @@ def compute_person_year(
     person: PersonYear, parameters: PayrollParameters
 ) -> PersonPayroll:
     """Apply statutory arithmetic inside each outcome, then take expectations."""
+    _require_type(person, PersonYear)
+    _require_type(parameters, PayrollParameters)
     expected = dict.fromkeys(_MONEY_FIELDS, Fraction())
     earner_probability = Fraction()
     for outcome in person.outcomes:
@@ -375,6 +393,7 @@ def build_annual_payroll(
     by_year: dict[int, list[PersonPayroll]] = {}
     seen = set()
     for person in people:
+        _require_type(person, PersonYear)
         key = (person.person_id, person.year)
         if key in seen:
             raise PayrollInputError("duplicate person-year")
