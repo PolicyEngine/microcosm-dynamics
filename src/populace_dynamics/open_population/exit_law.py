@@ -17,7 +17,10 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
+from itertools import chain
 from numbers import Real
+from sys import float_info
 from types import MappingProxyType
 
 import numpy as np
@@ -80,6 +83,18 @@ class ExitWeightInvalid(OpenPopulationError):
     code = "EXIT_WEIGHT_INVALID"
 
 
+class ExitBracketInvalid(OpenPopulationError):
+    """Refuse invalid risks or a search that cannot bracket the target."""
+
+    code = "EXIT_BRACKET_INVALID"
+
+
+class ExitPrecisionUnavailable(OpenPopulationError):
+    """Refuse an unrepresentable control or miss in the final probabilities."""
+
+    code = "EXIT_PRECISION_UNAVAILABLE"
+
+
 class ExitControlBeyondRiskSet(OpenPopulationError):
     """Refuse a control larger than the attainable exit weight."""
 
@@ -123,25 +138,27 @@ def _interval(lo: object, hi: object) -> bool:
     return _whole(lo) and _whole(hi) and lo <= hi
 
 
-@dataclass(frozen=True)
-class ExitLawShape:
-    """Declare inclusive whole-year cells and null durations for natives."""
+class _ExitTable:
+    """Keep the dataclass input required and expose a fresh frame per read."""
 
-    table: pd.DataFrame
-    source: ConventionSource
+    def __get__(self, shape: ExitLawShape | None, owner: type) -> pd.DataFrame:
+        if shape is None:
+            # A dataclass asks the descriptor for a default on the class.
+            raise AttributeError("table")
+        return pd.DataFrame.from_records(shape._cells, columns=_COLUMNS)
 
-    def __post_init__(self) -> None:
-        _require_source(self.source)
+    def __set__(self, shape: ExitLawShape, table: pd.DataFrame) -> None:
         if (
-            not isinstance(self.table, pd.DataFrame)
-            or self.table.empty
-            or not self.table.columns.is_unique
-            or set(self.table) != set(_COLUMNS)
+            not isinstance(table, pd.DataFrame)
+            or table.empty
+            or not table.columns.is_unique
+            or set(table) != set(_COLUMNS)
         ):
             raise ExitShapeInvalid(
                 f"expected a nonempty table with {_COLUMNS}"
             )
-        table = self.table[_COLUMNS].copy(deep=True)
+        cells = []
+        table = table[_COLUMNS]
         groups = {}
         for lo, hi, sex, foreign, start, end, q in table.itertuples(
             index=False, name=None
@@ -166,7 +183,29 @@ class ExitLawShape:
                 ):
                     raise ExitShapeInvalid("overlapping exit strata")
             previous.append((lo, hi, start, end))
-        object.__setattr__(self, "table", table)
+            cells.append(
+                (
+                    int(lo),
+                    int(hi),
+                    str(sex),
+                    bool(foreign),
+                    int(start) if foreign else None,
+                    int(end) if foreign else None,
+                    float(q),
+                )
+            )
+        object.__setattr__(shape, "_cells", tuple(cells))
+
+
+@dataclass(frozen=True)
+class ExitLawShape:
+    """Declare inclusive whole-year cells and null durations for natives."""
+
+    table: pd.DataFrame = _ExitTable()
+    source: ConventionSource
+
+    def __post_init__(self) -> None:
+        _require_source(self.source)
 
     def _risks(
         self, frame: pd.DataFrame, year: int
@@ -201,9 +240,7 @@ class ExitLawShape:
             duration[needs_year] = year - entered.to_numpy(dtype=float)
 
         risks = np.full(len(frame), np.nan)
-        for lo, hi, label, abroad, start, end, q in self.table.itertuples(
-            index=False, name=None
-        ):
+        for lo, hi, label, abroad, start, end, q in self._cells:
             match = (
                 (age >= lo)
                 & (age <= hi)
@@ -249,7 +286,7 @@ class ExitUnitRule:
 
 @dataclass(frozen=True)
 class ExitCategoryRule:
-    """Map control components to categories and label survivors in row order."""
+    """Map control components to categories and label survivors in ID order."""
 
     components_by_category: Mapping[str, tuple[str, ...]]
     category_of: Callable[[pd.DataFrame, PeriodContext], Sequence[str]]
@@ -286,42 +323,78 @@ class ExitCategoryRule:
         )
 
 
-def _refine_exposure(
-    left: np.ndarray,
-    right: np.ndarray,
-    expose: Callable[[np.ndarray], np.ndarray],
-    weights: np.ndarray,
-    target: float,
-) -> np.ndarray:
-    """Bisect the remaining annual risk when adjacent scales straddle a cap.
+class _WeightedExits:
+    """Normalize before multiplying and preserve signed residuals.
 
-    A fractional exposure can magnify one last bit of annual probability
-    into a material difference. Work conditionally on surviving the lower
-    risk. Under the shared constant-hazard convention (conventions.py:228–230)
-    successive exposures multiply survival probabilities. This lets us
-    halve the remaining interval even when the annual midpoint rounds to 1.
+    Reserve one bit per doubling of the roster size and two more for
+    differences of residuals. If this would force a nonzero input into
+    the subnormal range, use exact binary fractions for that category.
     """
-    remaining = np.divide(
-        right - left, 1 - left, out=np.zeros_like(left), where=left < 1
-    )
-    low, high = expose(left), expose(right)
-    for _ in range(53):
-        middle = low + (1 - low) * expose(remaining / 2)
-        total = math.fsum(weights * middle)
-        if abs(total - target) <= 1e-13 * target:
-            return middle
-        if total < target:
-            low = middle
-            remaining /= 2 - remaining
-        else:
-            high = middle
-            remaining /= 2
 
-    # After another binary64 significand of bisection, only the common
-    # jump at annual risk 1 can remain material. Share its residual pro rata.
-    lower = math.fsum(weights * low)
-    upper = math.fsum(weights * high)
-    return low + (high - low) * ((target - lower) / (upper - lower))
+    def __init__(self, weights: np.ndarray, target: float) -> None:
+        largest = max(target, weights.max(initial=0.0))
+        shift = 1022 - len(weights).bit_length() - math.frexp(largest)[1]
+        smallest = weights[weights > 0].min(initial=target or math.inf)
+        self.exact = math.ldexp(smallest, shift) < float_info.min
+        if self.exact:
+            self.shift = 0
+            self.weights = tuple(Fraction(float(w)) for w in weights)
+            self.goal = Fraction(target)
+        else:
+            self.shift = shift
+            self.weights = np.ldexp(weights, shift)
+            self.goal = math.ldexp(target, shift)
+
+    def total(
+        self, p: np.ndarray, *, subtract_target: bool
+    ) -> float | Fraction:
+        """Include the negative target before rounding any category total."""
+        offset = -self.goal if subtract_target else 0
+        if self.exact:
+            return sum(
+                (
+                    w * Fraction(float(q))
+                    for w, q in zip(self.weights, p, strict=True)
+                ),
+                offset,
+            )
+        return math.fsum(chain((offset,), self.weights * p))
+
+
+def _expose(
+    scale: Fraction,
+    risks: list[Fraction],
+    index: np.ndarray,
+    entrants: np.ndarray,
+    timing: ExitTimingConvention,
+) -> np.ndarray:
+    """Evaluate one scale, keeping exact distances to distinct caps.
+
+    Each table risk is a binary fraction. Multiply once per distinct risk
+    and subtract before rounding. Near one, even a single lost bit can
+    materially change a fractional exposure (conventions.py:228–245).
+    """
+    annual = [min(risk * scale, 1) for risk in risks]
+    p = np.asarray(annual, dtype=float)[index]
+    if not entrants.any():
+        return p
+
+    # The shared log1p calculation preserves small annual risks. Near a
+    # cap, take the log of the exact product's survival distance instead.
+    share = timing.entry_year_exit_share
+    ordinary = entrants
+    if 0 < share < 1:
+        near = np.array([0.5 < q < 1 for q in annual], dtype=bool)
+        timed = np.zeros(len(annual))
+        for i in np.flatnonzero(near):
+            survival = float(1 - annual[i])
+            timed[i] = -math.expm1(share * math.log(survival))
+        refine = entrants & near[index]
+        p[refine] = timed[index[refine]]
+        ordinary = entrants & ~refine
+    if ordinary.any():
+        p[ordinary] = timing.entry_year_probability(p[ordinary])
+    return p
 
 
 def _size(
@@ -336,59 +409,71 @@ def _size(
 
     Each unit's weight times its mean is its members' weighted sum. Sum
     directly here so each bisection step can skip grouping.
+
+    At 2**-1075 even risk one rounds to zero. At 2**1074 the smallest
+    positive binary64 risk reaches one. At most 12 exponent bisections
+    leave a factor of two, followed by at most 128 scale bisections.
     """
+    if not np.isfinite(risks).all() or (risks < 0).any() or (risks > 1).any():
+        raise ExitBracketInvalid("invalid risk in scale bracket")
     if target == 0:
         return np.zeros_like(risks)
 
-    has_entries = entrants.any()
+    mass = _WeightedExits(weights, target)
+    distinct, index = np.unique(risks, return_inverse=True)
+    original = [Fraction(float(q)) for q in distinct]
 
-    def expose(annual: np.ndarray) -> np.ndarray:
-        if has_entries:
-            annual[entrants] = timing.entry_year_probability(annual[entrants])
-        return annual
+    def evaluate(scale: Fraction) -> np.ndarray:
+        return _expose(scale, original, index, entrants, timing)
 
-    limit = expose((risks > 0).astype(float))
-    maximum = math.fsum(weights * limit)
-    if target > maximum:
+    limit = (risks > 0).astype(float)
+    if entrants.any():
+        limit[entrants] = timing.entry_year_probability(limit[entrants])
+
+    def residual(p: np.ndarray) -> float | Fraction:
+        if not np.isfinite(p).all():
+            raise ExitBracketInvalid("nonfinite bracket probabilities")
+        return mass.total(p, subtract_target=True)
+
+    capacity = residual(limit)
+    if capacity < 0:
         raise ExitControlBeyondRiskSet(
-            f"{category} needs {target} persons but can reach only {maximum}"
+            f"{category} cannot reach {target} persons after timing"
         )
-    if target == maximum:
+    if capacity == 0:
         return limit
 
-    # Double the upper scale in the products themselves. Keeping up to
-    # twice the cap preserves the entire next half-interval and lets even
-    # subnormal risks reach the cap without overflowing the scale.
-    low, high = 0.0, 1.0
-    upper = risks
-    while True:
-        capped = expose(np.minimum(1.0, upper))
-        total = math.fsum(weights * capped)
-        if total == target:
-            return capped
-        if total > target:
-            break
-        low = 0.5
-        upper = np.minimum(2.0, 2.0 * upper)
-
-    while True:
-        middle = (low + high) / 2
-        if middle == low or middle == high:
-            return _refine_exposure(
-                np.minimum(1.0, low * upper),
-                np.minimum(1.0, high * upper),
-                expose,
-                weights,
-                target,
-            )
-        probabilities = expose(np.minimum(1.0, middle * upper))
-        total = math.fsum(weights * probabilities)
-        if abs(total - target) <= 1e-13 * target:
-            return probabilities
-        if total < target:
-            low = middle
+    lo, hi = -1075, 1074
+    while hi - lo > 1:
+        exponent = (lo + hi) // 2
+        trial = evaluate(Fraction(2) ** exponent)
+        gap = residual(trial)
+        if gap == 0:
+            return trial
+        if gap < 0:
+            lo = exponent
         else:
-            high = middle
+            hi = exponent
+    low, high = Fraction(2) ** lo, Fraction(2) ** hi
+    left, right = evaluate(low), evaluate(high)
+    lower, upper = residual(left), residual(right)
+    if not lower < 0 < upper:
+        raise ExitBracketInvalid("scale search stalled outside the target")
+    for _ in range(128):
+        middle = (low + high) / 2
+        probabilities = evaluate(middle)
+        gap = residual(probabilities)
+        if gap == 0:
+            return probabilities
+        if gap < 0:
+            low, left, lower = middle, probabilities, gap
+        else:
+            high, right, upper = middle, probabilities, gap
+
+    # Distinct positive binary64 risks differ by at least 2**-53
+    # relatively. At 128 bits only entrants at one and the same cap
+    # can still vary materially, even for shares close to zero.
+    return left + (right - left) * float(-lower / (upper - lower))
 
 
 def _unit_means(
@@ -397,6 +482,10 @@ def _unit_means(
     """Keep zero-weight people on the roster (engine/accounting.py:802–805)."""
     # Grouped floating-point sums compensate for lost low bits when one
     # member outweighs many others. Codes are dense and start at zero.
+    largest = np.zeros(len(codes))
+    np.maximum.at(largest, codes, weights)
+    shift = 1022 - len(codes).bit_length() - np.frexp(largest)[1]
+    weights = np.ldexp(weights, shift[codes])
     grouped = pd.DataFrame(
         {
             "weight": weights,
@@ -411,9 +500,40 @@ def _unit_means(
     return means.fillna(grouped["p"].mean()).to_numpy()[codes]
 
 
+def _target(controls: Mapping[str, float], names: tuple[str, ...]) -> float:
+    """Convert the component sum to persons within binary64 range."""
+    try:
+        target = 1000 * math.fsum(controls[name] for name in names)
+    except OverflowError as error:
+        raise ExitPrecisionUnavailable("component sum overflowed") from error
+    if not math.isfinite(target):
+        raise ExitPrecisionUnavailable("outflow in persons overflowed")
+    return target
+
+
+def _expected(
+    category: str, weights: np.ndarray, p: np.ndarray, target: float
+) -> float:
+    """Check the returned binary64 probabilities after unit averaging."""
+    mass = _WeightedExits(weights, target)
+    residual = mass.total(p, subtract_target=True)
+    if abs(residual) > mass.goal / 10**12:
+        raise ExitPrecisionUnavailable(
+            f"{category} misses {target} persons by more than 1e-12 relative"
+        )
+    try:
+        return math.ldexp(mass.total(p, subtract_target=False), -mass.shift)
+    except OverflowError as error:
+        raise ExitPrecisionUnavailable("expected exits overflowed") from error
+
+
 @dataclass(frozen=True)
 class AlignedExitLaw:
-    """Match expected exits by category on the unaligned path (§§3.1, 5.4)."""
+    """Match expected exits on the unaligned path (design §§3.1, 5.4).
+
+    Require exact zeros and a relative error of at most 1e-12 in each
+    category after timing and unit averaging.
+    """
 
     shape: ExitLawShape
     controls: ComponentControls
@@ -457,14 +577,35 @@ class AlignedExitLaw:
                 ControlSourceUnavailable, type(item).__name__
             )
 
+    def validate_empty_risk_set(self, context: PeriodContext) -> None:
+        """Check availability and zero outflow even if nobody survived."""
+        if any(self.controls.for_year(context.year).values()):
+            raise ExitControlBeyondRiskSet(
+                f"positive outflow with no survivors in {context.year}"
+            )
+
+    def _unit_codes(
+        self, frame: pd.DataFrame, excluded: np.ndarray
+    ) -> np.ndarray:
+        """Keep unexposed entrants out of both family means and lead draws."""
+        codes = self.units._codes(frame)
+        if self.units.unit_column is not None and excluded.any():
+            # Each excluded survivor gets its own zero-probability row.
+            codes[excluded] = -1 - np.flatnonzero(excluded)
+            codes = pd.factorize(codes)[0]
+        return codes
+
     def exit_unit_leads(
         self, survivors: pd.DataFrame, context: PeriodContext
     ) -> np.ndarray:
-        """Return the lowest-ordinal surviving member's ID for each row."""
+        """Return the lowest eligible ordinal's ID or an excluded row's own."""
         ids = survivors["person_id"].to_numpy()
         if self.units.unit_column is None:
             return ids.copy()
-        codes = self.units._codes(survivors)
+        excluded = np.zeros(len(survivors), dtype=bool)
+        if self.timing.entry_year_exit_share == 0:
+            _, excluded = self.shape._risks(survivors, context.year)
+        codes = self._unit_codes(survivors, excluded)
         leads = {}
         try:
             for code, person in zip(codes, ids, strict=True):
@@ -484,15 +625,18 @@ class AlignedExitLaw:
         groups = self.categories.components_by_category
         # Sum in a stable order even for direct calls outside the harness.
         order = np.argsort(survivors["person_id"].to_numpy())
-        frame = survivors.iloc[order]
+        frame = survivors.iloc[order].reset_index(drop=True)
         if "weight" not in frame or not all(
             _nonnegative(w) for w in frame["weight"]
         ):
             raise ExitWeightInvalid("expected finite nonnegative weights")
         weights = frame["weight"].to_numpy(dtype=float)
         risks, entrants = self.shape._risks(frame, context.year)
-        codes = self.units._codes(frame)
-        raw = self.categories.category_of(survivors.copy(deep=True), context)
+        # A zero share removes current arrivals from the risk set before
+        # sizing their relatives (design §5.4, conventions.py:207–211).
+        excluded = entrants & (self.timing.entry_year_exit_share == 0)
+        codes = self._unit_codes(frame, excluded)
+        raw = self.categories.category_of(frame.copy(deep=True), context)
         labels = np.asarray(raw, dtype=object)
         if labels.shape != (len(frame),) or not all(
             _named(label) and label in groups for label in labels
@@ -500,7 +644,6 @@ class AlignedExitLaw:
             raise ExitCategoryInvalid(
                 "supply one declared category per survivor"
             )
-        labels = labels[order]
         by_unit = np.empty(len(frame), dtype=object)
         by_unit[codes] = labels
         if not np.array_equal(labels, by_unit[codes]):
@@ -508,10 +651,13 @@ class AlignedExitLaw:
                 "members of an exit unit must share a category"
             )
 
-        probabilities = np.empty(len(frame))
-        for category, components in groups.items():
-            target = 1000 * math.fsum(controls[name] for name in components)
-            selected = labels == category
+        probabilities = np.zeros(len(frame))
+        targets = {
+            category: _target(controls, names)
+            for category, names in groups.items()
+        }
+        for category, target in targets.items():
+            selected = (labels == category) & ~excluded
             probabilities[selected] = _size(
                 category,
                 target,
@@ -522,11 +668,12 @@ class AlignedExitLaw:
             )
         if self.units.unit_column is not None:
             probabilities = _unit_means(codes, weights, probabilities)
-        weighted = weights * probabilities
-        expected = {
-            category: math.fsum(weighted[labels == category])
-            for category in groups
-        }
+        expected = {}
+        for category, target in targets.items():
+            selected = labels == category
+            expected[category] = _expected(
+                category, weights[selected], probabilities[selected], target
+            )
         result = np.empty_like(probabilities)
         result[order] = probabilities
         return result, expected
