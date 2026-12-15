@@ -4042,6 +4042,7 @@ _CODE_HINTS = {
     "forward reference": "typing.ForwardRef('R')",
     "star": "'*Ts'",
     "space then star": "' *Ts'",
+    "space then call": "' int()'",
     "twice quoted": repr(repr("int()")),
     "63 strings": _TUPLE_START + "'R']",
     **{hint: hint for hint in _NON_TYPES},
@@ -4095,6 +4096,7 @@ async def a(v: {hint}) -> (  # code
 ): pass
 typing.get_type_hints(a)
 v: {hint}  # code
+w: {hint} = None  # code
 typing.get_type_hints(sys.modules[__name__])
 exec({suite!r})  # code
 """

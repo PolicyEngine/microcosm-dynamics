@@ -867,11 +867,11 @@ of `src/populace_dynamics/` outside `open_population/`: 302 modules at
   any `register`, as an attribute or as a name bound from one, is taken
   for a dispatcher's by its spelling alone: the hint it dispatches on has
   its own check, and its other hints are trusted.
-  A class is trusted only with trusted
-  decorators, no keywords and no base but `object`. A specific check is
-  reported at the outermost node that makes it, and nothing under that
-  node is reported again. So a spelling the specific checks miss still
-  fails the pin, as a catch-all hit on its line, whenever it uses a
+  The scan trusts a class only if it has trusted decorators, no keywords
+  and no base but `object`. It reports a specific check at its outermost
+  node. It checks a dispatching function's body and reports code in
+  annotations independently. When the specific checks miss a spelling,
+  the catch-all still reports it on its line whenever it uses a
   tracked class, instance, module or name outside the trusted places.
 - **What the specific checks catch.**
   - `isinstance` and `issubclass`, also through aliases such as
@@ -888,9 +888,9 @@ of `src/populace_dynamics/` outside `open_population/`: 302 modules at
   - `singledispatch` registration by argument or by hint. The hint is the
     one `register` dispatches on, the first in Python's order (positional
     parameters, `*args`, keyword-only parameters, `**kwargs`, then the
-    return). Quoted hints are parsed at any depth, and so is
-    `typing.ForwardRef("…")`. `register` is followed through aliases such
-    as `reg = f.register`.
+    return). The hint checks follow nested quotes and
+    `typing.ForwardRef("…")` up to the parts limit below. The scan follows
+    `register` through aliases such as `reg = f.register`.
   - Private names found on only one class, whether read as an attribute,
     probed with `hasattr` or `getattr`, or held as a string.
   - Reads of the trusted places, below.
@@ -913,16 +913,21 @@ of `src/populace_dynamics/` outside `open_population/`: 302 modules at
     string or an instance.
   - `source-read`: `inspect.getsource` and its kin, and any call into
     `linecache`, `dis`, `marshal` or `tokenize`.
-  - `dynamic-code`: `eval`, `exec` or `typing.ForwardRef` on text the
-    folder cannot read, in a module that binds anything tracked. Literal
-    code passed to `eval`, `exec`, `compile` or `ForwardRef` is parsed and
-    scanned with the module, and so is literal code nested in it, down to
-    five levels. A call whose literal code would be a sixth level is
-    reported as `dynamic-code` whatever the module binds. Annotations
-    differ. There only the hint checks parse literals, and they read
-    expressions, so a statement suite in an annotation, such as
-    `v: exec("def f(x): ...")`, stays unparsed at every depth and gives no
-    hit (limit class 4).
+  - `dynamic-code` covers `eval`, `exec`, `compile` and `ForwardRef` when
+    the folder cannot read the first positional argument and the module
+    binds something tracked. Outside annotations the scan follows literal
+    code in that argument through five levels. It reports a sixth level
+    as `dynamic-code` whatever the module binds.
+  - `annotation-code` flags each annotation that goes beyond a plain type,
+    even if nothing reads it. The scan adds the hit on the annotation's
+    line, or the enclosing call's line for a hint in a literal suite.
+    Plain types use names, attributes, subscripts of those, constants,
+    tuples, lists and `|`. The rule checks syntax alone. It follows each
+    string that spells an expression, including strings inside it, and
+    treats other strings as data. It flags a leading `*` even after
+    whitespace because `typing` rewrites it. It also flags a recursion or
+    memory error and the 64th part (the hint plus 63 parsed strings),
+    where the existing hint checks can stop before reading another string.
   - `member-introspection`: a dunder read on, or an introspection call
     such as `inspect.getmodule` or `getattr` on, a member of a module
     through which a class can be reached.
@@ -1001,16 +1006,23 @@ of `src/populace_dynamics/` outside `open_population/`: 302 modules at
     exception it allows is the four-digit width rule; with that rule off,
     the folder must agree.
 - **Deep expressions.** The walks that follow class info, instances and
-  module paths keep their own stacks, as the folder and the catch-all do,
-  with one exception: `module_path` still recurses through literal
-  `sys.modules[...]` subscripts. Beside a working check, such a chain
-  passes at 500 links and raises `RecursionError` at 1000. The error stops
-  the scan, so it cannot silently miss a check.
-  `test_scan_reads_long_chains_without_exhausting_recursion` gives seven
-  working checks inside or beside chains 3000 links long: a sum of
-  literals, a union, slices, conditionals, attributes, calls and
-  negations. At `5a4fc14c`, the sum, the union, the slices and the
-  attributes raised `RecursionError` at 1000 links.
+  module paths keep their own stacks, as the folder and the catch-all do.
+  `test_scan_reads_long_chains_without_exhausting_recursion` gives nine
+  working checks. Seven use 3000 links in a sum of literals, a union,
+  slices, conditionals, attributes, calls or negations. Two use 1500
+  `sys.modules['sys']` reads (two nodes each), beside a check or on
+  the path to the registry module.
+  At `5a4fc14c`, the sum, the union, the slices and the attributes raised
+  `RecursionError` at 1000 links.
+  The scan unwinds a module path again at each link, as master's does, so
+  a chain of n links takes about n² steps. The test of 1500 `sys.modules`
+  reads beside a check took 18.6 and 25.5 s in the two host runs below.
+  `test_module_path_agrees_with_a_recursive_walk_on_short_chains`
+  compares all 26,180 paths from 11 bases and up to three of 13 links.
+  `test_module_path_agrees_with_a_recursive_walk` adds 200 Hypothesis
+  paths of four to eight links. Two cases in
+  `test_scan_reads_sys_modules_through_a_re_exported_sys` reach `sys`
+  through a re-export by name or attribute.
 - **Cost.** Right after parsing, each literal container of constants is
   replaced by `None` unless a string in it holds either class's or
   module's name in any case, a probe name, or a name a read of a trusted
@@ -1030,19 +1042,32 @@ of `src/populace_dynamics/` outside `open_population/`: 302 modules at
   1.2 GB, mostly while parsing the largest data module.
 - **Its own tests.**
   - `test_scan_catches_every_spelling_of_a_registry_type_check` covers
-    125 invented spellings. Each gives exactly the hits its
-    markers ask for: one of its kind on its check line, plus one on each
-    line that binds a class or holds its name. All twelve of review
-    inject-r1's misses and all nineteen of review inject-r2's are among
-    them, and so are four that a mutant sweep found unpinned: class info
-    read by `KINDS.get(...)` and rebuilt by `tuple(KINDS)`, and an
-    instance bound through a conditional and through `and`.
+    126 invented spellings. Each gives exactly the hits its markers
+    request, including the extra `annotation-code` hit for single dispatch
+    through `ForwardRef` and for an annotation that builds a check.
+    They include all twelve misses from review inject-r1, all nineteen
+    from inject-r2 and four that a mutant sweep found unpinned. The last
+    four read class info with `KINDS.get(...)`, rebuild it with
+    `tuple(KINDS)` or bind an instance through a conditional or through
+    `and`.
   - `test_every_spelling_tells_the_two_classes_apart` runs
-    123 of them and checks that each answers differently for the
+    124 of them and checks that each answers differently for the
     two classes. The other two cannot run: a relative import, and an alias
     chain written in reverse order.
-  - `test_every_kind_has_a_spelling` checks that each of the 24 kinds, 19
+  - `test_every_kind_has_a_spelling` checks that each of the 25 kinds, 20
     specific and 5 catch-all, has at least one spelling.
+  - `test_scan_reports_code_in_every_annotation_position` places 40 hints
+    in 13 positions each (39 hints before Python 3.14, which added
+    t-strings). It runs the working suites, including one, five, six and
+    seven nested calls to `exec`, both forms of `compile` and findings 1–4
+    of scanfix-r5. `test_plain_annotations_stay_silent` checks seven
+    controls, including 62 strings against the 63 above.
+  - `test_annotation_rule_agrees_with_recursive_grammar` checks 200
+    Hypothesis pairs against a recursive reference. Each pair replaces
+    one part of a plain type with code, inside or outside quotes.
+    `test_annotation_strings_shrink_at_every_parse` counts parses for
+    a quoted union of 3,000 names and repeated quoting up to 64 KiB.
+    `test_unfinished_annotation_parse_counts_as_code` forces both errors.
   - `test_scan_follows_re_exports_across_modules` is unchanged: aliases one
     and two modules away, a star import, a module alias, and a same-named
     local class that is not caught.
@@ -1085,7 +1110,8 @@ of `src/populace_dynamics/` outside `open_population/`: 302 modules at
      attributes of objects built elsewhere, run-time containers, closures
      or frames: `type(a) is type(b)`, `isinstance(x, type(y))` with `y`
      passed in, and the dataclass-generated `==` between a registry and a
-     direct instance built elsewhere.
+     direct instance built elsewhere. An annotation can also name a
+     variable holding text that `typing.get_type_hints` evaluates.
   2. **Introspection of run-time values.** The annotations, docstring,
      source or members of an object that arrives at run time, such as a
      function passed in. Among the readers of run-time annotations in
@@ -1096,15 +1122,24 @@ of `src/populace_dynamics/` outside `open_population/`: 302 modules at
      `track_b/replay.py`'s private `_rng_signature`, carries no decorator.
   3. **Files read as data**, a module's own source among them, as with
      `open(__file__)` or `importlib.resources`.
-  4. **Code it does not read**: the excluded modules, OP1's own package,
-     scripts, tests, third-party code and literal statement suites inside
-     annotations.
+  4. **Code it does not read.** This includes the excluded modules, OP1's
+     own package, scripts, tests and third-party code. The scan can miss
+     a read of a plain annotation defined inside an `exec` suite, a
+     standalone `ForwardRef` whose text starts with a space before `*`,
+     and literal code in bytes with a UTF-8 signature.
+     `test_scan_misses_four_working_checks` pins those three misses and
+     the variable holding text in class 1. Each check distinguishes the
+     two classes in Python (the `ForwardRef` one from 3.14, since earlier
+     versions refuse to build it).
 
   So a clean scan is evidence, not proof. Behaviour is checked
   separately, at run time: on the paths the reader runs and §4's identity
   take, no sealed code gives different output for the two classes.
-  Over-approximation can also give false hits. Any hit, false or not,
-  fails the pin and comes back for a decision.
+  Over-approximation can also give false hits. The rule flags ordinary
+  hints such as `Literal[-1]` and `Literal["year-end"]` because it sees
+  a unary minus and a subtraction. None of the 19,007 annotations in
+  the 302 modules the session checked triggers the rule. Any hit fails
+  the pin and comes back for a decision.
 
 **The scan finds one check in sealed code.**
 `src/populace_dynamics/mortality_observer.py:381` is a `type-compare`: the
@@ -1438,12 +1473,13 @@ section changes and the code does not: `tests/open_population` and
    when something reads the annotation, and the scan gives no hit. The
    scan at `5a4fc14c` misses it too, and limit class 4 covers it, but the
    literal-code claims did not say so. **Fix:** the `dynamic-code` bullet
-   and limit class 4 now state it.
+   and limit class 4 recorded it then. See “Follow-up to review inject-r4”.
 2. **Minor: `module_path` still recurses through `sys.modules` subscripts.**
    Beside a working check, a chain of them passes at 500 links and raises
    `RecursionError` at 1000. The arm predates the r3 fixes, and the error
    fails loudly, but "keep their own stacks" claimed too much. **Fix:**
-   "Deep expressions" now states the exception.
+   "Deep expressions" recorded the exception then. See “Follow-up to
+   review inject-r4”.
 3. **Nit: accessor trust reads syntax.** A walrus in a later function's
    default rebinds the name without ending the property, and a property
    under `if False` still counts. **Fix:** the decorator paragraph now
@@ -1453,6 +1489,53 @@ section changes and the code does not: `tests/open_population` and
    import a package named `None.R`, so an invented exporter there tells the
    mutant apart. **Fix:** the mutant paragraph now limits the claim to this
    repository's modules.
+
+### Follow-up to review inject-r4
+
+PR #593 first answered finding 1 with a walk that simulated how Python
+evaluates annotations. Five reviews each found major errors in that walk.
+The last found two small sources that stopped the scan but passed on
+master. A single syntax rule replaces the walk. It reports the call in
+`v: exec("def f(x): ...")` without having to interpret the suite or
+predict who reads the hint. For finding 2, `module_path` unwinds attributes
+and `sys.modules` subscripts together and follows them from the base.
+
+The main session measured the prototype on 14,293 generated annotations.
+Python looked up the class in 3,306. The rule missed 15 of those, all
+plain annotations that nothing read and that master trusts by design.
+The walk missed 136 and master missed 2,531. On the 1,339 sources from
+the walk's tests, the rule kept every hit master gave. Three sources
+that the walk flagged gave no hit under the rule. Each quoted `int`
+six levels deep, and Python found no check in any of them. The session's
+real-tree scan gave exactly the pinned hit.
+
+On the host, on 15 December, the main session ran the rebuilt scan. Each
+test process ran under an audit hook on file opens. Every source was
+invented, except in the real-tree scans. The first run found two gaps in
+the tests, described below. With a case added for each, these ran again:
+- `tests/open_population`, by named module: **754 passed and 1 strict
+  xfail** in 231.2 s at a one-minute load near 200, with a peak RSS of
+  1.28 GB. `--collect-only` gives 755, of which 492 are in
+  `test_stream_injection.py`.
+- Python 3.13, that module without its two real-tree tests: 489 passed.
+- The real tree: 302 modules and exactly the pinned hit. Pruning leaves
+  934,121 of 2,007,909 syntax-tree nodes, as before.
+
+The first run, before those two cases, gave the rest:
+- The same modules took 146.6 s at a lower load.
+- The four companion modules: 100 passed. Four more tests read
+  `runs/first_estimates_birth_evidence_draw0.json`, which that checkout
+  leaves out, so only CI ran them.
+- The real tree took 27.2 s, against 25.5 s for master's scan.
+- On the 14,293 generated annotations, the built scan drops no hit that
+  master gives, pruning changes no result, and 15 of the 3,306 lookups have
+  no hit, as with the prototype.
+- Of sixty-six mutants of the rule, its place in the catch-all and
+  `module_path`, sixty-four failed a test. One survivor skipped the
+  annotation of a variable that also has a value. The other parsed a
+  hint's string without stripping its leading space. The two new cases in
+  `test_scan_reports_code_in_every_annotation_position` each give no hit
+  under their mutant.
 
 ### Commands and results
 
