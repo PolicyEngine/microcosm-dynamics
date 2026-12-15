@@ -48,6 +48,7 @@ import sys
 import textwrap
 import tracemalloc
 import warnings
+from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from functools import partial
@@ -950,6 +951,9 @@ class _FoldMemo(dict):
         self.held = 0
         self._walk = None
         self.read_only = False
+        # A successful hint walk keeps raw starred expressions for name
+        # checks. Reuse their suite nodes without parsing their strings again.
+        self.starred: dict[ast.expr, list[ast.expr]] = {}
 
     @property
     def walk(self) -> _FoldMemo:
@@ -1218,6 +1222,36 @@ def _annotations(tree: ast.AST) -> list[ast.expr]:
     return hints
 
 
+def _typing_star(call: ast.Call) -> bool:
+    """Only ForwardRef rewrites a code call's starred first argument."""
+    return _call_name(call.func) == "ForwardRef"
+
+
+def _hint_nodes(
+    part: ast.expr, *, breadth_first: bool
+) -> Iterable[tuple[ast.AST, bool]]:
+    """Visit a hint part with each node's policy for typing's star form.
+
+    A raw code argument keeps its spelling on the second visit. Its
+    constituent expressions can still hold separate strings for typing.
+    """
+    pending: deque[tuple[ast.AST, bool]] = deque([(part, True)])
+    take = pending.popleft if breadth_first else pending.pop
+    while pending:
+        node, star = take()
+        yield node, star
+        raw = None
+        if (
+            isinstance(node, ast.Call)
+            and node.args
+            and _code_call(node.func)
+            and not _typing_star(node)
+        ):
+            raw = node.args[0]
+        for child in ast.iter_child_nodes(node):
+            pending.append((child, child is not raw))
+
+
 def _spelled(
     node: ast.AST,
     memo: _FoldMemo,
@@ -1229,14 +1263,17 @@ def _spelled(
     With ``star``, the parser uses typing's ``(*x,)[0]`` rewrite, preserving
     the original text's comment and newline. Code calls other than
     ``ForwardRef`` parse their literal as written, without that rewrite.
-    A hint's cache keeps one successful tree per guard key. The raw parse
-    still decides whether this spelling succeeds before the cache is read.
+    A hint's cache keeps one successful tree per guard key. Each spelling
+    must still succeed on its own before the parser consults the cache.
     """
     text = _static_text(node, memo) if isinstance(node, ast.expr) else None
     if text is None:
         return None
     key = text.strip()
-    if star and text.lstrip().startswith("*"):
+    if text.lstrip().startswith("*"):
+        if not star:
+            # Only the suite parser can read a raw leading star.
+            return None
         text = f"({text},)[0]"
     else:
         text = text.strip()
@@ -1254,6 +1291,7 @@ def _expanded(
     depth: int,
     anchor: ast.AST,
     expressions: list[ast.expr],
+    starred: list[ast.expr] | None = None,
 ) -> list[ast.Module]:
     """Parse the literal code a call runs, nested code too.
 
@@ -1272,6 +1310,16 @@ def _expanded(
         unexpanded.add(id(anchor))
         return []
     _relocate(parsed, call)
+    # Keep a starred expression's class names visible to the enclosing
+    # hint. A suite of statements contributes no such expression.
+    if (
+        starred is not None
+        and text.lstrip().startswith("*")
+        and not _typing_star(call)
+        and len(parsed.body) == 1
+        and isinstance(parsed.body[0], ast.Expr)
+    ):
+        starred.append(parsed.body[0].value)
     return [
         parsed,
         *_embedded(parsed, memo, unexpanded, depth + 1, expressions),
@@ -1287,6 +1335,7 @@ def _hint_code(
     seen: set[str],
     expressions: list[ast.expr],
     cache: dict[str, ast.expr],
+    starred: list[ast.expr],
 ) -> list[ast.Module]:
     """Parse a hint's code literals, keeping expressions separate from suites.
 
@@ -1295,7 +1344,8 @@ def _hint_code(
     call's literal is. A code call's expression literal also goes to the
     specific checks, without the catch-all, so a bare class name stays
     trusted. The walk follows each expression one level deeper for a suite
-    inside. Each level parses each text it holds at most three times.
+    inside. Each level parses each occurrence at most three times. Only
+    the suite parser reads a raw starred argument, once at the call.
     Successful spellings share trees within this hint, so the expression
     checks reuse the values this walk already folded, on its own budget.
     A sixth level is not followed: ``hint`` goes in ``unexpanded``. Nor is
@@ -1309,11 +1359,13 @@ def _hint_code(
     ``unexpanded`` when such a part runs code the folder cannot read.
     """
     found = []
-    stack: list[ast.AST] = [part]
-    while stack:
-        node = stack.pop()
+    for node, star in _hint_nodes(part, breadth_first=False):
         text = _static_text(node, memo) if isinstance(node, ast.expr) else None
-        spelled = None if text is None else _spelled(node, memo, cache=cache)
+        spelled = (
+            None
+            if text is None
+            else _spelled(node, memo, star=star, cache=cache)
+        )
         if spelled is not None and text.strip() not in seen:
             seen.add(text.strip())
             if depth > _EMBED_DEPTH:
@@ -1329,12 +1381,13 @@ def _hint_code(
                     seen,
                     expressions,
                     cache,
+                    starred,
                 )
         if isinstance(node, ast.Call) and node.args and _code_call(node.func):
             expression = _spelled(
                 node.args[0],
                 memo,
-                star=_call_name(node.func) == "ForwardRef",
+                star=_typing_star(node),
                 cache=cache,
             )
             if expression is None:
@@ -1344,12 +1397,11 @@ def _hint_code(
                 ):
                     unexpanded.add(id(hint))
                 found += _expanded(
-                    node, memo, unexpanded, depth, hint, expressions
+                    node, memo, unexpanded, depth, hint, expressions, starred
                 )
             else:
                 _relocate(expression, hint)
                 expressions.append(expression)
-        stack.extend(ast.iter_child_nodes(node))
     return found
 
 
@@ -1375,9 +1427,9 @@ def _embedded(
     work at every level. A hint the walk cannot finish, past the budget or
     on a text too deep for the parser, goes in ``unexpanded`` in place of all
     the walk found, so no mark outlives the tree it names. When a nested
-    walk fails, the outermost
-    hint takes it. Each hint the scan reaches after it, breadth first,
-    spends from the same exhausted budget.
+    walk fails, the outermost hint takes it. The scan visits ordinary code
+    calls' suites before the enclosing tree's hints. It visits the hints
+    breadth first within each tree, sharing the remaining budget.
     """
     if expressions is None:
         expressions = []
@@ -1397,6 +1449,7 @@ def _embedded(
     for hint in hints:
         marks: set[int] = set()
         hinted_expressions: list[ast.expr] = []
+        starred: list[ast.expr] = []
         try:
             suites = _hint_code(
                 hint,
@@ -1407,6 +1460,7 @@ def _embedded(
                 set(),
                 hinted_expressions,
                 {},
+                starred,
             )
         except (ScanError, MemoryError, RecursionError):
             if memo.walk is memo:
@@ -1414,6 +1468,8 @@ def _embedded(
             marks = {id(hint)}
         else:
             found += suites
+            if starred:
+                memo.walk.starred[hint] = starred
             kept: set[int] = set()
             for expression in hinted_expressions:
                 if id(expression) in kept:
@@ -2095,8 +2151,8 @@ class _ModuleBindings:
         parts = [hint]
         index = 0
         while index < len(parts) and len(parts) < _HINT_PARTS:
-            for node in ast.walk(parts[index]):
-                parsed = _spelled(node, self.memo)
+            for node, star in _hint_nodes(parts[index], breadth_first=True):
+                parsed = _spelled(node, self.memo, star=star)
                 if parsed is None:
                     continue
                 _relocate(parsed, hint)
@@ -2123,9 +2179,12 @@ class _ModuleBindings:
     def mentions(self, hint: ast.expr) -> bool:
         """Return whether a hint names a class or has parts left unread."""
         parts = self._hint_parts(hint)
+        # A starred suite can name a class even though its literal is not
+        # a typing expression. Inspect the original nodes on the same memo.
+        starred = self.memo.walk.starred.get(hint, ())
         return id(hint) in self.truncated_hints or any(
             isinstance(node, ast.expr) and self._names_tracked(node)
-            for part in parts
+            for part in (*parts, *starred)
             for node in ast.walk(part)
         )
 
@@ -2542,6 +2601,12 @@ class _ModuleBindings:
                 continue
             if isinstance(node, ast.Expr) and _is_string_constant(node.value):
                 continue
+            # The catch-all visits hints on untrusted functions and classes.
+            # Count unread parts too, and keep checking the parts we have.
+            if id(node) in self.truncated_hints:
+                found.add(
+                    ScanHit(self.source.path, node.lineno, "class-reference")
+                )
             if isinstance(node, ast.expr) and not isinstance(
                 getattr(node, "ctx", None), ast.Store | ast.Del
             ):
@@ -4705,11 +4770,34 @@ def test_scan_shares_the_walk_budget_across_a_module():
         ], describe(hits)
 
 
-def _dataclass_hint(hint):
+@pytest.mark.parametrize(
+    ("form", "lines"),
+    (
+        ("def a(v: int):\n    pass\nclass C:\n    v: {0}\n", [1, 4]),
+        ("def b(v: {0}):\n    pass\ndef c() -> int:\n    pass\n", [1]),
+        ("v: int\nexec({1!r})\n", [1, 2]),
+    ),
+    ids=("class before parameter", "return before parameter", "suite first"),
+)
+def test_scan_spends_the_hint_budget_breadth_first_within_each_tree(
+    form, lines
+):
+    """Ordinary code calls spend their share before the enclosing hints."""
+    wide = _wide_hint()
+    text = form.format(wide, "x: " + wide)
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (line, "dynamic-code") for line in lines
+        ], describe(hits)
+
+
+def _dataclass_hint(hint, *, inline=False):
     """Invent a class whose dataclass decorator evaluates its field hint."""
+    indent = " " if inline else "\n    "
     return (
         f"import dataclasses\n{_IMPORT} as R\n"
-        "def f(x):\n    return False\n"
+        f"def f(x):{indent}return False\n"
         "@dataclasses.dataclass\nclass C:\n"
         f"    v: {hint}\n"
     )
@@ -4719,6 +4807,38 @@ _SET_CHECK_CODE = (
     "setattr(f, '__code__', (lambda x: isinstance(x, R)).__code__)"
 )
 _SET_CHECK_GLOBAL = "globals().__setitem__('f', lambda x: isinstance(x, R))"
+
+
+LITERAL_CODE_MISSES = {
+    "a hint defined inside a suite": (
+        f"import typing\n{_IMPORT} as R\n"
+        "exec(\"def g(v: 'R'): pass\")\n"
+        "def f(x): return typing.get_type_hints(g)['v'] is type(x)\n"
+    ),
+    "a standalone ForwardRef with leading space": (
+        f"import typing\n{_IMPORT} as R\n"
+        "def f(x): return typing.ForwardRef(' *(R,)', owner=f).evaluate()"
+        " is type(x)\n"
+    ),
+    "class info in a starred argument": _dataclass_hint(
+        f"eval({_SET_CHECK_CODE.replace('x, R', '*(x, R)')!r})", inline=True
+    ),
+    "executable bytes with a UTF-8 signature": _dataclass_hint(
+        "eval(" + repr(b"\xef\xbb\xbf" + _SET_CHECK_CODE.encode()) + ")",
+        inline=True,
+    ),
+}
+
+
+@pytest.mark.parametrize("case", tuple(LITERAL_CODE_MISSES))
+def test_scan_misses_literal_code_that_python_reads_differently(case):
+    """Limit class 5 records these working checks the base also missed."""
+    text = LITERAL_CODE_MISSES[case]
+    assert _answers(text) == [True, False]
+    for prune in (True, False):
+        assert scan_sources([_invented(text)], prune=prune) == ()
+
+
 REVIEW_R3_HINT_CASES = {
     "Source A, a starred exec suite writing globals": (
         _dataclass_hint(f"exec({f'*[{_SET_CHECK_GLOBAL}], 0'!r})"),
@@ -4869,6 +4989,81 @@ def test_a_cached_spelling_still_parses_each_code_calls_raw_literal(reverse):
         ], describe(hits)
 
 
+@pytest.mark.parametrize(
+    "inner",
+    ("x=0", "x='x'*4096*16\n", "x='x'*4096*16\n" * 8),
+    ids=("small", "one assignment", "eight assignments"),
+)
+def test_scan_parses_each_literal_once_in_a_star_suite(inner, monkeypatch):
+    """A second reading of the eight assignments exceeds the module budget."""
+    suite = f"*[exec({inner!r})], 0"
+    text = _dataclass_hint(f"exec({suite!r})", inline=True)
+    parse = ast.parse
+    parses = []
+
+    def counted(source, *args, **kwargs):
+        if source in (suite, inner):
+            parses.append(source)
+        return parse(source, *args, **kwargs)
+
+    monkeypatch.setattr(ast, "parse", counted)
+    for prune in (True, False):
+        parses.clear()
+        assert scan_sources([_invented(text)], prune=prune) == ()
+        assert parses == [suite, inner]
+
+
+@pytest.mark.parametrize(
+    "call", ("exec({})", "eval({})", "compile({}, 'f', 'exec')")
+)
+@pytest.mark.parametrize(
+    ("suite", "expected"),
+    (
+        ("*[R], 0", [(2, "class-reference"), (3, "annotation-read")]),
+        ("*['R'], 0", []),
+    ),
+)
+def test_scan_keeps_raw_star_arguments_out_of_hint_parts(
+    call, suite, expected
+):
+    """The raw expression can name R. A string it holds stays data."""
+    hint = call.format(repr(suite))
+    text = f"{_IMPORT} as R\ndef g(v: {hint}): pass\ng.__annotations__\n"
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == expected, describe(
+            hits
+        )
+
+
+@pytest.mark.parametrize("suite", ("R;", "*[R], 0; pass", "*x, y = [R, 0]"))
+def test_scan_keeps_statement_suites_out_of_annotation_facts(suite):
+    """Only a single starred expression supplies names to the hint."""
+    text = (
+        f"{_IMPORT} as R\ndef g(v: exec({suite!r})): pass\ng.__annotations__\n"
+    )
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (2, "class-reference")
+        ], describe(hits)
+
+
+def test_scan_keeps_typing_stars_in_pieces_of_a_code_argument():
+    """Both walks still read strings inside the argument's expression."""
+    piece = f"*[{_RUN_SUITE}, R], 0"
+    text = (
+        f"{_IMPORT} as R\ndef g(v: exec(('pass', {piece!r})[0])): pass\n"
+        "g.__annotations__\n"
+    )
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (2, "isinstance"),
+            (3, "annotation-read"),
+        ], describe(hits)
+
+
 def test_expression_roots_keep_each_hints_location():
     """The same expression in two hints reports on both original lines."""
     expression = f"eval({_SET_CHECK_CODE!r})"
@@ -4986,6 +5181,87 @@ def test_scan_overapproximates_a_hint_past_the_parts_cap(dispatch):
         assert [(hit.line, hit.kind) for hit in hits] == expected, describe(
             hits
         )
+
+
+@pytest.mark.parametrize(
+    ("padding", "quoted"), ((61, False), (62, False), (62, True), (63, True))
+)
+def test_scan_keeps_a_decorated_function_hint_at_the_parts_cap(
+    padding, quoted
+):
+    """The catch-all sees the nested name or counts the unread parts."""
+    hint = "typing.Tuple[" + "'*(int,)', " * padding + "\"'R'\"]"
+    text = (
+        f"import typing\n{_IMPORT} as R\ndef keep(g): return g\n@keep\n"
+        f"def g(v: {repr(hint) if quoted else hint}): pass\n"
+        "def f(x): return typing.get_type_hints(g)['v'].__args__[-1] is type(x)\n"
+    )
+    assert _answers(text) == [True, False]
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (5, "class-reference")
+        ], describe(hits)
+
+
+@pytest.mark.parametrize("padding", (61, 62, 63, 65))
+def test_scan_keeps_a_subclass_field_at_the_parts_cap(padding):
+    """A base other than object leaves field hints to the catch-all."""
+    hint = "typing.Tuple[" + "'*(int,)', " * padding + "\"'R'\"]"
+    text = (
+        f"import typing\n{_IMPORT} as R\nclass C(tuple):\n    v: {hint}\n"
+        "def f(x): return typing.get_type_hints(C)['v'].__args__[-1] is type(x)\n"
+    )
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (4, "class-reference")
+        ], describe(hits)
+
+
+@pytest.mark.parametrize("count", (62, 63))
+@pytest.mark.parametrize(
+    ("form", "kind"),
+    (
+        ("def g(v: ({})): pass\ng.__annotations__\n", "annotation-read"),
+        ("@keep\ndef g(v: ({})): pass\n", "class-reference"),
+        ("class C(tuple):\n    v: ({})\n", "class-reference"),
+    ),
+)
+def test_scan_counts_the_hint_itself_toward_the_parts_cap(count, form, kind):
+    """At 64 parts each reader counts unread texts even if all say int."""
+    text = form.format(", ".join(["'int'"] * count))
+    expected = [(2, kind)] if count == 63 else []
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == expected, describe(
+            hits
+        )
+
+
+def test_scan_preserves_other_references_in_a_truncated_hint():
+    """The fallback adds a reference and keeps the name on its own line."""
+    padding = "'int', " * 63
+    text = (
+        f"@keep\ndef g(v: ({padding}\n"
+        "    'the ProjectionRNGRegistry class')): pass\n"
+    )
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (2, "class-reference"),
+            (3, "class-name-string"),
+        ], describe(hits)
+
+
+def test_scan_rewrites_a_qualified_forward_ref_star():
+    """The qualified spelling keeps a bare class in a trusted hint."""
+    text = (
+        f"import typing\n{_IMPORT} as R\n"
+        "def g(v: typing.ForwardRef('*[R], 0')): pass\n"
+    )
+    for prune in (True, False):
+        assert scan_sources([_invented(text)], prune=prune) == ()
 
 
 def test_scan_gives_each_module_its_own_walk_budget():

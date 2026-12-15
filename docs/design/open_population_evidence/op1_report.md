@@ -803,7 +803,7 @@ The scan below is a heuristic. It searches the sealed code it reads for
 anything that could tell the classes apart other than by behaviour: a type
 check, a class or module name read as text, introspection. It finds one
 check, which refuses the direct class loudly. A clean scan is not a proof;
-its limits fall into four classes, listed at the end of its description.
+its limits fall into five classes, listed at the end of its description.
 Code the scan cannot see matters only where it changes what a projection
 computes, and the runs listed above check that on the paths they take.
 
@@ -882,12 +882,15 @@ the scan gives exactly the pinned hit, and the scans at `30b0df81` and
   any `register`, as an attribute or as a name bound from one, is taken
   for a dispatcher's by its spelling alone: the hint it dispatches on has
   its own check, and its other hints are trusted.
-  A class is trusted only with trusted
-  decorators, no keywords and no base but `object`. A specific check is
-  reported at the outermost node that makes it, and nothing under that
-  node is reported again. So a spelling the specific checks miss still
-  fails the pin, as a catch-all hit on its line, whenever it uses a
-  tracked class, instance, module or name outside the trusted places.
+  The scan trusts a class only with trusted decorators, no keywords and
+  no base but `object`. When the catch-all reads a function or class hint
+  and the 64-part cap leaves parts unread, it reports `class-reference`
+  at the hint and keeps the hits from the parts it read. This intended
+  over-approximation can flag a hint that names no tracked class.
+  The scan reports a specific check at the outermost node that makes it
+  and skips the nodes below it. When the specific checks miss a spelling,
+  a catch-all hit still fails the pin if the spelling uses a tracked class,
+  instance, module or name outside the trusted places.
 - **What the specific checks catch.**
   - `isinstance` and `issubclass`, also through aliases such as
     `check = isinstance` or `from builtins import issubclass as check`.
@@ -933,11 +936,18 @@ the scan gives exactly the pinned hit, and the scans at `30b0df81` and
   - `source-read`: `inspect.getsource` and its kin, and any call into
     `linecache`, `dis`, `marshal` or `tokenize`.
   - `dynamic-code`: `eval`, `exec` or `typing.ForwardRef` on text the
-    folder cannot read, in a module that binds anything tracked. Literal
-    code passed to `eval`, `exec`, `compile` or `ForwardRef` is parsed and
-    scanned with the module, and so is literal code nested in it, down to
-    five levels. The star form applies to strings a hint evaluates and to
-    `ForwardRef`, not to an `exec` literal, which Python runs as a statement.
+    folder cannot read, in a module that binds anything tracked. The scan
+    follows literal code in `eval`, `exec`, `compile` and `ForwardRef` down
+    to five levels. Inside hints it applies typing's star rewrite to hint
+    strings and to bare and qualified `ForwardRef` arguments. It reads a
+    starred literal passed to `eval`, `exec` or `compile` once as a raw
+    suite. Both the code walk and the hint checks keep that policy when
+    they visit the argument, and still visit its constituent expressions.
+    When that suite consists of a single starred expression, the hint
+    checks look for class names on its existing tree. A string in that
+    suite alone does not become a typing expression. A starred suite
+    nested inside another reports a class in its own code, and not also as
+    a read of the hint.
     A call whose literal code would be a sixth level is
     reported as `dynamic-code` whatever the module binds. A code call in
     an annotation follows the same rules when its literal does not parse
@@ -969,11 +979,11 @@ the scan gives exactly the pinned hit, and the scans at `30b0df81` and
     module can bind that name to `eval`, so `(str("exec(S)"), "int")[1]`
     can run a piece the folder's value leaves out. Reading every piece
     gives a false hit where `str` keeps its meaning, as on a slice of a
-    literal, and the scan accepts that hit. A text that starts with `*`
-    counts as the `(*x,)[0]` that `typing` compiles from it. The star test
-    ignores leading whitespace, but the wrapper keeps the original text,
-    including a trailing comment and newline. Non-star text is stripped.
-    The walk follows each distinct text once in a hint, which bounds its work.
+    literal, and the scan accepts that hit. For typing's strings a leading
+    `*` gives the `(*x,)[0]` form. The star test ignores leading whitespace,
+    but the wrapper keeps the original text, including a trailing comment
+    and newline. The expression parser strips non-star text.
+    The walk follows each distinct expression text once per hint.
     `typing` guards a text only along one recursive path and evaluates it
     again in a sibling position, so this guard rests on another argument:
     the walk's first visit found what the text holds, or marked the hint.
@@ -1040,15 +1050,16 @@ the scan gives exactly the pinned hit, and the scans at `30b0df81` and
   hints share that budget, those inside what a hint runs included, since a
   fresh budget for each nested hint would multiply the work at every level.
   A hint the walk cannot finish reports `dynamic-code` in place of all the
-  walk found, and so does each hint the scan reaches after it, breadth first,
-  that holds an expression, because the budget stays spent. The scan goes on
-  and the module's other checks still report. Those hits are an intended
-  over-approximation: such a hint
-  may run no code at all. A suite the walk finds, run or kept as data, joins
-  the module's code, so the values the checks fold from it count against the
-  module's budget. Past that budget the scan stops with the error, as it does
-  for the same
-  suite in a statement.
+  walk found. Once the budget runs out, each subsequent hint that holds an
+  expression reports too. The scan visits hints breadth first within each
+  tree. It first follows suites from ordinary code calls outside hints,
+  so those suites can exhaust the budget before the enclosing tree's first
+  hint. The module's other checks still report. The scan accepts these
+  conservative hits even on hints that run no code.
+  Every suite the walk finds joins the module's code, even if Python keeps
+  it as data. The values the checks fold from that suite count against the
+  module's budget. Past that budget the scan stops with the same error it
+  gives for the suite in a statement.
   - `test_folder_refuses_results_past_its_limits` checks
     19 expressions past those limits: the folder gives
     no value, and holds under 1 MiB while refusing.
@@ -1097,6 +1108,10 @@ the scan gives exactly the pinned hit, and the scans at `30b0df81` and
     hints each fit the budget, though their combined work would spend it.
     `test_a_failed_hint_keeps_code_found_before_it` keeps a check found in
     module code or an earlier hint when a later walk fails.
+    `test_scan_spends_the_hint_budget_breadth_first_within_each_tree`
+    checks that a class field and a return hint can each precede an
+    earlier parameter hint, and that a suite inside `exec` can spend the
+    budget before a module hint on line 1.
   - `test_folder_runs_each_listed_method_and_builtin` calls each of the
     26 methods and 10 builtins the folder runs (`format` both ways) and
     compares the result with Python's.
@@ -1292,6 +1307,25 @@ the scan gives exactly the pinned hit, and the scans at `30b0df81` and
     `test_a_cached_spelling_still_parses_each_code_calls_raw_literal` keeps
     an `exec` suite's catch-all check when a `ForwardRef` shares its star
     text, in both tuple orders.
+  - `test_scan_parses_each_literal_once_in_a_star_suite` counts one parse
+    each of the raw suite and its nested literal, with a small assignment
+    and with one or eight large assignments. All three scans finish cleanly.
+    `test_scan_keeps_raw_star_arguments_out_of_hint_parts` checks `exec`,
+    `eval` and `compile`. A class alias contributes both a suite reference
+    and an annotation read. A string holding just the alias gives neither.
+    `test_scan_keeps_statement_suites_out_of_annotation_facts` checks that
+    other statements keep their references without adding annotation reads.
+    `test_scan_keeps_typing_stars_in_pieces_of_a_code_argument` checks that
+    both walks still visit the pieces. A bare class in a qualified
+    `typing.ForwardRef` stays trusted in
+    `test_scan_rewrites_a_qualified_forward_ref_star`.
+  - `test_scan_keeps_a_decorated_function_hint_at_the_parts_cap` and
+    `test_scan_keeps_a_subclass_field_at_the_parts_cap` pin the reference
+    at the hint, including a function whose whole hint is a string.
+    `test_scan_counts_the_hint_itself_toward_the_parts_cap` gives 62 and 63
+    plain strings. Only 63 trigger the conservative annotation read or
+    class reference. `test_scan_preserves_other_references_in_a_truncated_hint`
+    keeps a separate name hit on its own line.
   - `test_scan_reads_a_suite_in_a_hint_as_it_reads_one_in_a_statement`
     wraps each spelling and negative in a hint and in an `exec` statement.
     The hint gives every check the statement gives, with two exceptions.
@@ -1308,7 +1342,7 @@ the scan gives exactly the pinned hit, and the scans at `30b0df81` and
   spelling's hits print as exactly `path:line: kind`. The budget error's
   text is checked exactly: the module's path and a fixed phrase.
 - **Limits.** The scan is a heuristic. It reads source as written,
-  before it runs, and what it cannot see falls into four classes:
+  before it runs. Five classes of checks can escape it.
   1. **Values made at run time.** Text built from anything but literals
      (a parameter, a call's result, input, `chr` of a computed code
      point), a module or class reached through a computed `getattr` name
@@ -1339,6 +1373,18 @@ the scan gives exactly the pinned hit, and the scans at `30b0df81` and
      `open(__file__)` or `importlib.resources`.
   4. **Code it does not read**: the excluded modules, OP1's own package,
      scripts, tests and third-party code.
+  5. **Literal code the scan reads differently from Python.** The scan
+     gathers annotation facts from the outer module, so it can miss a
+     read elsewhere of a hint defined inside a literal suite. Outside a
+     hint it parses a hand-built `ForwardRef` as statements and can miss
+     text that starts with whitespace. In a code-call expression inside a
+     hint, the class-info check can miss a class passed through a starred
+     literal argument. For executable bytes the scan uses Latin-1, while
+     Python's source decoder recognises a UTF-8 signature and decodes
+     non-ASCII identifiers.
+     `test_scan_misses_literal_code_that_python_reads_differently`
+     pins all four cases. Each check distinguishes the classes at run time
+     and gives no hit in either prune mode.
 
   So a clean scan is evidence, not proof. Behaviour is checked
   separately, at run time: on the paths the reader runs and §4's identity
@@ -1741,40 +1787,47 @@ Seven invariants hold for the fixes:
 - A pruned scan and an unpruned scan give the same hits on every source.
 - `module_path` agrees with a recursive reference on every chain the
   recursion survives.
-- On its first reading, a working check in a hint reports its own kind down
-  to five levels and `dynamic-code` past them, for every mix of `exec` and
-  `eval`. A spelling already followed keeps that reading, as below.
-- A hint gives every check an `exec` statement gives, with the two
-  exceptions the parity test states.
-- A string a hint evaluates that parses as an expression is never parsed
-  as a suite itself. The hint checks read it, and the scan looks inside it
-  for code calls and further strings. A code call's expression literal
-  also receives the specific checks, without the catch-all; the star form
-  applies to typing's strings and `ForwardRef`, not `eval`, `exec` or
-  `compile` literals.
+- In the depth tests, a working check on its first reading in a hint
+  reports its own kind down to five levels and `dynamic-code` past them,
+  for every mix of `exec` and `eval`. A spelling already followed keeps
+  that reading, as below.
+- On the parity test's corpus a hint gives every check an `exec` statement
+  gives, with the two exceptions the test states.
+- When a hint string spells an expression, the hint checks read it as
+  one. The scan looks inside it for code calls and further strings.
+  A code call's expression literal also receives the specific checks
+  without the catch-all. In a hint, typing's strings and `ForwardRef`
+  take the star rewrite. Both walks leave a starred `eval`, `exec` or
+  `compile` argument to the suite parser, which reads it once. They still
+  read its pieces. The hint checks reuse a single starred expression's
+  tree for class names.
 - Expression roots and their bindings reuse only values retained by a
   successful hint walk. These extra passes fold no new value and spend
   neither budget. Each hint keeps its own successful spelling cache and
   location, and a failed walk drops only its own roots.
 - On the real tree the scan gives exactly the pinned hit.
 
-Reviews scanfix-r1 to scanfix-r3 add four more:
-- The walk through a hint's strings follows at most five levels and each
-  distinct text once, and all of a module's hints spend from one budget.
-  Each level parses each text it holds at most three times. The text comes
-  from the level above or from values that budget lets the folder build, so
+Reviews scanfix-r1 through scanfix-r4 add four more invariants.
+- The code walk follows each distinct expression text once per hint down
+  to five levels. All of a module's hints share one budget. At each level
+  the walk parses each occurrence at most three times, counting attempts
+  as an expression at the call and its argument and as a suite at the call.
+  Only the suite attempt applies to a raw starred argument. Text comes
+  from the level above or from values the budget lets the folder build, so
   the walk ends on every source within a fixed multiple of the module's
-  text and the budget. The walk itself never stops the scan: past its budget,
-  or on a text too deep for the parser, the
-  outermost hint reports `dynamic-code`.
+  text and the budget. If the walk exceeds its budget or reaches a text
+  too deep for the parser, the outermost hint reports `dynamic-code` and
+  the scan continues.
 - A string at a sixth level reports `dynamic-code`, whatever the module
   binds, unless the walk has already followed that text in this hint. In
   that case its first visit found what the text holds, or marked the hint.
 - The walk reads every string in a hint, the pieces of a folded string
   included, so no binding of a name the folder runs hides a literal from it.
-- The hint checks never lose a mention at their 64-part cap. If parts
-  remain unwalked, annotation reads and dispatch registration treat the hint
-  as naming a tracked class, accepting false hits where it names none.
+- When the 64-part cap leaves parts unread, annotation reads and dispatch
+  registration count the hint as naming a tracked class. For hints on
+  untrusted functions and classes the catch-all adds `class-reference`
+  at the hint while keeping other hits. All three checks deliberately
+  accept false hits where the hint names no tracked class.
 
 ### Review scanfix-r1
 
@@ -1914,6 +1967,18 @@ order, and suites kept as data count against the module's budget too. A
 GPT-6.1 Sol fix build wrote these fixes; the main session committed its two files
 unchanged as `57e36517` and reran the host groups and the mutant sweeps
 there. The `57e36517` group below gives the results.
+
+### Review scanfix-r4
+
+Review scanfix-r4 at `e822b858` returned REVISE. The scan now reads a
+raw starred suite once and keeps a conservative class reference when
+the parts cap cuts off a hint the catch-all reads. New tests pin the
+order in which hints spend the budget, the exact cap and the qualified
+`ForwardRef` spelling. The base at `6413d842` already missed hints defined
+inside suites, leading whitespace in standalone `ForwardRef` calls,
+starred class info and executable bytes with a UTF-8 signature. Limit
+class 5 records those differences from Python. The scan supplements the
+behavioural runs that establish condition 2 on the paths they exercise.
 
 ### Commands and results
 
@@ -2344,7 +2409,8 @@ well above the earlier groups':
 - The two Track B holdout-registry modules: 230 passed and 2 skipped. The
   required command plus those two modules, in one process under the
   call-count hook: **1,195 passed, 2 skipped and 1 strict xfail**.
-- Peak RSS was 1.44 GB.
+- Peak RSS was 1.44 GB in the `tests/open_population` run and 1.49 GB in
+  the one-process run.
 - The slowest tests took 99.28 s (the real-tree scan), 25.81 s (a long
   chain) and 13.62 s (the census). By process CPU time, three alternating
   real-tree scans took 23.31 to 23.95 s each at `57e36517` and 22.67 to
@@ -2365,18 +2431,29 @@ well above the earlier groups':
 - The 18 identity configurations pass. With the host at a one-minute load
   near 108, the nine 2100 pairs took 5.09 to 8.19 s each.
 - Against `30b0df81`, pruned and unpruned, the scans give the same hits on
-  all 178 sources of the base corpus. Of the 617 sources this branch adds,
-  nine differ in both modes, each as the tests at `57e36517` require: the
-  new scan keeps the old hits and adds an `annotation-read` hit at the hint
-  checks' 64-part cap. They are the 50- and 1002-level countdowns, the
-  three quines, and the past-budget hint at a class, an argument, a return
-  and an async return.
-- The new scan's pruned and unpruned hits agree on all 795 sources.
+  all 176 sources of the base corpus. This branch adds 619 cases, which hold
+  602 distinct texts. Nine differ in both modes, each as the tests at
+  `57e36517` require: the new scan keeps the old hits and adds an
+  `annotation-read` hit at the hint checks' 64-part cap. They are the 50-
+  and 1002-level countdowns, the three quines, and the past-budget hint at
+  a class, an argument, a return and an async return. Six more cases give
+  no hits to compare, because both scans raise the same error in both
+  modes: `MemoryError` on three and `RecursionError` on three.
+- The new scan's pruned and unpruned results agree on all 795 cases.
+- Review scanfix-r4 found the first version of this comparison mislabelled,
+  and these counts come from a rerun at `e822b858`, whose scan is the one at
+  `57e36517`. The first version took its base corpus from the revision it
+  compared against. It counted two chains this branch adds among the base's
+  sources, and took the ten pruning sources in the form this branch gives
+  them. The groups at `50e7e61c` and `181f40ca` share that error: their 178
+  is 176, and their 579 and 617 are 581 and 619. The scans agree on both
+  chains in all three comparisons, so no listed difference changes. Runs of
+  those two heads against `6413d842` itself matched on all 176 base sources.
 - `op1_run_size.py --sizes 25 100 400`, with its output kept outside the
   repository: all nine workers reconcile 75 periods with zero residuals and
   revaluations, each record's source hashes match the files at
   `57e36517`, and for each size the three modes give §2's projection hash.
-  Peak RSS ranged from 181.0 to 192.8 MB. One-minute loads ran from 41 to
+  Peak RSS ranged from 181.0 to 192.8 MiB. One-minute loads ran from 41 to
   323 across the projection starts, so wall times there are not usable; by
   process CPU time, at 400 people the direct default took 12% of the
   `registry` mode's time and 20% of `direct_emigration`'s. The
