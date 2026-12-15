@@ -2477,6 +2477,81 @@ confirm for every case the suite exercises, and adds no test for it. The
 module came back byte for byte each time. No mutant ran against the real
 tree.
 
+After review scanfix-r4, the main session committed the fix build's test
+module and its own edits to §6 as `e909b2ac`, and ran the checks on the
+host there from 04:03 to 05:33 UTC on 15 December, against base `6413d842`.
+The next commit adds one test, for a gap the mutants below found, and this
+section. Every step ran under the load-check audit hook except the
+one-process run, which had the call-count hook, and the mutants. Each step
+before the mutants started at a one-minute load under 110:
+
+- `tests/open_population`: **897 passed and 1 strict xfail** in 380.47 s,
+  with a peak RSS of 1,325,252,608 bytes for that pytest process. The 36
+  tests added since `57e36517` all sit in `test_stream_injection.py`. The
+  slowest took 105.94 s (the real-tree scan), 25.19 s (a long chain) and
+  23.03 s (the census).
+- The required command plus the two Track B holdout-registry modules, in
+  one process: 1,225 passed, 2 skipped, 1 strict xfail and **6 failed**,
+  with a peak RSS of 1,552,121,856 bytes. This checkout leaves out `runs/`,
+  and all six failures are missing files there. Four tests in
+  `test_birth_evidence_artifact.py` read
+  `runs/first_estimates_birth_evidence_draw0.json`, and two in
+  `test_track_b_holdout_registry_committed.py` read
+  `runs/gate_m6_candidate1_v1.json`. All six passed at `57e36517`, in a
+  checkout that had `runs/`. Neither module has changed since, and neither
+  has the projection code. The hook counted no call to a barred function.
+- Nothing opened a file under a bar, and the pattern line named only
+  `baselines/asfr.py`.
+- `--collect-only -m unit tests/open_population` collects all 898. Black,
+  Ruff and `git diff --check 6413d842` are clean, `git diff --stat
+  6413d842` lists this report and `test_stream_injection.py`, and the
+  sealed-path `git diff --quiet` exits 0.
+- On the real tree the scan gives exactly the pinned hit on all 302
+  modules, as at `e822b858`, and the census pin holds. Pruning keeps
+  934,121 of 2,007,909 nodes. By process CPU time, three alternating scans
+  took 24.80 to 27.12 s each at `e909b2ac` and 24.25 to 28.04 s at
+  `e822b858`.
+- Against `e822b858`, pruned and unpruned, the scans give the same hits on
+  all 176 sources of the base corpus and on the 619 cases this branch adds.
+  Six of those cases give no hits to compare, because both scans raise the
+  same error: `MemoryError` on three and `RecursionError` on three. Against
+  `6413d842` the 176 base sources again agree. Of the 619 added cases, 587
+  differ in each mode, since this branch exists to change them.
+- That corpus holds none of the sources where the two scans differ, so a
+  second comparison generated 14,293 hints and evaluated each in Python to
+  see whether it looks the class up. The base gives no hit that `e909b2ac`
+  drops. Of the hints `e822b858` reported, 1,356 now give no hit, and Python
+  looks the class up in none of them. Another 232 that Python does look up
+  each lose one hit and keep another. Forty that `f8d64f8b` and `7a830f39`
+  reported give none: each is a bare class in a starred `ForwardRef` on a
+  hint nobody reads, which §6 trusts, and `30b0df81` and `e822b858` already
+  gave them none.
+- The projection code and `op1_run_size.py` are byte-identical to those at
+  `57e36517`, so the run-size figures above still hold.
+
+Ninety-three mutants ran at `e909b2ac` after an unmutated control (633
+passed, 2 deselected), under the same cap with the explain phase off.
+Twenty-five are the fix build's, and 68 are the older ones whose text
+survives. Ninety fail a test. The three survivors:
+
+- One keeps a starred text as a raw hint expression when `typing`'s rewrite
+  of it fails. The scan then reports an annotation read where `typing`
+  raises `SyntaxError`, so this was a real gap in the tests, not in the
+  scan. `test_scan_names_no_class_for_a_star_that_typing_refuses` closes it,
+  and the mutant now fails.
+- One changes a default argument that every caller passes, so it changes
+  nothing.
+- One drops the relocation of a code call's expression root
+  (`test_stream_injection.py:1403`), the survivor of the 14 December run.
+  Over 8,000 scans of generated nested hints it gave the same hits as the
+  scan every time, while removing both relocations changed 374. It is
+  equivalent for the reason given above.
+
+With the new test in place, `tests/open_population` gives **900 passed and 1
+strict xfail** in 182.03 s, with a peak RSS of 1,400,979,456 bytes, and
+`--collect-only -m unit` collects 901. No mutant ran against the real tree,
+and the module came back byte for byte each time.
+
 ### Restricted-files statement
 
 The build read `RESTRICTED-FILES.md` at its pinned hash and the

@@ -47,6 +47,7 @@ import subprocess
 import sys
 import textwrap
 import tracemalloc
+import typing
 import warnings
 from collections import deque
 from collections.abc import Iterable
@@ -5046,6 +5047,27 @@ def test_scan_keeps_statement_suites_out_of_annotation_facts(suite):
         hits = scan_sources([_invented(text)], prune=prune)
         assert [(hit.line, hit.kind) for hit in hits] == [
             (2, "class-reference")
+        ], describe(hits)
+
+
+@pytest.mark.parametrize("literal", ("*[R], 0;", "*[R], 0 # note", "*[R],"))
+def test_scan_names_no_class_for_a_star_that_typing_refuses(literal):
+    """typing's rewrite fails on each, so the annotation holds no class."""
+
+    def hinted():
+        pass
+
+    hinted.__annotations__ = {"v": literal}
+    with pytest.raises(SyntaxError):
+        typing.get_type_hints(hinted, {"R": ProjectionRNGRegistry})
+    text = (
+        f"import typing\n{_IMPORT} as R\n"
+        f"def g(v: typing.ForwardRef({literal!r})): pass\ng.__annotations__\n"
+    )
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (3, "class-reference")
         ], describe(hits)
 
 
