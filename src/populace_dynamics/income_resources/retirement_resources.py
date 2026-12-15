@@ -4,9 +4,10 @@ Invariants: values lie between zero and the balance; no current lump-sum
 access gives zero; a fund reachable only by leaving the current job gives
 zero; ineligible spouse/parent funds give zero for deeming; increasing a
 deductible penalty cannot increase value; ordinary taxes never reduce
-value. Invalid inputs and unresolved periodic-payment cases raise, and so
-does an amount a float can't hold exactly, because rounding it up could
-value the fund above its balance.
+value; the value is the float nearest the exact difference. Invalid
+inputs and unresolved periodic-payment cases raise. So does an amount
+that isn't a plain int or float, or that a float can't hold exactly,
+because rounding it up could value the fund above its balance.
 
 The caller supplies current access, including any change after electing
 periodic payments, and handles month-of-availability timing (B and C.3).
@@ -28,9 +29,10 @@ All functions use caller inputs only and read no person records.
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass
 from enum import Enum
-from numbers import Real
+from fractions import Fraction
 
 
 class AdditionalTaxTreatment(str, Enum):
@@ -68,18 +70,15 @@ class RetirementFundAssessment:
     reason: str
 
 
-def _nonnegative_amount(value: float, name: str) -> float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, Real)
-        or not math.isfinite(value)
-        or value < 0
-    ):
-        raise ValueError(f"{name} must be a finite nonnegative amount")
-    amount = float(value)
-    if amount != value:
+def _nonnegative_amount(value: float, name: str) -> Fraction:
+    """Return a plain int or float exactly; refuse every other type."""
+    if type(value) is not int and type(value) is not float:
+        raise ValueError(f"{name} must be a plain int or float")
+    if not 0 <= value < math.inf:
+        raise ValueError(f"{name} must be finite and nonnegative")
+    if value > sys.float_info.max or float(value) != value:
         raise ValueError(f"{name} must convert to a float exactly")
-    return amount
+    return Fraction(value)
 
 
 def assess_retirement_fund(
@@ -174,7 +173,7 @@ def assess_retirement_fund(
         AdditionalTaxTreatment.DEDUCT_AS_EARLY_WITHDRAWAL_PENALTY
     ):
         deductible += additional_tax
-    return assessment(max(0.0, gross - deductible), "available_lump_sum")
+    return assessment(float(max(gross - deductible, 0)), "available_lump_sum")
 
 
 def retirement_fund_countable_value(**kwargs: object) -> float:

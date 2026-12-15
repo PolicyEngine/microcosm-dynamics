@@ -7,9 +7,12 @@ are invented and contain no population observations.
 """
 
 import json
+import math
 from datetime import date
+from fractions import Fraction
 from pathlib import Path
 
+import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -34,6 +37,22 @@ PARAMETERS = (
     / "rmd"
     / "parameters.json"
 )
+
+
+def exact_quotient(balance, divisor):
+    """Divide by the printed divisor, which carries one decimal place."""
+    return Fraction(balance) * 10 / round(divisor * 10)
+
+
+def assert_nearest_float(result, exact):
+    """No float lies closer to the exact amount than the result does."""
+    assert type(result) is float
+    miss = abs(Fraction(result) - exact)
+    for neighbor in (
+        math.nextafter(result, -math.inf),
+        math.nextafter(result, math.inf),
+    ):
+        assert miss <= abs(Fraction(neighbor) - exact)
 
 
 @pytest.mark.parametrize(
@@ -134,7 +153,7 @@ def test_irs_owner_examples(year, spouse, divisor, rounded):
         spouse_age=spouse,
         sole_spouse_beneficiary=True,
     )
-    assert result == 100_000 / divisor
+    assert_nearest_float(result, exact_quotient(100_000, divisor))
     assert round(result) == rounded
 
 
@@ -169,7 +188,7 @@ def test_irs_2013_justin_example():
 
 
 def test_ten_year_spouse_boundary():
-    """26 CFR 1.401(a)(9)-5(d): spouse must be >10 years younger."""
+    """26 CFR 1.401(a)(9)-5(c)(2)(i) sets the sole-spouse threshold."""
     assert rmd_divisor(
         2026, 75, spouse_age=65, sole_spouse_beneficiary=True
     ) == rmd_divisor(2026, 75)
@@ -211,11 +230,12 @@ def test_divisor_follows_each_rule_for_every_couple():
     beneficiary (TD 8987, 1.401(a)(9)-5 A-4(b)(1)). From 2025, it uses
     Joint when that spouse is more than ten years younger and Uniform
     otherwise (TD 10001, 1.401(a)(9)-5(c)). The two rules give different
-    divisors only for the ten couples at the end.
+    divisors only for the ten couples in the last assertion. The two
+    periods tie for ten other couples in the tables from 2022.
     """
     tables = json.loads(PARAMETERS.read_text())
     disputed = tables["disputed_historical_joint_cell"]
-    joint_shorter = set()
+    joint_shorter, ties_from_2022 = set(), set()
     for year, edition in (
         (2003, "2003"),
         (2021, "2003"),
@@ -235,6 +255,9 @@ def test_divisor_follows_each_rule_for_every_couple():
                     expected = joint if younger else uniform
                 if younger and joint < uniform:
                     joint_shorter.add((edition, int(age), int(spouse)))
+                if younger and joint == uniform and edition == "2022":
+                    ties_from_2022.add((int(age), int(spouse)))
+                assert younger or joint <= uniform
                 assert (
                     rmd_divisor(
                         year,
@@ -245,6 +268,7 @@ def test_divisor_follows_each_rule_for_every_couple():
                     )
                     == expected
                 ), (year, age, spouse)
+    assert len(ties_from_2022) == 10
     assert joint_shorter == {
         ("2003", age, spouse)
         for age in range(117, 121)
@@ -341,7 +365,7 @@ def test_designated_roth_transition_preserves_2023_obligation():
 
 INVENTED_BALANCES = st.one_of(
     st.floats(min_value=0, max_value=1e15, allow_nan=False),
-    st.integers(0, 2**63),
+    st.integers(0, 2**63).map(lambda dollars: int(float(dollars))),
 )
 
 
@@ -420,20 +444,64 @@ def test_distribution_date_balance_caps_the_amount(
     )
 
 
-def test_distribution_date_cap_keeps_a_large_integer_exact():
-    """A float can't hold this invented balance and would round it up."""
-    invented_balance = 2**53 + 3
-    assert float(invented_balance) > invented_balance
+@pytest.mark.parametrize(
+    "name", ["prior_year_end_balance", "distribution_date_balance"]
+)
+@pytest.mark.parametrize(
+    "invented,message",
+    [
+        (2**53 + 1, "convert to a float exactly"),
+        (2**53 + 3, "convert to a float exactly"),
+        (10**400, "convert to a float exactly"),
+        (np.int64(100_000), "plain int or float"),
+        (np.uint8(100), "plain int or float"),
+        (np.float64(100_000), "plain int or float"),
+        (Fraction(100_000), "plain int or float"),
+        (True, "plain int or float"),
+        (-1, "finite and nonnegative"),
+        (float("nan"), "finite and nonnegative"),
+        (float("inf"), "finite and nonnegative"),
+    ],
+)
+def test_balance_the_function_cannot_hold_exactly_raises(
+    name, invented, message
+):
+    """A float would round 2**53 + 3 up, above the balance itself.
+
+    NumPy compares an integer with a float by rounding the integer, so
+    the function refuses NumPy scalars before it compares anything.
+    """
+    balances = {
+        "prior_year_end_balance": 100_000,
+        "distribution_date_balance": 100_000,
+    }
+    with pytest.raises(ValueError, match=f"{name} must.*{message}"):
+        required_minimum_distribution(
+            age=75,
+            year=2026,
+            account_type="traditional_ira",
+            birth_date=date(1951, 1, 1),
+            **(balances | {name: invented}),
+        )
+
+
+def test_whole_dollar_quotient_stays_whole():
+    """An invented $6,150 over 24.6 is $250.
+
+    The float nearest 24.6 differs from it, and dividing by that float
+    gives a different amount.
+    """
+    assert 6_150 / 24.6 != 250
     assert (
         required_minimum_distribution(
-            2**63,
+            6_150,
             75,
             2026,
             "traditional_ira",
             birth_date=date(1951, 1, 1),
-            distribution_date_balance=invented_balance,
+            distribution_date_balance=6_150,
         )
-        == invented_balance
+        == 250
     )
 
 
@@ -451,12 +519,15 @@ def test_distribution_date_cap_differential(
 ):
     """When an amount is due, it is the lesser of quotient and balance."""
     reading = "irs_publication_63_0"
-    quotient = invented_balance / rmd_divisor(
-        year,
-        age,
-        spouse_age=spouse,
-        sole_spouse_beneficiary=sole,
-        historical_joint_table_reading=reading,
+    quotient = exact_quotient(
+        invented_balance,
+        rmd_divisor(
+            year,
+            age,
+            spouse_age=spouse,
+            sole_spouse_beneficiary=sole,
+            historical_joint_table_reading=reading,
+        ),
     )
     result = required_minimum_distribution(
         invented_balance,
@@ -473,7 +544,7 @@ def test_distribution_date_cap_differential(
     if invented_distribution_balance < quotient:
         assert result == invented_distribution_balance
     else:
-        assert result == quotient
+        assert_nearest_float(result, quotient)
 
 
 @settings(deadline=None)
@@ -543,7 +614,9 @@ def test_balance_divisor_differential(year, age):
         distribution_year=year,
     )
     if year >= beginning.year - 1 and year not in (2009, 2020):
-        assert result == invented_balance / rmd_divisor(year, age)
+        assert_nearest_float(
+            result, exact_quotient(invented_balance, rmd_divisor(year, age))
+        )
     else:
         assert result == 0
 

@@ -5,22 +5,33 @@ and the balance on the distribution date; the reciprocal divisor never
 falls with age within a table except for the explicitly named, disputed
 literal-CFR cell at owner 97/spouse 20; the IRS-publication reading
 restores monotonicity there; applicable age never falls with birth year;
-lifetime-exempt accounts always owe zero; unsupported years, ages,
-account types and unresolved choices raise.
+lifetime-exempt accounts always owe zero; an RMD is the float nearest the
+exact quotient or balance; unsupported years, ages, account types,
+unresolved choices and balances a float can't hold exactly raise.
 
 Coverage: distribution years 2003 onward under the captured law, owner
 ages 0--120, table owner ages 70--120 before 2022 (72--120 thereafter),
-and Joint spouse ages 0--120. Beneficiary and
-DB-annuity RMDs, special pre-1987 403(b) balances and QLAC adjustments
-are outside coverage: callers must supply an ordinary DC/IRA balance.
-Amounts for an employee whose vested benefit fell short of an RMD are
-outside coverage too. Treasury limits that year's amount to the vested
-part and adds the shortfall to the next year's (26 CFR
-1.401(a)(9)-5(g)(1); A-8 of TD 8987's version). These functions assume
-no shortfall, this year or earlier.
-Callers pass one IRA, one 403(b) contract or one plan's balance at a
-time, because Treasury requires a separate calculation for each IRA and
-each 403(b) contract (26 CFR 1.408-8(e) and 1.403(b)-6(e)(7)).
+and Joint spouse ages 0--120. These functions take no input for four
+kinds of account, so callers must exclude them:
+
+* beneficiaries' accounts and special pre-1987 403(b) balances;
+* DB annuities, QLACs, and accounts whose owner used part of the balance
+  to buy an annuity (26 CFR 1.401(a)(9)-5(a)(5) and 1.408-8(e)(1)(ii));
+* plan accounts whose vested part fell short of an RMD, this year or
+  earlier. Treasury limits that year's amount to the vested part and
+  adds the shortfall to the next year's (26 CFR 1.401(a)(9)-5(g)(1);
+  A-8 of TD 8987's version);
+* accounts from which a trustee sent money to another plan or IRA after
+  the prior year-end and before the distribution. The owner must still
+  take the amount figured on the balance before the transfer (26 CFR
+  1.401(a)(9)-7(c)(1) and 1.408-8(d)(4); A-3 and A-8 of TD 8987's
+  versions), and the cap here would cut it.
+
+Callers pass one balance per call: one IRA's, one 403(b) contract's, or
+an employee's combined balance under one other plan. Treasury requires a
+separate calculation for each IRA and each 403(b) contract (26 CFR
+1.408-8(e) and 1.403(b)-6(e)(7)), and combines an employee's accounts
+under any other plan (1.401(a)(9)-5(b)(1); 1.401(a)(9)-8 A-2 of TD 8987).
 The result belongs to the distribution year, even when the first payment
 is deferred to April 1 of the following year. It does not add that deferred
 payment to the following year's obligation. See the versioned research
@@ -37,8 +48,10 @@ from __future__ import annotations
 import calendar
 import json
 import math
+import sys
 from datetime import date
 from enum import Enum
+from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
 
@@ -78,14 +91,15 @@ def _flag(value: bool, name: str) -> None:
         raise ValueError(f"{name} must be bool")
 
 
-def _balance(value: float, name: str) -> None:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or value < 0
-    ):
-        raise ValueError(f"{name} must be a finite nonnegative number")
+def _balance(value: float, name: str) -> Fraction:
+    """Return a plain int or float exactly; refuse every other type."""
+    if type(value) is not int and type(value) is not float:
+        raise ValueError(f"{name} must be a plain int or float")
+    if not 0 <= value < math.inf:
+        raise ValueError(f"{name} must be finite and nonnegative")
+    if value > sys.float_info.max or float(value) != value:
+        raise ValueError(f"{name} must convert to a float exactly")
+    return Fraction(value)
 
 
 def _dob(value: date) -> None:
@@ -218,9 +232,9 @@ def rmd_divisor(
     spouse beneficiary (26 CFR 1.401(a)(9)-5 A-4(b)(1), TD 8987). From
     2025, it uses Joint when that spouse is more than ten years younger
     (1.401(a)(9)-5(c)(2)(i), TD 10001). The function applies one
-    expression to both. In the tables from 2022, Joint exceeds Uniform
-    for every spouse more than ten years younger, and Joint exceeds
-    Uniform for no other spouse in either edition.
+    expression to both. In the tables from 2022, Joint never falls below
+    Uniform for a spouse more than ten years younger. For any other
+    spouse, Joint never exceeds Uniform in either edition.
     """
     _integer(year, "year", 2003, 9998)
     _integer(age, "age", 0, 120)
@@ -273,7 +287,11 @@ def required_minimum_distribution(
         HistoricalJointTableReading | str | None
     ) = None,
 ) -> float:
-    """Compute the owner's distribution-year obligation without rounding.
+    """Return the float nearest the owner's exact obligation for the year.
+
+    Before calling, exclude the accounts the module docstring lists. This
+    function takes no vesting, annuity or transfer history, so it can't
+    detect them and would return a wrong amount without an error.
 
     Treasury never lets the amount exceed the entire account balance on
     the date of the distribution (26 CFR 1.401(a)(9)-5(a)(1); A-1(a) of
@@ -297,8 +315,10 @@ def required_minimum_distribution(
         raise ValueError(
             "age must equal birthday age in the distribution year"
         )
-    _balance(prior_year_end_balance, "prior_year_end_balance")
-    _balance(distribution_date_balance, "distribution_date_balance")
+    prior = _balance(prior_year_end_balance, "prior_year_end_balance")
+    available = _balance(
+        distribution_date_balance, "distribution_date_balance"
+    )
     # Validate even arguments that an exemption or waiver will render unused.
     _flag(sole_spouse_beneficiary, "sole_spouse_beneficiary")
     if spouse_age is not None:
@@ -326,4 +346,5 @@ def required_minimum_distribution(
         sole_spouse_beneficiary=sole_spouse_beneficiary,
         historical_joint_table_reading=historical_joint_table_reading,
     )
-    return min(prior_year_end_balance / divisor, distribution_date_balance)
+    # Both tables print tenths, which a float divisor only approximates.
+    return float(min(prior / Fraction(str(divisor)), available))

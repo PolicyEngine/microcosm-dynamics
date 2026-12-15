@@ -5,7 +5,9 @@ Source citations identify statutory rules or IRS guidance, not observed data.
 """
 
 from datetime import date, datetime, timedelta
+from fractions import Fraction
 
+import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -29,6 +31,7 @@ def test_includible_amount_only():
     """72(t)(1): 10% of includible income, independent of gross withdrawal."""
     assert early_distribution_tax(4_000, **INVENTED_BASE) == 400
     assert early_distribution_tax(0, **INVENTED_BASE) == 0
+    assert early_distribution_tax(3, **INVENTED_BASE) == 0.3 != 3 * 0.10
 
 
 def test_exact_half_birthday():
@@ -265,9 +268,13 @@ def test_simple_rate_changes_on_second_anniversary(
         "account_type": "simple_ira",
         "simple_participation_date": date(participation_year, month, day),
     }
-    assert early_distribution_tax(amount, **kwargs) == amount * 0.10
+    assert early_distribution_tax(amount, **kwargs) == float(
+        Fraction(amount) / 10
+    )
     kwargs["distribution_date"] = anniversary - timedelta(days=1)
-    assert early_distribution_tax(amount, **kwargs) == amount * 0.25
+    assert early_distribution_tax(amount, **kwargs) == float(
+        Fraction(amount) / 4
+    )
 
 
 @settings(deadline=None)
@@ -402,11 +409,22 @@ def test_incomplete_or_uncovered_facts_refuse(changes):
 
 
 @pytest.mark.parametrize(
-    "amount", [-1, float("nan"), float("inf"), True, "100"]
+    "amount,message",
+    [
+        (-1, "finite and nonnegative"),
+        (float("nan"), "finite and nonnegative"),
+        (float("inf"), "finite and nonnegative"),
+        (True, "plain int or float"),
+        ("100", "plain int or float"),
+        (np.int64(100), "plain int or float"),
+        (np.float64(100), "plain int or float"),
+        (2**53 + 1, "convert to a float exactly"),
+        (10**400, "convert to a float exactly"),
+    ],
 )
-def test_invalid_includible_amount_refuses(amount):
+def test_invalid_includible_amount_refuses(amount, message):
     """72(t)(1): a missing, nonfinite or negative tax base is not zero."""
-    with pytest.raises(ValueError, match="finite and nonnegative"):
+    with pytest.raises(ValueError, match=message):
         early_distribution_tax(amount, **INVENTED_BASE)
 
 

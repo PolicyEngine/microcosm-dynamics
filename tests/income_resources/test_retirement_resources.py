@@ -5,6 +5,7 @@ penalty; its dollar penalty and owner age below are explicitly invented.
 No fixture or generated input describes a survey record or real account.
 """
 
+import math
 from fractions import Fraction
 
 import numpy as np
@@ -153,8 +154,23 @@ def test_value_bounds_and_numeric_assessment_differential(
         "additional_tax_treatment": treatment,
     }
     result = assess_retirement_fund(**kwargs)
-    assert 0 <= result.countable_value <= balance * access_fraction <= balance
-    assert retirement_fund_countable_value(**kwargs) == result.countable_value
+    value = result.countable_value
+    assert type(value) is float
+    assert 0 <= value <= balance * access_fraction <= balance
+    assert retirement_fund_countable_value(**kwargs) == value
+    exact = Fraction(balance * access_fraction) - Fraction(penalty)
+    if treatment == AdditionalTaxTreatment.DEDUCT_AS_EARLY_WITHDRAWAL_PENALTY:
+        exact -= Fraction(additional_tax)
+    if exact <= 0:
+        assert value == 0
+    else:
+        for neighbor in (
+            math.nextafter(value, -math.inf),
+            math.nextafter(value, math.inf),
+        ):
+            assert abs(Fraction(value) - exact) <= abs(
+                Fraction(neighbor) - exact
+            )
 
 
 @settings(deadline=None)
@@ -269,10 +285,23 @@ def test_ordinary_taxes_never_reduce_value(taxes):
     ],
 )
 @pytest.mark.parametrize(
-    "invalid", [-1, float("nan"), float("inf"), True, "1"]
+    "invalid,message",
+    [
+        (-1, "finite and nonnegative"),
+        (float("nan"), "finite and nonnegative"),
+        (float("inf"), "finite and nonnegative"),
+        (True, "plain int or float"),
+        ("1", "plain int or float"),
+        (np.uint8(100), "plain int or float"),
+        (np.int64(2**53 + 3), "plain int or float"),
+        (np.uint64(2**53 + 3), "plain int or float"),
+        (np.float64(100), "plain int or float"),
+        (Fraction(1, 3), "plain int or float"),
+    ],
 )
-def test_invalid_amounts_raise(name, invalid):
-    with pytest.raises(ValueError, match="finite nonnegative"):
+def test_invalid_amounts_raise(name, invalid, message):
+    """In uint8, 100 - 150 is 206, so the function takes no NumPy scalar."""
+    with pytest.raises(ValueError, match=f"{name} must.*{message}"):
         assess_retirement_fund(**{**INVENTED_BASE, name: invalid})
 
 
@@ -315,7 +344,7 @@ def test_age_above_coverage_raises():
         "owner_age",
     ],
 )
-@pytest.mark.parametrize("invented", [2**53 + 3, 2**53 + 1, Fraction(1, 3)])
+@pytest.mark.parametrize("invented", [2**53 + 3, 2**53 + 1, 10**400])
 def test_amount_a_float_cannot_hold_raises(name, invented):
     """Rounding 2**53 + 3 up would value a fund $1 above its balance."""
     with pytest.raises(ValueError, match=f"{name} must convert"):
@@ -338,14 +367,24 @@ def test_whole_dollar_value_never_exceeds_the_balance(balance):
         assert retirement_fund_countable_value(**invented) == balance
 
 
-def test_unsigned_integers_do_not_wrap():
-    """In uint8, 100 - 150 is 206, which would exceed the balance."""
+def test_two_deductions_leave_the_last_dollar():
+    """Added as floats, the invented deductions round up to the balance."""
+    balance, penalty, tax = (
+        9_007_199_254_741_020,
+        8_106_479_329_266_917,
+        900_719_925_474_102,
+    )
+    assert float(penalty) + float(tax) == balance
     invented = {
         **INVENTED_BASE,
-        "balance": np.uint8(100),
-        "early_withdrawal_penalty": np.uint8(150),
+        "balance": balance,
+        "early_withdrawal_penalty": penalty,
+        "additional_tax_amount": tax,
+        "additional_tax_treatment": (
+            AdditionalTaxTreatment.DEDUCT_AS_EARLY_WITHDRAWAL_PENALTY
+        ),
     }
-    assert retirement_fund_countable_value(**invented) == 0
+    assert retirement_fund_countable_value(**invented) == 1
 
 
 def test_access_exceeding_balance_raises():

@@ -21,7 +21,8 @@ in force on the distribution date.
 Invariants, checked beside statutory examples with invented inputs:
 
 * The additional tax is between zero and 25 percent of the includible
-  amount and is linear in that amount for fixed eligibility facts.
+  amount and is linear in that amount for fixed eligibility facts, up to
+  rounding: the function returns the float nearest the exact tax.
 * Attaining 59 years and six calendar months eliminates this tax.
 * A covered exception eliminates the tax, including the SIMPLE rate.
 * Employer separation exemptions never apply to IRAs; separation in the
@@ -30,6 +31,8 @@ Invariants, checked beside statutory examples with invented inputs:
   participation anniversary, never before it.
 * Unsupported years, dates, accounts, exceptions and incomplete or
   inconsistent eligibility facts raise rather than implying eligibility.
+  So does an amount that isn't a plain int or float, or that a float
+  can't hold exactly.
 
 Sources: 26 U.S.C. 72(t)(1), (2)(A)(i)--(v), (3), (4), (6), (9), (10);
 402A and its effective-date note; 408A(d)(3)(F);
@@ -42,9 +45,11 @@ retirement_rules_v1/early_distribution research note.
 from __future__ import annotations
 
 import math
+import sys
 from calendar import monthrange
 from datetime import date
 from enum import Enum
+from fractions import Fraction
 from types import MappingProxyType
 
 __all__ = [
@@ -173,13 +178,17 @@ def early_distribution_tax(
     employer maintained under section 408(p)(2) (section 72(t)(6)(A)).
     Don't count participation in another employer's arrangement.
     """
-    if (
-        isinstance(includible_amount, bool)
-        or not isinstance(includible_amount, (int, float))
-        or not math.isfinite(includible_amount)
-        or includible_amount < 0
+    if type(includible_amount) is not int and (
+        type(includible_amount) is not float
     ):
+        raise ValueError("includible_amount must be a plain int or float")
+    if not 0 <= includible_amount < math.inf:
         raise ValueError("includible_amount must be finite and nonnegative")
+    if (
+        includible_amount > sys.float_info.max
+        or float(includible_amount) != includible_amount
+    ):
+        raise ValueError("includible_amount must convert to a float exactly")
     birth_date = _require_date(birth_date, "birth_date")
     distribution_date = _require_date(distribution_date, "distribution_date")
     if not 2002 <= distribution_date.year <= 2026:
@@ -296,9 +305,9 @@ def early_distribution_tax(
         birth_date, 59 * 12 + 6
     ):
         return 0.0
-    rate = 0.10
+    rate = Fraction(1, 10)
     if account_type == "simple_ira" and distribution_date < _months_after(
         simple_participation_date, 24
     ):
-        rate = 0.25
-    return includible_amount * rate
+        rate = Fraction(1, 4)
+    return float(Fraction(includible_amount) * rate)

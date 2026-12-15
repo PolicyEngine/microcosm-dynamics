@@ -3,16 +3,29 @@
 This rule covers ordinary owner-held IRA and employer DC balances for
 distribution years from 2003 under the captured law. It excludes inherited
 accounts, DB annuities, special pre-1987 403(b) balances, and QLAC or partial
-annuitization adjustments. It also excludes employer-plan amounts when the
-employee's vested benefit fell short of an RMD, this year or earlier.
-Treasury then requires only the vested part for that year and adds the
-shortfall to the next year's amount (26 CFR 1.401(a)(9)-5(g)(1); A-8 of
-TD 8987's version).
+annuitization adjustments. It also excludes two kinds of account whose history
+the functions don't take as input:
+
+- An employer-plan account whose vested part fell short of an RMD, this year
+  or earlier. Treasury then requires only the vested part for that year and
+  adds the shortfall to the next year's amount (26 CFR 1.401(a)(9)-5(g)(1);
+  A-8 of TD 8987's version).
+- An account from which a trustee sent money to another plan or IRA after the
+  prior year-end and before the distribution. The owner can't count the
+  transfer as a distribution and must still take the amount figured on the
+  balance before it (26 CFR 1.401(a)(9)-7(c)(1) and 1.408-8(d)(4); A-3 and
+  A-8 of TD 8987's versions). The balance left after the transfer would cap
+  that amount too low.
 
 The caller supplies the adjusted prior year-end balance and the balance on
-the distribution date. Treasury requires a separate calculation for each IRA
-and each 403(b) contract (26 CFR 1.408-8(e) and 1.403(b)-6(e)(7)), so the
-caller passes one at a time. Complete primary-source captures accompany the
+the distribution date. The adjustments include a rollover or transfer that
+was still outstanding at year-end, which counts in the receiving account.
+Treasury requires a separate calculation for each IRA and each 403(b)
+contract (26 CFR 1.408-8(e) and 1.403(b)-6(e)(7)), so the caller passes one
+at a time. Treasury combines an employee's accounts under any other plan
+(1.401(a)(9)-5(b)(1); TD 8987, 1.401(a)(9)-8 A-2). The caller adds those
+balances first and leaves out a designated Roth account from 2024
+(1.401(a)(9)-5(b)(3)). Complete primary-source captures accompany the
 extracted owner table rows in `parameters.json`; `build_parameters.py`
 reproduces them.
 
@@ -73,7 +86,8 @@ The amount is the prior year-end balance divided by the divisor, and it
 never exceeds the entire account balance on the date of the distribution.
 TD 8987 states that cap in 26 CFR 1.401(a)(9)-5 A-1(a), and TD 10001 in
 1.401(a)(9)-5(a)(1). The function requires that balance from the caller
-and assumes the owner takes the year's amount in one distribution.
+and assumes the owner takes the year's amount in one distribution. It divides
+in exact fractions and returns the nearest float.
 
 Roth IRAs have no owner lifetime RMD (IRC 408A(c)(4), also captured by
 the early-distribution sublayer). SECURE 2.0 §325 exempts designated Roth
