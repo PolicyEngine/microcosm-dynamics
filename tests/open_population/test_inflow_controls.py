@@ -9,12 +9,13 @@ import math
 import sys
 from collections import UserDict
 from dataclasses import FrozenInstanceError
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from pandas.testing import assert_frame_equal
 
@@ -62,6 +63,9 @@ YEAR = 3210
 BIG = 2**53 + 1
 TINY = float.fromhex("0x1p-1074")
 HUGE = sys.float_info.max
+# This value rounds to one but lies above it.
+ABOVE_ONE = 1 + Fraction(1, 2**60)
+CODES = ("peinusyr", "prcitshp", "penatvty")
 LPR, OTHER = "lpr", "temporary_or_unlawfully_present"
 AREA = ControlUniverse.SOCIAL_SECURITY_AREA
 ROSTER = ControlUniverse.RESIDENT_ROSTER
@@ -104,10 +108,23 @@ def _read(tmp_path, content, **overrides):
     return read_va2(path, **(kwargs | overrides))
 
 
-def test_reader_pins_once_and_keeps_reporting_columns(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "header,row",
+    [
+        (HEADER, ROW),
+        (
+            "year,alternative,other_outflow,other_inflow,total_net,other_net,"
+            "lpr_outflow,lpr_inflow,lpr_net,lpr_adjustments,other_adjustments",
+            "3210,history,8,7,-11,-10,3,2.5,-6,-5,-9",
+        ),
+    ],
+)
+def test_reader_pins_once_and_keeps_reporting_columns(
+    tmp_path, monkeypatch, header, row
+):
     """Round-trip independent columns without assuming a net identity."""
     content = (
-        f"{HEADER}\r\n{ROW}\r\n{ROW.replace('3210', '3211')}\r\n".encode()
+        f"{header}\r\n{row}\r\n{row.replace('3210', '3211')}\r\n".encode()
     )
     original = Path.read_bytes
     calls = []
@@ -181,12 +198,19 @@ def test_selects_only_requested_rows_and_keeps_integer_years(
 @given(
     flows=st.lists(st.integers(0, 500), min_size=4, max_size=4),
     reports=st.lists(st.integers(-300, 300), min_size=5, max_size=5),
+    order=st.permutations(range(11)),
 )
-def test_only_the_requested_flow_columns_size_each_component(flows, reports):
+def test_only_the_requested_flow_columns_size_each_component(
+    flows, reports, order
+):
+    def reorder(fields):
+        return ",".join(str(fields[i]) for i in order)
+
     a, b, c, d = flows
     amounts = [a, b, *reports[:2], c, d, *reports[2:]]
-    text = ",".join(map(str, amounts))
-    content = f"{HEADER}\n{YEAR},history,{text}".encode()
+    header = reorder(HEADER.split(","))
+    row = reorder([YEAR, "history", *amounts])
+    content = f"{header}\n{row}".encode()
     table = VA2Table(content, "history", _digest(content), SOURCE)
     assert list(table.rows[YEAR].values()) == amounts
     assert table.inflow() == ComponentControls(
@@ -504,10 +528,10 @@ def test_stayer_control_survives_exactly_once(donor, amount, share):
 
 @settings(max_examples=20, deadline=None, derandomize=True)
 @given(donor=_pools(), amount=_AMOUNTS, share=_SHARES)
-def test_raw_stayer_control_fails_the_same_survival_check(
+def test_raw_positive_stayer_control_undercounts_below_unit_survival(
     donor, amount, share
 ):
-    """Every generated pool has strictly positive mortality on positive mass."""
+    """Use a positive control and a pool with mean survival below one."""
     raw = build_entrant_schedule(
         donor, {YEAR: amount}, allocator=SyntheticPersonIdAllocator(10)
     )
@@ -539,9 +563,10 @@ def test_mixed_exposure_uses_weighted_joint_survival(donor, a, b, x, y, share):
 @given(
     donor=_pools(), a=_AMOUNTS, b=_AMOUNTS, x=_SHARES, y=_SHARES, share=_SHARES
 )
-def test_full_exposure_is_raw_and_increasing_exposure_reduces_schedule(
+def test_schedule_is_nonincreasing_in_exposure_and_raw_at_full_exposure(
     donor, a, b, x, y, share
 ):
+    """Positive controls and mean survival below one give a strict drop here."""
     controls = _controls(a, b)
     assert _size(donor, controls, _bridge(1, 1, share)) == controls.total(YEAR)
     lower, upper = sorted((x, y))
@@ -550,6 +575,18 @@ def test_full_exposure_is_raw_and_increasing_exposure_reduces_schedule(
     assert high >= low >= a + b
     if lower < upper:
         assert high > low
+
+
+@settings(max_examples=6, deadline=None, derandomize=True)
+@given(x=_SHARES)
+@example(x=0)
+@example(x=0.25)
+@example(x=1)
+def test_unit_survival_keeps_the_raw_control_at_every_exposure(x):
+    donor = _donor([(1, 0, 0)])
+    frame = _frame(donor, _controls(), _bridge(x))
+    assert frame.weight.tolist() == [1000]
+    assert _year_end(frame, donor, 0.5) == 1
 
 
 @settings(max_examples=12, deadline=None, derandomize=True)
@@ -682,7 +719,7 @@ def test_conventions_have_no_defaults(constructor, names):
         {"": 0},
         {False: 0},
         _Repeated({LPR: 1}),
-        *({LPR: item} for item in [*INVALID, -TINY, 1.001]),
+        *({LPR: item} for item in [*INVALID, -TINY, 1.001, ABOVE_ONE]),
     ],
 )
 def test_timing_rejects_invalid_exposures(values):
@@ -723,10 +760,15 @@ def test_timing_needs_a_source_exit_convention_and_each_component():
         range(2**80),
         pd.DataFrame({"p": [0, 0, 0]}),
         {0: 0, 1: 0, 2: 0},
+        {0.0: 0, 0.5: 0, 1.0: 0},
+        {0.0, 0.5, 1.0},
         "000",
         b"000",
         np.ma.array([0, 0, 0], mask=[False, False, True]),
-        *([0, 0.5, item] for item in [*INVALID, -TINY, 1.001, 1j, [0]]),
+        *(
+            [0, 0.5, item]
+            for item in [*INVALID, -TINY, 1.001, ABOVE_ONE, 1j, [0]]
+        ),
     ],
 )
 def test_probabilities_require_one_real_unit_value_per_donor(name, value):
@@ -735,6 +777,20 @@ def test_probabilities_require_one_real_unit_value_per_donor(name, value):
         _size(
             _donor(), _controls(), _bridge(1, 1, 0), **{name: lambda *_: value}
         )
+
+
+def test_series_risks_follow_donor_order_regardless_of_index():
+    donor = _donor().assign(invented_exit=0)
+    risks = pd.Series([0, 1, 1], index=[2, 1, 0])
+    assert (
+        _size(
+            donor,
+            _controls(),
+            _bridge(),
+            mortality_probability=lambda *_: risks,
+        )
+        == 3
+    )
 
 
 @pytest.mark.parametrize(
@@ -759,6 +815,54 @@ def test_zero_survival_only_supports_full_exposure(column):
 def test_zero_risks_do_not_magnify_roundoff_in_donor_proportions():
     donor = _donor([(1, 0, 0), (6, 0, 0), (15, 0, 0), (0, 1, 1)])
     assert _size(donor, _controls(HUGE), _bridge()) == HUGE
+
+
+def test_a_rounded_total_weight_cannot_lift_survival_above_one():
+    weights = np.array([2.0**53, 1.0, 1.0, 1.0])
+    assert math.fsum(weights / weights.sum()) > 1
+    donor = _donor([(2**53, TINY, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)])
+    assert _size(donor, _controls(HUGE), _bridge()) == HUGE
+
+
+def test_ordinary_survival_uses_the_sealed_donor_proportions():
+    donor = _donor([(1, 0.5, 0), (2, 0, 0)])
+    schedule = _builder(donor, _controls(), _bridge())(
+        SyntheticPersonIdAllocator(1)
+    )
+    record = schedule.provenance["timing_bridge"]
+    expected = math.fsum([1 / 6, 2 / 3])
+    assert expected != 5 / 6
+    assert record["mean_entry_year_survival"][YEAR] == expected
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(x=_SHARES)
+@example(x=0)
+@example(x=1)
+def test_one_underflowing_term_keeps_both_entrants(x):
+    donor = _donor([(TINY, 0.5, 0), (1, 0, 0)])
+    frame = _frame(donor, _controls(), _bridge(x))
+    assert frame.weight.tolist() == [1000 * TINY, 1000]
+
+
+@settings(max_examples=8, deadline=None, derandomize=True)
+@given(n=st.integers(3, 10))
+@example(n=4)
+def test_underflow_rounds_the_joint_mean_once_from_original_weights(n):
+    # Each tiny donor survives death with probability 7/8 and exit with 1/2.
+    donor = _donor([(TINY, 0.125, 0.75)] * n + [(1.875, 1, 0)])
+    small = n * Fraction(TINY)
+    mean = float((small * 7 / 16) / (small + Fraction(1.875)))
+    assert _size(donor, _controls(TINY), _bridge()) == TINY / mean
+
+
+def test_a_positive_mean_that_rounds_to_zero_refuses_even_full_exposure():
+    donor = _donor([(TINY, 0.5, 0), (1, 1, 0)])
+    with pytest.raises(TimingBridgeUnresolved):
+        _size(donor, _controls(), _bridge(1, 1))
+    # The tiny term can underflow before a certain exit makes it exactly zero.
+    extinct = donor.assign(invented_exit=[1, 0])
+    assert _size(extinct, _controls(), _bridge(1, 1, 1)) == 1
 
 
 def test_extreme_survival_and_amounts_preserve_mass_or_refuse():
@@ -875,6 +979,40 @@ def test_years_do_not_round_or_wrap():
         )
 
 
+@settings(max_examples=8, deadline=None, derandomize=True)
+@given(
+    oldest=st.integers(3, 100),
+    skip_oldest=st.booleans(),
+    margin=st.integers(0, 10),
+)
+@example(oldest=3, skip_oldest=False, margin=6)
+@example(oldest=3, skip_oldest=True, margin=0)
+def test_birth_year_checks_only_emitted_rows(oldest, skip_oldest, margin):
+    """Check the first safe year and refuse actual overflow before allocation."""
+    first = -(2**63)
+    ages = [oldest - 2, oldest - 1, oldest]
+    weights = [1, 2, 0 if skip_oldest else 1]
+    donor = _donor().assign(entry_age=ages, weight=weights)
+
+    def build(year):
+        amounts = {(year, LPR): 1}
+        if not skip_oldest:
+            amounts[first, LPR] = 0
+        controls = ComponentControls(amounts, IN, ROSTER, SOURCE)
+        return _builder(donor, controls, _bridge(1), years=controls.years())
+
+    emitted = ages[:2] if skip_oldest else ages
+    earliest = first + 1 + max(emitted)
+    year = earliest + margin
+    schedule = build(year)(SyntheticPersonIdAllocator(1))
+    assert list(schedule.frames) == [year]
+    assert schedule.frames[year].birth_year.tolist() == [
+        year - 1 - age for age in emitted
+    ]
+    with pytest.raises(InvalidInflowSchedule, match="birth year"):
+        build(earliest - 1)
+
+
 @pytest.mark.parametrize(
     "field, value",
     [
@@ -900,6 +1038,37 @@ def test_malformed_donor_fields_refuse_before_conversion(field, value):
         _size(donor, _controls(), _bridge())
 
 
+@settings(max_examples=9, deadline=None, derandomize=True)
+@given(code=st.sampled_from(CODES), row=st.integers(0, 2))
+@example(code=CODES[2], row=1)
+@example(code=CODES[0], row=2)
+def test_donor_cells_are_checked_before_either_callback(code, row):
+    """Check nullable arrays and categoricals even on the zero-weight row."""
+    values = np.array([1.0, 3.0, 2.0])
+    values[row] = np.nan
+    unmasked = pd.arrays.FloatingArray(values, np.zeros(3, dtype=bool))
+    assert not unmasked.isna().any()
+    tuples = pd.Categorical([(1, 2), (3, 4), (5, 6)])
+
+    def unexpected(*args):
+        pytest.fail("a callback received an invalid donor")
+
+    for name, column in (
+        (code, unmasked),
+        (code, values),
+        (code, tuples),
+        ("extra", tuples),
+    ):
+        with pytest.raises(InvalidInflowDonor, match=name):
+            _builder(
+                _donor().assign(**{name: column}),
+                _controls(),
+                _bridge(),
+                mortality_probability=unexpected,
+                annual_exit_probability=unexpected,
+            )
+
+
 def test_only_columns_the_schedule_never_reads_may_hold_missing_cells():
     """A packet column can be missing, such as a man's parity (§3.1, OP3)."""
     donor = _donor()
@@ -921,9 +1090,25 @@ def test_only_columns_the_schedule_never_reads_may_hold_missing_cells():
         _frame(donor, controls, bridge),
         check_exact=True,
     )
-    for code in ("peinusyr", "prcitshp", "penatvty"):
+    for code in CODES:
         with pytest.raises(InvalidInflowDonor, match=code):
             _size(donor.assign(**{code: [1, None, 2]}), controls, bridge)
+
+
+def test_noninteger_codes_and_flags_keep_the_sealed_builder_dtypes():
+    donor = _donor().assign(
+        **{
+            CODES[0]: pd.Categorical(["a", "b", "c"]),
+            CODES[1]: np.array([1, "x", 2], dtype=object),
+            CODES[2]: [False, True, False],
+        }
+    )
+    raw = build_entrant_schedule(
+        donor, {YEAR: 1}, allocator=SyntheticPersonIdAllocator(10)
+    )
+    frame = _frame(donor, _controls(), _bridge(1))
+    names = ["foreign_born", "synthetic_entry", *(f"donor_{c}" for c in CODES)]
+    assert_frame_equal(frame[names], raw.frames[YEAR][names], check_exact=True)
 
 
 def test_invalid_donor_shape_or_total_refuses():
@@ -954,6 +1139,44 @@ def test_invalid_donor_shape_or_total_refuses():
 def test_schedule_names_allocator_collisions(allocator):
     with pytest.raises(IdOrStreamCollision):
         _builder(_donor(), _controls(), _bridge())(allocator)
+
+
+def test_a_zero_year_needs_no_ids():
+    allocator = SyntheticPersonIdAllocator(2**63 - 1)
+    schedule = _builder(_donor(), _controls(0), _bridge())(allocator)
+    assert not schedule.frames
+    assert allocator.next_id == 2**63 - 1
+
+
+def test_no_birth_year_is_needed_for_an_empty_schedule():
+    first = -(2**63)
+    controls = ComponentControls({(first, LPR): 0}, IN, ROSTER, SOURCE)
+    build = _builder(_donor(), controls, _bridge(), years=[first])
+    assert not build(SyntheticPersonIdAllocator(1)).frames
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(n=st.integers(1, 4))
+@example(n=1)
+def test_only_emitted_donors_need_signed_ids(n):
+    years = range(YEAR, YEAR + n)
+    controls = ComponentControls(
+        {(year, LPR): 1 for year in years}, IN, ROSTER, SOURCE
+    )
+    # Two positive donors and one zero-weight donor per year.
+    build = _builder(_donor(), controls, _bridge(), years=years)
+    start = 2**63 - 2 * n
+    exact = SyntheticPersonIdAllocator(start)
+    schedule = build(exact)
+    assert schedule.frames[years[-1]].person_id.tolist() == [
+        2**63 - 2,
+        2**63 - 1,
+    ]
+    assert exact.next_id == 2**63
+    short = SyntheticPersonIdAllocator(start + 1)
+    with pytest.raises(IdOrStreamCollision):
+        build(short)
+    assert short.next_id == start + 1
 
 
 @pytest.mark.parametrize("weight,amount", [(1, HUGE), (TINY, 1), (HUGE, TINY)])
@@ -1020,6 +1243,47 @@ def test_builder_owns_inputs_and_calls_each_risk_once_per_year():
     ]
 
 
+@settings(max_examples=6, deadline=None, derandomize=True)
+@given(statuses=st.permutations([PROPOSED, FROZEN, INVENTED]))
+@example(statuses=[PROPOSED, FROZEN, INVENTED])
+def test_timing_record_tracks_each_source_and_year_outside_production(
+    statuses,
+):
+    def mortality(frame, year):
+        return [0.5 * (year - YEAR)] * len(frame)
+
+    years = [YEAR, YEAR + 1]
+    controls = ComponentControls(
+        {(year, LPR): 1 for year in years},
+        IN,
+        ROSTER,
+        ConventionSource("controls", statuses[0]),
+    )
+    bridge = TimingBridge(
+        {LPR: 0},
+        ExitTimingConvention(0.5, ConventionSource("exits", statuses[2])),
+        ConventionSource("exposures", statuses[1]),
+    )
+    build = _builder(
+        _donor().assign(invented_exit=0.75),
+        controls,
+        bridge,
+        years=reversed(years),
+        mortality_probability=mortality,
+        production=False,
+    )
+    record = build(SyntheticPersonIdAllocator(1)).provenance["timing_bridge"]
+    assert record["production"] is False
+    assert record["entry_year_exit_share"] == 0.5
+    assert record["mean_entry_year_survival"] == {YEAR: 0.5, YEAR + 1: 0.25}
+    assert record["scheduled_thousands"] == {YEAR: 2, YEAR + 1: 4}
+    assert {k: v["status"] for k, v in record["sources"].items()} == {
+        "resident_controls": statuses[0].value,
+        "arrival_exposure": statuses[1].value,
+        "exit_timing": statuses[2].value,
+    }
+
+
 @pytest.mark.parametrize("production", [False, True])
 def test_schedule_records_the_resident_control_behind_each_bridged_amount(
     production,
@@ -1084,6 +1348,69 @@ def test_schedule_records_the_resident_control_behind_each_bridged_amount(
         record["sources"].clear()
 
 
+def _unchanged(frame, *args):
+    return frame
+
+
+def _modules(mortality):
+    return PeriodModules(
+        mortality=mortality,
+        aging=advance_age,
+        marital_core=no_marital_transitions,
+        fertility=_unchanged,
+        disability=_unchanged,
+        earnings=_unchanged,
+        claiming=_unchanged,
+        household_composition=_unchanged,
+    )
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(first=st.integers(YEAR, BIG + 100))
+@example(first=YEAR)
+@example(first=BIG + 2)
+def test_integer_columns_survive_both_gate_joins(first):
+    """Keep optional coordinates exact across engine/loop.py:281–283."""
+    years = [first, first + 1]
+    controls = ComponentControls(
+        {(year, LPR): 1 for year in years}, IN, ROSTER, SOURCE
+    )
+    donor = _donor([(1, 0, 0)]).assign(entry_age=1)
+    codes = dict(zip(CODES, [-BIG, np.uint64(2**63 + 1), 17], strict=True))
+    builder = _builder(donor.assign(**codes), controls, _bridge(), years=years)
+    initial = pd.DataFrame(
+        {"person_id": [1], "year": first - 1, "age": 3, "weight": 4.0}
+    )
+    result = run_gate(
+        initial,
+        _modules(_unchanged),
+        GateRunRequest(years[-1]),
+        schedule_builder=builder,
+    )
+    expected = {
+        "birth_year": [year - 2 for year in years],
+        "entry_year": years,
+        "entry_age": [1, 1],
+        "donor_person_id": [BIG, BIG],
+        "donor_source_year": [BIG, BIG],
+        **{f"donor_{key}": [int(value)] * 2 for key, value in codes.items()},
+    }
+    for n, frame in enumerate(result.projection.slices[1:], start=1):
+        for name, values in expected.items():
+            dtype = "UInt64" if name == f"donor_{CODES[1]}" else "Int64"
+            assert frame[name].dtype == dtype
+            assert pd.isna(frame[name].iloc[0])
+            assert frame[name].iloc[1:].tolist() == values[:n]
+        for name in ("person_id", "year", "age"):
+            assert frame[name].dtype == np.dtype("int64")
+        assert frame.person_id.tolist() == list(range(1, n + 2))
+        assert frame.year.tolist() == [years[n - 1]] * (n + 1)
+        assert frame.age.tolist() == [3 + n, *range(n + 1, 1, -1)]
+    # The harness replaces entry_year, so check the builder's own dtype too.
+    for cohort in builder(SyntheticPersonIdAllocator(2)).frames.values():
+        assert cohort.entry_year.dtype == "Int64"
+
+
 @settings(max_examples=4, deadline=None, derandomize=True)
 @given(amount=_AMOUNTS, reserved=st.integers(BIG, BIG + 100))
 def test_gate_activates_from_its_allocator_and_reconciles_repeated_runs(
@@ -1124,19 +1451,7 @@ def test_gate_activates_from_its_allocator_and_reconciles_repeated_runs(
             assert entrants.donor_source_year.tolist() == [BIG, BIG]
         return frame
 
-    def unchanged(frame, *args):
-        return frame
-
-    modules = PeriodModules(
-        mortality=mortality,
-        aging=advance_age,
-        marital_core=no_marital_transitions,
-        fertility=unchanged,
-        disability=unchanged,
-        earnings=unchanged,
-        claiming=unchanged,
-        household_composition=unchanged,
-    )
+    modules = _modules(mortality)
 
     def run():
         return run_gate(

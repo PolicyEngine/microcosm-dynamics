@@ -35,6 +35,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import InitVar, dataclass, field
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from numbers import Integral, Real
 from pathlib import Path
 from types import MappingProxyType
@@ -362,6 +363,16 @@ def _donor_snapshot(donor: pd.DataFrame) -> pd.DataFrame:
         raise InvalidInflowDonor("expected a donor frame with unique columns")
     frame = donor.copy(deep=True)
     try:
+        # A nullable array can carry a NaN outside its missing-value mask.
+        for name, column in frame.items():
+            for item in column:
+                if not pd.api.types.is_scalar(item) or (
+                    name in _DONOR_CODES and pd.isna(item)
+                ):
+                    raise InvalidInflowDonor(
+                        f"{name} needs scalar cells, and donor codes can't be "
+                        "missing"
+                    )
         for name in ("person_id", "source_year", "entry_age"):
             frame[name] = np.array(
                 [_integer(item, InvalidInflowDonor) for item in frame[name]],
@@ -376,17 +387,6 @@ def _donor_snapshot(donor: pd.DataFrame) -> pd.DataFrame:
             ],
             dtype=np.float64,
         )
-        for name in frame:
-            if (name in _DONOR_CODES and frame[name].isna().any()) or (
-                frame[name].dtype == object
-                and not all(
-                    pd.api.types.is_scalar(item) for item in frame[name]
-                )
-            ):
-                raise InvalidInflowDonor(
-                    f"{name} needs scalar cells, and donor codes can't be "
-                    "missing"
-                )
         with np.errstate(over="raise"):
             _validate_donor(frame)
     except InvalidInflowDonor:
@@ -429,6 +429,19 @@ def _probabilities(
         raise TimingBridgeUnresolved(f"{what} failed for {year}") from error
 
 
+def _exact_survival(weights: pd.Series, q: np.ndarray, e: np.ndarray) -> float:
+    """Round the mean once from binary64 weights and applied risks."""
+    exact = list(map(Fraction, weights))
+    mean = sum(
+        weight * (1 - Fraction(death)) * (1 - Fraction(exit_risk))
+        for weight, death, exit_risk in zip(exact, q, e, strict=True)
+    ) / sum(exact)
+    result = float(mean)
+    if mean and result == 0:
+        raise TimingBridgeUnresolved("unrepresentable donor survival")
+    return result
+
+
 def _survival(
     donor: pd.DataFrame,
     year: int,
@@ -436,29 +449,37 @@ def _survival(
     mortality_probability: Probability,
     annual_exit_probability: Probability,
 ) -> float:
-    """Average joint survival with the seam's positive donor proportions."""
+    """Average joint survival with the seam's positive donor proportions.
+
+    Recompute exactly if normalizing or weighting a term underflows.
+    The exit conversion must succeed independently.
+    """
     q = _probabilities(mortality_probability, donor, year, "mortality")
     annual = _probabilities(
         annual_exit_probability, donor, year, "annual exit"
     )
-    try:
-        with np.errstate(all="raise"):
+    with np.errstate(all="raise"):
+        try:
             # ExitTimingConvention owns the hazard conversion
             # (open_population/conventions.py:225–246).
             e = timing.entry_year_probability(annual)
             # Match engine/entrant_schedule.py:249–255 after float conversion.
             positive = donor["weight"].to_numpy() > 0
             weights = donor.loc[positive, "weight"]
-            d = weights.to_numpy(dtype=np.float64) / float(weights.sum())
-            q, e = q[positive], e[positive]
-            if not q.any() and not e.any():
-                return 1.0
+            total = float(weights.sum())
+        except (ArithmeticError, ValueError) as error:
+            raise TimingBridgeUnresolved(
+                "unrepresentable donor survival"
+            ) from error
+        q, e = q[positive], e[positive]
+        if not q.any() and not e.any():
+            return 1.0
+        try:
+            d = weights.to_numpy(dtype=np.float64) / total
             surviving = d * (1 - q) * (1 - e)
-    except (ArithmeticError, ValueError) as error:
-        raise TimingBridgeUnresolved(
-            "unrepresentable donor survival"
-        ) from error
-    # Rounding the individual proportions can put their sum just above one.
+        except FloatingPointError:
+            return _exact_survival(weights, q, e)
+    # Rounding the total weight can put the proportions' sum above one.
     return min(1.0, math.fsum(surviving))
 
 
@@ -628,9 +649,6 @@ def inflow_schedule_builder(
         raise InvalidInflowSchedule("expected an iterable of years") from error
     if not requested or len(set(requested)) != len(requested):
         raise InvalidInflowSchedule("supply distinct activation years")
-    # engine/entrant_schedule.py:299–306 uses signed birth-year subtraction.
-    if min(requested) - 1 - int(frame["entry_age"].max()) < _INT64.min:
-        raise InvalidInflowSchedule("birth year falls outside signed int64")
 
     amounts = {year: controls.for_year(year) for year in sorted(requested)}
     sizes = {
@@ -662,9 +680,16 @@ def inflow_schedule_builder(
         },
         "production": production,
     }
-    count = int((frame["weight"] > 0).sum()) * sum(
-        value > 0 for value in thousands.values()
-    )
+    # Match the rows engine/entrant_schedule.py:246–251,278–306 allocates.
+    active = [year for year, value in thousands.items() if value > 0]
+    positive = frame["weight"] > 0
+    if active:
+        oldest = int(frame.loc[positive, "entry_age"].max())
+        if min(active) - 1 - oldest < _INT64.min:
+            raise InvalidInflowSchedule(
+                "birth year falls outside signed int64"
+            )
+    count = int(positive.sum()) * len(active)
 
     def build(allocator: SyntheticPersonIdAllocator) -> EntrantSchedule:
         if (
@@ -693,11 +718,15 @@ def inflow_schedule_builder(
             raise InvalidInflowSchedule(
                 "cannot materialize entrant weights"
             ) from error
-        # The loop appends to incumbents who can lack these columns
-        # (engine/loop.py:281–283). Nullable integers prevent float promotion.
+        # Only these three integers occur on every roster row. Nullable
+        # integers prevent float promotion at engine/loop.py:281–283.
         for cohort in schedule.frames.values():
-            for name in ("donor_person_id", "donor_source_year"):
-                cohort[name] = cohort[name].astype("Int64")
+            for name, dtype in cohort.dtypes.items():
+                if name in ("person_id", "year", "age"):
+                    continue
+                if dtype.kind in ("i", "u"):
+                    target = "UInt64" if dtype.kind == "u" else "Int64"
+                    cohort[name] = cohort[name].astype(target)
         schedule.provenance["timing_bridge"] = deepcopy(bridge_record)
         return schedule
 

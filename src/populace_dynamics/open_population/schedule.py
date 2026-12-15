@@ -90,7 +90,7 @@ def _frames(
             )
         copied = frame.copy(deep=True)
         copied[ENTRY_KIND_COLUMN] = ENTRY_KIND_IMMIGRANT
-        copied["entry_year"] = year
+        copied["entry_year"] = pd.Series(year, copied.index, dtype="Int64")
         result[year] = copied.sort_values(
             "person_id", kind="stable"
         ).reset_index(drop=True)
