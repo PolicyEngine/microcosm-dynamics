@@ -8,7 +8,7 @@ through unchanged and uses the tagged person stream pattern read at
 
 Track A infers widowhood from a linked spouse's absence
 (``cola_track_a/adapters.py:104–117``), so any non-null emigration hazard
-requires either no marital transitions or OP4's exit-aware wrapper.
+requires no_marital_transitions or ExitAwareMaritalStep itself.
 The harness cannot infer an arbitrary adapter's compatibility.
 """
 
@@ -64,15 +64,15 @@ def no_marital_transitions(
 def require_emigration_compatible(
     marital_core: MaritalStep, hazard: EmigrationHazard | None
 ) -> None:
-    """Refuse non-null hazards with unverified relational adapters."""
+    """Require ExitAwareMaritalStep itself for transitions with a hazard."""
     if (
         hazard is not None
         and marital_core is not no_marital_transitions
-        and not isinstance(marital_core, ExitAwareMaritalStep)
+        and type(marital_core) is not ExitAwareMaritalStep
     ):
         raise EmigrationMaritalIncompatibility(
             "non-null emigration requires no_marital_transitions or "
-            "ExitAwareMaritalStep because Track A detects widowhood "
+            "ExitAwareMaritalStep itself because Track A detects widowhood "
             "from spouse absence "
             "(cola_track_a/adapters.py:104–117)"
         )

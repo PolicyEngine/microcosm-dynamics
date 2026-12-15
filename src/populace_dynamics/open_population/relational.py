@@ -6,6 +6,20 @@ Track A infers death from absence for linked opening-roster spouses
 test. The loop carries fertility's frame forward (``engine/loop.py:309–322``),
 so give fertility the same update before it reads the roster.
 
+For ExitAwareMaritalStep itself, check marital IDs and years on the opening
+roster and every entrant before the loop joins them (engine/loop.py:281–286).
+Check fertility's result in the birth year too. Refuse nonmissing floats
+and other invalid values even without a hazard or any departures. OP1
+already rejects float person_id values (engine/accounting.py:560–606).
+
+With the hazard off or zero, the wrapped run equals the bare closed run,
+dtypes included, for Int64 and object inputs as our producers supply them
+(cola_track_a/opening.py:421–429, engine/entrant_schedule.py:323–330,
+engine/steps.py:485–507). Convert other numeric inputs to nullable Int64,
+preserving values wherever the bare run was exact. For other marital steps
+the harness leaves the loop's dtypes alone.
+
+For direct calls to apply_spouse_abroad, the following contract applies.
 Accept pandas frames with unique string column names and scalar cells.
 Supply the year's distinct emigrant IDs as a finite iterable of integers,
 excluding text, bytes, mappings and frames. IDs and the departure year must
@@ -118,16 +132,32 @@ def _integers(column: pd.Series) -> pd.Series:
     return pd.Series(values, index=column.index, dtype="Int64")
 
 
-def apply_spouse_abroad(
-    frame: pd.DataFrame, *, emigrant_ids: Iterable[int], year: int
-) -> pd.DataFrame:
-    """Copy the frame and move matching links to permanent abroad records."""
+def _check_frame(frame: pd.DataFrame) -> None:
     if (
         not isinstance(frame, pd.DataFrame)
         or not all(isinstance(name, str) for name in frame.columns)
         or not frame.columns.is_unique
     ):
         raise InvalidRelationalInput("expected a frame with unique columns")
+
+
+def exact_links(frame: pd.DataFrame) -> pd.DataFrame:
+    """Keep joins from promoting marital IDs and years to floats."""
+    _check_frame(frame)
+    prepared = frame.copy()
+    for name in (_LINK, "late_spouse_person_id", "widowhood_year", *_ABROAD):
+        if name in frame:
+            values = _integers(frame[name])
+            if frame[name].dtype != object:
+                prepared[name] = values
+    return prepared
+
+
+def apply_spouse_abroad(
+    frame: pd.DataFrame, *, emigrant_ids: Iterable[int], year: int
+) -> pd.DataFrame:
+    """Copy the frame and move matching links to permanent abroad records."""
+    _check_frame(frame)
     year = _integer(year, "year")
     ids = _ids(emigrant_ids)
     if not ids:
@@ -220,11 +250,12 @@ class ExitAwareMaritalStep:
         return self.inner(self._updated(frame, context), context, rng)
 
     def adopting(self, step: MaritalReaderStep) -> MaritalReaderStep:
-        """Apply departures to the continuing roster before fertility."""
+        """Apply departures before fertility and check the resulting joins."""
         if not callable(step):
             raise InvalidRelationalInput("expected a callable fertility step")
 
         def adopt(frame, context, marital, rng):
-            return step(self._updated(frame, context), context, marital, rng)
+            result = step(self._updated(frame, context), context, marital, rng)
+            return exact_links(result)
 
         return adopt

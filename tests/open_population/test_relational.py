@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from functools import partial
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pandas as pd
@@ -18,15 +19,21 @@ from populace_dynamics.cola_track_a.adapters import (
 )
 from populace_dynamics.cola_track_a.opening import MARITAL_COLUMNS
 from populace_dynamics.engine.accounting import PopulationEventKind
-from populace_dynamics.engine.entrant_schedule import ENTRY_KIND_IMMIGRANT
+from populace_dynamics.engine.entrant_schedule import (
+    _OWNED_COLUMNS,
+    ENTRY_KIND_IMMIGRANT,
+    build_entrant_schedule,
+)
 from populace_dynamics.engine.loop import (
     PeriodContext,
     PeriodModules,
+    ProjectionEngine,
 )
 from populace_dynamics.engine.rng import (
     ProjectionModule,
     ProjectionRNGRegistry,
 )
+from populace_dynamics.engine.steps import materialize_maternal_births
 from populace_dynamics.open_population.conventions import (
     SPOUSE_ABROAD_COLUMN as ABROAD,
 )
@@ -45,11 +52,19 @@ from populace_dynamics.open_population.relational import (
     SpouseAlreadyAbroad,
     UnboundMaritalStep,
     apply_spouse_abroad,
+    exact_links,
+)
+from populace_dynamics.open_population.schedule import (
+    prepare_scheduled_entries,
 )
 
 START = 2030
 BIG = 2**53 + 1
 LINK = "spouse_person_id"
+LATE = "late_spouse_person_id"
+WIDOWED = "widowhood_year"
+LINK_FIELDS = (LINK, LATE, WIDOWED, ABROAD, SINCE)
+LINK_DTYPES = ("Int64", "int64", "UInt64", "uint64", "object", "float64")
 STATUS = "marital_status"
 DEATH = PopulationEventKind.DEATH
 MOVE = PopulationEventKind.EMIGRATION
@@ -167,6 +182,14 @@ def test_minimal_frame_keeps_unmatched_integer_at_full_precision(dtype):
     assert pd.isna(out.at[0, LINK])
     assert out.at[1, LINK] == BIG
     assert str(out[LINK].dtype) == "Int64"
+
+
+@pytest.mark.parametrize("dtype", ["Int64", "UInt64"])
+def test_an_all_missing_link_column_matches_nobody(dtype):
+    frame = _roster({1: None, 2: None})
+    frame[LINK] = pd.array([None, None], dtype=dtype)
+    out = apply_spouse_abroad(frame, emigrant_ids={1}, year=START)
+    assert_frame_equal(out, frame, check_exact=True)
 
 
 def test_unsigned_overflow_cannot_wrap_into_a_matching_negative_link():
@@ -451,6 +474,245 @@ def test_entrants_leave_departure_records_exact_and_gain_their_own():
             assert held.at[BIG + 2, LINK] == BIG + 3
 
 
+def _integer(value):
+    """Compare large IDs as Python integers, never through a float."""
+    assert isinstance(value, (int, np.integer)) and not isinstance(value, bool)
+    return int(value)
+
+
+@settings(max_examples=12, deadline=None, derandomize=True)
+@given(dtype=st.sampled_from(LINK_DTYPES), value=st.integers(0, 2**63 - 1))
+@example(dtype="uint64", value=BIG)
+@example(dtype="object", value=2**63 - 1)
+@example(dtype="float64", value=0)
+def test_exact_links_checks_a_private_copy_without_adding_fields(dtype, value):
+    cell = np.nan if dtype == "float64" else value
+    for field in LINK_FIELDS:
+        frame = pd.DataFrame({field: pd.Series([cell], dtype=dtype)})
+        before = frame.copy()
+        out = exact_links(frame)
+        assert out is not frame
+        assert_frame_equal(frame, before, check_exact=True)
+        expected = before if dtype == "object" else before.astype("Int64")
+        assert_frame_equal(out, expected, check_exact=True)
+
+
+def test_exact_links_requires_a_frame_with_unique_string_columns():
+    for malformed in (
+        None,
+        pd.DataFrame(columns=[1]),
+        pd.DataFrame(columns=[LINK, LINK]),
+    ):
+        with pytest.raises(InvalidRelationalInput, match="unique columns"):
+            exact_links(malformed)
+
+
+def _neighbors(live=BIG):
+    return _roster({1: live, 2: live - 1, 5: 6, 6: 5, live - 1: 2, live: 1})
+
+
+def _one_widow(stock, year, live=BIG):
+    held = stock.set_index("person_id")
+    assert held.index[held[STATUS] == "widowed"].tolist() == [2]
+    assert _integer(held.at[2, LATE]) == live - 1
+    assert _integer(held.at[2, WIDOWED]) == year
+    assert pd.isna(held.at[2, LINK])
+    assert held.at[1, STATUS] == "married"
+    assert _integer(held.at[1, LINK]) == live
+    assert pd.isna(held.at[1, LATE])
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(block=st.integers(0, 2**20))
+@example(block=0)
+@example(block=1)
+def test_unsigned_couple_after_a_move_cannot_widow_a_second_partner(block):
+    # Both neighbors round to the lower ID if a join promotes them to float.
+    live = BIG + 4 * block
+    frame = _neighbors(live).astype({LINK: "UInt64"})
+    pair = _roster({13: 14, 14: 13}).astype({LINK: "UInt64"})
+    exits = {6: (START + 1, MOVE), live - 1: (START + 2, DEATH)}
+    result = run_gate(
+        frame,
+        _modules(pd.concat([frame, pair]), exits),
+        GateRunRequest(START + 3),
+        scheduled_entries={START + 2: pair.assign(year=START + 1)},
+        emigration_hazard=_hazard(exits),
+    )
+    for trace, stock in zip(
+        result.projection.traces[1:], result.projection.slices[2:], strict=True
+    ):
+        _one_widow(
+            trace.authoritative_marital_state.sim_years, START + 2, live
+        )
+        _one_widow(stock, START + 2, live)
+        held = stock.set_index("person_id")
+        assert _integer(held.at[5, ABROAD]) == 6
+        assert _integer(held.at[13, LINK]) == 14
+        assert _integer(held.at[14, LINK]) == 13
+
+
+@pytest.mark.parametrize("dtype", ["UInt64", "float64", "object"])
+def test_entrant_placeholders_preserve_both_histories(dtype):
+    frame = _roster({1: BIG, BIG: 1, 2: BIG + 2, BIG + 2: 2})
+    exits = {BIG: (START + 1, MOVE), BIG + 2: (START + 1, DEATH)}
+    entrant = _roster({13: None}).assign(year=START + 1)
+    for field in (ABROAD, SINCE, LATE, WIDOWED):
+        entrant[field] = pd.Series([np.nan], dtype=dtype)
+    result = run_gate(
+        frame,
+        _modules(frame, exits),
+        GateRunRequest(START + 3),
+        scheduled_entries={START + 2: entrant},
+        emigration_hazard=_hazard(exits),
+    )
+    for stock in result.projection.slices[1:]:
+        held = stock.set_index("person_id")
+        assert _integer(held.at[1, ABROAD]) == BIG
+        assert _integer(held.at[1, SINCE]) == START + 1
+        assert _integer(held.at[2, LATE]) == BIG + 2
+        assert _integer(held.at[2, WIDOWED]) == START + 1
+
+
+def test_plain_integer_links_survive_entrants_without_links():
+    frame = _neighbors().astype({LINK: "int64"})
+    entrant = _roster({13: None}).drop(columns=LINK)
+    result = run_gate(
+        frame,
+        _modules(frame, {BIG - 1: (START + 1, DEATH)}),
+        GateRunRequest(START + 1),
+        scheduled_entries={START + 1: entrant},
+    )
+    _one_widow(result.projection.slices[-1], START + 1)
+
+
+@pytest.mark.parametrize("cause", [DEATH, MOVE, None])
+def test_missing_float_entrant_link_preserves_the_live_spouse(cause):
+    frame = _neighbors()
+    entrant = _roster({13: None}).assign(spouse_person_id=np.nan)
+    exits = {} if cause is None else {BIG - 1: (START + 1, cause)}
+    result = run_gate(
+        frame,
+        _modules(frame, exits),
+        GateRunRequest(START + 1),
+        scheduled_entries={START + 1: entrant},
+        emigration_hazard=_hazard(exits),
+    )
+    stock = result.projection.slices[-1]
+    held = stock.set_index("person_id")
+    assert _integer(held.at[1, LINK]) == BIG
+    if cause == DEATH:
+        _one_widow(stock, START + 1)
+    elif cause == MOVE:
+        assert _integer(held.at[2, ABROAD]) == BIG - 1
+        assert held.at[2, STATUS] == "married"
+    else:
+        assert _integer(held.at[2, LINK]) == BIG - 1
+
+
+def _typed_pair(person, partner, dtype):
+    links = {person: partner, partner: person}
+    if dtype == "float64":
+        links = {person: None, partner: None}
+    pair = _roster(links)
+    pair[LINK] = pair[LINK].astype(dtype)
+    # Plain integers can carry the full links but need nullable history.
+    nullable = {"int64": "Int64", "uint64": "UInt64"}.get(dtype, dtype)
+    for name in (LATE, WIDOWED, ABROAD, SINCE):
+        pair[name] = pd.Series([np.nan, np.nan], dtype=nullable)
+    return pair
+
+
+def _link_values(stock):
+    return {
+        name: [None if pd.isna(v) else _integer(v) for v in stock[name]]
+        for name in ("person_id", "year", *LINK_FIELDS)
+    }
+
+
+@settings(max_examples=36, deadline=None, derandomize=True)
+@given(
+    opening=st.sampled_from(LINK_DTYPES), arriving=st.sampled_from(LINK_DTYPES)
+)
+@example(opening="uint64", arriving="Int64")
+@example(opening="int64", arriving="object")
+@example(opening="UInt64", arriving="float64")
+@example(opening="float64", arriving="uint64")
+def test_join_dtypes_match_nullable_integer_history(opening, arriving):
+    frame = _typed_pair(1, BIG, opening)
+    entrant = _typed_pair(2, BIG + 2, arriving).assign(year=START + 1)
+    schedule = {START + 2: entrant}
+    original, cohort = frame.copy(), entrant.copy()
+    exits = {BIG: (START + 1, MOVE), BIG + 2: (START + 2, DEATH)}
+    people = pd.concat([frame[["person_id"]], entrant[["person_id"]]])
+    modules = _modules(people, exits)
+
+    def project(initial, entries):
+        return run_gate(
+            initial,
+            modules,
+            GateRunRequest(START + 2),
+            scheduled_entries=entries,
+            emigration_hazard=_hazard(exits),
+        )
+
+    types = dict.fromkeys(LINK_FIELDS, "Int64")
+    expected = project(frame.astype(types), {START + 2: entrant.astype(types)})
+    actual = project(frame, schedule)
+    assert actual.events == expected.events
+    for left, right in zip(
+        actual.projection.slices, expected.projection.slices, strict=True
+    ):
+        assert _link_values(left) == _link_values(right)
+    assert_frame_equal(frame, original, check_exact=True)
+    assert list(schedule) == [START + 2]
+    assert schedule[START + 2] is entrant
+    assert_frame_equal(entrant, cohort, check_exact=True)
+
+
+def _birth(frame, context, marital, rng):
+    current = adopt_marital_state(frame, context, marital, rng)
+    if context.year != START + 1:
+        return current
+    births = pd.DataFrame({"parent_person_id": [1], "birth_year": [START + 1]})
+    return materialize_maternal_births(current, births, context, rng)
+
+
+def test_materialized_birth_keeps_every_live_link_exact():
+    frame = _neighbors().assign(age=30, sex="female")
+    exits = {BIG - 1: (START + 2, DEATH)}
+    result = run_gate(
+        frame,
+        replace(_modules(frame, exits), fertility=_birth),
+        GateRunRequest(START + 2),
+    )
+    after_birth = result.projection.slices[1].set_index("person_id")
+    assert pd.isna(after_birth.at[BIG + 1, LINK])
+    for pid, link in frame.set_index("person_id")[LINK].items():
+        assert _integer(after_birth.at[pid, LINK]) == _integer(link)
+    _one_widow(result.projection.slices[-1], START + 2)
+
+
+@pytest.mark.parametrize("periods", [1, 2])
+@pytest.mark.parametrize("dtype", ["UInt64", "float64"])
+def test_rounded_newborn_join_stops_in_the_birth_year(dtype, periods):
+    frame = _neighbors().assign(age=30, sex="female")
+    seen = []
+
+    def join(current, context, marital, rng):
+        seen.append(context.year)
+        out = _birth(current, context, marital, rng)
+        newborn = ~out["person_id"].isin(current["person_id"])
+        adults = out.loc[~newborn].astype({LINK: "Int64"})
+        child = out.loc[newborn].astype({LINK: dtype})
+        return pd.concat([adults, child], ignore_index=True)
+
+    modules = replace(_modules(frame, {}), fertility=join)
+    with pytest.raises(InvalidRelationalInput, match=LINK):
+        run_gate(frame, modules, GateRunRequest(START + periods))
+    assert seen == [START + 1]
+
+
 def _assert_same(left, right):
     assert left.events == right.events
     assert left.projection.draw_index == right.projection.draw_index
@@ -470,6 +732,93 @@ def _assert_same(left, right):
                 getattr(b.authoritative_marital_state, field),
                 check_exact=True,
             )
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(dtype=st.sampled_from(["object", "Int64"]), draw=st.integers(0, 50))
+@example(dtype="Int64", draw=1)
+@example(dtype="object", draw=2)
+def test_off_and_zero_match_closed_with_both_sealed_builders(dtype, draw):
+    frame = _neighbors().assign(age=30, sex="female")
+    frame[ABROAD] = frame[SINCE] = pd.NA
+    frame = frame.astype(dict.fromkeys(LINK_FIELDS, dtype))
+    # Fill the builder's donor metadata with invented codes. See
+    # engine/entrant_schedule.py:99–117,315–320 for the output names.
+    codes = {
+        name.removeprefix("donor_"): [11]
+        for name in _OWNED_COLUMNS
+        if name.startswith("donor_")
+    }
+    donor = pd.DataFrame(codes).assign(
+        weight=1.0, entry_age=22, is_female=False, foreign_born=True
+    )
+
+    def schedule(allocator):
+        return build_entrant_schedule(
+            donor,
+            {START + 2: 0.001},
+            allocator=allocator,
+            roster_columns=frame.columns,
+        )
+
+    modules = replace(
+        _modules(frame, {BIG - 1: (START + 2, DEATH)}), fertility=_birth
+    )
+    request = GateRunRequest(START + 2, draw_index=draw)
+    closed = run_gate(
+        frame,
+        replace(modules, marital_core=_bare(frame)),
+        request,
+        schedule_builder=schedule,
+    )
+    assert [event.kind for event in closed.events] == [
+        PopulationEventKind.BIRTH,
+        PopulationEventKind.SCHEDULED_ENTRY,
+        DEATH,
+    ]
+    for hazard in (None, _hazard({})):
+        wrapped = run_gate(
+            frame,
+            modules,
+            request,
+            schedule_builder=schedule,
+            emigration_hazard=hazard,
+        )
+        _assert_same(closed, wrapped)
+        _one_widow(wrapped.projection.slices[-1], START + 2)
+
+
+@pytest.mark.parametrize("step", ["noop", "bare", "subclass"])
+def test_other_marital_steps_keep_the_sealed_loops_dtypes(step):
+    frame = _neighbors().astype({LINK: "uint64"})
+    pair = _roster({13: 14, 14: 13}).astype({LINK: "UInt64"})
+    entries = {START + 1: pair}
+    noop = step == "noop"
+    core = no_marital_transitions if noop else _bare(frame)
+    if step == "subclass":
+        core = _Passthrough(core)
+    modules = replace(
+        _modules(frame, {}),
+        marital_core=core,
+        fertility=_unchanged if noop else adopt_marital_state,
+    )
+    sealed = ProjectionEngine(modules).project(
+        frame,
+        end_year=START + 1,
+        draw_index=0,
+        metadata=prepare_scheduled_entries(frame, frames=entries),
+    )
+    result = run_gate(
+        frame,
+        modules,
+        GateRunRequest(START + 1),
+        scheduled_entries=entries,
+        emigration_hazard=_hazard({}) if noop else None,
+    )
+    for actual, expected in zip(
+        result.projection.slices, sealed.slices, strict=True
+    ):
+        assert_frame_equal(actual, expected, check_exact=True)
 
 
 @settings(max_examples=6, deadline=None, derandomize=True)
@@ -632,7 +981,11 @@ def test_slots_use_current_emigrations_and_delegate_once_without_draws():
         ledger.record(_roster({pid: None}), year=year, kind=kind)
     before = tuple(ledger.events)
     assert bound(frame, context, marital_rng) is result
-    assert adopt(frame, context, result, fertility_rng) is returned
+    assert_frame_equal(
+        adopt(frame, context, result, fertility_rng),
+        returned,
+        check_exact=True,
+    )
     assert calls == ["marital", "fertility"]
     assert marital_rng.random() == np.random.default_rng(7).random()
     assert fertility_rng.random() == np.random.default_rng(8).random()
@@ -694,6 +1047,107 @@ def test_non_null_hazard_requires_explicit_adapter(probability):
         ):
             project(core)
     assert project(no_marital_transitions).horizon == START + 1
+
+
+def _refused_before_projection(
+    frame, core, hazard, error, match, entries=None
+):
+    first = Mock(side_effect=AssertionError("mortality ran"))
+    modules = replace(_modules(frame, {}), mortality=first, marital_core=core)
+    with patch.object(ProjectionRNGRegistry, "generator") as draw:
+        with pytest.raises(error, match=match):
+            run_gate(
+                frame,
+                modules,
+                GateRunRequest(START + 2),
+                scheduled_entries=entries,
+                emigration_hazard=hazard,
+            )
+        draw.assert_not_called()
+    first.assert_not_called()
+
+
+@pytest.mark.parametrize("field", LINK_FIELDS)
+@pytest.mark.parametrize("entrant", [False, True])
+@pytest.mark.parametrize(
+    "dtype,value",
+    [
+        ("object", 1.0),
+        ("object", True),
+        ("object", "1"),
+        ("object", 2**63),
+        ("object", -(2**63) - 1),
+        ("float64", 1.0),
+        ("UInt64", 2**63),
+    ],
+)
+def test_bad_link_fields_stop_before_any_slot_or_draw(
+    field, entrant, dtype, value
+):
+    frame = _roster({1: 2, 2: 1})
+    later = _roster({5: 6, 6: 5}).assign(year=START + 1)
+    target = later if entrant else frame
+    target[field] = pd.Series([None, value], dtype=dtype)
+    schedule = {START + 1: _roster({3: 4, 4: 3}), START + 2: later}
+    _refused_before_projection(
+        frame,
+        ExitAwareMaritalStep(_bare(frame)),
+        _hazard({}) if entrant else None,
+        InvalidRelationalInput,
+        field,
+        schedule,
+    )
+
+
+@settings(max_examples=6, deadline=None, derandomize=True)
+@given(field=st.sampled_from(LINK_FIELDS), value=st.floats(allow_nan=False))
+@example(field=LINK, value=2.0)
+def test_check_the_initialized_roster_even_without_a_hazard(field, value):
+    frame = _roster({1: 2, 2: 1})
+
+    def initialize(current):
+        current[field] = [np.nan, value]
+        return current
+
+    modules = replace(_modules(frame, {}), initialize=initialize)
+    with patch.object(ProjectionRNGRegistry, "generator") as draw:
+        with pytest.raises(InvalidRelationalInput, match=field):
+            run_gate(frame, modules, GateRunRequest(START + 1))
+        draw.assert_not_called()
+
+
+class _Inherited(ExitAwareMaritalStep):
+    pass
+
+
+class _Passthrough(ExitAwareMaritalStep):
+    def __call__(self, frame, context, rng):
+        return self.inner(frame, context, rng)
+
+
+@settings(max_examples=3, deadline=None, derandomize=True)
+@given(probability=st.floats(0, 1))
+@example(probability=0.0)
+@example(probability=1.0)
+def test_subclasses_refused_before_any_slot_or_draw(probability):
+    frame = _roster({1: 2, 2: 1})
+    for subclass in (_Inherited, _Passthrough):
+        _refused_before_projection(
+            frame,
+            subclass(_bare(frame)),
+            lambda f, c: np.full(len(f), probability),
+            EmigrationMaritalIncompatibility,
+            "ExitAwareMaritalStep itself",
+        )
+
+
+def test_harness_leaves_subclasses_unbound_without_a_hazard():
+    frame = _roster({1: 2, 2: 1})
+    modules = replace(
+        _modules(frame, {}), marital_core=_Inherited(_bare(frame))
+    )
+    with pytest.raises(UnboundMaritalStep):
+        run_gate(frame, modules, GateRunRequest(START + 1))
 
 
 def test_unbound_step_refuses_in_either_slot():

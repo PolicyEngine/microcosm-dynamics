@@ -67,7 +67,10 @@ from populace_dynamics.open_population.exits import (
     _ExitAdapter,
     require_emigration_compatible,
 )
-from populace_dynamics.open_population.relational import ExitAwareMaritalStep
+from populace_dynamics.open_population.relational import (
+    ExitAwareMaritalStep,
+    exact_links,
+)
 from populace_dynamics.open_population.schedule import (
     prepare_scheduled_entries,
 )
@@ -288,6 +291,9 @@ def _project(
 ) -> OpenPopulationResult:
     """Wrap the sealed loop and reconcile every transition (design §§5.4, 7).
 
+    Only ExitAwareMaritalStep itself gets link preparation and binding.
+    A hazard requires that exact class or no_marital_transitions.
+
     ``rng_streams`` picks the class behind every slot's
     ``context.rng_registry``; the projection is identical either way.
     Composing ``observe_mortality`` needs ``rng_streams="registry"``.
@@ -335,7 +341,11 @@ def _project(
     exit_step = _ExitAdapter(modules.mortality, ledger, emigration_hazard)
     marital_core = modules.marital_core
     fertility = modules.fertility
-    if isinstance(marital_core, ExitAwareMaritalStep):
+    if type(marital_core) is ExitAwareMaritalStep:
+        current = exact_links(current)
+        entries = shared[SCHEDULED_ENTRIES_KEY]
+        for year, cohort in entries.items():
+            entries[year] = exact_links(cohort)
         marital_core = marital_core.bind(ledger)
         fertility = marital_core.adopting(fertility)
     transitions: list[AnnualTransition] = []
