@@ -354,7 +354,11 @@ def test_entry_year_probability_tracks_the_formula_across_a_grid(share):
 # grid's small values are powers of two, which survive a cast to float32, so
 # one risk and one share sit a part in 2**28 off a power of two. Resolving
 # ``1 - 2**-1000``, or ``1 - exp(hazard)`` at a share of 2**-1000, takes over
-# 300 digits, so the oracle uses 1,100.
+# 300 digits, so the oracle uses 1,100. The last five, from review shared-r5,
+# catch shortcuts in combinations the others miss: an ordinary share between
+# 1/8 and 1/4, a band with no grid share; a subnormal share; a normal risk
+# whose result is subnormal; a risk and a share both far below the grid's
+# smallest; and a high risk with a tiny share.
 @pytest.mark.parametrize(
     "annual, share",
     (
@@ -366,6 +370,11 @@ def test_entry_year_probability_tracks_the_formula_across_a_grid(share):
         (0.5, 2.0**-1000),
         (0.36, 2.0**-70 * (1 + 2.0**-28)),
         (2.0**-30 * (1 + 2.0**-28), 0.5),
+        (0.36, 0.2),
+        (0.5, 2.0**-1023),
+        (2.0**-1022, 0.5),
+        (2.0**-100, 2.0**-150),
+        (0.75, 2.0**-150),
     ),
     ids=(
         "share-near-one",
@@ -376,6 +385,11 @@ def test_entry_year_probability_tracks_the_formula_across_a_grid(share):
         "share-far-below-grid",
         "share-off-a-power-of-two",
         "annual-off-a-power-of-two",
+        "share-ordinary-band",
+        "share-subnormal",
+        "result-subnormal",
+        "both-far-below-grid",
+        "high-risk-tiny-share",
     ),
 )
 def test_entry_year_probability_holds_off_the_grid(annual, share):
