@@ -4217,6 +4217,24 @@ the last prior's start
 binds, its detail names the limit: "needs more than 4096 completions", or
 fillings.
 
+### A stale expectation in round 2's property test
+
+This round's run of the 42 modules failed one draw of
+`test_continuous_onset_status_and_dli_equal_plain_quarter_scan`, and the record
+fails the same way at `331ae7de` and at `6c7e2a8c`. A worker born February 2,
+1991 is disabled from April 2020, at 29, and the call asks in January 2023.
+With the period declared established, the rule refuses by
+`subsequent_special_long_period_unsupported`. An onset before 31 can begin the
+period under 404.130(c), so 404.130(d) applies to it from 31 on, and 44
+quarters have passed since age 21 by 2023Q1. Past 40 quarters, half the whole
+period and 20 of the last 40 can give different results, and `ab1692b4`
+(2026-11-01) made that a named refusal. The property predates it and allowed
+only `disability_boundary_assignments_unsupported`. It now allows the
+long-period refusal where both of its conditions hold: an onset before 31, and
+a query at 31 or later more than 40 quarters after age 21. It also pins the
+record as an example. The rule is unchanged. CI's draws are random, so the test
+could have failed on master too.
+
 ### The lows and the nit
 
 - The rulespec dispatch now says the exit year ends covered history while its

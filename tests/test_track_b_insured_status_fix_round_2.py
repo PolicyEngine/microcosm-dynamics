@@ -154,6 +154,16 @@ def _plain_quarter_predicate(person, counts, quarter):
 
 
 @PROPERTY
+# Onset at 29 begins the established period under 404.130(c); at 32 its
+# subsequent-special reading counts 44 quarters since age 21, where the
+# cap's two readings differ. A random draw found it on 2026-12-14.
+@example(
+    birth_year=1991,
+    onset_age=29,
+    onset_quarter=1,
+    elapsed_quarters=11,
+    annual_counts=[3, 4, 0, 2, 4, 0, 4, 1, 0, 0, 3, 3, 1, 2, 2, 1],
+)
 @given(
     birth_year=st.integers(1978, 2000),
     onset_age=st.integers(18, 45),
@@ -212,6 +222,18 @@ def test_continuous_onset_status_and_dli_equal_plain_quarter_scan(
                 test=i.InsuredTest.DISABILITY,
             )
         except i.InsuredConfigurationUnsupported as error:
+            if (
+                error.reason
+                is i.InsuredUnsupportedReason.SUBSEQUENT_LONG_PERIOD
+            ):
+                # An onset before 31 can begin the period under 404.130(c),
+                # so 404.130(d) reads it from 31 on. Past 40 quarters after
+                # age 21, the cap's two readings can differ.
+                age_21 = _quarter(date(birth_year + 21, 2, 1))
+                age_31 = _quarter(date(birth_year + 31, 2, 1))
+                assert first < age_31 <= last
+                assert last - age_21 > 40
+                return
             # Only a partial year can move the start away from one filling.
             assert (
                 error.reason
