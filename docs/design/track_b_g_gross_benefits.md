@@ -3278,17 +3278,20 @@ matched the pinned 402 SHA-256 byte for byte.
 `tests/test_track_b_readings_20261023.py` pins the bookkeeping:
 
 - **Files it reads.** Every file in the Track B package, subpackages
-  included, whose suffix in any case is `.py`, `.pyi`, `.yaml` or `.yml`,
-  except the two insured-status modules that #562 adds at the top of the
-  package (`insured_status.py` and `_insured_status_qc.py`). Those keep
-  their own register of readings, with a test of its own, and this test
-  does not read them. The test walks the package with `Path.iterdir` and
-  `Path.lstat`, which raise when they can't list a folder or read a
-  path's metadata, so it fails instead of skipping files. It also fails
-  at a link or any other special file in the package. It reads the files
-  and the design notes as UTF-8, so it fails on a file that doesn't
-  decode. If it can't list the design notes, it finds none of the ids
-  they document and fails.
+  included, whose name ends in any case with `.py`, `.pyi`, `.yaml` or
+  `.yml`, except the two insured-status modules that #562 adds at the top of
+  the package (`insured_status.py` and `_insured_status_qc.py`). Those keep
+  their own register of readings, with a test of its own, and this test does
+  not read them. The test reads a name's last characters rather than
+  `Path.suffix`, which Python 3.14 reads differently for a name such as
+  `..py`. It walks the package with `Path.iterdir` and `Path.lstat`, which
+  raise when they can't list a folder or read a path's metadata, so it fails
+  instead of skipping files. It also fails at a link or any other special
+  file in the package, an editor's lock link among them, and at a file
+  removed while it walks, such as a cache file. It reads the files and the
+  design notes as UTF-8, so it fails on a file that doesn't decode. If it
+  can't list the design notes, it finds none of the ids they document and
+  fails.
 - **Markers.** Code logs a reading only as the text
   `# Source conflict <id>`, with exactly that spelling, case and spacing.
   An id is `us:oasdi-` and then one or more words of the letters a to z
@@ -3309,12 +3312,13 @@ matched the pinned 402 SHA-256 byte for byte.
   So a wrapped, reworded, recased or misspelled marker fails while any of
   these survive in it. Wordings with none of them, such as "conflicting
   sources" with no id, pass.
-- **Ids.** The marker ids must be exactly this pass's ids plus the ids
-  other rounds register in that test, each in the G, R2, R3 or grace
-  module. Each must appear in a Track B design note as a whole token,
-  with no letter A to Z, digit 0 to 9, underscore or hyphen on either
-  side, and this note and the R2 and R3 notes must name each of their own
-  readings that way.
+- **Ids.** The marker ids must be exactly this pass's ids plus the ids other
+  rounds register in that test, each in the G, R2, R3 or grace module. Each
+  must appear in a Track B design note as a whole token, with no letter A to
+  Z, digit 0 to 9, underscore or hyphen on either side, and this note and
+  the R2 and R3 notes must name each of their own readings that way. The
+  test reads a note for these checks only if it is a regular file, not a
+  link, directly in `docs/design`, so a link in a note's place fails them.
 - **Openings.** None of those three notes may open a heading, paragraph,
   list item, table row or other block with "Needs Max's judgment". The
   test reads every line, code blocks included. A non-blank line
@@ -3331,30 +3335,33 @@ matched the pinned 402 SHA-256 byte for byte.
   heading's text at the first closing tag it finds, even one inside a
   quoted attribute or a comment.
 
-  The test reads each opening three times: twice with HTML tags and
-  Markdown link targets removed, and once as written. It finds both in the
-  text as written. It takes a tag to start at a `<` followed by a letter A
-  to Z, `/`, `!` or `?`, the characters after which an HTML parser reads
-  markup. So it keeps the text `2 < x > 1`, and it reads a processing
+  The test reads each opening three times: twice with HTML tags and Markdown
+  link targets removed, and once as written. It finds both in the text as
+  written. It takes a tag to start at a `<` followed by a letter A to Z in
+  either case, `/`, `!` or `?`, the characters after which an HTML parser
+  reads markup. So it keeps the text `2 < x > 1`, and it reads a processing
   instruction such as `<?x?>` and an autolink such as
-  `<https://example.org>` as tags. In the first reading it ends each tag
-  at its first `>`, and in the second at its first `>` outside quotes. It
-  takes a link target to be each `(...)` or `[...]` right after a `]`, up
-  to its first `)` or `]`. It also counts the `]` that ends one target as
-  the `]` before the next, as in `[Needs][ref](url)`. After removing them,
-  it decodes HTML entities in each run of text between removed spans on
-  its own, so it can't join two runs into a new entity when it removes
-  markup between them, as in `&#</b>65;`. It keeps escaped text such as
+  `<https://example.org>` as tags. In the first reading it ends each tag at
+  its first `>`, and in the second at its first `>` outside quotes. It takes
+  a link target to be each `(...)` or `[...]` right after a `]`, up to its
+  first `)` or `]`. It also counts the `]` that ends one target as the `]`
+  before the next, as in `[Needs][ref](url)`. After removing them, it
+  decodes HTML entities in each run of text between removed spans on its
+  own, so it can't join two runs into a new entity when it removes markup
+  between them, as in `&#</b>65;`. It keeps escaped text such as
   `&lt;Max’s&gt;` and escaped markup such as `&lt;b&gt;` as text, as a
-  reader sees them. In the reading as written, it decodes the text whole.
-  In each reading, it applies Unicode compatibility decomposition (NFKD)
-  and keeps only the letters A to Z, in lower case. The test fails an
-  opening when any reading starts with the letters "needsmaxsjudgment" or
-  with the variant spelling "needsmaxsjudgement". Since it also reads
-  every opening as written, it never flags fewer openings for removing
-  markup, even where it removes words a reader sees, as in `<b and c>`. An
-  opening that holds a character reference of more than 4,300 digits, too
-  long for Python to decode, makes the test error.
+  reader sees them. In the reading as written, it decodes the text whole. In
+  each reading, it applies Unicode compatibility decomposition (NFKD) and
+  keeps only the letters A to Z, in lower case. The test fails an opening
+  when any reading starts with the letters "needsmaxsjudgment" or with the
+  variant spelling "needsmaxsjudgement". Since it also reads every opening
+  as written, it never flags fewer openings for removing markup, even where
+  it removes words a reader sees, as in `<b and c>`. `html.unescape`
+  converts a decimal character reference with `int()`, which by default
+  refuses more than 4,300 digits, so an opening that holds a longer decimal
+  reference makes the test error. `sys.set_int_max_str_digits` changes that
+  limit, and a hexadecimal reference has none.
+  `test_long_character_references_follow_python_limits` runs both.
 
   In each reading the test drops every character that doesn't decompose to
   a letter A to Z, so it still finds the phrase through punctuation,
@@ -3373,36 +3380,47 @@ matched the pinned 402 SHA-256 byte for byte.
   Latin "e", and the Latin U+0111, a "d" with a stroke.
   `test_openings_follow_the_stated_rules` runs each of these cases. The
   test can flag lines that CommonMark would not read as opening a block,
-  such as lines in code blocks. - **Quotes.** Each statutory passage the
-  test quotes must appear in the capture verbatim, once each run of
-  whitespace in the capture reads as one space. Before that, the capture
-  helper reads zero-width spaces (U+200B) and non-breaking spaces as
-  spaces, and U+2019 as a straight apostrophe. - **Reads.** So that a
-  blind role can run this module without reaching a restricted file, a
-  fixture runs every test in it with `Path`'s methods replaced. It is a
-  tripwire for the reads that this module and the capture helper make,
-  which go through `Path.open`, `read_text`, `read_bytes`, the notes'
-  `glob` and the package's `iterdir`. The fixture builds its paths from
-  the test file's own location, and it first checks that the package,
-  notes and captures folders each exist and resolve to themselves, so it
-  trusts no folder reached through a link. It empties the capture helper's
-  caches, so the helper reads its files under the replacements too. While
-  a test runs, `open`, `read_text` and `read_bytes` may reach only the
-  Track B package, the notes in `docs/design` named `track_b_*.md` in that
-  exact case, and the captures under
-  `tests/data/track_b/gross_benefit_sources/`. `iterdir` may list only the
-  package and its folders, and `glob` only those notes, and each fails at
-  the first path it returns outside the package and the notes. Metadata
-  methods such as `stat`, `exists` and `resolve` run as usual. Every other
-  public method that `Path` adds to `PurePath` raises, whatever it's
-  given, including the copying, moving, linking and writing methods and
-  any that a later Python adds.
-  `test_the_checks_list_and_open_only_track_b_paths` checks each refusal,
-  and it checks that the fixture records the files each check needs: a
-  package module for the marker check, the notes for the note checks and
-  each quote's captures. The fixture is not a sandbox: code that calls
-  `open()` or `os` itself, or a `Path` method saved before the test
-  starts, reads past it.
+  such as lines in code blocks.
+- **Quotes.** Each statutory passage the test quotes must appear in the
+  capture verbatim, once each run of whitespace in the capture reads as one
+  space. Before that, the capture helper reads zero-width spaces (U+200B)
+  and non-breaking spaces as spaces, and U+2019 as a straight apostrophe.
+- **Reads.** So that a blind role can run this module without reaching a
+  restricted file, a fixture runs every test in it with `Path`'s methods
+  replaced. It is a tripwire for the reads that this module and the capture
+  helper make, which go through `Path.open`, `read_text`, `read_bytes`, the
+  notes' `glob` and the package's `iterdir`. The fixture builds its paths
+  from the test file's own location. It first checks that the package, notes
+  and captures folders each exist, are folders and resolve to themselves, so
+  it trusts no folder reached through a link, and it empties the capture
+  helper's caches, so the helper reads its files under the replacements too.
+  While a test runs, the fixture resolves each path strictly, so a metadata
+  error stops the resolution instead of leaving a link in the path, and it
+  refuses a path it can't resolve. `open`, `read_text` and `read_bytes` may
+  reach only a path that resolves into the Track B package or the captures
+  under `tests/data/track_b/gross_benefit_sources/`, or a note: a regular
+  file, not a link, directly in `docs/design` and named `track_b_*.md` in
+  that exact case. `iterdir` may list only the package and its folders, and
+  each path it returns must resolve into the package. `glob` may list only
+  the notes, and each path it returns must be a note. The metadata methods,
+  such as `stat`, `exists` and `resolve`, run as usual. The fixture replaces
+  every other public method that `Path` adds to `PurePath` with one that
+  raises, whatever it's given, including the copying, moving, linking and
+  writing methods and any that a later Python adds.
+
+  `test_the_checks_list_and_open_only_track_b_paths` checks each refusal. It
+  names the copying, moving, writing and listing methods it knows of,
+  `copy`, `copy_into`, `walk` and `rglob` among them, and requires the
+  fixture to refuse each one the interpreter has, whatever the module lists
+  as metadata. It also runs each check again and requires the files it
+  reads, by names it builds from the trusted folders: a package module for
+  the marker check, the three notes for the note checks, and for each quote
+  the capture manifest and the statute capture. Other tests run the
+  fixture's installer with each trusted folder missing, moved by a link or
+  replaced by a file, and run a read that a metadata error stops resolving.
+  The fixture is not a sandbox: code that calls `open()` or `os` itself, a
+  `Path` method saved before a test starts, or a read when Python imports
+  the module, reads past it.
 
 The invented conformance lattice stays the same; only the
 `parent_benefit` witness moved to two parents in the band.
