@@ -29,6 +29,9 @@ Invariants, checked by examples, Hypothesis and captured-source replays:
 * Identical arguments give identical results. Invalid amounts, percentages,
   years, bases, missing CPI inputs and discontinuous paths refuse by name;
   no required argument falls back to a default.
+* SSI1 accepts its own records by exact type, and groups of them only as
+  tuples. Years and rounded annual dollars are plain integers. Subclasses
+  could change derived values.
 * The SSI0 adapter requires ProjectedParameters with finite monthly rates.
   Its keys equal SSI0's certified OVERRIDABLE_PARAMETERS. FBR and
   income exclusions use monthly dollars, resources use stock dollars, and
@@ -112,12 +115,20 @@ def _exact(value: Exact, condition: str) -> Fraction:
     return number
 
 
+def _require_record(value: object, expected: type, condition: str) -> None:
+    if type(value) is not expected:
+        raise ParameterError(condition, f"Supply an exact {expected.__name__}")
+
+
+def _require_records(values: object, expected: type, condition: str) -> None:
+    """Require a tuple, since a generator would empty after this check."""
+    _require_record(values, tuple, condition)
+    for value in values:
+        _require_record(value, expected, condition)
+
+
 def _year(value: int) -> int:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, int)
-        or not (1000 <= value <= 9999)
-    ):
+    if type(value) is not int or not (1000 <= value <= 9999):
         raise ParameterError(
             "INVALID_YEAR", "Supply a four-digit integer year"
         )
@@ -178,8 +189,7 @@ class AnnualAmount:
         unrounded = _exact(self.annual_unrounded, "INVALID_AMOUNT")
         rounded = self.annual_rounded
         if (
-            isinstance(rounded, bool)
-            or not isinstance(rounded, int)
+            type(rounded) is not int
             or rounded < 0
             or rounded % 12
             or not 0 <= unrounded - rounded < 12
@@ -202,10 +212,8 @@ def annual_amount(unrounded: Exact) -> AnnualAmount:
 
 def statutory_step(amount: AnnualAmount, cola: COLAStep) -> AnnualAmount:
     """Apply both paragraphs of 1382f(a) to one separately carried amount."""
-    if not isinstance(amount, AnnualAmount):
-        raise ParameterError("INVALID_AMOUNT", "Supply an AnnualAmount")
-    if not isinstance(cola, COLAStep):
-        raise ParameterError("INVALID_COLA_STEP", "Supply a complete COLAStep")
+    _require_record(amount, AnnualAmount, "INVALID_AMOUNT")
+    _require_record(cola, COLAStep, "INVALID_COLA_STEP")
     percentage = cola.effective_percentage
     if percentage == 0:
         return amount
@@ -238,13 +246,11 @@ class ProjectedParameters:
 
     def __post_init__(self):
         _year(self.year)
-        if not all(
-            isinstance(value, AnnualAmount)
-            for value in (self.individual, self.couple, self.essential_person)
-        ):
-            raise ParameterError(
-                "INVALID_AMOUNT", "Each series needs its carry"
-            )
+        for amount in (self.individual, self.couple, self.essential_person):
+            _require_record(amount, AnnualAmount, "INVALID_AMOUNT")
+        _require_record(
+            self.nominal, NominalAmounts, "INVALID_PROJECTED_PARAMETERS"
+        )
 
 
 def seed_unrounded(
@@ -282,8 +288,7 @@ def project_parameters(
         ) from exc
     by_year = {}
     for step in steps:
-        if not isinstance(step, COLAStep):
-            raise ParameterError("INVALID_COLA_STEP", "Supply complete steps")
+        _require_record(step, COLAStep, "INVALID_COLA_STEP")
         if step.effective_year < last_realized_year:
             raise ParameterError("YEAR_BEFORE_SEED", "No COLA before the seed")
         _year(step.effective_year + 1)
@@ -310,10 +315,9 @@ def project_parameters(
 
 def ssi0_overrides(parameters: ProjectedParameters) -> dict[str, int | float]:
     """Return all seven certified SSI0 scalars in the engine's monthly scale."""
-    if not isinstance(parameters, ProjectedParameters):
-        raise ParameterError(
-            "INVALID_PROJECTED_PARAMETERS", "Supply ProjectedParameters"
-        )
+    _require_record(
+        parameters, ProjectedParameters, "INVALID_PROJECTED_PARAMETERS"
+    )
     individual = parameters.individual.monthly
     couple = parameters.couple.monthly
     for rate in (individual, couple):
@@ -341,6 +345,13 @@ def ssi0_overrides(parameters: ProjectedParameters) -> dict[str, int | float]:
     }
 
 
+def _supplement_years(last_realized_year: int, year: int) -> None:
+    _year(last_realized_year)
+    _year(year)
+    if year < last_realized_year:
+        raise ParameterError("YEAR_BEFORE_SEED", "No supplement backcast")
+
+
 @dataclass(frozen=True)
 class FrozenSupplementTable:
     """Unmodified D4 cells and unresolved choices, never a chosen date."""
@@ -349,6 +360,11 @@ class FrozenSupplementTable:
     cells: tuple[AggregateCell, ...] = field(repr=False)
     date_options: tuple[tuple[str, str | None], ...]
     living_arrangement_definition: str | None = field(repr=False)
+
+    def __post_init__(self):
+        _require_records(
+            self.cells, AggregateCell, "STATE_SUPPLEMENT_UNAVAILABLE"
+        )
 
 
 @dataclass(frozen=True)
@@ -362,6 +378,12 @@ class FrozenSupplements:
     assumptions: tuple[str, ...] = field(
         default=(STATE_SUPPLEMENTS_FROZEN_AT_LAST_REALIZED_YEAR,), init=False
     )
+
+    def __post_init__(self):
+        _supplement_years(self.last_realized_year, self.year)
+        _require_records(
+            self.tables, FrozenSupplementTable, "STATE_SUPPLEMENT_UNAVAILABLE"
+        )
 
     @property
     def cells(self) -> tuple[AggregateCell, ...]:
@@ -385,10 +407,7 @@ def frozen_state_supplements(
     bytes. Definitions remain None when D4 leaves them open.
     Cells retain their original year, missing values, footnotes and dates.
     """
-    _year(last_realized_year)
-    _year(year)
-    if year < last_realized_year:
-        raise ParameterError("YEAR_BEFORE_SEED", "No supplement backcast")
+    _supplement_years(last_realized_year, year)
     if not all(isinstance(v, str) and v for v in (state, claimant_type, code)):
         raise ParameterError(
             "STATE_SUPPLEMENT_UNAVAILABLE", "Name a chart/code"

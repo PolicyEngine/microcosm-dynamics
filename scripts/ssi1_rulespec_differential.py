@@ -4,14 +4,21 @@ This copies RuleSpec unchanged and generates only its companion test cases.
 Expected annual amounts come from SSI1's exact statutory step. Agreement is
 diagnostic: it does not certify the independent encoding. The recorded hashes
 bind both implementations, this generator, the pinned engine executable,
-and all generated cases. CI reads the recorded artifact without requiring
+and all generated cases. Before case generation the engine must match its
+approved commit and build digest, and the imported SSI1 must match the
+checkout byte for byte. CI reads the recorded artifact without requiring
 Axiom or access to its repositories.
 
 Run with AXIOM_ENCODE_BIN and AXIOM_RULES_ENGINE_BIN_DIR explicitly set. The
 validator uses the real engine, no API-key variables, and no paid API calls.
-Success requires a clean JSON pass for the corpus and a specific mismatch
-for the corrupted control. Bisection retains a witnessed failure at each
-step, including failures that require a whole group of cases.
+The 251 cases exclude a zero wage increase with positive CPI. Under
+42 U.S.C. 1382f(a), the adjustment applies when Title II benefits increase.
+A zero wage increase leaves those benefits unchanged, so SSI1 keeps $1,200
+even with 2% CPI. A separate run checks whether RuleSpec reports $1,224.
+
+Success requires a clean JSON pass for the corpus and the exact mismatch
+in each of the corrupted control and the separate zero-wage run. Bisection
+retains a witnessed failure even when it needs a whole group of cases.
 """
 
 from __future__ import annotations
@@ -30,12 +37,12 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from populace_dynamics.income_resources.ssi.parameters import (
-    COLABasis,
-    COLAStep,
-    annual_amount,
-    statutory_step,
-)
+from populace_dynamics.income_resources.ssi import parameters as implementation
+
+COLABasis = implementation.COLABasis
+COLAStep = implementation.COLAStep
+annual_amount = implementation.annual_amount
+statutory_step = implementation.statutory_step
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 CAPTURE_ROOT = (
@@ -52,7 +59,14 @@ MODULE_SHA256 = (
 RULESPEC_COMMIT = "fe62a527af2315170d653c413345e27834a5d221"
 RULESPEC_TOOLCHAIN_ENGINE_COMMIT = "89571cc2a938707fd60a5489b951135345697296"
 PINNED_ENGINE_COMMIT = "ffd8213271947b0189a9dd61a055c1e0e78908a0"
+# Approved 2026-12-15 from the build records. Cargo built this executable
+# at 2026-08-10T02:17:48Z in a clean checkout that has only ever pointed
+# at PINNED_ENGINE_COMMIT.
+PINNED_ENGINE_SHA256 = (
+    "674ca6e70afdccb59c3d6847933bc24b4590105e49db54790f2dcd0bdbbe32d7"
+)
 ENGINE_NAME = "axiom-rules-engine"
+DOCUMENTED_ENGINE_OUTPUT = 1224
 RANDOM_SEED = 1382
 RANDOM_CASE_COUNT = 240
 PREFIX = "us:statutes/42/1382f/a#"
@@ -132,6 +146,18 @@ def generated_cases() -> tuple[InventedCase, ...]:
             )
         )
     return tuple(cases)
+
+
+def zero_wage_case() -> InventedCase:
+    """Keep the documented difference outside the agreement corpus."""
+    return InventedCase(
+        "INVENTED_zero_wage_positive_cpi",
+        "generic",
+        Fraction(1200),
+        Fraction(0),
+        COLABasis.WAGE,
+        Fraction(2),
+    )
 
 
 def _decimal(value: Fraction | int | bool) -> str:
@@ -233,6 +259,14 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _engine_sha256(engine: Path) -> str:
+    digest = hashlib.sha256()
+    with engine.open("rb") as executable:
+        while block := executable.read(65536):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def pinned_module_bytes(capture_root: Path = CAPTURE_ROOT) -> bytes:
     """Refuse changed bytes before giving the module to the validator."""
     data = (capture_root / MODULE_NAME).read_bytes()
@@ -326,8 +360,10 @@ def _validate(
 def positive_passed(record: dict[str, Any]) -> bool:
     """Require a successful exit and both JSON verdicts without errors."""
     result = record.get("json")
+    code = record.get("return_code")
     return (
-        record.get("return_code") == 0
+        type(code) is int
+        and code == 0
         and isinstance(result, dict)
         and result.get("ci_pass") is True
         and result.get("all_passed") is True
@@ -335,23 +371,44 @@ def positive_passed(record: dict[str, Any]) -> bool:
     )
 
 
-def control_passed(record: dict[str, Any], case: InventedCase) -> bool:
-    """Require the validator's mismatch for the deliberately changed output."""
+def mismatch_reported(
+    record: dict[str, Any],
+    case: InventedCase,
+    *,
+    expected: int,
+    reported: int,
+) -> bool:
+    """Require a failed run with only the specified case and amount error."""
     result = record.get("json")
-    actual = case.expected()
     mismatch = (
         f"ci: Test case `{case.name}` output `{PREFIX}{output_name(case)}` "
-        f"expected integer {actual + 12}, got decimal {actual}."
+        f"expected integer {expected}, got decimal {reported}."
     )
     code = record.get("return_code")
     return (
-        isinstance(code, int)
+        type(code) is int
         and code != 0
         and isinstance(result, dict)
         and result.get("ci_pass") is False
         and result.get("all_passed") is False
-        and isinstance(result.get("errors"), list)
-        and mismatch in result["errors"]
+        and result.get("errors") == [mismatch]
+    )
+
+
+def control_passed(record: dict[str, Any], case: InventedCase) -> bool:
+    actual = case.expected()
+    return mismatch_reported(
+        record, case, expected=actual + 12, reported=actual
+    )
+
+
+def difference_passed(record: dict[str, Any]) -> bool:
+    case = zero_wage_case()
+    return mismatch_reported(
+        record,
+        case,
+        expected=case.expected(),
+        reported=DOCUMENTED_ENGINE_OUTPUT,
     )
 
 
@@ -419,7 +476,7 @@ def run_differential(
     capture_root: Path = CAPTURE_ROOT,
     environ: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Execute positive and corrupt-output runs and record their evidence."""
+    """Record the corpus, corrupted control and documented difference."""
     source_env = dict(os.environ if environ is None else environ)
     encode, engine = executable_paths(source_env)
     env = engine_environment(source_env, engine.parent)
@@ -429,7 +486,14 @@ def run_differential(
         raise DifferentialSetupError(
             f"Unexpected engine commit {engine_commit}"
         )
-    engine_digest = sha256(engine.read_bytes())
+    engine_digest = _engine_sha256(engine)
+    if engine_digest != PINNED_ENGINE_SHA256:
+        raise DifferentialSetupError(
+            f"Unexpected engine build {engine_digest}"
+        )
+    source = Path(implementation.__file__).read_bytes()
+    if source != PARAMETERS_PATH.read_bytes():
+        raise DifferentialSetupError("Installed SSI1 differs from checkout")
     module = pinned_module_bytes(capture_root)
     cases = generated_cases()
     tests = generated_test_bytes(cases)
@@ -439,7 +503,7 @@ def run_differential(
         "generated_utc": datetime.now(timezone.utc).isoformat(),
         "rulespec_us_commit": RULESPEC_COMMIT,
         "rulespec_module_sha256": sha256(module),
-        "parameters_sha256": sha256(PARAMETERS_PATH.read_bytes()),
+        "parameters_sha256": sha256(source),
         "generator_sha256": sha256(Path(__file__).read_bytes()),
         "generated_test_sha256": sha256(tests),
         "generated_case_count": len(cases),
@@ -465,6 +529,7 @@ def run_differential(
     }
     capture_root.mkdir(parents=True, exist_ok=True)
     output_path = capture_root / "rulespec_differential.json"
+    (REPOSITORY_ROOT / ".build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(
         prefix="ssi1-rulespec-", dir=REPOSITORY_ROOT / ".build"
     ) as scratch:
@@ -491,7 +556,21 @@ def run_differential(
             }
         )
         artifact["negative_control_result"] = negative_result
-        # Preserve the initial two runs even if shrinking is interrupted.
+        case = zero_wage_case()
+        difference_bytes = generated_test_bytes((case,))
+        test_path.write_bytes(difference_bytes)
+        difference = _validate(encode, tree, env, deadline)
+        difference.update(
+            {
+                "case_name": case.name,
+                "generated_test_sha256": sha256(difference_bytes),
+                "ssi1_expected_output": case.expected(),
+                "expected_engine_output": DOCUMENTED_ENGINE_OUTPUT,
+                "engine_value_reported": difference_passed(difference),
+            }
+        )
+        artifact["documented_difference_result"] = difference
+        # Preserve all three runs even if shrinking is interrupted.
         output_path.write_text(json.dumps(artifact, indent=2) + "\n")
         if not positive_passed(artifact["validator_result"]):
             artifact["disagreement"] = _minimise_disagreement(
@@ -523,16 +602,19 @@ def main() -> int:
     positive_ok = positive_passed(artifact["validator_result"])
     negative = artifact["negative_control_result"]
     negative_ok = control_passed(negative, generated_cases()[0])
+    difference = artifact["documented_difference_result"]
+    difference_ok = difference_passed(difference)
     print(
         json.dumps(
             {
                 "generated_case_count": artifact["generated_case_count"],
                 "positive_passed": positive_ok,
                 "negative_control_passed": negative_ok,
+                "documented_difference_passed": difference_ok,
             }
         )
     )
-    return 0 if positive_ok and negative_ok else 1
+    return 0 if positive_ok and negative_ok and difference_ok else 1
 
 
 if __name__ == "__main__":

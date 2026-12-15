@@ -1,6 +1,6 @@
 """SSI1 arithmetic and adapter checks using invented amounts and cases only."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from fractions import Fraction
 from inspect import Parameter, signature
@@ -621,6 +621,232 @@ def test_projected_parameters_require_a_valid_year(invalid):
             for name, value in INVENTED_SEEDS.items()
         },
     )
+
+
+@dataclass(frozen=True)
+class InventedAmount(ssi1.AnnualAmount):
+    monthly: int = 101
+
+
+@dataclass(frozen=True)
+class InventedNominal(ssi1.NominalAmounts):
+    resource_individual: int = 9999
+
+
+@dataclass(frozen=True)
+class InventedProjection(ssi1.ProjectedParameters):
+    nominal: InventedNominal = InventedNominal()
+
+
+class InventedStep(ssi1.COLAStep):
+    @property
+    def effective_percentage(self):
+        return Fraction(50)
+
+
+class InventedInteger(int):
+    def __floordiv__(self, other):
+        return -1
+
+    def __add__(self, other):
+        return 9999
+
+
+@pytest.mark.parametrize("series", list(INVENTED_SEEDS))
+@given(monthly=st.integers())
+@example(monthly=101)
+@example(monthly=-1)
+@settings(deadline=None, derandomize=True)
+def test_invented_amount_subclass_refuses(series, monthly):
+    amounts = dict.fromkeys(INVENTED_SEEDS, ssi1.annual_amount(1200))
+    amounts[series] = InventedAmount(1200, 1200, monthly)
+    assert_condition(
+        "INVALID_AMOUNT", ssi1.ProjectedParameters, 2027, **amounts
+    )
+
+
+@given(st.integers())
+@example(9999)
+@settings(deadline=None, derandomize=True)
+def test_invented_nominal_subclass_refuses(limit):
+    amount = ssi1.annual_amount(1200)
+    assert_condition(
+        "INVALID_PROJECTED_PARAMETERS",
+        InventedProjection,
+        2027,
+        amount,
+        amount,
+        amount,
+        InventedNominal(limit),
+    )
+
+
+@given(INVENTED_ANNUAL_VALUES)
+@example(Fraction(1200))
+@settings(deadline=None, derandomize=True)
+def test_invented_projection_subclass_refuses(unrounded):
+    class InventedRow(ssi1.ProjectedParameters):
+        pass
+
+    amount = ssi1.annual_amount(unrounded)
+    assert_condition(
+        "INVALID_PROJECTED_PARAMETERS",
+        ssi1.ssi0_overrides,
+        InventedRow(2027, amount, amount, amount),
+    )
+
+
+@given(st.integers())
+@example(101)
+@settings(deadline=None, derandomize=True)
+def test_invented_statutory_amount_subclass_refuses(monthly):
+    assert_condition(
+        "INVALID_AMOUNT",
+        ssi1.statutory_step,
+        InventedAmount(1200, 1200, monthly),
+        invented_step(0),
+    )
+
+
+@given(INVENTED_PERCENTAGES)
+@example(Fraction(0))
+@settings(deadline=None, derandomize=True)
+def test_invented_statutory_step_subclass_refuses(percentage):
+    assert_condition(
+        "INVALID_COLA_STEP",
+        ssi1.statutory_step,
+        ssi1.annual_amount(1200),
+        InventedStep(2026, percentage, "wage", 2),
+    )
+
+
+@given(INVENTED_PERCENTAGES)
+@example(Fraction(0))
+@settings(deadline=None, derandomize=True)
+def test_invented_path_step_subclass_refuses(percentage):
+    with patch.object(
+        ssi1, "seed_unrounded", return_value=INVENTED_SEEDS
+    ) as read_seed:
+        assert_condition(
+            "INVALID_COLA_STEP",
+            ssi1.project_parameters,
+            last_realized_year=2026,
+            cola_path=[
+                invented_step(1),
+                InventedStep(2027, percentage, "wage", 2),
+            ],
+        )
+        read_seed.assert_not_called()
+
+
+@given(st.text())
+@example("INVENTED")
+@settings(deadline=None, derandomize=True)
+def test_invented_table_subclass_refuses(name):
+    class InventedTable(ssi1.FrozenSupplementTable):
+        pass
+
+    assert_condition(
+        "STATE_SUPPLEMENT_UNAVAILABLE",
+        ssi1.FrozenSupplements,
+        2027,
+        2026,
+        "INVENTED",
+        "individual",
+        "A",
+        (InventedTable(name, (), (), None),),
+    )
+
+
+def invented_supplements(year=2027, last_realized_year=2026, tables=()):
+    return ssi1.FrozenSupplements(
+        year, last_realized_year, "INVENTED", "individual", "A", tables
+    )
+
+
+@pytest.mark.parametrize("container", [list, iter, lambda rows: None])
+def test_invented_supplement_groups_require_tuples(container):
+    table = ssi1.FrozenSupplementTable("INVENTED", (), (), None)
+    assert invented_supplements(tables=(table,)).tables == (table,)
+    assert_condition(
+        "STATE_SUPPLEMENT_UNAVAILABLE",
+        invented_supplements,
+        tables=container([table]),
+    )
+    assert_condition(
+        "STATE_SUPPLEMENT_UNAVAILABLE",
+        ssi1.FrozenSupplementTable,
+        "INVENTED",
+        container([]),
+        (),
+        None,
+    )
+
+
+@given(st.one_of(st.integers(), st.text(), st.none()))
+@example(0)
+@settings(deadline=None, derandomize=True)
+def test_invented_supplement_cells_require_source_cells(cell):
+    assert_condition(
+        "STATE_SUPPLEMENT_UNAVAILABLE",
+        ssi1.FrozenSupplementTable,
+        "INVENTED",
+        (cell,),
+        (),
+        None,
+    )
+
+
+@given(st.integers(1000, 9998))
+@example(2026)
+@settings(deadline=None, derandomize=True)
+def test_invented_supplement_record_years(year):
+    assert invented_supplements(year + 1, year).year == year + 1
+    assert_condition("YEAR_BEFORE_SEED", invented_supplements, year, year + 1)
+    for pair in ((True, year), (InventedInteger(year + 1), year)):
+        assert_condition("INVALID_YEAR", invented_supplements, *pair)
+    assert_condition(
+        "INVALID_YEAR", invented_supplements, year + 1, InventedInteger(year)
+    )
+
+
+@given(st.integers(1000, 9999))
+@example(2026)
+@settings(deadline=None, derandomize=True)
+def test_invented_year_subclass_refuses(year):
+    assert_condition(
+        "INVALID_YEAR", invented_step, 0, year=InventedInteger(year)
+    )
+
+
+@given(st.integers(0, 1_000_000))
+@example(100)
+@settings(deadline=None, derandomize=True)
+def test_invented_rounded_subclass_refuses(monthly):
+    annual = monthly * 12
+    assert_condition(
+        "INVALID_AMOUNT", ssi1.AnnualAmount, InventedInteger(annual), annual
+    )
+
+
+@pytest.mark.parametrize(
+    "base, value, expected",
+    [
+        (InventedInteger, 1200, Fraction(1200)),
+        (str, "12.50", Fraction(25, 2)),
+        (Decimal, "12.50", Fraction(25, 2)),
+        (Fraction, "12/5", Fraction(12, 5)),
+    ],
+)
+def test_invented_exact_subclasses_become_plain_fractions(
+    base, value, expected
+):
+    class InventedExact(base):
+        pass
+
+    result = ssi1._exact(InventedExact(value), "INVALID_AMOUNT")
+    assert type(result) is Fraction
+    assert result == expected
 
 
 @given(st.integers())
