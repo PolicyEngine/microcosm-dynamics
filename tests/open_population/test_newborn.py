@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from copy import deepcopy
 from dataclasses import fields, replace
 from fractions import Fraction
 from functools import partial
+from types import MappingProxyType
 
 import numpy as np
 import pandas as pd
@@ -165,6 +167,16 @@ def _canonical(frame):
     return frame.sort_values("person_id").reset_index(drop=True)
 
 
+def _assert_packet_refused(
+    frame=None, births=None, *, marital=None, match="NEWBORN_PACKET_REFUSED"
+):
+    """Check the named packet refusal before any child consumes an ID."""
+    context = _context()
+    with pytest.raises(NewbornPacketRefused, match=match):
+        _append(frame, births, context, marital)
+    assert context.synthetic_id_allocator.next_id == 100
+
+
 def _children(frame):
     return frame.loc[frame["synthetic_entry"].fillna(False)].reset_index(
         drop=True
@@ -177,7 +189,8 @@ def _assert_parent(result, mother, *, link=None, reason=None):
         assert pd.isna(actual_link)
         assert actual_reason == reason
     else:
-        assert actual_link == link
+        assert type(actual_link) is int
+        assert actual_link == int(link)
         assert pd.isna(actual_reason)
 
 
@@ -251,21 +264,24 @@ def test_each_source_status_can_be_supplied_but_only_frozen_can_be_required(
 
 
 def test_pin_is_required_at_both_entry_points():
+    context = _context()
     with pytest.raises(TypeError):
         NewbornPacketStep()
     with pytest.raises(TypeError):
         append_newborn_packet(
             _frame(),
             _births(),
-            _context(),
+            context,
             _marital(),
             np.random.default_rng(0),
         )
+    assert context.synthetic_id_allocator.next_id == 100
     with pytest.raises(TypeError):
         NewbornPacketStep(None)
     for births in (_births(), pd.DataFrame()):
         with pytest.raises(TypeError):
-            _append(births=births, sex_ratio=None)
+            _append(births=births, context=context, sex_ratio=None)
+        assert context.synthetic_id_allocator.next_id == 100
 
 
 @settings(max_examples=10, deadline=None, derandomize=True)
@@ -289,11 +305,13 @@ def test_parent_reader_needs_a_roster_with_unique_identifiers(kind):
         frame.loc[1, "person_id"] = 11
     with pytest.raises(NewbornPacketRefused, match="NEWBORN_PACKET_REFUSED"):
         read_second_parents(frame, [11], _marital())
+    _assert_packet_refused(frame, _births([11]))
 
 
 def test_parent_reader_refuses_a_mother_off_the_roster():
     with pytest.raises(NewbornPacketRefused, match="NEWBORN_PACKET_REFUSED"):
         read_second_parents(_frame(), [999], _marital())
+    _assert_packet_refused(births=_births([999]))
 
 
 def test_parent_reader_missing_row_and_empty_state_are_unknown():
@@ -345,6 +363,7 @@ def test_parent_reader_refuses_ambiguous_or_self_parent_state(kind):
         state["spouse_person_id"] = 11
     with pytest.raises(NewbornPacketRefused, match="NEWBORN_PACKET_REFUSED"):
         read_second_parents(_frame(), [11], _marital(state=state))
+    _assert_packet_refused(births=_births([11]), marital=_marital(state=state))
 
 
 def test_parent_reader_counts_only_the_birth_year_of_a_dated_state():
@@ -376,7 +395,7 @@ def test_an_unrelated_future_state_row_cannot_hide_a_current_spouse(future):
     assert pd.isna(actual[SECOND_PARENT_UNLINKED_COLUMN].iloc[-1])
 
 
-def _mixed_numeric_parent_state(dtype, offset=0):
+def _mixed_numeric_parent_state(dtype, offset=0, column="spouse_person_id"):
     large = 2**53 + offset * 2
     frame = _frame()
     frame["person_id"] = pd.Series([11, 22, 33, large, large + 1], dtype=dtype)
@@ -384,7 +403,7 @@ def _mixed_numeric_parent_state(dtype, offset=0):
         {
             "person_id": pd.Series([11], dtype=dtype),
             "year": pd.Series([YEAR], dtype=dtype),
-            "spouse_person_id": pd.Series([large + 1], dtype=dtype),
+            column: pd.Series([large + 1], dtype=dtype),
             "invented_duration": [0.25],
         }
     )
@@ -392,9 +411,13 @@ def _mixed_numeric_parent_state(dtype, offset=0):
 
 
 @pytest.mark.parametrize("dtype", ["int64", "Int64"])
-def test_mixed_numeric_state_keeps_the_exact_neighboring_spouse_id(dtype):
-    frame, state = _mixed_numeric_parent_state(dtype)
-    expected = state["spouse_person_id"].iloc[0]
+@pytest.mark.parametrize("column", ["spouse_person_id", "partner_person_id"])
+def test_mixed_numeric_state_keeps_the_exact_neighboring_spouse_id(
+    dtype, column
+):
+    frame, state = _mixed_numeric_parent_state(dtype, column=column)
+    expected = int(state[column].iloc[0])
+    assert expected == 2**53 + 1
     assert frame["person_id"].iloc[-2:].tolist() == [2**53, 2**53 + 1]
     births = _births([11])
     _assert_parent(
@@ -403,17 +426,21 @@ def test_mixed_numeric_state_keeps_the_exact_neighboring_spouse_id(dtype):
         link=expected,
     )
     actual = _append(frame, births, marital=_marital(births, state))
-    assert actual[SECOND_PARENT_COLUMN].iloc[-1] == expected
+    assert int(actual[SECOND_PARENT_COLUMN].iloc[-1]) == expected
     assert pd.isna(actual[SECOND_PARENT_UNLINKED_COLUMN].iloc[-1])
 
 
 @settings(max_examples=6, deadline=None, derandomize=True)
-@given(dtype=st.sampled_from(["int64", "Int64"]), offset=st.integers(0, 1000))
+@given(
+    dtype=st.sampled_from(["int64", "Int64"]),
+    offset=st.integers(0, 1000),
+    column=st.sampled_from(["spouse_person_id", "partner_person_id"]),
+)
 def test_mixed_numeric_state_preserves_exact_spouse_ids_for_every_offset(
-    dtype, offset
+    dtype, offset, column
 ):
-    frame, state = _mixed_numeric_parent_state(dtype, offset)
-    expected = state["spouse_person_id"].iloc[0]
+    frame, state = _mixed_numeric_parent_state(dtype, offset, column)
+    expected = int(state[column].iloc[0])
     births = _births([11])
     _assert_parent(
         read_second_parents(frame, [11], _marital(births, state)),
@@ -421,11 +448,11 @@ def test_mixed_numeric_state_preserves_exact_spouse_ids_for_every_offset(
         link=expected,
     )
     actual = _append(frame, births, marital=_marital(births, state))
-    assert actual[SECOND_PARENT_COLUMN].iloc[-1] == expected
+    assert int(actual[SECOND_PARENT_COLUMN].iloc[-1]) == expected
 
 
 def test_parent_reader_fits_the_sealed_live_roster_marital_state():
-    """Read the state ``cola_track_a/adapters.py:83–123`` hands fertility."""
+    """Read the state ``cola_track_a/adapters.py:83–118`` hands fertility."""
     frame = _frame()
     frame["marital_status"] = [
         "married",
@@ -668,6 +695,85 @@ def test_packet_leaves_its_inputs_unchanged():
     assert_frame_equal(births, births_before)
 
 
+@pytest.mark.parametrize("edit", ["reverse", "duplicate", "frames"])
+@settings(max_examples=3, deadline=None, derandomize=True)
+@given(draw=st.integers(0, 10))
+def test_reader_edits_cannot_reassign_a_birth_or_change_inputs(edit, draw):
+    def reader(frame, mothers, marital):
+        assert mothers == [11, 22]
+        if edit == "reverse":
+            mothers.reverse()
+            return read_second_parents(frame, mothers, marital)
+        result = read_second_parents(frame, mothers, marital)
+        if edit == "duplicate":
+            mothers[1] = mothers[0]
+        else:
+            frame.loc[0, "weight"] = 9.0
+            frame.loc[1, "household_id"] = 999
+            marital.sim_years.loc[0, "spouse_person_id"] = 55
+            marital.births.loc[0, BIRTH_ORDER_COLUMN] = 7
+            marital.modifier_check["changes"].append(1)
+        return result
+
+    frame = _frame()
+    births = _births([22, 11], orders=[3, 1])
+    marital = replace(
+        _marital(births), modifier_check=MappingProxyType({"changes": []})
+    )
+    expected = _append(frame, births, _context(draw=draw), marital)
+    actual = _append(
+        frame, births, _context(draw=draw), marital, second_parents=reader
+    )
+    assert_frame_equal(actual, expected)
+    assert_frame_equal(frame, _frame())
+    assert_frame_equal(marital.sim_years, _state())
+    assert_frame_equal(marital.births, _births([22, 11], orders=[3, 1]))
+    assert marital.modifier_check == {"changes": []}
+
+
+def test_reader_cannot_mutate_objects_inside_frame_cells():
+    def reader(frame, mothers, marital):
+        for table in (
+            frame,
+            marital.sim_years,
+            marital.births,
+            marital.panel,
+            marital.weighted_events,
+            marital.exposure,
+        ):
+            table.at[0, "notes"].append("edit")
+        return read_second_parents(frame, mothers, marital)
+
+    frame, births, state = _frame(), _births([11]), _state()
+    extra = pd.DataFrame({"notes": [["original"]]})
+    for table in (frame, births, state):
+        table["notes"] = [["original"] for _ in range(len(table))]
+    marital = replace(
+        _marital(births, state),
+        panel=extra,
+        weighted_events=extra,
+        exposure=extra,
+    )
+    actual = _append(frame, births, marital=marital, second_parents=reader)
+    for table in (frame, births, state, extra, actual):
+        assert table.at[0, "notes"] == ["original"]
+
+
+def test_duplicate_in_reader_list_cannot_hide_an_omitted_mother():
+    def reader(frame, mothers, marital):
+        mothers[1] = mothers[0]
+        return read_second_parents(frame, mothers, marital)
+
+    context = _context()
+    with pytest.raises(NewbornPacketRefused, match="lost a mother"):
+        _append(
+            births=_births([11, 22], orders=[1, 3]),
+            context=context,
+            second_parents=reader,
+        )
+    assert context.synthetic_id_allocator.next_id == 100
+
+
 def test_plain_integer_and_boolean_columns_stay_exact_beside_a_child():
     large = 2**53 + 101
     known = ("person_id", "year", "age", "birth_year", "household_id")
@@ -700,8 +806,7 @@ def test_known_integer_columns_convert_whole_floats_and_refuse_fractions():
     assert str(whole["household_id"].dtype) == "Int64"
     assert whole["household_id"].tolist() == [101, 102, 103, 101, 102, 101]
     frame.loc[3, "age"] = 29.5
-    with pytest.raises(NewbornPacketRefused, match="NEWBORN_PACKET_REFUSED"):
-        _append(frame, _births([11]))
+    _assert_packet_refused(frame, _births([11]))
 
 
 @settings(max_examples=6, deadline=None, derandomize=True)
@@ -767,7 +872,7 @@ def test_optional_maternal_columns_are_not_created_when_absent(carried):
 def test_sealed_materializer_differential_matches_every_filled_column_except_sex(
     mothers, draw
 ):
-    """Compare the independent packet at ``engine/steps.py:451–507``."""
+    """Compare shared columns for sorted births (engine/steps.py:451–507)."""
     frame = _frame()
     births = _births(sorted(mothers))
     expected = materialize_maternal_births(
@@ -921,8 +1026,7 @@ def test_direct_and_registry_streams_make_identical_packets(draw):
     "column", ["parent_person_id", "birth_year", "birth_order"]
 )
 def test_nonempty_births_require_the_packet_schema(column):
-    with pytest.raises(NewbornPacketRefused, match="NEWBORN_PACKET_REFUSED"):
-        _append(births=_births([11]).drop(columns=[column]))
+    _assert_packet_refused(births=_births([11]).drop(columns=[column]))
 
 
 @pytest.mark.parametrize("kind", ["absent", "male", "duplicate"])
@@ -940,22 +1044,19 @@ def test_invalid_mother_births_are_refused_before_ids_are_allocated(kind):
 def test_mother_must_be_explicitly_female(value):
     frame = _frame()
     frame.loc[0, "sex"] = value
-    with pytest.raises(NewbornPacketRefused):
-        _append(frame, _births([11]))
+    _assert_packet_refused(frame, _births([11]))
 
 
 def test_mother_with_a_missing_nullable_sex_is_refused():
     frame = _frame()
     frame["sex"] = frame["sex"].astype("string")
     frame.loc[0, "sex"] = pd.NA
-    with pytest.raises(NewbornPacketRefused, match="must have sex female"):
-        _append(frame, _births([11]))
+    _assert_packet_refused(frame, _births([11]), match="must have sex female")
 
 
 @pytest.mark.parametrize("column", ["person_id", "year", "age", "sex"])
 def test_packet_refuses_a_roster_missing_required_columns(column):
-    with pytest.raises(NewbornPacketRefused):
-        _append(_frame().drop(columns=[column]), _births([11]))
+    _assert_packet_refused(_frame().drop(columns=[column]), _births([11]))
 
 
 @pytest.mark.parametrize("kind", ["duplicate", "missing"])
@@ -963,33 +1064,28 @@ def test_packet_refuses_nonunique_or_missing_roster_identifiers(kind):
     """The packet names the roster's IDs, before any mother check runs."""
     frame = _frame()
     frame.loc[1, "person_id"] = 11 if kind == "duplicate" else pd.NA
-    with pytest.raises(NewbornPacketRefused, match="unique nonmissing IDs"):
-        _append(frame, _births([11]))
+    _assert_packet_refused(frame, _births([11]), match="unique nonmissing IDs")
 
 
 def test_a_mother_sharing_her_id_with_a_man_is_refused_by_the_id_check():
-    """A duplicate ID is named as such, not as a mother of the wrong sex."""
+    """Name the duplicate ID before checking the mother's sex."""
     frame = _frame()
     frame.loc[4, "person_id"] = 11
-    with pytest.raises(NewbornPacketRefused, match="unique nonmissing IDs"):
-        _append(frame, _births([11]))
+    _assert_packet_refused(frame, _births([11]), match="unique nonmissing IDs")
 
 
 def test_parent_reader_requires_identifiers_on_nonempty_authoritative_state():
+    marital = _marital(state=pd.DataFrame({"status": ["single"]}))
     with pytest.raises(NewbornPacketRefused):
-        read_second_parents(
-            _frame(),
-            [11],
-            _marital(state=pd.DataFrame({"status": ["single"]})),
-        )
+        read_second_parents(_frame(), [11], marital)
+    _assert_packet_refused(births=_births([11]), marital=marital)
 
 
 @pytest.mark.parametrize("value", [0, -1, pd.NA, 1.5, "invalid", 2**70])
 def test_birth_order_must_be_a_positive_integer_count(value):
     births = _births([11])
     births["birth_order"] = [value]
-    with pytest.raises(NewbornPacketRefused):
-        _append(births=births)
+    _assert_packet_refused(births=births)
 
 
 @pytest.mark.parametrize(
@@ -1004,8 +1100,7 @@ def test_birth_order_must_be_a_positive_integer_count(value):
 def test_mother_and_year_fields_require_exact_integer_values(column, value):
     births = _births([11])
     births[column] = [value]
-    with pytest.raises(NewbornPacketRefused):
-        _append(births=births)
+    _assert_packet_refused(births=births)
 
 
 @pytest.mark.parametrize(
@@ -1014,13 +1109,18 @@ def test_mother_and_year_fields_require_exact_integer_values(column, value):
         ("roster", 11.0),
         ("roster", "11"),
         ("roster", True),
+        ("roster", np.timedelta64(11, "ns")),
         ("mother", 11.0),
         ("mother", "11"),
         ("mother", True),
+        ("mother", np.timedelta64(11, "ns")),
+        ("mother", np.datetime64(11, "ns")),
         ("order", 1.0),
         ("order", "1"),
         ("order", True),
         ("order", np.True_),
+        ("order", np.timedelta64(11, "ns")),
+        ("order", np.datetime64(11, "ns")),
     ],
 )
 def test_identity_and_birth_order_scalars_require_integer_types(
@@ -1067,6 +1167,26 @@ def test_whole_floating_birth_counts_are_refused_before_allocation(count):
     births["birth_order"] = pd.Series([float(count)], dtype=object)
     with pytest.raises(NewbornPacketRefused, match="NEWBORN_PACKET_REFUSED"):
         _append(births=births, context=context)
+    assert context.synthetic_id_allocator.next_id == 100
+
+
+@pytest.mark.parametrize(
+    "mother,link,reason",
+    [
+        (11, np.timedelta64(44, "ns"), pd.NA),
+        (11, np.datetime64(44, "ns"), pd.NA),
+        (33, np.datetime64("NaT", "ns"), UNLINKED_PARTNER_UNKNOWN),
+        (33, np.timedelta64("NaT", "ns"), UNLINKED_PARTNER_UNKNOWN),
+    ],
+)
+def test_temporal_callback_links_are_never_identifiers(mother, link, reason):
+    context = _context()
+    with pytest.raises(NewbornPacketRefused, match="second-parent IDs"):
+        _append(
+            births=_births([mother]),
+            context=context,
+            second_parents=lambda *args: {mother: (link, reason)},
+        )
     assert context.synthetic_id_allocator.next_id == 100
 
 
@@ -1154,30 +1274,56 @@ def test_exact_whole_float_household_ids_and_missing_values_remain_exact(
 def test_a_birth_without_a_mother_is_refused_as_such():
     births = _births([11])
     births["parent_person_id"] = pd.Series([pd.NA], dtype="Int64")
-    with pytest.raises(NewbornPacketRefused, match="a birth needs a mother"):
-        _append(births=births)
+    _assert_packet_refused(births=births, match="a birth needs a mother")
 
 
 @pytest.mark.parametrize("year", [YEAR - 1, pd.NA])
 def test_mother_must_be_present_in_the_birth_year(year):
     frame = _frame()
     frame.loc[0, "year"] = year
-    with pytest.raises(NewbornPacketRefused):
-        _append(frame, _births([11]))
+    _assert_packet_refused(frame, _births([11]))
 
 
 @pytest.mark.parametrize("start", [-(2**63) - 1, 2**63, 100.5, False])
 def test_allocator_cannot_leave_the_nullable_integer_namespace(start):
+    context = _context(start=start)
     with pytest.raises(IdOrStreamCollision):
-        _append(births=_births([11]), context=_context(start=start))
+        _append(births=_births([11]), context=context)
+    assert context.synthetic_id_allocator.next_id is start
 
 
-@pytest.mark.parametrize("start", [100.0, "100", np.True_])
+@pytest.mark.parametrize(
+    "start",
+    [
+        100.0,
+        "100",
+        np.True_,
+        True,
+        np.timedelta64(100, "ns"),
+        np.datetime64(100, "ns"),
+        np.int8(127),
+        np.int32(2**31 - 1),
+        np.int64(2**63 - 1),
+        np.uint64(100),
+    ],
+)
 def test_allocator_cursor_requires_an_integer_type_without_consumption(start):
     context = _context(start=start)
-    with pytest.raises(IdOrStreamCollision, match="ID_OR_STREAM_COLLISION"):
+    with pytest.raises(
+        IdOrStreamCollision, match="cursor must be a Python integer"
+    ):
         _append(births=_births([11]), context=context)
-    assert context.synthetic_id_allocator.next_id == start
+    assert context.synthetic_id_allocator.next_id is start
+
+
+def test_python_cursor_at_the_namespace_boundary_checks_the_last_child():
+    context = _context(start=2**63 - 2)
+    with pytest.raises(IdOrStreamCollision, match="exceed the namespace"):
+        _append(context=context)
+    assert context.synthetic_id_allocator.next_id == 2**63 - 2
+    actual = _append(births=_births([11, 22]), context=context)
+    assert _children(actual)["person_id"].tolist() == [2**63 - 2, 2**63 - 1]
+    assert context.synthetic_id_allocator.next_id == 2**63
 
 
 @pytest.mark.parametrize("value", [100.0, "100", True, np.True_])
@@ -1190,9 +1336,74 @@ def test_allocated_identifiers_require_actual_integer_types(value):
     context = replace(
         _context(), metadata={"synthetic_id_allocator": allocator}
     )
-    with pytest.raises(NewbornPacketRefused, match="NEWBORN_PACKET_REFUSED"):
+    with pytest.raises(
+        IdOrStreamCollision, match="ID_OR_STREAM_COLLISION"
+    ) as caught:
         _append(births=_births([11]), context=context)
     assert allocator.next_id == 100
+    assert isinstance(caught.value.__cause__, NewbornPacketRefused)
+
+
+@pytest.mark.parametrize(
+    "returned",
+    [[None], [pd.NA], [np.nan], [11], [101], [100.0], [], [100, 101]],
+    ids=(
+        "none",
+        "NA",
+        "nan",
+        "incumbent",
+        "shifted",
+        "float",
+        "short",
+        "long",
+    ),
+)
+def test_allocator_must_return_the_requested_nonmissing_ids(returned):
+    class IncorrectIds(SyntheticPersonIdAllocator):
+        def allocate(self, count):
+            super().allocate(count)
+            return returned
+
+    allocator = IncorrectIds(100)
+    context = replace(
+        _context(), metadata={"synthetic_id_allocator": allocator}
+    )
+    with pytest.raises(IdOrStreamCollision, match="ID_OR_STREAM_COLLISION"):
+        _append(births=_births([11]), context=context)
+    assert allocator.next_id == 101
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(start=st.integers(100, 2**63 - 3), count=st.integers(2, 3))
+def test_allocated_ids_must_follow_the_predicted_order(start, count):
+    class ReversedIds(SyntheticPersonIdAllocator):
+        def allocate(self, count):
+            return super().allocate(count)[::-1]
+
+    allocator = ReversedIds(start)
+    context = replace(
+        _context(), metadata={"synthetic_id_allocator": allocator}
+    )
+    with pytest.raises(IdOrStreamCollision, match="requested range"):
+        _append(births=_births(MOTHERS[:count]), context=context)
+    assert allocator.next_id == start + count
+
+
+@pytest.mark.parametrize("end", [100, 102, np.int64(101), 101.0])
+def test_correct_ids_still_require_the_expected_python_cursor(end):
+    class IncorrectCursor(SyntheticPersonIdAllocator):
+        def allocate(self, count):
+            ids = super().allocate(count)
+            self.next_id = end
+            return ids
+
+    allocator = IncorrectCursor(100)
+    context = replace(
+        _context(), metadata={"synthetic_id_allocator": allocator}
+    )
+    with pytest.raises(IdOrStreamCollision, match="incorrect cursor"):
+        _append(births=_births([11]), context=context)
+    assert allocator.next_id is end
 
 
 def test_packet_step_requires_a_callable_parent_reader():
@@ -1247,6 +1458,50 @@ def test_malformed_parent_callback_values_raise_a_named_refusal(result):
             second_parents=lambda *args: result,
         )
     assert context.synthetic_id_allocator.next_id == 100
+
+
+@pytest.mark.parametrize("error", [AttributeError, TypeError, ValueError])
+def test_reader_input_errors_receive_a_named_refusal(error):
+    def reader(*args):
+        raise error("invented reader failure")
+
+    context = _context()
+    with pytest.raises(NewbornPacketRefused, match="reader failed"):
+        _append(context=context, second_parents=reader)
+    assert context.synthetic_id_allocator.next_id == 100
+
+
+@pytest.mark.parametrize(
+    "reason,message",
+    [
+        (np.void(b"bad"), "must be a string"),
+        (42, "must be a string"),
+        ("invented_reason", "not registered"),
+    ],
+)
+def test_unlinked_mother_needs_a_registered_string(reason, message):
+    context = _context()
+    with pytest.raises(NewbornPacketRefused, match=message):
+        _append(
+            births=_births([33]),
+            context=context,
+            second_parents=lambda *args: {33: (pd.NA, reason)},
+        )
+    assert context.synthetic_id_allocator.next_id == 100
+
+
+def test_reader_reason_uses_the_plain_string_value():
+    class Reason(str):
+        __hash__ = None
+
+        def __str__(self):
+            return "invented_reason"
+
+    result = {33: (pd.NA, Reason(UNLINKED_PARTNER_UNKNOWN))}
+    actual = _append(births=_births([33]), second_parents=lambda *args: result)
+    reason = actual[SECOND_PARENT_UNLINKED_COLUMN].iloc[-1]
+    assert type(reason) is str
+    assert reason == UNLINKED_PARTNER_UNKNOWN
 
 
 @settings(max_examples=4, deadline=None, derandomize=True)
@@ -1413,6 +1668,12 @@ def test_missing_or_colliding_ids_and_streams_use_the_named_refusal(missing):
         )
     with pytest.raises(IdOrStreamCollision, match="ID_OR_STREAM_COLLISION"):
         _append(births=_births([11]), context=context)
+    if missing == "allocator":
+        assert "synthetic_id_allocator" not in context.metadata
+    else:
+        assert context.synthetic_id_allocator.next_id == (
+            11 if missing == "overlap" else 100
+        )
 
 
 @pytest.mark.parametrize("problem", ["registry", "ordinal", "overlap"])
@@ -1515,6 +1776,36 @@ def _gate_modules(seen):
     )
 
 
+@pytest.mark.parametrize("dtype", ["uint64", "UInt64"])
+def test_unsigned_scheduled_entrant_and_birth_refuse_promoted_ids(dtype):
+    """Catch the float promotion at ``engine/loop.py:281–283``."""
+    initial = _frame()
+    initial["year"] = YEAR - 1
+    cohort = initial.iloc[[0]].copy()
+    cohort["person_id"] = pd.Series([66], dtype=dtype)
+    modules = _gate_modules([])
+    allocators = []
+
+    def fertility(frame, context, marital, rng):
+        assert pd.api.types.is_float_dtype(frame["person_id"])
+        assert marital.births["parent_person_id"].tolist() == [11]
+        allocators.append(context.synthetic_id_allocator)
+        return modules.fertility(frame, context, marital, rng)
+
+    with pytest.raises(NewbornPacketRefused, match="roster IDs must hold"):
+        run_gate(
+            initial,
+            replace(
+                modules,
+                mortality=lambda frame, *args: frame,
+                fertility=fertility,
+            ),
+            GateRunRequest(horizon=YEAR, draw_index=0),
+            scheduled_entries={YEAR: cohort},
+        )
+    assert [allocator.next_id for allocator in allocators] == [67]
+
+
 @settings(max_examples=4, deadline=None, derandomize=True)
 @given(draw=st.integers(0, 5), horizon=st.sampled_from([2027, 2028]))
 def test_gate_accounts_labels_delays_mortality_and_repeats_equal_slices(
@@ -1593,10 +1884,16 @@ def test_an_injected_reader_is_refused_for_the_fault_it_makes(
 
 
 @pytest.mark.parametrize(
-    "result", [{}, {11: (44, pd.NA)}], ids=("empty", "other")
+    "result",
+    [
+        {},
+        {11: (44, pd.NA)},
+        defaultdict(lambda: (pd.NA, UNLINKED_UNPARTNERED)),
+    ],
+    ids=("empty", "other", "default"),
 )
 def test_a_reader_must_answer_for_an_unlinked_mother(result):
-    """A reader that skips a mother with no partner is refused, not filled."""
+    """Require an explicit answer even when the mother has no partner."""
     context = _context()
     with pytest.raises(NewbornPacketRefused, match="lost a mother"):
         _append(
@@ -1605,9 +1902,12 @@ def test_a_reader_must_answer_for_an_unlinked_mother(result):
             second_parents=lambda *args: result,
         )
     assert context.synthetic_id_allocator.next_id == 100
+    assert 33 not in result
 
 
-@pytest.mark.parametrize("error", [TypeError, ValueError, OverflowError])
+@pytest.mark.parametrize(
+    "error", [AttributeError, TypeError, ValueError, OverflowError]
+)
 def test_every_conversion_failure_becomes_a_named_refusal(monkeypatch, error):
     """A conversion that fails in any of these ways is refused by name."""
 
@@ -1620,6 +1920,9 @@ def test_every_conversion_failure_becomes_a_named_refusal(monkeypatch, error):
     ) as caught:
         _integers(pd.Series([1], dtype=object), "invented field")
     assert type(caught.value.__cause__) is error
+    births = _births([11])
+    births[BIRTH_ORDER_COLUMN] = births[BIRTH_ORDER_COLUMN].astype(object)
+    _assert_packet_refused(births=births, match="birth orders must hold")
 
 
 def _kept(convert, values, strict):
@@ -1729,6 +2032,84 @@ def test_column_conversion_keeps_the_value_rule_at_its_edges(
         assert _kept(convert, values, True) == strict
 
 
+@pytest.mark.parametrize("dtype", ["sparse", "float32", "float64"])
+def test_sparse_and_unmasked_nan_columns_follow_the_scalar_rule(dtype):
+    if dtype == "sparse":
+        values = pd.Series([np.nan, 1.0], dtype=pd.SparseDtype("float64"))
+    else:
+        values = pd.arrays.FloatingArray(
+            np.array([np.nan, 1.0], dtype=dtype), np.array([False, False])
+        )
+    with np.errstate(invalid="raise"):
+        actual = _integers(values, "household IDs")
+    assert actual.equals(pd.array([pd.NA, 1], dtype="Int64"))
+    assert actual.equals(_integers_by_value(values, False))
+    assert _kept(_integers_by_value, values, True) == _REFUSED
+    if dtype != "sparse":
+        assert not values.isna().any()
+        assert np.isnan(values[0])
+
+    frame = _frame().iloc[:2].copy()
+    frame["household_id"] = values
+    births = _births([11, 22])
+    children = _children(_append(frame, births))
+    assert children["household_id"].array.equals(actual)
+    births[BIRTH_ORDER_COLUMN] = values
+    context = _context()
+    with pytest.raises(NewbornPacketRefused, match="birth orders must hold"):
+        _append(frame, births, context)
+    assert context.synthetic_id_allocator.next_id == 100
+
+
+def test_whole_sparse_households_carry_to_the_right_children():
+    frame = _frame()
+    frame["household_id"] = pd.Series(
+        [101.0, 102.0, 103.0, 101.0, 102.0], dtype=pd.SparseDtype("float64")
+    )
+    actual = _append(frame)
+    assert actual["household_id"].tolist() == [
+        101,
+        102,
+        103,
+        101,
+        102,
+        101,
+        102,
+        103,
+    ]
+    assert str(actual["household_id"].dtype) == "Int64"
+    frame["person_id"] = frame["household_id"]
+    context = _context()
+    with pytest.raises(NewbornPacketRefused, match="roster IDs must hold"):
+        _append(frame, context=context)
+    assert context.synthetic_id_allocator.next_id == 100
+
+
+@settings(max_examples=12, deadline=None, derandomize=True)
+@given(
+    dtype=st.sampled_from(["float32", "float64"]),
+    pairs=st.lists(
+        st.tuples(
+            st.sampled_from([1.0, 0.5, np.nan, np.inf, -np.inf]), st.booleans()
+        ),
+        min_size=1,
+        max_size=6,
+    ),
+    strict=st.booleans(),
+)
+def test_nullable_float_data_and_masks_agree_with_scalar_conversion(
+    dtype, pairs, strict
+):
+    data, mask = zip(*pairs, strict=True)
+    values = pd.arrays.FloatingArray(
+        np.array(data, dtype=dtype), np.array(mask)
+    )
+    with np.errstate(invalid="raise"):
+        assert _kept(_by_column, values, strict) == _kept(
+            _integers_by_value, values, strict
+        )
+
+
 @settings(max_examples=60, deadline=None, derandomize=True)
 @given(
     values=st.lists(
@@ -1760,7 +2141,7 @@ def test_float_columns_convert_as_the_value_rule_would(values, strict):
     ids=("int64", "nullable int64", "float64", "nullable float", "float32"),
 )
 def test_integer_and_float_columns_skip_the_value_loop(monkeypatch, values):
-    """Only object columns, lists, booleans and wide floats go by value."""
+    """Convert supported dense numeric columns as a whole."""
 
     def refuse(*arguments):
         raise AssertionError("a numeric column went value by value")
@@ -1779,3 +2160,6 @@ def test_a_wide_float_keeps_a_fraction_float64_would_round_away():
     assert values[0] != np.trunc(values[0])
     with pytest.raises(NewbornPacketRefused):
         _integers(values, "invented field")
+    frame = _frame().iloc[:1].copy()
+    frame["household_id"] = values
+    _assert_packet_refused(frame, _births([11]))
