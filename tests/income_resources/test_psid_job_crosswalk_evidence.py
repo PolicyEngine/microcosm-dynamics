@@ -14,13 +14,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from populace_dynamics.data import psid_job_crosswalk_evidence as evidence
 from populace_dynamics.data.psid_job_crosswalk_registry import (
     SCHEMA_VERSION,
     CrosswalkError,
+    adjudicate_code,
 )
 
 
@@ -154,6 +155,117 @@ def test_candidate_category_does_not_establish_covered_railroad_employer():
     assert not row["cases"] and row["candidates"]
 
 
+def _assert_unsupported(row, reason="exact source meaning"):
+    with pytest.raises(CrosswalkError, match=reason):
+        adjudicate_code(row, b"001")
+    with pytest.raises(CrosswalkError, match=reason):
+        evidence.build_fact_evidence([dict(INVENTED_REGISTRY, rows=[row])])
+
+
+@pytest.mark.parametrize(
+    "item,text,meaning,fact",
+    [
+        (
+            "government_level",
+            "Government",
+            "government_unspecified",
+            "federal_service",
+        ),
+        (
+            "industry",
+            "Transportation",
+            "frame_category",
+            "railroad_covered_employer",
+        ),
+    ],
+)
+@given(slot=st.sampled_from(["job_1", "job_2", "main", "last_job"]))
+@example(slot="job_1")
+@settings(deadline=None)
+def test_broad_category_cannot_establish_service(
+    item, text, meaning, fact, slot
+):
+    value = INVENTED_value(1, text, meaning, {fact: "establishes"})
+    row = INVENTED_row(item, [value], slot=slot)
+    _assert_unsupported(row)
+    value["facts"][fact] = "candidate_only"
+    assert adjudicate_code(row, b"001")["facts"] == {fact: "candidate_only"}
+    table = evidence.build_fact_evidence([dict(INVENTED_REGISTRY, rows=[row])])
+    result = INVENTED_fact(table, fact)
+    assert not result["cases"] and result["candidates"]
+
+
+def _check_direct_meaning(item, frame, text, supported, reversed_meaning):
+    value = INVENTED_value(1, text, reversed_meaning)
+    row = INVENTED_row(item, [value])
+    row.update(question="Q1", frame_text=frame)
+    _assert_unsupported(row)
+    value["meaning"] = supported
+    assert adjudicate_code(row, b"001")["meaning"] == supported
+    table = evidence.build_fact_evidence([dict(INVENTED_REGISTRY, rows=[row])])
+    assert INVENTED_fact(table, item)["cases"][0]["meaning"] == supported
+
+
+INVENTED_EMPLOYMENT_ANSWERS = (
+    ("Someone else only", "employee"),
+    ("Self-employed only", "self"),
+    ("Both someone else and self", "both"),
+)
+
+
+@given(answers=st.permutations(INVENTED_EMPLOYMENT_ANSWERS))
+@example(answers=INVENTED_EMPLOYMENT_ANSWERS)
+@settings(deadline=None)
+def test_employment_meaning_must_match_answer(answers):
+    (text, supported), (_, wrong), _ = answers
+    _check_direct_meaning(
+        "employee_self_or_mixed",
+        "Q1. Do you work for someone else, yourself, or what?",
+        text,
+        supported,
+        wrong,
+    )
+
+
+@given(incorporated=st.booleans(), bare=st.booleans())
+@example(incorporated=False, bare=False)
+@example(incorporated=True, bare=True)
+@example(incorporated=False, bare=True)
+@settings(deadline=None)
+def test_incorporation_meaning_must_match_answer(incorporated, bare):
+    if bare:
+        frame = "Q1. Is your business incorporated?"
+        text = "Yes" if incorporated else "No"
+    else:
+        frame = "Q1. Is that an unincorporated business or a corporation?"
+        text = "Corporation" if incorporated else "Not incorporated"
+    _check_direct_meaning(
+        "incorporation",
+        frame,
+        text,
+        "incorporated" if incorporated else "not_incorporated",
+        "not_incorporated" if incorporated else "incorporated",
+    )
+
+
+@given(postal=st.from_regex("[A-Z]{2}", fullmatch=True))
+@example(postal="NY")
+@example(postal="CA")
+@example(postal="ZZ")
+@settings(deadline=None, max_examples=20)
+def test_state_name_alone_cannot_supply_postal_mapping(postal):
+    value = INVENTED_value(1, "New York", "state")
+    value["alternatives"] = [postal]
+    row = INVENTED_row("state_of_residence", [value], slot=None)
+    row["role"] = "family"
+    _assert_unsupported(row, "postal")
+    value.update(meaning="frame_category", alternatives=[])
+    assert adjudicate_code(row, b"001")["meaning"] == "frame_category"
+    table = evidence.build_fact_evidence([dict(INVENTED_REGISTRY, rows=[row])])
+    state = INVENTED_fact(table, "state_of_residence")
+    assert not state["cases"] and state["candidates"]
+
+
 def test_unmapped_state_range_and_unspecified_government_do_not_identify():
     candidate = deepcopy(INVENTED_REGISTRY)
     candidate["rows"][0]["values"] = [
@@ -187,9 +299,19 @@ def test_unresolved_source_slot_remains_explicit_in_conditional_case():
     )
 
 
-def test_sought_occupation_does_not_establish_service_performed():
+@given(role=st.sampled_from(["head", "spouse"]))
+@example(role="head")
+@settings(deadline=None)
+def test_sought_occupation_does_not_establish_service_performed(role):
     candidate = deepcopy(INVENTED_REGISTRY)
-    candidate["rows"][1]["slot"] = "head_job_sought"
+    occupation = candidate["rows"][1]
+    occupation.update(role=role, slot=role + "_job_sought")
+    assert adjudicate_code(occupation, b"001")["facts"] == {
+        "domestic_service": "candidate_only"
+    }
+    assert (
+        occupation["values"][0]["facts"]["domestic_service"] == "establishes"
+    )
     table = evidence.build_fact_evidence([candidate])
     row = INVENTED_fact(table, "domestic_service")
     assert row["status"] == "awaiting_ce2" and row["candidates"]
@@ -206,28 +328,44 @@ def test_negated_government_text_cannot_establish_federal_fact(text):
 
 
 def test_fact_claim_on_unsupported_item_refuses():
-    candidate = deepcopy(INVENTED_REGISTRY)
-    candidate["rows"].append(
-        INVENTED_row(
-            "incorporation",
-            [
-                INVENTED_value(
-                    1,
-                    "Unincorporated",
-                    "not_incorporated",
-                    {"domestic_service": "establishes"},
-                )
-            ],
-        )
+    value = INVENTED_value(
+        1,
+        "Private Household Workers",
+        "other",
+        {"domestic_service": "establishes"},
     )
-    with pytest.raises(CrosswalkError):
-        evidence.build_fact_evidence([candidate])
+    _assert_unsupported(
+        INVENTED_row("government_level", [value]),
+        "Establishing fact uses an unsupported item",
+    )
 
 
-@pytest.mark.parametrize("mutation", ["status", "code", "item", "frequency"])
+@given(
+    prefix=st.sampled_from(["Service workers, except", "Not", "Other than"])
+)
+@example(prefix="Service workers, except")
+@settings(deadline=None)
+def test_domestic_service_requires_exact_source_phrase(prefix):
+    value = INVENTED_value(
+        1,
+        prefix + " private household",
+        "frame_category",
+        {"domestic_service": "establishes"},
+    )
+    _assert_unsupported(
+        INVENTED_row("occupation", [value]),
+        "Establishing fact lacks exact source meaning",
+    )
+
+
+@pytest.mark.parametrize(
+    "mutation", ["status", "code", "item", "frequency", "omitted"]
+)
 def test_fabricated_or_omitted_fact_evidence_refuses(mutation):
     table = evidence.build_fact_evidence([INVENTED_REGISTRY])
-    if mutation == "status":
+    if mutation == "omitted":
+        table["rows"].pop()
+    elif mutation == "status":
         INVENTED_fact(table, "amount")["status"] = "identified"
     elif mutation == "code":
         INVENTED_fact(table, "federal_service")["cases"][0]["code"] = "99"
@@ -294,6 +432,16 @@ def test_differential_preserves_each_exact_difference_and_source_pin():
     )
     assert source["rows"][0]["label"] == "INVENTED drift"
     evidence.validate_differential(report, [INVENTED_REGISTRY], [source])
+    invented = dict(
+        report["differences"][0],
+        field="role",
+        registry_value="head",
+        comparison_value="spouse",
+    )
+    report["differences"].append(invented)
+    with pytest.raises(CrosswalkError, match="Differential differs"):
+        evidence.validate_differential(report, [INVENTED_REGISTRY], [source])
+    report["differences"].remove(invented)
     report["differences"].pop()
     with pytest.raises(CrosswalkError):
         evidence.validate_differential(report, [INVENTED_REGISTRY], [source])
@@ -306,6 +454,22 @@ def test_modern_named_field_absence_is_an_explicit_difference():
     assert [row["field"] for row in report["differences"]] == ["presence"]
 
 
+@given(
+    st.lists(st.text(max_size=10), max_size=3)
+    | st.dictionaries(st.text(max_size=10), st.integers(), max_size=3)
+)
+@example([])
+@example({})
+@settings(deadline=None, max_examples=20)
+def test_modern_item_container_refuses(item):
+    source = deepcopy(INVENTED_SOURCE)
+    source["rows"][0]["item"] = item
+    with pytest.raises(
+        CrosswalkError, match="Invalid modern comparison context"
+    ):
+        evidence.build_differential([INVENTED_REGISTRY], [source])
+
+
 @given(st.sampled_from(("count", "percent", "code_map")))
 @settings(deadline=None)
 def test_comparison_projection_has_closed_frequency_free_schema(field):
@@ -315,23 +479,75 @@ def test_comparison_projection_has_closed_frequency_free_schema(field):
         evidence.build_differential([INVENTED_REGISTRY], [source])
 
 
-@given(st.permutations((0, 1)))
+@given(
+    slot=st.one_of(st.none(), st.sampled_from(["job_1", "job_2"])),
+    reverse=st.booleans(),
+)
+@example(slot="job_1", reverse=False)
+@settings(deadline=None)
+def test_modern_variables_cannot_repeat_a_context(slot, reverse):
+    source = deepcopy(INVENTED_SOURCE)
+    first = dict(INVENTED_MODERN_ROW, variable="INVENTED_A", slot=slot)
+    source["rows"] = [first, dict(first, variable="INVENTED_B")]
+    if reverse:
+        source["rows"].reverse()
+    with pytest.raises(
+        CrosswalkError, match="Duplicate modern comparison context"
+    ):
+        evidence.build_differential([INVENTED_REGISTRY], [source])
+
+
+@given(reverse=st.booleans(), role=st.sampled_from(["head", "spouse"]))
+@example(reverse=False, role="head")
+@settings(deadline=None)
+def test_variable_and_context_cannot_claim_the_same_registry_row(
+    reverse, role
+):
+    source = deepcopy(INVENTED_SOURCE)
+    # One row joins on the variable despite its different slot. The other
+    # joins on the original context despite its different variable.
+    first = dict(INVENTED_MODERN_ROW, slot="job_2", role=role)
+    other = dict(INVENTED_MODERN_ROW, variable="INVENTED_RENAMED")
+    source["rows"] = [first, other] if not reverse else [other, first]
+    with pytest.raises(CrosswalkError, match="Duplicate comparison claim"):
+        evidence.build_differential([INVENTED_REGISTRY], [source])
+
+    second = dict(source, path="INVENTED_second.json", rows=[other])
+    source["rows"] = [first]
+    report = evidence.build_differential([INVENTED_REGISTRY], [source, second])
+    assert len(report["overlaps"]) == 2
+
+
+@given(st.permutations((0, 1, 2, 3)))
+@example([3, 2, 1, 0])
 @settings(deadline=None)
 def test_differential_is_independent_of_comparison_row_order(order):
     source = deepcopy(INVENTED_SOURCE)
-    changed = deepcopy(source["rows"][0])
-    changed.update(
-        variable="INVENTED_OTHER",
-        item="occupation",
-        label="INVENTED occupation",
-        slot="job_1",
+    source["rows"].append(
+        dict(
+            INVENTED_MODERN_ROW,
+            variable="INVENTED_OTHER",
+            item="occupation",
+            label="INVENTED occupation",
+        )
     )
-    source["rows"].append(changed)
+    for slot in ("job_3", "job_4"):
+        source["rows"].append(
+            dict(
+                INVENTED_MODERN_ROW,
+                variable="INVENTED_MISSING_" + slot,
+                slot=slot,
+            )
+        )
     reordered = deepcopy(source)
     reordered["rows"] = [source["rows"][index] for index in order]
-    assert evidence.build_differential([INVENTED_REGISTRY], [source]) == (
-        evidence.build_differential([INVENTED_REGISTRY], [reordered])
+    report = evidence.build_differential([INVENTED_REGISTRY], [source])
+    missing = [d for d in report["differences"] if d["field"] == "presence"]
+    assert len(missing) == 2
+    assert report == evidence.build_differential(
+        [INVENTED_REGISTRY], [reordered]
     )
+    evidence.validate_differential(report, [INVENTED_REGISTRY], [reordered])
 
 
 def test_loader_projects_no_legacy_code_map_and_pins_original_bytes():

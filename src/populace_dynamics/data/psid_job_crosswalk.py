@@ -7,14 +7,19 @@ opens a family data file. This build exercises it on invented records only.
 Invariants:
 * Every registered variable's exact label and inclusive positions equal its
   pinned setup; setup verification precedes consuming any record.
-* Each token has end - start + 1 bytes, returned unchanged, with no trimming,
-  decoding, numeric coercion, or record-terminator removal.
+* Records and tokens must be plain bytes, and person IDs plain strings or
+  integers. Only this module's own raw row type is accepted, never a
+  subclass that could replace a value. Each token has end - start + 1
+  bytes, returned unchanged, with no trimming, decoding, numeric coercion,
+  or record-terminator removal. Adjudication requires plain integers for
+  the wave, earnings year, column positions and codebook page.
 * Each listed value code has one disposition, and unverified codes raise in
   the separate registry adjudicator. Government meanings add no unstated
   level. The raw reader does not interpret any value code.
 * A unique source family contributes each selected registered row once;
   repeated calls and input permutations yield the same canonical tuple.
-  Duplicate families, slots/rows, or person attachments refuse.
+  Attachment rejects repeated row IDs and repeated role/slot/item
+  combinations within a family, as well as ambiguous person IDs.
 * Unknown waves, unknown or absent requested items, and unpinned setup files
   refuse. The registry schema admits no frequency fields.
 * Fact identification belongs to the registry's evidence table, which names
@@ -173,7 +178,7 @@ def read_family_job_context_raw(
     families: set[bytes] = set()
     output = []
     for record in records:
-        if not isinstance(record, bytes):
+        if type(record) is not bytes:
             raise CrosswalkError("fixed-width records must be bytes")
         if len(record) != registry["record_width"]:
             raise CrosswalkError("fixed-width record width mismatch")
@@ -208,8 +213,18 @@ def adjudicate_job_context(
     seen = set()
     output = []
     for raw in raw_rows:
-        if not isinstance(raw, RawJobContextToken):
+        if type(raw) is not RawJobContextToken:
             raise CrosswalkError("expected a raw job-context token")
+        # Equal floats and booleans can alias integer keys and coordinates.
+        coordinates = (
+            raw.wave,
+            raw.earnings_reference_year,
+            raw.start,
+            raw.end,
+            raw.codebook_page,
+        )
+        if any(type(value) is not int for value in coordinates):
+            raise CrosswalkError("raw coordinates must be integers")
         if raw.wave not in registries:
             registries[raw.wave] = wave_registry(
                 raw.wave, directory=registry_dir
@@ -220,8 +235,9 @@ def adjudicate_job_context(
         ]
         if len(matches) != 1:
             raise CrosswalkError("raw row is absent from the wave registry")
-        if not isinstance(raw.raw_token, bytes) or not isinstance(
-            raw.family_interview_raw_token, bytes
+        if (
+            type(raw.raw_token) is not bytes
+            or type(raw.family_interview_raw_token) is not bytes
         ):
             raise CrosswalkError("raw tokens must be bytes")
         interview = registry["interview"]
@@ -273,7 +289,7 @@ def attach_person_ids(
     """
 
     raw = tuple(raw_rows)
-    if any(not isinstance(row, RawJobContextToken) for row in raw):
+    if any(type(row) is not RawJobContextToken for row in raw):
         raise CrosswalkError("expected raw job-context tokens")
     if len({row.wave for row in raw}) > 1:
         raise CrosswalkError("person attachment requires one interview wave")
@@ -282,19 +298,18 @@ def attach_person_ids(
         raise CrosswalkError("person mapping must match the raw families")
     identities: set[str | int] = set()
     for family, roles in person_ids.items():
-        if not isinstance(family, bytes) or not isinstance(roles, Mapping):
+        if type(family) is not bytes or not isinstance(roles, Mapping):
             raise CrosswalkError("person mapping has invalid family or roles")
         if not roles or set(roles).difference({"head", "spouse"}):
             raise CrosswalkError("person mapping needs head/spouse roles")
         for person_id in roles.values():
-            if isinstance(person_id, bool) or not isinstance(
-                person_id, (str, int)
-            ):
+            if type(person_id) not in (str, int):
                 raise CrosswalkError("person IDs must be strings or integers")
             if person_id in identities:
                 raise CrosswalkError("person ID has ambiguous family or role")
             identities.add(person_id)
     source_keys = set()
+    slot_keys = set()
     output_keys = set()
     attached = set()
     output = []
@@ -303,6 +318,15 @@ def attach_person_ids(
         if source_key in source_keys:
             raise CrosswalkError("duplicate raw job-context row")
         source_keys.add(source_key)
+        slot_key = (
+            row.family_interview_raw_token,
+            row.role,
+            row.slot,
+            row.item,
+        )
+        if slot_key in slot_keys:
+            raise CrosswalkError("duplicate raw job-context slot")
+        slot_keys.add(slot_key)
         roles = person_ids[row.family_interview_raw_token]
         if row.role == "family":
             target_roles = tuple(sorted(roles))

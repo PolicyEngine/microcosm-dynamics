@@ -10,14 +10,15 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import FrozenInstanceError, fields, replace
 from pathlib import Path
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from populace_dynamics.data.psid_job_crosswalk import (
+    RawJobContextToken,
     adjudicate_job_context,
     attach_person_ids,
     read_family_job_context_raw,
@@ -121,10 +122,10 @@ def INVENTED_sources(tmp_path: Path) -> dict:
             [
                 {
                     "code": "1",
-                    "source_text": "INVENTED New York (NY)",
+                    "source_text": "INVENTED state category",
                     "disposition": "substantive",
-                    "meaning": "state",
-                    "alternatives": ["NY"],
+                    "meaning": "frame_category",
+                    "alternatives": [],
                     "facts": {},
                 }
             ]
@@ -320,6 +321,94 @@ def test_nonbytes_records_refuse(INVENTED_sources, record):
         _read(INVENTED_sources, [record])
 
 
+@INVENTED_PROPERTY_SETTINGS
+@given(family=st.binary(min_size=4, max_size=4))
+@example(family=b"0001")
+def test_record_subclass_cannot_replace_slices(INVENTED_sources, family):
+    class INVENTED_Record(bytes):
+        def __getitem__(self, key):
+            return b"EVIL" if key == slice(0, 4) else super().__getitem__(key)
+
+    record = INVENTED_Record(_invented_record(family))
+    with pytest.raises(CrosswalkError, match="records must be bytes"):
+        _read(INVENTED_sources, [record])
+
+
+def test_raw_row_subclass_refuses_adjudication_and_attachment(
+    INVENTED_sources,
+):
+    class INVENTED_Row(RawJobContextToken):
+        def __eq__(self, other):
+            return True
+
+        def __ne__(self, other):
+            return False
+
+        __hash__ = RawJobContextToken.__hash__
+
+    raw = next(
+        row
+        for row in _read(INVENTED_sources, [_invented_record()])
+        if row.role == "head"
+    )
+    values = {field.name: getattr(raw, field.name) for field in fields(raw)}
+    forged = INVENTED_Row(**{**values, "label": "INVENTED forged label"})
+    with pytest.raises(CrosswalkError, match="expected a raw job-context"):
+        adjudicate_job_context(
+            [forged], registry_dir=INVENTED_sources["registry_dir"]
+        )
+    with pytest.raises(CrosswalkError, match="expected raw job-context"):
+        attach_person_ids([forged], {b"0001": {"head": "INVENTED_P"}})
+
+
+def test_person_mapping_needs_plain_families_and_ids(INVENTED_sources):
+    class INVENTED_Family(bytes):
+        pass
+
+    class INVENTED_Person(str):
+        def __hash__(self):
+            return id(self)
+
+        def __eq__(self, other):
+            return self is other
+
+    rows = [
+        row
+        for row in _read(
+            INVENTED_sources, [_invented_record()], items=["government_level"]
+        )
+        if row.slot == "main"
+    ]
+    with pytest.raises(CrosswalkError, match="invalid family"):
+        attach_person_ids(
+            rows, {INVENTED_Family(b"0001"): {"head": "A", "spouse": "B"}}
+        )
+    twins = {
+        role: INVENTED_Person("INVENTED_P") for role in ("head", "spouse")
+    }
+    with pytest.raises(CrosswalkError, match="strings or integers"):
+        attach_person_ids(rows, {b"0001": twins})
+
+
+@pytest.mark.parametrize("field", ["raw_token", "family_interview_raw_token"])
+@INVENTED_PROPERTY_SETTINGS
+@given(family=st.binary(min_size=4, max_size=4))
+@example(family=b"0001")
+def test_raw_token_subclasses_refuse_before_interpretation(
+    INVENTED_sources, field, family
+):
+    class INVENTED_Token(bytes):
+        def __int__(self):
+            return 2
+
+    raw = _read(INVENTED_sources, [_invented_record(family)])[0]
+    forged = replace(raw, **{field: INVENTED_Token(getattr(raw, field))})
+    with pytest.raises(CrosswalkError, match="raw tokens must be bytes"):
+        adjudicate_job_context(
+            [forged], registry_dir=INVENTED_sources["registry_dir"]
+        )
+
+
 @pytest.mark.parametrize(
     ("items", "reason"),
     [
@@ -369,19 +458,22 @@ def test_unregistered_or_unknown_wave_refuses(INVENTED_sources, wave):
         )
 
 
+def INVENTED_unread_records():
+    pytest.fail("setup verification must precede record consumption")
+    yield b""
+
+
 def test_setup_pin_is_checked_before_consuming_records(INVENTED_sources):
     INVENTED_sources["setup"].write_bytes(INVENTED_SETUP + b"\n")
-
-    def INVENTED_records():
-        pytest.fail("an unpinned setup must refuse before consuming records")
-        yield b""
-
     with pytest.raises(CrosswalkError, match="Unpinned"):
-        _read(INVENTED_sources, INVENTED_records())
+        _read(INVENTED_sources, INVENTED_unread_records())
 
 
 @pytest.mark.parametrize("field", ["label", "start", "end"])
-def test_setup_label_and_position_drift_refuse(INVENTED_sources, field):
+@pytest.mark.parametrize("selected", [True, False])
+def test_setup_label_and_position_drift_refuse(
+    INVENTED_sources, field, selected
+):
     registry = INVENTED_sources["registry"]
     registry["rows"][0][field] = (
         "INVENTED stale label"
@@ -391,8 +483,76 @@ def test_setup_label_and_position_drift_refuse(INVENTED_sources, field):
     INVENTED_sources["registry_path"].write_text(
         json.dumps(registry), encoding="utf-8"
     )
-    with pytest.raises(CrosswalkError, match="Setup"):
-        _read(INVENTED_sources, [])
+    requested = "government_level" if selected else "state_of_residence"
+    reason = (
+        "Setup exact label" if field == "label" else "Setup inclusive columns"
+    )
+    with pytest.raises(CrosswalkError, match=reason):
+        _read(INVENTED_sources, INVENTED_unread_records(), items=[requested])
+
+
+@pytest.mark.parametrize(
+    ("comment_start", "label", "reason"),
+    [
+        (5, "INVENTED head government", "Setup inclusive columns"),
+        (9, "INVENTED changed label", "Setup exact label"),
+    ],
+)
+@INVENTED_PROPERTY_SETTINGS
+@given(
+    command=st.sampled_from(["*", "COMMENT", "comment", "CoMmEnT"]),
+    gap=st.sampled_from([" ", "  ", "\t"]),
+)
+@example(command="*", gap=" ")
+@example(command="COMMENT", gap=" ")
+def test_setup_comments_cannot_supply_columns_or_labels(
+    INVENTED_sources, comment_start, label, reason, command, gap
+):
+    """A declaration on the comment's own first line supplies nothing.
+
+    One on a later line of an unfinished comment refuses instead:
+    test_declaration_inside_an_unfinished_statement_refuses.
+    """
+
+    def declarations(prefix, first, text):
+        return f"""{prefix}DATA LIST FILE = INVENTED /
+I_ID 1-4
+WORK {first}-{first + 3}
+I_END 13-16
+.
+{prefix}VARIABLE LABELS
+I_ID "INVENTED family interview"
+WORK "{text}"
+I_END "INVENTED ending field"
+.
+"""
+
+    registry = copy.deepcopy(INVENTED_sources["registry"])
+    row = registry["rows"][0]
+    row.update(
+        variable="WORK",
+        row_id="WORK",
+        start=comment_start,
+        end=comment_start + 3,
+    )
+    registry["rows"] = [row]
+    setup = (
+        declarations(command + gap, comment_start, row["label"])
+        + declarations("", 9, label)
+    ).encode("ascii")
+    INVENTED_sources["setup"].write_bytes(setup)
+    registry["setup"]["sha256"] = hashlib.sha256(setup).hexdigest()
+    path = INVENTED_sources["registry_path"]
+    path.write_text(json.dumps(registry), encoding="utf-8")
+    record = b"0001WRNGGOOD    "
+    with pytest.raises(CrosswalkError, match=reason):
+        _read(INVENTED_sources, [record])
+
+    row.update(start=9, end=12, label=label)
+    path.write_text(json.dumps(registry), encoding="utf-8")
+    (raw,) = _read(INVENTED_sources, [record])
+    assert raw.raw_token == b"GOOD"
+    assert raw.label == label
 
 
 def test_adjudication_is_a_separate_step_and_retains_raw(INVENTED_sources):
@@ -454,6 +614,12 @@ def test_unverified_code_is_raw_readable_but_adjudication_refuses(
         {"label": "INVENTED stale label"},
         {"earnings_reference_year": 1994},
         {"start": 1},
+        {"wave": 1994.0},
+        {"earnings_reference_year": 1993.0},
+        {"start": 5.0},
+        {"end": 6.0},
+        {"codebook_page": 1.0},
+        {"codebook_page": True},
         {"raw_token": b"1"},
         {"family_interview_raw_token": b"1"},
         {"row_id": "INVENTED_UNKNOWN"},
@@ -461,10 +627,29 @@ def test_unverified_code_is_raw_readable_but_adjudication_refuses(
 )
 def test_stale_or_forged_raw_provenance_refuses(INVENTED_sources, change):
     raw = _read(INVENTED_sources, [_invented_record()])
+    # Prime the wave cache with a distinct valid row before the forged row.
     with pytest.raises(CrosswalkError):
         adjudicate_job_context(
-            [replace(raw[0], **change)],
+            [raw[1], replace(raw[0], **change)],
             registry_dir=INVENTED_sources["registry_dir"],
+        )
+
+
+@INVENTED_PROPERTY_SETTINGS
+@given(
+    index=st.integers(0, len(INVENTED_SPECS) - 1),
+    field=st.sampled_from(
+        ["wave", "earnings_reference_year", "start", "end", "codebook_page"]
+    ),
+)
+def test_equal_float_coordinates_refuse_before_registry_lookup(
+    INVENTED_sources, index, field
+):
+    raw = _read(INVENTED_sources, [_invented_record()])[index]
+    forged = replace(raw, **{field: float(getattr(raw, field))})
+    with pytest.raises(CrosswalkError, match="coordinates must be integers"):
+        adjudicate_job_context(
+            [forged], registry_dir=INVENTED_sources["registry_dir"]
         )
 
 
@@ -547,6 +732,24 @@ def test_missing_or_ambiguous_person_links_refuse(
         attach_person_ids(raw, people)
 
 
+@INVENTED_PROPERTY_SETTINGS
+@given(person=st.one_of(st.integers(), st.text(min_size=1, max_size=15)))
+@example(person="INVENTED_PERSON")
+def test_duplicate_person_with_distinct_role_rows_refuses(
+    INVENTED_sources, person
+):
+    rows = _read(
+        INVENTED_sources, [_invented_record()], items=["government_level"]
+    )
+    pair = [row for row in rows if row.slot == "main"]
+    assert {row.role for row in pair} == {"head", "spouse"}
+    assert len({row.row_id for row in pair}) == len(pair) == 2
+    with pytest.raises(
+        CrosswalkError, match="person ID has ambiguous family or role"
+    ):
+        attach_person_ids(pair, {b"0001": {"head": person, "spouse": person}})
+
+
 def test_duplicate_source_row_refuses_person_attachment(INVENTED_sources):
     raw = _read(INVENTED_sources, [_invented_record()])
     with pytest.raises(CrosswalkError, match="duplicate raw"):
@@ -554,6 +757,22 @@ def test_duplicate_source_row_refuses_person_attachment(INVENTED_sources):
             [raw[0], raw[0]],
             {b"0001": {"head": "INVENTED_H"}},
         )
+
+
+@INVENTED_PROPERTY_SETTINGS
+@given(
+    index=st.integers(0, len(INVENTED_SPECS) - 1),
+    suffix=st.text(min_size=1, max_size=12),
+)
+@example(index=0, suffix="INVENTED_COPY")
+def test_duplicate_slot_with_distinct_row_ids_refuses(
+    INVENTED_sources, index, suffix
+):
+    row = _read(INVENTED_sources, [_invented_record()])[index]
+    other = replace(row, row_id=row.row_id + suffix)
+    role = "head" if row.role == "family" else row.role
+    with pytest.raises(CrosswalkError, match="duplicate raw job-context slot"):
+        attach_person_ids([row, other], {b"0001": {role: "INVENTED_P"}})
 
 
 def test_person_without_any_context_rows_refuses(INVENTED_sources):

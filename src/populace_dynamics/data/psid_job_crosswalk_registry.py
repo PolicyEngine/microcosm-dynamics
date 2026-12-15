@@ -8,10 +8,17 @@ supplies an inferred missing-value disposition.
 
 Invariants (the reader module supplies the record-attachment checks):
 
-* Each variable's exact label and inclusive columns match its pinned setup.
-* A token has end - start + 1 bytes and adjudication retains those bytes.
+* Verify only regular files opened without following links beneath the
+  setup root. Real commands must uniquely declare each variable's exact
+  label and inclusive columns. Comments and quoted commands cannot do so.
+* Tokens are plain bytes of the inclusive field width. Adjudication
+  retains them unchanged. Both signed endpoints must fit that width.
 * Every listed code has exactly one explicit disposition; unverified raises.
-* A government level cannot add a level absent from the value's source text.
+* Government levels require exact source phrases. Employment and
+  incorporation answers require matching questions. Postal identity
+  requires a reviewed code mapping for that frame.
+* Only supported items and phrases can establish service. A prospective
+  job never establishes service performed.
 * Repeated reads and adjudications are deterministic and order independent;
   registry coordinates are unique, so a reader cannot duplicate a slot.
 * Unknown waves, items and unpinned setups refuse.
@@ -34,7 +41,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import stat
+from collections.abc import Iterator
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -91,6 +101,15 @@ MEANINGS = {
     "industry": frozenset(("frame_category", "ambiguous")),
     "occupation": frozenset(("frame_category", "ambiguous")),
 }
+DIRECT_MEANINGS = {
+    "government_level": {"federal", "state", "local", "private"},
+    "employee_self_or_mixed": {"employee", "self", "both"},
+    "incorporation": {"incorporated", "not_incorporated"},
+    "state_of_residence": {"state"},
+    "industry": {"frame_category"},
+    "occupation": {"frame_category"},
+}
+
 _WAVE_KEYS = frozenset(
     (
         "schema_version",
@@ -137,8 +156,23 @@ _PIN_KEYS = frozenset(("relative_path", "sha256"))
 _INTEGER = re.compile(r"-?[0-9]+\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _TOKEN = re.compile(rb" *[+-]?[0-9]+ *\Z")
-_LAYOUT = re.compile(r"\b([A-Za-z][A-Za-z0-9_]*)\s+(\d+)\s*-\s*(\d+)")
-_LABEL = re.compile(r'\b([A-Za-z][A-Za-z0-9_]*)\s+"((?:[^"\n]|"")*)"')
+_QUOTED = r""""(?:[^"]|"")*"|'(?:[^']|'')*'"""
+_STRING = re.compile(_QUOTED)
+_COMMENT = re.compile(r"\s*(?:\*|COMMENT\b)", re.IGNORECASE)
+_DATA_LIST = re.compile(r"DATA\s+LIST\b", re.IGNORECASE)
+_VARIABLE_LABELS = re.compile(r"VARIABLE\s+LABELS\b", re.IGNORECASE)
+_DECLARATION = re.compile(
+    r"\s*(?:DATA\s+LIST|VARIABLE\s+LABELS)\b", re.IGNORECASE
+)
+_LAYOUT_HEADER = re.compile(
+    rf"(?:\s+FILE\s*=\s*(?:{_QUOTED}|[\w.]+))?(?:\s+FIXED)?\s*/\s*",
+    re.IGNORECASE,
+)
+_LAYOUT = re.compile(
+    r"\s*([A-Za-z][A-Za-z0-9_]*)\s+([0-9]+)\s*-\s*([0-9]+)"
+    r"(?:\s*\([A-Za-z0-9.]+\))?(?=\s|$)"
+)
+_LABEL = re.compile(rf"\s*([A-Za-z][A-Za-z0-9_]*)\s+({_QUOTED})(?=\s|$)")
 
 
 class CrosswalkError(ValueError):
@@ -198,7 +232,294 @@ def code_bounds(code: str) -> tuple[int, int]:
     return start, end
 
 
-def _value(value: dict, item: str) -> tuple[int, int]:
+_FACT_ITEMS = {
+    "domestic_service": {"industry", "occupation"},
+    "agricultural_service": {"industry", "occupation"},
+    "ministerial_service": {"occupation"},
+    "railroad_covered_employer": {"industry"},
+    "religious_order_service": {"industry", "occupation"},
+    "federal_service": {"government_level", "employee_self_or_mixed"},
+    "foreign_government_service": {"government_level", "industry"},
+    "employer_school_nexus": {"industry", "occupation"},
+}
+# Exact source meanings, not a substring classifier. In particular,
+# "except Private Household" and "not federal" establish neither fact.
+_FACT_MEANINGS = {
+    "domestic_service": {
+        "private household workers",
+        "service workers: private household workers (980-984)",
+        "service workers: private household workers",
+        "private households",
+        "domestic service",
+        "domestic servants",
+    },
+    "agricultural_service": {
+        "farm laborers and farm foremen",
+        "laborers: farm laborers and foremen",
+        "laborers: farm laborers and foremen (821-824)",
+        "farm laborers and foremen",
+    },
+    "ministerial_service": {
+        "clergy",
+        "clergymen",
+        "ministers",
+        "ministerial service",
+    },
+    "railroad_covered_employer": {
+        "covered railroad employer",
+        "railroad retirement covered employer",
+    },
+    "religious_order_service": {
+        "religious order service",
+        "members of religious orders",
+        "religious orders",
+    },
+    "federal_service": {"federal government", "federal service"},
+    "foreign_government_service": {
+        "foreign government",
+        "foreign government service",
+    },
+    "employer_school_nexus": {
+        "student employed by enrolled school",
+        "employee is enrolled at employer school",
+    },
+}
+
+# The registry has no reviewed state-code table yet. A future mapping must
+# bind a single code and its printed label to the specific source frame.
+_POSTAL_BY_SOURCE: dict[tuple[str, str, str], str] = {}
+
+_GOVERNMENT_PHRASES = {
+    "federal": {"federal government"},
+    "state": {"state government"},
+    "local": {"local government", "local government; public school system"},
+    "state_or_local": {
+        "state or local government",
+        "state and local government",
+    },
+    "private": {
+        "private company; non-government",
+        "private company; nongovernment",
+        "private company",
+        "private non-government",
+        "private nongovernment",
+        "non-government",
+    },
+}
+
+# Question IDs repeat across waves. Match the wording in frame_text, not
+# an ID alone. Job suffixes follow the question mark in these choice items.
+_EMPLOYMENT_ANSWERS = {
+    "employee": "employee",
+    "someone else": "employee",
+    "someone else only": "employee",
+    "both someone else and self": "both",
+    "both someone and self": "both",
+    "self-employed": "self",
+    "self-employed only": "self",
+    "self only": "self",
+}
+_EMPLOYER_ANSWERS = {
+    "federal government": "employee",
+    "state government": "employee",
+    "local government; public school system": "employee",
+    "private company; non-government": "employee",
+    "self-employed": "self",
+}
+_INCORPORATION_ANSWERS = {
+    "corporation": "incorporated",
+    "incorporated": "incorporated",
+    "unincorporated": "not_incorporated",
+    "not incorporated": "not_incorporated",
+}
+_BINARY_INCORPORATION = {
+    "is your business incorporated?",
+    "is your own business incorporated?",
+}
+_EMPLOYER_QUESTION = re.compile(
+    r'did (?:she|you \(head\)|your \(wife/"wife"\)) work for the federal, '
+    r"state,? or local government, a private company, or what"
+)
+_INCORPORATION_QUESTION = re.compile(
+    r"(?:(?:is|was|\(is/was\)) that an unincorporated business or a corporation"
+    r"|(?:\(please remind me,?\) )?(?:is|was) it a corporation or an "
+    r"unincorporated business(?:, or (?:do|did) (?:you|\(you/ ?he/she/they\)) "
+    r"have (?:an )?interest in both kinds)?)"
+)
+_DERIVED_EMPLOYMENT = (
+    "(Collapsed V. 197) Whether working at time of interview in 1968 "
+    "and whether self-employed or not"
+)
+_EMPLOYMENT_QUESTIONS = {
+    "([are/were] you/[is/was] [spouse/partner]) self-employed, ([are/were] you/[is/was] [spouse/partner]) employed by someone else, or what",
+    "([are/were] you/[is/was] reference person) self-employed, ([are/were] you/[is/was] [he/she]) employed by someone else, or what",
+    (
+        "(are/were) (you /head) self-employed, (are/were) (you/he/she) "
+        "employed by someone else, or what"
+    ),
+    (
+        "(are/were) (you/(head) self-employed, (are/were/is/was) (you/he/she) "
+        "employed by someone else, or what"
+    ),
+    (
+        "(are/were) you (head) self-employed, (are/were) you employed by "
+        "someone else, or what"
+    ),
+    (
+        "(are/were/is/was) (you /head) self-employed, (are/were/is/was) "
+        "(you/he/she) employed by someone else, or what"
+    ),
+    (
+        "(are/were/is/was) (you/head) self-employed, (are/were/is/was) "
+        "(you/he/she) employed by someone else, or what"
+    ),
+    (
+        "(is/was) (you/(spouse/partner) self-employed, (are/were/is/was) "
+        "(you/he/she) employed by someone else, or what"
+    ),
+    (
+        '(is/was) (you/(wife/"wife") self-employed, (are/were/is/was) '
+        "(you/she) employed by someone else, or what"
+    ),
+    (
+        '(is/was) was your (wife/"wife") self-employed, (is/was) she employed '
+        "by someone else, or what"
+    ),
+    (
+        '(is/was) your (wife/"wife") self-employed, (is/was) she employed by '
+        "someone else, or what"
+    ),
+    (
+        '(is/was) your wife/"wife" self-employed, (is/was) she employed by '
+        "someone else, or what"
+    ),
+    "do you (head) work for someone else, yourself, or what",
+    "do you work for someone else, yourself or what",
+    "do you work for someone else, yourself, or what",
+    "does your (wife/friend) work for someone else, herself, or what",
+    (
+        'on her main job, is your (wife/"wife") self-employed, is she '
+        "employed by someone else, or what"
+    ),
+    (
+        "on that main job are you self-employed, are you employed by someone "
+        "else, or what"
+    ),
+    (
+        "on that main job is she self-employed, is she employed by someone "
+        "else, or what"
+    ),
+    (
+        "on that main job was she self-employed, was she employed by someone "
+        "else, or what"
+    ),
+    (
+        "on that main job were you self-employed, were you employed by "
+        "someone else, or what"
+    ),
+    (
+        "on this main job, was she self-employed, was she employed by someone "
+        "else, or what"
+    ),
+    (
+        'on this main job, was your (wife/"wife") self-employed, was she '
+        "employed by someone else, or what"
+    ),
+    (
+        "on this main job, were you (head) self-employed, were you employed "
+        "by someone else, or what"
+    ),
+    (
+        "on your main job, are you (head) self-employed, are you employed by "
+        "someone else, or what"
+    ),
+    (
+        'on your main job, are you (wife/"wife") self-employed, are you '
+        "employed by someone else, or what"
+    ),
+    "was she self-employed, was she employed by someone else, or what",
+    "was she working for someone else, herself, or what",
+    "were you self-employed, were you employed by someone else, or what",
+    "were you working for someone else, yourself, or what",
+}
+
+
+def _question_meaning(row: dict, text: str) -> str | None:
+    """Resolve only reviewed answer and question pairs."""
+    frame = " ".join(row["frame_text"].split())
+    item = row["item"]
+    if row["question"] is None:
+        # The derived 1968 occupation category has no questionnaire ID.
+        if (
+            item == "employee_self_or_mixed"
+            and frame == _DERIVED_EMPLOYMENT
+            and text == "self-employed businessmen and farmers (v. 197 = 3, 8)"
+        ):
+            return "self"
+        return None
+    prefix = row["question"] + ". "
+    if not frame.startswith(prefix):
+        return None
+    question = frame[len(prefix) :].casefold()
+    if item == "incorporation" and question in _BINARY_INCORPORATION:
+        return {"yes": "incorporated", "no": "not_incorporated"}.get(text)
+    body, mark, _ = question.partition("?")
+    if not mark:
+        return None
+    if item == "incorporation":
+        if _INCORPORATION_QUESTION.fullmatch(body):
+            return _INCORPORATION_ANSWERS.get(text)
+    elif _EMPLOYER_QUESTION.fullmatch(body):
+        return _EMPLOYER_ANSWERS.get(text)
+    elif body in _EMPLOYMENT_QUESTIONS:
+        return _EMPLOYMENT_ANSWERS.get(text)
+    return None
+
+
+def supported_facts(row: dict, value: dict) -> set[str]:
+    """Check a declared meaning and return the facts this context supports.
+
+    A service claim requires the reviewed item and complete source phrase.
+    A job sought can supply a category but cannot establish service performed.
+    """
+    if value["disposition"] != "substantive":
+        return set()
+    item, meaning = row["item"], value["meaning"]
+    direct = meaning in DIRECT_MEANINGS[item]
+    text = " ".join(value["source_text"].split()).casefold()
+    if item == "government_level" and meaning in _GOVERNMENT_PHRASES:
+        if text not in _GOVERNMENT_PHRASES[meaning]:
+            raise CrosswalkError(
+                "Government level lacks source text authority"
+            )
+    elif item in ("employee_self_or_mixed", "incorporation") and direct:
+        if _question_meaning(row, text) != meaning:
+            raise CrosswalkError(
+                "Answer and question lack exact source meaning"
+            )
+    elif item == "state_of_residence" and direct:
+        key = row["frame"], value["code"], value["source_text"]
+        postal = _POSTAL_BY_SOURCE.get(key)
+        if postal is None or value["alternatives"] != [postal]:
+            raise CrosswalkError("State lacks a source-backed postal mapping")
+
+    supported = {item} if direct else set()
+    for fact, claim in value["facts"].items():
+        if claim != "establishes":
+            continue
+        if item not in _FACT_ITEMS[fact]:
+            raise CrosswalkError("Establishing fact uses an unsupported item")
+        if text not in _FACT_MEANINGS[fact]:
+            raise CrosswalkError(
+                "Establishing fact lacks exact source meaning"
+            )
+        if "job_sought" not in str(row["slot"]):
+            supported.add(fact)
+    return supported
+
+
+def _value(value: dict, row: dict) -> tuple[int, int]:
+    item = row["item"]
     _keys(value, _VALUE_KEYS, "value")
     bounds = code_bounds(value["code"])
     _text(value["source_text"], "source")
@@ -222,32 +543,6 @@ def _value(value: dict, item: str) -> tuple[int, int]:
         raise CrosswalkError("Duplicate named alternative")
     if meaning == "ambiguous" and len(alternatives) < 2:
         raise CrosswalkError("Ambiguous meaning needs named alternatives")
-    if item == "state_of_residence" and meaning == "state":
-        if len(alternatives) != 1 or not re.fullmatch(
-            r"[A-Z]{2}", alternatives[0]
-        ):
-            raise CrosswalkError("State needs one postal abbreviation")
-    if item == "government_level":
-        # These complete source phrases establish their stated level. A
-        # word inside an aggregate, alternative or negation establishes no
-        # individual level. New phrases need an explicit source review.
-        level_phrases = {
-            "federal": frozenset(("federal government",)),
-            "state": frozenset(("state government",)),
-            "local": frozenset(
-                ("local government", "local government; public school system")
-            ),
-            "state_or_local": frozenset(
-                ("state or local government", "state and local government")
-            ),
-        }
-        if meaning in level_phrases and (
-            " ".join(value["source_text"].split()).casefold()
-            not in level_phrases[meaning]
-        ):
-            raise CrosswalkError(
-                "Government level lacks source text authority"
-            )
     facts = value["facts"]
     if not isinstance(facts, dict) or set(facts).difference(FACTS):
         raise CrosswalkError("Unknown fact")
@@ -260,6 +555,7 @@ def _value(value: dict, item: str) -> tuple[int, int]:
         raise CrosswalkError("Non-substantive value cannot carry facts")
     if meaning == "ambiguous" and "establishes" in facts.values():
         raise CrosswalkError("Ambiguous value cannot establish a fact")
+    supported_facts(row, value)
     return bounds
 
 
@@ -276,7 +572,10 @@ def validate_row(row: dict) -> None:
     values = row["values"]
     if not isinstance(values, list) or not values:
         raise CrosswalkError("Expected nonempty explicit value domain")
-    bounds = sorted(_value(value, row["item"]) for value in values)
+    bounds = sorted(_value(value, row) for value in values)
+    width = row["end"] - row["start"] + 1
+    if any(len(str(n)) > width for pair in bounds for n in pair):
+        raise CrosswalkError("Value domain exceeds field width")
     if any(
         left[1] >= right[0]
         for left, right in zip(bounds, bounds[1:], strict=False)
@@ -393,6 +692,108 @@ def registered_waves(directory: Path | None = None) -> tuple[int, ...]:
     return tuple(sorted(waves))
 
 
+def _read_setup(path: Path, relative_parts: tuple[str, ...]) -> bytes:
+    """Anchor the registered path and read only a regular, non-link leaf."""
+    root = path.parents[len(relative_parts) - 1]
+    descriptor = None
+    try:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+        directory = flags | os.O_DIRECTORY
+        descriptor = os.open(root, directory)
+        for part in relative_parts[:-1]:
+            child = os.open(part, directory, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        leaf = os.open(
+            relative_parts[-1], flags | os.O_NONBLOCK, dir_fd=descriptor
+        )
+        os.close(descriptor)
+        descriptor = leaf
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise CrosswalkError("Expected a regular file for the setup")
+        return b"".join(iter(lambda: os.read(descriptor, 1024 * 1024), b""))
+    except (OSError, AttributeError) as error:
+        raise CrosswalkError("Cannot securely open SPSS setup") from error
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+
+
+def _setup_statements(text: str) -> Iterator[str]:
+    """Yield complete statements, comments included, ended as SPSS ends them.
+
+    Only a period that closes a line ends a statement. Text after a period
+    inside a line stays in that statement, so a comment's later words never
+    become a declaration. Quotes mean nothing inside a comment, and a blank
+    line ends one.
+
+    SPSS reads two layouts differently in its interactive and batch modes:
+    a blank line inside a command, and a declaration that starts on a later
+    line of an unfinished statement. Both refuse.
+    """
+    pending: list[str] = []
+    comment = False
+    for line in text.split("\n"):
+        if not line.strip():
+            if pending and not comment:
+                raise CrosswalkError("Blank line inside a setup statement")
+            pending = []
+            continue
+        if not pending:
+            comment = bool(_COMMENT.match(line))
+        elif _DECLARATION.match(line):
+            raise CrosswalkError("Unterminated setup statement")
+        pending.append(line)
+        # SPSS joins strings across lines only with +, so none crosses here.
+        if not comment and re.search("[\"']", _STRING.sub("", line)):
+            raise CrosswalkError("Unterminated setup string")
+        if line.rstrip().endswith("."):
+            yield "\n".join(pending).strip()[:-1].strip()
+            pending = []
+    if pending:
+        raise CrosswalkError("Unterminated setup statement")
+
+
+def _setup_fields(text: str) -> tuple[dict, dict]:
+    """Parse fixed-column declarations and literal labels without gaps."""
+    layout = {}
+    labels = {}
+    for statement in _setup_statements(text):
+        data = _DATA_LIST.match(statement)
+        names = _VARIABLE_LABELS.match(statement)
+        if data:
+            if layout:
+                raise CrosswalkError("Duplicate setup DATA LIST")
+            header = _LAYOUT_HEADER.match(statement, data.end())
+            if not header or header.end() == len(statement):
+                raise CrosswalkError("Ambiguous setup layout header")
+            pos = header.end()
+            pattern, fields = _LAYOUT, layout
+        elif names:
+            if not layout:
+                raise CrosswalkError("Setup labels precede DATA LIST")
+            pos = names.end()
+            pattern, fields = _LABEL, labels
+        else:
+            continue
+        while pos < len(statement):
+            declaration = pattern.match(statement, pos)
+            if declaration is None:
+                raise CrosswalkError("Ambiguous setup declaration")
+            variable = declaration[1].upper()
+            if variable in fields:
+                raise CrosswalkError("Duplicate setup variable declaration")
+            if data:
+                layout[variable] = (int(declaration[2]), int(declaration[3]))
+            else:
+                literal = declaration[2]
+                labels[variable] = literal[1:-1].replace(
+                    literal[0] * 2, literal[0]
+                )
+            pos = declaration.end()
+    return layout, labels
+
+
 def verify_setup(registry: dict, setup_path: Path) -> None:
     """Read an SPSS setup only, verifying its bytes, labels and columns."""
     validate_registry(registry)
@@ -402,7 +803,7 @@ def verify_setup(registry: dict, setup_path: Path) -> None:
     relative_parts = Path(registry["setup"]["relative_path"]).parts
     if path.parts[-len(relative_parts) :] != relative_parts:
         raise CrosswalkError("Setup path differs from its registered identity")
-    source = path.read_bytes()
+    source = _read_setup(path, relative_parts)
     if hashlib.sha256(source).hexdigest() != registry["setup"]["sha256"]:
         raise CrosswalkError("Unpinned PSID setup file")
     try:
@@ -411,39 +812,14 @@ def verify_setup(registry: dict, setup_path: Path) -> None:
         raise CrosswalkError(
             "Setup encoding has no registered decoder"
         ) from error
-    data_command = re.search(r"\bDATA\s+LIST\b", text, re.IGNORECASE)
-    label_command = re.search(r"\bVARIABLE\s+LABELS\b", text, re.IGNORECASE)
-    if (
-        data_command is None
-        or label_command is None
-        or data_command.end() >= label_command.start()
-    ):
-        raise CrosswalkError(
-            "Expected setup layout and variable-label commands"
-        )
-    layout_text = text[data_command.end() : label_command.start()]
-    labels_text = re.split(
-        r"(?m)^\s*\.\s*$", text[label_command.end() :], maxsplit=1
-    )[0]
-    layout = {}
-    for match in _LAYOUT.finditer(layout_text):
-        variable, start, end = match.groups()
-        if variable in layout:
-            raise CrosswalkError("Duplicate setup variable layout")
-        layout[variable] = (int(start), int(end))
-    labels = {}
-    for match in _LABEL.finditer(labels_text):
-        variable, label = match.groups()
-        if variable in labels:
-            raise CrosswalkError("Duplicate setup variable label")
-        labels[variable] = label.replace('""', '"')
+    layout, labels = _setup_fields(text)
     if (
         not layout
         or max(end for _, end in layout.values()) != registry["record_width"]
     ):
         raise CrosswalkError("Setup record width differs from registry")
     for field in [registry["interview"], *registry["rows"]]:
-        variable = field["variable"]
+        variable = field["variable"].upper()
         if layout.get(variable) != (field["start"], field["end"]):
             raise CrosswalkError(
                 "Setup inclusive columns differ from registry"
@@ -459,10 +835,7 @@ def adjudicate_code(row: dict, token: bytes) -> dict:
     Blanks, absent codes and any explicitly unverified value always refuse.
     """
     validate_row(row)
-    if (
-        not isinstance(token, bytes)
-        or len(token) != row["end"] - row["start"] + 1
-    ):
+    if type(token) is not bytes or len(token) != row["end"] - row["start"] + 1:
         raise CrosswalkError("Raw token width/type differs from registry")
     if not _TOKEN.fullmatch(token):
         raise CrosswalkError("Raw token has no registered integer code")
@@ -479,9 +852,14 @@ def adjudicate_code(row: dict, token: bytes) -> dict:
     value = matches[0]
     if value["disposition"] == "unverified":
         raise CrosswalkError("Unverified value code refuses adjudication")
-    return {
+    supported = supported_facts(row, value)
+    result = {
         "row_id": row["row_id"],
         "raw_token": token,
         "numeric_code": number,
         **deepcopy(value),
     }
+    for fact in result["facts"]:
+        if fact not in supported:
+            result["facts"][fact] = "candidate_only"
+    return result

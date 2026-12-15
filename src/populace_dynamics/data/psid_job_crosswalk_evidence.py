@@ -9,6 +9,8 @@ Invariants:
 
 * Each compared field retains both source paths and exact unequal values;
   the differential changes neither side and pins every comparison file.
+  A source can claim a registry row only once. Modern comparison contexts
+  must be unique within the source, even when variable identifiers differ.
 * Every wave has one evidence row for every FIELD_PURPOSES fact. Identified
   evidence requires a named item and a substantive, explicitly supported
   source code; all other facts remain awaiting_ce2. Broad candidates never
@@ -35,8 +37,10 @@ from copy import deepcopy
 from pathlib import Path
 
 from populace_dynamics.data.psid_job_crosswalk_registry import (
+    DIRECT_MEANINGS,
     FACTS,
     CrosswalkError,
+    supported_facts,
     validate_registry,
 )
 
@@ -78,68 +82,7 @@ FIELD_PURPOSES = (
     "employer_school_nexus",
     "statutory_student_service",
 )
-_DIRECT = {
-    "government_level": {"federal", "state", "local", "private"},
-    "employee_self_or_mixed": {"employee", "self", "both"},
-    "incorporation": {"incorporated", "not_incorporated"},
-    "state_of_residence": {"state"},
-    "industry": {"frame_category"},
-    "occupation": {"frame_category"},
-}
-_PART_A = frozenset(_DIRECT) | frozenset(FACTS)
-_FACT_ITEMS = {
-    "domestic_service": {"industry", "occupation"},
-    "agricultural_service": {"industry", "occupation"},
-    "ministerial_service": {"occupation"},
-    "railroad_covered_employer": {"industry"},
-    "religious_order_service": {"industry", "occupation"},
-    "federal_service": {"government_level", "employee_self_or_mixed"},
-    "foreign_government_service": {"government_level", "industry"},
-    "employer_school_nexus": {"industry", "occupation"},
-}
-# Exact source meanings, not a substring classifier. In particular,
-# "except Private Household" and "not federal" establish neither fact.
-_FACT_MEANINGS = {
-    "domestic_service": {
-        "private household workers",
-        "service workers: private household workers (980-984)",
-        "service workers: private household workers",
-        "private households",
-        "domestic service",
-        "domestic servants",
-    },
-    "agricultural_service": {
-        "farm laborers and farm foremen",
-        "laborers: farm laborers and foremen",
-        "laborers: farm laborers and foremen (821-824)",
-        "farm laborers and foremen",
-        "agricultural services",
-    },
-    "ministerial_service": {
-        "clergy",
-        "clergymen",
-        "ministers",
-        "ministerial service",
-    },
-    "railroad_covered_employer": {
-        "covered railroad employer",
-        "railroad retirement covered employer",
-    },
-    "religious_order_service": {
-        "religious order service",
-        "members of religious orders",
-        "religious orders",
-    },
-    "federal_service": {"federal government", "federal service"},
-    "foreign_government_service": {
-        "foreign government",
-        "foreign government service",
-    },
-    "employer_school_nexus": {
-        "student employed by enrolled school",
-        "employee is enrolled at employer school",
-    },
-}
+_PART_A = frozenset(DIRECT_MEANINGS) | frozenset(FACTS)
 _MODERN_ITEMS = {
     "occupation_raw": "occupation",
     "industry_raw": "industry",
@@ -208,28 +151,6 @@ def _case(row: dict, value: dict) -> dict:
     }
 
 
-def _direct_case(row: dict, value: dict, fact: str) -> bool:
-    if fact != row["item"] or value["meaning"] not in _DIRECT.get(fact, set()):
-        return False
-    if fact == "government_level":
-        meanings = {
-            "federal government": "federal",
-            "state government": "state",
-            "local government; public school system": "local",
-            "local government": "local",
-            "private company; non-government": "private",
-            "private company; nongovernment": "private",
-            "private company": "private",
-            "private non-government": "private",
-            "private nongovernment": "private",
-            "non-government": "private",
-        }
-        folded = " ".join(value["source_text"].split()).lower()
-        if meanings.get(folded) != value["meaning"]:
-            raise CrosswalkError("Government fact lacks exact source meaning")
-    return True
-
-
 def _same(actual: dict, expected: dict) -> bool:
     try:
         return json.dumps(
@@ -244,34 +165,19 @@ def build_fact_evidence(registries: Iterable[dict]) -> dict:
     registered = _registries(registries)
     rows = []
     for registry in registered:
+        codes = [
+            (row, value, supported_facts(row, value))
+            for row in registry["rows"]
+            for value in row["values"]
+            if value["disposition"] == "substantive"
+        ]
         for fact in FIELD_PURPOSES:
             cases, candidates = [], []
-            for row in sorted(registry["rows"], key=lambda r: r["row_id"]):
-                for value in row["values"]:
-                    if value["disposition"] != "substantive":
-                        continue
-                    direct = fact == row["item"]
-                    establishes = _direct_case(row, value, fact)
-                    declared = value["facts"].get(fact)
-                    if declared == "establishes":
-                        folded = " ".join(value["source_text"].split()).lower()
-                        if row["item"] not in _FACT_ITEMS.get(
-                            fact, set()
-                        ) or folded not in _FACT_MEANINGS.get(fact, set()):
-                            raise CrosswalkError(
-                                "Establishing fact lacks exact source meaning"
-                            )
-                        establishes = True
-                    if value["meaning"] == "ambiguous":
-                        establishes = False
-                    if fact in FACTS and "job_sought" in str(row["slot"]):
-                        if establishes:
-                            declared = "candidate_only"
-                        establishes = False
-                    if establishes:
-                        cases.append(_case(row, value))
-                    elif direct or declared == "candidate_only":
-                        candidates.append(_case(row, value))
+            for row, value, supported in codes:
+                if fact in supported:
+                    cases.append(_case(row, value))
+                elif fact == row["item"] or fact in value["facts"]:
+                    candidates.append(_case(row, value))
 
             def order(case):
                 return case["row_id"], case["code"]
@@ -505,6 +411,7 @@ def _comparison_source(source: dict) -> None:
     if source["kind"] == "modern":
         expected |= {"item", "role", "slot"}
     seen = set()
+    contexts = set()
     for row in source["rows"]:
         if not isinstance(row, dict) or set(row) != expected:
             raise CrosswalkError("Closed comparison row schema mismatch")
@@ -526,7 +433,8 @@ def _comparison_source(source: dict) -> None:
             raise CrosswalkError("Invalid comparison inclusive columns")
         if source["kind"] == "modern":
             if (
-                row["item"] not in _DIRECT
+                not isinstance(row["item"], str)
+                or row["item"] not in DIRECT_MEANINGS
                 or row["role"] not in ("head", "spouse", "family")
                 or (
                     row["slot"] is not None
@@ -534,6 +442,10 @@ def _comparison_source(source: dict) -> None:
                 )
             ):
                 raise CrosswalkError("Invalid modern comparison context")
+            context = (wave, row["role"], row["slot"], row["item"])
+            if context in contexts:
+                raise CrosswalkError("Duplicate modern comparison context")
+            contexts.add(context)
         key = (row["wave"], row["variable"], row.get("item"))
         if key in seen:
             raise CrosswalkError("Duplicate comparison source row")
@@ -552,7 +464,7 @@ def build_differential(
     capsules, overlaps, differences = [], [], []
     by_wave = {registry["wave"]: registry for registry in registered}
     for source in source_list:
-        _comparison_source(source)
+        claimed = set()
         capsules.append(
             {key: source[key] for key in ("path", "sha256", "kind")}
         )
@@ -601,6 +513,12 @@ def build_differential(
                     }
                 )
             for row in matching:
+                identity = (registry["wave"], row["row_id"])
+                if identity in claimed:
+                    raise CrosswalkError(
+                        "Duplicate comparison claim on registry row"
+                    )
+                claimed.add(identity)
                 common = {
                     "wave": registry["wave"],
                     "item": row["item"],
@@ -632,6 +550,7 @@ def build_differential(
             row["registry_row_id"] or "",
             row["comparison_path"],
             row.get("field", ""),
+            json.dumps(row, sort_keys=True, allow_nan=False),
         )
 
     return {
