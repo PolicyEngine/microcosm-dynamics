@@ -342,4 +342,5 @@ SPOUSE_LINK_COUNTS: tuple[str, ...] = (
     "dropped_not_reciprocal",
     "kept_split_marital_units",
     "marital_partner_without_line_link",
+    "kept_without_marital_partner",
 )

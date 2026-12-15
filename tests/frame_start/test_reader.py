@@ -8,13 +8,17 @@ from __future__ import annotations
 
 import ast
 import importlib
+import importlib.util
 import math
 import os
 import re
 import sys
 import threading
+from fractions import Fraction
+from itertools import combinations
 from pathlib import Path
 from types import MappingProxyType
+from unittest.mock import patch
 
 import h5py
 import numpy as np
@@ -53,7 +57,7 @@ from ._helpers import (
     without_field,
     write_tables,
 )
-from .conftest import BARRED_MODULES
+from .conftest import BARRED_MODULES, check_imports
 
 ENTITY_GROUPS = (
     "family",
@@ -94,10 +98,53 @@ def _assert_no_chained_exception(error: BaseException) -> None:
 def test_importing_the_package_loads_neither_barred_module(
     barred_module_guard,
 ):
-    importlib.import_module("populace_dynamics.frame_start")
     assert barred_module_guard in sys.meta_path
-    for name in BARRED_MODULES:
-        assert name not in sys.modules
+    check_imports(frame_start.__name__, invented.__name__)
+
+
+@pytest.mark.parametrize("leaf", ["one", "two"])
+@pytest.mark.parametrize(
+    "kind", ["unrelated", "direct", "transitive", "swallowed"]
+)
+def test_import_guard_with_preloaded_modules(
+    tmp_path, monkeypatch, leaf, kind
+):
+    root = tmp_path / "_invented_frame_guard"
+    nested = root / "nested"
+    nested.mkdir(parents=True)
+    for folder in (root, nested):
+        (folder / "__init__.py").touch()
+    barred = {f"{root.name}.nested.{name}" for name in ("one", "two")}
+    for name in ("one", "two"):
+        (nested / f"{name}.py").touch()
+
+    statement = f"from .nested import {leaf}"
+    (root / "helper.py").write_text(statement)
+    code = {
+        "unrelated": "",
+        "direct": statement,
+        "transitive": "from . import helper",
+        "swallowed": f"try:\n    {statement}\nexcept ImportError:\n    pass",
+    }
+    (root / "reader.py").write_text(code[kind])
+    monkeypatch.syspath_prepend(str(tmp_path))
+    package = f"{root.name}.reader"
+    with patch.dict(sys.modules):
+        # Simulate an earlier collection, including a cached intermediary.
+        for name in (*barred, f"{root.name}.helper", package):
+            importlib.import_module(name)
+        parents = [sys.modules[root.name], sys.modules[f"{root.name}.nested"]]
+        attrs = [vars(parent).copy() for parent in parents]
+        before = sys.modules.copy()
+
+        if kind == "unrelated":
+            check_imports(package, barred=barred)
+        else:
+            with pytest.raises(ImportError, match=leaf):
+                check_imports(package, barred=barred)
+
+        assert sys.modules == before
+        assert [vars(parent) for parent in parents] == attrs
 
 
 def test_guard_refuses_each_barred_name_and_names_the_importer(
@@ -163,13 +210,30 @@ def test_guard_outside_frame_start_refuses_only_in_strict_mode(
     assert "elsewhere" in refused["error"]
 
 
-def _imports(tree: ast.AST):
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
+_LOCAL_MODULES = {
+    "populace_dynamics",
+    "populace_dynamics.frame_start",
+    "populace_dynamics.frame_start.columns",
+    "populace_dynamics.frame_start.invented",
+    "populace_dynamics.frame_start.pin",
+    "populace_dynamics.frame_start.reader",
+}
+
+
+def _imports(node):
+    if isinstance(node, ast.Import):
+        for alias in node.names:
+            yield alias.name
+    elif isinstance(node, ast.ImportFrom):
+        module = importlib.util.resolve_name(
+            "." * node.level + (node.module or ""), frame_start.__name__
+        )
+        if module in {"populace_dynamics", frame_start.__name__}:
+            # A from-import on a package can name a submodule.
             for alias in node.names:
-                yield node, alias.name, 0
-        elif isinstance(node, ast.ImportFrom):
-            yield node, node.module or "", node.level
+                yield f"{module}.{alias.name}"
+        else:
+            yield module
 
 
 def _module_level(tree: ast.Module):
@@ -185,34 +249,65 @@ def _module_level(tree: ast.Module):
         stack.extend(ast.iter_child_nodes(node))
 
 
+def _allowed_import(module):
+    top = module.split(".")[0]
+    return (
+        top in sys.stdlib_module_names
+        or top in {"numpy", "pandas", "h5py"}
+        or module in _LOCAL_MODULES
+    )
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "import populace_dynamics.other",
+        "from populace_dynamics import other",
+        "from . import other",
+        "from .. import other",
+        "from ..other import func",
+    ],
+)
+def test_import_policy_excludes_unlisted_modules(statement):
+    (module,) = _imports(ast.parse(statement).body[0])
+    assert not _allowed_import(module)
+
+
 def test_package_imports_h5py_only_inside_functions_and_nothing_else():
-    allowed = {"numpy", "pandas", "h5py", "populace_dynamics"}
     folder = Path(frame_start.__file__).parent
     sources = sorted(folder.glob("*.py"))
-    assert {p.name for p in sources} >= {
+    assert {p.name for p in sources} == {
         "__init__.py",
+        "columns.py",
         "pin.py",
         "reader.py",
         "invented.py",
     }
     for source in sources:
         tree = ast.parse(source.read_text(encoding="utf-8"))
-        for _, module, level in _imports(tree):
-            if level:
-                continue
-            top = module.split(".")[0]
-            assert top in allowed or top in sys.stdlib_module_names, (
-                source.name,
-                module,
+        for node in ast.walk(tree):
+            for module in _imports(node):
+                assert _allowed_import(module), (source.name, module)
+        if source.name == "reader.py":
+            # Keep the instrumented import in the named-field property
+            # as the sole route to h5py in the reader.
+            imports = [
+                node
+                for node in ast.walk(tree)
+                if any(
+                    module.split(".")[0] == "h5py" for module in _imports(node)
+                )
+            ]
+            helper = next(
+                node
+                for node in tree.body
+                if isinstance(node, ast.FunctionDef)
+                and node.name == "_import_h5py"
             )
-        top_level = {
-            module.split(".")[0]
-            for node in _module_level(tree)
-            if isinstance(node, (ast.Import, ast.ImportFrom))
-            for _, module, level in _imports(node)
-            if not level
-        }
-        assert "h5py" not in top_level, source.name
+            assert len(imports) == 1 and imports[0] in helper.body
+        for node in _module_level(tree):
+            for module in _imports(node):
+                assert module.split(".")[0] != "h5py", source.name
 
 
 # --------------------------------------------------------------------------
@@ -258,6 +353,23 @@ def test_entry_point_token_for_a_registered_name(monkeypatch):
     assert entry_point_token("a-run") == token
     with pytest.raises(UnregisteredEntryPoint):
         entry_point_token("another-run")
+
+
+def test_token_is_bound_to_the_issuing_process(pinned_path, monkeypatch):
+    monkeypatch.setattr(
+        reader, "REGISTERED_ENTRY_POINTS", frozenset({"a-run"})
+    )
+    token = entry_point_token("a-run")
+    child_pid = os.getpid() + 1
+    monkeypatch.setattr(reader.os, "getpid", lambda: child_pid)
+    with pytest.raises(RealFrameRefused):
+        read_frame(pinned_path, token=token)
+    fresh = entry_point_token("a-run")
+    assert fresh != token
+    assert (
+        read_frame(pinned_path, token=fresh).provenance["entry_point"]
+        == "a-run"
+    )
 
 
 def test_pinned_frame_refuses_without_a_token(pinned_path):
@@ -326,6 +438,209 @@ def test_the_hash_is_recomputed_when_a_file_is_rewritten(tmp_path):
 # --------------------------------------------------------------------------
 # Structure, from metadata alone
 # --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["group link", "table link", "soft link", "virtual", "external storage"],
+)
+@pytest.mark.parametrize("read", [read_frame, frame_structure])
+def test_indirect_storage_is_rejected_before_any_read(
+    tmp_path, pinned_path, monkeypatch, read, kind
+):
+    path = tmp_path / "wrapper.h5"
+    # Keep person local to catch a premature read of the first table.
+    with (
+        h5py.File(pinned_path, "r") as source,
+        h5py.File(path, "w") as wrapper,
+    ):
+        source.copy("person", wrapper)
+        target = source["household/table"]
+        if kind == "group link":
+            wrapper["household"] = h5py.ExternalLink(
+                str(pinned_path), "/household"
+            )
+        else:
+            group = wrapper.create_group("household")
+            if kind == "table link":
+                group["table"] = h5py.ExternalLink(
+                    str(pinned_path), target.name
+                )
+            elif kind == "soft link":
+                source.copy(target, group, name="other")
+                group["table"] = h5py.SoftLink("/household/other")
+            elif kind == "virtual":
+                layout = h5py.VirtualLayout(
+                    shape=target.shape, dtype=target.dtype
+                )
+                layout[:] = h5py.VirtualSource(target)
+                group.create_virtual_dataset("table", layout)
+            else:
+                offset = target.id.get_offset()
+                group.create_dataset(
+                    "table",
+                    shape=target.shape,
+                    dtype=target.dtype,
+                    external=[(str(pinned_path), offset, target.nbytes)],
+                )
+
+    requests = []
+
+    def record(self, *args, **kwargs):
+        requests.append(self.name)
+        raise AssertionError("unexpected dataset read")
+
+    monkeypatch.setattr(h5py.Dataset, "__getitem__", record)
+    monkeypatch.setattr(h5py.Dataset, "read_direct", record)
+    with pytest.raises(FrameReadError) as caught:
+        read(path)
+    assert not requests
+    assert caught.value.entity == "household"
+    assert str(pinned_path) not in str(caught.value)
+    assert pinned_path.name not in str(caught.value)
+    assert "other" not in str(caught.value)
+
+
+def test_symlink_swap_cannot_change_the_hashed_file(
+    tmp_path, pinned_path, monkeypatch
+):
+    original = tmp_path / "original.h5"
+    invented.write_invented_frame(original, n_households=3, seed=12)
+    link = tmp_path / "input.h5"
+    link.symlink_to(original)
+    open_hdf5 = h5py.File
+
+    def swap(file, mode):
+        link.unlink()
+        link.symlink_to(pinned_path)
+        try:
+            return open_hdf5(file, mode)
+        finally:
+            link.unlink()
+            link.symlink_to(original)
+
+    monkeypatch.setattr(h5py, "File", swap)
+    frame = read_frame(link)
+    assert frame.provenance["sha256"] == sha256_of(original)
+    assert frame.provenance["file_name"] == link.name
+    assert len(frame.households) == 3
+
+
+@pytest.mark.parametrize("restore_mtime", [False, True])
+def test_rewrite_before_values_is_detected(
+    invented_path, monkeypatch, restore_mtime
+):
+    original = h5py.File
+    requests = []
+
+    def rewrite(file, mode):
+        before = invented_path.stat()
+        with invented_path.open("r+b") as handle:
+            if restore_mtime:
+                handle.seek(-1, os.SEEK_END)
+                byte = handle.read(1)
+                handle.seek(-1, os.SEEK_END)
+                handle.write(bytes([byte[0] ^ 1]))
+            else:
+                handle.seek(0, os.SEEK_END)
+                handle.write(b"changed")
+        if restore_mtime:
+            os.utime(
+                invented_path, ns=(before.st_atime_ns, before.st_mtime_ns)
+            )
+        return original(file, mode)
+
+    def record(*args, **kwargs):
+        requests.append(True)
+        raise AssertionError("unexpected dataset read")
+
+    monkeypatch.setattr(h5py, "File", rewrite)
+    monkeypatch.setattr(h5py.Dataset, "__getitem__", record)
+    with pytest.raises(FrameReadError, match="changed"):
+        read_frame(invented_path)
+    assert not requests
+
+
+def test_rewrite_after_last_read_is_detected(invented_path, monkeypatch):
+    getitem = h5py.Dataset.__getitem__
+
+    def rewrite(table, *args, **kwargs):
+        values = getitem(table, *args, **kwargs)
+        if table.name == "/household/table":
+            with invented_path.open("ab") as handle:
+                handle.write(b"changed")
+        return values
+
+    monkeypatch.setattr(h5py.Dataset, "__getitem__", rewrite)
+    with pytest.raises(FrameReadError, match="changed"):
+        read_frame(invented_path)
+
+
+@pytest.mark.parametrize("read", [read_frame, frame_structure])
+def test_null_dataspace_is_named(tmp_path, read):
+    path = tmp_path / "null.h5"
+    with h5py.File(path, "w") as handle:
+        handle.create_group("person").create_dataset(
+            "table", dtype=invented.person_dtype()
+        )
+    with pytest.raises(FrameReadError, match="NULL dataspace") as caught:
+        read(path)
+    assert caught.value.entity == "person"
+    _assert_no_chained_exception(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("function", "library", "operation"),
+    [
+        (frame_structure, h5py.Group, "get"),
+        (read_frame, h5py.Dataset, "__getitem__"),
+        (read_frame, pd, "DataFrame"),
+        (read_frame, pd, "Index"),
+        (read_frame, np, "isin"),
+        (kish_effective_n, np, "asarray"),
+        (kish_effective_n, np, "sum"),
+    ],
+)
+def test_library_exceptions_are_sanitized(
+    invented_path, monkeypatch, function, library, operation
+):
+    sentinel = "private_cell_98765432"
+
+    def fail(*args, **kwargs):
+        raise ValueError(sentinel)
+
+    argument = [1.0] if function is kish_effective_n else invented_path
+    with monkeypatch.context() as patch:
+        patch.setattr(library, operation, fail)
+        with pytest.raises(FrameReadError) as caught:
+            function(argument)
+    error = caught.value
+    _assert_no_chained_exception(error)
+    for detail in (
+        str(error),
+        repr(error),
+        error.args,
+        getattr(error, "__notes__", ()),
+    ):
+        assert sentinel not in repr(detail)
+
+
+@pytest.mark.parametrize("exception", [KeyboardInterrupt, SystemExit])
+@pytest.mark.parametrize(
+    "function", [frame_structure, read_frame, kish_effective_n]
+)
+def test_control_flow_exceptions_pass_through(
+    invented_path, monkeypatch, function, exception
+):
+    def interrupt(*args):
+        raise exception()
+
+    if function is kish_effective_n:
+        monkeypatch.setattr(np, "asarray", interrupt)
+    else:
+        monkeypatch.setattr(reader, "_import_h5py", interrupt)
+    with pytest.raises(exception):
+        function(invented_path)
 
 
 def test_frame_structure_reports_the_layout(invented_path):
@@ -418,18 +733,25 @@ def test_invented_frames_are_seeded():
     assert not np.array_equal(first["person"], other["person"])
 
 
-def test_optional_columns_change_no_other_value():
-    plain = invented.draw_invented_frame(n_households=30, seed=5)
+@pytest.mark.parametrize("seed", [0, 5, 2**32 - 1])
+def test_optional_columns_change_no_other_value(seed):
+    optional = columns.OPTIONAL_PERSON_FIELD_NAMES
     full = invented.draw_invented_frame(
-        n_households=30,
-        seed=5,
-        optional_columns=columns.OPTIONAL_PERSON_FIELD_NAMES,
+        n_households=30, seed=seed, optional_columns=optional
     )
-    for field in plain["person"].dtype.names:
-        assert np.array_equal(plain["person"][field], full["person"][field])
-    for field in columns.OPTIONAL_PERSON_FIELD_NAMES:
-        assert field in full["person"].dtype.names
-        assert field not in plain["person"].dtype.names
+    for size in range(len(optional) + 1):
+        for subset in combinations(optional, size):
+            tables = invented.draw_invented_frame(
+                n_households=30, seed=seed, optional_columns=subset
+            )
+            assert set(tables["person"].dtype.names) == (
+                set(full["person"].dtype.names) - (set(optional) - set(subset))
+            )
+            for entity, table in tables.items():
+                for field in table.dtype.names:
+                    np.testing.assert_array_equal(
+                        table[field], full[entity][field]
+                    )
 
 
 @pytest.mark.parametrize(
@@ -595,6 +917,42 @@ def test_a_file_that_changes_while_it_is_read_raises(
 # --------------------------------------------------------------------------
 # Values the reader refuses, reported as counts
 # --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("field", "column"),
+    [
+        ("WSAL_VAL", "cps_wage_report"),
+        ("SEMP_VAL", "cps_self_employment_report"),
+        ("SS_VAL", "cps_social_security_report"),
+    ],
+)
+def test_integer_amounts_must_convert_exactly(tmp_path, field, column):
+    limit = 2**53
+    accepted = [-limit, -limit + 1, limit - 1, limit]
+    frame = read_rows(tmp_path, [{field: value} for value in accepted])
+    assert frame.persons[column].tolist() == accepted
+    bad = [-limit - 1, 0, limit + 1, -(2**63)]
+    with pytest.raises(FrameValueError) as caught:
+        read_rows(tmp_path, [{field: value} for value in bad])
+    assert caught.value.column == field
+    assert caught.value.count == 3
+    assert "3 rows" in str(caught.value)
+    assert not re.search(r"[0-24-9]", str(caught.value))
+
+
+def test_unsigned_integer_amount_above_limit_raises(tmp_path):
+    person = with_dtype(
+        person_table([{}, {}]), "WSAL_VAL", "<u8", [2**53, 2**64 - 1]
+    )
+    with pytest.raises(FrameValueError) as caught:
+        read_frame(write_tables(tmp_path / "frame.h5", person))
+    assert caught.value.count == 1
+
+
+def test_annual_hours_keep_the_signed_cps_product(tmp_path):
+    frame = read_rows(tmp_path, [{"WKSWORK": -1, "HRSWK": 40}])
+    assert frame.persons["annual_hours"].tolist() == [-40]
 
 
 def test_an_unknown_marital_code_is_reported_as_a_count(tmp_path):
@@ -860,6 +1218,53 @@ def _partners(frame):
     }
 
 
+@pytest.mark.parametrize(
+    ("lines", "pointers", "units", "houses", "counts"),
+    [
+        ([1, 2, 2], [2, 1, 0], [7, 7, 8], [1, 1, 1], (2, 0, 1, 1, 0, 2, 0)),
+        ([1], [1], [7], [1], (1, 0, 1, 0, 0, 0, 0)),
+        ([1, 2], [2, 1], [7, 8], [1, 2], (2, 0, 2, 0, 0, 0, 0)),
+        ([1, 2, 3], [2, 3, 1], [7, 8, 9], [1, 1, 1], (3, 0, 0, 3, 0, 0, 0)),
+        ([1, 2, 3], [2, 3, 2], [7, 8, 8], [1, 1, 1], (3, 2, 0, 1, 0, 0, 0)),
+        ([1, 2], [2, 1], [7, 8], [1, 1], (2, 2, 0, 0, 2, 0, 0)),
+        ([1, 1], [1, 1], [7, 7], [1, 1], (2, 0, 2, 0, 0, 2, 0)),
+        ([1, 2, 3], [2, 1, 0], [7, 7, 7], [1, 1, 1], (2, 2, 0, 0, 0, 0, 2)),
+    ],
+    ids=[
+        "repeat",
+        "self",
+        "cross",
+        "cycle",
+        "chain",
+        "split",
+        "ambiguous",
+        "triple",
+    ],
+)
+def test_link_counts_and_strict_mode(
+    tmp_path, lines, pointers, units, houses, counts
+):
+    rows = [
+        dict(
+            A_LINENO=line,
+            A_SPOUSE=pointer,
+            person_marital_unit_id=unit,
+            person_household_id=house,
+        )
+        for line, pointer, unit, house in zip(
+            lines, pointers, units, houses, strict=True
+        )
+    ]
+    frame = read_rows(tmp_path, rows)
+    links = _links(frame)
+    assert links["kept"] == counts[1]
+    assert tuple(links.values()) == counts
+    assert any(counts[4:]) == (_spouses(frame) != _partners(frame))
+    with pytest.raises(FrameLinkError) as caught:
+        read_rows(tmp_path, rows, strict=True)
+    assert caught.value.counts["kept_without_marital_partner"] == counts[-1]
+
+
 def test_a_reciprocal_couple_is_kept(tmp_path):
     frame = read_rows(tmp_path, _couple(1, 100, 10))
     assert _links(frame) == {
@@ -869,6 +1274,7 @@ def test_a_reciprocal_couple_is_kept(tmp_path):
         "dropped_not_reciprocal": 0,
         "kept_split_marital_units": 0,
         "marital_partner_without_line_link": 0,
+        "kept_without_marital_partner": 0,
     }
     assert _spouses(frame) == {100: 101, 101: 100}
     assert _partners(frame) == {100: 101, 101: 100}
@@ -1055,14 +1461,29 @@ def test_kish_effective_n(weights, expected):
     [[], [-98765.0, 2.0], [math.nan], [math.inf, 1.0], [0, 0], [[1, 2]]],
 )
 def test_kish_effective_n_rejects_bad_weights(weights):
-    with pytest.raises(ValueError) as caught:
+    with pytest.raises(FrameReadError) as caught:
         kish_effective_n(weights)
     assert not re.search(r"\d", str(caught.value))
     _assert_no_chained_exception(caught.value)
 
 
 def test_kish_effective_n_rejects_values_that_are_not_numbers():
-    with pytest.raises(ValueError) as caught:
+    with pytest.raises(FrameReadError) as caught:
         kish_effective_n(["9876x"])
     assert not re.search(r"\d", str(caught.value))
     _assert_no_chained_exception(caught.value)
+
+
+@pytest.mark.parametrize(
+    "scale", [math.ulp(0.0), 1e-200, 1.0, 1e200, sys.float_info.max]
+)
+def test_kish_at_every_scale(scale):
+    for weights in (
+        [scale, scale],
+        [0, scale, scale / 2, scale / 4, math.ulp(0.0)],
+    ):
+        exact = list(map(Fraction, weights))
+        expected = sum(exact) ** 2 / sum(w * w for w in exact)
+        assert math.isclose(
+            kish_effective_n(weights), float(expected), rel_tol=1e-14
+        )

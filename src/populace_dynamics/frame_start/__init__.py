@@ -22,28 +22,36 @@ these with Hypothesis, over invented frames.
    weight times size.
 3. **Spouse links are symmetric.** For every kept link, the spouse's spouse
    is the person, nobody links to themselves, and both share a household.
+   Each requested line has one holder in that household for a kept pair.
+   The three disagreement counts vanish exactly when the two partner
+   columns agree, treating two missing partners as equal.
 4. **Named fields only.** ``provenance["fields_read"]`` holds only the
-   fields :mod:`~populace_dynamics.frame_start.columns` lists, and every
-   read goes through ``table.fields([...])``. A field outside the lists
-   never reaches the result: no column or provenance entry carries it.
+   fields :mod:`~populace_dynamics.frame_start.columns` lists and records
+   exactly the projections requested via ``table.fields([...])[:]``. No
+   result column or provenance entry carries an unlisted field's values.
 5. **The refusal.** For a file whose hash equals the pin's, ``read_frame``
    raises :class:`RealFrameRefused` with no token, a wrong token, or the
    token of an unregistered name, and reads with a registered name's token.
-   ``frame_structure`` runs on that file with no token.
+   The token must come from the calling process. Both tables must be
+   self-contained in the hashed file. ``frame_structure`` inspects that
+   file without a token.
 6. **The prior-year wage gate.** :func:`observed_prior_year_wage` is finite
    on exactly the rows where the channel is ``asec`` and
-   ``previous_year_income_available`` is true.
-7. **Determinism.** Two reads of one file give equal frames and equal
-   provenance.
+   ``previous_year_income_available`` is true. Other rows are missing.
+7. **Determinism.** Repeating a read of an unchanged file with the same
+   arguments gives exactly equal tables and provenance.
 8. **Errors carry no cell value.** An exception raised for a value of the
-   wrong dtype or an unknown code holds the column's name and no digit of
-   the value.
+   wrong dtype or an unknown code names the column without quoting the
+   value. A row count can share digits with a value. Library failures leave
+   neither cell text nor the original exception in the error chain.
 9. **Age codes.** ``age_top_code`` is ``80_84`` exactly where age is 80, and
    ``85_plus`` exactly where it is 85.
 10. **Kish.** For positive integer weights, :func:`kish_effective_n` equals
     the value from the replicated sample, in which each person appears
     weight times: the squared row count over the sum, across persons, of
-    each person's squared row count.
+    each person's squared row count. Scaling all finite weights by the
+    same power of two without overflow or loss of precision preserves the
+    effective size.
 """
 
 from __future__ import annotations

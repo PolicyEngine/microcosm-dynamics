@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import math
 import re
-from types import MappingProxyType
+from contextlib import contextmanager
+from types import MappingProxyType, SimpleNamespace
 
 import h5py
 import numpy as np
@@ -225,50 +226,55 @@ def test_person_weights_are_household_weights(options):
 
 
 def _oracle(person: np.ndarray):
-    """Spouse and partner links by brute force, person by person."""
-    n = len(person)
-    household = person["person_household_id"].tolist()
-    line = person["A_LINENO"].tolist()
-    spouse = person["A_SPOUSE"].tolist()
-    unit = person["person_marital_unit_id"].tolist()
+    """Apply the household-line and two-person-unit rules by enumeration."""
     ids = person["person_id"].tolist()
-    match = {}
-    for i in range(n):
-        if spouse[i] > 0:
-            found = [
-                j
-                for j in range(n)
-                if j != i
-                and household[j] == household[i]
-                and line[j] == spouse[i]
-            ]
-            match[i] = found[0] if len(found) == 1 else None
-    kept = {
-        i: j for i, j in match.items() if j is not None and match.get(j) == i
-    }
-    members = {}
-    for i in range(n):
-        members.setdefault(unit[i], []).append(i)
-    partner = {}
-    for group in members.values():
-        if len(group) == 2:
-            partner[group[0]], partner[group[1]] = group[1], group[0]
+    household = person["person_household_id"].tolist()
+    lines = person["A_LINENO"].tolist()
+    requests = person["A_SPOUSE"].tolist()
+    units = person["person_marital_unit_id"].tolist()
+    people = range(len(person))
+    matches = {}
+    partners = {}
+    for i in people:
+        holders = []
+        members = []
+        for j in people:
+            if household[j] == household[i] and lines[j] == requests[i]:
+                holders.append(j)
+            if units[j] == units[i]:
+                members.append(j)
+        if requests[i] > 0:
+            if len(holders) == 1 and holders[0] != i:
+                matches[i] = holders[0]
+            else:
+                matches[i] = None
+        if len(members) == 2:
+            members.remove(i)
+            partners[i] = members[0]
+
+    kept = {}
+    for i, j in matches.items():
+        if j is not None and matches.get(j) == i:
+            kept[i] = j
     counts = {
-        "line_number_spouse": len(match),
+        "line_number_spouse": len(matches),
         "kept": len(kept),
-        "dropped_no_unique_match": sum(j is None for j in match.values()),
+        "dropped_no_unique_match": sum(j is None for j in matches.values()),
         "dropped_not_reciprocal": sum(
-            j is not None and i not in kept for i, j in match.items()
+            j is not None and i not in kept for i, j in matches.items()
         ),
         "kept_split_marital_units": sum(
-            unit[i] != unit[j] for i, j in kept.items()
+            units[i] != units[j] for i, j in kept.items()
         ),
         "marital_partner_without_line_link": sum(
-            i not in kept for i in partner
+            i not in kept for i in partners
+        ),
+        "kept_without_marital_partner": sum(
+            units[i] == units[j] and i not in partners for i, j in kept.items()
         ),
     }
-    spouse_ids = [ids[kept[i]] if i in kept else None for i in range(n)]
-    partner_ids = [ids[partner[i]] if i in partner else None for i in range(n)]
+    spouse_ids = [ids[kept[i]] if i in kept else None for i in people]
+    partner_ids = [ids[partners[i]] if i in partners else None for i in people]
     return spouse_ids, partner_ids, counts
 
 
@@ -300,6 +306,12 @@ def test_spouse_links_and_counts_match_a_brute_force_oracle(options):
     assert _ids(frame.persons["spouse_person_id"]) == spouse_ids
     assert _ids(frame.persons["marital_unit_partner_id"]) == partner_ids
     assert dict(frame.provenance["spouse_links"]) == counts
+    disagreements = (
+        counts["kept_split_marital_units"],
+        counts["marital_partner_without_line_link"],
+        counts["kept_without_marital_partner"],
+    )
+    assert any(disagreements) == (spouse_ids != partner_ids)
 
 
 # --------------------------------------------------------------------------
@@ -320,33 +332,83 @@ def _add_extra_fields(tables):
     return tables
 
 
+def _track_reads(patch, requests):
+    """Give the reader only metadata and projected reads of the real file.
+
+    No raw group, dataset or ID reaches the reader. Forbid other APIs
+    even when the reader would catch an ordinary library exception.
+    """
+
+    class Restricted:
+        def __getattr__(self, name):
+            pytest.fail(f"unexpected HDF5 operation: {name}")
+
+        def __getitem__(self, key):
+            pytest.fail("HDF5 indexing without a projection")
+
+    class Dataset(Restricted):
+        def __init__(self, table):
+            self.shape = table.shape
+            self.dtype = table.dtype
+            self.is_virtual = table.is_virtual
+            self.id = Restricted()
+            self.id.get_create_plist = table.id.get_create_plist
+
+            class Projection:
+                def __init__(self, names):
+                    self.names = tuple(names)
+
+                def __getitem__(self, selection):
+                    assert selection == slice(None)
+                    requests.append((table.name, self.names))
+                    return table.fields(list(self.names))[selection]
+
+            self.fields = Projection
+
+    class Group(Restricted):
+        def __init__(self, group):
+            def get(name, *, getlink=False):
+                obj = group.get(name, getlink=getlink)
+                if getlink or obj is None:
+                    return obj
+                if isinstance(obj, h5py.Group):
+                    return Group(obj)
+                return Dataset(obj)
+
+            self.get = get
+
+    @contextmanager
+    def opened(file, mode):
+        with h5py.File(file, mode) as handle:
+            yield Group(handle)
+
+    api = SimpleNamespace(
+        File=opened, Group=Group, HardLink=h5py.HardLink, Dataset=Dataset
+    )
+    patch.setattr(reader, "_import_h5py", lambda: api)
+
+
 @LIGHT
 @given(frame_options)
 def test_only_named_fields_are_read(options):
-    reads = []
-    original = h5py.Dataset.__getitem__
+    requests = []
+    tables = _add_extra_fields(invented.draw_invented_frame(**options))
+    with scratch_dir() as folder, pytest.MonkeyPatch.context() as patch:
+        path = folder / "frame.h5"
+        invented.write_frame_tables(path, tables)
+        _track_reads(patch, requests)
+        frame = read_frame(path)
 
-    def spy(self, args, new_dtype=None):
-        names = None if new_dtype is None else tuple(new_dtype.names)
-        reads.append((self.name, names))
-        return original(self, args, new_dtype=new_dtype)
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(h5py.Dataset, "__getitem__", spy)
-        _, frame = _read(options, edit=_add_extra_fields)
-
-    allowed = {
-        "/person/table": BRIEF_PERSON_FIELDS,
-        "/household/table": BRIEF_HOUSEHOLD_FIELDS,
-    }
-    assert sorted(name for name, _ in reads) == sorted(allowed)
-    for name, names in reads:
-        assert names is not None, "a whole row was read"
-        assert set(names) <= allowed[name]
-    fields_read = frame.provenance["fields_read"]
-    assert set(fields_read["person"]) <= BRIEF_PERSON_FIELDS
-    assert set(fields_read["household"]) <= BRIEF_HOUSEHOLD_FIELDS
-    assert EXTRA_FIELD not in repr(_plain(frame.provenance))
+    fields = frame.provenance["fields_read"]
+    assert requests == [
+        (f"/{entity}/table", names) for entity, names in fields.items()
+    ]
+    assert set(fields) == {"person", "household"}
+    assert set(fields["person"]) <= BRIEF_PERSON_FIELDS
+    assert set(fields["household"]) <= BRIEF_HOUSEHOLD_FIELDS
+    provenance = repr(_plain(frame.provenance))
+    assert EXTRA_FIELD not in provenance
+    assert str(EXTRA_VALUE) not in provenance
     for table in (frame.persons, frame.households):
         assert EXTRA_FIELD not in table.columns
         for column in table.columns:
@@ -420,6 +482,7 @@ def test_the_prior_year_wage_is_finite_exactly_where_it_is_observed(options):
     )
     wage = observed_prior_year_wage(frame).to_numpy()
     assert np.isfinite(wage).tolist() == observed.tolist()
+    assert np.isnan(wage[~observed]).all()
     drawn = person["cps_employment_income_last_year"]
     assert wage[observed].tolist() == drawn[observed].tolist()
 
@@ -440,8 +503,12 @@ def test_two_reads_of_one_file_are_equal(options, clear_cache):
         if clear_cache:
             reader._HASH_CACHE.clear()
         second = read_frame(path)
-    pd.testing.assert_frame_equal(first.persons, second.persons)
-    pd.testing.assert_frame_equal(first.households, second.households)
+    pd.testing.assert_frame_equal(
+        first.persons, second.persons, check_exact=True
+    )
+    pd.testing.assert_frame_equal(
+        first.households, second.households, check_exact=True
+    )
     assert first.provenance == second.provenance
     assert _plain(first.provenance) == _plain(second.provenance)
 
@@ -498,7 +565,12 @@ def test_errors_carry_no_cell_value(options, planting, sentinel, position):
     with pytest.raises(FrameReadError) as caught:
         _read(options, edit=edit)
     error = caught.value
-    text = str(error) + repr(error.args)
+    text = (
+        str(error)
+        + repr(error.args)
+        + repr(error)
+        + repr(getattr(error, "__notes__", ()))
+    )
     assert field in text
     planted = set(str(sentinel)) | set(str(sentinel + 0.25))
     digits = set(re.sub(r"\D", "", "".join(planted)))
@@ -528,8 +600,11 @@ def test_age_top_codes(options):
 
 
 @settings(LIGHT, max_examples=50)
-@given(st.lists(st.integers(1, 30), min_size=1, max_size=60))
-def test_kish_effective_n_matches_the_replicated_sample(weights):
+@given(
+    st.lists(st.integers(1, 30), min_size=1, max_size=60),
+    st.integers(-1074, 1019),
+)
+def test_kish_effective_n_matches_the_replicated_sample(weights, exponent):
     # Each person appears weight times. The replicated sample's rows from one
     # person are one cluster, so its effective size is the squared row count
     # over the sum of each cluster's squared row count.
@@ -537,3 +612,5 @@ def test_kish_effective_n_matches_the_replicated_sample(weights):
     _, cluster_rows = np.unique(rows, return_counts=True)
     replicated = len(rows) ** 2 / float(np.sum(cluster_rows**2))
     assert math.isclose(kish_effective_n(weights), replicated, rel_tol=1e-12)
+    scaled = [math.ldexp(weight, exponent) for weight in weights]
+    assert kish_effective_n(scaled) == kish_effective_n(weights)

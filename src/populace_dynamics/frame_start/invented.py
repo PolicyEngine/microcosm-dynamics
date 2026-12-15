@@ -31,8 +31,9 @@ Two options, both off by default:
   repeated ``A_LINENO``, a couple split across marital units, or two
   unmarried adults sharing one. Clones copy their source's flaw.
 
-Each option draws from its own random stream. So ``optional_columns`` adds
-columns and changes no other value, while ``link_noise`` changes the links,
+Prior wages and education use separate streams. The education label and
+code describe a single draw. Adding any optional column leaves every
+other column unchanged. The ``link_noise`` option changes the links,
 the marital units and, through the unit count, the ids and the row order.
 
 A clone (``puf_tax_detail``, clone index 1 and up) copies its ASEC source's
@@ -349,12 +350,13 @@ def draw_invented_frame(
     if not 0.0 <= link_noise <= 1.0:
         raise ValueError("link_noise must lie between zero and one")
     optional = _optional(optional_columns)
-    main_seed, noise_seed, optional_seed = np.random.SeedSequence(seed).spawn(
-        3
-    )
+    main_seed, noise_seed, wage_seed, education_seed = np.random.SeedSequence(
+        seed
+    ).spawn(4)
     rng = np.random.default_rng(main_seed)
     noise_rng = np.random.default_rng(noise_seed)
-    optional_rng = np.random.default_rng(optional_seed)
+    wage_rng = np.random.default_rng(wage_seed)
+    education_rng = np.random.default_rng(education_seed)
 
     households: list[dict] = []
     fresh: list[int] = []
@@ -396,13 +398,13 @@ def draw_invented_frame(
     for person in persons:
         if columns.PRIOR_YEAR_WAGE in optional:
             person[columns.PRIOR_YEAR_WAGE] = _prior_year_wage(
-                optional_rng, person
+                wage_rng, person
             )
         if (
             columns.EDUCATIONAL_ATTAINMENT in optional
             or columns.EDUCATION_CODE in optional
         ):
-            value, code = _education(optional_rng, person)
+            value, code = _education(education_rng, person)
             person[columns.EDUCATIONAL_ATTAINMENT] = value
             person[columns.EDUCATION_CODE] = code
 

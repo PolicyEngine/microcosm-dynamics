@@ -9,9 +9,8 @@ of a registered entry point. ``REGISTERED_ENTRY_POINTS`` starts empty, so
 today every read of the real file refuses. A later, registered run adds its
 name here by pull request.
 
-No exception this module raises carries a cell value. Library errors at the
-read become :class:`FrameReadError` with the entity and the column alone,
-and a value problem is reported as a count of rows.
+Library failures become :class:`FrameReadError` with a stage or field
+description. Validation errors report counts without including cell values.
 """
 
 from __future__ import annotations
@@ -22,8 +21,9 @@ import os
 import secrets
 from collections import OrderedDict
 from dataclasses import dataclass
+from functools import wraps
 from types import MappingProxyType
-from typing import Any
+from typing import Any, BinaryIO, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -32,8 +32,7 @@ from . import columns, pin
 
 REGISTERED_ENTRY_POINTS: frozenset[str] = frozenset()
 
-# Tokens are keyed per process, so a token exists only where
-# ``entry_point_token`` issued it.
+# Forked processes inherit this key. Include the issuing PID in the MAC.
 _TOKEN_KEY = secrets.token_bytes(32)
 
 _HASH_CACHE_SIZE = 128
@@ -190,16 +189,17 @@ class StartFrame:
 
 
 def _token_for(name: str) -> str:
-    return hmac.new(
-        _TOKEN_KEY, name.encode("utf-8", "surrogatepass"), hashlib.sha256
-    ).hexdigest()
+    message = f"{os.getpid()}:{name}".encode("utf-8", "surrogatepass")
+    return hmac.new(_TOKEN_KEY, message, hashlib.sha256).hexdigest()
 
 
 def entry_point_token(name: str) -> str:
     """Return the token of a registered entry point.
 
     Raises :class:`UnregisteredEntryPoint` for any name not in
-    ``REGISTERED_ENTRY_POINTS``.
+    ``REGISTERED_ENTRY_POINTS``. Tokens work only in the issuing process.
+    They prevent unregistered calls. Code in this process can still
+    rewrite the registry and issue its own tokens.
     """
     if not isinstance(name, str) or name not in REGISTERED_ENTRY_POINTS:
         raise UnregisteredEntryPoint(
@@ -219,42 +219,67 @@ def _entry_point_for(token: Any) -> str | None:
     return None
 
 
-def _stat_key(path: str) -> tuple:
-    stat = os.stat(path)
-    return (
-        path,
+class _FileKey(NamedTuple):
+    device: int
+    inode: int
+    size: int
+    mtime_ns: int
+    ctime_ns: int
+
+
+def _stat_key(file: BinaryIO) -> _FileKey:
+    stat = os.fstat(file.fileno())
+    return _FileKey(
+        stat.st_dev,
+        stat.st_ino,
         stat.st_size,
         stat.st_mtime_ns,
         stat.st_ctime_ns,
-        stat.st_ino,
     )
 
 
-def _hash_with_key(path: str) -> tuple[str, tuple]:
-    real = os.path.realpath(path)
-    key = _stat_key(real)
+def _check_file(file: BinaryIO, key: _FileKey) -> None:
+    if _stat_key(file) != key:
+        raise FrameReadError(None, None, "the file changed while it was read")
+
+
+def _hash_with_key(file: BinaryIO) -> tuple[str, _FileKey]:
+    key = _stat_key(file)
     digest = _HASH_CACHE.get(key)
     if digest is None:
         sha = hashlib.sha256()
-        with open(real, "rb") as handle:
-            for block in iter(lambda: handle.read(1 << 20), b""):
-                sha.update(block)
+        for block in iter(lambda: file.read(1 << 20), b""):
+            sha.update(block)
         digest = sha.hexdigest()
-        _HASH_CACHE[key] = digest
-        while len(_HASH_CACHE) > _HASH_CACHE_SIZE:
-            _HASH_CACHE.popitem(last=False)
-    else:
-        _HASH_CACHE.move_to_end(key)
+    _check_file(file, key)
+    _HASH_CACHE[key] = digest
+    _HASH_CACHE.move_to_end(key)
+    while len(_HASH_CACHE) > _HASH_CACHE_SIZE:
+        _HASH_CACHE.popitem(last=False)
     return digest, key
 
 
-def frame_sha256(path: str | os.PathLike) -> str:
-    """Return a file's SHA-256.
+def _sanitize(function):
+    """Raise outside the handler so library errors leave no context."""
 
-    The result is cached on the resolved path, size, modification time,
-    change time and inode, so a rewritten file is hashed again.
-    """
-    return _hash_with_key(os.fspath(path))[0]
+    @wraps(function)
+    def checked(*args, **kwargs):
+        try:
+            return function(*args, **kwargs)
+        except FrameError:
+            raise
+        except Exception as error:
+            reason = f"{function.__name__} failed ({type(error).__name__})"
+        raise FrameReadError(None, None, reason)
+
+    return checked
+
+
+@_sanitize
+def frame_sha256(path: str | os.PathLike) -> str:
+    """Return the SHA-256 cached by device, inode, size and both file times."""
+    with open(os.fspath(path), "rb") as file:
+        return _hash_with_key(file)[0]
 
 
 # --------------------------------------------------------------------------
@@ -277,6 +302,8 @@ def _attempt(action, *args):
     """
     try:
         return True, action(*args)
+    except FrameError:
+        raise
     except Exception:
         return False, None
 
@@ -294,10 +321,7 @@ def _read_structure(path: str, h5py) -> dict[str, TableStructure]:
     tables: dict[str, TableStructure] = {}
     with h5py.File(path, "r") as handle:
         for name in sorted(handle.keys()):
-            group = handle.get(name)
-            if not isinstance(group, h5py.Group):
-                continue
-            table = group.get("table")
+            table = _find_table(handle, name, h5py)
             if not isinstance(table, h5py.Dataset):
                 continue
             if table.dtype.names is None:
@@ -306,11 +330,14 @@ def _read_structure(path: str, h5py) -> dict[str, TableStructure]:
     return tables
 
 
+@_sanitize
 def frame_structure(path: str | os.PathLike) -> FrameStructure:
     """Return each table's row count, field names and dtypes.
 
     It reads HDF5 metadata only, never a dataset value, so it runs on any
-    file, the pinned release included, with no token.
+    self-contained frame, the pinned release included, with no token.
+    Both links to each table must be hard links within the file. Virtual
+    datasets and datasets stored in external files are refused.
     """
     path = os.fspath(path)
     h5py = _import_h5py()
@@ -330,9 +357,30 @@ def frame_structure(path: str | os.PathLike) -> FrameStructure:
 # --------------------------------------------------------------------------
 
 
+def _hard_child(parent, name: str, entity: str, h5py):
+    link = parent.get(name, getlink=True)
+    if link is None:
+        return None
+    if not isinstance(link, h5py.HardLink):
+        raise FrameReadError(entity, None, "expected a hard link")
+    return parent.get(name)
+
+
 def _find_table(handle, entity: str, h5py):
-    group = handle.get(entity)
-    return group.get("table") if isinstance(group, h5py.Group) else None
+    """Check each link before following it and storage before any read."""
+    group = _hard_child(handle, entity, entity, h5py)
+    if not isinstance(group, h5py.Group):
+        return None
+    table = _hard_child(group, "table", entity, h5py)
+    if isinstance(table, h5py.Dataset):
+        if table.is_virtual:
+            raise FrameReadError(entity, None, "virtual dataset")
+        # Check the count directly without decoding any external file names.
+        if table.id.get_create_plist().get_external_count():
+            raise FrameReadError(entity, None, "external storage")
+        if table.shape is None:
+            raise FrameReadError(entity, None, "NULL dataspace")
+    return table
 
 
 def _entity_table(handle, entity: str, h5py):
@@ -440,6 +488,19 @@ def _convert(spec, values: np.ndarray, entity: str):
         return _as_int64(values, entity, spec.field)
     if storage == columns.FLAG:
         return _as_flag(values, entity, spec.field)
+    if storage == columns.AMOUNT and values.dtype.kind in "iu":
+        limit = 2**53
+        outside = values > limit
+        if values.dtype.kind == "i":
+            outside |= values < -limit
+        bad = int(np.count_nonzero(outside))
+        if bad:
+            raise FrameValueError(
+                entity,
+                spec.field,
+                bad,
+                f"an out-of-range integer amount in {spec.field}",
+            )
     if storage in (columns.AMOUNT, columns.AGE):
         return values.astype(np.float64)
     if storage == columns.TEXT:
@@ -507,28 +568,17 @@ def _spouse_links(
     n = len(household)
     position = np.arange(n, dtype=np.int64)
 
-    # Line-number spouses: a person with A_SPOUSE above zero links to the one
-    # other person in the household whose A_LINENO equals it, and keeps the
-    # link only if that person's own link comes back to them.
+    # Count all holders, including the seeker, before excluding self-links.
+    # Discard ambiguous lines before matching to avoid a many-to-many join.
     wants = spouse > 0
-    seekers = pd.DataFrame(
-        {
-            "seeker": position[wants],
-            "household": household[wants],
-            "line": spouse[wants],
-        }
-    )
-    holders = pd.DataFrame(
-        {"match": position, "household": household, "line": line}
-    )
-    pairs = seekers.merge(holders, on=["household", "line"], how="inner")
-    pairs = pairs[pairs["seeker"] != pairs["match"]]
-    per_seeker = pairs.groupby("seeker")["match"].agg(["size", "first"])
-    unique = per_seeker[per_seeker["size"] == 1]
+    holders = pd.MultiIndex.from_arrays([household, line])
+    unique = ~holders.duplicated(keep=False)
+    requested = pd.MultiIndex.from_arrays([household[wants], spouse[wants]])
+    index = holders[unique].get_indexer(requested)
     match = np.full(n, -1, dtype=np.int64)
-    match[unique.index.to_numpy(dtype=np.int64)] = unique["first"].to_numpy(
-        dtype=np.int64
-    )
+    found = index >= 0
+    match[position[wants][found]] = position[unique][index[found]]
+    match[match == position] = -1
     has_match = match >= 0
     back = np.full(n, -1, dtype=np.int64)
     back[has_match] = match[match[has_match]]
@@ -561,6 +611,9 @@ def _spouse_links(
         "marital_partner_without_line_link": int(
             np.count_nonzero(has_partner & ~kept)
         ),
+        "kept_without_marital_partner": int(
+            np.count_nonzero(kept & ~split & ~has_partner)
+        ),
     }
     return spouse_position, partner_position, counts
 
@@ -573,6 +626,7 @@ def _check_links(counts: dict[str, int]) -> None:
             "dropped_not_reciprocal",
             "kept_split_marital_units",
             "marital_partner_without_line_link",
+            "kept_without_marital_partner",
         )
     }
     if any(disagreements.values()):
@@ -674,6 +728,7 @@ def _build_persons(
     return pd.DataFrame({name: out[name] for name in order}), counts
 
 
+@_sanitize
 def read_frame(
     path: str | os.PathLike,
     *,
@@ -687,12 +742,35 @@ def read_frame(
     registered entry point. A file with any other hash reads without one,
     and a token passed with such a file is not checked.
 
-    With ``strict=True`` it raises :class:`FrameLinkError` when any spouse
-    link is dropped or the two views of a couple disagree. Otherwise it only
-    counts them in ``provenance["spouse_links"]``.
+    Hashing and HDF5 use one open file. Both tables must be stored in
+    that file. Descriptor checks detect ordinary concurrent changes, but
+    cannot protect against a process able to rewrite the file undetectably.
+    The digest identifies bytes only. A modified copy of the pinned file
+    has a different digest and is outside the refusal.
+
+    Integer amounts must be within ±2**53 for exact conversion to float64.
+    ``annual_hours`` multiplies WKSWORK and HRSWK as stored. A negative
+    code times a positive value gives a negative product. Handle CPS
+    missing codes before interpreting the result as hours worked.
+
+    A spouse request needs a unique holder of the line in the household,
+    counting the seeker. Self-links and nonreciprocal matches are dropped.
+    The two partner views disagree for ``kept_split_marital_units``,
+    ``marital_partner_without_line_link`` or ``kept_without_marital_partner``
+    (a kept spouse in the same unit but no two-person pairing).
+    ``strict=True`` raises :class:`FrameLinkError` for any disagreement or
+    dropped request, even if both partners are missing. Otherwise these
+    counts are available in ``provenance["spouse_links"]``.
     """
     path = os.fspath(path)
-    digest, key_before = _hash_with_key(path)
+    with open(path, "rb") as file:
+        return _read_frame(file, os.path.basename(path), token, strict)
+
+
+def _read_frame(
+    file: BinaryIO, file_name: str, token: str | None, strict: bool
+) -> StartFrame:
+    digest, key_before = _hash_with_key(file)
     matches_pin = digest == str(pin.FRAME_PIN["sha256"])
     entry_point = None
     if matches_pin:
@@ -704,12 +782,13 @@ def read_frame(
             )
 
     h5py = _import_h5py()
-    ok, handle = _attempt(h5py.File, path, "r")
+    file.seek(0)
+    ok, opened = _attempt(h5py.File, file, "r")
     if not ok:
         raise FrameReadError(
             None, None, "the file could not be opened as HDF5"
         )
-    with handle:
+    with opened as handle:
         person_table = _entity_table(handle, "person", h5py)
         household_table = _entity_table(handle, "household", h5py)
         person_specs, optional_specs = _present_specs(
@@ -723,13 +802,13 @@ def read_frame(
         )
         person_fields = [spec.field for spec in person_specs]
         household_fields = [spec.field for spec in household_specs]
+        _check_file(file, key_before)
         person_raw = _read_fields(person_table, "person", person_fields)
         household_raw = _read_fields(
             household_table, "household", household_fields
         )
 
-    if _stat_key(os.path.realpath(path)) != key_before:
-        raise FrameReadError(None, None, "the file changed while it was read")
+    _check_file(file, key_before)
 
     households = _build_households(household_raw, household_specs)
     persons, link_counts = _build_persons(
@@ -738,8 +817,8 @@ def read_frame(
 
     provenance = MappingProxyType(
         {
-            "file_name": os.path.basename(path),
-            "file_size": key_before[1],
+            "file_name": file_name,
+            "file_size": key_before.size,
             "sha256": digest,
             "matches_pin": matches_pin,
             "entry_point": entry_point,
@@ -758,6 +837,7 @@ def read_frame(
             "spouse_links": MappingProxyType(link_counts),
         }
     )
+    _check_file(file, key_before)
     return StartFrame(
         persons=persons, households=households, provenance=provenance
     )
@@ -768,6 +848,7 @@ def read_frame(
 # --------------------------------------------------------------------------
 
 
+@_sanitize
 def observed_prior_year_wage(frame: StartFrame) -> pd.Series:
     """The prior-year wage where it was observed, and NaN on every other row.
 
@@ -802,25 +883,31 @@ def observed_prior_year_wage(frame: StartFrame) -> pd.Series:
     )
 
 
+@_sanitize
 def kish_effective_n(weights) -> float:
     """Kish's effective sample size: the squared sum over the sum of squares.
 
-    Raises ``ValueError`` on an empty, negative, non-finite or all-zero
-    input. The messages carry no weight.
+    Normalize finite weights by their maximum before summing or squaring.
+    Raises :class:`FrameReadError` for invalid vectors, including empty,
+    negative, non-finite and all-zero inputs. Messages carry no weight.
     """
     ok, values = _attempt(np.asarray, weights, np.float64)
     if not ok:
-        raise ValueError("weights must be numbers")
+        raise FrameReadError(None, None, "weights must be numbers")
     if values.ndim != 1:
-        raise ValueError("weights must be one-dimensional")
+        raise FrameReadError(None, None, "weights must be one-dimensional")
     if values.size == 0:
-        raise ValueError("weights are empty")
+        raise FrameReadError(None, None, "weights are empty")
     if not np.all(np.isfinite(values)):
-        raise ValueError("weights hold a non-finite value")
+        raise FrameReadError(None, None, "weights hold a non-finite value")
     if np.any(values < 0):
-        raise ValueError("weights hold a negative value")
-    total = float(np.sum(values))
-    squares = float(np.sum(np.square(values)))
-    if squares == 0.0:
-        raise ValueError("weights are all zero")
+        raise FrameReadError(None, None, "weights hold a negative value")
+    maximum = values.max()
+    if maximum == 0.0:
+        raise FrameReadError(None, None, "weights are all zero")
+    # Ratios below float64 range are negligible beside the unit maximum.
+    with np.errstate(under="ignore"):
+        normalized = values / maximum
+        total = float(np.sum(normalized))
+        squares = float(np.sum(np.square(normalized)))
     return total * total / squares
