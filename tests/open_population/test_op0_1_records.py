@@ -73,6 +73,27 @@ RULING_RELEASES = {
     "nchs": ["NCHS natality"],
     "popest": ["Census resident population estimates"],
 }
+# The ordinary J rows use shorter names for the Census products.
+J_SOURCES = {
+    "gate_birth": (
+        f"{RULING_RELEASES['nchs'][0]}, {RULING_RELEASES['acs'][0]}, "
+        "Census estimates or the "
+        f"{' and '.join(RULING_RELEASES['cps_fertility'])} CPS files"
+    ),
+    "gate_imm": RULING_RELEASES["acs"][0],
+    "emigration_check": f"{RULING_RELEASES['acs'][0]} or Census projections",
+    "gate_pop": (
+        f"{RULING_RELEASES['acs'][0]}, Census counts or estimates or the "
+        f"{RULING_RELEASES['census2020'][1]}"
+    ),
+}
+J_FREEZE_PICKS = {
+    "gate_birth": [("nchs", 2015)],
+    "gate_imm": [("acs", 2014)],
+    "emigration_check": [],
+    "gate_pop": [("census2020", 2020), ("acs", 2019)],
+}
+FREEZE_NAMES = {"nchs": "NCHS", "acs": "ACS", "census2020": "Census"}
 OACT_ROW = "Track B J (OACT V.A1 and V.A2)"
 PSID_ROW = "Track B J (PSID panel)"
 PSID_RECORDS = {
@@ -141,6 +162,12 @@ def audit_sections():
         sections[name] = section.splitlines()
     assert sections.keys() == RECORD_IDS
     return sections
+
+
+def audit_table(lines):
+    """Keep the whole table, including any break between its rows."""
+    rows = [i for i, line in enumerate(lines) if "|" in line]
+    return lines[rows[0] : rows[-1] + 1] if rows else []
 
 
 def populated(value):
@@ -217,6 +244,37 @@ def test_holdout_years_are_pending_the_pinned_registry():
             assert year["status"] == "pending_registry"
 
 
+def test_pending_tables_match_each_holdout_partition():
+    sections = audit_sections()
+    header = "| Source | Tentative year | Status | Reason |"
+    no_holdout = (
+        "No held-out year proposed: this record is conformance, "
+        "sensitivity or report-only."
+    )
+    for record in load_records()["records"]:
+        name = record["id"]
+        years = record["holdout_partition"]["held_out_years"]
+        lines = sections[name]
+        start = lines.index("### Exposure and partition")
+        stop = lines.index("### Cells, tolerance and uncertainty")
+        partition = lines[start:stop]
+        if not years:
+            assert partition.count(no_holdout) == 1, name
+            assert header not in lines, name
+            assert audit_table(partition) == [], name
+            continue
+
+        assert no_holdout not in lines, name
+        assert lines.count(header) == 1, name
+        expected = [header, "| --- | --- | --- | --- |"]
+        expected.extend(
+            f"| {pick['source']} | {pick['year']} | "
+            f"{pick['status']} | {pick['reason']} |"
+            for pick in years
+        )
+        assert audit_table(partition) == expected, name
+
+
 def test_manifests_and_unrun_power_procedures_are_explicit():
     for record in load_records()["records"]:
         manifest = record["target_manifest"]
@@ -275,19 +333,32 @@ def test_access_table_and_records_match_the_catalog():
     document = load_records()
     catalog = document["source_catalog"]
     table = audit_text().split("## Access table\n", 1)[1].split("\n## ", 1)[0]
-    rows = [
-        line.split("|") for line in table.splitlines() if line.startswith("|")
+    expected = [
+        "| Source | URL / documentation | Licence or terms | Public | "
+        "Documentation/date | Data-file reachability and reason |",
+        "| --- | --- | --- | --- | --- | --- |",
     ]
-    assert rows[0][3].strip() == "Licence or terms"
-    assert [row[1].split(":")[0].strip() for row in rows[2:]] == list(catalog)
-    for row, source in zip(rows[2:], catalog.values(), strict=True):
-        field = source["licence_or_terms"]
-        assert field.startswith("See the project's data-access record.")
-        assert row[3].strip() == field
+    for source_id, source in catalog.items():
+        licence = source["licence_or_terms"]
+        assert licence.startswith("See the project's data-access record.")
+        url = source["url"]
+        expected.append(
+            f"| {source_id}: {source['name']} | [{url}]({url}) / "
+            f"[documentation]({source['documentation_url']}) | "
+            f"{licence} | {source['public']} | "
+            f"{source['documentation_reachability']} / "
+            f"{source['read_date']} | "
+            f"{source['reachability']}: {source['reason']} |"
+        )
+    assert audit_table(table.splitlines()) == expected
+
     for record in document["records"]:
         for entry in record["access"]:
-            source = catalog[entry["source_id"]]
-            assert entry["licence_or_terms"] == source["licence_or_terms"]
+            source_id = entry["source_id"]
+            copy = {"source_id": source_id, **catalog[source_id]}
+            if record["id"] == "gate_imm" and source_id == "census2023":
+                copy["role"] = "conditional_exit_timing_bridge_input"
+            assert entry == copy, (record["id"], source_id)
 
 
 def test_oact_death_probabilities_are_validation_only():
@@ -495,6 +566,44 @@ def test_oact_fertility_and_migration_remain_controls():
                 for line in sections[record["id"]]
             ), entry["id"]
     assert controls == {"TR2026 V.A1", "TR2026 V.A2"}
+
+
+def test_ordinary_j_rows_name_the_exempt_sources_and_freeze_picks():
+    for record in load_records()["records"]:
+        name = record["id"]
+        if "Track B J" not in OTHER_OVERLAPS[name]:
+            continue
+        partition = record["holdout_partition"]
+        (row,) = (
+            item
+            for item in partition["overlaps"]
+            if item["with"] == "Track B J"
+        )
+        assert row["years"] == [], name
+        picks = J_FREEZE_PICKS[name]
+        assert [
+            (pick["source"], pick["year"])
+            for pick in partition["held_out_years"]
+        ] == picks, name
+        if picks:
+            request = " and ".join(
+                f"{FREEZE_NAMES[source]} {year}" for source, year in picks
+            )
+            pronoun = "it" if len(picks) == 1 else "them"
+            freeze = (
+                f"This record's freeze request names {request}, and the "
+                "coordinator answers with any B3 or B4 row that overlaps "
+                f"{pronoun}."
+            )
+        else:
+            freeze = (
+                "This record holds out no year, and the coordinator's "
+                "registry PR carries the source and family definitions."
+            )
+        assert row["reason"] == (
+            f"J takes no unit from {J_SOURCES[name]} under the coordinator's "
+            f"ruling. {freeze}"
+        ), name
 
 
 def test_each_oact_or_psid_use_carries_its_row():
