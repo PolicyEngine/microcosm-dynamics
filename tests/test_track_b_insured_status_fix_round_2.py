@@ -153,17 +153,69 @@ def _plain_quarter_predicate(person, counts, quarter):
     return False
 
 
+def _fewest_recent_qcs(counts, quarter):
+    """The fewest QCs any placement leaves in the 40 quarters through one.
+
+    A year partly outside the window puts as many QCs outside as fit there.
+    """
+    first = quarter - 39
+    fewest = 0
+    for earnings_year, count in counts.items():
+        start = earnings_year * 4
+        inside = len(range(max(first, start), min(quarter, start + 3) + 1))
+        fewest += max(0, count - (4 - inside)) if inside else 0
+    return fewest
+
+
+# A random draw of the property below found this record on 2026-12-14.
+LONG_PERIOD_DRAW = {
+    "birth_year": 1991,
+    "onset_age": 29,
+    "onset_quarter": 1,
+    "elapsed_quarters": 11,
+    "annual_counts": [3, 4, 0, 2, 4, 0, 4, 1, 0, 0, 3, 3, 1, 2, 2, 1],
+}
+
+
+def test_the_drawn_record_refuses_by_the_long_period_cap():
+    """Medically disabled from April 2020, first insured in 2021Q2 at 30.
+
+    The period then rests on 404.130(c) alone. The DLI scan asks whether a
+    later disability would be insured under 404.130(d) through 2023Q1, 44
+    quarters after she attained 21. There 41 counted quarters hold 20 QCs, 19
+    of them in the last 40, so half the period passes and 20 of 40 fails.
+    """
+    person = _person(
+        date(1991, 2, 2),
+        disability_onset=date(2020, 4, 15),
+        current_disability_period_established=True,
+    )
+    month = date(2023, 1, 1)
+    counts = dict(
+        zip(range(2008, 2024), LONG_PERIOD_DRAW["annual_counts"], strict=True)
+    )
+    open_claim = i.insured_status(
+        replace(person, current_disability_period_established=False),
+        history(person, month, counts),
+        month,
+        test=i.InsuredTest.DISABILITY,
+    )
+    assert open_claim.disability.qualifying_quarter == date(2021, 4, 1)
+    with pytest.raises(i.InsuredConfigurationUnsupported) as refused:
+        i.insured_status(
+            person,
+            history(person, month, counts),
+            month,
+            test=i.InsuredTest.DISABILITY,
+        )
+    assert (
+        refused.value.reason
+        is i.InsuredUnsupportedReason.SUBSEQUENT_LONG_PERIOD
+    )
+
+
 @PROPERTY
-# Onset at 29 begins the established period under 404.130(c); at 32 its
-# subsequent-special reading counts 44 quarters since age 21, where the
-# cap's two readings differ. A random draw found it on 2026-12-14.
-@example(
-    birth_year=1991,
-    onset_age=29,
-    onset_quarter=1,
-    elapsed_quarters=11,
-    annual_counts=[3, 4, 0, 2, 4, 0, 4, 1, 0, 0, 3, 3, 1, 2, 2, 1],
-)
+@example(**LONG_PERIOD_DRAW)
 @given(
     birth_year=st.integers(1978, 2000),
     onset_age=st.integers(18, 45),
@@ -226,12 +278,15 @@ def test_continuous_onset_status_and_dli_equal_plain_quarter_scan(
                 error.reason
                 is i.InsuredUnsupportedReason.SUBSEQUENT_LONG_PERIOD
             ):
-                # An onset before 31 can begin the period under 404.130(c),
-                # so 404.130(d) reads it from 31 on. Past 40 quarters after
-                # age 21, the cap's two readings can differ.
+                # The period begins in its first insured quarter. One before
+                # 31 can rest on 404.130(c) alone, unless every placement
+                # also has 20 of 40 there (404.130(b)). The DLI scan then
+                # reads a later disability from 31 on under 404.130(d). Past
+                # 40 quarters after age 21, the cap's two readings can differ.
                 age_21 = _quarter(date(birth_year + 21, 2, 1))
                 age_31 = _quarter(date(birth_year + 31, 2, 1))
-                assert first < age_31 <= last
+                assert quarters[0] < age_31 <= last
+                assert _fewest_recent_qcs(counts, quarters[0]) < 20
                 assert last - age_21 > 40
                 return
             # Only a partial year can move the start away from one filling.

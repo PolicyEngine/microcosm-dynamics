@@ -3967,15 +3967,16 @@ Under RS 00301.480, a listed prior can begin in a quarter by whose end the
 worker had 20 QCs (A(b)), where every counted quarter from 1951Q1 up to it is
 a QC and at least six are (A(c)). SSA leaves an earlier listed prior's
 interior out of that count (RS 00301.132 B.2). Under B.1, such a start falls
-from July 1, 1952 through December 31, 1955. Under RS 00301.480 A, SSA doesn't
-use the route where the worker has 20 of 40 in a quarter from the start
-through September 1960. `_prior_basis` takes this
-branch where no ordinary route insures the prior's start, B.1's counts hold on
-upper credits, and lower credits have no 20 of 40 from the start through the
-earlier of September 1960 and the prior's last covered quarter. It returns
-None only where B.1's counts also hold on lower credits and upper credits have
-no 20 of 40 in any quarter from the start through September 1960. Otherwise
-it refuses by `disability_before_1956_unsupported`. On master, `_prior_basis`
+from July 1, 1952 through December 31, 1955. RS 00301.480 A opens the route
+only to a worker without 20 of 40 "in any quarter before 10/60". Read
+literally, that covers every quarter from the start through September 1960.
+Read with the section's "though under a disability", it can stop at the
+prior's last covered quarter. `_prior_basis` takes this branch where no
+ordinary route insures the prior's start, B.1's counts hold on upper credits,
+and lower credits have no 20 of 40 on the narrower reading. It returns None
+only where B.1's counts also hold on lower credits and upper credits have no
+20 of 40 on the literal reading. Otherwise, as where the readings differ, it
+refuses by `disability_before_1956_unsupported`. On master, `_prior_basis`
 returned None wherever those checks passed, and the rule left the prior out of
 its search for a placement that agrees with every listed prior. The rule
 still uses the prior for the fully insured requirement, since SSA doesn't count
@@ -4060,20 +4061,20 @@ the record omits a fact, as it does when no placement supports a prior.
 
 Before the input error, the rule now asks for one placement that begins every
 listed prior at once (`_refuse_incoherent_priors`), on each completion of the
-years open through the last prior's start, or through 1960 where B.1 may begin
-a prior. It fixes each year whose placement can move some prior's first quarter
-(`_prior_sensitive_years`), and, for a prior B.1 may begin, each year from 1951
-through 1960 (round 3, below). On each filling it asks
-`_prior_basis` for each prior with that filling as both bounds, and a
-fully-route flag carries a prior as in the other support checks. Where no
-completion has such a placement, the rule refuses by
+years open through the last prior's start year, or through 1960 if that is
+later and B.1 may begin a prior. Through that year it fixes each year whose
+placement can move some prior's first quarter (`_prior_sensitive_years`), and,
+for a prior B.1 may begin, each year from 1951 through 1960 (round 3, below).
+On each filling it asks `_prior_basis` for each prior with that filling as both
+bounds, and a fully-route flag carries a prior as in the other support checks.
+Where no completion has such a placement, the rule refuses by
 `disability_boundary_assignments_unsupported` ("No one annual placement begins
 every listed prior"). Where only some do, it refuses by
-`unknown_earnings_years_decide_status`. More than 4,096 fillings refuse by
-`disability_boundary_assignments_unsupported` too. In each case the row keeps
-its weight. With $200 of 1955 pay, a QC in 1955Q1 and one in 1955Q4 begin
-both priors, and the input error stands. One prior needs no more than its own
-checks, so the round 1 record keeps its input error.
+`unknown_earnings_years_decide_status`. More than 4,096 fillings, counted over
+every completion, refuse by `disability_boundary_assignments_unsupported` too.
+In each case the row keeps its weight. With $200 of 1955 pay, a QC in 1955Q1
+and one in 1955Q4 begin both priors, and the input error stands. One prior
+needs no more than its own checks, so the round 1 record keeps its input error.
 
 ### UNKNOWN earnings and a prior only some placements begin
 
@@ -4118,14 +4119,15 @@ error. The search now fixes each year B.1 reads, 1951 through 1960, for a
 prior B.1 may begin, and the record errs again. Only 1955 through 1960 can
 hold an annual QC there, since agricultural pay is annual from 1955
 (`_pre1978_qc_credits`) and a completion fixes each open year's quarters. The
-search also runs over the completions of the years open through 1960, since
-more credits there can exclude B.1. Later years read as before: they move no
-prior's first quarter, and no prior's test reads a 20 of 40 after its start.
+search also runs over the completions of the years open through 1960, or
+through the last prior's start year if that is later, since more credits by
+1960 can exclude B.1. Here the 1965 prior carries it through 1965. No prior's
+test reads a year after both.
 
 Three more records pin the range. With the late QC in 1958 or 1960 and two
 credits ten years before it, and the 1965 prior ending in December 1965 so
-that 1960 is off its own 12-quarter edges, each record errs exactly where a
-fixed placement does
+that 1960 is off its own 12-quarter edges, each of these records errs exactly
+where a fixed placement does
 (`test_each_year_through_1960_is_fixed_in_the_joint_search`). With a 1958
 prior in place of the 1965 one, the 1958 prior needs the 1955 QC in 1955Q4:
 its 20 of 40 skips the 1955 prior's quarters and reaches back to 1947Q3 only
@@ -4165,12 +4167,12 @@ and no placement insures the current period. `_prior_basis` reads 1956 as
 `disability_boundary_assignments_unsupported` instead of raising the input
 error, at master as here. The refusal keeps the row's weight. One prior never
 reaches the joint search, so issue #612 takes this case with the search it
-tracks.
+tracks. Round 4's hunt found the same gap with a second prior (below).
 
-### Two QCs, a third prior and lower credits
+### Two QCs, a third prior and the caps
 
 Round 3's reviewer of `6c7e2a8c` gave two records the tests missed, and one
-where the search hit its caps though the record's credits settle the answer.
+that refuses at a cap though every completion errs.
 
 The first takes round 2's two priors with QCs in 1940Q1 and Q2 only, the 1955
 prior from April 1 and $200 of 1955 agricultural pay. With 18 QCs before 1955,
@@ -4191,31 +4193,83 @@ raised the input error
 
 The third is round 2's ordinary pair with QCs fixed in 1960Q1 and Q4 and 1966
 through 1969 UNKNOWN. Those QCs begin both priors, and no completion can
-insure the current period, so master raised the input error. The joint search
-ran over all 65,536 completions of the open years and refused by name past
-4,096. With $200 of 1960 pay and 1966 through 1968 UNKNOWN it ran out of
-fillings instead. For an ordinary prior from 1956, each basis rests on counts
-that more credits only raise (`_refuse_undecided_priors`), and each completion
-holds lower credits' QCs and more. A placement that begins every prior on
-lower credits therefore begins every one on each completion. The search now
-tries lower credits first (`_lower_credits_decide`), and the rule raises the
-input error on both records again
-(`test_a_placement_on_lower_credits_settles_the_search`). It runs the full
-search instead (`test_lower_credits_decide_only_where_completions_add_qcs`):
+insure the current period, so every completion errs, as master did. The open
+years have 65,536 possible completions, and `_completions` counts them and
+refuses before it builds one. With $200 of 1960 pay in place of the fixed QCs
+and 1966 through 1968 UNKNOWN, the 4,096 possible completions fit that cap, and
+the search passes 4,096 fillings before it reaches the last. Both records
+refuse by name and keep their rows, and the detail names the cap: "needs more
+than 4096 completions", or fillings
+(`test_a_cap_keeps_a_row_that_every_completion_drops`). Round 4 settled both by
+trying lower credits first. The next section says why the rule no longer does.
 
-- where a flag on the person can carry a prior its counts don't;
-- where a prior is special, or one B.1 may begin;
-- where an open pre-1978 year has annual QCs on lower credits, since a
-  completion fixes that year's quarters and can put a QC elsewhere than the
-  lower placement did.
+### An input error needs every completion to err
 
-Where the full search runs within its caps, the rule gives the same outcome
-with or without trying lower credits first: on the ordinary pair, flagged or
-not, with 1960's QCs annual or fixed, and with UNKNOWN years before or after
-the last prior's start
-(`test_the_lower_credit_check_agrees_with_the_full_search`). Where a cap still
-binds, its detail names the limit: "needs more than 4096 completions", or
-fillings.
+Where earnings are UNKNOWN, the rule may raise `InvalidFamilyInput`, which
+drops the row, only if each completion's own record would raise it. A named
+refusal keeps the row, so one that is wider than it has to be costs detail and
+no weight. Round 4's reviewer and hunter of `e347f907` gave records on the
+wrong side of that line.
+
+Round 4 tried lower credits before the search, since a placement that begins
+every ordinary prior from 1956 on them begins every one on each completion.
+That holds, but a completion's own record still has to find its placement
+within the cap. Take a worker born in February 1936 with priors from July 1970
+through June 1971 and from January 1985 through December 1988, and an
+established current period from a July 1999 onset. She has $100 of 1960
+agricultural pay, every quarter from 1961Q1 through 1965Q3, two QCs in each of
+1978 through 1981, and 1982 UNKNOWN. The 1970 prior needs the 1960 QC in
+1960Q4, the last quarter the search tries. With none or four QCs in 1982, her
+record errs. With one, two or three it passes 4,096 fillings first and keeps
+its row. Lower credits put none in 1982, so round 4 raised the error on the
+UNKNOWN record. The rule now gives each completion the search its own record
+gets, and the UNKNOWN record refuses at the cap
+(`test_an_unknown_year_keeps_a_row_that_three_counts_keep`,
+`test_an_open_record_s_search_is_its_completions_searches`).
+
+The same thing happened without that shortcut where the search fixed years
+after its horizon. Take a worker born in February 1933 with priors from January
+through September 1955 and from July 1965 through March 1983, and a July 1995
+onset. She has QCs in 1940Q1 through Q3 and all of 1951 through 1954, $200 of
+1955 agricultural pay, every quarter from 1961Q1 through 1965Q3, and the same
+QCs from 1978 on. The completions run through 1965, but
+`_prior_sensitive_years` also lists years around the second prior's end, and
+the search fixed those on upper credits. Four QCs in 1982 leave one placement
+there and fewer leave several, so the UNKNOWN record erred where one, two or
+three QCs in 1982 passed the cap. No prior's test reads those years. The search
+now fixes none past its horizon, and the record errs on UNKNOWN and on each
+count (`test_years_after_the_last_start_and_1960_are_not_fixed`).
+
+The cap covers the fillings of every completion together, so a record can
+refuse where each completion alone would stay within it. That errs toward
+keeping the row. It also covers an UNKNOWN year before 1978 that completes as
+annual agricultural pay, whose QCs the search may place: up to the first
+placement that begins every prior, each filling that completion tries is one
+that a completion with the same QCs fixed tries too
+(`test_an_input_error_holds_on_annual_pay_completions`). A property test draws
+two priors with several years of annual QCs, so that some draws reach the cap,
+and checks that an input error holds on each count of the UNKNOWN year
+(`test_an_input_error_near_the_cap_holds_on_every_count`).
+
+Both readers also found that round 4 counted a failed lower-credit search
+twice, once alone and once as the first completion. On two records whose
+completions take exactly 4,096 fillings and hold no common placement, its
+search stopped at the cap, so the rule refused by
+`unknown_earnings_years_decide_status` instead of naming the conflict. Each
+filling now counts once
+(`test_a_conflict_proved_at_the_cap_names_the_conflict`).
+
+Last, the hunt showed that the checks of one prior can keep a row before the
+joint search runs. Give the worker with the 1956 QC above a second prior from
+October 1956 through June 1957 and a July 1967 onset. A QC in 1956Q2, Q3 or Q4
+begins both priors and the fixed records err. The check of the first prior
+alone reads 1956 as `_assign_qcs` places it and refuses by
+`disability_boundary_assignments_unsupported`, here as at master. The same
+happens under two other reasons where 1940 or 1945 is UNKNOWN. So the annual
+record errs exactly where a fixed placement does only if it passes the checks
+of each prior alone and stays within both caps. These refusals keep the row
+(`test_a_check_of_one_prior_can_keep_a_row_its_placements_drop`), and issue
+#612 holds the records for the search it tracks.
 
 ### A stale expectation in round 2's property test
 
@@ -4224,16 +4278,30 @@ This round's run of the 42 modules failed one draw of
 fails the same way at `331ae7de` and at `6c7e2a8c`. A worker born February 2,
 1991 is disabled from April 2020, at 29, and the call asks in January 2023.
 With the period declared established, the rule refuses by
-`subsequent_special_long_period_unsupported`. An onset before 31 can begin the
-period under 404.130(c), so 404.130(d) applies to it from 31 on, and 44
-quarters have passed since age 21 by 2023Q1. Past 40 quarters, half the whole
-period and 20 of the last 40 can give different results, and `ab1692b4`
-(2026-11-01) made that a named refusal. The property predates it and allowed
-only `disability_boundary_assignments_unsupported`. It now allows the
-long-period refusal where both of its conditions hold: an onset before 31, and
-a query at 31 or later more than 40 quarters after age 21. It also pins the
-record as an example. The rule is unchanged. CI's draws are random, so the test
-could have failed on master too.
+`subsequent_special_long_period_unsupported`.
+
+Her first insured quarter is 2021Q2, when she is 30, so the established period
+begins there and rests on 404.130(c) alone. To find the date last insured, the
+rule asks in each later quarter whether a new disability would be insured.
+From age 31, 404.130(d) applies to a worker whose earlier period rested only
+on (c), and it takes another disability after that period. By 2023Q1, 44
+quarters have passed since age 21. With the period left out, 41 remain and hold
+20 QCs, 19 of them in the last 40. Half the whole period (20 of 40, once the
+odd quarter drops) is met, and 20 of the last 40 is not, so the two readings of
+the cap in 404.130(d)(2) differ. `ab1692b4` (2026-11-01) made that a named
+refusal.
+
+The property predates it and allowed only
+`disability_boundary_assignments_unsupported`. It now allows the long-period
+refusal where the first insured quarter comes before 31, some placement leaves
+that quarter without 20 of 40, and the query falls at 31 or later, more than 40
+quarters after age 21. Round 4's version read the onset's age instead of the
+first insured quarter's and didn't ask about 20 of 40, so it would have
+accepted the refusal from a worker first insured after 31, or one with four
+QCs in every year. The record is pinned as an example, and
+`test_the_drawn_record_refuses_by_the_long_period_cap` asserts its refusal. The
+rule is unchanged. CI's draws are random, so the test could have failed on
+master too.
 
 ### The lows and the nit
 
@@ -4257,7 +4325,7 @@ could have failed on master too.
 ### Mutations
 
 `b1_placement_mutations` in `track_b_insured_status_mutations.json` lists
-thirty-one mutations of this change:
+twenty-eight mutations of this change:
 
 - `b1_every_placement_skipped` returns None without the new check;
 - `b1_placement_skips_the_start_year` and
@@ -4292,36 +4360,44 @@ thirty-one mutations of this change:
 - `b1_unknown_detail_drops_may` says UNKNOWN earnings decide a valid period;
 - `b1_joint_check_fixes_single_qc_years` fixes only years with one flexible
   QC, and `b1_joint_check_reads_two_priors` checks only the first two priors;
-- `b1_lower_check_skips_its_guard`, `b1_lower_check_always_passes` and
-  `b1_lower_check_never_runs` try lower credits on every record, accept them
-  untried, or never try them;
-- `b1_lower_check_ignores_flags`, `b1_lower_check_admits_pre1956_priors`,
-  `b1_lower_check_admits_special_priors` and
-  `b1_lower_check_admits_open_annual_years` drop one of the four conditions
-  under which lower credits speak for every completion.
+- `b1_joint_check_omits_the_first_prior` fixes no year that only the first
+  prior's test reads;
+- `b1_joint_check_fixes_years_past_its_horizon` fixes the years after the
+  horizon too;
+- `b1_joint_check_tries_lower_credits_first` accepts a placement on lower
+  credits for every completion;
+- `b1_joint_cap_counts_each_completion_alone` gives each completion a cap of
+  its own.
 
 Each failed a named test in the new module under the audit hook, with no
 restricted open and no subprocess. The joint check also fixes each year from
 1951 to a B.1 prior's start, as `_pre1956_counts_on_every_placement` does.
-Without those years all 101 tests still pass, and must: before 1955 no
+Without those years all 118 tests still pass, and must: before 1955 no
 year can hold an annual QC on a completion. Round 3 gave a wrong reason, that
 B.1's continuity needs four QCs in each of those years (see round 3's hunt
 above).
 
-Of the module's 101 tests, 52 fail on `331ae7de`'s `insured_status.py`. On
+Of the module's 118 tests, 64 fail on `331ae7de`'s `insured_status.py`. On
 three of its eight grid records that source reports DISABILITY true where
 every placement that begins the prior gives false. On `724e3c8f`'s, round 1's
-head, 48 fail, among them the input-error cases with an annual 1955 amount.
-On `15a623d1`'s, round 2's head, 41 fail: the two-prior, three-prior,
-two-flexible-QC and ordinary-pair records, the open-year records, the cap, the
-"may" detail, the four comparisons with the full search and the lower-credit
-check's own test. On `6c7e2a8c`'s, round 3's head, 20 fail. It refuses the
-nine records with a QC after a B.1 start where master raised the input error,
-and it misreads the UNKNOWN 1959 and 1940 records and the 1961 conflict,
-which fail on each earlier head too. Its search hits its caps on the two
-records lower credits settle and names its filling cap the old way. It has no
-lower-credit check, so the four comparisons that spy on that check fail, and
-so does the test that calls it directly.
+head, 61 fail, among them the input-error cases with an annual 1955 amount.
+On `15a623d1`'s, round 2's head, 53 fail: the two-prior, three-prior,
+two-flexible-QC and ordinary-pair records, the open-year records, the records
+at or near a cap, the "may" detail, and the ten tests that call the joint
+search, which that source doesn't have as a function of its own.
+
+On `6c7e2a8c`'s, round 3's head, 30 fail. It refuses the nine records with a
+QC after a B.1 start where master raised the input error, and it misreads the
+UNKNOWN 1959 and 1940 records and the 1961 conflict, which fail on each
+earlier head too. It lacks the joint search's function, so the ten tests that
+call it fail. The other eight are the records at or near a cap.
+
+On `e347f907`'s, round 4's head, 8 fail. It raises the input error on three
+records this change keeps: the two a cap stops and the UNKNOWN 1982 one. It
+gives one result for all of an open record's completions, stops at the cap on
+three counts of a 1982 no prior's test reads, and refuses the two
+exactly-4,096 records by UNKNOWN earnings. The property of input errors near
+the cap fails too.
 
 These tests execute the invariants this change adds:
 
@@ -4367,7 +4443,8 @@ These tests execute the invariants this change adds:
   `test_unknown_earnings_still_decide_where_the_prior_is_fixed`);
 - where B.1 may begin a prior, an annual QC after its start through 1960
   is fixed in the joint search, so the annual record errs exactly where a
-  fixed placement does, and an UNKNOWN year through 1960 leaves the choice
+  fixed placement does if it passes each prior's own check and stays within
+  both caps, and an UNKNOWN year through 1960 leaves the choice
   to UNKNOWN earnings
   (`test_a_later_agricultural_year_is_fixed_in_the_joint_search`,
   `test_each_year_through_1960_is_fixed_in_the_joint_search`,
@@ -4383,12 +4460,17 @@ These tests execute the invariants this change adds:
   prior, so a record whose two QCs or third prior no placement fits keeps the
   row (`test_two_flexible_qcs_no_placement_fits_keep_the_row`,
   `test_the_third_prior_can_decide_the_joint_placement`);
-- where lower credits speak for every completion, a placement that begins
-  every prior on them settles the search, and where the full search runs
-  within its caps, trying them first changes no outcome
-  (`test_a_placement_on_lower_credits_settles_the_search`,
-  `test_lower_credits_decide_only_where_completions_add_qcs`,
-  `test_the_lower_credit_check_agrees_with_the_full_search`);
+- an input error on UNKNOWN earnings holds on each completion's own record,
+  whether the year completes as fixed quarters, a count or annual pay, and
+  where a cap leaves that unproved the row stays
+  (`test_an_unknown_year_keeps_a_row_that_three_counts_keep`,
+  `test_years_after_the_last_start_and_1960_are_not_fixed`,
+  `test_an_open_record_s_search_is_its_completions_searches`,
+  `test_an_input_error_holds_on_annual_pay_completions`,
+  `test_an_input_error_near_the_cap_holds_on_every_count`,
+  `test_a_cap_keeps_a_row_that_every_completion_drops`);
+- a conflict proved on the last filling the cap allows is named as a conflict
+  (`test_a_conflict_proved_at_the_cap_names_the_conflict`);
 - one more QC can move a current period's start and end CURRENTLY insured, so
   status is monotone only with the route and period boundaries fixed
   (`test_a_qc_that_moves_the_period_start_can_end_currently_insured`).

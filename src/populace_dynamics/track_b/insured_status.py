@@ -2208,53 +2208,27 @@ def _refuse_incoherent_priors(person, lower, upper, month, exit_month):
     )
 
 
-def _lower_credits_decide(person, lower, upper):
-    """Whether a placement that begins every listed prior on lower credits
-    begins every one on each completion.
-
-    Every basis of an ordinary prior from 1956 asks for counts that more
-    credits only help (``_refuse_undecided_priors``). A completion keeps
-    lower credits' QCs and adds more, except where it fixes the quarters of
-    a pre-1978 year (``_completions``), which can put an annual QC
-    elsewhere than the lower placement did. A flag on the person can carry
-    a prior its counts don't (``_flag_carries_prior``). So a flagged record,
-    a special or pre-1956 prior, or an open pre-1978 year with annual QCs
-    on lower credits takes the full search.
-    """
-    return (
-        not person.conditions & _FULLY_INSURED_ROUTE_CONDITIONS
-        and all(
-            not period.special_insured and period.start >= date(1956, 1, 1)
-            for period in person.prior_disability_periods
-        )
-        and all(
-            lower[year][1] == 0
-            for year in upper
-            if year < 1978 and lower[year] != upper[year]
-        )
-    )
-
-
 def _joint_placements(person, lower, upper, month, exit_month):
     """Per completion, whether one placement begins every listed prior.
 
-    ``None`` for fewer than two priors. The search fixes each year whose
-    placement can move some prior's first quarter
-    (``_prior_sensitive_years``). For a prior RS 00301.480 B.1 may begin, it
-    also fixes each year B.1 reads, 1951 through 1960: a QC from the prior's
-    start through 1960 can move a 20 of 40 through September 1960, which
-    excludes B.1 (RS 00301.480 A; ``_prior_basis``). Only 1955 through 1960
+    ``None`` for fewer than two priors. The horizon is the last prior's start
+    year, or 1960 if later where RS 00301.480 B.1 may begin a prior: a QC
+    from that prior's start through 1960 can move a 20 of 40 through
+    September 1960, which excludes B.1 (RS 00301.480 A; ``_prior_basis``).
+    No prior's test reads a later year. The search runs over the completions
+    of the years open through the horizon (``_completions``). On each it
+    fixes the years through the horizon whose placement can move some
+    prior's first quarter (``_prior_sensitive_years``) and, for a prior B.1
+    may begin, each year B.1 reads, 1951 through 1960. Only 1955 through 1960
     can hold an annual QC there, since agricultural pay is annual from 1955
     (``_pre1978_qc_credits``) and a completion fixes each open year's
-    quarters. The search runs over the completions of the years open
-    through the last prior's start, or through 1960 where B.1 may begin a
-    prior, since more credits there can exclude it. A later year moves no
-    prior's first quarter, and no prior's test reads a 20 of 40 after its
-    start, so upper credits speak for every completion of it. Where lower
-    credits speak for every prior (``_lower_credits_decide``), a placement
-    that begins every prior on them begins every prior on each completion,
-    which keeps those QCs where it put them and adds more, so the search
-    tries lower credits first. More than 4096 fillings refuse by name.
+    quarters.
+
+    Each completion gets the search a record declaring its credits gets, and
+    the fillings of every completion count toward one cap of 4096. So where
+    UNKNOWN earnings pass here, each completion's own record passes here too,
+    within the cap. Past the cap the rule refuses by name and keeps the row,
+    even where each completion alone would stay within it.
     """
     periods = person.prior_disability_periods
     if len(periods) < 2:
@@ -2268,6 +2242,7 @@ def _joint_placements(person, lower, upper, month, exit_month):
         if date(1952, 7, 1) <= period.start < date(1956, 1, 1):
             sensitive |= set(range(1951, _B1_EXCLUSION_HORIZON.year + 1))
             last = max(last, _B1_EXCLUSION_HORIZON.year)
+    sensitive = {year for year in sensitive if year <= last}
 
     def begins(filling, index):
         try:
@@ -2312,8 +2287,6 @@ def _joint_placements(person, lower, upper, month, exit_month):
                 return True
         return False
 
-    if _lower_credits_decide(person, lower, upper) and holds(lower):
-        return [True]
     return [holds(credits) for credits in _completions(lower, upper, last)]
 
 

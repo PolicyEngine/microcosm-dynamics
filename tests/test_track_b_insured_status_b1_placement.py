@@ -12,11 +12,14 @@ record holds it, and the record stays an input error.
 """
 
 import dataclasses
+import random
 from datetime import date
 from fractions import Fraction
 from itertools import combinations, product
 
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 from populace_dynamics.track_b import insured_status as i
 from populace_dynamics.track_b.gross_benefits import count_family_outcomes
@@ -879,101 +882,386 @@ def test_more_than_4096_fillings_refuse_by_name():
 
 
 @pytest.mark.parametrize(
-    "y1960, unknown",
+    "y1960, unknown, reason, detail",
     [
-        (_placed((0, 3)), (1966, 1967, 1968, 1969)),
-        (_pay(2), (1966, 1967, 1968)),
+        (
+            _placed((0, 3)),
+            (1966, 1967, 1968, 1969),
+            i.InsuredUnsupportedReason.UNKNOWN_EARNINGS,
+            "needs more than 4096 completions",
+        ),
+        (
+            _pay(2),
+            (1966, 1967, 1968),
+            i.InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
+            "needs more than 4096 fillings",
+        ),
     ],
     ids=["fixed", "annual"],
 )
-def test_a_placement_on_lower_credits_settles_the_search(y1960, unknown):
-    # QCs in 1960Q1 and Q4 begin both priors, and open years only add QCs,
-    # so the record errs however the open years complete. Without the
-    # lower-credit check, 65,536 completions or 4,096 fillings would refuse.
+def test_a_cap_keeps_a_row_that_every_completion_drops(
+    y1960, unknown, reason, detail
+):
+    # QCs in 1960Q1 and Q4 begin both priors however the open years complete,
+    # so each completion errs. The search of them all passes a cap first. The
+    # refusal names the cap and keeps the row.
     person, years = _ordinary_pair(y1960, ())
+    assert _pair_outcome(person, years) == "invalid"
     for year in unknown:
         years[year] = UNKNOWN_YEAR
-    assert _pair_outcome(person, years) == "invalid"
+    with pytest.raises(i.InsuredConfigurationUnsupported, match=detail):
+        i.insured_status(
+            person, years, PAIR_QUERY, test=i.InsuredTest.DISABILITY
+        )
+    assert _pair_outcome(person, years) == reason.value
 
 
-PAIR_FLAGS = (None, *sorted(i._FULLY_INSURED_ROUTE_CONDITIONS, key=str))
+# An input error on UNKNOWN earnings has to hold on every completion, and a
+# completion's own record runs the search under the same cap. Both records
+# below come from round 4's review. Two annual QCs in each of 1978 through
+# 1981 give each year six placements, so the count in 1982 can carry a
+# completion's own search past the cap.
+
+LATE_PAIR_COUNTS = {1978: 2, 1979: 2, 1980: 2, 1981: 2}
+
+
+def _late_pair(birth, priors, onset, qcs, annual, count_1982):
+    """Two priors with QCs in ``qcs``, annual pay and counts 1978-1982."""
+    person = i.Person(
+        date(birth, 2, 2),
+        sex=i.Sex.FEMALE,
+        prior_disability_periods=priors,
+        prior_disability_periods_provenance=OBSERVED,
+        disability_onset=onset,
+        current_disability_period_established=True,
+        current_disability_period_provenance=OBSERVED,
+        sspa211_applies=False,
+        sspa211_provenance=OBSERVED,
+    )
+    query = date(onset.year + 1, 3, 1)
+    years = {}
+    for year in range(max(1937, birth), query.year + 1):
+        if year < 1978:
+            years[year] = i.CoverageYear(
+                OBSERVED,
+                qc_quarters=tuple(year * 4 + q in qcs for q in range(4)),
+            )
+        else:
+            years[year] = i.CoverageYear(
+                OBSERVED, qc_count=LATE_PAIR_COUNTS.get(year, 0)
+            )
+    years.update(annual)
+    years[1982] = (
+        UNKNOWN_YEAR
+        if count_1982 is None
+        else i.CoverageYear(OBSERVED, qc_count=count_1982)
+    )
+    return person, years, query
+
+
+def _span(first_year, first_quarter, last_year, last_quarter):
+    return range(
+        first_year * 4 + first_quarter - 1, last_year * 4 + last_quarter
+    )
+
+
+def _ordinary_late_pair(count_1982):
+    # The 1970 prior needs the 1960 QC in 1960Q4, the last placement tried.
+    return _late_pair(
+        1936,
+        (
+            i.DisabilityPeriod(date(1970, 7, 1), date(1971, 6, 30)),
+            i.DisabilityPeriod(date(1985, 1, 1), date(1988, 12, 31)),
+        ),
+        date(1999, 7, 15),
+        set(_span(1961, 1, 1965, 3)),
+        {1960: _pay(1)},
+        count_1982,
+    )
+
+
+def _b1_late_pair(count_1982):
+    # B.1 begins the 1955 prior with a 1955 QC in 1955Q1. The 1965 prior
+    # needs the other in 1955Q4. Its interior runs through March 1983.
+    return _late_pair(
+        1933,
+        (
+            i.DisabilityPeriod(date(1955, 1, 1), date(1955, 9, 30)),
+            i.DisabilityPeriod(date(1965, 7, 1), date(1983, 3, 31)),
+        ),
+        date(1995, 7, 15),
+        {
+            *_span(1940, 1, 1940, 3),
+            *_span(1951, 1, 1954, 4),
+            *_span(1961, 1, 1965, 3),
+        },
+        {1955: _pay(2)},
+        count_1982,
+    )
+
+
+def _late_outcome(record):
+    """``invalid``, or the refusal's reason and detail with its weight kept."""
+    person, years, query = record
+    try:
+        row = i.evaluate_insured_status(
+            "late",
+            Fraction(5, 2),
+            lambda: i.insured_status(
+                person, years, query, test=i.InsuredTest.DISABILITY
+            ),
+        )
+    except i.InvalidFamilyInput:
+        return "invalid"
+    assert count_family_outcomes((row,)).weight == Fraction(5, 2)
+    assert row.unsupported
+    return row.unsupported.reason, row.unsupported.detail
+
+
+def test_an_unknown_year_keeps_a_row_that_three_counts_keep():
+    capped = (
+        i.InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
+        "Checking whether one placement begins every listed prior needs more "
+        "than 4096 fillings",
+    )
+    assert _late_outcome(_ordinary_late_pair(None)) == capped
+    # None or four of 1982's quarters leaves one placement there. One, two or
+    # three leaves four or six.
+    assert [
+        _late_outcome(_ordinary_late_pair(count)) for count in range(5)
+    ] == ["invalid", capped, capped, capped, "invalid"]
+
+
+def test_years_after_the_last_start_and_1960_are_not_fixed():
+    # No prior's test reads 1978 through 1982, so their placements don't
+    # count toward the cap, on UNKNOWN earnings or on any count.
+    assert [
+        _late_outcome(_b1_late_pair(count)) for count in (None, *range(5))
+    ] == ["invalid"] * 6
+
+
+def _joint(person, lower, upper, month):
+    return i._joint_placements(person, lower, upper, month, None)
+
+
+def _bounds(years):
+    return tuple(
+        {
+            year: i._credits(year, row, upper)
+            for year, row in sorted(years.items())
+        }
+        for upper in (False, True)
+    )
+
+
+@pytest.mark.parametrize("flagged", [False, True])
+@pytest.mark.parametrize("unknown", [(1961,), (1966,), (1961, 1966), (1978,)])
+def test_an_open_record_s_search_is_its_completions_searches(unknown, flagged):
+    """Each completion alone gets the result the open record's search gives."""
+    for y1960 in (_pay(1), _pay(2), _placed((0,)), _placed((0, 3))):
+        person, years = _ordinary_pair(y1960, unknown)
+        if flagged:
+            person = dataclasses.replace(
+                person,
+                conditions=frozenset(
+                    {sorted(i._FULLY_INSURED_ROUTE_CONDITIONS, key=str)[0]}
+                ),
+            )
+        lower, upper = _bounds(years)
+        found = _joint(person, lower, upper, PAIR_QUERY)
+        alone = [
+            _joint(person, credits, credits, PAIR_QUERY)
+            for credits in i._completions(lower, upper, 1970)
+        ]
+        assert [[result] for result in found] == alone
+
+
+@pytest.mark.parametrize("later", [1, 2])
+def test_an_unknown_year_after_1960_can_decide_a_mixed_pair(later):
+    # B.1 may begin the 1955 prior, and the 1965 prior reads 1961. The
+    # horizon is the last start's year, 1965, where it passes 1960.
+    person, years, options = _two_priors(_pay(later))
+    years[1961] = UNKNOWN_YEAR
+    years[1965] = _placed((0, 1, 2))
+    found = _joint(person, *_bounds(years), TWO_PRIOR_QUERY)
+    assert found == [False] * 15 + [later == 2]
+
+
+@pytest.mark.parametrize("unknown", [1956, 1959, 1966, 1971])
+def test_an_input_error_holds_on_annual_pay_completions(unknown):
+    """An UNKNOWN year before 1978 can complete as annual pay as well."""
+    erred = 0
+    for y1960 in (_pay(1), _pay(2), _placed((0,)), _placed((0, 3))):
+        person, years = _ordinary_pair(y1960, ())
+        if unknown < 1960:
+            # These carry the 1960 prior whatever the open year holds.
+            for year in range(1951, 1955):
+                years[year] = _placed((0, 1, 2, 3))
+        years[unknown] = UNKNOWN_YEAR
+        if _pair_outcome(person, years) != "invalid":
+            continue
+        erred += 1
+        for count in range(5):
+            years[unknown] = _pay(count)
+            assert _pair_outcome(person, years) == "invalid", (y1960, count)
+    assert erred == (3 if unknown < 1960 else 2)
+
+
+# The joint search counts each filling once. Both records below reach 4,096
+# fillings on the last completion, and no completion holds both priors.
+
+
+def _exactly_4096(record):
+    if record == "review":
+        person, years = _ordinary_pair(_pay(1), (1940, 1961))
+        years[1971] = _pay(1)
+        return person, years, PAIR_QUERY
+    person, years = _ordinary_pair(_pay(1), (1961,))
+    person = dataclasses.replace(
+        person,
+        prior_disability_periods=(
+            person.prior_disability_periods[0],
+            i.DisabilityPeriod(date(1970, 7, 1), date(1980, 3, 31)),
+        ),
+        disability_onset=date(1982, 7, 15),
+    )
+    for year in (1978, 1979, 1980):
+        years[year] = i.CoverageYear(OBSERVED, qc_count=1)
+    years[1982] = i.CoverageYear(OBSERVED, qc_count=0)
+    return person, years, date(1982, 9, 1)
+
+
+@pytest.mark.parametrize("record", ["review", "hunt"])
+def test_a_conflict_proved_at_the_cap_names_the_conflict(record):
+    assert _late_outcome(_exactly_4096(record)) == (
+        i.InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
+        "No one annual placement begins every listed prior",
+    )
+
+
+# The check of each prior alone runs before the joint search, and for a prior
+# B.1 may begin it reads an annual year after the start as ``_assign_qcs``
+# places it. So an annual record can refuse where its fixed placements err.
+# The refusal keeps the row, as it did before this change (issue #612).
+
+
+def _before_the_joint_search(y1956, unknown=None):
+    person, years, _ = _two_priors(_placed(()))
+    person = dataclasses.replace(
+        person,
+        prior_disability_periods=(
+            i.DisabilityPeriod(date(1955, 1, 1), date(1956, 3, 31)),
+            i.DisabilityPeriod(date(1956, 10, 1), date(1957, 6, 30)),
+        ),
+        disability_onset=date(1967, 7, 15),
+    )
+    credited = {*_span(1940, 1, 1940, 1), *_span(1946, 2, 1946, 4)}
+    credited.update(_span(1951, 1, 1954, 4))
+    years = {
+        year: _placed(tuple(q for q in range(4) if year * 4 + q in credited))
+        for year in range(1937, 1969)
+    }
+    years[1956] = y1956
+    if unknown is not None:
+        years[unknown] = UNKNOWN_YEAR
+    return person, years, date(1968, 3, 1)
+
+
+ASSIGNMENT = i.InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY
+BEFORE_1956 = i.InsuredUnsupportedReason.DISABILITY_BEFORE_1956
+EARNINGS = i.InsuredUnsupportedReason.UNKNOWN_EARNINGS
 
 
 @pytest.mark.parametrize(
-    "unknown",
-    [(), (1966,), (1961, 1966), PAIR_UNKNOWN],
-    ids=["known", "1966", "1961_1966", "late"],
+    "unknown, annual, placed",
+    [
+        (None, ASSIGNMENT, [ASSIGNMENT, *["invalid"] * 3]),
+        (1940, ASSIGNMENT, [ASSIGNMENT, *[BEFORE_1956] * 3]),
+        (1945, EARNINGS, [EARNINGS, *["invalid"] * 3]),
+    ],
+    ids=["known", "1940", "1945"],
 )
-def test_the_lower_credit_check_agrees_with_the_full_search(
-    monkeypatch, unknown
+def test_a_check_of_one_prior_can_keep_a_row_its_placements_drop(
+    unknown, annual, placed
 ):
-    """Where the full search runs within its caps, trying lower credits
-    first changes no outcome."""
-    records = []
-    for y1960 in (
-        _pay(1),
-        _pay(2),
-        _placed((0,)),
-        _placed((3,)),
-        _placed((0, 3)),
-    ):
-        for flag in PAIR_FLAGS:
-            person, years = _ordinary_pair(y1960, unknown)
-            if flag is not None:
-                person = dataclasses.replace(
-                    person, conditions=frozenset({flag})
-                )
-            records.append((person, years))
-    decide = i._lower_credits_decide
-    asked = []
+    def named(outcome):
+        return outcome if outcome == "invalid" else outcome[0]
 
-    def spy(*args):
-        asked.append(decide(*args))
-        return asked[-1]
-
-    monkeypatch.setattr(i, "_lower_credits_decide", spy)
-    first = [_pair_outcome(person, years) for person, years in records]
-    assert True in asked
-    monkeypatch.setattr(i, "_lower_credits_decide", lambda *_: False)
-    assert [_pair_outcome(p, y) for p, y in records] == first
+    record = _before_the_joint_search(_pay(1), unknown)
+    assert named(_late_outcome(record)) == annual
+    assert [
+        named(_late_outcome(_before_the_joint_search(_placed((q,)), unknown)))
+        for q in range(4)
+    ] == placed
 
 
-def test_lower_credits_decide_only_where_completions_add_qcs():
-    person, _ = _ordinary_pair(_pay(1), ())
-    open_year = {1966: ((), 0)}, {1966: ((), 4)}
-    assert i._lower_credits_decide(person, *open_year)
-    # A completion fixes a pre-1978 year's quarters, so an annual QC on
-    # lower credits may land elsewhere than the lower placement put it.
-    assert not i._lower_credits_decide(
-        person, {1966: ((), 1)}, {1966: ((), 4)}
+# The round 24 property draws two priors with one or two UNKNOWN years, but
+# seldom enough annual placements to reach a cap. These draws do.
+
+
+def _near_the_cap(rng):
+    """Two priors whose windows read several years of annual QCs."""
+    late = rng.randint(1983, 1986)
+    b1 = rng.random() < 0.3
+    first = (
+        i.DisabilityPeriod(date(1955, 1, 1), date(1955, 9, 30))
+        if b1
+        else i.DisabilityPeriod(
+            date(1970, rng.choice((1, 4, 7)), 1), date(1971, 6, 30)
+        )
     )
-    # A later year's count stays assignable on every completion.
-    assert i._lower_credits_decide(person, {1980: ((), 1)}, {1980: ((), 4)})
-    for change in (
-        {
-            "conditions": frozenset(
-                {sorted(i._FULLY_INSURED_ROUTE_CONDITIONS, key=str)[0]}
-            )
-        },
-        {
-            "prior_disability_periods": (
-                i.DisabilityPeriod(date(1955, 1, 1), date(1955, 9, 30)),
-                person.prior_disability_periods[1],
-            )
-        },
-        {
-            # Born in 1935, the worker is under 31 at the 1960 onset.
-            "birth_date": date(1935, 2, 2),
-            "prior_disability_periods": (
-                dataclasses.replace(
-                    person.prior_disability_periods[0], special_insured=True
-                ),
-                person.prior_disability_periods[1],
-            ),
-        },
-    ):
-        changed = dataclasses.replace(person, **change)
-        assert not i._lower_credits_decide(changed, *open_year)
+    second = (
+        i.DisabilityPeriod(
+            date(1965, 7, 1), date(rng.randint(1980, 1984), 3, 31)
+        )
+        if b1 and rng.random() < 0.5
+        else i.DisabilityPeriod(
+            date(late, rng.choice((1, 4, 7, 10)), 1), date(late + 2, 12, 31)
+        )
+    )
+    birth = 1933 if b1 else 1936
+    # Nothing is credited after 1982, so an onset nine years after the second
+    # prior, and before the full retirement age, has no recent QCs.
+    onset = date(min(second.end.year + rng.randint(9, 12), birth + 64), 7, 15)
+    spans = [_span(1961, 1, 1965, 3)]
+    if b1:
+        spans += [_span(1940, 1, 1940, 3), _span(1951, 1, 1954, 4)]
+    person, years, query = _late_pair(
+        birth,
+        (first, second),
+        onset,
+        {quarter for span in spans for quarter in span},
+        {1955 if b1 else 1960: _pay(rng.choice((1, 1, 2)))},
+        0,
+    )
+    for year in range(1978, 1983):
+        years[year] = i.CoverageYear(
+            OBSERVED, qc_count=rng.choice((1, 2, 2, 2, 3))
+        )
+    unknown = rng.randint(1978, 1982)
+    years[unknown] = UNKNOWN_YEAR
+    return person, years, query, unknown
+
+
+# Round 4's rule broke on both pinned seeds: it erred where one to three of
+# the UNKNOWN year's counts kept the row.
+@settings(max_examples=20, deadline=None)
+@example(seed=4)
+@example(seed=23)
+@given(seed=st.integers(0, 2**32 - 1))
+def test_an_input_error_near_the_cap_holds_on_every_count(seed):
+    person, years, query, unknown = _near_the_cap(random.Random(seed))
+    if _late_outcome((person, years, query)) != "invalid":
+        return
+    for count in range(5):
+        filled = {
+            **years,
+            unknown: i.CoverageYear(OBSERVED, qc_count=count),
+        }
+        assert _late_outcome((person, filled, query)) == "invalid", (
+            unknown,
+            count,
+        )
 
 
 def _status_record(extra_1954, test):
