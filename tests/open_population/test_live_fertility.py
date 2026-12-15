@@ -1,7 +1,8 @@
 """Pin live-roster fertility invariants using only invented data.
 
-The differential follows design §7 and the maternal kernel at
-``engine/marital.py:338–404``. No fitted component or observed panel is read.
+The differential follows design §7 (``docs/design/open_population.md:448``)
+and the maternal kernel at ``engine/marital.py:338–402``. We use no observed
+panel or fitted component.
 """
 
 from __future__ import annotations
@@ -26,7 +27,10 @@ from populace_dynamics.engine.loop import (
     SyntheticPersonIdAllocator,
 )
 from populace_dynamics.engine.marital import simulate_maternal_births
-from populace_dynamics.engine.rng import ProjectionModule
+from populace_dynamics.engine.rng import (
+    ProjectionModule,
+    ProjectionRNGRegistry,
+)
 from populace_dynamics.engine.steps import (
     advance_age,
     materialize_maternal_births,
@@ -45,6 +49,7 @@ from populace_dynamics.open_population.conventions import (
     ConventionStatus,
 )
 from populace_dynamics.open_population.errors import (
+    AccountingIdentityError,
     ExtrapolationUndeclared,
     IdOrStreamCollision,
 )
@@ -127,10 +132,25 @@ def _unchanged(frame, *args):
     return frame
 
 
+def _unexpected(*args):
+    pytest.fail("The step should refuse before calling this adapter.")
+
+
 def _capture(calls):
     def materialize(frame, births, context, marital, rng):
         calls.append((frame, births.copy(), context, marital, rng))
-        return frame
+        if births.empty:
+            return frame
+        # Keep the supplied generator untouched for the stream checks.
+        children = pd.DataFrame(
+            {
+                "person_id": context.synthetic_id_allocator.allocate(
+                    len(births)
+                ),
+                "parent_person_id": births["parent_person_id"].astype("Int64"),
+            }
+        )
+        return pd.concat([frame, children], ignore_index=True)
 
     return materialize
 
@@ -143,28 +163,29 @@ def _step(table=None, *, rule=None, draws=None, materialize=None):
             if rule is None
             else rule
         ),
-        _unchanged if materialize is None else materialize,
+        _materializer([]) if materialize is None else materialize,
         draws=draws,
     )
 
 
 def _once(frame, *, table=None, rule=None, draws=None, context=None):
-    calls = []
-    step = _step(table, rule=rule, draws=draws, materialize=_capture(calls))
-    output = step(
-        frame,
-        _context(frame) if context is None else context,
-        _marital(),
-        np.random.default_rng(123),
+    step = _step(table, rule=rule, draws=draws, materialize=_unexpected)
+    return step.generate_events(
+        frame, _context(frame) if context is None else context
     )
-    assert len(calls) == 1
-    return output, calls[0][1]
 
 
 def _materializer(records):
     def materialize(frame, births, context, marital, rng):
         records.append((context.year, births.copy()))
+        # Give the concat at engine/steps.py:507 an integer column for links.
+        if not births.empty and "parent_person_id" not in frame:
+            frame["parent_person_id"] = pd.array(
+                [pd.NA] * len(frame), dtype="Int64"
+            )
         output = materialize_maternal_births(frame, births, context, rng)
+        if PARITY_COLUMN in output:
+            output[PARITY_COLUMN] = output[PARITY_COLUMN].astype("Int64")
         children = ~output["person_id"].isin(frame["person_id"])
         if children.any():
             if FERTILITY_MARKER not in output:
@@ -317,7 +338,7 @@ def test_continuation_must_name_a_decade_in_the_fit():
 
 def test_live_step_requires_rule_and_materializer():
     with pytest.raises(TypeError):
-        LiveRosterFertility(_components(), materialize=_unchanged)
+        LiveRosterFertility(_components(), materialize=_unexpected)
     with pytest.raises(TypeError):
         LiveRosterFertility(
             _components(), BirthDecadeRule("refuse", _source())
@@ -337,7 +358,7 @@ def test_step_refuses_nonrule_declarations(rule):
     with pytest.raises(
         BirthDecadeRuleInvalid, match="BIRTH_DECADE_RULE_INVALID"
     ):
-        LiveRosterFertility(_components(), rule, _unchanged)
+        LiveRosterFertility(_components(), rule, _unexpected)
 
 
 @pytest.mark.parametrize(
@@ -346,7 +367,7 @@ def test_step_refuses_nonrule_declarations(rule):
 def test_step_refuses_a_missing_or_nonmapping_fit(components):
     with pytest.raises(FertilityInputInvalid, match="FERTILITY_INPUT_INVALID"):
         LiveRosterFertility(
-            components, BirthDecadeRule("refuse", _source()), _unchanged
+            components, BirthDecadeRule("refuse", _source()), _unexpected
         )
 
 
@@ -382,7 +403,9 @@ def test_lookup_snapshot_does_not_follow_later_component_mutation():
     table.clear()
     frame = _roster()
     output = step(frame, _context(frame), _marital(), None)
-    assert output[PARITY_COLUMN].tolist() == [1, 1, 1]
+    assert len(calls) == 1
+    assert len(output) == 2 * len(frame)
+    assert calls[0][0][PARITY_COLUMN].tolist() == [1, 1, 1]
     assert len(calls[0][1]) == 3
 
 
@@ -402,11 +425,11 @@ def test_lookup_builds_once_and_matches_the_kernel(monkeypatch):
     step = LiveRosterFertility(
         components,
         BirthDecadeRule("refuse", _source()),
-        _unchanged,
+        _unexpected,
         draws=lambda ids, context: np.ones(ids.size) * 0.9,
     )
     for year in (START + 1, START + 2):
-        step(_roster(), _context(_roster(), year=year), _marital(), None)
+        step.generate_events(_roster(), _context(_roster(), year=year))
     assert len(calls) == 1
     np.testing.assert_array_equal(calls[0][0], expected.fertility)
     assert calls[0][1] == expected.fertility_decade
@@ -459,6 +482,48 @@ def test_at_risk_parity_refuses_missing_or_noninteger_values(value):
 def test_at_risk_parity_refuses_absent_column():
     with pytest.raises(ParitySeedMissing, match="PARITY_SEED_MISSING"):
         _once(_roster().drop(columns=PARITY_COLUMN))
+
+
+@example(dtype="category", parity=0)
+@example(dtype="Int8", parity=127)
+@example(dtype="int32", parity=0)
+@example(dtype="float64", parity=0)
+@settings(max_examples=6, deadline=None, derandomize=True)
+@given(
+    dtype=st.sampled_from(["category", "Int8", "int32", "uint64", "Float64"]),
+    parity=st.integers(0, 127),
+)
+def test_unsupported_parity_storage_refuses_before_drawing(dtype, parity):
+    frame = _roster((17,))
+    frame[PARITY_COLUMN] = pd.Series([parity], dtype=dtype)
+    with pytest.raises(ParitySeedMissing, match="storage"):
+        _step(draws=_unexpected, materialize=_unexpected)(
+            frame, _context(frame), _marital(), None
+        )
+
+
+@pytest.mark.parametrize("dtype", ["int64", "Int64", "object"])
+def test_sealed_object_parity_can_advance_another_year(dtype):
+    frame = _roster((17,))
+    frame[PARITY_COLUMN] = pd.Series([127], dtype=dtype)
+    context = _context(frame)
+    rng = np.random.default_rng(3)
+
+    def append(updated, births, context, marital, rng):
+        return materialize_maternal_births(updated, births, context, rng)
+
+    step = _step(materialize=append)
+    first = step(frame, context, _marital(), rng)
+    assert first[PARITY_COLUMN].dtype == np.dtype("object")
+    assert first[PARITY_COLUMN].iat[0] == 128
+    second = step(
+        first,
+        replace(context, year=START + 2, period_index=2),
+        _marital(),
+        rng,
+    )
+    assert second[PARITY_COLUMN].iat[0] == 129
+    assert second["parent_person_id"].dropna().tolist() == [17, 17]
 
 
 def test_birth_refuses_persistent_parity_overflow():
@@ -563,6 +628,137 @@ def test_empty_risk_calls_materializer_once_with_typed_births(empty):
     }
 
 
+@example(action="ignore", size=1)
+@example(action="reset", size=1)
+@example(action="twice", size=1)
+@example(action="links", size=2)
+@settings(max_examples=6, deadline=None, derandomize=True)
+@given(
+    action=st.sampled_from(["ignore", "reset", "twice", "links"]),
+    size=st.integers(2, 5),
+)
+def test_materializer_must_account_for_each_generated_birth(action, size):
+    frame = _roster(tuple(range(17, 17 + size)))
+    frame[PARITY_COLUMN] = pd.array([1] * size, dtype="Int64")
+    calls = []
+
+    def broken(updated, births, context, marital, rng):
+        calls.append(births["birth_order"].tolist())
+        if action == "ignore":
+            return updated
+        if action == "reset":
+            updated.loc[0, PARITY_COLUMN] = 1
+            births.loc[0, "birth_order"] = 1
+        result = materialize_maternal_births(updated, births, context, rng)
+        if action == "twice":
+            return materialize_maternal_births(result, births, context, rng)
+        if action == "links":
+            result.loc[result["person_id"] >= 900, "parent_person_id"] = 17
+        return result
+
+    with pytest.raises(
+        AccountingIdentityError, match="ACCOUNTING_IDENTITY_FAIL"
+    ):
+        _step(materialize=broken)(
+            frame, _context(frame), _marital(), np.random.default_rng(7)
+        )
+    assert calls == [[2] * size]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda out: None,
+        lambda out: out.drop(columns="person_id"),
+        lambda out: out.drop(columns=PARITY_COLUMN),
+        lambda out: out.drop(columns="parent_person_id"),
+        lambda out: out.rename(columns={"age": "person_id"}),
+        lambda out: out.rename(columns={"age": PARITY_COLUMN}),
+        lambda out: out.iloc[1:],
+        lambda out: pd.concat([out, out.iloc[:1]]),
+        lambda out: out.assign(person_id=[17, 4, 900, 900]),
+        lambda out: out.assign(person_id=[17, 4, 900, np.nan]),
+        lambda out: out.assign(person_id=[17, 4, 900, 901.5]),
+        lambda out: out.assign(parity=[1, 1.5, None, None]),
+        lambda out: out.assign(parent_person_id=[None, None, 4, 4]),
+        lambda out: out.assign(parent_person_id=[None, None, 4, 17.5]),
+        lambda out: out.assign(parent_person_id=[None, None, 4, np.inf]),
+        lambda out: out.assign(parent_person_id=[None, None, 4, pd.NA]),
+        lambda out: out.assign(parent_person_id=[None, None, 4, "17"]),
+    ],
+)
+def test_materializer_refuses_malformed_results(change):
+    frame = _roster((17, 4))
+
+    def broken(*args):
+        return change(_capture([])(*args))
+
+    with pytest.raises(AccountingIdentityError):
+        _step(materialize=broken)(frame, _context(frame), _marital(), None)
+
+
+def test_materializer_cannot_rewrite_events_to_match_wrong_links():
+    frame = _roster((17, 4))
+    frame.loc[1, "sex"] = "male"
+
+    def broken(updated, births, *args):
+        births.loc[0, "parent_person_id"] = 4
+        updated[PARITY_COLUMN] = pd.array([0, 1], dtype="Int64")
+        return _capture([])(updated, births, *args)
+
+    with pytest.raises(AccountingIdentityError):
+        _step(materialize=broken)(frame, _context(frame), _marital(), None)
+
+
+@example(initial=0, change="missing")
+@example(initial=1, change="nonmother")
+@example(initial=2**53 + 1, change="round")
+@example(initial=2**53, change="none")
+@settings(max_examples=6, deadline=None, derandomize=True)
+@given(
+    initial=st.integers(0, 100),
+    change=st.sampled_from(["missing", "nonmother", "none"]),
+)
+def test_materializer_preserves_incumbent_parity_by_id(initial, change):
+    frame = _roster()
+    frame[PARITY_COLUMN] = pd.array([initial, initial, pd.NA], dtype="Int64")
+    frame.loc[1:, "sex"] = "male"
+
+    def reorder(updated, births, *args):
+        if change == "missing":
+            updated.loc[2, PARITY_COLUMN] = 0
+        elif change == "nonmother":
+            updated.loc[1, PARITY_COLUMN] = initial + 1
+        elif change == "round":
+            updated[PARITY_COLUMN] = updated[PARITY_COLUMN].astype(float)
+        return _capture([])(updated, births, *args).iloc[::-1]
+
+    step = _step(materialize=reorder)
+    if change == "none":
+        result = step(frame, _context(frame), _marital(), None)
+        assert result["person_id"].tolist() == [900, 31, 4, 17]
+    else:
+        with pytest.raises(AccountingIdentityError):
+            step(frame, _context(frame), _marital(), None)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda out: out.iloc[:0],
+        lambda out: pd.concat([out, out]),
+        lambda out: pd.concat([out, out.assign(person_id=2)]),
+        lambda out: out.assign(person_id=True),
+    ],
+)
+def test_empty_year_still_checks_ids_and_additions(change):
+    frame = _roster((1,)).drop(columns=PARITY_COLUMN)
+    frame["sex"] = "male"
+    step = _step(materialize=lambda updated, *args: change(updated))
+    with pytest.raises(AccountingIdentityError):
+        step(frame, _context(frame), _marital(), None)
+
+
 @settings(max_examples=12, deadline=None, derandomize=True)
 @given(parity=st.integers(4, 30))
 def test_parity_keeps_counting_above_the_probability_cap(parity):
@@ -606,6 +802,7 @@ def test_refuse_rule_applies_only_to_decades_on_the_risk_set(risk):
         assert_frame_equal(output, frame)
 
 
+@example(probability=1.0, seed=0, parity=0)
 @settings(max_examples=10, deadline=None, derandomize=True)
 @given(
     probability=st.sampled_from([0.0, 0.23, 0.71, 1.0]),
@@ -616,17 +813,19 @@ def test_continuation_matches_an_explicit_copied_decade(
     probability, seed, parity
 ):
     frame = _roster()
+    frame["birth_year"] = pd.array([2001, 1991, 1981], dtype="Int64")
     frame[PARITY_COLUMN] = pd.array([parity] * len(frame), dtype="Int64")
-    table = _table(probability, decades=(1990,))
+    earlier = _table(probability, decades=(1980,))
+    table = earlier | _table(1.0 - probability, decades=(1990,))
     copied = dict(table)
     copied.update(
-        {(age, p, 2000): value for (age, p, _), value in table.items()}
+        {(age, p, 2000): value for (age, p, _), value in earlier.items()}
     )
     values = np.random.default_rng(seed).random(len(frame))
     continued, continued_births = _once(
         frame,
         table=table,
-        rule=BirthDecadeRule("continue_from", _source(), 1990),
+        rule=BirthDecadeRule("continue_from", _source(), 1980),
         draws=lambda ids, context: values,
     )
     explicit, explicit_births = _once(
@@ -637,6 +836,8 @@ def test_continuation_matches_an_explicit_copied_decade(
     )
     assert_frame_equal(continued, explicit)
     assert_frame_equal(continued_births, explicit_births)
+    if probability == 1.0:
+        assert continued_births["parent_person_id"].tolist() == [17, 31]
 
 
 def test_continuation_still_refuses_an_earlier_outside_decade():
@@ -648,6 +849,59 @@ def test_continuation_still_refuses_an_earlier_outside_decade():
             table=_table(decades=(1990,)),
             rule=BirthDecadeRule("continue_from", _source(), 1990),
         )
+
+
+@example(kind="refuse", age=25, parity=0, later=False)
+@example(kind="zero_outside_fit", age=25, parity=0, later=False)
+@example(kind="continue_from", age=25, parity=0, later=False)
+@example(kind="continue_from", age=25, parity=0, later=True)
+@example(kind="continue_from", age=25, parity=8, later=True)
+@settings(max_examples=8, deadline=None, derandomize=True)
+@given(
+    kind=st.sampled_from(["refuse", "zero_outside_fit", "continue_from"]),
+    age=st.integers(FERTILITY_AGE_LO, FERTILITY_AGE_HI),
+    parity=st.integers(0, 12),
+    later=st.booleans(),
+)
+def test_missing_cell_refuses_before_draw_but_explicit_zero_draws(
+    kind, age, parity, later
+):
+    frame = _roster((17,))
+    year = START + 1 + (10 if kind == "continue_from" and later else 0)
+    birth_year = year - age
+    frame.loc[0, "birth_year"] = birth_year
+    frame.loc[0, PARITY_COLUMN] = parity
+    context = _context(frame, year=year)
+    decade = birth_year // 10 * 10
+    continuation = None
+    if kind == "continue_from":
+        if later:
+            decade -= 10
+        continuation = decade
+    rule = BirthDecadeRule(kind, _source(), continuation)
+    table = _table(decades=(decade,))
+    cell = (age, min(parity, 3), decade)
+    del table[cell]
+    step = _step(table, rule=rule, draws=_unexpected, materialize=_unexpected)
+    table[cell] = 0.0
+    with pytest.raises(
+        ExtrapolationUndeclared, match=rule.source.record
+    ) as exc:
+        step(frame, context, _marital(), None)
+    assert str(cell) in str(exc.value)
+
+    seen = []
+
+    def draws(ids, context):
+        seen.extend(ids.tolist())
+        return np.zeros(ids.size)
+
+    output, births = _once(
+        frame, table=table, rule=rule, draws=draws, context=context
+    )
+    assert seen == [17]
+    assert births.empty
+    assert_frame_equal(output, frame)
 
 
 def test_zero_outside_fit_draws_but_never_gives_an_outside_decade_birth():
@@ -736,7 +990,9 @@ def test_default_draws_use_exact_tagged_addresses_and_leave_module_rng_untouched
         (1, ProjectionModule.FERTILITY, LIVE_FERTILITY_STREAM_TAG, 0),
         (1, ProjectionModule.FERTILITY, LIVE_FERTILITY_STREAM_TAG, 1),
     ]
-    assert output[PARITY_COLUMN].tolist() == [1, 1, 0]
+    assert len(calls) == 1
+    assert len(output) == len(frame) + 2
+    assert calls[0][0][PARITY_COLUMN].tolist() == [1, 1, 0]
     assert calls[0][4] is rng
     assert rng.bit_generator.state == expected_rng.bit_generator.state
 
@@ -775,8 +1031,49 @@ def test_module_generator_property_preserves_state_for_every_birth_outcome(
     ],
 )
 def test_override_draws_refuse_wrong_shape_or_invalid_uniforms(values):
+    frame = _roster()
     with pytest.raises(FertilityDrawInvalid, match="FERTILITY_DRAW_INVALID"):
-        _once(_roster(), draws=lambda ids, context: values)
+        _step(draws=lambda ids, context: values, materialize=_unexpected)(
+            frame, _context(frame), _marital(), None
+        )
+
+
+@example(values=[False])
+@example(values=["0.3"])
+@example(values=np.array([0.2 + 0.7j]))
+@example(values=[True, 0.5])
+@example(values=np.array([False]))
+@example(values=np.array([0.2], dtype=object))
+@example(values=np.array([np.timedelta64(0, "s")]))
+@example(values=[np.timedelta64(0, "s")])
+@example(values=[np.bool_(False)])
+@example(values=[10**400])
+@settings(max_examples=8, deadline=None, derandomize=True)
+@given(
+    values=st.tuples(
+        st.floats(min_value=0, max_value=0.9),
+        st.sampled_from([False, True, "0.1", np.bool_(False), 0.2j]),
+    )
+)
+def test_override_validates_types_before_converting_to_float(values):
+    frame = _roster(tuple(range(len(values))))
+    step = _step(draws=lambda ids, context: values, materialize=_unexpected)
+    with pytest.raises(FertilityDrawInvalid):
+        step(frame, _context(frame), _marital(), None)
+
+
+@pytest.mark.parametrize(
+    "values", [[0, 0.5], (0, np.float32(0.5)), np.array([0, 0], dtype="int32")]
+)
+def test_override_accepts_real_sequences_and_integer_arrays(values):
+    _, births = _once(
+        _roster((17, 4)), table=_table(0.5), draws=lambda ids, context: values
+    )
+    assert births["parent_person_id"].tolist() == [
+        person
+        for person, value in zip([4, 17], values, strict=True)
+        if value < 0.5
+    ]
 
 
 def test_birth_comparison_uses_strict_less_than_and_emits_the_kernel_schema():
@@ -826,6 +1123,32 @@ def test_higher_probabilities_cannot_remove_a_birth_under_coupled_draws(
     )
 
 
+@example(seed=0, removed=31)
+@settings(max_examples=8, deadline=None, derandomize=True)
+@given(seed=st.integers(0, 1000), removed=st.sampled_from([4, 17, 31]))
+def test_each_mother_gets_her_own_tagged_draw_before_and_after_removal(
+    seed, removed
+):
+    ordinals = {4: 8, 17: 1, 31: 5}
+    registry = ProjectionRNGRegistry(seed, 1)
+    expected = {
+        person
+        for person, ordinal in ordinals.items()
+        if registry.tagged_child_generator(
+            1, ProjectionModule.FERTILITY, LIVE_FERTILITY_STREAM_TAG, ordinal
+        ).random()
+        < 0.5
+    }
+    frame = _roster()
+    context = replace(_context(frame, draw=seed), person_ordinals=ordinals)
+    for roster in (frame, frame.loc[frame["person_id"] != removed]):
+        _, births = _once(roster, table=_table(0.5), context=context)
+        actual = births["parent_person_id"].tolist()
+        assert actual == sorted(expected.intersection(roster["person_id"]))
+    if seed == 0 and removed == 31:
+        assert actual == [17]
+
+
 @settings(max_examples=10, deadline=None, derandomize=True)
 @given(seed=st.integers(0, 1000), removed=st.sampled_from([4, 17, 31]))
 def test_mortality_removal_preserves_every_other_persons_draw(seed, removed):
@@ -850,15 +1173,73 @@ def test_mortality_removal_preserves_every_other_persons_draw(seed, removed):
         patch.setattr(DirectRNGStreams, "tagged_child_generator", capture)
         for mortality_step in (_unchanged, mortality):
             seen.append({})
+            records = []
+            step = _step(_table(0.45), materialize=_materializer(records))
             run_gate(
                 frame,
-                _modules(_step(_table(0.45)), mortality=mortality_step),
+                _modules(step, mortality=mortality_step),
                 GateRunRequest(START + 1, draw_index=seed),
+            )
+            assert records[0][1]["parent_person_id"].tolist() == sorted(
+                person for person, value in seen[-1].items() if value < 0.45
             )
     assert contexts
     assert seen[1] == {
         person: value for person, value in seen[0].items() if person != removed
     }
+
+
+def test_sealed_materializer_without_nullable_links_rounds_an_odd_id():
+    mother = 2**53 + 1
+    frame = _roster((mother,))
+
+    def untyped(updated, births, context, marital, rng):
+        result = materialize_maternal_births(updated, births, context, rng)
+        assert result["parent_person_id"].dtype == np.dtype("float64")
+        assert int(result["parent_person_id"].iat[-1]) == mother - 1
+        return result
+
+    with pytest.raises(AccountingIdentityError, match="child links"):
+        _step(materialize=untyped)(
+            frame, _context(frame), _marital(), np.random.default_rng(7)
+        )
+
+
+@example(id_offset=0, order_offset=0)
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(id_offset=st.integers(0, 64), order_offset=st.integers(0, 64))
+def test_sealed_adapter_preserves_exact_ids_and_orders_for_two_years(
+    id_offset, order_offset
+):
+    mother = 2**53 + 2 * id_offset + 1
+    initial = 2**53 + 2 * order_offset
+    frame = _roster((mother,))
+    frame["age"] = START - frame["birth_year"]
+    seed = ParitySeed({mother: initial}, METHODS[0], _source())
+    records = []
+    run = run_gate(
+        frame,
+        _modules(
+            _step(materialize=_materializer(records)), initialize=seed.seed
+        ),
+        GateRunRequest(START + 2, draw_index=0),
+    )
+    assert len(records) == 2
+    for i, (year, births) in enumerate(records, 1):
+        assert year == START + i
+        assert births["parent_person_id"].dtype == np.dtype("int64")
+        assert births["birth_order"].dtype == pd.Int64Dtype()
+        assert births["parent_person_id"].tolist() == [mother]
+        assert births["birth_order"].tolist() == [initial + i]
+        roster = run.projection.slices[i]
+        assert roster["person_id"].dtype == np.dtype("int64")
+        assert roster["parent_person_id"].dtype == pd.Int64Dtype()
+        assert roster[PARITY_COLUMN].dtype == pd.Int64Dtype()
+        assert int(roster["person_id"].iat[0]) == mother
+        assert int(roster[PARITY_COLUMN].iat[0]) == initial + i
+        assert roster[PARITY_COLUMN].iloc[1:].isna().all()
+        assert pd.isna(roster["parent_person_id"].iat[0])
+        assert roster["parent_person_id"].iloc[1:].tolist() == [mother] * i
 
 
 @settings(max_examples=10, deadline=None, derandomize=True)
@@ -993,6 +1374,12 @@ def test_no_at_risk_woman_matches_a_closed_run_slice_by_slice(draw):
     )
 
 
+# The first woman gives birth twice. Only the outside cohort remains in year 3.
+@example(
+    population=[(35, True, 1), (25, True, 2)],
+    probabilities=[100] * 12,
+    seed=0,
+)
 @example(
     population=[(25, True, 2), (35, True, 1), (21, False, 2)],
     probabilities=[75] * 12,
@@ -1049,11 +1436,10 @@ def test_live_years_equal_one_maternal_kernel_invocation(
         kernel_rng,
     )
     live_rng = np.random.default_rng(seed)
-    records = []
     step = LiveRosterFertility(
         components,
         BirthDecadeRule("zero_outside_fit", _source()),
-        _capture(records),
+        _unexpected,
         draws=lambda ids, context: live_rng.random(ids.size),
     )
     frame = _roster(tuple(attrs["person_id"]))
@@ -1067,7 +1453,13 @@ def test_live_years_equal_one_maternal_kernel_invocation(
     for year in range(START + 1, int(attrs["censor_year"].max()) + 1):
         active = set(attrs.loc[attrs["censor_year"] >= year, "person_id"])
         frame = frame.loc[frame["person_id"].isin(active)].copy()
-        frame = step(frame, _context(frame, year=year), _marital(), None)
-    actual = pd.concat([call[1] for call in records], ignore_index=True)
-    assert_frame_equal(actual, expected)
+        frame, births = step.generate_events(frame, _context(frame, year=year))
+        annual = expected.loc[expected["birth_year"] == year]
+        assert_frame_equal(
+            births.reset_index(drop=True),
+            annual.reset_index(drop=True),
+            check_dtype=True,
+            check_like=False,
+            check_exact=True,
+        )
     assert live_rng.bit_generator.state == kernel_rng.bit_generator.state

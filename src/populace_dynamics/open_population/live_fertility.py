@@ -1,16 +1,17 @@
 """Apply maternal fertility to the live roster and carry parity forward.
 
-Implement ``docs/design/open_population.md`` §§3.1 (OP2(b)), 5.4 and 7–8.
+Follow ``docs/design/open_population.md:162,361,448,453,469,481`` for OP2(b).
 The probability lookup and event schema follow ``engine/marital.py:349–400``.
 Unlike that invocation's zero initialization (``:363``), each year reads its
 registered parity seed and prior births from the roster. Missing parity must
-not assert a childless arrival (``engine/entrant_domains.py:50–55``).
+not assert a childless arrival (``docs/design/open_population.md:91``).
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from numbers import Integral, Real
 from types import MappingProxyType
@@ -34,6 +35,7 @@ from populace_dynamics.open_population.conventions import (
     ConventionSource,
 )
 from populace_dynamics.open_population.errors import (
+    AccountingIdentityError,
     ExtrapolationUndeclared,
     IdOrStreamCollision,
     OpenPopulationError,
@@ -187,6 +189,71 @@ Materializer = Callable[
 ]
 
 
+def _whole_number(value: object) -> int:
+    """Convert an exact count or ID before comparing across numeric types."""
+    if _integer(value) and not isinstance(value, np.timedelta64):
+        return int(value)
+    if isinstance(value, (float, np.floating)) and value.is_integer():
+        return int(value)
+    raise AccountingIdentityError("expected a finite whole number")
+
+
+def _parity_count(value: object) -> int | None:
+    """Keep missing parity distinct from a known count of zero."""
+    if pd.api.types.is_scalar(value) and pd.isna(value):
+        return None
+    return _whole_number(value)
+
+
+def _check_materialization(
+    result: pd.DataFrame,
+    ids: list[int],
+    parity: list[object] | None,
+    mothers: Counter[int],
+) -> None:
+    """Reconcile incumbents and additions with the year's maternal events."""
+    required = {"person_id"}
+    if parity is not None:
+        required.add(PARITY_COLUMN)
+    if mothers:
+        required.add("parent_person_id")
+    if (
+        not isinstance(result, pd.DataFrame)
+        or not result.columns.is_unique
+        or required - set(result.columns)
+    ):
+        raise AccountingIdentityError("materializer lost required columns")
+
+    positions = {
+        _whole_number(person): i
+        for i, person in enumerate(result["person_id"])
+    }
+    incumbents = set(ids)
+    if len(positions) != len(result) or not incumbents.issubset(positions):
+        raise AccountingIdentityError("materializer lost or repeated IDs")
+    if parity is not None:
+        counts = result[PARITY_COLUMN].tolist()
+        for person, value in zip(ids, parity, strict=True):
+            expected = _parity_count(value)
+            if expected is not None:
+                expected += mothers[person]
+            if _parity_count(counts[positions[person]]) != expected:
+                raise AccountingIdentityError(
+                    "incumbent parity disagrees with births"
+                )
+
+    children = positions.keys() - incumbents
+    if len(children) != mothers.total():
+        raise AccountingIdentityError("expected one new child per birth")
+    if mothers:
+        links = result["parent_person_id"]
+        parents = Counter(
+            _whole_number(links.iat[positions[child]]) for child in children
+        )
+        if parents != mothers:
+            raise AccountingIdentityError("child links disagree with mothers")
+
+
 @dataclass(frozen=True)
 class LiveRosterFertility:
     """Draw once per exposed woman and persist her uncapped parity (§7)."""
@@ -194,9 +261,15 @@ class LiveRosterFertility:
     components: FertilityComponents
     decade_rule: BirthDecadeRule
     materialize: Materializer
-    draws: Callable[[np.ndarray, PeriodContext], np.ndarray] | None = None
+    draws: (
+        Callable[[np.ndarray, PeriodContext], np.ndarray | Sequence[Real]]
+        | None
+    ) = None
     _lookup: np.ndarray = field(init=False, repr=False, compare=False)
     _decades: Mapping[int, int] = field(init=False, repr=False, compare=False)
+    _cells: frozenset[tuple[int, int, int]] = field(
+        init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         if type(self.decade_rule) is not BirthDecadeRule:
@@ -236,6 +309,7 @@ class LiveRosterFertility:
         lookup.setflags(write=False)
         object.__setattr__(self, "_lookup", lookup)
         object.__setattr__(self, "_decades", MappingProxyType(decades))
+        object.__setattr__(self, "_cells", frozenset(table))
 
     def require_frozen(self) -> None:
         """Refuse a decade convention whose source is still provisional."""
@@ -265,15 +339,46 @@ class LiveRosterFertility:
             )
         return indices
 
+    def _probabilities(
+        self, ages: np.ndarray, parity: np.ndarray, decades: np.ndarray
+    ) -> np.ndarray:
+        """Resolve each cohort and check support before the dense lookup."""
+        indices = self._decade_indices(decades)
+        resolved = {i: int(decade) for decade, i in self._decades.items()}
+        for age, count, index in zip(ages, parity, indices, strict=True):
+            if index < 0:
+                # Only zero_outside_fit can leave a cohort unresolved.
+                continue
+            # The dense lookup fills holes with zero and caps parity at three
+            # (models/family_transitions/components/fertility.py:156–194).
+            cell = (int(age), min(int(count), 3), resolved[index])
+            if cell not in self._cells:
+                raise ExtrapolationUndeclared(
+                    f"missing fertility cell {cell} under {self.decade_rule.kind}, "
+                    f"from {self.decade_rule.source.record}"
+                )
+        return fertility_probabilities(ages, parity, indices, self._lookup)
+
     def _uniforms(self, ids: np.ndarray, context: PeriodContext) -> np.ndarray:
         if self.draws is not None:
             try:
-                uniforms = np.asarray(
-                    self.draws(ids.copy(), context), dtype=float
-                )
-            except (TypeError, ValueError) as error:
+                values = self.draws(ids.copy(), context)
+                if isinstance(values, np.ndarray):
+                    valid = values.dtype.kind in "iuf"
+                else:
+                    valid = isinstance(values, Sequence) and all(
+                        isinstance(value, Real)
+                        and not isinstance(
+                            value, (bool, np.bool_, np.timedelta64)
+                        )
+                        for value in values
+                    )
+                if not valid:
+                    raise TypeError("expected real, non-boolean draws")
+                uniforms = np.asarray(values, dtype=float)
+            except (TypeError, ValueError, OverflowError) as error:
                 raise FertilityDrawInvalid(
-                    "replacement draws must be numeric"
+                    "replacement draws must be real, non-boolean numbers"
                 ) from error
             if (
                 uniforms.shape != ids.shape
@@ -316,15 +421,22 @@ class LiveRosterFertility:
             ]
         )
 
-    def __call__(
-        self,
-        frame: pd.DataFrame,
-        context: PeriodContext,
-        marital: MaritalStepResult,
-        rng: np.random.Generator,
-    ) -> pd.DataFrame:
-        """Apply one year's risk set, then call the materializer exactly once."""
+    def generate_events(
+        self, frame: pd.DataFrame, context: PeriodContext
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Return updated incumbents and this year's raw maternal events.
+
+        Use this for kernel comparisons without materializing child rows.
+        """
         ids = _person_ids(frame)
+        if PARITY_COLUMN in frame and frame[PARITY_COLUMN].dtype not in (
+            np.dtype("int64"),
+            pd.Int64Dtype(),
+            np.dtype("object"),
+        ):
+            raise ParitySeedMissing(
+                "parity storage must be int64, Int64 or object"
+            )
         if "sex" not in frame:
             raise FertilityInputInvalid("fertility needs roster sex")
         candidate = (
@@ -373,12 +485,8 @@ class LiveRosterFertility:
                 frame["birth_year"].iloc[positions].to_numpy(dtype=np.int64)
             )
             decades = birth_years // 10 * 10
-            probabilities = fertility_probabilities(
-                context.year - birth_years,
-                parity,
-                self._decade_indices(decades),
-                self._lookup,
-            )
+            ages = context.year - birth_years
+            probabilities = self._probabilities(ages, parity, decades)
             born = self._uniforms(ids[positions], context) < probabilities
             if (parity[born] == np.iinfo(np.int64).max).any():
                 raise ParitySeedMissing(
@@ -403,4 +511,24 @@ class LiveRosterFertility:
                 "is_event": np.ones(len(mothers), dtype=bool),
             }
         )
-        return self.materialize(updated, births, context, marital, rng)
+        return updated, births
+
+    def __call__(
+        self,
+        frame: pd.DataFrame,
+        context: PeriodContext,
+        marital: MaritalStepResult,
+        rng: np.random.Generator,
+    ) -> pd.DataFrame:
+        """Materialize exactly once and check the result against the draws."""
+        updated, births = self.generate_events(frame, context)
+        # The callback can edit both arguments. Snapshot the original counts
+        # and generated mothers as separate columns to avoid row coercion.
+        ids = list(map(int, frame["person_id"]))
+        parity = (
+            frame[PARITY_COLUMN].tolist() if PARITY_COLUMN in frame else None
+        )
+        mothers = Counter(map(int, births["parent_person_id"]))
+        result = self.materialize(updated, births, context, marital, rng)
+        _check_materialization(result, ids, parity, mothers)
+        return result
