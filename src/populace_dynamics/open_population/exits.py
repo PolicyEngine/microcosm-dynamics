@@ -151,6 +151,11 @@ class _ExitAdapter:
             context.rng_registry.n_periods,
         )
         try:
+            draw_ids = survivors["person_id"]
+            if hasattr(self.hazard, "exit_unit_leads"):
+                draw_ids = self.hazard.exit_unit_leads(
+                    survivors.copy(deep=True), context
+                )
             uniforms = np.asarray(
                 [
                     streams.tagged_child_generator(
@@ -159,7 +164,7 @@ class _ExitAdapter:
                         EMIGRATION_STREAM_TAG,
                         context.person_ordinals[person_id],
                     ).random()
-                    for person_id in survivors["person_id"]
+                    for person_id in draw_ids
                 ],
                 dtype=np.float64,
             )
