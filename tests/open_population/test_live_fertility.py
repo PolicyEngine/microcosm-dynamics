@@ -645,7 +645,7 @@ def test_risk_set_uses_birth_year_and_inclusive_kernel_age_limits():
     assert frame[PARITY_COLUMN].fillna(0).eq(0).all()
 
 
-@pytest.mark.parametrize("value", [pd.NA, -1, 1.0, 1.5, True, "1"])
+@pytest.mark.parametrize("value", [pd.NA, -1, 1.0, 1.5, True, "1", 2**63])
 def test_at_risk_parity_refuses_missing_or_noninteger_values(value):
     frame = _roster((17,))
     frame[PARITY_COLUMN] = pd.Series([value], dtype=object)
@@ -1593,6 +1593,18 @@ def test_override_draws_refuse_wrong_shape_or_invalid_uniforms(values):
     frame = _roster()
     with pytest.raises(FertilityDrawInvalid, match="FERTILITY_DRAW_INVALID"):
         _step(draws=lambda ids, context: values, materialize=_unexpected)(
+            frame, _context(frame), _marital(), None
+        )
+
+
+@pytest.mark.parametrize("error", [TypeError, ValueError, OverflowError])
+def test_override_draws_name_a_refusal_the_callable_raises(error):
+    def draws(ids, context):
+        raise error("invented")
+
+    frame = _roster()
+    with pytest.raises(FertilityDrawInvalid, match="invalid replacement"):
+        _step(draws=draws, materialize=_unexpected)(
             frame, _context(frame), _marital(), None
         )
 
