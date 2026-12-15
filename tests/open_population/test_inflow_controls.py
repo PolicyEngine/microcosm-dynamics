@@ -1,0 +1,1175 @@
+"""Check OP3 controls and design §7 invariants on invented data only."""
+
+from __future__ import annotations
+
+import hashlib
+import inspect
+import json
+import math
+import sys
+from collections import UserDict
+from dataclasses import FrozenInstanceError
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from pandas.testing import assert_frame_equal
+
+from populace_dynamics.engine.accounting import PopulationEventKind
+from populace_dynamics.engine.entrant_schedule import (
+    _OWNED_COLUMNS,
+    ENTRY_KIND_IMMIGRANT,
+    build_entrant_schedule,
+)
+from populace_dynamics.engine.loop import (
+    SCHEDULED_ENTRIES_KEY,
+    PeriodModules,
+    SyntheticPersonIdAllocator,
+)
+from populace_dynamics.engine.steps import advance_age
+from populace_dynamics.open_population.conventions import (
+    ComponentControls,
+    ControlDirection,
+    ControlUniverse,
+    ConventionSource,
+    ConventionStatus,
+    ExitTimingConvention,
+)
+from populace_dynamics.open_population.errors import (
+    ControlSourceUnavailable,
+    IdOrStreamCollision,
+    TimingBridgeUnresolved,
+    UniverseBridgeUnresolved,
+)
+from populace_dynamics.open_population.exits import no_marital_transitions
+from populace_dynamics.open_population.gates import GateRunRequest, run_gate
+from populace_dynamics.open_population.inflow_controls import (
+    VA2_ALTERNATIVES,
+    VA2_INFLOW_COMPONENTS,
+    InvalidInflowDonor,
+    InvalidInflowSchedule,
+    TimingBridge,
+    UniverseBridge,
+    VA2Table,
+    inflow_schedule_builder,
+    read_va2,
+)
+
+YEAR = 3210
+BIG = 2**53 + 1
+TINY = float.fromhex("0x1p-1074")
+HUGE = sys.float_info.max
+LPR, OTHER = "lpr", "temporary_or_unlawfully_present"
+AREA = ControlUniverse.SOCIAL_SECURITY_AREA
+ROSTER = ControlUniverse.RESIDENT_ROSTER
+IN = ControlDirection.INFLOW
+OUT = ControlDirection.OUTFLOW
+INVENTED, PROPOSED, FROZEN = (
+    ConventionStatus.INVENTED,
+    ConventionStatus.PROPOSED,
+    ConventionStatus.FROZEN,
+)
+SOURCE = ConventionSource("invented table", INVENTED)
+HEADER = (
+    "year,alternative,lpr_inflow,lpr_outflow,lpr_adjustments,lpr_net,"
+    "other_inflow,other_outflow,other_adjustments,other_net,total_net"
+)
+ROW = "3210,history,2.5,3,-5,-6,7,8,-9,-10,-11"
+INVALID = [
+    True,
+    np.bool_(False),
+    "0",
+    None,
+    pd.NA,
+    np.nan,
+    np.inf,
+    -np.inf,
+    10**400,
+]
+
+
+def _digest(content):
+    return hashlib.sha256(content).hexdigest()
+
+
+def _read(tmp_path, content, **overrides):
+    path = tmp_path / "invented.csv"
+    path.write_bytes(content)
+    kwargs = dict(
+        alternative="history", expected_sha256=_digest(content), source=SOURCE
+    )
+    return read_va2(path, **(kwargs | overrides))
+
+
+def test_reader_pins_once_and_keeps_reporting_columns(tmp_path, monkeypatch):
+    """Round-trip independent columns without assuming a net identity."""
+    content = (
+        f"{HEADER}\r\n{ROW}\r\n{ROW.replace('3210', '3211')}\r\n".encode()
+    )
+    original = Path.read_bytes
+    calls = []
+
+    def read(path):
+        calls.append(path)
+        return original(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    table = _read(tmp_path, content)
+    assert calls == [tmp_path / "invented.csv"]
+    assert table.sha256 == _digest(content)
+    assert table.alternative == "history"
+    assert table.source == SOURCE
+    assert tuple(table.rows) == (YEAR, YEAR + 1)
+    assert dict(table.rows[YEAR]) == dict(
+        zip(
+            HEADER.split(",")[2:],
+            [2.5, 3, -5, -6, 7, 8, -9, -10, -11],
+            strict=True,
+        )
+    )
+    assert table.rows[YEAR + 1] == table.rows[YEAR]
+    with pytest.raises(TypeError):
+        table.rows[YEAR]["other_inflow"] = 100
+    with pytest.raises(TypeError):
+        table.rows[YEAR] = {}
+    with pytest.raises(FrozenInstanceError):
+        table.alternative = "high_cost"
+    with pytest.raises(
+        ControlSourceUnavailable, match="CONTROL_SOURCE_UNAVAILABLE"
+    ):
+        table.outflow().for_year(YEAR + 2)
+
+
+def test_hash_precedes_decoding_and_parsing(tmp_path):
+    with pytest.raises(ControlSourceUnavailable, match="SHA-256"):
+        _read(tmp_path, b"\xff", expected_sha256=_digest(b""))
+    with pytest.raises(ControlSourceUnavailable):
+        read_va2(
+            tmp_path / "absent",
+            alternative="history",
+            expected_sha256="",
+            source=SOURCE,
+        )
+
+
+@pytest.mark.parametrize(
+    "alternative", ["history", "intermediate", "low_cost", "high_cost"]
+)
+def test_selects_only_requested_rows_and_keeps_integer_years(
+    tmp_path, alternative
+):
+    labels = ("history", "intermediate", "low_cost", "high_cost")
+    assert VA2_ALTERNATIVES == labels
+    assert VA2_INFLOW_COMPONENTS == (LPR, OTHER)
+    rows = [
+        f"{BIG},{label},{i},3,4,5,6,7,8,9,10" for i, label in enumerate(labels)
+    ]
+    content = "\n".join([HEADER, *rows]).encode()
+    table = _read(tmp_path, content, alternative=alternative)
+    assert table.inflow().years() == (BIG,)
+    assert table.inflow().for_year(BIG) == {
+        LPR: labels.index(alternative),
+        OTHER: 6,
+    }
+    assert table.outflow().for_year(BIG) == {LPR: 3, OTHER: 7}
+
+
+@settings(max_examples=20, deadline=None, derandomize=True)
+@given(
+    flows=st.lists(st.integers(0, 500), min_size=4, max_size=4),
+    reports=st.lists(st.integers(-300, 300), min_size=5, max_size=5),
+)
+def test_only_the_requested_flow_columns_size_each_component(flows, reports):
+    a, b, c, d = flows
+    amounts = [a, b, *reports[:2], c, d, *reports[2:]]
+    text = ",".join(map(str, amounts))
+    content = f"{HEADER}\n{YEAR},history,{text}".encode()
+    table = VA2Table(content, "history", _digest(content), SOURCE)
+    assert list(table.rows[YEAR].values()) == amounts
+    assert table.inflow() == ComponentControls(
+        {(YEAR, LPR): a, (YEAR, OTHER): c}, IN, AREA, SOURCE
+    )
+    assert table.outflow() == ComponentControls(
+        {(YEAR, LPR): b, (YEAR, OTHER): d}, OUT, AREA, SOURCE
+    )
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"\xff",
+        b"",
+        HEADER.encode(),
+        f"{HEADER}\n{ROW},5".encode(),
+        f"{HEADER}\n{ROW.rsplit(',', 1)[0]}".encode(),
+        f"{HEADER}\n{ROW}\n{ROW}".encode(),
+        f"{HEADER}\n{ROW}\n{ROW.replace('history', 'future')}".encode(),
+        f"{HEADER}\n{ROW}\n{ROW.replace('history', 'low_cost').replace('2.5', '-1')}".encode(),
+        f"{HEADER.replace('lpr_net,', '')}\n{ROW}".encode(),
+        f"{HEADER.replace('total_net', 'lpr_net')}\n{ROW}".encode(),
+        f"{HEADER},extra\n{ROW},0".encode(),
+        f'{HEADER}\n"unterminated'.encode(),
+    ],
+)
+def test_malformed_transcription_refuses_even_in_unselected_rows(
+    tmp_path, content
+):
+    with pytest.raises(ControlSourceUnavailable):
+        _read(tmp_path, content)
+
+
+@pytest.mark.parametrize(
+    "column, value",
+    [
+        ("year", "3210.0"),
+        ("year", "True"),
+        ("year", ""),
+        ("year", str(2**63)),
+        ("lpr_net", "NaN"),
+        ("other_net", "-inf"),
+        ("total_net", "1e500"),
+        ("lpr_adjustments", "True"),
+        ("other_adjustments", ""),
+        ("lpr_inflow", "-1"),
+        ("lpr_outflow", "-2"),
+        ("other_inflow", "-3"),
+        ("other_outflow", "-4"),
+        ("other_inflow", "1e-500"),
+        ("lpr_outflow", "1_2"),
+    ],
+)
+def test_reader_rejects_bad_cells(tmp_path, column, value):
+    fields = ROW.split(",")
+    fields[HEADER.split(",").index(column)] = value
+    with pytest.raises(ControlSourceUnavailable):
+        _read(tmp_path, (HEADER + "\n" + ",".join(fields)).encode())
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"alternative": "typo"},
+        {"alternative": "high_cost"},
+        {"alternative": pd.NA},
+        {"source": None},
+        {"expected_sha256": None},
+    ],
+)
+def test_reader_requires_known_available_alternative_pin_and_source(
+    tmp_path, override
+):
+    with pytest.raises(ControlSourceUnavailable):
+        _read(tmp_path, f"{HEADER}\n{ROW}".encode(), **override)
+
+
+@settings(max_examples=24, deadline=None, derandomize=True)
+@given(
+    amounts=st.lists(st.integers(0, 100), min_size=4, max_size=4),
+    factors=st.lists(st.integers(0, 50), min_size=4, max_size=4),
+    direction=st.sampled_from((IN, OUT)),
+)
+def test_universe_multiplies_by_year_and_component_without_changing_direction(
+    amounts, factors, direction
+):
+    keys = [(year, name) for year in (BIG, BIG + 1) for name in (LPR, OTHER)]
+    controls = ComponentControls(
+        dict(zip(keys, amounts, strict=True)), direction, AREA, SOURCE
+    )
+    given_factors = {
+        key: factor / 8 for key, factor in zip(keys, factors, strict=True)
+    }
+    bridge = UniverseBridge(given_factors, SOURCE)
+    given_factors.clear()
+    result = bridge.apply(controls)
+    assert result.direction is direction
+    assert result.universe is ROSTER
+    assert result.thousands == {
+        key: amount * factor / 8
+        for key, amount, factor in zip(keys, amounts, factors, strict=True)
+    }
+    assert controls.universe is AREA
+    with pytest.raises(TypeError):
+        bridge.factors[keys[0]] = 10
+    with pytest.raises(UniverseBridgeUnresolved):
+        bridge.apply(result)
+
+
+@pytest.mark.parametrize("left", [INVENTED, PROPOSED, FROZEN])
+@pytest.mark.parametrize("right", [INVENTED, PROPOSED, FROZEN])
+def test_universe_names_both_records_and_preserves_weaker_status(left, right):
+    key = (YEAR, LPR)
+    source = ConventionSource("area record", left)
+    controls = ComponentControls({key: 4}, OUT, AREA, source)
+    bridge = UniverseBridge(
+        {key: 0.25}, ConventionSource("factor record", right)
+    )
+    result = bridge.apply(controls)
+    assert "area record" in result.source.record
+    assert "factor record" in result.source.record
+    expected = next(
+        s for s in (INVENTED, PROPOSED, FROZEN) if s in (left, right)
+    )
+    assert result.source.status is expected
+    if right is FROZEN:
+        bridge.require_frozen()
+    else:
+        with pytest.raises(
+            UniverseBridgeUnresolved, match="UNIVERSE_BRIDGE_UNRESOLVED"
+        ):
+            bridge.require_frozen()
+
+
+class _Repeated(UserDict):
+    """Expose duplicate items before conversion to a dictionary."""
+
+    def items(self):
+        return list(super().items()) * 2
+
+
+@pytest.mark.parametrize(
+    "factors",
+    [
+        None,
+        [],
+        {"bad": 1},
+        {(YEAR,): 1},
+        {(True, LPR): 1},
+        {(1.0, LPR): 1},
+        {(YEAR, ""): 1},
+        {(YEAR, 4): 1},
+        _Repeated({(YEAR, LPR): 1}),
+        *({(YEAR, LPR): item} for item in [*INVALID, -1]),
+    ],
+)
+def test_universe_rejects_invalid_factor_mapping(factors):
+    with pytest.raises(UniverseBridgeUnresolved):
+        UniverseBridge(factors, SOURCE)
+
+
+def test_universe_requires_source_and_every_factor_including_known_zero():
+    key = (YEAR, LPR)
+    with pytest.raises(UniverseBridgeUnresolved):
+        UniverseBridge({key: 1}, None)
+    bridge = UniverseBridge({key: 1}, SOURCE)
+    controls = ComponentControls({key: 3, (YEAR, OTHER): 0}, IN, AREA, SOURCE)
+    with pytest.raises(UniverseBridgeUnresolved, match="no universe factor"):
+        bridge.apply(controls)
+    with pytest.raises(ControlSourceUnavailable):
+        bridge.apply(None)
+
+
+@pytest.mark.parametrize("amount,factor", [(HUGE, 2), (TINY, 0.25)])
+def test_universe_refuses_overflow_or_loss_of_positive_control(amount, factor):
+    key = (YEAR, LPR)
+    controls = ComponentControls({key: amount}, IN, AREA, SOURCE)
+    with pytest.raises(UniverseBridgeUnresolved):
+        UniverseBridge({key: factor}, SOURCE).apply(controls)
+    assert (
+        UniverseBridge({key: 1}, SOURCE).apply(controls).thousands[key]
+        == amount
+    )
+    assert UniverseBridge({key: 0}, SOURCE).apply(controls).thousands[key] == 0
+
+
+def _donor(rows=((1, 0.25, 0.5), (2, 0.5, 0.125), (0, 1, 1))):
+    """Fill engine/entrant_schedule.py:111–115 with invented donor codes."""
+    weights, deaths, exits = zip(*rows, strict=True)
+    codes = {
+        name.removeprefix("donor_"): 17
+        for name in _OWNED_COLUMNS
+        if name.startswith("donor_")
+    }
+    n = len(rows)
+    return pd.DataFrame(
+        {
+            **codes,
+            "person_id": np.arange(BIG, BIG + n, dtype=np.uint64),
+            "weight": weights,
+            "entry_age": np.arange(8, 8 + n),
+            "is_female": [i % 2 == 0 for i in range(n)],
+            "source_year": BIG,
+            "foreign_born": True,
+            "invented_death": deaths,
+            "invented_exit": exits,
+        },
+        index=np.arange(10, 10 + n),
+    )
+
+
+def _controls(amount=1.0, other=0.0, **kwargs):
+    return ComponentControls(
+        {(YEAR, LPR): amount, (YEAR, OTHER): other},
+        **(dict(direction=IN, universe=ROSTER, source=SOURCE) | kwargs),
+    )
+
+
+def _bridge(x=0.0, y=1.0, share=0.5):
+    return TimingBridge(
+        {LPR: x, OTHER: y}, ExitTimingConvention(share, SOURCE), SOURCE
+    )
+
+
+def _mortality(donor, year):
+    return donor["invented_death"]
+
+
+def _exit(donor, year):
+    return donor["invented_exit"].to_numpy()
+
+
+def _size(donor, controls, bridge, **overrides):
+    kwargs = dict(
+        year=YEAR,
+        mortality_probability=_mortality,
+        annual_exit_probability=_exit,
+    )
+    return bridge.schedule_thousands(donor, controls, **(kwargs | overrides))
+
+
+def _builder(donor, controls, bridge, **overrides):
+    kwargs = dict(
+        years=[YEAR],
+        bridge=bridge,
+        mortality_probability=_mortality,
+        annual_exit_probability=_exit,
+        control_provenance={"table": "invented"},
+        donor_provenance={"pool": "invented"},
+        production=False,
+    )
+    return inflow_schedule_builder(donor, controls, **(kwargs | overrides))
+
+
+def _frame(donor, controls, bridge):
+    return _builder(donor, controls, bridge)(
+        SyntheticPersonIdAllocator(10)
+    ).frames[YEAR]
+
+
+@st.composite
+def _pools(draw):
+    """Vary risks independently and guarantee one positive surviving donor."""
+    rows = draw(
+        st.lists(
+            st.tuples(
+                st.integers(0, 50), st.integers(0, 16), st.integers(0, 16)
+            ),
+            max_size=6,
+        )
+    )
+    rows.append(
+        (
+            draw(st.integers(1, 50)),
+            draw(st.integers(1, 15)),
+            draw(st.integers(0, 15)),
+        )
+    )
+    return _donor([(w, q / 16, p / 16) for w, q, p in rows])
+
+
+_AMOUNTS = st.integers(1, 500).map(lambda x: x / 32)
+_SHARES = st.integers(0, 16).map(lambda x: x / 16)
+
+
+def _survival_by_id(donor, share):
+    """Use the hazard identity independently of the production conversion."""
+    return {
+        row.person_id: (1 - row.invented_death)
+        * (1 - row.invented_exit) ** share
+        for row in donor.itertuples()
+    }
+
+
+def _year_end(frame, donor, share):
+    survival = _survival_by_id(donor, share)
+    return (
+        math.fsum(
+            row.weight * survival[row.donor_person_id]
+            for row in frame.itertuples()
+        )
+        / 1000
+    )
+
+
+@settings(max_examples=20, deadline=None, derandomize=True)
+@given(donor=_pools(), amount=_AMOUNTS, share=_SHARES)
+def test_stayer_control_survives_exactly_once(donor, amount, share):
+    """Design §7 requires expected surviving thousands to equal the control."""
+    controls = _controls(0, amount)
+    frame = _frame(donor, controls, _bridge(1, 0, share))
+    assert _year_end(frame, donor, share) == pytest.approx(amount, rel=2e-13)
+
+
+@settings(max_examples=20, deadline=None, derandomize=True)
+@given(donor=_pools(), amount=_AMOUNTS, share=_SHARES)
+def test_raw_stayer_control_fails_the_same_survival_check(
+    donor, amount, share
+):
+    """Every generated pool has strictly positive mortality on positive mass."""
+    raw = build_entrant_schedule(
+        donor, {YEAR: amount}, allocator=SyntheticPersonIdAllocator(10)
+    )
+    observed = _year_end(raw.frames[YEAR], donor, share)
+    assert observed < amount
+    assert observed != pytest.approx(amount, rel=2e-13)
+
+
+@settings(max_examples=20, deadline=None, derandomize=True)
+@given(
+    donor=_pools(), a=_AMOUNTS, b=_AMOUNTS, x=_SHARES, y=_SHARES, share=_SHARES
+)
+def test_mixed_exposure_uses_weighted_joint_survival(donor, a, b, x, y, share):
+    survival = _survival_by_id(donor, share)
+    mean = math.fsum(
+        r.weight * survival[r.person_id] for r in donor.itertuples()
+    ) / sum(donor["weight"])
+    controls = _controls(a, b)
+    bridge = _bridge(x, y, share)
+    frame = _frame(donor, controls, bridge)
+    expected = a * mean**x + b * mean**y
+    assert _year_end(frame, donor, share) == pytest.approx(expected, rel=2e-13)
+    assert _size(donor, controls, bridge) == pytest.approx(
+        expected / mean, rel=2e-13
+    )
+
+
+@settings(max_examples=16, deadline=None, derandomize=True)
+@given(
+    donor=_pools(), a=_AMOUNTS, b=_AMOUNTS, x=_SHARES, y=_SHARES, share=_SHARES
+)
+def test_full_exposure_is_raw_and_increasing_exposure_reduces_schedule(
+    donor, a, b, x, y, share
+):
+    controls = _controls(a, b)
+    assert _size(donor, controls, _bridge(1, 1, share)) == controls.total(YEAR)
+    lower, upper = sorted((x, y))
+    high = _size(donor, controls, _bridge(lower, 1, share))
+    low = _size(donor, controls, _bridge(upper, 1, share))
+    assert high >= low >= a + b
+    if lower < upper:
+        assert high > low
+
+
+@settings(max_examples=12, deadline=None, derandomize=True)
+@given(donor=_pools(), amount=_AMOUNTS, x=_SHARES)
+def test_zero_exit_share_removes_even_certain_annual_exits(donor, amount, x):
+    bridge = _bridge(x, 1, 0)
+    controls = _controls(amount)
+    assert _size(donor.assign(invented_exit=1), controls, bridge) == _size(
+        donor.assign(invented_exit=0), controls, bridge
+    )
+
+
+def test_timing_calls_the_shared_method_with_annual_probabilities(monkeypatch):
+    calls = []
+
+    def conversion(self, annual):
+        calls.append((self, annual.tolist()))
+        return np.full(len(annual), 0.75)
+
+    monkeypatch.setattr(
+        ExitTimingConvention, "entry_year_probability", conversion
+    )
+    bridge = _bridge()
+    donor = _donor().assign(invented_death=0)
+    assert _size(donor, _controls(2), bridge) == 8
+    assert calls == [(bridge.timing, [0.5, 0.125, 1])]
+
+
+@settings(max_examples=15, deadline=None, derandomize=True)
+@given(donor=_pools(), a=_AMOUNTS, b=_AMOUNTS, factor=_AMOUNTS, share=_SHARES)
+def test_scaling_preserves_every_donor_share_and_scales_every_weight(
+    donor, a, b, factor, share
+):
+    bridge = _bridge(0, 0.5, share)
+    base = _frame(donor, _controls(a, b), bridge)
+    scaled = _frame(donor, _controls(a * factor, b * factor), bridge)
+    positive = donor.loc[donor.weight > 0]
+    assert base.donor_person_id.tolist() == positive.person_id.tolist()
+    assert scaled.donor_person_id.tolist() == base.donor_person_id.tolist()
+    np.testing.assert_allclose(
+        base.weight / base.weight.sum(),
+        positive.weight / positive.weight.sum(),
+        rtol=2e-14,
+    )
+    np.testing.assert_allclose(scaled.weight, base.weight * factor, rtol=2e-14)
+
+
+@settings(max_examples=12, deadline=None, derandomize=True)
+@given(donor=_pools(), amount=_AMOUNTS)
+def test_zero_control_omits_frame_and_leaves_all_ids_for_next_year(
+    donor, amount
+):
+    controls = ComponentControls(
+        {(YEAR - 1, LPR): 0, (YEAR, LPR): amount}, IN, ROSTER, SOURCE
+    )
+    allocator = SyntheticPersonIdAllocator(BIG)
+    build = _builder(donor, controls, _bridge(), years=[YEAR, YEAR - 1])
+    schedule = build(allocator)
+    assert list(schedule.frames) == [YEAR]
+    assert schedule.alignment[YEAR - 1]["n_rows"] == 0
+    assert schedule.provenance["zero_inflow_years"] == [YEAR - 1]
+    count = int((donor.weight > 0).sum())
+    assert schedule.frames[YEAR].person_id.tolist() == list(
+        range(BIG, BIG + count)
+    )
+    assert allocator.next_id == BIG + count
+
+
+@settings(max_examples=12, deadline=None, derandomize=True)
+@given(donor=_pools(), amount=_AMOUNTS, share=_SHARES, data=st.data())
+def test_order_determines_ids_but_permutation_preserves_composition(
+    donor, amount, share, data
+):
+    controls = _controls(amount, 2)
+    bridge = _bridge(0.5, 0, share)
+    first = _frame(donor, controls, bridge)
+    assert_frame_equal(
+        first, _frame(donor, controls, bridge), check_exact=True
+    )
+    shuffled = donor.iloc[data.draw(st.permutations(range(len(donor))))].copy()
+    second = _frame(shuffled, controls, bridge)
+    assert (
+        second.donor_person_id.tolist()
+        == shuffled.loc[shuffled.weight > 0, "person_id"].tolist()
+    )
+    assert_frame_equal(
+        first.drop(columns="person_id")
+        .sort_values("donor_person_id")
+        .reset_index(drop=True),
+        second.drop(columns="person_id")
+        .sort_values("donor_person_id")
+        .reset_index(drop=True),
+        rtol=2e-14,
+        atol=0,
+    )
+
+
+@pytest.mark.parametrize(
+    "constructor, names",
+    [
+        (read_va2, ("alternative", "expected_sha256", "source")),
+        (UniverseBridge, ("factors", "source")),
+        (TimingBridge, ("arrival_exposure", "timing", "source")),
+        (
+            TimingBridge.schedule_thousands,
+            ("mortality_probability", "annual_exit_probability"),
+        ),
+        (
+            inflow_schedule_builder,
+            (
+                "production",
+                "bridge",
+                "mortality_probability",
+                "annual_exit_probability",
+            ),
+        ),
+    ],
+)
+def test_conventions_have_no_defaults(constructor, names):
+    parameters = inspect.signature(constructor).parameters
+    for name in names:
+        assert parameters[name].default is inspect.Parameter.empty
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        None,
+        [],
+        {"": 0},
+        {False: 0},
+        _Repeated({LPR: 1}),
+        *({LPR: item} for item in [*INVALID, -TINY, 1.001]),
+    ],
+)
+def test_timing_rejects_invalid_exposures(values):
+    with pytest.raises(TimingBridgeUnresolved):
+        TimingBridge(values, _bridge().timing, SOURCE)
+
+
+def test_timing_needs_a_source_exit_convention_and_each_component():
+    for timing, source in [(None, SOURCE), (_bridge().timing, None)]:
+        with pytest.raises(TimingBridgeUnresolved):
+            TimingBridge({LPR: 0}, timing, source)
+    exposures = {LPR: 1}
+    bridge = TimingBridge(exposures, _bridge().timing, SOURCE)
+    exposures[OTHER] = 1
+    with pytest.raises(TypeError):
+        bridge.arrival_exposure[LPR] = 0
+    with pytest.raises(TimingBridgeUnresolved, match="missing exposure"):
+        _size(_donor(), _controls(1, 0), bridge)
+    with pytest.raises(
+        TimingBridgeUnresolved, match="TIMING_BRIDGE_UNRESOLVED"
+    ):
+        _builder(_donor(), _controls(), None)
+
+
+@pytest.mark.parametrize(
+    "name", ["mortality_probability", "annual_exit_probability"]
+)
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        0.5,
+        [0],
+        [0, 0],
+        [0, 0, 0, 0],
+        np.array(0),
+        np.zeros((3, 1)),
+        range(2**80),
+        pd.DataFrame({"p": [0, 0, 0]}),
+        {0: 0, 1: 0, 2: 0},
+        "000",
+        b"000",
+        np.ma.array([0, 0, 0], mask=[False, False, True]),
+        *([0, 0.5, item] for item in [*INVALID, -TINY, 1.001, 1j, [0]]),
+    ],
+)
+def test_probabilities_require_one_real_unit_value_per_donor(name, value):
+    # Even full arrival exposure and no entry-year exits require valid inputs.
+    with pytest.raises(TimingBridgeUnresolved):
+        _size(
+            _donor(), _controls(), _bridge(1, 1, 0), **{name: lambda *_: value}
+        )
+
+
+@pytest.mark.parametrize(
+    "name", ["mortality_probability", "annual_exit_probability"]
+)
+@pytest.mark.parametrize(
+    "callback", [None, 0, lambda: [0], lambda frame, year: frame["absent"]]
+)
+def test_probability_callbacks_are_required_and_fail_by_name(name, callback):
+    with pytest.raises(TimingBridgeUnresolved):
+        _builder(_donor(), _controls(), _bridge(), **{name: callback})
+
+
+@pytest.mark.parametrize("column", ["invented_death", "invented_exit"])
+def test_zero_survival_only_supports_full_exposure(column):
+    donor = _donor().assign(**{column: 1.0})
+    assert _size(donor, _controls(1, 2), _bridge(1, 1, 1)) == 3
+    with pytest.raises(TimingBridgeUnresolved, match="zero survival"):
+        _size(donor, _controls(1, 0), _bridge(1, 0.75, 1))
+
+
+def test_zero_risks_do_not_magnify_roundoff_in_donor_proportions():
+    donor = _donor([(1, 0, 0), (6, 0, 0), (15, 0, 0), (0, 1, 1)])
+    assert _size(donor, _controls(HUGE), _bridge()) == HUGE
+
+
+def test_extreme_survival_and_amounts_preserve_mass_or_refuse():
+    donor = _donor([(1, 0.5, 0.0)])
+    assert _size(donor, _controls(TINY), _bridge()) == TINY * 2
+    assert _size(donor, _controls(HUGE), _bridge(1, 1)) == HUGE
+    with pytest.raises(TimingBridgeUnresolved):
+        _size(donor, _controls(HUGE), _bridge())
+    with pytest.raises(TimingBridgeUnresolved):
+        _size(donor, _controls(HUGE, HUGE), _bridge(1, 1))
+    with pytest.raises(TimingBridgeUnresolved):
+        _size(_donor([(TINY, 0, 0), (HUGE, 1, 0)]), _controls(), _bridge())
+    with pytest.raises(TimingBridgeUnresolved):
+        _size(_donor([(1, 0, TINY)]), _controls(), _bridge(0, 1, TINY))
+    # Exact subnormal survival has a representable quotient.
+    pool = _donor([(TINY, 0, 0), (1, 1, 0)])
+    assert _size(pool, _controls(TINY), _bridge()) == 1
+
+
+@pytest.mark.parametrize(
+    "direction, universe, refusal",
+    [
+        (OUT, ROSTER, InvalidInflowSchedule),
+        (IN, AREA, UniverseBridgeUnresolved),
+    ],
+)
+def test_both_paths_require_resident_inflow(direction, universe, refusal):
+    controls = _controls(direction=direction, universe=universe)
+    for function in (_size, _builder):
+        with pytest.raises(refusal):
+            function(_donor(), controls, _bridge())
+
+
+def test_both_paths_require_complete_controls():
+    partial = ComponentControls(
+        {(YEAR, LPR): 0, (YEAR + 1, OTHER): 1}, IN, ROSTER, SOURCE
+    )
+    for function in (_size, _builder):
+        for controls in (None, partial):
+            with pytest.raises(ControlSourceUnavailable):
+                function(_donor(), controls, _bridge())
+    with pytest.raises(ControlSourceUnavailable):
+        _builder(_donor(), _controls(), _bridge(), years=[YEAR + 1])
+
+
+@pytest.mark.parametrize(
+    "argument", ["table", "universe", "exposure", "timing"]
+)
+@pytest.mark.parametrize("status", [INVENTED, PROPOSED, FROZEN])
+def test_production_checks_every_source_before_scheduling(argument, status):
+    def source(name):
+        return ConventionSource(name, status if argument == name else FROZEN)
+
+    controls = _controls(universe=AREA, source=source("table"))
+    resident = UniverseBridge(
+        {(YEAR, LPR): 0.75, (YEAR, OTHER): 1}, source("universe")
+    ).apply(controls)
+    bridge = TimingBridge(
+        {LPR: 1, OTHER: 0},
+        ExitTimingConvention(0.25, source("timing")),
+        source("exposure"),
+    )
+    gate = _builder(_donor(), resident, bridge)
+    assert gate(SyntheticPersonIdAllocator(3)).total_weight() == 750
+    if status is FROZEN:
+        build = _builder(_donor(), resident, bridge, production=True)
+        assert build(SyntheticPersonIdAllocator(3)).total_weight() == 750
+    else:
+        with pytest.raises(TimingBridgeUnresolved, match=argument):
+            _builder(_donor(), resident, bridge, production=True)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"years": None},
+        {"years": b"y"},
+        {"years": []},
+        {"years": [YEAR, np.uint64(YEAR)]},
+        *(
+            {"years": [value]}
+            for value in (True, np.bool_(True), float(YEAR), "3210", 2**63)
+        ),
+        *({"production": v} for v in (None, 0, 1, "false", np.bool_(False))),
+        {"control_provenance": None},
+        {"donor_provenance": {1: 1}},
+        {"control_provenance": _Repeated({"same": 1})},
+    ],
+)
+def test_invalid_schedule_request_refuses(changes):
+    with pytest.raises(InvalidInflowSchedule, match="INVALID_INFLOW_SCHEDULE"):
+        _builder(_donor(), _controls(), _bridge(), **changes)
+
+
+def test_years_do_not_round_or_wrap():
+    controls = ComponentControls({(BIG, LPR): 5}, IN, ROSTER, SOURCE)
+    build = _builder(_donor(), controls, _bridge(1), years=[np.uint64(BIG)])
+    frame = build(SyntheticPersonIdAllocator(BIG)).frames[BIG]
+    assert frame.entry_year.tolist() == [BIG, BIG]
+    assert frame.year.tolist() == [BIG - 1] * 2
+    assert frame.birth_year.tolist() == [BIG - 9, BIG - 10]
+    assert frame.donor_person_id.tolist() == [BIG, BIG + 1]
+    assert frame.donor_source_year.tolist() == [BIG] * 2
+    assert frame.person_id.tolist() == [BIG, BIG + 1]
+    with pytest.raises(InvalidInflowSchedule):
+        _size(_donor(), controls, _bridge(), year=True)
+    first = -(2**63)
+    with pytest.raises(InvalidInflowSchedule, match="birth year"):
+        _builder(
+            _donor(),
+            ComponentControls({(first + 1, LPR): 1}, IN, ROSTER, SOURCE),
+            _bridge(),
+            years=[first + 1],
+        )
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("person_id", BIG + 1),
+        ("source_year", True),
+        ("person_id", 2**63),
+        ("person_id", 1.0),
+        ("entry_age", 1.5),
+        ("entry_age", -1),
+        ("entry_age", "3"),
+        ("is_female", 1),
+        ("foreign_born", "True"),
+        ("foreign_born", pd.NA),
+        ("source_year", [1]),
+        ("extra", [1]),
+        *(("weight", value) for value in [*INVALID, -1]),
+    ],
+)
+def test_malformed_donor_fields_refuse_before_conversion(field, value):
+    donor = _donor().assign(extra=1).astype({field: object})
+    donor.at[10, field] = value
+    with pytest.raises(InvalidInflowDonor, match="INVALID_INFLOW_DONOR"):
+        _size(donor, _controls(), _bridge())
+
+
+def test_only_columns_the_schedule_never_reads_may_hold_missing_cells():
+    """A packet column can be missing, such as a man's parity (§3.1, OP3)."""
+    donor = _donor()
+    extra = donor.assign(
+        parity=pd.array([1, pd.NA, 2], dtype="Int64"), partner=[None, 5, "a"]
+    )
+    seen = []
+
+    def mortality(frame, year):
+        seen.append(frame)
+        return _mortality(frame, year)
+
+    controls, bridge = _controls(2, 3), _bridge(0.5, 0)
+    size = _size(extra, controls, bridge, mortality_probability=mortality)
+    assert size == _size(donor, controls, bridge)
+    assert_frame_equal(seen[0][["parity", "partner"]], extra.iloc[:, -2:])
+    assert_frame_equal(
+        _frame(extra, controls, bridge),
+        _frame(donor, controls, bridge),
+        check_exact=True,
+    )
+    for code in ("peinusyr", "prcitshp", "penatvty"):
+        with pytest.raises(InvalidInflowDonor, match=code):
+            _size(donor.assign(**{code: [1, None, 2]}), controls, bridge)
+
+
+def test_invalid_donor_shape_or_total_refuses():
+    donor = _donor()
+    duplicate = pd.concat([donor, donor[["weight"]]], axis=1)
+    for bad in [
+        None,
+        donor.iloc[0:0],
+        duplicate,
+        donor.drop(columns="is_female"),
+        donor.drop(columns="weight"),
+        donor.assign(weight=0),
+        donor.assign(weight=HUGE),
+    ]:
+        with pytest.raises(InvalidInflowDonor):
+            _builder(bad, _controls(), _bridge())
+
+
+@pytest.mark.parametrize(
+    "allocator",
+    [
+        None,
+        SyntheticPersonIdAllocator(True),
+        SyntheticPersonIdAllocator(2**63 - 1),
+        SyntheticPersonIdAllocator(2, frozenset({3})),
+    ],
+)
+def test_schedule_names_allocator_collisions(allocator):
+    with pytest.raises(IdOrStreamCollision):
+        _builder(_donor(), _controls(), _bridge())(allocator)
+
+
+@pytest.mark.parametrize("weight,amount", [(1, HUGE), (TINY, 1), (HUGE, TINY)])
+def test_unrepresentable_sealed_weights_refuse_before_allocation(
+    weight, amount
+):
+    allocator = SyntheticPersonIdAllocator(9)
+    build = _builder(_donor([(weight, 0, 0)]), _controls(amount), _bridge())
+    with pytest.raises(InvalidInflowSchedule):
+        build(allocator)
+    assert allocator.next_id == 9
+
+
+def test_builder_owns_inputs_and_calls_each_risk_once_per_year():
+    donor = _donor()
+    records = {"names": ["before"]}
+    exposures = {LPR: 0}
+    bridge = TimingBridge(exposures, _bridge(share=1).timing, SOURCE)
+    exposures.clear()
+    controls = ComponentControls(
+        {(YEAR, LPR): 1, (YEAR + 1, LPR): 2}, IN, ROSTER, SOURCE
+    )
+    calls = []
+
+    def mortality(frame, year):
+        calls.append(("mortality", year))
+        assert frame.person_id.tolist() == [BIG, BIG + 1, BIG + 2]
+        frame["weight"] = 0
+        return [0 if year == YEAR else 0.5] * len(frame)
+
+    def annual(frame, year):
+        calls.append(("exit", year))
+        assert frame.weight.tolist() == [1, 2, 0]
+        return [0.5] * len(frame)
+
+    build = _builder(
+        donor,
+        controls,
+        bridge,
+        years=iter([YEAR + 1, YEAR]),
+        mortality_probability=mortality,
+        annual_exit_probability=annual,
+        control_provenance=records,
+        donor_provenance=records,
+    )
+    assert donor.weight.tolist() == [1, 2, 0]
+    records["names"].append("after")
+    donor["weight"] = 0
+    donor["entry_age"] = 0
+    for _ in range(2):
+        schedule = build(SyntheticPersonIdAllocator(1))
+        for name in ("control", "donor"):
+            assert schedule.provenance[name] == {"names": ["before"]}
+            schedule.provenance[name]["names"].clear()
+        assert schedule.frames[YEAR].age.tolist() == [8, 9]
+        assert schedule.alignment[YEAR]["control_inflow_thousands"] == 2
+        assert schedule.alignment[YEAR + 1]["control_inflow_thousands"] == 8
+        schedule.frames[YEAR]["age"] = 0
+    assert calls == [
+        ("mortality", YEAR),
+        ("exit", YEAR),
+        ("mortality", YEAR + 1),
+        ("exit", YEAR + 1),
+    ]
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_schedule_records_the_resident_control_behind_each_bridged_amount(
+    production,
+):
+    """The sealed record alone would call the bridged amount the control."""
+
+    def source(name):
+        return ConventionSource(name, FROZEN if production else PROPOSED)
+
+    controls = ComponentControls(
+        {
+            (YEAR, LPR): 3,
+            (YEAR, OTHER): 1,
+            (YEAR + 1, LPR): 0,
+            (YEAR + 1, OTHER): 0,
+        },
+        IN,
+        ROSTER,
+        source("controls"),
+    )
+    bridge = TimingBridge(
+        {LPR: 1, OTHER: 0},
+        ExitTimingConvention(1, source("exits")),
+        source("exposures"),
+    )
+    donor = _donor([(1, 0.5, 0.5), (1, 0.5, 0.5)])
+    build = _builder(
+        donor,
+        controls,
+        bridge,
+        years=[np.int64(YEAR + 1), YEAR],
+        production=production,
+    )
+    expected = {
+        "resident_control_thousands": {
+            YEAR: {LPR: 3, OTHER: 1},
+            YEAR + 1: {LPR: 0, OTHER: 0},
+        },
+        "mean_entry_year_survival": {YEAR: 0.25, YEAR + 1: 0.25},
+        "scheduled_thousands": {YEAR: 7, YEAR + 1: 0},
+        "arrival_exposure": {LPR: 1, OTHER: 0},
+        "entry_year_exit_share": 1,
+        "sources": {
+            name: {"record": record, "status": source("x").status.value}
+            for name, record in (
+                ("resident_controls", "controls"),
+                ("arrival_exposure", "exposures"),
+                ("exit_timing", "exits"),
+            )
+        },
+        "production": production,
+    }
+    for _ in range(2):
+        schedule = build(SyntheticPersonIdAllocator(1))
+        record = schedule.provenance["timing_bridge"]
+        assert record == expected
+        written = json.loads(json.dumps(schedule.provenance))["timing_bridge"]
+        assert written["production"] is production
+        assert schedule.alignment[YEAR]["control_inflow_thousands"] == 7
+        record["resident_control_thousands"][YEAR].clear()
+        record["scheduled_thousands"][YEAR] = 0
+        record["sources"].clear()
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(amount=_AMOUNTS, reserved=st.integers(BIG, BIG + 100))
+def test_gate_activates_from_its_allocator_and_reconciles_repeated_runs(
+    amount, reserved
+):
+    """Check the real schedule seam, pre-draw frame and both annual accounts."""
+    donor = _donor().assign(invented_death=0, invented_exit=0)
+    builder = _builder(donor, _controls(0, amount), _bridge(1, 0))
+    initial = pd.DataFrame(
+        {"person_id": [1], "year": YEAR - 2, "age": 3, "weight": 4.0}
+    )
+    ids = [reserved + 1, reserved + 2]
+    allocators = []
+
+    def build(allocator):
+        allocators.append(allocator)
+        assert allocator.next_id == ids[0]
+        schedule = builder(allocator)
+        assert schedule.provenance["entry_kind"] == ENTRY_KIND_IMMIGRANT
+        assert schedule.provenance["control"] == {"table": "invented"}
+        assert schedule.provenance["donor"] == {"pool": "invented"}
+        assert schedule.frames[YEAR].year.tolist() == [YEAR - 1, YEAR - 1]
+        assert schedule.frames[YEAR].person_id.tolist() == ids
+        return schedule
+
+    def mortality(frame, context, rng):
+        assert context.synthetic_id_allocator is allocators[-1]
+        assert context.synthetic_id_allocator.next_id == ids[-1] + 1
+        assert set(context.metadata[SCHEDULED_ENTRIES_KEY]) == {YEAR}
+        if context.year < YEAR:
+            assert frame.person_id.tolist() == [1]
+        else:
+            entrants = frame.loc[frame.person_id != 1]
+            assert entrants.person_id.tolist() == ids
+            assert entrants.age.tolist() == [8, 9]
+            assert entrants.year.tolist() == [YEAR - 1] * 2
+            assert entrants.donor_person_id.tolist() == [BIG, BIG + 1]
+            assert entrants.donor_source_year.tolist() == [BIG, BIG]
+        return frame
+
+    def unchanged(frame, *args):
+        return frame
+
+    modules = PeriodModules(
+        mortality=mortality,
+        aging=advance_age,
+        marital_core=no_marital_transitions,
+        fertility=unchanged,
+        disability=unchanged,
+        earnings=unchanged,
+        claiming=unchanged,
+        household_composition=unchanged,
+    )
+
+    def run():
+        return run_gate(
+            initial,
+            modules,
+            GateRunRequest(YEAR),
+            reserved_real_ids=[reserved],
+            schedule_builder=build,
+        )
+
+    first, second = run(), run()
+    assert allocators[0] is not allocators[1]
+    assert first.events == second.events
+    assert first.accounting == second.accounting
+    for left, right in zip(
+        first.projection.slices, second.projection.slices, strict=True
+    ):
+        assert_frame_equal(left, right, check_exact=True)
+    assert [event.person_id for event in first.events] == ids
+    assert all(
+        event.kind is PopulationEventKind.SCHEDULED_ENTRY
+        and event.year == YEAR
+        and event.entry_kind == ENTRY_KIND_IMMIGRANT
+        for event in first.events
+    )
+    opening, closing = first.accounting.periods
+    assert opening.counts.additions_total == 0
+    assert closing.counts.additions_total == 2
+    assert closing.counts.closing == 3
+    assert closing.weights.additions_total == pytest.approx(1000 * amount)
+    assert closing.weights.closing == pytest.approx(4 + 1000 * amount)
+    assert closing.count_residual == 0
+    assert abs(closing.weight_residual) <= math.ulp(closing.weights.closing)
+    final = first.projection.slices[-1]
+    assert final.year.tolist() == [YEAR] * 3
+    assert final.age.tolist() == [5, 9, 10]
