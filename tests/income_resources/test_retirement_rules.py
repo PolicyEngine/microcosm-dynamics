@@ -6,7 +6,9 @@ IRS examples retain their published dollar amounts; all other fixtures
 are invented and contain no population observations.
 """
 
+import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 from hypothesis import given, settings
@@ -21,6 +23,16 @@ from populace_dynamics.income_resources.retirement_rules import (
     required_beginning_date,
     required_minimum_distribution,
     rmd_divisor,
+)
+
+PARAMETERS = (
+    Path(__file__).resolve().parents[2]
+    / "data"
+    / "external"
+    / "income_resources"
+    / "retirement_rules_v1"
+    / "rmd"
+    / "parameters.json"
 )
 
 
@@ -168,6 +180,76 @@ def test_ten_year_spouse_boundary():
         rmd_divisor(2026, 75, spouse_age=64, sole_spouse_beneficiary=True)
         == 25.3
     )
+
+
+def test_sole_spouse_takes_the_longer_period_before_2025():
+    """TD 8987, 26 CFR 1.401(a)(9)-5 A-4(b)(1): the longer of two periods.
+
+    At ages 117 and 106 the Uniform period is 1.9 and the Joint period is
+    1.7. An invented $32,300 over 1.9 gives $17,000, below the $18,000
+    left on the distribution date. Over 1.7 it would give $19,000.
+    """
+    assert (
+        required_minimum_distribution(
+            32_300,
+            117,
+            2019,
+            "traditional_ira",
+            birth_date=date(1902, 1, 1),
+            distribution_date_balance=18_000,
+            spouse_age=106,
+            sole_spouse_beneficiary=True,
+        )
+        == 17_000
+    )
+
+
+def test_divisor_follows_each_rule_for_every_couple():
+    """Every covered couple in both editions, against the raw tables.
+
+    Through 2024, Treasury uses the longer period for any sole spouse
+    beneficiary (TD 8987, 1.401(a)(9)-5 A-4(b)(1)). From 2025, it uses
+    Joint when that spouse is more than ten years younger and Uniform
+    otherwise (TD 10001, 1.401(a)(9)-5(c)). The two rules give different
+    divisors only for the ten couples at the end.
+    """
+    tables = json.loads(PARAMETERS.read_text())
+    disputed = tables["disputed_historical_joint_cell"]
+    joint_shorter = set()
+    for year, edition in (
+        (2003, "2003"),
+        (2021, "2003"),
+        (2022, "2022"),
+        (2024, "2022"),
+        (2025, "2022"),
+        (2100, "2022"),
+    ):
+        for age, uniform in tables[edition]["uniform"].items():
+            for spouse, joint in tables[edition]["joint"][age].items():
+                if edition == "2003" and (age, spouse) == ("97", "20"):
+                    joint = disputed["irs_publication_63_0"]
+                younger = int(age) - int(spouse) > 10
+                if year < 2025:
+                    expected = max(uniform, joint)
+                else:
+                    expected = joint if younger else uniform
+                if younger and joint < uniform:
+                    joint_shorter.add((edition, int(age), int(spouse)))
+                assert (
+                    rmd_divisor(
+                        year,
+                        int(age),
+                        spouse_age=int(spouse),
+                        sole_spouse_beneficiary=True,
+                        historical_joint_table_reading="irs_publication_63_0",
+                    )
+                    == expected
+                ), (year, age, spouse)
+    assert joint_shorter == {
+        ("2003", age, spouse)
+        for age in range(117, 121)
+        for spouse in range(106, age - 10)
+    }
 
 
 def test_disputed_historical_joint_cell_requires_named_reading():
@@ -335,6 +417,23 @@ def test_distribution_date_balance_caps_the_amount(
             distribution_date_balance=invented_distribution_balance,
         )
         == expected
+    )
+
+
+def test_distribution_date_cap_keeps_a_large_integer_exact():
+    """A float can't hold this invented balance and would round it up."""
+    invented_balance = 2**53 + 3
+    assert float(invented_balance) > invented_balance
+    assert (
+        required_minimum_distribution(
+            2**63,
+            75,
+            2026,
+            "traditional_ira",
+            birth_date=date(1951, 1, 1),
+            distribution_date_balance=invented_balance,
+        )
+        == invented_balance
     )
 
 

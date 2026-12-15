@@ -5,6 +5,9 @@ penalty; its dollar penalty and owner age below are explicitly invented.
 No fixture or generated input describes a survey record or real account.
 """
 
+from fractions import Fraction
+
+import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -299,6 +302,50 @@ def test_unsupported_options_raise(name, invalid):
 def test_age_above_coverage_raises():
     with pytest.raises(ValueError, match="outside coverage"):
         assess_retirement_fund(**{**INVENTED_BASE, "owner_age": 120.01})
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "balance",
+        "maximum_lump_sum",
+        "early_withdrawal_penalty",
+        "additional_tax_amount",
+        "ordinary_taxes_due",
+        "owner_age",
+    ],
+)
+@pytest.mark.parametrize("invented", [2**53 + 3, 2**53 + 1, Fraction(1, 3)])
+def test_amount_a_float_cannot_hold_raises(name, invented):
+    """Rounding 2**53 + 3 up would value a fund $1 above its balance."""
+    with pytest.raises(ValueError, match=f"{name} must convert"):
+        assess_retirement_fund(**{**INVENTED_BASE, name: invented})
+
+
+@settings(deadline=None)
+@given(balance=st.integers(0, 2**70))
+def test_whole_dollar_value_never_exceeds_the_balance(balance):
+    """Above 2**53 only some whole amounts convert; the others raise."""
+    invented = {
+        **INVENTED_BASE,
+        "balance": balance,
+        "early_withdrawal_penalty": 0,
+    }
+    if int(float(balance)) != balance:
+        with pytest.raises(ValueError, match="balance must convert"):
+            assess_retirement_fund(**invented)
+    else:
+        assert retirement_fund_countable_value(**invented) == balance
+
+
+def test_unsigned_integers_do_not_wrap():
+    """In uint8, 100 - 150 is 206, which would exceed the balance."""
+    invented = {
+        **INVENTED_BASE,
+        "balance": np.uint8(100),
+        "early_withdrawal_penalty": np.uint8(150),
+    }
+    assert retirement_fund_countable_value(**invented) == 0
 
 
 def test_access_exceeding_balance_raises():

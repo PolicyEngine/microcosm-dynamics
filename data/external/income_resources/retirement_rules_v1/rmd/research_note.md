@@ -3,9 +3,18 @@
 This rule covers ordinary owner-held IRA and employer DC balances for
 distribution years from 2003 under the captured law. It excludes inherited
 accounts, DB annuities, special pre-1987 403(b) balances, and QLAC or partial
-annuitization adjustments. The caller supplies the adjusted prior year-end
-balance and the balance on the distribution date. Complete primary-source captures accompany the extracted owner
-table rows in `parameters.json`; `build_parameters.py` reproduces them.
+annuitization adjustments. It also excludes employer-plan amounts when the
+employee's vested benefit fell short of an RMD, this year or earlier.
+Treasury then requires only the vested part for that year and adds the
+shortfall to the next year's amount (26 CFR 1.401(a)(9)-5(g)(1); A-8 of
+TD 8987's version).
+
+The caller supplies the adjusted prior year-end balance and the balance on
+the distribution date. Treasury requires a separate calculation for each IRA
+and each 403(b) contract (26 CFR 1.408-8(e) and 1.403(b)-6(e)(7)), so the
+caller passes one at a time. Complete primary-source captures accompany the
+extracted owner table rows in `parameters.json`; `build_parameters.py`
+reproduces them.
 
 ## Applicable ages and the historical holdout
 
@@ -22,8 +31,10 @@ age of someone already subject to RMDs:
 
 The current captured 26 CFR 1.401(a)(9)-2(b)(2)(v) remains reserved.
 REG-103529-23, 89 FR 58644–58645, proposes age 73 for 1959. The API
-requires `Birth1959Rule.IRS_PROPOSED_73` or `STATUTORY_75` for that cohort;
-it selects neither by default. IRS Announcement 2026-7 discusses the future
+requires `Birth1959Rule.IRS_PROPOSED_73` or `STATUTORY_75` whenever it
+computes an applicable age for that cohort, and selects neither by default.
+For a lifetime-exempt account it computes no applicable age, so it returns no
+beginning date and a zero amount without a reading. IRS Announcement 2026-7 discusses the future
 applicability of parts of the proposed regulations; it does not supply a
 final replacement for the reserved paragraph. Both named readings preserve
 nondecreasing applicable age by birth date.
@@ -49,11 +60,14 @@ the age-based beginning date (26 CFR 1.401(a)(9)-2(b)(4)). Governmental
 and church-plan special owner-status rules are outside this ordinary-plan
 interface.
 
-The RMD function returns the distribution-year obligation. Deferring the
-first payment until the following April does not reduce either year's
-obligation. The 2020 waiver of certain unpaid first-2019 payments is a
-payment-timing rule outside this function, rather than a change to the
-2019 obligation.
+The RMD function returns the amount for one distribution year. An owner who
+waits until the following April 1 to take the first amount still takes it for
+the earlier year, and the function caps it at the balance just before that
+payment. The caller computes the following year's amount separately. Congress
+waived a first amount for 2019 that fell due by April 1, 2020, if the owner
+hadn't taken it before January 1, 2020 (IRC 401(a)(9)(I)(ii)). The function
+takes no payment date, so it returns that amount as it stood before the
+waiver.
 
 The amount is the prior year-end balance divided by the divisor, and it
 never exceeds the entire account balance on the date of the distribution.
@@ -71,9 +85,16 @@ pre-2024 distribution-year obligations even when payable during 2024.
 The earlier tables come from TD 8987, 67 FR 18988, April 17, 2002,
 26 CFR 1.401(a)(9)-9 A-2 and A-3, mandatory from 2003. The new tables
 come from TD 9930, 85 FR 72472, November 12, 2020, paragraphs (c), (d)
-and (f), effective from 2022. The joint table applies only when the sole
-beneficiary is a spouse more than ten calendar ages younger. Owner and
-spouse ages are the ages attained on birthdays in the distribution year.
+and (f), effective from 2022. Owner and spouse ages are the ages attained on
+birthdays in the distribution year.
+
+Through 2024, Treasury uses the longer of the uniform and joint periods for a
+sole spouse beneficiary (TD 8987, 26 CFR 1.401(a)(9)-5 A-4(b)(1)). From 2025,
+it uses the joint period when that spouse is more than ten years younger
+(TD 10001, 1.401(a)(9)-5(c)(2)(i)). The two rules give the same divisor for
+every covered couple except ten in the earlier tables, where the uniform
+period exceeds the joint one. The owners in those couples are 117 to 120 and
+the spouses 106 to 109.
 
 The parameter extraction covers owners 70–120 before 2022 and 72–120
 thereafter, with spouse ages 0–120. The earlier terminal 115-and-over
@@ -111,8 +132,9 @@ the six-years-younger sole spouse uses 24.6 ($4,065 rounded); the
 eleven-years-younger spouse uses 25.3 ($3,953 rounded). Publication 590
 (2013), printed p. 36, supplies the corresponding 2014 examples with
 22.9 ($4,367) and 23.6 ($4,237). Its p. 40 Justin example exercises
-70½ timing and the age-70 and age-71 divisors. The rule returns the
-unrounded quotient; whole-dollar comparisons reproduce the publications.
+70½ timing and the age-70 and age-71 divisors. The cap doesn't bind in these
+examples, so the function returns the unrounded quotient; whole-dollar
+comparisons reproduce the publications.
 
 The live Publication 590-B's separate Justin example repeats age 73 in
 two successive years. It conflicts with its birthday-age instructions

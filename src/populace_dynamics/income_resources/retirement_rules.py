@@ -13,14 +13,22 @@ ages 0--120, table owner ages 70--120 before 2022 (72--120 thereafter),
 and Joint spouse ages 0--120. Beneficiary and
 DB-annuity RMDs, special pre-1987 403(b) balances and QLAC adjustments
 are outside coverage: callers must supply an ordinary DC/IRA balance.
+Amounts for an employee whose vested benefit fell short of an RMD are
+outside coverage too. Treasury limits that year's amount to the vested
+part and adds the shortfall to the next year's (26 CFR
+1.401(a)(9)-5(g)(1); A-8 of TD 8987's version). These functions assume
+no shortfall, this year or earlier.
+Callers pass one IRA, one 403(b) contract or one plan's balance at a
+time, because Treasury requires a separate calculation for each IRA and
+each 403(b) contract (26 CFR 1.408-8(e) and 1.403(b)-6(e)(7)).
 The result belongs to the distribution year, even when the first payment
 is deferred to April 1 of the following year. It does not add that deferred
 payment to the following year's obligation. See the versioned research
 note for the 2017--2023 holdout history and the unresolved 1959 cohort.
 
 Sources: 26 USC 401(a)(9)(C), (I); SECURE Act section 114; SECURE 2.0
-sections 107 and 325; 26 CFR 1.401(a)(9)-5 A-1(a) (TD 8987) and
-1.401(a)(9)-5(a)(1) (TD 10001); 26 CFR 1.401(a)(9)-9 (TD 8987 and
+sections 107 and 325; 26 CFR 1.401(a)(9)-5 A-1(a) and A-4 (TD 8987) and
+1.401(a)(9)-5(a)(1) and (c) (TD 10001); 26 CFR 1.401(a)(9)-9 (TD 8987 and
 TD 9930).
 """
 
@@ -206,8 +214,13 @@ def rmd_divisor(
     """Read the applicable Uniform or Joint and Last Survivor divisor.
 
     Ages are the ages attained on birthdays in the distribution year.
-    Joint applies only if the spouse is sole beneficiary and more than
-    ten years younger, using the regulation's calendar-age comparison.
+    Through 2024, Treasury uses the longer of the two periods for a sole
+    spouse beneficiary (26 CFR 1.401(a)(9)-5 A-4(b)(1), TD 8987). From
+    2025, it uses Joint when that spouse is more than ten years younger
+    (1.401(a)(9)-5(c)(2)(i), TD 10001). The function applies one
+    expression to both. In the tables from 2022, Joint exceeds Uniform
+    for every spouse more than ten years younger, and Joint exceeds
+    Uniform for no other spouse in either edition.
     """
     _integer(year, "year", 2003, 9998)
     _integer(age, "age", 0, 120)
@@ -226,6 +239,7 @@ def rmd_divisor(
             f"covered owner table begins at age {minimum} for {year}"
         )
     table = _tables()["2022" if year >= 2022 else "2003"]
+    uniform = table["uniform"][str(age)]
     if sole_spouse_beneficiary and age - spouse_age > 10:
         if year < 2022 and (age, spouse_age) == (97, 20):
             if historical_joint_table_reading is None:
@@ -236,8 +250,8 @@ def rmd_divisor(
             return _tables()["disputed_historical_joint_cell"][
                 historical_joint_table_reading.value
             ]
-        return table["joint"][str(age)][str(spouse_age)]
-    return table["uniform"][str(age)]
+        return max(uniform, table["joint"][str(age)][str(spouse_age)])
+    return uniform
 
 
 def required_minimum_distribution(
@@ -265,14 +279,16 @@ def required_minimum_distribution(
     the date of the distribution (26 CFR 1.401(a)(9)-5(a)(1); A-1(a) of
     TD 8987's version). Pass that balance, measured just before the
     distribution, as distribution_date_balance. The function assumes the
-    owner takes the year's amount in one distribution. For a first-year
-    amount taken by the following April 1, that date falls in the
-    following year.
+    owner takes the year's amount in one distribution. When the owner
+    waits until the following April 1 to take the first amount, pass the
+    balance just before that payment. Compute the following year's
+    amount separately.
 
-    The 2009 and 2020 statutory DC/IRA waivers return zero. This function
-    covers the obligation for the specified distribution year; the 2020
-    waiver of unpaid first-2019 RMDs due April 2020 is a payment-timing
-    matter and does not retroactively change the 2019 obligation here.
+    The function returns zero for 2009 and 2020, the years Congress
+    waived. Congress also waived a first amount for 2019 that fell due by
+    April 1, 2020, if the owner hadn't taken it before January 1, 2020
+    (IRC 401(a)(9)(I)(ii)). The function takes no payment date, so it
+    returns that amount as it stood before the waiver.
     """
     _integer(year, "year", 2003, 9998)
     _integer(age, "age", 0, 120)

@@ -167,6 +167,11 @@ def early_distribution_tax(
     Separation-age tests use the year of separation, never the later
     distribution year. A later withdrawal cannot cure an earlier
     separation below the threshold.
+
+    ``simple_participation_date`` is the date the individual first
+    participated in any salary reduction arrangement the individual's
+    employer maintained under section 408(p)(2) (section 72(t)(6)(A)).
+    Don't count participation in another employer's arrangement.
     """
     if (
         isinstance(includible_amount, bool)

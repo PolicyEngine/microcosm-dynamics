@@ -4,7 +4,9 @@ Invariants: values lie between zero and the balance; no current lump-sum
 access gives zero; a fund reachable only by leaving the current job gives
 zero; ineligible spouse/parent funds give zero for deeming; increasing a
 deductible penalty cannot increase value; ordinary taxes never reduce
-value. Invalid inputs and unresolved periodic-payment cases raise.
+value. Invalid inputs and unresolved periodic-payment cases raise, and so
+does an amount a float can't hold exactly, because rounding it up could
+value the fund above its balance.
 
 The caller supplies current access, including any change after electing
 periodic payments, and handles month-of-availability timing (B and C.3).
@@ -74,7 +76,10 @@ def _nonnegative_amount(value: float, name: str) -> float:
         or value < 0
     ):
         raise ValueError(f"{name} must be a finite nonnegative amount")
-    return float(value)
+    amount = float(value)
+    if amount != value:
+        raise ValueError(f"{name} must convert to a float exactly")
+    return amount
 
 
 def assess_retirement_fund(
