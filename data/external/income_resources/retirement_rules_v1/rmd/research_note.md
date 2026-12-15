@@ -4,7 +4,7 @@ This rule covers ordinary owner-held IRA and employer DC balances for
 distribution years from 2003 under the captured law. It excludes inherited
 accounts, DB annuities, special pre-1987 403(b) balances, and QLAC or partial
 annuitization adjustments. The caller supplies the adjusted prior year-end
-balance. Complete primary-source captures accompany the extracted owner
+balance and the balance on the distribution date. Complete primary-source captures accompany the extracted owner
 table rows in `parameters.json`; `build_parameters.py` reproduces them.
 
 ## Applicable ages and the historical holdout
@@ -54,6 +54,12 @@ first payment until the following April does not reduce either year's
 obligation. The 2020 waiver of certain unpaid first-2019 payments is a
 payment-timing rule outside this function, rather than a change to the
 2019 obligation.
+
+The amount is the prior year-end balance divided by the divisor, and it
+never exceeds the entire account balance on the date of the distribution.
+TD 8987 states that cap in 26 CFR 1.401(a)(9)-5 A-1(a), and TD 10001 in
+1.401(a)(9)-5(a)(1). The function requires that balance from the caller
+and assumes the owner takes the year's amount in one distribution.
 
 Roth IRAs have no owner lifetime RMD (IRC 408A(c)(4), also captured by
 the early-distribution sublayer). SECURE 2.0 §325 exempts designated Roth

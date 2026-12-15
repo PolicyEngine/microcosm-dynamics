@@ -1,11 +1,12 @@
 """Owner lifetime RMD rules, without fitted parameters or population data.
 
-Invariants: RMDs lie between zero and the prior year-end balance; the
-reciprocal divisor never falls with age within a table except for the
-explicitly named, disputed literal-CFR cell at owner 97/spouse 20;
-the IRS-publication reading restores monotonicity there; applicable age
-never falls with birth year; lifetime-exempt accounts always owe zero;
-unsupported years, ages, account types and unresolved choices raise.
+Invariants: RMDs lie between zero and both the prior year-end balance
+and the balance on the distribution date; the reciprocal divisor never
+falls with age within a table except for the explicitly named, disputed
+literal-CFR cell at owner 97/spouse 20; the IRS-publication reading
+restores monotonicity there; applicable age never falls with birth year;
+lifetime-exempt accounts always owe zero; unsupported years, ages,
+account types and unresolved choices raise.
 
 Coverage: distribution years 2003 onward under the captured law, owner
 ages 0--120, table owner ages 70--120 before 2022 (72--120 thereafter),
@@ -18,7 +19,9 @@ payment to the following year's obligation. See the versioned research
 note for the 2017--2023 holdout history and the unresolved 1959 cohort.
 
 Sources: 26 USC 401(a)(9)(C), (I); SECURE Act section 114; SECURE 2.0
-sections 107 and 325; 26 CFR 1.401(a)(9)-9 (TD 8987 and TD 9930).
+sections 107 and 325; 26 CFR 1.401(a)(9)-5 A-1(a) (TD 8987) and
+1.401(a)(9)-5(a)(1) (TD 10001); 26 CFR 1.401(a)(9)-9 (TD 8987 and
+TD 9930).
 """
 
 from __future__ import annotations
@@ -65,6 +68,16 @@ def _integer(value: int, name: str, minimum: int, maximum: int) -> int:
 def _flag(value: bool, name: str) -> None:
     if type(value) is not bool:
         raise ValueError(f"{name} must be bool")
+
+
+def _balance(value: float, name: str) -> None:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0
+    ):
+        raise ValueError(f"{name} must be a finite nonnegative number")
 
 
 def _dob(value: date) -> None:
@@ -234,6 +247,7 @@ def required_minimum_distribution(
     account_type: AccountType | str,
     *,
     birth_date: date,
+    distribution_date_balance: float,
     spouse_age: int | None = None,
     sole_spouse_beneficiary: bool = False,
     retirement_year: int | None = None,
@@ -247,6 +261,14 @@ def required_minimum_distribution(
 ) -> float:
     """Compute the owner's distribution-year obligation without rounding.
 
+    Treasury never lets the amount exceed the entire account balance on
+    the date of the distribution (26 CFR 1.401(a)(9)-5(a)(1); A-1(a) of
+    TD 8987's version). Pass that balance, measured just before the
+    distribution, as distribution_date_balance. The function assumes the
+    owner takes the year's amount in one distribution. For a first-year
+    amount taken by the following April 1, that date falls in the
+    following year.
+
     The 2009 and 2020 statutory DC/IRA waivers return zero. This function
     covers the obligation for the specified distribution year; the 2020
     waiver of unpaid first-2019 RMDs due April 2020 is a payment-timing
@@ -259,12 +281,8 @@ def required_minimum_distribution(
         raise ValueError(
             "age must equal birthday age in the distribution year"
         )
-    if isinstance(prior_year_end_balance, bool) or not isinstance(
-        prior_year_end_balance, (int, float)
-    ):
-        raise ValueError("balance must be a finite nonnegative number")
-    if not math.isfinite(prior_year_end_balance) or prior_year_end_balance < 0:
-        raise ValueError("balance must be a finite nonnegative number")
+    _balance(prior_year_end_balance, "prior_year_end_balance")
+    _balance(distribution_date_balance, "distribution_date_balance")
     # Validate even arguments that an exemption or waiver will render unused.
     _flag(sole_spouse_beneficiary, "sole_spouse_beneficiary")
     if spouse_age is not None:
@@ -292,4 +310,4 @@ def required_minimum_distribution(
         sole_spouse_beneficiary=sole_spouse_beneficiary,
         historical_joint_table_reading=historical_joint_table_reading,
     )
-    return prior_year_end_balance / divisor
+    return min(prior_year_end_balance / divisor, distribution_date_balance)

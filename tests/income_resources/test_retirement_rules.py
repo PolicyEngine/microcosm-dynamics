@@ -118,6 +118,7 @@ def test_irs_owner_examples(year, spouse, divisor, rounded):
         year,
         "traditional_ira",
         birth_date=date(year - 75, 5, 1),
+        distribution_date_balance=100_000,
         spouse_age=spouse,
         sole_spouse_beneficiary=True,
     )
@@ -135,6 +136,7 @@ def test_irs_2013_justin_example():
                 2013,
                 "traditional_ira",
                 birth_date=date(1943, 6, 15),
+                distribution_date_balance=38_400,
             )
         )
         == 1401
@@ -147,6 +149,7 @@ def test_irs_2013_justin_example():
                 2014,
                 "traditional_ira",
                 birth_date=date(1943, 6, 15),
+                distribution_date_balance=34_800,
             )
         )
         == 1313
@@ -193,6 +196,7 @@ def test_disputed_historical_joint_cell_requires_named_reading():
             100_000,
             account_type="traditional_ira",
             birth_date=date(1922, 1, 1),
+            distribution_date_balance=100_000,
             **invented_args,
         )
 
@@ -219,6 +223,7 @@ def test_statutory_waivers(year):
             year,
             "traditional_ira",
             birth_date=date(year - 80, 1, 1),
+            distribution_date_balance=100_000,
         )
         == 0
     )
@@ -233,6 +238,7 @@ def test_designated_roth_transition_preserves_2023_obligation():
             2023,
             "designated_roth",
             birth_date=date(1950, 1, 1),
+            distribution_date_balance=100_000,
             retirement_year=2023,
         )
         > 0
@@ -244,15 +250,23 @@ def test_designated_roth_transition_preserves_2023_obligation():
             2024,
             "designated_roth",
             birth_date=date(1950, 1, 1),
+            distribution_date_balance=100_000,
             retirement_year=2023,
         )
         == 0
     )
 
 
+INVENTED_BALANCES = st.one_of(
+    st.floats(min_value=0, max_value=1e15, allow_nan=False),
+    st.integers(0, 2**63),
+)
+
+
 @settings(deadline=None)
 @given(
-    st.floats(min_value=0, max_value=1e15, allow_nan=False),
+    INVENTED_BALANCES,
+    INVENTED_BALANCES,
     st.integers(2003, 2100),
     st.integers(0, 120),
     st.sampled_from(list(AccountType)),
@@ -260,8 +274,15 @@ def test_designated_roth_transition_preserves_2023_obligation():
     st.booleans(),
 )
 def test_rmd_bounded_and_exempt(
-    invented_balance, year, age, account, spouse, sole
+    invented_balance,
+    invented_distribution_balance,
+    year,
+    age,
+    account,
+    spouse,
+    sole,
 ):
+    """Zero, the prior balance and the distribution-date balance bound it."""
     if account == AccountType.DESIGNATED_ROTH and year < 2006:
         with pytest.raises(ValueError):
             lifetime_rmd_exempt(year, account)
@@ -272,6 +293,7 @@ def test_rmd_bounded_and_exempt(
         year,
         account,
         birth_date=date(year - age, 1, 1),
+        distribution_date_balance=invented_distribution_balance,
         retirement_year=year,
         birth1959="irs_proposed_73",
         spouse_age=spouse,
@@ -279,8 +301,80 @@ def test_rmd_bounded_and_exempt(
         historical_joint_table_reading="irs_publication_63_0",
     )
     assert 0 <= result <= invented_balance
+    assert result <= invented_distribution_balance
     if lifetime_rmd_exempt(year, account):
         assert result == 0
+
+
+@pytest.mark.parametrize(
+    "invented_distribution_balance,expected",
+    [
+        (0, 0),
+        (1_000, 1_000),
+        (100_000 / 24.6 - 0.01, 100_000 / 24.6 - 0.01),
+        (100_000 / 24.6, 100_000 / 24.6),
+        (100_000 / 24.6 + 0.01, 100_000 / 24.6),
+        (250_000, 100_000 / 24.6),
+    ],
+)
+def test_distribution_date_balance_caps_the_amount(
+    invented_distribution_balance, expected
+):
+    """26 CFR 1.401(a)(9)-5(a)(1), TD 10001; TD 8987 -5 A-1(a).
+
+    The amount never exceeds the entire account balance on the date of
+    the distribution. A larger balance that day doesn't raise it.
+    """
+    assert (
+        required_minimum_distribution(
+            100_000,
+            75,
+            2026,
+            "traditional_ira",
+            birth_date=date(1951, 5, 1),
+            distribution_date_balance=invented_distribution_balance,
+        )
+        == expected
+    )
+
+
+@settings(deadline=None)
+@given(
+    INVENTED_BALANCES,
+    INVENTED_BALANCES,
+    st.integers(2003, 2100).filter(lambda year: year not in (2009, 2020)),
+    st.integers(75, 120),
+    st.integers(0, 120),
+    st.booleans(),
+)
+def test_distribution_date_cap_differential(
+    invented_balance, invented_distribution_balance, year, age, spouse, sole
+):
+    """When an amount is due, it is the lesser of quotient and balance."""
+    reading = "irs_publication_63_0"
+    quotient = invented_balance / rmd_divisor(
+        year,
+        age,
+        spouse_age=spouse,
+        sole_spouse_beneficiary=sole,
+        historical_joint_table_reading=reading,
+    )
+    result = required_minimum_distribution(
+        invented_balance,
+        age,
+        year,
+        "traditional_ira",
+        birth_date=date(year - age, 1, 1),
+        distribution_date_balance=invented_distribution_balance,
+        birth1959="statutory_75",
+        spouse_age=spouse,
+        sole_spouse_beneficiary=sole,
+        historical_joint_table_reading=reading,
+    )
+    if invented_distribution_balance < quotient:
+        assert result == invented_distribution_balance
+    else:
+        assert result == quotient
 
 
 @settings(deadline=None)
@@ -340,6 +434,7 @@ def test_balance_divisor_differential(year, age):
         year,
         "traditional_ira",
         birth_date=date(year - age, 1, 1),
+        distribution_date_balance=invented_balance,
         birth1959="irs_proposed_73",
     )
     beginning = required_beginning_date(
@@ -396,6 +491,12 @@ def test_account_refusals(account):
         {"prior_year_end_balance": float("nan")},
         {"prior_year_end_balance": True},
         {"prior_year_end_balance": "100"},
+        {"distribution_date_balance": -1},
+        {"distribution_date_balance": float("inf")},
+        {"distribution_date_balance": float("nan")},
+        {"distribution_date_balance": True},
+        {"distribution_date_balance": "100"},
+        {"distribution_date_balance": None},
         {"age": 74},
         {"birth_date": "1951-01-01"},
         {"birth_date": date(1799, 1, 1)},
@@ -419,18 +520,41 @@ def test_rmd_invalid_arguments_refuse(change):
         year=2026,
         account_type="traditional_ira",
         birth_date=date(1951, 1, 1),
+        distribution_date_balance=100_000,
     )
     with pytest.raises(ValueError):
         required_minimum_distribution(**(invented | change))
 
 
-def test_exemption_does_not_hide_invalid_inputs():
-    with pytest.raises(ValueError):
+def test_distribution_date_balance_has_no_default():
+    """A caller can't forget the cap: leaving the balance out raises."""
+    with pytest.raises(TypeError, match="distribution_date_balance"):
         required_minimum_distribution(
-            100,
+            100_000,
             75,
             2026,
-            "roth_ira",
+            "traditional_ira",
             birth_date=date(1951, 1, 1),
-            spouse_age=-1,
         )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"spouse_age": -1},
+        {"prior_year_end_balance": -1},
+        {"distribution_date_balance": -1},
+    ],
+)
+def test_exemption_does_not_hide_invalid_inputs(change):
+    invented = dict(
+        prior_year_end_balance=100,
+        age=75,
+        year=2026,
+        account_type="roth_ira",
+        birth_date=date(1951, 1, 1),
+        distribution_date_balance=100,
+    )
+    assert required_minimum_distribution(**invented) == 0
+    with pytest.raises(ValueError):
+        required_minimum_distribution(**(invented | change))

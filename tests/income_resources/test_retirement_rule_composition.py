@@ -55,7 +55,12 @@ def test_lifetime_rmd_exemption_does_not_imply_ssi_resource_exclusion():
     """IRC408A(c)(4) and POMS SI01120.210 B ask different questions."""
     assert (
         required_minimum_distribution(
-            10_000, 75, 2026, AccountType.ROTH_IRA, birth_date=date(1951, 1, 1)
+            10_000,
+            75,
+            2026,
+            AccountType.ROTH_IRA,
+            birth_date=date(1951, 1, 1),
+            distribution_date_balance=10_000,
         )
         == 0
     )
