@@ -67,6 +67,7 @@ from populace_dynamics.open_population.exits import (
     _ExitAdapter,
     require_emigration_compatible,
 )
+from populace_dynamics.open_population.relational import ExitAwareMaritalStep
 from populace_dynamics.open_population.schedule import (
     prepare_scheduled_entries,
 )
@@ -332,6 +333,11 @@ def _project(
     )
     ledger = EventLedger()
     exit_step = _ExitAdapter(modules.mortality, ledger, emigration_hazard)
+    marital_core = modules.marital_core
+    fertility = modules.fertility
+    if isinstance(marital_core, ExitAwareMaritalStep):
+        marital_core = marital_core.bind(ledger)
+        fertility = marital_core.adopting(fertility)
     transitions: list[AnnualTransition] = []
     # The accountants read only these columns (accounting.py:690–703;
     # accounting_history.py:152–159). Retain only their stock snapshots.
@@ -396,10 +402,8 @@ def _project(
         initialize=None,
         mortality=streamed(mortality),
         aging=streamed(_fixed_stock(modules.aging)),
-        marital_core=streamed(
-            _fixed_stock(modules.marital_core, marital=True)
-        ),
-        fertility=streamed(BirthEntryAdapter(modules.fertility, ledger)),
+        marital_core=streamed(_fixed_stock(marital_core, marital=True)),
+        fertility=streamed(BirthEntryAdapter(fertility, ledger)),
         disability=streamed(_fixed_stock(modules.disability)),
         earnings=streamed(_fixed_stock(modules.earnings)),
         claiming=streamed(_fixed_stock(modules.claiming)),
