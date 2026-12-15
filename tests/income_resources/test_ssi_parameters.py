@@ -829,24 +829,79 @@ def test_invented_rounded_subclass_refuses(monthly):
     )
 
 
+class InventedDoubledInteger(int):
+    numerator = property(lambda self: 2 * int(self))
+
+
+class InventedDoubledFraction(Fraction):
+    numerator = property(lambda self: 2 * super().numerator)
+
+
+class InventedDoubledDecimal(Decimal):
+    def as_integer_ratio(self):
+        numerator, denominator = super().as_integer_ratio()
+        return 2 * numerator, denominator
+
+
+class InventedText(str):
+    pass
+
+
 @pytest.mark.parametrize(
-    "base, value, expected",
+    "exact",
     [
-        (InventedInteger, 1200, Fraction(1200)),
-        (str, "12.50", Fraction(25, 2)),
-        (Decimal, "12.50", Fraction(25, 2)),
-        (Fraction, "12/5", Fraction(12, 5)),
+        InventedDoubledInteger,
+        InventedDoubledFraction,
+        InventedDoubledDecimal,
+        InventedText,
     ],
 )
-def test_invented_exact_subclasses_become_plain_fractions(
-    base, value, expected
-):
-    class InventedExact(base):
-        pass
+@given(value=st.integers(min_value=1, max_value=1_000_000))
+@example(value=1200)
+@settings(deadline=None, derandomize=True)
+def test_invented_exact_subclass_refuses(exact, value):
+    invented = exact(value)
+    if exact is not InventedText:
+        # It equals one number and converts to another.
+        assert invented == value
+        assert Fraction(invented) == 2 * value
+    assert_condition("INVALID_AMOUNT", ssi1.annual_amount, invented)
+    for number in (value, 2 * value):
+        assert_condition(
+            "INVALID_AMOUNT", ssi1.AnnualAmount, number // 12 * 12, invented
+        )
+    assert_condition("INVALID_PERCENTAGE", invented_step, invented)
+    assert_condition(
+        "INVALID_PERCENTAGE", ssi1.COLAStep, 2026, 1, "wage", invented
+    )
 
-    result = ssi1._exact(InventedExact(value), "INVALID_AMOUNT")
-    assert type(result) is Fraction
-    assert result == expected
+
+@pytest.mark.parametrize("basis", list(ssi1.COLABasis))
+def test_invented_basis_subclass_refuses(basis):
+    assert ssi1.COLAStep(2026, 1, basis.value, 1).basis is basis
+    assert_condition(
+        "INVALID_BASIS",
+        ssi1.COLAStep,
+        2026,
+        1,
+        InventedText(basis.value),
+        1,
+    )
+
+
+@pytest.mark.parametrize("name", ["state", "claimant_type", "code"])
+def test_invented_chart_name_subclass_refuses(name, tmp_path):
+    names = {"state": "California", "claimant_type": "individual", "code": "A"}
+    names[name] = InventedText(names[name])
+    # The empty root shows that the refusal comes before any file is read.
+    assert_condition(
+        "STATE_SUPPLEMENT_UNAVAILABLE",
+        ssi1.frozen_state_supplements,
+        last_realized_year=2026,
+        year=2027,
+        root=tmp_path,
+        **names,
+    )
 
 
 @given(st.integers())

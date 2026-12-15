@@ -30,8 +30,10 @@ Invariants, checked by examples, Hypothesis and captured-source replays:
   years, bases, missing CPI inputs and discontinuous paths refuse by name;
   no required argument falls back to a default.
 * SSI1 accepts its own records by exact type, and groups of them only as
-  tuples. Years and rounded annual dollars are plain integers. Subclasses
-  could change derived values.
+  tuples. Years and rounded annual dollars are plain integers. Other
+  amounts and percentages are plain int, str, Decimal or Fraction values,
+  and names are plain text. A subclass could change a derived value, or
+  equal one number and convert to another.
 * The SSI0 adapter requires ProjectedParameters with finite monthly rates.
   Its keys equal SSI0's certified OVERRIDABLE_PARAMETERS. FBR and
   income exclusions use monthly dollars, resources use stock dollars, and
@@ -100,9 +102,7 @@ class ParameterError(ValueError):
 
 
 def _exact(value: Exact, condition: str) -> Fraction:
-    if isinstance(value, bool) or not isinstance(
-        value, (int, str, Decimal, Fraction)
-    ):
+    if type(value) not in (int, str, Decimal, Fraction):
         raise ParameterError(condition, "Supply a finite exact value")
     if isinstance(value, Decimal) and not value.is_finite():
         raise ParameterError(condition, "Supply a finite exact value")
@@ -154,9 +154,11 @@ class COLAStep:
         object.__setattr__(
             self, "percentage", _exact(self.percentage, "INVALID_PERCENTAGE")
         )
+        if type(self.basis) not in (str, COLABasis):
+            raise ParameterError("INVALID_BASIS", "Name CPI or wage")
         try:
             basis = COLABasis(self.basis)
-        except (ValueError, TypeError) as exc:
+        except ValueError as exc:
             raise ParameterError("INVALID_BASIS", "Name CPI or wage") from exc
         object.__setattr__(self, "basis", basis)
         if self.cpi_percentage is None:
@@ -408,7 +410,7 @@ def frozen_state_supplements(
     Cells retain their original year, missing values, footnotes and dates.
     """
     _supplement_years(last_realized_year, year)
-    if not all(isinstance(v, str) and v for v in (state, claimant_type, code)):
+    if not all(type(v) is str and v for v in (state, claimant_type, code)):
         raise ParameterError(
             "STATE_SUPPLEMENT_UNAVAILABLE", "Name a chart/code"
         )
