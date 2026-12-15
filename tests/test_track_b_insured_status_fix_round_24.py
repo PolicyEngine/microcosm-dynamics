@@ -44,7 +44,9 @@ NO_POSSIBLE = "no possible insured disabled quarter"
 UNDECIDED = "Unknown earnings decide a listed prior's support"
 BOUNDARY_CAP = "More than 4096 boundary assignments"
 BOUNDARY_GUARD = "A completion may have more than 4096 boundary assignments"
-COMPLETION_CAP = "More than 4096 completions decide a listed prior's support"
+COMPLETION_CAP = (
+    "Checking a listed prior's support needs more than 4096 completions"
+)
 PROPERTY = settings(max_examples=25, deadline=None, derandomize=True)
 MONTH = date(2006, 1, 1)
 

@@ -2173,6 +2173,10 @@ def _refuse_boundary_completions(person, lower, upper):
         )
 
 
+# RS00301.480 A: 20 of 40 in a quarter through September 1960 excludes B.1.
+_B1_EXCLUSION_HORIZON = date(1960, 7, 1)
+
+
 def _refuse_incoherent_priors(person, lower, upper, month, exit_month):
     """Refuse by name where no one placement begins every listed prior.
 
@@ -2182,23 +2186,79 @@ def _refuse_incoherent_priors(person, lower, upper, month, exit_month):
     QC late in that year for its 20 of 40. SSA assigns each annual QC to one
     quarter (RS 00301.230 B; Act 213(a)(2)(B)), so such a record omits a
     fact, as a prior no placement supports does (``_prior_basis``). An input
-    error therefore needs, on every completion of the years open through the
-    last prior's start, one placement that begins every listed prior at once.
-
-    The search fixes each year whose placement can move some prior's first
-    quarter (``_prior_sensitive_years``), and for a prior RS 00301.480 B.1
-    may begin, each year from 1951 through its start, as
-    ``_pre1956_counts_on_every_placement`` does. A year after the last
-    start moves no prior's first quarter, and upper credits speak for every
-    completion of it, as in ``_refuse_undecided_priors``. One prior needs no
-    more than its own checks. Where only some completions have such a
+    error therefore needs, on every completion of the years the search
+    reads, one placement that begins every listed prior at once
+    (``_joint_placements``). Where only some completions have such a
     placement, UNKNOWN earnings decide; where none does, or more than 4096
     fillings would be tried, the rule refuses by name and the row keeps its
-    weight.
+    weight. One prior needs no more than its own checks.
+    """
+    supported = _joint_placements(person, lower, upper, month, exit_month)
+    if supported is None or all(supported):
+        return
+    if any(supported):
+        _refuse(
+            InsuredUnsupportedReason.UNKNOWN_EARNINGS,
+            "Unknown earnings decide whether one placement begins every "
+            "listed prior",
+        )
+    _refuse(
+        InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
+        "No one annual placement begins every listed prior",
+    )
+
+
+def _lower_credits_decide(person, lower, upper):
+    """Whether a placement that begins every listed prior on lower credits
+    begins every one on each completion.
+
+    Every basis of an ordinary prior from 1956 asks for counts that more
+    credits only help (``_refuse_undecided_priors``). A completion keeps
+    lower credits' QCs and adds more, except where it fixes the quarters of
+    a pre-1978 year (``_completions``), which can put an annual QC
+    elsewhere than the lower placement did. A flag on the person can carry
+    a prior its counts don't (``_flag_carries_prior``). So a flagged record,
+    a special or pre-1956 prior, or an open pre-1978 year with annual QCs
+    on lower credits takes the full search.
+    """
+    return (
+        not person.conditions & _FULLY_INSURED_ROUTE_CONDITIONS
+        and all(
+            not period.special_insured and period.start >= date(1956, 1, 1)
+            for period in person.prior_disability_periods
+        )
+        and all(
+            lower[year][1] == 0
+            for year in upper
+            if year < 1978 and lower[year] != upper[year]
+        )
+    )
+
+
+def _joint_placements(person, lower, upper, month, exit_month):
+    """Per completion, whether one placement begins every listed prior.
+
+    ``None`` for fewer than two priors. The search fixes each year whose
+    placement can move some prior's first quarter
+    (``_prior_sensitive_years``). For a prior RS 00301.480 B.1 may begin, it
+    also fixes each year B.1 reads, 1951 through 1960: a QC from the prior's
+    start through 1960 can move a 20 of 40 through September 1960, which
+    excludes B.1 (RS 00301.480 A; ``_prior_basis``). Only 1955 through 1960
+    can hold an annual QC there, since agricultural pay is annual from 1955
+    (``_pre1978_qc_credits``) and a completion fixes each open year's
+    quarters. The search runs over the completions of the years open
+    through the last prior's start, or through 1960 where B.1 may begin a
+    prior, since more credits there can exclude it. A later year moves no
+    prior's first quarter, and no prior's test reads a 20 of 40 after its
+    start, so upper credits speak for every completion of it. Where lower
+    credits speak for every prior (``_lower_credits_decide``), a placement
+    that begins every prior on them begins every prior on each completion,
+    which keeps those QCs where it put them and adds more, so the search
+    tries lower credits first. More than 4096 fillings refuse by name.
     """
     periods = person.prior_disability_periods
     if len(periods) < 2:
-        return
+        return None
     flagged = bool(person.conditions & _FULLY_INSURED_ROUTE_CONDITIONS)
     last = max(period.start.year for period in periods)
     sensitive = _prior_sensitive_years(
@@ -2206,7 +2266,8 @@ def _refuse_incoherent_priors(person, lower, upper, month, exit_month):
     )
     for period in periods:
         if date(1952, 7, 1) <= period.start < date(1956, 1, 1):
-            sensitive |= set(range(1951, period.start.year + 1))
+            sensitive |= set(range(1951, _B1_EXCLUSION_HORIZON.year + 1))
+            last = max(last, _B1_EXCLUSION_HORIZON.year)
 
     def begins(filling, index):
         try:
@@ -2225,22 +2286,22 @@ def _refuse_incoherent_priors(person, lower, upper, month, exit_month):
             )
         return True
 
-    supported = []
     tried = 0
-    for credits in _completions(lower, upper, last):
+
+    def holds(credits):
+        nonlocal tried
         # Every quarter begun by the query month and not after death, with
         # no period's interior barred, as later worlds can place them.
         rows, _ = _world(person, credits, _qid(month), exit_month, False)
         years = sorted(y for y in sensitive if y in rows and rows[y][1])
         options = [_assignment_candidates(*rows[y]) for y in years]
-        found = False
         for choices in product(*options):
             tried += 1
             if tried > 4096:
                 _refuse(
                     InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
-                    "More than 4096 fillings decide whether one placement "
-                    "begins every listed prior",
+                    "Checking whether one placement begins every listed "
+                    "prior needs more than 4096 fillings",
                 )
             filling = dict(credits)
             filling.update(
@@ -2248,21 +2309,26 @@ def _refuse_incoherent_priors(person, lower, upper, month, exit_month):
                 for year, choice in zip(years, choices, strict=True)
             )
             if all(begins(filling, index) for index in range(len(periods))):
-                found = True
-                break
-        supported.append(found)
-    if all(supported):
-        return
-    if any(supported):
-        _refuse(
-            InsuredUnsupportedReason.UNKNOWN_EARNINGS,
-            "Unknown earnings decide whether one placement begins every "
-            "listed prior",
-        )
-    _refuse(
-        InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
-        "No one annual placement begins every listed prior",
-    )
+                return True
+        return False
+
+    if _lower_credits_decide(person, lower, upper) and holds(lower):
+        return [True]
+    return [holds(credits) for credits in _completions(lower, upper, last)]
+
+
+def _no_completion_holds_the_priors(person, lower, upper, month, exit_month):
+    """Whether the joint search proves no completion holds every prior.
+
+    False where it can't run within its caps, so the caller's own reason
+    stands.
+    """
+    try:
+        _refuse_boundary_completions(person, lower, upper)
+        supported = _joint_placements(person, lower, upper, month, exit_month)
+    except InsuredConfigurationUnsupported:
+        return False
+    return supported is not None and not any(supported)
 
 
 def _completions(lower, upper, last):
@@ -2293,7 +2359,8 @@ def _completions(lower, upper, last):
     if prod(map(len, options)) > 4096:
         _refuse(
             InsuredUnsupportedReason.UNKNOWN_EARNINGS,
-            "More than 4096 completions decide a listed prior's support",
+            "Checking a listed prior's support needs more than 4096 "
+            "completions",
         )
     for chosen in product(*options):
         yield {**upper, **dict(zip(years, chosen, strict=True))}
@@ -3489,9 +3556,22 @@ def insured_status(
                 coverage_end_month,
                 every_placement=False,
             )
-            _refuse_undecided_priors(
-                person, lower, upper, month, coverage_end_month
-            )
+            try:
+                _refuse_undecided_priors(
+                    person, lower, upper, month, coverage_end_month
+                )
+            except InsuredConfigurationUnsupported:
+                # It refuses by UNKNOWN_EARNINGS alone. A conflict on every
+                # completion outranks that: no completion of the UNKNOWN
+                # years holds every prior.
+                if _no_completion_holds_the_priors(
+                    person, lower, upper, month, coverage_end_month
+                ):
+                    _refuse(
+                        InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
+                        "No one annual placement begins every listed prior",
+                    )
+                raise
             _refuse_boundary_completions(person, lower, upper)
             _refuse_incoherent_priors(
                 person, lower, upper, month, coverage_end_month
