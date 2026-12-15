@@ -8,11 +8,13 @@ the validator checks and failure minimisation without starting the engine.
 
 import json
 import os
+import runpy
 import subprocess
 import sys
 from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import ModuleType
 from unittest.mock import patch
 
 import pytest
@@ -20,6 +22,7 @@ import yaml
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from populace_dynamics.income_resources import ssi
 from populace_dynamics.income_resources.ssi import parameters as implementation
 from scripts import ssi1_rulespec_differential as differential
 from scripts.ssi1_rulespec_differential import (
@@ -61,7 +64,10 @@ SCRIPT_PATH = (
 
 def recorded_run(recorded, name):
     run = recorded[name]
-    assert json.loads(run["stdout"]) == run["json"]
+    # Python counts 1 == True, so compare the JSON text.
+    assert json.dumps(json.loads(run["stdout"]), sort_keys=True) == json.dumps(
+        run["json"], sort_keys=True
+    )
     return run
 
 
@@ -385,6 +391,43 @@ def test_invented_stale_implementation_refuses(suffix):
             ),
         ):
             assert_invented_setup_refuses(root, env, "Installed SSI1")
+        with (
+            patch.object(
+                differential, "SOURCE", differential.SOURCE + b"#" + suffix
+            ),
+            patch.object(
+                differential,
+                "PINNED_ENGINE_SHA256",
+                sha256(engine.read_bytes()),
+            ),
+        ):
+            assert_invented_setup_refuses(root, env, "SSI1 changed")
+
+
+def test_invented_stale_bytecode_never_supplies_the_step(monkeypatch):
+    """The import may come from a cache, so the script compiles the source.
+
+    The invented stale module reports the checkout's path and ignores every
+    increase. The checked step raises an invented $1,200 by 2 percent.
+    """
+    stale = ModuleType(implementation.__name__)
+    vars(stale).update(vars(implementation))
+    stale.statutory_step = lambda amount, cola: amount
+    monkeypatch.setattr(ssi, "parameters", stale)
+    name = differential.statutory_step.__module__
+    monkeypatch.setitem(sys.modules, name, sys.modules[name])
+    script = runpy.run_path(str(SCRIPT_PATH), run_name="INVENTED_script")
+    assert script["implementation"] is stale
+    assert script["SOURCE"] == PARAMETERS_PATH.read_bytes()
+    case = script["InventedCase"](
+        "INVENTED_small_wage",
+        "generic",
+        Fraction(1200),
+        Fraction(1, 20),
+        script["COLABasis"].WAGE,
+        Fraction(2),
+    )
+    assert case.expected() == 1224
 
 
 @pytest.mark.parametrize("ci_pass", [True, False])
@@ -507,6 +550,12 @@ def test_invented_boolean_exit_refuses(code):
 @settings(deadline=None, derandomize=True, max_examples=12)
 def test_invented_contradictory_stdout_refuses(name, code, status, reason):
     run = invented_result(code, status)
+    assert recorded_run({name: run}, name) == run
+    for field in ("ci_pass", "all_passed"):
+        numeric = dict(status, **{field: int(status[field])})
+        assert numeric == status
+        with pytest.raises(AssertionError):
+            recorded_run({name: dict(run, stdout=json.dumps(numeric))}, name)
     run["stdout"] = json.dumps({"errors": [reason]})
     with pytest.raises(AssertionError):
         recorded_run({name: run}, name)

@@ -29,11 +29,13 @@ Invariants, checked by examples, Hypothesis and captured-source replays:
 * Identical arguments give identical results. Invalid amounts, percentages,
   years, bases, missing CPI inputs and discontinuous paths refuse by name;
   no required argument falls back to a default.
-* SSI1 accepts its own records by exact type, and groups of them only as
-  tuples. Years and rounded annual dollars are plain integers. Other
-  amounts and percentages are plain int, str, Decimal or Fraction values,
-  and names are plain text. A subclass could change a derived value, or
-  equal one number and convert to another.
+* SSI1 requires exact record types. Frozen supplements require tuples of
+  tables and cells. The projection accepts an iterable of COLA steps and
+  copies it into a tuple. Years and rounded annual dollars are plain
+  integers. Other amounts and percentages are plain int, str, Decimal or
+  Fraction values, and a Fraction holds two plain integers. Names, date
+  options and definitions are plain text. A subclass could change a
+  derived value, or equal one number and convert to another.
 * The SSI0 adapter requires ProjectedParameters with finite monthly rates.
   Its keys equal SSI0's certified OVERRIDABLE_PARAMETERS. FBR and
   income exclusions use monthly dollars, resources use stock dollars, and
@@ -102,14 +104,20 @@ class ParameterError(ValueError):
 
 
 def _exact(value: Exact, condition: str) -> Fraction:
-    if type(value) not in (int, str, Decimal, Fraction):
+    # Compare types by identity, because a metaclass can redefine equality.
+    if not any(type(value) is t for t in (int, str, Decimal, Fraction)):
         raise ParameterError(condition, "Supply a finite exact value")
-    if isinstance(value, Decimal) and not value.is_finite():
+    if type(value) is Decimal and not value.is_finite():
         raise ParameterError(condition, "Supply a finite exact value")
     try:
         number = Fraction(value)
     except (ValueError, ZeroDivisionError, OverflowError) as exc:
         raise ParameterError(condition, "Supply a finite exact value") from exc
+    # A Fraction keeps whatever integers built it, subclasses included.
+    top, bottom = number.numerator, number.denominator
+    if type(top) is not int or type(bottom) is not int or bottom <= 0:
+        raise ParameterError(condition, "Supply a finite exact value")
+    number = Fraction(top, bottom)
     if number < 0:
         raise ParameterError(condition, "Negative values are unsupported")
     return number
@@ -125,6 +133,13 @@ def _require_records(values: object, expected: type, condition: str) -> None:
     _require_record(values, tuple, condition)
     for value in values:
         _require_record(value, expected, condition)
+
+
+def _require_names(*values: object) -> None:
+    if not all(type(value) is str and value for value in values):
+        raise ParameterError(
+            "STATE_SUPPLEMENT_UNAVAILABLE", "Name a chart/code"
+        )
 
 
 def _year(value: int) -> int:
@@ -154,7 +169,7 @@ class COLAStep:
         object.__setattr__(
             self, "percentage", _exact(self.percentage, "INVALID_PERCENTAGE")
         )
-        if type(self.basis) not in (str, COLABasis):
+        if type(self.basis) is not str and type(self.basis) is not COLABasis:
             raise ParameterError("INVALID_BASIS", "Name CPI or wage")
         try:
             basis = COLABasis(self.basis)
@@ -364,9 +379,24 @@ class FrozenSupplementTable:
     living_arrangement_definition: str | None = field(repr=False)
 
     def __post_init__(self):
+        _require_names(self.table)
         _require_records(
             self.cells, AggregateCell, "STATE_SUPPLEMENT_UNAVAILABLE"
         )
+        _require_records(
+            self.date_options, tuple, "STATE_SUPPLEMENT_UNAVAILABLE"
+        )
+        for option in self.date_options:
+            if len(option) != 2:
+                raise ParameterError(
+                    "STATE_SUPPLEMENT_UNAVAILABLE", "Pair each name and date"
+                )
+            name, date = option
+            _require_names(name)
+            if date is not None:
+                _require_names(date)
+        if self.living_arrangement_definition is not None:
+            _require_names(self.living_arrangement_definition)
 
 
 @dataclass(frozen=True)
@@ -383,6 +413,7 @@ class FrozenSupplements:
 
     def __post_init__(self):
         _supplement_years(self.last_realized_year, self.year)
+        _require_names(self.state, self.claimant_type, self.code)
         _require_records(
             self.tables, FrozenSupplementTable, "STATE_SUPPLEMENT_UNAVAILABLE"
         )
@@ -410,10 +441,7 @@ def frozen_state_supplements(
     Cells retain their original year, missing values, footnotes and dates.
     """
     _supplement_years(last_realized_year, year)
-    if not all(type(v) is str and v for v in (state, claimant_type, code)):
-        raise ParameterError(
-            "STATE_SUPPLEMENT_UNAVAILABLE", "Name a chart/code"
-        )
+    _require_names(state, claimant_type, code)
     directory = root if root is not None else _ROOT
     # Read only D4 part 1, without loading unrelated registry fragments.
     entries = json.loads((directory / _POMS_REGISTRY).read_text())

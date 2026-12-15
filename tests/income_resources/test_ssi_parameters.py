@@ -1,5 +1,6 @@
 """SSI1 arithmetic and adapter checks using invented amounts and cases only."""
 
+from abc import ABCMeta
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from fractions import Fraction
@@ -739,7 +740,7 @@ def test_invented_path_step_subclass_refuses(percentage):
         read_seed.assert_not_called()
 
 
-@given(st.text())
+@given(st.text(min_size=1))
 @example("INVENTED")
 @settings(deadline=None, derandomize=True)
 def test_invented_table_subclass_refuses(name):
@@ -876,6 +877,94 @@ def test_invented_exact_subclass_refuses(exact, value):
     )
 
 
+class InventedSticky(int):
+    """An integer that a Fraction keeps, and that doubles in a product."""
+
+    numerator = property(lambda self: self)
+
+    def __mul__(self, other):
+        return 2 * int(self) * other
+
+
+class InventedStickyDenominator(int):
+    denominator = property(lambda self: InventedInteger(1))
+
+
+class InventedZeroDenominator(int):
+    denominator = property(lambda self: 0)
+
+
+class InventedNegativeDenominator(int):
+    denominator = property(lambda self: -1)
+
+
+@pytest.mark.parametrize(
+    "component",
+    [
+        InventedSticky,
+        InventedStickyDenominator,
+        InventedZeroDenominator,
+        InventedNegativeDenominator,
+    ],
+)
+@given(value=st.integers(min_value=1, max_value=1_000_000))
+@example(value=1200)
+@settings(deadline=None, derandomize=True)
+def test_invented_fraction_components_refuse(component, value):
+    """``Fraction`` itself is exact, and an integer inside it is not."""
+    invented = Fraction(component(value))
+    assert type(invented) is Fraction
+    for refuse in (
+        lambda: ssi1.annual_amount(invented),
+        lambda: ssi1.AnnualAmount(value // 12 * 12, invented),
+    ):
+        assert_condition("INVALID_AMOUNT", refuse)
+    for refuse in (
+        lambda: invented_step(invented),
+        lambda: ssi1.COLAStep(2026, 1, "wage", invented),
+    ):
+        assert_condition("INVALID_PERCENTAGE", refuse)
+
+
+class InventedHalved(int):
+    denominator = property(lambda self: 2)
+
+
+def test_invented_unreduced_fraction_is_reduced():
+    """``Fraction`` keeps 1200/2 as built, which doesn't equal 600."""
+    invented = Fraction(InventedHalved(1200))
+    assert invented != 600
+    assert ssi1.annual_amount(invented) == ssi1.AnnualAmount(600, 600)
+
+
+class InventedEqualType(ABCMeta):
+    """Python treats a class of this kind as equal to every other class."""
+
+    __hash__ = ABCMeta.__hash__
+
+    def __eq__(cls, other):
+        return True
+
+
+def invented_equal_class(base):
+    return InventedEqualType("InventedEqual", (base,), {})
+
+
+@pytest.mark.parametrize("base", [int, str, Decimal, Fraction])
+def test_invented_equal_type_refuses(base):
+    """The checks compare types by identity, which no class can redefine."""
+    equal = invented_equal_class(base)
+    assert equal == base and equal is not base
+    assert_condition("INVALID_AMOUNT", ssi1.annual_amount, equal("1200"))
+    assert_condition("INVALID_PERCENTAGE", invented_step, equal("2"))
+
+
+@pytest.mark.parametrize("basis", list(ssi1.COLABasis))
+def test_invented_equal_basis_type_refuses(basis):
+    invented = invented_equal_class(str)(basis.value)
+    assert_condition("INVALID_BASIS", ssi1.COLAStep, 2026, 1, invented, 1)
+
+
 @pytest.mark.parametrize("basis", list(ssi1.COLABasis))
 def test_invented_basis_subclass_refuses(basis):
     assert ssi1.COLAStep(2026, 1, basis.value, 1).basis is basis
@@ -902,6 +991,54 @@ def test_invented_chart_name_subclass_refuses(name, tmp_path):
         root=tmp_path,
         **names,
     )
+
+
+INVENTED_INVALID_NAMES = [1, None, "", b"A", InventedText("A")]
+
+
+@pytest.mark.parametrize("name", ["state", "claimant_type", "code"])
+@pytest.mark.parametrize("invalid", INVENTED_INVALID_NAMES)
+def test_invented_supplement_record_names_refuse(name, invalid):
+    """The record takes the same names as the function that builds it."""
+    record = invented_supplements()
+    assert_condition(
+        "STATE_SUPPLEMENT_UNAVAILABLE", replace, record, **{name: invalid}
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"table": invalid} for invalid in INVENTED_INVALID_NAMES]
+    + [
+        {"living_arrangement_definition": invalid}
+        for invalid in INVENTED_INVALID_NAMES
+        if invalid is not None
+    ]
+    + [
+        {"date_options": ((invalid, "2026-01-01"),)}
+        for invalid in INVENTED_INVALID_NAMES
+    ]
+    + [
+        {"date_options": (("INVENTED", invalid),)}
+        for invalid in INVENTED_INVALID_NAMES
+        if invalid is not None
+    ]
+    + [
+        {"date_options": [("INVENTED", None)]},
+        {"date_options": (["INVENTED", None],)},
+        {"date_options": (("INVENTED",),)},
+        {"date_options": (("INVENTED", None, None),)},
+    ],
+)
+def test_invented_supplement_table_text_refuses(change):
+    table = ssi1.FrozenSupplementTable(
+        "INVENTED",
+        (),
+        (("INVENTED first", "2026-01-01"), ("INVENTED second", None)),
+        "INVENTED definition",
+    )
+    assert replace(table, living_arrangement_definition=None).cells == ()
+    assert_condition("STATE_SUPPLEMENT_UNAVAILABLE", replace, table, **change)
 
 
 @given(st.integers())
@@ -1079,6 +1216,38 @@ def test_invented_seed_table_structure_changes_refuse(problem):
         pytest.raises(TableStructureError),
     ):
         evidence.seed_unrounded(2026)
+
+
+class InventedShiftedYear(int):
+    """It equals 2026 and picks the 2027 column."""
+
+    def __sub__(self, other):
+        return 2
+
+
+@pytest.mark.parametrize(
+    "reader", [ssi1.seed_unrounded, evidence.seed_unrounded]
+)
+@pytest.mark.parametrize(
+    "year",
+    [
+        InventedShiftedYear(2026),
+        invented_equal_class(int)(2026),
+        True,
+        2026.0,
+        "2026",
+        2025,
+        2028,
+    ],
+)
+def test_invented_seed_year_refuses_before_reading(reader, year):
+    with (
+        patch.object(
+            evidence, "_document", side_effect=AssertionError("read a capture")
+        ),
+        pytest.raises(ValueError, match="SSI1_SEED_YEAR_UNAVAILABLE"),
+    ):
+        reader(year)
 
 
 def test_invented_missing_source_note_refuses():

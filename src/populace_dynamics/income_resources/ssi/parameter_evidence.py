@@ -185,11 +185,7 @@ def seed_unrounded(
     year: int, *, root: Path | None = None
 ) -> dict[str, Fraction]:
     """Read each series' published annual carry for explicit 2026 or 2027."""
-    if (
-        isinstance(year, bool)
-        or not isinstance(year, int)
-        or year not in (2026, 2027)
-    ):
+    if type(year) is not int or year not in (2026, 2027):
         raise ValueError("SSI1_SEED_YEAR_UNAVAILABLE")
     document = _document("ssa_ssi_determination_wayback.html", root)
     tables = [

@@ -5,9 +5,10 @@ Expected annual amounts come from SSI1's exact statutory step. Agreement is
 diagnostic: it does not certify the independent encoding. The recorded hashes
 bind both implementations, this generator, the pinned engine executable,
 and all generated cases. Before case generation the engine must match its
-approved commit and build digest, and the imported SSI1 must match the
-checkout byte for byte. CI reads the recorded artifact without requiring
-Axiom or access to its repositories.
+approved commit and build digest, and the installed SSI1 must match the
+checkout byte for byte. The script compiles the checkout's source itself, so
+Python's bytecode cache never supplies the step it records. CI reads the
+recorded artifact without requiring Axiom or access to its repositories.
 
 Run with AXIOM_ENCODE_BIN and AXIOM_RULES_ENGINE_BIN_DIR explicitly set. The
 validator uses the real engine, no API-key variables, and no paid API calls.
@@ -29,20 +30,17 @@ import json
 import os
 import random
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 from populace_dynamics.income_resources.ssi import parameters as implementation
-
-COLABasis = implementation.COLABasis
-COLAStep = implementation.COLAStep
-annual_amount = implementation.annual_amount
-statutory_step = implementation.statutory_step
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 CAPTURE_ROOT = (
@@ -52,6 +50,26 @@ PARAMETERS_PATH = (
     REPOSITORY_ROOT
     / "src/populace_dynamics/income_resources/ssi/parameters.py"
 )
+
+
+def _compiled(source: bytes) -> ModuleType:
+    """Run SSI1's source bytes beside its package, without the cache."""
+    checked = ModuleType(f"{implementation.__package__}._checked_ssi1")
+    checked.__package__ = implementation.__package__
+    checked.__file__ = str(PARAMETERS_PATH)
+    # Dataclasses look up the module that defines them by name.
+    sys.modules[checked.__name__] = checked
+    code = compile(source, checked.__file__, "exec", dont_inherit=True)
+    exec(code, vars(checked))
+    return checked
+
+
+SOURCE = PARAMETERS_PATH.read_bytes()
+_checked = _compiled(SOURCE)
+COLABasis = _checked.COLABasis
+COLAStep = _checked.COLAStep
+annual_amount = _checked.annual_amount
+statutory_step = _checked.statutory_step
 MODULE_NAME = "rulespec_1382f_a.yaml"
 MODULE_SHA256 = (
     "502268310fe317b035772003201f91a2006fab334630e90ead5b2cc591433048"
@@ -494,6 +512,8 @@ def run_differential(
     source = Path(implementation.__file__).read_bytes()
     if source != PARAMETERS_PATH.read_bytes():
         raise DifferentialSetupError("Installed SSI1 differs from checkout")
+    if source != SOURCE:
+        raise DifferentialSetupError("SSI1 changed after the script began")
     module = pinned_module_bytes(capture_root)
     cases = generated_cases()
     tests = generated_test_bytes(cases)
@@ -503,7 +523,7 @@ def run_differential(
         "generated_utc": datetime.now(timezone.utc).isoformat(),
         "rulespec_us_commit": RULESPEC_COMMIT,
         "rulespec_module_sha256": sha256(module),
-        "parameters_sha256": sha256(source),
+        "parameters_sha256": sha256(SOURCE),
         "generator_sha256": sha256(Path(__file__).read_bytes()),
         "generated_test_sha256": sha256(tests),
         "generated_case_count": len(cases),
