@@ -3967,19 +3967,19 @@ a quarter before which no prior can start with those credits. Where the worker
 declares a fully insured route or `_aggregate_establishment_possible` finds
 one, the proof uses her birth quarter. Otherwise the proof searches from her
 first QC to the earlier of the onset and horizon quarters for the first quarter
-by which her QCs meet the fully insured requirement, and where none in that
-range does, it sets no `earliest`. It doesn't check that a prior starting at
+by which her QCs meet the fully insured requirement. If no quarter qualifies,
+the proof leaves `earliest` unset. It doesn't check that a prior starting at
 `earliest` could end before the onset. From `earliest` on, the proof keeps
 every QC and the quarter it tests on the clock and drops the other uncredited
 quarters, and without an `earliest` it keeps them all. Since round 23 the proof
 also drops an uncredited onset quarter when it tests that quarter and a prior
 can end there.
 
-We test two readings for periods longer than 40 counted quarters. The Act
-asks for QCs in half of the whole period. In the capped reading, 404.130(d)(2)
-requires 20 QCs in the last 40 counted quarters, though its text doesn't say
-which 40. The rule doesn't apply a third parse, 20 QCs anywhere in the period,
-until Max rules on d1920.
+We test two readings for periods longer than 40 counted quarters. Under the
+Act, the worker needs QCs in half of the whole period. In the capped reading,
+she needs 20 QCs in the last 40 counted quarters under 404.130(d)(2), though
+its text doesn't say which 40. `insured_status` doesn't apply a third parse, 20
+QCs anywhere in the period, until Max rules on d1920.
 
 `test_unknown_prior_history_keeps_its_row_on_the_whole_period` had an August
 1975 onset, so a prior could end on July 31, and the proof dropped 1975Q3 when
@@ -4000,8 +4000,7 @@ through 1976Q2. A special prior could start by 1974Q4, before age 31, so at
 raises `InvalidFamilyInput` on this record, and this test fails under
 `proof_keeps_last_40` again.
 
-In round 25 we changed only the test, this note and the mutation record. To
-replay `proof_keeps_last_40`, follow `round_25_replay` in
+To replay `proof_keeps_last_40`, follow `round_25_replay` in
 `track_b_insured_status_mutations.json`. We'll run round 26 with round 24's 135
 mutations and every round 17 and 18 mutation that still has code to target,
 `proof_keeps_last_40` among them.
