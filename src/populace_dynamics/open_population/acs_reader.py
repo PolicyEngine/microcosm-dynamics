@@ -8,13 +8,16 @@ only for scoring. We check these declarations and the bytes. The caller
 owns the registration, lock authenticity and one-shot scoring. This reader
 accepts no callbacks and assumes ordinary, stable inputs and local paths.
 
-Use rectangular UTF-8 CSV with unique named columns. Map exact text codes
-before conversion. Only an explicit mapping to "" can mark a missing entry
-year. Use signed 64-bit decimal integers for age and reported year. Age
-must be nonnegative. An ID column of decimal integers sorts numerically
-(signed or unsigned 64-bit). Other ID columns sort as nonblank text.
-Supply finite binary64 weights and nonblank text for other concepts. A
-person weight is never negative. A replicate weight can be, because the
+Use rectangular UTF-8 CSV with unique named columns. Each field, including
+an undeclared one, may contain up to csv.field_size_limit() characters.
+Map exact text codes before conversion. Only an explicit mapping to "" can
+mark a missing entry year. Use signed 64-bit decimal integers for age and
+reported year. Age must be nonnegative. An ID column of decimal integers
+sorts numerically (signed or unsigned 64-bit). Other IDs sort as nonblank text.
+Supply nonblank text for other concepts and finite binary64 weights.
+Integer arrays and weight tokens matching [+-]?[0-9]+ after any translation
+must convert exactly. Decimal and exponent tokens round to the nearest
+binary64 value. Only replicate weights may be negative because the
 Census Bureau subtracts group quarters estimates from population totals
 and lets negative replicate cells stand ("PUMS Accuracy of the Data
 (2013)", pp. 12-13). Census ships the nation's person records in two files,
@@ -229,6 +232,9 @@ class ScoringLock:
     source: ConventionSource
 
     def __post_init__(self) -> None:
+        self._validate()
+
+    def _validate(self) -> None:
         if type(self.source) is not ConventionSource:
             raise HoldoutReadRefused("supply the lock's ConventionSource")
         self.source.require_frozen(HoldoutReadRefused, "scoring")
@@ -282,6 +288,24 @@ def _integer_column(values: pd.Series, name: str) -> pd.Series:
     return pd.Series(integers, dtype=dtype)
 
 
+def _check_integer_weights(
+    values: pd.Series | np.ndarray, weights: np.ndarray
+) -> None:
+    """Compare Python integers only where conversion could lose a unit."""
+    for i in np.flatnonzero(np.abs(weights) >= 2**53):
+        if isinstance(values, pd.Series):
+            token = values.iat[i]
+            if not _INTEGER.fullmatch(token):
+                continue
+            # Leading zeros can exceed Python's digit limit for int(text).
+            original = Decimal(token)
+        else:
+            original = values.flat[i]
+        number = weights.flat[i]
+        if not math.isfinite(number) or int(number) != int(original):
+            raise ControlSourceUnavailable("inexact integer weight")
+
+
 def _parse_weights(text: pd.Series) -> np.ndarray:
     """Convert decimal text and distinguish true zeros from underflow."""
     try:
@@ -292,6 +316,7 @@ def _parse_weights(text: pd.Series) -> np.ndarray:
         raise ControlSourceUnavailable("invalid weight text") from exc
     if underflow:
         raise ControlSourceUnavailable("weight underflow")
+    _check_integer_weights(text, weights)
     return weights
 
 
@@ -304,6 +329,8 @@ def _weights(values: np.ndarray, *, signed: bool) -> np.ndarray:
     weights = values.astype(np.float64, copy=False)
     if not np.isfinite(weights).all():
         raise ControlSourceUnavailable("weights must be finite")
+    if values.dtype.kind in "iu":
+        _check_integer_weights(values, weights)
     if not signed and (weights < 0).any():
         raise ControlSourceUnavailable("person weights cannot be negative")
     return weights
@@ -417,14 +444,18 @@ def _read_columns(content: bytes, columns: list[str]) -> pd.DataFrame:
             if any(len(row) != len(header) for row in rows):
                 raise ControlSourceUnavailable("inconsistent CSV row width")
 
-        return pd.read_csv(
+        # The pandas parser consumes one UTF-8 signature itself.
+        raw = pd.read_csv(
             BytesIO(content),
-            encoding="utf-8-sig",
+            encoding="utf-8",
             usecols=columns,
             dtype=str,
             na_filter=False,
             skip_blank_lines=False,
         )
+        if not raw.columns.is_unique or set(raw) != set(columns):
+            raise ControlSourceUnavailable("unexpected selected columns")
+        return raw
     except ControlSourceUnavailable:
         raise
     except (csv.Error, ValueError, TypeError, OverflowError) as exc:
@@ -449,8 +480,13 @@ def read_acs_year(
     year = _year(year)
     if year in ACS_HOLDOUT_YEARS and lock is None:
         raise HoldoutReadRefused("supply a scoring lock for the holdout")
-    if lock is not None and type(lock) is not ScoringLock:
-        raise HoldoutReadRefused("invalid scoring lock")
+    if lock is not None:
+        if type(lock) is not ScoringLock:
+            raise HoldoutReadRefused("invalid scoring lock")
+        try:
+            lock._validate()
+        except AttributeError as exc:
+            raise HoldoutReadRefused("incomplete scoring lock") from exc
     if type(concept_map) is not ConceptMap or concept_map.year != year:
         raise InvalidConceptMap("supply the requested year's map")
     if not set(REQUIRED_CONCEPTS).issubset(concept_map.columns):
@@ -516,7 +552,9 @@ def _sum(weights: np.ndarray, selected: np.ndarray) -> float:
     try:
         return math.fsum(weights[selected])
     except OverflowError as exc:
-        raise InvalidAcsEstimate("total exceeds binary64 range") from exc
+        raise InvalidAcsEstimate(
+            "summing the weights overflowed binary64"
+        ) from exc
 
 
 def weighted_total(acs: AcsYear, mask: Mask) -> float:

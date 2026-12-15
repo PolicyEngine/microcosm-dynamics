@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 from pandas.testing import assert_frame_equal
 
@@ -177,14 +177,29 @@ def test_no_engine_import_even_inside_a_function():
                 assert name in allowed
 
 
-def test_order_of_refusals_on_a_missing_path(tmp_path, monkeypatch):
+@pytest.fixture(params=[Path, str])
+def guarded_path(tmp_path, monkeypatch, request):
+    """Fail on metadata or file access to this request's path alone."""
     path = tmp_path / "absent.csv"
     assert not path.exists()
 
-    def fail(path):
-        pytest.fail("an ineligible read reached the path")
+    def guard(method):
+        def checked(self, *args, **kwargs):
+            if self == path:
+                pytest.fail(
+                    f"ineligible request called Path.{method.__name__}"
+                )
+            return method(self, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_bytes", fail)
+        return checked
+
+    for method in ("stat", "open", "read_bytes"):
+        monkeypatch.setattr(Path, method, guard(getattr(Path, method)))
+    return request.param(path)
+
+
+def test_order_of_refusals_on_a_missing_path(guarded_path):
+    path = guarded_path
     with pytest.raises(FiveYearFileRefused, match="FIVE_YEAR_FILE_REFUSED"):
         _request(path, b"", file_kind="five_year", year=0, concept_map=None)
     with pytest.raises(UnsupportedAcsYear, match="UNSUPPORTED_ACS_YEAR"):
@@ -199,19 +214,22 @@ def test_order_of_refusals_on_a_missing_path(tmp_path, monkeypatch):
         _request(path, b"", design=replace(_DESIGN, count=1))
 
 
-def test_locked_scoring_reads_only_the_declared_holdout(tmp_path):
+def test_locked_scoring_reads_only_the_declared_holdout(
+    tmp_path, guarded_path
+):
     assert ACS_YEARS == (2010, 2011, 2012, 2013, 2014)
     assert ACS_HOLDOUT_YEARS == frozenset({2014})
     assert REQUIRED_CONCEPTS == tuple(_COLUMNS)[:8]
     holdout = replace(_MAP, year=2014)
     with pytest.raises(HoldoutReadRefused):
-        _request(tmp_path / "absent", b"", year=2014, concept_map=holdout)
+        _request(guarded_path, b"", year=2014, concept_map=holdout)
     scored = _read(tmp_path, concept_map=holdout, year=2014, lock=_LOCK)
     assert scored.year == 2014
     assert_frame_equal(scored.persons, _read(tmp_path).persons)
     with pytest.raises(FiveYearFileRefused):
-        _read(
-            tmp_path,
+        _request(
+            guarded_path,
+            b"",
             file_kind="five_year",
             year=2014,
             concept_map=holdout,
@@ -222,24 +240,35 @@ def test_locked_scoring_reads_only_the_declared_holdout(tmp_path):
 @pytest.mark.parametrize(
     "kind", ["", "annual", True, None, pd.NA, ["one_year"]]
 )
-def test_unrecognized_kind_is_a_named_value_error(tmp_path, kind):
+def test_unrecognized_kind_is_a_named_value_error(guarded_path, kind):
     with pytest.raises(InvalidFileKind) as exc:
-        _request(tmp_path / "absent", b"", file_kind=kind)
+        _request(guarded_path, b"", file_kind=kind)
     assert isinstance(exc.value, ValueError)
 
 
 @pytest.mark.parametrize(
     "year", [2009, 2015, 2013.0, "2013", True, pd.NA, 2**53 + 1]
 )
-def test_invalid_year_before_map_or_file(tmp_path, year):
+def test_invalid_year_before_map_or_file(guarded_path, year):
     with pytest.raises(UnsupportedAcsYear):
-        _request(tmp_path / "absent", b"", year=year, lock=_LOCK)
+        _request(guarded_path, b"", year=year, lock=_LOCK)
 
 
 @pytest.mark.parametrize("lock", [True, "frozen", _FROZEN, pd.NA])
-def test_only_a_scoring_lock_opens_the_holdout(tmp_path, lock):
+def test_only_a_scoring_lock_opens_the_holdout(guarded_path, lock):
     with pytest.raises(HoldoutReadRefused):
-        _request(tmp_path / "absent", b"", year=2014, lock=lock)
+        _request(guarded_path, b"", year=2014, lock=lock)
+
+
+def test_empty_lock_cannot_open_the_holdout(guarded_path):
+    with pytest.raises(HoldoutReadRefused):
+        _request(
+            guarded_path,
+            b"",
+            year=2014,
+            concept_map=replace(_MAP, year=2014),
+            lock=object.__new__(ScoringLock),
+        )
 
 
 @pytest.mark.parametrize("status", list(ConventionStatus))
@@ -295,13 +324,13 @@ def test_lock_needs_gate_and_digest(changes):
 
 
 @pytest.mark.parametrize("concept", REQUIRED_CONCEPTS)
-def test_every_required_concept_precedes_the_read(tmp_path, concept):
+def test_every_required_concept_precedes_the_read(guarded_path, concept):
     columns = dict(_COLUMNS)
     del columns[concept]
     codes = {k: v for k, v in _CODES.items() if k != concept}
     incomplete = replace(_MAP, columns=columns, codes=codes)
     with pytest.raises(InvalidConceptMap, match="required concept"):
-        _request(tmp_path / "absent", b"", concept_map=incomplete)
+        _request(guarded_path, b"", concept_map=incomplete)
 
 
 @pytest.mark.parametrize(
@@ -330,8 +359,8 @@ def test_rejects_ambiguous_maps(changes):
         replace(_MAP, **changes)
 
 
-def test_missing_inputs_and_mismatched_replicate_count(tmp_path):
-    path = tmp_path / "absent"
+def test_missing_inputs_and_mismatched_replicate_count(guarded_path):
+    path = guarded_path
     with pytest.raises(InvalidConceptMap):
         _request(path, b"", concept_map=None)
     with pytest.raises(InvalidReplicateDesign):
@@ -389,7 +418,7 @@ def test_factor_must_be_a_positive_finite_real(value):
 
 
 def test_digest_checked_before_parsing_even_malformed_bytes(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, guarded_path
 ):
     def fail(*args, **kwargs):
         pytest.fail("parsed an unpinned file")
@@ -399,7 +428,36 @@ def test_digest_checked_before_parsing_even_malformed_bytes(
         _read(tmp_path, b"\xff", expected_sha256=_digest(_csv()))
     for bad in (None, "x" * 64, _digest(_csv())[:-1]):
         with pytest.raises(ControlSourceUnavailable, match="SHA-256"):
-            _read(tmp_path, expected_sha256=bad)
+            _request(guarded_path, b"", expected_sha256=bad)
+
+
+def test_digest_case_and_a_leading_byte_order_mark_change_nothing(tmp_path):
+    content = _csv()
+    plain = _read(tmp_path, content)
+    assert (
+        _read(tmp_path, content, expected_sha256=_digest(content).upper())
+        == plain
+    )
+    marked = b"\xef\xbb\xbf" + content
+    assert _read(tmp_path, marked) == plain
+    with pytest.raises(ControlSourceUnavailable, match="SHA-256 mismatch"):
+        _read(tmp_path, marked, expected_sha256=_digest(content))
+
+
+@pytest.mark.parametrize("label", ["extra", "mass"])
+def test_refuse_extra_or_repeated_selected_labels(
+    tmp_path, monkeypatch, label
+):
+    read_csv = pd.read_csv
+
+    def extra_column(*args, **kwargs):
+        frame = read_csv(*args, **kwargs)
+        frame.insert(0, label, "99", allow_duplicates=True)
+        return frame
+
+    monkeypatch.setattr(pd, "read_csv", extra_column)
+    with pytest.raises(ControlSourceUnavailable, match="selected"):
+        _read(tmp_path)
 
 
 @pytest.mark.parametrize("path", ["absent.csv", None, 1, "bad\0path"])
@@ -424,6 +482,12 @@ def test_unreadable_source(path, tmp_path):
         _csv(rows=[_ROWS[0][:-1]]),
         _csv(rows=[(*_ROWS[0], "extra")]),
         _cell("badge", "a\x00b"),
+        # The short row lacks only a field the map ignores.
+        _csv(
+            (*_HEADER, "unused"),
+            [(*_ROWS[0], "z"), _ROWS[1], (*_ROWS[2], "z")],
+        ),
+        _csv().replace(b"hill", b'"hi"ll', 1),
     ],
 )
 def test_missing_or_ambiguous_csv_columns(tmp_path, content):
@@ -537,6 +601,9 @@ def test_large_integers_preserve_adjacent_units_and_nullable_years(tmp_path):
 
 
 def test_text_identifiers_and_all_numeric_translations(tmp_path):
+    rows = [_ROWS[0], ("south", *_ROWS[1][1:]), _ROWS[2]]
+    mixed = _read(tmp_path, _csv(rows=rows))
+    assert mixed.persons["household"].tolist() == ["10", "2", "south"]
     codes = _CODES | {
         "household": {"2": "south", "10": "north"},
         "person_weight": {"3": "0.125", "5": "0", "7": "1e1"},
@@ -609,6 +676,7 @@ def test_direct_construction_checks_pairs_and_copies_a_single_permutation(
     assert AcsYear(2013, frame.iloc[::-1], matrix[::-1], _DESIGN) == acs
     assert AcsYear(2012, frame, matrix, _DESIGN) != acs
     assert AcsYear(2013, frame, matrix + 1, _DESIGN) != acs
+    assert AcsYear(2013, frame.assign(age=1), matrix, _DESIGN) != acs
     assert AcsYear(2013, frame, matrix, replace(_DESIGN, factor=1)) != acs
     for bad in (
         None,
@@ -683,6 +751,7 @@ def test_fsum_keeps_small_contributions(tmp_path):
         np.array(True),
         np.ones((3, 1), dtype=bool),
         np.ma.array([True] * 3, mask=[False, True, False]),
+        np.ma.array([True] * 3),
     ],
 )
 def test_masks_require_one_boolean_per_sorted_person(tmp_path, mask):
@@ -747,6 +816,7 @@ def test_extreme_weights_and_variance_never_disappear_or_overflow(tmp_path):
         assert replicate_variance(0, [0, 1], design) == factor
     for center, estimates, factor in (
         (0, [tiny, 0], large),
+        (0, [2.0**-512, 0], large),
         (-large, [large, 1], 1),
         (0, [1e154, 1e154], 1),
         (0, [0, 2], large),
@@ -768,21 +838,160 @@ _CSV_SETTINGS = settings(
 )
 
 
+@settings(_CSV_SETTINGS, max_examples=30)
+@given(
+    year=st.sampled_from(ACS_YEARS),
+    field=st.sampled_from(["source", "gate", "frozen_sha256"]),
+    missing=st.booleans(),
+)
+def test_recheck_each_lock_field_before_access(
+    guarded_path, year, field, missing
+):
+    lock = replace(_LOCK)
+    if missing:
+        object.__delattr__(lock, field)
+    else:
+        bad = {"source": _INVENTED, "gate": " ", "frozen_sha256": "g" * 64}
+        object.__setattr__(lock, field, bad[field])
+    with pytest.raises(HoldoutReadRefused):
+        _request(
+            guarded_path,
+            b"",
+            year=year,
+            concept_map=replace(_MAP, year=year),
+            lock=lock,
+        )
+
+
+@pytest.mark.parametrize("column", ["mass", "nest", "echo"])
+@_CSV_SETTINGS
+@given(first=st.booleans(), quoted=st.booleans())
+def test_signature_preserves_a_literal_mark_in_a_decoy(
+    tmp_path, column, first, quoted
+):
+    label = "\ufeff" + column
+    position = 0 if first else len(_HEADER)
+    header = list(_HEADER)
+    header.insert(position, label)
+    rows = [list(row) for row in _ROWS]
+    for i, row in enumerate(rows):
+        row.insert(position, 99 + i)
+    content = _csv(header, rows)
+    if quoted:
+        content = content.replace(label.encode(), f'"{label}"'.encode(), 1)
+    assert _read(tmp_path, b"\xef\xbb\xbf" + content) == _read(tmp_path)
+
+
+@_CSV_SETTINGS
+@given(offset=st.integers(-1, 1))
+def test_csv_field_limit_includes_undeclared_columns(tmp_path, offset):
+    limit = csv.field_size_limit()
+    content = _cell("decoy", "x" * (limit + offset))
+    if offset > 0:
+        with pytest.raises(ControlSourceUnavailable, match="invalid CSV"):
+            _read(tmp_path, content)
+    else:
+        assert _read(tmp_path, content) == _read(tmp_path)
+    assert csv.field_size_limit() == limit
+
+
+@pytest.mark.parametrize("column", ["mass", "chime"])
+@pytest.mark.parametrize("dtype", [None, "int64", "uint64"])
+@settings(_CSV_SETTINGS, max_examples=5)
+@given(value=st.integers(-(2**63), 2**63 - 1))
+@example(value=2**53)
+@example(value=2**53 + 1)
+@example(value=2**53 + 2)
+@example(value=-(2**53))
+@example(value=-(2**53 + 1))
+@example(value=-(2**53 + 2))
+@example(value=-1)
+def test_integer_weights_convert_exactly_or_refuse(
+    tmp_path, column, dtype, value
+):
+    if dtype == "uint64":
+        value %= 2**64
+
+    def read():
+        if dtype is None:
+            return _read(tmp_path, _cell(column, f"{value:+018d}"))
+        base = _read(tmp_path)
+        frame = base.persons
+        matrix = base.replicate_weights.astype(dtype)
+        if column == "mass":
+            frame["person_weight"] = np.array([7, 5, value], dtype=dtype)
+        else:
+            matrix[-1, -1] = value
+        return AcsYear(2013, frame, matrix, _DESIGN)
+
+    if int(float(value)) != value:
+        with pytest.raises(ControlSourceUnavailable, match="integer weight"):
+            read()
+    elif column == "mass" and value < 0:
+        with pytest.raises(ControlSourceUnavailable, match="person weights"):
+            read()
+    else:
+        acs = read()
+        if column == "mass":
+            assert int(acs.persons["person_weight"].iat[-1]) == value
+        else:
+            assert int(acs.replicate_weights[-1, -1]) == value
+
+
+def test_weight_token_form_after_translation_controls_rounding(tmp_path):
+    odd = str(2**53 + 1)
+    codes = _CODES | {"person_weight": {"3": odd, "5": "5", "7": "7"}}
+    with pytest.raises(ControlSourceUnavailable, match="integer weight"):
+        _read(tmp_path, concept_map=replace(_MAP, codes=codes))
+    for token in (odd + ".0", odd + "e0"):
+        codes["person_weight"]["3"] = token
+        acs = _read(
+            tmp_path,
+            _cell("echo", "-" + token),
+            concept_map=replace(_MAP, codes=codes),
+        )
+        assert acs.persons["person_weight"].iat[-1] == 2**53
+        assert acs.replicate_weights[-1, 0] == -(2**53)
+
+
+@_CSV_SETTINGS
+@given(tail=st.integers(-10, 10))
+@example(tail=1)
+def test_replicate_sum_can_overflow_before_cancellation(tmp_path, tail):
+    large = sys.float_info.max
+    design = replace(_DESIGN, factor=1)
+
+    def estimate(weights):
+        rows = [
+            (i, 1, 0, *_ROWS[0][3:-2], weight, 0)
+            for i, weight in enumerate([*weights, tail])
+        ]
+        acs = _read(tmp_path, _csv(rows=rows), design=design)
+        return weighted_total_with_variance(acs, [True] * len(rows))
+
+    with pytest.raises(
+        InvalidAcsEstimate, match="summing the weights overflowed binary64"
+    ):
+        estimate([large, large, -large, -large])
+    assert estimate([large, -large, large, -large]) == (0, tail**2)
+
+
 @_CSV_SETTINGS
 @given(year=st.sampled_from(ACS_YEARS), locked=st.booleans())
-def test_file_closures_for_every_year_and_lock(tmp_path, year, locked):
+def test_file_closures_for_every_year_and_lock(
+    tmp_path, guarded_path, year, locked
+):
     """Enforce docs/design/open_population.md:362 (§5.4) before access."""
     params = dict(
         year=year,
         concept_map=replace(_MAP, year=year),
         lock=_LOCK if locked else None,
     )
-    absent = tmp_path / "never.csv"
     with pytest.raises(FiveYearFileRefused):
-        _request(absent, b"", file_kind="five_year", **params)
+        _request(guarded_path, b"", file_kind="five_year", **params)
     if year == 2014 and not locked:
         with pytest.raises(HoldoutReadRefused):
-            _request(absent, b"", **params)
+            _request(guarded_path, b"", **params)
     else:
         assert _read(tmp_path, **params).year == year
 
@@ -857,6 +1066,7 @@ def test_permutations_decoys_and_repeat_reads(tmp_path, rows, columns, decoy):
 def test_totals_partitions_zero_variance_and_scaling(
     tmp_path, rows, k, factor
 ):
+    """Check exact identities for small integers within binary64 precision."""
     design = replace(_DESIGN, factor=factor)
     records = [
         (i, 1, main, *_ROWS[0][3:-2], first, second)
