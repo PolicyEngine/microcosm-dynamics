@@ -410,6 +410,16 @@ def test_state_digest_keeps_another_class_getstate_threads(field):
     assert skipped == []
     assert after != before
 
+    # A count recorded earlier in the same walk exempts no later object.
+    mapper = _small_fitted_model()._bin_mapper
+    (threads,) = [f for f in RECORDED_THREADS[1] if f in vars(mapper)]
+    expected = [getattr(mapper, threads)]
+    before, skipped = state_digest([mapper, other])
+    count = 4
+    after, recorded = state_digest([mapper, other])
+    assert skipped == recorded == expected
+    assert after != before
+
 
 def test_state_digest_records_each_bin_mapper_thread_count():
     """Two fitted models give two recorded counts, in the order walked."""
