@@ -1,17 +1,48 @@
 """Apply maternal fertility to the live roster and carry parity forward.
 
-Follow ``docs/design/open_population.md:162,361,448,453,469,481`` for OP2(b).
-The probability lookup and event schema follow ``engine/marital.py:349–400``.
-Unlike that invocation's zero initialization (``:363``), each year reads its
-registered parity seed and prior births from the roster. Missing parity must
-not assert a childless arrival (``docs/design/open_population.md:91``).
+Follow docs/design/open_population.md:162,361,446–448,453,469–470,481.
+Use engine/marital.py:338–402 for the lookup and event schema. Carry each
+registered seed and prior births forward across years.
+
+Roster contract
+---------------
+Use unique string labels and scalar cells (pandas.api.types.is_scalar).
+Require distinct, nonmissing int64 or Int64 person IDs unless there are no
+rows (engine/accounting.py:565–572). The fertility marker accepts only Python
+or NumPy booleans and missing values. Only True excludes someone.
+
+Keep parity, birth_order and parent_person_id as nullable Int64 on every
+return when present. Accept int64 and object storage with exact integers or
+missing cells. Counts must be nonnegative. Refuse floats even if they look
+integral because a previous join may already have rounded them. Columns
+without rows may start with any storage.
+The loop joins scheduled entrants before fertility (engine/loop.py:271–286,
+317–322), so start with nullable columns for the first join. ParitySeed.seed
+supplies nullable parity and leaves omitted people missing.
+
+Materializer contract
+---------------------
+Replacement draws and the materializer see read-only person ordinals and
+share the run allocator. Call the materializer once per year with the updated
+frame, births, context, marital state and generator, even without births.
+The packet leaves the generator untouched. The materializer may
+reorder rows and promote storage. It must return each incumbent once with
+every value unchanged after the parity increment. In each new column an
+incumbent's cell must be missing or a Python or NumPy False. Numeric zero
+fails this test. Only BirthEntryAdapter adds entry_kind and entry_year
+(open_population/births.py:91–104).
+
+Pair ascending child IDs with events in mother-ID order. Check each child's
+mother and birth year, age zero and maternal weight, household and start
+weight where present, and the event order if supplied. Newborn parity must
+be missing or integer zero (docs/design/open_population.md:80,447–448).
+Propagate the materializer's own OpenPopulationError unchanged.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from numbers import Real
 from types import MappingProxyType
 from typing import Protocol
@@ -19,6 +50,7 @@ from typing import Protocol
 import numpy as np
 import pandas as pd
 
+from populace_dynamics.engine.entrant_schedule import ENTRY_KIND_COLUMN
 from populace_dynamics.engine.loop import MaritalStepResult, PeriodContext
 from populace_dynamics.engine.rng import ProjectionModule
 from populace_dynamics.models.family_transitions.components.fertility import (
@@ -85,24 +117,45 @@ def _real(value: object) -> bool:
 
 
 _SIGNED_64 = (np.dtype("int64"), pd.Int64Dtype())
+_MARKER = OUT_OF_DOMAIN_COLUMNS["fertility"]
+_BOOLEAN = (bool, np.bool_)
+_CALLBACK_ERRORS = (
+    ArithmeticError,
+    AttributeError,
+    LookupError,
+    TypeError,
+    ValueError,
+)
 
 
-def _person_ids(frame: pd.DataFrame) -> np.ndarray:
-    """Refuse IDs that cannot identify distinct roster rows (design §8)."""
+def _validate_roster(frame: pd.DataFrame) -> np.ndarray:
+    """Validate labels, cells and markers and return distinct signed IDs."""
     if not isinstance(frame, pd.DataFrame):
         raise FertilityInputInvalid("fertility needs a roster with person_id")
+    if not all(isinstance(name, str) for name in frame.columns):
+        raise FertilityInputInvalid("roster columns need string labels")
     if not frame.columns.is_unique:
         duplicates = frame.columns[frame.columns.duplicated()]
         if "person_id" in duplicates:
             raise IdOrStreamCollision("duplicate person_id columns")
         raise FertilityInputInvalid(f"duplicate {duplicates[0]} columns")
-    if isinstance(frame.columns, pd.MultiIndex):
-        raise FertilityInputInvalid(
-            "fertility needs single-level roster columns"
-        )
     if "person_id" not in frame:
         raise IdOrStreamCollision("missing person_id column")
     ids = frame["person_id"]
+    if ids.empty:
+        return np.empty(0, dtype=np.int64)
+    for name, series in frame.items():
+        for row, value in enumerate(series):
+            if not pd.api.types.is_scalar(value):
+                raise FertilityInputInvalid(
+                    f"person_id {ids.iat[row]} needs a scalar in {name}"
+                )
+            if name == _MARKER and not (
+                isinstance(value, _BOOLEAN) or pd.isna(value)
+            ):
+                raise FertilityInputInvalid(
+                    f"person_id {ids.iat[row]} needs a boolean or missing {name}"
+                )
     if ids.dtype not in _SIGNED_64 or ids.isna().any():
         raise IdOrStreamCollision("person_id needs nonmissing int64 or Int64")
     repeated = ids.duplicated()
@@ -118,36 +171,33 @@ def _count(value: object) -> bool:
     return _integer(value) and 0 <= int(value) <= np.iinfo(np.int64).max
 
 
-def _missing(value: object) -> bool:
-    return pd.api.types.is_scalar(value) and pd.isna(value)
-
-
-def _check_storage(frame: pd.DataFrame, ids: np.ndarray) -> None:
-    """Apply the same link and count storage rules before and after append."""
-    if "parent_person_id" in frame:
-        links = frame["parent_person_id"]
-        if links.dtype not in _SIGNED_64:
-            raise FertilityInputInvalid(
-                "parent_person_id child links need int64 or Int64 storage"
-            )
-    for name in (PARITY_COLUMN, BIRTH_ORDER_COLUMN):
+def _normalize_storage(frame: pd.DataFrame, ids: np.ndarray) -> None:
+    """Validate exact counts and links before casting to nullable storage."""
+    for name in (PARITY_COLUMN, BIRTH_ORDER_COLUMN, "parent_person_id"):
         if name not in frame:
             continue
         values = frame[name]
-        if values.dtype not in (*_SIGNED_64, np.dtype("object")):
-            refusal = (
-                ParitySeedMissing
-                if name == PARITY_COLUMN
-                else FertilityInputInvalid
+        link = name == "parent_person_id"
+        refusal = (
+            ParitySeedMissing
+            if name == PARITY_COLUMN
+            else FertilityInputInvalid
+        )
+        exact = (*_SIGNED_64, np.dtype("object"))
+        if len(values) and values.dtype not in exact:
+            label = "parent_person_id child links" if link else name
+            raise refusal(f"{label} storage must be int64, Int64 or object")
+        minimum = -(2**63) if link else 0
+        for person, value in zip(ids, values, strict=True):
+            if not pd.isna(value) and not (
+                _integer(value) and minimum <= int(value) < 2**63
+            ):
+                raise refusal(f"person_id {person} has invalid {name}")
+        if values.dtype != pd.Int64Dtype():
+            frame[name] = pd.array(
+                [pd.NA if pd.isna(v) else int(v) for v in values],
+                dtype="Int64",
             )
-            raise refusal(f"{name} storage must be int64, Int64 or object")
-        # Only women at risk need a parity count. Check those at selection.
-        if name == BIRTH_ORDER_COLUMN:
-            for person, value in zip(ids, values, strict=True):
-                if not _missing(value) and not _count(value):
-                    raise FertilityInputInvalid(
-                        f"person_id {person} has invalid {name}"
-                    )
 
 
 def _parities(values: list[object]) -> np.ndarray:
@@ -185,7 +235,7 @@ class ParitySeed:
 
     def seed(self, frame: pd.DataFrame) -> pd.DataFrame:
         """Initialize parity without adding IDs or filling omitted people."""
-        ids = _person_ids(frame)
+        ids = _validate_roster(frame)
         if set(self.parity) - set(ids):
             raise ParitySeedMissing("a seeded person ID is off the roster")
         out = frame.copy()
@@ -252,8 +302,8 @@ Draws = np.ndarray | list[Uniform] | tuple[Uniform, ...]
 def _result_ids(result: pd.DataFrame, reference: int | str) -> np.ndarray:
     """Report storage errors at the materializer boundary this year."""
     try:
-        ids = _person_ids(result)
-        _check_storage(result, ids)
+        ids = _validate_roster(result)
+        _normalize_storage(result, ids)
         return ids
     except OpenPopulationError as error:
         raise AccountingIdentityError(
@@ -272,14 +322,10 @@ def _same_value(expected: object, actual: object) -> bool:
     """Compare missingness and exact values across nullable representations."""
     if expected is actual:
         return True
-    if _missing(expected) or _missing(actual):
-        return _missing(expected) and _missing(actual)
-    if isinstance(expected, np.ndarray) or isinstance(actual, np.ndarray):
-        return (
-            isinstance(expected, np.ndarray)
-            and isinstance(actual, np.ndarray)
-            and np.array_equal(expected, actual)
-        )
+    if pd.isna(expected) or pd.isna(actual):
+        return pd.isna(expected) and pd.isna(actual)
+    if isinstance(expected, _BOOLEAN) != isinstance(actual, _BOOLEAN):
+        return False
     if _real(expected) != _real(actual):
         return False
     try:
@@ -298,10 +344,7 @@ class _Birth:
 def _check_field(
     person: int, name: str, expected: object, actual: object
 ) -> None:
-    # Preserve object placeholders without interpreting them as counts.
-    if (
-        name == PARITY_COLUMN and _integer(expected) != _integer(actual)
-    ) or not _same_value(expected, actual):
+    if not _same_value(expected, actual):
         raise AccountingIdentityError(
             f"person_id {person} has inconsistent {name}"
         )
@@ -345,7 +388,7 @@ def _check_children(
             _check_field(child, name, value, result[name].iat[row])
         if PARITY_COLUMN in result:
             count = result[PARITY_COLUMN].iat[row]
-            if not _missing(count) and not _count(count):
+            if not pd.isna(count) and count != 0:
                 raise AccountingIdentityError(
                     f"person_id {child} has invalid {PARITY_COLUMN}"
                 )
@@ -354,15 +397,8 @@ def _check_children(
 def _snapshot(
     frame: pd.DataFrame, updated: pd.DataFrame, events: list[_Birth]
 ) -> dict[str, list[object]]:
-    """Keep independent columns, including any mutable object values."""
-    columns = {
-        name: (
-            deepcopy(series.tolist())
-            if series.dtype == object
-            else series.tolist()
-        )
-        for name, series in updated.items()
-    }
+    """Keep independent columns of scalars before delegating the append."""
+    columns = {name: series.tolist() for name, series in updated.items()}
     mothers = {event.mother for event in events}
     if PARITY_COLUMN in frame:
         for person, value, actual in zip(
@@ -393,56 +429,41 @@ def _check_materialization(
             raise AccountingIdentityError(
                 f"missing incumbent person_id {person}"
             )
-    # A new marker column must preserve the implicit eligibility of incumbents.
-    marker = OUT_OF_DOMAIN_COLUMNS["fertility"]
-    if marker not in incumbents and marker in result:
-        excluded = _excluded(result)
-        for person in parents:
-            _check_field(person, marker, False, excluded[positions[person]])
-    # Nor may a new column give an incumbent a count or link nobody supplied.
-    # A girl below childbearing age can have no parity column yet, and an
-    # added zero would later read as a childless arrival (module docstring).
-    for name in ("parent_person_id", PARITY_COLUMN, BIRTH_ORDER_COLUMN):
-        if name not in incumbents and name in result:
-            added = result[name].tolist()
-            for person in parents:
-                _check_field(person, name, pd.NA, added[positions[person]])
-    for name, expected in incumbents.items():
+    for name in incumbents:
         if name not in result:
             raise AccountingIdentityError(
                 f"person_id {reference} lacks {name}"
             )
-        actual = result[name].tolist()
+    for name, series in result.items():
+        expected = incumbents.get(name)
+        if expected is None and name in (ENTRY_KIND_COLUMN, "entry_year"):
+            raise AccountingIdentityError(
+                f"materializer for person_id {reference} added reserved {name}"
+            )
+        actual = series.tolist()
         for person, i in parents.items():
-            _check_field(person, name, expected[i], actual[positions[person]])
+            value = actual[positions[person]]
+            if expected is not None:
+                _check_field(person, name, expected[i], value)
+            elif not (
+                pd.isna(value) or (isinstance(value, _BOOLEAN) and not value)
+            ):
+                raise AccountingIdentityError(
+                    f"person_id {person} has a value in new column {name}"
+                )
     _check_children(result, positions, incumbents, parents, events)
 
 
-def _excluded(frame: pd.DataFrame) -> np.ndarray:
-    marker = OUT_OF_DOMAIN_COLUMNS["fertility"]
-    return frame[marker].eq(True).fillna(False).to_numpy(dtype=bool)
+def _callback_context(context: PeriodContext) -> PeriodContext:
+    """Protect the mapping the loop extends each year (engine/loop.py:358–360)."""
+    return replace(
+        context, person_ordinals=MappingProxyType(context.person_ordinals)
+    )
 
 
 @dataclass(frozen=True)
 class LiveRosterFertility:
-    """Draw once per exposed woman and persist her uncapped parity (§7).
-
-    The materializer may reorder rows and add columns. It must preserve
-    every incumbent exactly once by person ID, including all fields after
-    the parity increment. New IDs in ascending order must correspond one
-    to one to births in mother-ID order. Each child carries the event's
-    mother and birth year, age zero and the mother's weight, household ID
-    and start weight where the roster has those fields, and the event's
-    birth order if supplied (docs/design/open_population.md:80,447–448).
-
-    Use signed int64 or nullable Int64 for IDs and links. Only links may
-    be missing. Parity and birth order also allow object storage for exact
-    counts. Preserve unused parity placeholders and missing values.
-    Adding a fertility marker must preserve incumbent eligibility, and
-    adding a link, parity or birth-order column must leave it missing for
-    every incumbent. A refusal the materializer raises by its own
-    ``OpenPopulationError`` class propagates unchanged.
-    """
+    """Draw once per woman at risk and persist her uncapped parity (§7)."""
 
     components: FertilityComponents
     decade_rule: BirthDecadeRule
@@ -543,8 +564,8 @@ class LiveRosterFertility:
     def _uniforms(self, ids: np.ndarray, context: PeriodContext) -> np.ndarray:
         if self.draws is not None:
             try:
-                values = self.draws(ids.copy(), context)
-            except (TypeError, ValueError, ArithmeticError) as error:
+                values = self.draws(ids.copy(), _callback_context(context))
+            except _CALLBACK_ERRORS as error:
                 raise FertilityDrawInvalid(
                     "invalid replacement draws"
                 ) from error
@@ -609,17 +630,20 @@ class LiveRosterFertility:
         Projections use the callable step to materialize and reconcile the
         children. Returning only the first frame would discard the births.
         """
-        ids = _person_ids(frame)
-        _check_storage(frame, ids)
+        ids = _validate_roster(frame)
+        updated = frame.copy()
+        _normalize_storage(updated, ids)
         if "sex" not in frame:
             raise FertilityInputInvalid("fertility needs roster sex")
         candidate = (
             frame["sex"].eq("female").fillna(False).to_numpy(dtype=bool)
         )
-        marker = OUT_OF_DOMAIN_COLUMNS["fertility"]
-        if marker in frame:
-            # Combine masks without mutating a read-only pandas view.
-            candidate = candidate & ~_excluded(frame)
+        if _MARKER in frame:
+            excluded = np.fromiter(
+                (False if pd.isna(v) else v for v in frame[_MARKER]),
+                dtype=bool,
+            )
+            candidate = candidate & ~excluded
         positions = np.flatnonzero(candidate)
         if positions.size:
             if "birth_year" not in frame:
@@ -645,7 +669,6 @@ class LiveRosterFertility:
                 (ages >= FERTILITY_AGE_LO) & (ages <= FERTILITY_AGE_HI)
             ]
         positions = positions[np.argsort(ids[positions], kind="stable")]
-        updated = frame.copy()
         mothers = np.empty(0, dtype=np.int64)
         orders = np.empty(0, dtype=np.int64)
         if positions.size:
@@ -653,7 +676,7 @@ class LiveRosterFertility:
                 raise ParitySeedMissing(
                     "fertile women need a parity seed column"
                 )
-            parity = _parities(frame[PARITY_COLUMN].iloc[positions].tolist())
+            parity = _parities(updated[PARITY_COLUMN].iloc[positions].tolist())
             birth_years = (
                 frame["birth_year"].iloc[positions].to_numpy(dtype=np.int64)
             )
@@ -709,11 +732,13 @@ class LiveRosterFertility:
         ]
         incumbents = _snapshot(frame, updated, events)
         try:
-            result = self.materialize(updated, births, context, marital, rng)
+            result = self.materialize(
+                updated, births, _callback_context(context), marital, rng
+            )
             _check_materialization(result, incumbents, events)
         except OpenPopulationError:
             raise
-        except (TypeError, ValueError, LookupError, ArithmeticError) as error:
+        except _CALLBACK_ERRORS as error:
             reference = next(iter(incumbents["person_id"]), "unknown")
             raise AccountingIdentityError(
                 f"materializer failed for person_id {reference}: {error}"
