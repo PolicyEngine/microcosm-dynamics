@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 
-from hypothesis import Phase, assume, given, settings
+from hypothesis import Phase, assume, example, given, settings
 from hypothesis import strategies as st
 
 from populace_dynamics import claiming
@@ -26,6 +26,7 @@ from populace_dynamics.starting_stock import (
     rounding_bound,
     single_year_age,
 )
+from populace_dynamics.starting_stock.pia import MAX_AMOUNT, MIN_AMOUNT
 
 _PHASES = (
     Phase.explicit,
@@ -63,13 +64,14 @@ def cola_paths(draw, *, rates=None, min_years=0, max_years=40):
 claim_factors = st.floats(min_value=1e-3, max_value=10.0, allow_nan=False)
 #: PIAs of zero or more, at magnitudes where relative precision holds.
 pias = st.one_of(
-    st.just(0.0), st.floats(min_value=1e-6, max_value=1e7, allow_nan=False)
+    st.just(0.0),
+    st.floats(min_value=MIN_AMOUNT, max_value=MAX_AMOUNT, allow_nan=False),
 )
 #: Benefits of zero or more, including negative zero.
 benefits = st.one_of(
     st.just(0.0),
     st.just(-0.0),
-    st.floats(min_value=1e-6, max_value=1e7, allow_nan=False),
+    st.floats(min_value=MIN_AMOUNT, max_value=MAX_AMOUNT, allow_nan=False),
 )
 
 
@@ -119,6 +121,10 @@ people = st.fixed_dictionaries(
 seeds = st.integers(min_value=0, max_value=2**63)
 
 
+def _in_domain(amount):
+    return amount == 0 or MIN_AMOUNT <= amount <= MAX_AMOUNT
+
+
 def _feasible_weights(person, award_shares):
     top = min(70, person["age"])
     return [
@@ -133,6 +139,8 @@ def _feasible_weights(person, award_shares):
 @LIGHT
 @given(pia=pias, path=cola_paths(), claim=claim_factors)
 def test_unrounded_inverse_is_exact(pia, path, claim):
+    factor = cola_factor(**path) * claim
+    assume(_in_domain(pia * factor) and _in_domain(pia * factor / factor))
     benefit = benefit_from_pia(
         pia, **path, claim_factor=claim, statutory_rounding=False
     )
@@ -143,11 +151,23 @@ def test_unrounded_inverse_is_exact(pia, path, claim):
 @LIGHT
 @given(benefit=benefits, path=cola_paths(), claim=claim_factors)
 def test_unrounded_forward_returns_the_benefit(benefit, path, claim):
+    factor = cola_factor(**path) * claim
+    assume(
+        _in_domain(benefit / factor) and _in_domain(benefit / factor * factor)
+    )
     pia = infer_pia(benefit, **path, claim_factor=claim)
     back = benefit_from_pia(
         pia, **path, claim_factor=claim, statutory_rounding=False
     )
     assert math.isclose(back, benefit, rel_tol=ROUND_TRIP_RTOL, abs_tol=0.0)
+
+    # The bound also applies when the original benefit is fractional.
+    paid = benefit_from_pia(
+        pia, **path, claim_factor=claim, statutory_rounding=True
+    )
+    assert abs(paid - benefit) <= rounding_bound(
+        benefit, **path, claim_factor=claim
+    )
 
 
 # --------------------------------------------------------------------------
@@ -164,23 +184,32 @@ def test_rounding_stays_inside_its_bound(data, invented_ssa_parameters):
         ),
         label="claim",
     )
+    dimes = st.integers(1, MAX_AMOUNT * 10).map(lambda d: d / 10)
     pia = data.draw(
         st.one_of(
-            st.integers(min_value=0, max_value=60_000).map(lambda d: d / 10),
-            st.floats(min_value=0.0, max_value=20_000.0, allow_nan=False),
+            st.just(0.0),
+            dimes,
+            dimes.map(lambda d: math.nextafter(d, 0)),
+            st.floats(
+                min_value=MIN_AMOUNT, max_value=MAX_AMOUNT, allow_nan=False
+            ),
         ),
         label="pia",
     )
+    factor = cola_factor(**path) * claim
+    assume(pia * factor <= MAX_AMOUNT)
     benefit = benefit_from_pia(
         pia, **path, claim_factor=claim, statutory_rounding=True
     )
+    assume(_in_domain(benefit / factor))
     inferred = infer_pia(benefit, **path, claim_factor=claim)
     back = benefit_from_pia(
         inferred, **path, claim_factor=claim, statutory_rounding=True
     )
     bound = rounding_bound(**path, claim_factor=claim)
     assert abs(back - benefit) <= bound
-    # No floor rounds up, so the round trip never lands above.
+    # For integer benefits the float error alone is below one dollar.
+    # Both exact floors can only lower the result.
     assert back <= benefit
 
 
@@ -190,6 +219,7 @@ def test_rounding_stays_inside_its_bound(data, invented_ssa_parameters):
 @LIGHT
 @given(benefit=benefits, path=cola_paths(), claim=claim_factors)
 def test_no_negative_pia(benefit, path, claim):
+    assume(_in_domain(benefit / (cola_factor(**path) * claim)))
     pia = infer_pia(benefit, **path, claim_factor=claim)
     assert pia >= 0.0
     assert math.copysign(1.0, pia) == 1.0
@@ -205,6 +235,8 @@ def test_no_negative_pia(benefit, path, claim):
     claim=claim_factors,
 )
 def test_higher_benefit_never_infers_lower_pia(pair, path, claim):
+    factor = cola_factor(**path) * claim
+    assume(all(_in_domain(b / factor) for b in pair))
     low, high = sorted(pair)
     assert infer_pia(low, **path, claim_factor=claim) <= infer_pia(
         high, **path, claim_factor=claim
@@ -272,16 +304,61 @@ def test_draws_are_a_function_of_the_key(
 # --------------------------------------------------------------------------
 # 7. Draws follow the posterior
 # --------------------------------------------------------------------------
-#: Person ids per example. The tolerance at each claim age is five
-#: binomial standard errors, sqrt(p (1 - p) / n), plus 1 / n; at n = 4,000
-#: that is at most about 0.040 in absolute share.
 DRAWS = 4_000
-SE_MULTIPLE = 5.0
+
+
+def _check_counts(counts, posterior):
+    """Bernstein's inequality bounds both tails under independent hash words.
+
+    For a bin of variance V = n p (1-p), the chance of count error
+    above t = 8 + sqrt(64 + 48 V) is at most
+    2 exp(-t**2 / (2 (V + t/3))) = 2 exp(-24). A union bound over
+    at most nine ages gives 18 exp(-24) < 1e-9 per example. Allow
+    one extra count for float and 64-bit grid error. Rounding each
+    cumulative boundary up to the grid changes p by at most 2**-64,
+    and float shares here differ by less than 1e-14. Even a 1e-14
+    change in p moves both n p and V by at most 4e-11 at n = 4000,
+    and dt/dV <= 3.
+    """
+    for age, share in posterior.items():
+        variance = DRAWS * share * (1 - share)
+        tolerance = 9 + math.sqrt(64 + 48 * variance)
+        assert abs(counts[age] - DRAWS * share) <= tolerance, (age, share)
+
+
+def _rare_awards(sex, year):
+    return {62: 1 - 0.000009, 63: 0.000009}
+
+
+def test_rare_bin_two_hits_are_within_tolerance():
+    hits = [
+        pid
+        for pid in range(DRAWS)
+        if draw_claim_age(
+            pid, 63, 1960, "female", award_shares=_rare_awards, seed=2302
+        )
+        == 63
+    ]
+    assert hits == [688, 2768]
+    _check_counts(
+        {62: DRAWS - len(hits), 63: len(hits)}, _rare_awards("female", 2022)
+    )
 
 
 @LIGHTER
 @given(person=people, award_shares=award_share_tables(), seed=seeds)
+@example(
+    person=dict(age=63, birth_year=1960, sex="female"),
+    award_shares=_rare_awards,
+    seed=2302,
+)
 def test_draws_follow_the_posterior(person, award_shares, seed):
+    """Allow 9 + sqrt(64 + 48 n p (1-p)) counts of error in each bin.
+
+    As derived in _check_counts, the two-sided Bernstein bound plus
+    a union bound over nine bins gives failure probability < 1e-9
+    per example under independent uniform hash words.
+    """
     if not any(w > 0.0 for w in _feasible_weights(person, award_shares)):
         return
     posterior = claim_age_posterior(**person, award_shares=award_shares)
@@ -289,13 +366,9 @@ def test_draws_follow_the_posterior(person, award_shares, seed):
         draw_claim_age(pid, **person, award_shares=award_shares, seed=seed)
         for pid in range(DRAWS)
     )
-    assert set(counts) <= {age for age, p in posterior.items() if p > 0.0}
-    for age, share in posterior.items():
-        tolerance = (
-            SE_MULTIPLE * math.sqrt(share * (1.0 - share) / DRAWS)
-            + 1.0 / DRAWS
-        )
-        assert abs(counts[age] / DRAWS - share) <= tolerance, (age, share)
+    weights = _feasible_weights(person, award_shares)
+    assert all(weights[age - 62] > 0 for age in counts)
+    _check_counts(counts, posterior)
 
 
 @LIGHTER
@@ -324,13 +397,7 @@ def test_single_year_draws_stay_in_band_and_follow_shares(
         for pid in range(DRAWS)
     )
     assert set(counts) <= set(shares)
-    for age, weight in shares.items():
-        share = weight / total
-        tolerance = (
-            SE_MULTIPLE * math.sqrt(share * (1.0 - share) / DRAWS)
-            + 1.0 / DRAWS
-        )
-        assert abs(counts[age] / DRAWS - share) <= tolerance
+    _check_counts(counts, {age: w / total for age, w in shares.items()})
 
 
 # --------------------------------------------------------------------------
@@ -339,6 +406,7 @@ def test_single_year_draws_stay_in_band_and_follow_shares(
 @LIGHT
 @given(benefit=benefits, path=cola_paths())
 def test_disabled_worker_pia_is_benefit_over_cola_factor(benefit, path):
+    assume(_in_domain(benefit / cola_factor(**path)))
     pia = infer_pia(
         benefit, **path, claim_factor=disabled_worker_claim_factor()
     )
@@ -351,47 +419,53 @@ def test_disabled_worker_pia_is_benefit_over_cola_factor(benefit, path):
 # --------------------------------------------------------------------------
 # Differential: carry_pia_forward in the PolicyEngine-US bridge
 # --------------------------------------------------------------------------
-#: The largest carried PIA the differential draws, in dollars a month.
-#: Float error in a product near this size is about 3e-11 dollars, under
-#: the 1e-10-dollar guard of the dime floor, so the float chain and the
-#: bridge's Decimal chain floor alike. Well past this size they can part.
-CARRIED_CAP = 100_000.0
-
-#: Statutory COLAs are rounded to a tenth of a percent and never fall
-#: below zero, so the differential draws rates on that grid.
-statutory_rates = st.integers(min_value=0, max_value=150).map(
-    lambda tenths: tenths / 1000
+# Every millionth survives the bridge's rate quantization. Keep the
+# statutory tenth-of-a-percent grid as a distinct source of examples.
+bridge_rates = st.one_of(
+    st.integers(0, 150).map(lambda x: x / 1_000),
+    st.integers(0, 1_000_000).map(lambda x: x / 1_000_000),
 )
 
 
 @LIGHT
 @given(
-    cents=st.integers(min_value=0, max_value=800_000),
-    path=cola_paths(rates=statutory_rates, min_years=1, max_years=30),
+    pia=st.one_of(
+        st.integers(0, 800_000).map(lambda cents: cents / 100),
+        st.floats(min_value=MIN_AMOUNT, max_value=MAX_AMOUNT),
+    ),
+    path=cola_paths(rates=bridge_rates, min_years=1, max_years=30),
 )
-def test_benefit_from_pia_agrees_with_carry_pia_forward(cents, path):
-    """Both carry a PIA through statutory COLAs with a dime floor each step.
+@example(
+    pia=999.99999999995,
+    path=dict(
+        cola_rates={2000: 0.0}, eligibility_year=2000, payment_year=2001
+    ),
+)
+@example(
+    pia=80_000_000.1,
+    path=dict(
+        cola_rates={2000: 0.123456}, eligibility_year=2000, payment_year=2001
+    ),
+)
+@example(
+    pia=MAX_AMOUNT,
+    path=dict(
+        cola_rates={2000: 0.0}, eligibility_year=2000, payment_year=2001
+    ),
+)
+def test_benefit_from_pia_agrees_with_carry_pia_forward(pia, path):
+    """Compare every dime on the common grid, including large and off-cent PIAs.
 
-    They overlap where ``payment_year`` follows ``eligibility_year`` (the
-    bridge refuses an empty range) and every rate is zero or more (the
-    bridge refuses a negative one). The draw stays on the statutory
-    tenth-of-a-percent grid, where the bridge's quantizing of a rate to a
-    millionth changes nothing, and under CARRIED_CAP. At a claim factor
-    of 1 the benefit is the carried PIA floored to the dollar; at 10 it
-    is ten times the carried PIA, which shows every dime of the chain.
+    The bridge requires a nonempty interval and nonnegative rates. It
+    quantizes each rate to a millionth. Off that grid, a PIA of 1000,
+    one rate of 0.00009996 and a factor of 10 give 10001 via the
+    bridge and 10000 here. On the grid we compare the payable dollars
+    at factor 1 up to the amount ceiling. Where ten times the carried
+    PIA also fits, factor 10 exposes every dime.
     """
     from populace_dynamics.bridge.policyengine_us import carry_pia_forward
 
-    pia = cents / 100
-    # Keep the carried PIA where float error stays under the floors'
-    # 1e-9 guard (see CARRIED_CAP).
-    assume(
-        pia
-        * cola_factor(
-            path["cola_rates"], path["eligibility_year"], path["payment_year"]
-        )
-        <= CARRIED_CAP
-    )
+    assume(pia * cola_factor(**path) <= MAX_AMOUNT)
     carried, steps = carry_pia_forward(
         pia,
         path["cola_rates"],
@@ -403,7 +477,32 @@ def test_benefit_from_pia_agrees_with_carry_pia_forward(cents, path):
         pia, **path, claim_factor=1.0, statutory_rounding=True
     )
     assert at_one == math.floor(carried)
-    at_ten = benefit_from_pia(
-        pia, **path, claim_factor=10.0, statutory_rounding=True
+    if carried <= MAX_AMOUNT / 10:
+        at_ten = benefit_from_pia(
+            pia, **path, claim_factor=10.0, statutory_rounding=True
+        )
+        assert at_ten == round(carried * 10)
+
+
+def test_bridge_quantizes_rates_off_the_millionth_grid():
+    from populace_dynamics.bridge.policyengine_us import carry_pia_forward
+
+    rates = {2000: 0.00009996}
+    carried, _ = carry_pia_forward(
+        1000,
+        rates,
+        first_determination_year=2000,
+        last_determination_year=2000,
     )
-    assert at_ten == round(carried * 10)
+    assert round(carried * 10) == 10001
+    assert (
+        benefit_from_pia(
+            1000,
+            cola_rates=rates,
+            eligibility_year=2000,
+            payment_year=2001,
+            claim_factor=10,
+            statutory_rounding=True,
+        )
+        == 10000
+    )

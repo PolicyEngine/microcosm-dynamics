@@ -12,11 +12,10 @@ import those two modules as before.
 
 from __future__ import annotations
 
+import importlib
 import sys
 
 import pytest
-
-from populace_dynamics.ss.params import SSAParameters
 
 #: Modules no starting-stock test may import or load.
 BARRED_MODULES = frozenset(
@@ -62,27 +61,51 @@ def _importer() -> str:
 class _BarredModuleFinder:
     """Raise ImportError for a barred module before any finder looks."""
 
+    def __init__(self, barred):
+        self.barred = barred
+        self.attempts = []
+
     def find_spec(self, fullname, path=None, target=None):
-        if fullname in BARRED_MODULES and _guarded_stack():
+        if fullname in self.barred and _guarded_stack():
+            importer = _importer()
+            self.attempts.append((fullname, importer))
             raise ImportError(
                 f"import guard: {fullname} is barred (imported from "
-                f"{_importer()})"
+                f"{importer})"
             )
         return None
 
 
-if not any(isinstance(f, _BarredModuleFinder) for f in sys.meta_path):
-    sys.meta_path.insert(0, _BarredModuleFinder())
+GUARD = _BarredModuleFinder(BARRED_MODULES)
+sys.meta_path.insert(0, GUARD)
+
+
+def _take_package(root):
+    """Save the whole tree, including parent packages with child attributes."""
+    return {
+        name: sys.modules.pop(name)
+        for name in tuple(sys.modules)
+        if name == root or name.startswith(root + ".")
+    }
+
+
+def check_imports(package, guard=GUARD):
+    """Replay local dependencies even if another test already loaded them."""
+    root = package.partition(".")[0]
+    saved = _take_package(root)
+    try:
+        assert guard in sys.meta_path
+        importlib.import_module(package)
+        # Also catch optional imports whose ImportError was swallowed.
+        assert not guard.attempts
+        assert guard.barred.isdisjoint(sys.modules)
+    finally:
+        _take_package(root)
+        sys.modules.update(saved)
 
 
 @pytest.fixture(scope="session")
-def barred_module_names() -> frozenset[str]:
-    """The module names the import guard refuses."""
-    return BARRED_MODULES
-
-
-@pytest.fixture(scope="session")
-def invented_ssa_parameters() -> SSAParameters:
+def invented_ssa_parameters():
     """INVENTED parameters with the shape of ``SSAParameters``.
 
     Every value is invented for these tests and stands for no year's
@@ -90,6 +113,8 @@ def invented_ssa_parameters() -> SSAParameters:
     reduction rates and their bracket, and delayed credits by birth
     year. No checkout is read.
     """
+    from populace_dynamics.ss.params import SSAParameters
+
     return SSAParameters(
         nawi={},
         wage_base={},

@@ -2,7 +2,9 @@
 
 Each limit is a function from plain values to a boolean, so a later job
 can apply it to a column. Each flags a person whose inferred PIA rests
-on an assumption the inference can't check.
+on an assumption the inference can't check. All arguments are checked
+before evaluating a flag. Nonfinite floats raise ValueError. Top codes
+must be integers and the remaining inputs must be real numbers.
 """
 
 from __future__ import annotations
@@ -10,7 +12,10 @@ from __future__ import annotations
 import math
 import numbers
 
-from populace_dynamics.starting_stock.claim_age import TOP_CODE_BANDS
+from populace_dynamics.starting_stock.claim_age import (
+    TOP_CODE_BANDS,
+    _top_code,
+)
 
 __all__ = [
     "has_two_reasons",
@@ -20,22 +25,20 @@ __all__ = [
 ]
 
 
-def _number(label: str, value: object) -> float:
+def _number(label: str, value: object) -> numbers.Real:
     """A finite real number, refusing booleans and strings."""
     if isinstance(value, bool) or not isinstance(value, numbers.Real):
         raise TypeError(f"{label} must be a real number")
-    out = float(value)
-    if not math.isfinite(out):
-        raise ValueError(f"{label} must be finite, got {out!r}")
-    return out
+    if not isinstance(value, numbers.Rational) and not math.isfinite(value):
+        raise ValueError(f"{label} must be finite")
+    return value
 
 
 def has_two_reasons(reason_1: float, reason_2: float) -> bool:
-    """Both CPS reasons are nonzero, the dual-entitlement proxy; it can't see which benefits are paid, or dual entitlement given as one reason."""
-    return (
-        _number("reason_1", reason_1) != 0.0
-        and _number("reason_2", reason_2) != 0.0
-    )
+    """Two nonzero CPS reasons suggest dual entitlement but miss a single report."""
+    first = _number("reason_1", reason_1)
+    second = _number("reason_2", reason_2)
+    return bool(first != 0 and second != 0)
 
 
 def has_all_four_components(
@@ -44,26 +47,23 @@ def has_all_four_components(
     survivors: float,
     dependents: float,
 ) -> bool:
-    """All four amounts are positive, marking the synthetic split on tax-file clones; it can't tell a real four-way receipt from that split."""
-    return all(
-        _number(label, value) > 0.0
-        for label, value in (
-            ("retirement", retirement),
-            ("disability", disability),
-            ("survivors", survivors),
-            ("dependents", dependents),
-        )
+    """Four positive amounts flag a split but cannot rule out real receipt."""
+    amounts = (
+        _number("retirement", retirement),
+        _number("disability", disability),
+        _number("survivors", survivors),
+        _number("dependents", dependents),
     )
+    return all(amount > 0 for amount in amounts)
 
 
-def is_top_coded(age_top_code: float) -> bool:
-    """The recorded age is a top code (80 or 85); it can't see the single year of age within the band."""
-    return _number("age_top_code", age_top_code) in TOP_CODE_BANDS
+def is_top_coded(age_top_code: int) -> bool:
+    """Codes 80 and 85 identify a band without revealing the exact age."""
+    return _top_code(age_top_code) in TOP_CODE_BANDS
 
 
 def needs_linked_pia(survivors: float, dependents: float) -> bool:
-    """A survivor's or dependent's amount is positive; it can't see the linked worker or that worker's PIA."""
-    return (
-        _number("survivors", survivors) > 0.0
-        or _number("dependents", dependents) > 0.0
-    )
+    """A positive auxiliary amount flags a link without identifying the worker."""
+    survivor = _number("survivors", survivors)
+    dependent = _number("dependents", dependents)
+    return bool(survivor > 0 or dependent > 0)

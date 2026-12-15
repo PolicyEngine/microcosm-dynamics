@@ -19,29 +19,28 @@ no file.
   starting stock reports beside each inferred PIA.
 
 Invariants, each a Hypothesis test in
-``tests/starting_stock/test_pia_properties.py``:
+``tests/starting_stock/test_pia_properties.py``.
 
-1. **The unrounded inverse is exact.** For any finite PIA of zero or
-   more, any COLA path and any positive claim factor,
-   ``infer_pia(benefit_from_pia(pia, statutory_rounding=False))``
-   returns the PIA to floating-point precision, and the other order
-   returns the benefit.
+The arithmetic invariants apply within the domain documented in
+:mod:`~populace_dynamics.starting_stock.pia`, including intermediate
+and returned amounts in a round trip.
+
+1. **Unrounded inverse.** The unrounded forward rule and ``infer_pia``
+   undo each other to floating-point precision in either order.
 2. **Rounding stays inside its bound.** With statutory rounding,
    ``benefit_from_pia(infer_pia(b))`` differs from ``b`` by at most
-   ``rounding_bound``, for every benefit ``b`` the forward rule can
-   produce.
+   ``rounding_bound``, including for forward-produced benefits.
 3. **No negative PIA.** ``infer_pia`` never returns a negative number.
 4. **Monotone.** A higher benefit never infers a lower PIA, with the
    factors held fixed.
 5. **The posterior is a distribution.** Its weights are non-negative,
-   sum to one, and cover only claim ages from 62 to the smaller of 70
-   and the person's age.
-6. **Draws are a function of the key.** The same seed and person id
-   give the same claim age, and a draw doesn't change when other people
-   join the batch.
-7. **Draws follow the posterior.** Over many person ids, the share
-   drawn at each claim age falls within a stated tolerance of the
-   posterior.
+   sum to one within floating-point precision, and cover only ages
+   from 62 to the smaller of 70 and the person's age.
+6. **Draws are a function of the key.** For fixed inputs, the same seed
+   and person id give the same age, even when others join the batch.
+7. **Draws follow the posterior.** Under independent uniform hash
+   words, the chance of exceeding the test's Bernstein tolerance
+   at any age in one example is less than one in a billion.
 8. **Disabled workers.** With a claim factor of 1, the inferred PIA is
    the benefit over the COLA factor.
 """
