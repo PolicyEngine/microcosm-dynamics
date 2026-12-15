@@ -422,15 +422,22 @@ def test_state_digest_keeps_another_class_getstate_threads(field):
 
 
 def test_state_digest_records_each_bin_mapper_thread_count():
-    """Two fitted models give two recorded counts, in the order walked."""
+    """Two fitted models give two recorded counts, in the order walked.
+
+    The digest stays the same whatever the two counts are.
+    """
     first, second = _small_fitted_model(), _small_fitted_model()
+    digests = {state_digest([first, second])[0]}
     for counts in ([2, 5], [5, 2], [5, 5]):
         for model, count in zip((first, second), counts, strict=True):
             (field,) = [
                 f for f in RECORDED_THREADS[1] if hasattr(model._bin_mapper, f)
             ]
             setattr(model._bin_mapper, field, count)
-        assert state_digest([first, second])[1] == counts
+        digest, recorded = state_digest([first, second])
+        assert recorded == counts
+        digests.add(digest)
+    assert len(digests) == 1
 
 
 if __name__ == "__main__":
