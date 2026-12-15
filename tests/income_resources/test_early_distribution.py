@@ -419,6 +419,7 @@ def test_incomplete_or_uncovered_facts_refuse(changes):
         (np.int64(100), "plain int or float"),
         (np.float64(100), "plain int or float"),
         (2**53 + 1, "convert to a float exactly"),
+        (2**53 + 3, "convert to a float exactly"),
         (10**400, "convert to a float exactly"),
     ],
 )
