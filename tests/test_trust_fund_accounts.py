@@ -1,8 +1,10 @@
 """Check accounts against hand arithmetic and INVENTED bounded flows."""
 
 from dataclasses import FrozenInstanceError, replace
+from decimal import Decimal
 from fractions import Fraction
 
+import numpy as np
 import pytest
 from hypothesis import Phase, given, settings
 from hypothesis import strategies as st
@@ -48,6 +50,11 @@ def values(row):
 
 def indexed(result):
     return {(row.fund, row.path, row.year): row for row in result.rows}
+
+
+def depletion_order(result, fund, after_range):
+    year = result.depletion_years[fund]
+    return after_range if year is None else year
 
 
 def invented(oasi, di, opening=(0, 0), rate=Fraction(0)):
@@ -192,6 +199,7 @@ def test_path_invariants_and_independent_recomputation(convention, scenario):
         assert separate.fund == "OASDI_separate"
         assert separate.path == "payable"
         assert separate.year == year
+        assert all(type(v) is Fraction for v in values(separate))
         for field in FIELDS:
             assert getattr(rows[FUNDS[2], "scheduled", year], field) == sum(
                 getattr(rows[fund, "scheduled", year], field)
@@ -212,9 +220,9 @@ def test_combined_against_separate(convention, scenario):
     years = sorted({row.year for row in result.rows})
     after_range = years[-1] + 1
     first_separate = min(
-        result.depletion_years[f] or after_range for f in FUNDS[:2]
+        depletion_order(result, f, after_range) for f in FUNDS[:2]
     )
-    assert (result.depletion_years[FUNDS[2]] or after_range) >= first_separate
+    assert depletion_order(result, FUNDS[2], after_range) >= first_separate
     for separate in result.separate_payable:
         combined = rows[FUNDS[2], "payable", separate.year]
         assert combined.closing_reserves <= separate.closing_reserves
@@ -263,8 +271,8 @@ def test_monotonicity_in_income_and_cost(
     old_rows, new_rows = indexed(original), indexed(improved)
     after_range = max(flow.year for flow in flows) + 1
     for fund in FUNDS:
-        assert (improved.depletion_years[fund] or after_range) >= (
-            original.depletion_years[fund] or after_range
+        assert depletion_order(improved, fund, after_range) >= depletion_order(
+            original, fund, after_range
         )
         for key, old in old_rows.items():
             if key[0] == fund:
@@ -473,6 +481,105 @@ def test_positive_rate_conventions_differ():
     ]
     assert (opening.interest, opening.closing_reserves) == (2, 22)
     assert (mid_year.interest, mid_year.closing_reserves) == (3, 23)
+
+
+@pytest.mark.parametrize("convention", CONVENTIONS)
+@pytest.mark.parametrize(
+    "replacement", (-1, 1.0, True, Decimal("1.00"), Fraction(1, 2))
+)
+def test_opening_reserves_snapshot(convention, replacement):
+    # INVENTED zero balances and flows leave nothing to pay on either path.
+    flows, reserves, rates = invented([(0, 0)], [(0, 0)])
+
+    def changing_flows():
+        reserves["OASI"] = replacement
+        yield from flows
+
+    result = run(changing_flows(), reserves, rates, convention)
+    for row in (*result.rows, *result.separate_payable):
+        assert row.opening_reserves == row.cost_paid == row.shortfall == 0
+
+
+@pytest.mark.parametrize(
+    "argument", ("opening_reserves", "flows", "interest_convention")
+)
+def test_name_snapshot(argument):
+    class FirstMatchOnly(str):
+        __hash__ = str.__hash__
+        matched = False
+
+        def __eq__(self, other):
+            if self.matched or not super().__eq__(other):
+                return False
+            self.matched = True
+            return True
+
+    # INVENTED mid-year interest on half the income is 2 cents.
+    flows, reserves, rates = invented([(8, 0)], [(0, 0)], rate=Fraction(1, 2))
+    convention = "mid_year_flows"
+    if argument == "opening_reserves":
+        reserves = {FirstMatchOnly("OASI"): 0, "DI": 0}
+    elif argument == "flows":
+        flows[0] = replace(flows[0], fund=FirstMatchOnly("OASI"))
+    else:
+        convention = FirstMatchOnly(convention)
+    result = run(flows, reserves, rates, convention)
+    assert indexed(result)["OASI", "payable", 8100].interest == 2
+
+
+@pytest.mark.parametrize("convention", CONVENTIONS)
+def test_interest_rate_snapshot(convention):
+    # INVENTED opening of 2 earns 1 cent under either convention.
+    flows, reserves, rates = invented(
+        [(0, 0)], [(0, 0)], (2, 0), Fraction(1, 2)
+    )
+
+    def changing_rates():
+        yield rates[0]
+        # Deliberately bypass Fraction's immutability after validation.
+        object.__setattr__(rates[0].rate, "_numerator", -1)
+
+    result = run(flows, reserves, changing_rates(), convention)
+    for path in ("scheduled", "payable"):
+        assert indexed(result)["OASI", path, 8100].interest == 1
+
+
+@pytest.mark.parametrize("convention", CONVENTIONS)
+@pytest.mark.parametrize(
+    "rate,opening",
+    [
+        (Fraction(np.int8(2), 3), 64),
+        (Fraction(1, np.int8(7)), 64),
+        (Fraction(np.int64(5), 7), 2**61),
+    ],
+)
+def test_fixed_width_interest_rate(convention, rate, opening):
+    # INVENTED opening reserves earn one year's interest at each rate.
+    plain = Fraction(int(rate.numerator), int(rate.denominator))
+    flows, reserves, rates = invented([(0, 0)], [(0, 0)], (opening, 0), rate)
+    rows = indexed(run(flows, reserves, rates, convention))
+    for path in ("scheduled", "payable"):
+        row = rows["OASI", path, 8100]
+        assert row.closing_reserves == opening * (1 + plain)
+        assert row.interest == opening * plain
+        assert type(row.interest.numerator) is int
+        assert type(row.interest.denominator) is int
+
+
+@pytest.mark.parametrize("convention", CONVENTIONS)
+def test_depletion_in_year_zero(convention):
+    # INVENTED costs of 3 and 5 go entirely unpaid, even with pooling.
+    result = run(
+        [
+            accounts.AnnualFlow("OASI", 0, 0, 3),
+            accounts.AnnualFlow("DI", 0, 0, 5),
+        ],
+        {"OASI": 0, "DI": 0},
+        [accounts.AnnualRate(0, Fraction(0))],
+        convention,
+    )
+    assert result.depletion_years == dict.fromkeys(FUNDS, 0)
+    assert all(depletion_order(result, fund, 1) == 0 for fund in FUNDS)
 
 
 @pytest.mark.parametrize("convention", CONVENTIONS)

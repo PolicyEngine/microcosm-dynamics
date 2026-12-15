@@ -4,6 +4,7 @@ Callers must choose an interest convention. The combined payable account
 models hypothetical pooling; the separate accounts contain no transfers.
 """
 
+import operator
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
@@ -125,6 +126,11 @@ def _integer(value: object, label: str) -> None:
         raise ExactValueError(f"{label} must be a built-in int")
 
 
+def _snapshot_name(value: object) -> str | None:
+    """Keep the text without retaining a subclass's comparison methods."""
+    return str.__str__(value) if isinstance(value, str) else None
+
+
 def _run_path(fund, years, flows, reserve, rates, convention, path):
     rows = []
     opening = Fraction(reserve)
@@ -189,9 +195,15 @@ def account_funds(
     Return rows by year, scheduled then payable, OASI then DI then combined.
     Report the sum of separate payable accounts in ``separate_payable``.
     """
+    interest_convention = _snapshot_name(interest_convention)
     if interest_convention not in ("opening_balance", "mid_year_flows"):
         raise InvalidInterestConventionError("choose a supported convention")
-    if set(opening_reserves) != set(_FUNDS):
+    openings = tuple(
+        (_snapshot_name(fund), value)
+        for fund, value in opening_reserves.items()
+    )
+    opening_reserves = dict(openings)
+    if len(openings) != len(_FUNDS) or set(opening_reserves) != set(_FUNDS):
         raise OpeningFundsError("supply opening reserves for OASI and DI")
     for value in opening_reserves.values():
         _integer(value, "opening reserves")
@@ -201,19 +213,18 @@ def account_funds(
     for flow in flows:
         if type(flow) is not AnnualFlow:
             raise ExactValueError("flows must contain AnnualFlow records")
-        if flow.fund not in _FUNDS:
+        fund, year = _snapshot_name(flow.fund), flow.year
+        amounts = (flow.noninterest_income, flow.scheduled_cost)
+        if fund not in _FUNDS:
             raise InvalidFundError("flow fund must be OASI or DI")
-        _integer(flow.year, "flow year")
-        for value in (flow.noninterest_income, flow.scheduled_cost):
+        _integer(year, "flow year")
+        for value in amounts:
             _integer(value, "flow amount")
             if value < 0:
                 raise NegativeFlowError("flow amount is negative")
-        if flow.year in by_fund[flow.fund]:
+        if year in by_fund[fund]:
             raise DuplicateYearError("duplicate fund year")
-        by_fund[flow.fund][flow.year] = (
-            flow.noninterest_income,
-            flow.scheduled_cost,
-        )
+        by_fund[fund][year] = amounts
     if not any(by_fund.values()):
         raise EmptyYearsError("supply a nonempty annual range")
     years = tuple(sorted(by_fund["OASI"]))
@@ -228,14 +239,19 @@ def account_funds(
     for item in interest_rates:
         if type(item) is not AnnualRate:
             raise ExactValueError("rates must contain AnnualRate records")
-        _integer(item.year, "rate year")
-        if type(item.rate) is not Fraction:
+        year, rate = item.year, item.rate
+        _integer(year, "rate year")
+        if type(rate) is not Fraction:
             raise ExactValueError("rate must be a Fraction")
-        if item.rate < 0:
+        # A NumPy integer inside a Fraction keeps fixed-width arithmetic.
+        rate = Fraction(
+            operator.index(rate.numerator), operator.index(rate.denominator)
+        )
+        if rate < 0:
             raise NegativeRateError("rate is negative")
-        if item.year in rates:
+        if year in rates:
             raise DuplicateYearError("duplicate rate year")
-        rates[item.year] = item.rate
+        rates[year] = rate
     if set(rates) != set(years):
         raise RateYearMismatchError("rates must cover exactly the fund years")
     combined = {

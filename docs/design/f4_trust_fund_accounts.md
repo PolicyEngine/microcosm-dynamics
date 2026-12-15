@@ -22,7 +22,9 @@ cleared definitions extract for them. This note supplies no formula for them.
 - `AnnualFlow(fund, year, noninterest_income, scheduled_cost)` accepts `OASI`
   or `DI`, a built-in integer year and non-negative built-in integer cents.
 - `AnnualRate(year, rate)` accepts a built-in integer year and a non-negative
-  `fractions.Fraction`. Each year's rate applies to both funds.
+  `fractions.Fraction`. Each year's rate applies to both funds. The engine
+  rebuilds each rate from plain integers, because a NumPy integer inside a
+  `Fraction` keeps fixed-width arithmetic.
 - `AccountRow(fund, year, path, opening_reserves, noninterest_income,
   interest, scheduled_cost, cost_paid, shortfall, closing_reserves)` records
   every money field as a `Fraction` of cents. `path` names `scheduled` or
@@ -46,6 +48,7 @@ The caller supplies exactly `OASI` and `DI` opening reserves, non-negative
 integer cents. Both funds must cover the same nonempty contiguous range;
 rates must cover exactly that range. Iterables may arrive in any order and
 may be generators. The engine sorts by year and does not mutate inputs.
+The engine reads each input once and works from that copy.
 Constructing a record stores values; `account_funds` validates them.
 
 `rows` contains six rows per year: scheduled OASI, DI, `OASDI_combined`,
