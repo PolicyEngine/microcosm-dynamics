@@ -12,20 +12,24 @@ only this file; §13.6 records what that round read and fetched.*
 *Revised 7 November 2026 by fix round 2 (Subfleet build, Codex, GPT-6).
 This round answers review r2; §13.7 records its reads and checks.*
 
+*Revised 14 December 2026 by fix round 3 (Subfleet build, Codex, GPT-6).
+This round answers review r3 and adopts its three rulings (§13.8).*
+
 ## 1. Status and authority
 
 **This record freezes SM2 under section 5.1 of the lane design**
 (`docs/design/mortality_groups_financing.md`), which requires the record
 to freeze source hashes, module versions, seeds, populations, estimands,
 tolerances and alternatives before anyone computes a real-data outcome. **It is not a
-registration on #42, and it claims no blind status.** The job that wrote
-it read every source it freezes, so it and this file count as exposed to
-those sources; nothing here feeds a blind role.
+registration on #42, and it claims no blind status.** The freeze and
+revision jobs inspected the copies, excerpts and listings identified
+in §13. Those jobs and this record count as exposed. Nothing here
+feeds a blind role. The fit must finish §11's deferred pins first.
 
-- **Verification class.** External-target conformance, labeled
-  **"calibrated, not validated"** (design section 3.2): SM2 admits that
-  the fitted relative risks reproduce the targets the fit used,
-  never that the model predicts. SM2 claims **no prospective prediction
+- **Verification class.** External-target conformance (design §3.2).
+  Only admission would earn "calibrated, not validated" for reproducing
+  the targets the fit used. That would show reproduction,
+  never predictive accuracy. SM2 claims **no prospective prediction
   origin and no unused holdout** (S0.1 section 2.4). The held-out test of
   the gradient is SM3.
 - **Authority.** Max approved the lane design, with its methodology, on
@@ -36,7 +40,7 @@ those sources; nothing here feeds a blind role.
   **[proposed]** item before anyone computes an outcome, and "may tighten or
   rescope it but never loosen it". This record tightens or rescopes in
   the places section 2's table names. Fix round 1 weakened the frozen
-  disagreement consequence; this round restores it throughout (§10).
+  disagreement consequence; fix round 2 restores it throughout (§10).
   The operative rules here loosen no frozen requirement.
 - **Rulings that bind this record, unamended.**
   - **Q4:** within each single age × sex × year cell, SM1's normalizer
@@ -50,14 +54,14 @@ those sources; nothing here feeds a blind role.
 - **What it computes.** Nothing. This record states no fitted
   coefficient, no contrast between categories, no life expectancy and no
   comparison between sources' gradients, and it prints no source table
-  value. It names tables, pages, age bands, years and categories only.
+  value. It names tables, pages, age bands, years and categories. §11.7 also names invented test inputs.
   Every number in it is a year, an age, a page or line, a count of table
   cells, targets, files, PDF objects or drawing operators, a file's byte
   size or hash, a code from a codebook, a tolerance the design or S0.1
-  sets, a rule, constant or seed this record sets, or a constant it
+  sets, an invented fixture value, a rule, constant or seed this record sets, or a constant it
   derives from those (the Bonferroni critical values and the widening
   they imply).
-- **Data.** Neither the freeze job nor either fix round opened a PSID, HRS,
+- **Data.** Neither the freeze job nor any fix round opened a PSID, HRS,
   SIPP, NHIS or ACS microdata file, and none computed anything on real
   data. PSID use follows the project's data-access record. This record
   uses and compares no DYNASIM, Urban Institute or PWBM material, which
@@ -70,11 +74,20 @@ those sources; nothing here feeds a blind role.
   Hispanic origin, and SM2 cannot pass until the components each member
   needs close. Education keeps a separate reconstruction-conformance
   status subject to the other requirements; option (b) leaves its 85+
-  targets inconclusive too (§4.5). Numeric intervals omit and name both
-  components, yet those omissions affect verdicts through dependencies.
+  targets inconclusive too (§4.5). Option (b) stops the entire JR-C solve
+  at preflight, including earnings. Deliver supported source estimates
+  and extraction checks. Flag missing joint products as unavailable,
+  retaining members and point failures (§6.3). No reduced primary or
+  calibrated label. Ruling 1 permits only computed diagnostic intervals with §9.3's labels.
   Section 9.7 counts component eligibility with other issues resolved;
   it reports no real-data verdicts. A post-outcome closure requires a new
   registered version preserving the first attempt (§9.3, §10).
+- **Coverage (r3 ruling 3).** This version registers neither a simultaneous
+  coverage justification nor a deterministic enclosure. Every member
+  that passes its point check stays inconclusive, even after a successful
+  reconstruction. Approximate intervals serve only as diagnostics. Only a
+  reviewed, recorded amendment before any outcome can supply the missing
+  justification or enclosure (§9.3, §9.5). No dimension or SM2 can pass.
 - **Markers.** **[frozen here]** marks a decision this record makes.
   **[frozen, S0.1 §x]** keeps a decision S0.1 already froze, with its
   pointer. **[open]** marks an item this record leaves unsettled and names
@@ -101,52 +114,55 @@ narrower than S0.1's proposal or adds a requirement; no row loosens one.
 
 | Row | Audit line | S0.1 item | Resolution | Where | State |
 |---|---|---|---|---|---|
-| S2-01 | 424 | **[proposed]** mapping assumption: OACT rate ratios used directly as annual-q multipliers, reported with the dynamic-AIME versus frozen-rank distinction and the beneficiary population difference | Confirmed and tightened: adds Study 129's exposure convention (deaths get a full year of exposure, which makes each published rate an initial-exposure estimate of an annual probability, p. 5 and Appendix B pp. 13–14), the age-basis mapping, and three named mapping assumptions (M-E2 to M-E4) that every report carries | §4.1 | frozen here |
-| S2-02 | 440 | **[open]** availability of earlier NCHS education editions | Settled by the NVSR listing and twelve earlier *Deaths: Final Data* reports: 2010–2017 cover reporting states only (31 rising to 49 states plus DC); 2018–2020 are national in the internet tables I–7 and I–19; 2021–2022 are national in printed Table 14 and Table VIII; the listing of 1 November 2026 holds no edition for 2023. The fit uses 2018–2022; 2010–2017 form a labeled sensitivity. A fitted year whose layout fails counts as unavailable; its members remain inconclusive in the family and block admission; the latest education source stays 2022 (§10) | §3.2 | frozen here |
-| S2-03 | 474 | **[open]** harmonization of earlier NHIS years | Rescoped to NHIS 2009–2018 sample adults. The 2009, 2016 and 2018 layouts carry `EDUC1`, `HISPAN_I`, `RACERPI2`, `AGE_P`, `SEX`, `SRVY_YR`, `INTV_QRT` and `HHX`/`FMX`/`FPX` with identical code lists; the design variables are `STRAT_P`/`PSU_P` in 2009 and `PSTRAT`/`PPSU` in 2016 and 2018. Year-qualified family/person keys and a nesting/singleton stop tighten survey handling (§9.3). The fit job checks each intervening year's layout against these names and code lists before use; a year that fails leaves the pool, labeled "NHIS year dropped: layout", and if no year passes, `SOURCE_UNAVAILABLE` (ii) applies (fix round 1) | §3.4, §9.3 | frozen here (window and variables); intervening layouts checked by the fit job, with the failure outcome frozen |
-| S2-04 | 481 | **[open]** a three-dimension joint gradient conditional on lifetime earnings | Resolved by the joint route: joint marginal calibration on a public reference population, with the earnings–education–race dependence taken from a stated proxy. Support and rank checks tighten the route before any residual inspection (§6.3). A disagreement removes competing NCHS/NHIS sources from fitted roles, leaving JR-C without education/race targets and stopping it under `SOURCE_UNAVAILABLE` (§10). The dependence itself stays unidentified in public data, and §6.6 says so. Where the fit applies the proxy's dependence outside its estimation sample, this record names the copy assumption M-J1, with sensitivity JR-C-IND (§6.5, §6.6) | §6 | frozen here (route); the dependence stays unidentified and named |
-| S2-05 | 511 | **[open mapping]** Cristia's odds ratios | Frozen: predicted probabilities on a named reference population, then ratios to `q3`'s probability. Cristia enters only as a sensitivity and a source reported beside the fit; no log odds ratio enters as a log relative risk | §4.4 | frozen here |
+| S2-01 | 424 | **[proposed]** mapping assumption: OACT rate ratios used directly as annual-q multipliers, reported with the dynamic-AIME versus frozen-rank distinction and the beneficiary population difference | Confirm annual-q multiplication as M-E2. Tighten reporting of monthly exposure, the activation exception, rank and age bases, transferred bands and beneficiary differences (M-E3–M-E5). Deployment treatment after conversion depends on configuration | §4.1, §6.6 | frozen here |
+| S2-02 | 440 | **[open]** availability of earlier NCHS education editions | Rescope the primary to national 2018–2022. Require every fitted year and retain missing members. For E-S1 use only reporting states plus DC with the 2003 certificate. Match I–8 to main-report VIII for 2010–2014 and I–6 to I–12 or I–20 thereafter. Withdraw only the affected optional year on absence or bad layout. The 1 November listing ends at 2022 | §3.2, §10, §11.6 | frozen here |
+| S2-03 | 474 | **[open]** harmonization of earlier NHIS years | Rescope to 2009–2018 sample adults. Require anchor layouts (2009, 2016 and 2018) and NHIS/LMF files. Omit an incompatible intervening survey year with a label. Pool by retained year count and actual support. Tighten nesting, survey design and draw checks. Changed pinned bytes stop the run first | §3.4, §4.5, §9.3, §10 | frozen here |
+| S2-04 | 481 | **[open]** a three-dimension joint gradient conditional on lifetime earnings | Freeze the JR-C proxy route, not identification of the dependence. Tighten with preflight at all fifteen knots. Option (b) prevents a complete solve, including earnings. A supported disagreement removes all competing fitted roles. An unresolved comparison blocks each touched dimension | §4.5, §6, §10 | frozen here |
+| S2-05 | 511 | **[open mapping]** Cristia's odds ratios | Tighten conversion through M-C1–M-C3 reference probabilities and ratios of weighted means. Use pooled slopes for unavailable contrast z statistics and a separate hazard split fallback. Require Cristia Tables 1–6 for their respective diagnostics | §4.4, §5, §6.4, §11 | frozen here |
 | S2-06 | 520 | **[proposed]** CBO 41681 as context only | Confirmed. It supplies the reason the widening alternative leaves race and Hispanic origin flat (pp. 1–2), with p. 1's qualifier that the black–white gap held for men and narrowed for women, and no coefficient or target | §3.1, §7.4 | frozen here |
-| S2-07 | 538 | **[proposed schema]** dimensions, columns, categories, references and unclassified treatment | Confirmed against `mortality_ses/specification.py`; tightened to one unclassified string per dimension, a fixed category order, and a crosswalk per source. `R_ref`'s persons under 25 hold the reference categories by rule, labeled `reference_below_25` (§6.2, §8.1). The ACS crosswalk maps every `SCHL`, `HISP` and `RAC1P` code in the 2010–2019 and 2021–2024 dictionaries; fix round 2 also confirms 2020's experimental code lists (§8.2). NHIS `HISPAN_I` 00–11 map to `hispanic`, following S0.1's frozen reading, with 10 and 11 unclassified in X-R1 | §8 | frozen here (2020 code-list item closed in fix round 2) |
+| S2-07 | 538 | **[proposed schema]** dimensions, columns, categories, references and unclassified treatment | Confirmed against `mortality_ses/specification.py`; tightened to one unclassified string per dimension, a fixed category order, and a crosswalk per source. `R_ref`'s persons under 25 hold the reference categories by rule, labeled `reference_below_25` (§6.2, §8.1). The ACS crosswalk maps every `SCHL`, `HISP` and `RAC1P` code in the 2010–2019 and 2021–2024 dictionaries; fix round 2 also confirms 2020's experimental code lists (§8.2). Tighten 2020 checks under (iii) independently of income borrowing. NHIS `HISPAN_I` 00–11 map to `hispanic`, following S0.1's frozen reading, with 10 and 11 unclassified in X-R1 | §6.2, §8, §10 | frozen here (2020 code-list item closed in fix round 2) |
 | S2-08 | 564 | **[proposed loader]** OACT contrasts `log(r_q) − log(r_q3)`, band expansion, a source-year matrix that says what happens before a band first appears | Confirmed; tightened with the band-backcast rule, the figure-year rule and two independent table transcriptions | §3.1, §4.1, §5 | frozen here |
-| S2-09 | 570 | **[open]** earnings ages below 62 and 90–120 | Frozen: the 62–64 coefficient holds down to age 25 and the age-25 value below; the 85–89 coefficient holds up to 120; five registered sensitivities. `R_ref` holds everyone under 25 at the reference categories, so the values below 25 reach no one in the fit (§6.2) | §5, §6.2 | frozen here |
-| S2-10 | 579 | **[open]** terminal 100+ rule and any unsupported other-group coefficient | Frozen: race contrasts at 100–120 hold the age-99 contrast, and the fit reads no contrast from the 100+ interval; the e65 targets read that interval's `Tx` and `lx` for NCHS's closing only (§9.2); `other_non_hispanic` uses NHIS–LMF where identified. Fix round 2 narrows that input: its unidentified 85+ targets cannot pass (§4.5). NCHS's AIAN and Asian tables remain beside the fit as a partial group | §4.3, §5, §9.2 | frozen here |
-| S2-11 | 587 | **[open]** extraction and digitization of the 2022 gradient, its uncertainty, complete coverage | Frozen: vector extraction of Study 129 Figures 7–12, validated against Tables 7–12 at every table year, with a digitization half-width the validation sets; complete tables at every knot | §7.1–7.3 | frozen here |
-| S2-12 | 591 | **[open]** widening `CoefficientPath`: slope, origin, ages, caps; knot years and synchronization | Frozen: origin 2024, slopes from a frozen estimator on OACT's pre-pandemic annual figures, caps of 30 years and a 1.5 multiplier, race held flat; annual knots 2010–2024 with one synchronization rule | §7.4–7.5 | frozen here |
+| S2-09 | 570 | **[open]** earnings ages below 62 and 90–120 | Frozen: the 62–64 coefficient holds down to age 25 and the age-25 value below; the 85–89 coefficient holds up to 120; five registered sensitivities with explicit T-E2 guards and T-E4 boundaries. `R_ref` holds everyone under 25 at the reference categories, so the values below 25 reach no one in the fit (§6.2) | §5, §6.2 | frozen here |
+| S2-10 | 579 | **[open]** terminal 100+ rule and any unsupported other-group coefficient | Frozen: race contrasts at 100–120 hold the age-99 contrast, and the fit reads no contrast from the 100+ interval; the e65 targets read that interval's `Tx` and `lx` for NCHS's closing only (§9.2); `other_non_hispanic` uses NHIS–LMF where identified. Fix round 2 narrows that input: its unidentified 85+ targets cannot pass (§4.5). NCHS's AIAN and Asian tables remain beside the fit as a partial group with explicit T-R2 weighting and closing | §4.3, §5, §9.2 | frozen here |
+| S2-11 | 587 | **[open]** extraction and digitization of the 2022 gradient, its uncertainty, complete coverage | Frozen: vector extraction of Study 129 Figures 7–12, validated against Tables 7–12 at every table year, with a digitization half-width the validation sets; complete tables required at every knot but unavailable under §6.3 | §7.1–7.3 | frozen here |
+| S2-12 | 591 | **[open]** widening `CoefficientPath`: slope, origin, ages, caps; knot years and synchronization | Frozen: origin 2024, slopes from a frozen estimator on OACT's pre-pandemic annual figures, caps of 30 years and a 1.5 multiplier, race held flat; annual knots 2010–2024 with one synchronization rule. Withhold P-WIDEN for zero mean spread or missing primary. Disclose P-PRE’s 2020 backcast exception | §7.3–7.5 | frozen here |
 | S2-13 | 602 | **[proposed]** `unclassified_rule="reference"` for SM3's overall denominator | Confirmed for SM3; `refuse` for conformance runs and for any projection until the frame carries the attributes. On `R_ref`, `refuse` applies after the under-25 rule and the ACS crosswalk, which map every code the dictionaries read list (§6.2, §8.2) | §8.3 | frozen here |
-| S2-14 | 606 | **[open: identification]** marginal contrasts do not determine mutually adjusted coefficients; freeze a joint route and its reference distribution | Five candidate routes and one unavailable route; primary JR-C subject to the identification and disagreement stops. A disagreement leaves competing sources only as sensitivities, with no fitted substitute (§10). JR-A (plain addition, labeled), JR-B, JR-D and JR-E as sensitivities. NHIS targets compare as age-standardized hazard ratios on `R_ref(t)`'s single-age population, under named assumption M-H1 (§4, §4.5). Support and rank checks now precede conformance residual inspection, tightening the proposal; unidentified 85+ NHIS members cannot pass (§4.5, §6.3). The ordered logit fits once per knot year and sex on that year's ACS, and again inside every replicate, with a frozen optimizer, convergence rule and tie rule (§6.2). The ACS income item passes a frozen acceptance rule, and JR-C-W covers the proxy's weakness for women (§6.2, §6.5) | §4, §6 | frozen here |
+| S2-14 | 606 | **[open: identification]** marginal contrasts do not determine mutually adjusted coefficients; freeze a joint route and its reference distribution | Freeze JR-C and the ACS proxy distribution, ordered logit per year and sex with replicate refits, and M-H1. Tighten support, rank and preflight checks. Option (b) stops the full solve. A justified disagreement leaves competitors only as sensitivities. JR-A supplies a heuristic start. JR-B, JR-D and JR-E require their own support. JR-C-IND and JR-C-W test copy and proxy assumptions | §4–§6, §10 | frozen here |
 | S2-15 | 629 | **[open]** exact release dates of any earlier NHIS cohort used | Left open. The linked-mortality `.dat` files carry the listing date 26 April 2022; each NHIS year's release date settles from that year's survey description, which the fit job records. Nothing in SM2 depends on it, because SM2 claims no prospective origin | §3.4 | left open; settled by the fit job's per-year release ledger |
-| S2-16 | 641 | **[frozen tolerance; proposed operationalization]** e65 target from source ratios on one baseline, with a fixed reference population, marginalization and tail rule | Frozen; the 0.1-year limit stays. Fix round 2 tightens the operationalization: it converts the other-group source hazard before baseline rescaling, names the open-interval central-rate assumption, and adds the tail extraction fields. Corrected in fix round 1 to keep NCHS's age and closing conventions, which S0.1 requires (audit lines 647–648) and the first draft dropped: the race and Hispanic-origin targets close NCHS's "100 and older" interval as NCHS does, and the model side keeps the repository's closing, so a mismatch in the tail reaches the test. The earnings targets keep the fixed tail rule S0.1 asks of OACT (audit lines 643–646) | §9.2 | frozen here (operationalization); tolerance frozen, S0.1 §2.5 |
-| S2-17 | 649 | **[open]** whether the different source populations and baselines can satisfy the targets together | This record freezes the procedure: one joint calibration per knot on one reference population, and a named failure when it cannot reproduce every target. Whether it can is an outcome, so this record does not settle it | §6.3, §9 | left open; settled by the fit under §9's rule |
-| S2-18 | 659 | **[open until the loader plan is frozen]** the critical family's integer size and which joint-survey targets it holds | Frozen and tightened: **6,884** targets, itemized and machine-counted in §9.7; missing members never leave the conjunction | §9.4 | frozen here |
-| S2-19 | 677 | **[proposed named procedure]** `SM2_SOURCE_RECONSTRUCTION_AND_CLUSTER_BOOTSTRAP` | Filled in step by step; tightened with endpoint validity and error checks, unresolved-age handling, rank checks and component dependencies, and restoration of the frozen disagreement consequence in fix round 2 | §9 | frozen here |
-| S2-20 | 688 | **[proposed suppression]** at least 100 unweighted persons per published microdata subgroup | Confirmed and tightened: also at least 20 deaths in any published death-based cell, and the rule applies to ACS as well as NHIS aggregates | §11.5 | frozen here |
+| S2-16 | 641 | **[frozen tolerance; proposed operationalization]** e65 target from source ratios on one baseline, with a fixed reference population, marginalization and tail rule | Retain 0.1 year. Tighten with age-65 inputs, pre-score domain checks, positive-survival comparisons and an explicit other-group aggregation approximation. Fix round 2 tightens the operationalization: it converts the other-group source hazard before baseline rescaling, names the open-interval central-rate assumption, and adds the tail extraction fields. Corrected in fix round 1 to keep NCHS's age and closing conventions, which S0.1 requires (audit lines 647–648) and the first draft dropped: the race and Hispanic-origin targets close NCHS's "100 and older" interval as NCHS does, and the model side keeps the repository's closing, so a mismatch in the tail reaches the test. The earnings targets keep the fixed tail rule S0.1 asks of OACT (audit lines 643–646) | §9.2 | frozen here (operationalization); tolerance frozen, S0.1 §2.5 |
+| S2-17 | 649 | **[open]** whether the different source populations and baselines can satisfy the targets together | Option (b) leaves at most 243 of 247 targets per sex and knot. Report supported estimates and extraction checks. Mark uncomputed joint results unavailable. No reduced primary or calibrated label | §4.5, §6.3, §9 | left open pending a reviewed identification amendment and then a supported full fit under §9 |
+| S2-18 | 659 | **[open until the loader plan is frozen]** the critical family's integer size and which joint-survey targets it holds | Frozen and tightened: **6,884** targets, itemized and machine-counted in §9.7; retain missing members and check each kind and the union of barred IDs independently | §9.4, §9.7 | frozen here |
+| S2-19 | 677 | **[proposed named procedure]** `SM2_SOURCE_RECONSTRUCTION_AND_CLUSTER_BOOTSTRAP` | Tighten the procedure with draw, precision and coverage checks. Freeze the diagnostics and verdict rule. Move admission evidence from frozen to open because the approximation establishes neither simultaneous coverage nor deterministic enclosure. Every in-tolerance point stays inconclusive. Preserve failures and the first attempt | §1, §9, §10 | left open for simultaneous justification or enclosure by reviewed, recorded pre-outcome amendment |
+| S2-20 | 688 | **[proposed suppression]** at least 100 unweighted persons per published microdata subgroup | Tighten with 20 deaths per published death cell, distinct contributors before expansion, cross-release complements and sanitized failures for NHIS/LMF and ACS | §10, §11.4–11.5 | frozen here |
 | S2-21 | 353 | Unmarked: CBO 49659's "safely bounded definitions remain open" | Left open as the brief requires; SM2 uses no part of 49659 | §3.1 | left open; settled by a validation lane's definitions-only extract |
 | S2-22 | 523 | Unmarked: "CBO 49659's mixed-source methods remain open pending a safely bounded definitions-only extract" | Same item as S2-21 | §3.1 | left open; as S2-21 |
-| S2-23 | 588 | Unmarked: "A 2020 table-only path is a proposed registered sensitivity" | Confirmed as sensitivity P-TABLE; it cannot become primary without amending Q6 | §7.3 | frozen here |
-| S2-24 | 669 | Unmarked: a source that does not publish the uncertainty a target needs leaves that item "open or inconclusive" | Applied component by component and residual by residual: all 150 earnings e65 and 120 race e65 members need both OACT random variation and LMF perturbation through the joint calibration, absent a reviewed invariance proof. A point failure still fails. Same-target successful-refit contrasts retain reconstruction verdicts. Public LMF perturbation enters no numeric bound but reaches verdicts through dependencies. Both omitted components label intervals handed on; the fit runs and publishes supported results. A closure after outcomes requires a new registered version, preserving the first attempt | §1, §9.3–§9.7, §10 | left open; source-published uncertainty, sufficient deaths/exposure, or reviewed residual-specific invariance, through a recorded amendment; restricted-use LMF first needs its exclusion amended |
-| S2-25 | 698 | Unmarked: "`SOURCE_UNAVAILABLE` / open identification applies to the complete modern three-dimension joint source and missing source-age mappings" | Tightened: support/rank, valid dates, family nesting and singleton checks block unsupported fits; every missing NCHS member remains in the family, and a missing last-observed source blocks its dimension and SM2 | §10 | frozen here |
+| S2-23 | 588 | Unmarked: "A 2020 table-only path is a proposed registered sensitivity" | Confirm P-TABLE only as a sensitivity with its own support checks. Publish supported products only. Failed digitization stops SM2 and goes to Max | §7.3, §10, §12 | frozen here |
+| S2-24 | 669 | Unmarked: a source that does not publish the uncertainty a target needs leaves that item "open or inconclusive" | Both open components reach all 150 earnings and 120 race e65 members. Omit and label both in numeric diagnostics. Exempt only identical-target reconstruction residuals within successful refits at every imposing knot. No coverage exemption. Preserve point failures. Ruling 1 permits only computed diagnostics with verdicts, components, exemptions and coverage limits. No coefficient interval. Later closure requires a new version retaining the first attempt | §1, §9.3–§9.7, §10 | left open for published uncertainty, sufficient deaths or exposure, or reviewed residual-specific invariance via recorded amendment. Restricted-use LMF needs a prior exclusion amendment |
+| S2-25 | 698 | Unmarked: "`SOURCE_UNAVAILABLE` / open identification applies to the complete modern three-dimension joint source and missing source-age mappings" | Tighten with hash precedence, required versus optional checks, whole-year versus income-only ACS handling, and (viii) preflight, date, survey, rank, probability and invalid-draw stops. Keep every required member and all numerical gate failures | §4.5, §6, §8, §9, §10 | frozen here |
 
-**Counts.** Of the 25 rows, this record freezes 20 procedures/resolutions and leaves 5 items open, each
-with what settles it (S2-15, S2-17, S2-21, S2-22, S2-24); none goes to Max.
+**Counts.** This record freezes 19 of 25 items and leaves six open
+(S2-15, S2-17, S2-19, S2-21, S2-22 and S2-24). Only S2-19 changes
+state. Its diagnostic procedure cannot supply admission evidence.
+Section 12 separately refers a digitization failure to Max.
 The frozen option (b) procedure explicitly leaves the eight NHIS 85+
 members unidentified; the row-state count does not count them as closed.
+The procedure in S2-19 leaves coverage open. Every in-tolerance
+point stays inconclusive under §9.5, independently of S2-24.
 S2-24's open components prevent lifetime earnings, race and Hispanic
 origin, and SM2 from passing until their required dependencies close.
 Education has a separate reconstruction status subject to other limits,
 including §4.5's unidentified 85+ members. The fit reports every dimension's
 status (§9.5). S2-02 and S2-03 retain fit-job checks for the NCHS education
-and intervening NHIS layouts, with failure outcomes frozen here; S2-07's
-2020 ACS code-list item closes in this round. Section 12 holds two rules for cases outside this table.
+and intervening NHIS layouts. Round 2 closed the 2020 code-list
+question in S2-07. Round 3 restores its schema failure rule.
 
 ## 3. Source-year matrix
 
-This job read every source below at the SHA-256 that section 13 lists.
-"Fit" means the source supplies a target the joint calibration
-reproduces; "beside" means the record reports the source next to the fit
-and fits nothing to it; "context" means it informs a reason and supplies no
-number;
-"reference" means it supplies the reference population, not a target.
+Section 13 distinguishes inspected copies from listings and hashes
+alone. Section 11.6 identifies deferred files. "Fit" denotes an intended
+calibration target conditional on support, "beside" a separate
+comparison and "context" a reason only. A "reference" supplies the
+population or baseline.
 S0.1's design line requires at least one source not used in fitting,
 reported beside the fit; this record names one or more for each dimension
 (§3.6). **[frozen here]** for every role and year rule in this section.
@@ -160,9 +176,9 @@ reported beside the fit; this record names one or more for each dimension
 | Study 129 | Tables 1–6, death rates, pp. 15–20 | As Tables 7–12 | Male, female | As Tables 7–12 | As Tables 7–12 | Cross-check only (§9.1): ratios of printed rates must agree with printed RMRs within both rounding intervals |
 | Study 129 | Figures 1–6, death rates, pp. 21–26 | Five quintiles | Male, female | One band per figure | 1995–2022 | Not used |
 | OACT Actuarial Study No. 124 (April 2018) | Tables 4–8, RMRs by AIME quintile, pp. 11–15; Tables 9–13, hypothetical-worker intervals, pp. 21–25 | Five quintiles and Total; five intervals | Male, female | 62–64 to 80–84 and a Total column | 1995, 2000, 2005, 2010, 2015 | Beside (vintage revision of the same quantity on the June 2017 MBR, birth cohorts 1930 and later, p. 6) |
-| Cristia (2007), CBO Working Paper 2007-11 | Tables 3–4, age-standardized mortality ratios, PDF pp. 38–39; Tables 5–6, logistic regressions, PDF pp. 40–41 | Lifetime-earnings quintiles (own and household); race and ethnicity; education; marital status | Men (Tables 3, 5), women (Tables 4, 6) | 35–75, 35–49, 50–64, 65–75 | Person-years 1983–2003 | Beside, and sensitivities JR-D (§6) and T-E2 (§5) |
+| Cristia (2007), CBO Working Paper 2007-11 | Tables 1–2, category shares for JR-D, PDF pp. 36–37, Tables 3–4, age-standardized mortality ratios, PDF pp. 38–39; Tables 5–6, logistic regressions, PDF pp. 40–41 | Lifetime-earnings quintiles (own and household); race and ethnicity; education; marital status | Men (Tables 3, 5), women (Tables 4, 6) | 35–75, 35–49, 50–64, 65–75 | Person-years 1983–2003 | Beside, and sensitivities JR-D (§6) and T-E2 (§5) |
 | CBO publication 41681 (17 April 2008) | pp. 1–3, Figures 1–2 | Synthesis | — | — | — | Context (§7.4 reason) |
-| CBO publication 49659 (7 November 2014) | — | — | — | — | — | Closed; methods open until a validation lane supplies a bounded definitions-only extract |
+| CBO publication 49659 (7 November 2014) | — | — | — | — | — | Closed and unread. Methods remain unresolved until a validation lane supplies a bounded definitions-only extract |
 | OACT presentation, Tiffany Bosley, 14 January 2025 | Slides 1, 3, 23 | — | — | — | — | Identity of the January 2025 update only (S0.1 §2.1) |
 
 **Bands and years in Study 129.** Each table prints "-" for the bands it
@@ -206,14 +222,14 @@ year.
 
 | Data year | Report | Education table, PDF page | Population and SE table, PDF page | Coverage | Role |
 |---|---|---|---|---|---|
-| 2010 | NVSR 61(4) | Internet tables | Internet tables | 31 reporting states (titles also read "31 reporting states and the District of Columbia") | Sensitivity E-S1 only |
-| 2011 | NVSR 63(3) | Internet tables | Internet tables | 33 reporting states | E-S1 |
-| 2012 | NVSR 63(9) | Internet tables | Internet tables | 38 reporting states | E-S1 |
-| 2013 | NVSR 64(2) | Internet tables | Internet tables | 39 reporting states and DC | E-S1 |
-| 2014 | NVSR 65(4) | Internet tables | Internet tables | 43 reporting states (and a DC variant) | E-S1 |
-| 2015 | NVSR 66(6) | Internet tables | Internet tables | 46 reporting states | E-S1 |
-| 2016 | NVSR 67(5) | Internet tables | Internet tables | 49 reporting states | E-S1 |
-| 2017 | NVSR 68(9) | Internet tables | Internet tables | 49 reporting states and DC | E-S1 |
+| 2010 | NVSR 61(4) | Internet I–8 | Table VIII, main report p. 112 | 31 reporting states plus DC, 2003 certificate | E-S1 only |
+| 2011 | NVSR 63(3) | Internet I–8 | Table VIII, main report p. 114 | 33 reporting states plus DC, 2003 certificate | E-S1 only |
+| 2012 | NVSR 63(9) | Internet I–8 | Table VIII, main report p. 112 | 38 reporting states plus DC, 2003 certificate | E-S1 only |
+| 2013 | NVSR 64(2) | Internet I–8 | Table VIII, main report p. 114 | 39 reporting states plus DC, 2003 certificate | E-S1 only |
+| 2014 | NVSR 65(4) | Internet I–8 | Table VIII, main report p. 116 | 43 reporting states plus DC, 2003 certificate | E-S1 only |
+| 2015 | NVSR 66(6) | Internet I–6 | Internet I–12 | 46 reporting states plus DC, 2003 certificate | E-S1 only |
+| 2016 | NVSR 67(5) | Internet I–6 | Internet I–20 | 49 reporting states plus DC, 2003 certificate | E-S1 only |
+| 2017 | NVSR 68(9) | Internet I–6 | Internet I–20 | 49 reporting states plus DC, 2003 certificate | E-S1 only |
 | 2018 | NVSR 69(13) | Internet Table I–7, p. 15 | Internet Table I–19, p. 72 | United States | Fit |
 | 2019 | NVSR 70(8) | Internet Table I–7, p. 15 | Internet Table I–19, p. 71 | United States | Fit |
 | 2020 | NVSR 72(10) | Internet Table I–7, p. 20 | Internet Table I–19, p. 88 | United States | Fit |
@@ -227,12 +243,11 @@ year.
   plus "not stated" in the counts. Rates are per 100,000 population; the
   population tables print each estimate with its standard error. This job
   read the 2018, 2020 and 2022 layouts with values masked and the 2019 and
-  2021 titles only; the fit job's loader checks every year's layout. A
-  year whose layout does not match this one (bands, sexes, the three
-  education levels and the columns) counts as unavailable, as a missing
-  file does under `SOURCE_UNAVAILABLE` (vii) (§10); its members stay
-  inconclusive in the family, and the dimension and SM2 cannot pass;
-  the same rule covers every life-table year in §3.3.
+  2021 titles only. The fit job checks each year's bands, sexes,
+  categories and columns. After §10(v), absence or layout failure
+  for a required 2018–2022 pair or a required §3.3 life table invokes
+  (vii). Keep members inconclusive unless they fail. Block the
+  dimension and SM2. Optional E-S1 omissions follow the rule below.
 - **Limits stated by the source.** No data below 25 (schooling may be
   incomplete) and none at 65 and over ("reporting quality is poorer at
   older ages"), with completeness the technical notes state (NVSR 74(4)
@@ -245,14 +260,19 @@ year.
 - **No later edition.** The NVSR listing fetched on 1 November 2026 holds
   no *Deaths: Final Data for 2023*; its latest final-deaths report is NVSR
   74(4) for 2022. The last observed education year is therefore 2022.
-- **Why the fit leaves out 2010–2017.** Their populations are the
-  reporting states, not the United States, so their denominators and
-  composition differ from the reference population (§6). This job did not
-  check their category sets and age bands; sensitivity E-S1's loader checks
-  them before use, and a year whose categories or bands differ from the
-  2018–2022 layout leaves E-S1, labeled.
+- **E-S1 only, 2010–2017.** Select the reporting states plus DC using
+  the 2003 U.S. Standard Certificate of Death on both sides. Exclude
+  1989 and other incompatible groups. Match years, geography, sexes,
+  bands and attainment categories. For replicate shares use that same
+  geography. These populations differ from national coverage. The main
+  reports list the internet tables (2010–2014 PDF pp. 17, 17, 16, 16,
+  19 respectively, 2015 p. 19, 2016–2017 pp. 19–20). Listings do not
+  verify table contents. If the fit cannot obtain or match the rate and
+  population/SE tables, withdraw only that E-S1 year with a reason.
+  No required primary member leaves the family (§10).
 - **Ages 65 and over and the `some_college`/`college` split.** NCHS
-  supplies neither (§4.2). NHIS–LMF supplies both (§3.4).
+  supplies neither (§4.2). NHIS–LMF supplies the split and supported
+  older-age estimates only (§4.5).
 
 ### 3.3 Race and Hispanic origin
 
@@ -309,8 +329,10 @@ year.
   a single sample-adult universe with eligibility-adjusted weights
   `SA_WGT_NEW` (codebook p. 4); identical `EDUC1`, `HISPAN_I` and
   `RACERPI2` code lists in the 2009, 2016 and 2018 layouts; deaths
-  2009–2019, which overlap the fitted years of every other source. From
-  2015 only sample adults were linkage-eligible (description p. 2).
+  potentially spanning 2009–2019 (actual support under §4.5).
+  From 2015 through 2018 linkage eligibility covered sample adults
+  and sample children. Among adults only sample adults qualified.
+  Public mortality outcomes cover adults only (LMF description pp. 1–2).
 - **Variables.** `EDUC1` (person file; 2009 layout p. 265, 2016 p. 296,
   2018 p. 294); `HISPAN_I`, `RACERPI2`, `AGE_P`, `SEX` (sample adult file;
   2009 pp. 7, 8, 10; 2016 pp. 8, 9, 11; 2018 pp. 8, 9, 11); design
@@ -346,8 +368,9 @@ year.
   first freeze job opened no ACS file or documentation. Fix round 1 read
   the ACS data dictionaries for 2010–2019 and 2021–2024, the subject
   definitions for 2010–2024 and the 2024 top-coded-values document
-  (§13.6), and opened no ACS microdata; the data files' URLs stay
-  unchecked (§11.6).
+  (§13.6). Round 2 checked selected 2020 dictionary entries and
+  variable-change text (§13.7). No round opened ACS microdata or
+  verified the data URLs (§11.6).
 - **Baseline [frozen, S0.1 §1.1].** OACT's TR 2026 single-age, sex and
   year `q` through the pinned accessor `data/tr2026.death_probability`,
   historical through 2023 and Alternative II from 2024, ages 0–120 with
@@ -371,8 +394,8 @@ JR-C then lacks required education/race targets and stops under
 `SOURCE_UNAVAILABLE`, open identification (§10); no OACT-only substitute
 can satisfy Q5's three dimensions. The family keeps every member.
 
-None of the sources reported beside is an unused holdout: this job read
-them, and SM2 claims no out-of-sample check (§10, `EXPOSURE_UNRESOLVED`).
+Treat all beside sources as exposed regardless of access status.
+None supplies an unused holdout (§10, `EXPOSURE_UNRESOLVED`).
 
 ## 4. Mappings to SM1's `log_relative_risk`
 
@@ -433,14 +456,12 @@ coefficients act on.
   rates. Its printing interval uses the transformed endpoints of both
   RMRs (§9.1).
 - **M-E2, a rate ratio as a ratio of annual probabilities (assumption).**
-  Study 129 divides deaths by exposure years, and "Deaths receive a full
-  year of exposure at the age when the death occurs" (p. 5; examples in
-  Appendix B, pp. 13–14). That convention makes each published rate an
-  initial-exposure estimate of an annual probability of death, so this
-  record reads a ratio of two quintiles' rates as a ratio of their annual
-  `q`. It is still an assumption, not a source identity: the source does
-  not call its rates probabilities, and its exposure counts months by age
-  at last birthday.
+  Study 129 divides deaths by exposure years. It credits a full year
+  at death age except when activation occurs at that age. Then
+  exposure begins at activation and continues to the end of that
+  age period, excluding earlier months (p. 5, Appendix B pp. 13–14).
+  That convention does not establish an initial-exposure probability
+  for every rate. M-E2 assumes that a rate ratio multiplies annual `q`.
 - **M-E3, dynamic rank versus frozen rank (assumption).** OACT sorts the
   retired workers with exposure in each year by AIME within sex and
   single year of age and cuts quintiles there (pp. 3–4), so the study ranks
@@ -451,20 +472,24 @@ coefficients act on.
   frozen-rank attributes is assumption M-E3. No source here identifies the
   difference between the two contrasts.
 - **M-E4, beneficiaries versus the whole population (assumption).** OACT's
-  population is retired-worker beneficiaries with a PIA, without
+  population includes retired-worker beneficiaries with a PIA, without
   WEP/totalization or older-formula records and without anyone previously
   entitled to disability benefits (pp. 3, 11); the 62–64 group consists of
   workers who claimed before their NRA and are likely less healthy than
   others that age (p. 6). Applying their contrasts to everyone, including
   people who never claimed, is assumption M-E4. In the fit, OACT targets
   apply to the reference population's Social Security recipients aged
-  62–89 (§6.2), the nearest public stand-in; SM1 itself holds DI-origin
-  persons at the baseline `q` (`model.py:124–160`).
-- **M-E5, age basis.** OACT assigns exposure by attained age, month by
-  month (p. 5); SM1 applies the year-`t` `q` at the start-of-year age. The
-  mapping takes band `[a1, a2]` to SM1 ages `a1` to `a2` unchanged and
-  accepts the half-year offset; sensitivity T-E4 (§5) shifts every band
-  down one year.
+  62–89 (§6.2), the nearest public stand-in. All reference rows stay
+  free. In deployment with DI configuration, SM1 fixes entitled rows
+  at baseline. Conversion alone fixes a row only under the default
+  `post_conversion_mortality="di_origin"`, not `"population"`
+  (`mortality_ses/model.py:124–160,188–222`,
+  `engine/di_entitlement_rates.py:196–206`).
+- **M-E5, age basis (assumption).** Study 129 ranks by calendar year
+  minus birth year but allocates monthly exposure by age at last
+  birthday (p. 5). SM1 uses start-of-year age (§3.5). Keep band
+  `[a1,a2]` unchanged for the primary despite these differences.
+  T-E4 (§5) shifts each band down one year.
 - **M-E6, band to single ages.** One coefficient per quintile × sex ×
   band × knot, constant across the band's single ages; the reference
   population supplies the within-band composition (§6).
@@ -485,7 +510,7 @@ coefficients act on.
   target, so NCHS identifies one combination of the two coefficients.
 - **M-D3, the split.** NHIS–LMF supplies
   `ln(h_college / h_some_college)` at attained ages 25–64 by sex, pooled
-  over deaths 2009–2019 and held constant over time (§4.5).
+  over retained follow-up within 2009–2019 and held constant over time (§4.5).
 - **M-D4, ages 65 and over.** NHIS–LMF supplies marginal hazard ratios of
   `less_than_high_school`, `some_college` and `college` against
   `high_school` at attained ages 65–74, 75–84 and 85+, by sex, pooled and
@@ -578,10 +603,18 @@ in Figure 2 (race and marital status) appears only as a plotted line.
   profile (white, married, high school graduate, `q3`), solve `α(a)` so
   that the profile's probability equals `q_base(s, a, 1993)`; compute each
   category's probability at the profile with only that category changed;
-  take contrasts against SM's reference categories (`q3`, `high_school`,
-  `white_non_hispanic`). Cristia's education reference is less than high
-  school, so the contrast against high school is the difference of two
-  predicted log probabilities.
+  then compute each band contrast as
+  `ln(Σ_a Lx(a) p_g(a) / Σ_a Lx(a) p_ref(a))`, the log ratio of
+  M-C1-weighted mean predicted probabilities. Use `q3`, `high_school`
+  and `white_non_hispanic` even though Cristia uses bottom earnings and
+  less than high school. Use M-C1's same baseline year throughout,
+  including its earliest-year contingency. For the §10 split fallback
+  only, extend the 35–49 **odds ratios** down to 25–34 and recompute
+  each intercept at its own age. Convert each conditional probability
+  to `μ = −log1p(−p)`. Supply one sex-specific
+  `δ_s = ln(Σ Lx μ_college / Σ Lx μ_some_college)` pooled over 25–64
+  with the same stationary weights, as a sensitivity only. Never
+  average band log ratios or feed a probability split to M-D3.
 - **M-C4, category mapping (assumption).** Cristia's "White", "Black" and
   "Other Race" map to `white_non_hispanic`, `black_non_hispanic` and
   `other_non_hispanic`, and "Hispanic" to `hispanic`; Tables 3–4 list the
@@ -594,16 +627,31 @@ in Figure 2 (race and marital status) appears only as a plotted line.
 - **M-C6, uncertainty.** Tables 5–6 print robust z statistics in
   parentheses, not standard errors (table notes), so
   `SE(ln OR) = |ln OR| / |z|`; a contrast whose printed z or odds ratio
-  leaves this undefined carries no standard error. Tables 3–4 print no
-  uncertainty. Marital status stays in columns 2, 4 and 6, which adjust
-  for a dimension SM1 does not model.
+  leaves this undefined carries no standard error. Tables 5–6 (PDF
+  pp. 40–41) omit bottom quintile `q1`. The other earnings z statistics
+  test against that bottom reference. They cannot test the M-C2
+  predicted contrasts to `q3`. Do not impute covariance or reuse those
+  statistics for a different comparison. Tables 3–4 print no uncertainty.
+  Columns 2, 4 and 6 include marital status, which SM1 does not model.
 
 ### 4.5 The NHIS–LMF estimator
 
 **[frozen here]** for the fit job; this job opened no NHIS record.
 
-- **Persons.** Sample adults interviewed 2009–2018 with `ELIGSTAT = 1`,
-  weighted by `SA_WGT_NEW` divided by 10 (ten pooled years).
+- **Persons and calendar support.** Start with 2009–2018 interviews.
+  After §10(v), a missing required NHIS or LMF file invokes (ii).
+  For present files, verify each year's harmonization against §3.4.
+  If an intervening survey layout fails, omit that survey cohort and
+  label "NHIS year dropped: layout". A failed anchor layout (2009,
+  2016 or 2018) or empty pool invokes (ii). Record all retained years.
+  For sample adults with `ELIGSTAT = 1`, divide `SA_WGT_NEW` by the
+  number of distinct retained interview years (ten only for the
+  complete pool). Use that divisor for all estimates and replicates,
+  including the analogous original-weight sensitivity. For each
+  comparison use calendar years with positive at-risk time in both
+  required categories across its bands, with follow-up through 2019.
+  Count distinct overlapping years against the shorter support set,
+  never assume the nominal window or shrink the 98 slots (§10).
 - **Time at risk: M-H2, within-quarter timing (assumption).** Public NHIS
   supplies interview year/quarter, and the LMF supplies death year/quarter,
   not NHIS person-month follow-up (LMF dictionary p. 3). Treat every quarter
@@ -617,7 +665,8 @@ in Figure 2 (race and marital status) appears only as a plotted line.
   H-TIME replaces only same-quarter exposure by one twenty-fourth and
   one eighth of a year, the one-third and full remaining-quarter choices.
   Never drop these deaths or choose timing after seeing estimates.
-  Missing/out-of-range dates, death before the interview quarter, death
+  Require structural death-date blanks on survivors. Missing required
+  interview or decedent dates, out-of-range dates, death before the interview quarter, death
   after 2019, a death date on an assumed survivor, or nonpositive event
   exposure stop the estimator under `SOURCE_UNAVAILABLE` (viii); report
   aggregate error counts only. No date repair or exclusion follows an
@@ -637,13 +686,14 @@ in Figure 2 (race and marital status) appears only as a plotted line.
   NHIS education 85+ members and two NHIS other-group 85+ members remain
   in §9.4's family and cannot pass. Excluding top-coded interviews would
   change the population and cannot identify the full-band target either.
-  Report any estimator on that restricted population as a sensitivity
-  only. `SOURCE_UNAVAILABLE` (viii), open identification, blocks the
-  affected education/race dimensions and SM2's complete primary fit;
-  report the supported estimates, the eight inconclusive members and
-  dimension statuses. A complete diagnostic table may use §10's labeled
-  sensitivities, never substitute them into P-PRIMARY. A future top-code
-  allocation needs an amendment and a new registered version before use.
+  Report restricted-population estimates only as sensitivities.
+  **Review r3, ruling 2.** No rounded-age, pooled-age, restricted-population or earlier-year substitute may acquire primary status.
+  The family counts three education contrasts and one other-group
+  contrast per sex in this band, once across knots (3 × 2 + 1 × 2 = 8).
+  Under `SOURCE_UNAVAILABLE` (viii), retain all eight as inconclusive.
+  Education, race and SM2 cannot pass. JR-C also lacks a complete
+  earnings solution (§6.3). A future allocation requires an amendment
+  and a new registered version before use.
   This choice follows the documented lack of age information; it avoids
   claiming that proportional hazards identifies an unknown age mix.
 - **Model.** For each sex, supported band and dimension, a survey-weighted
@@ -651,7 +701,15 @@ in Figure 2 (race and marital status) appears only as a plotted line.
   single-year attained-age indicator, with log person-years as offset.
   Positive event exposure under M-H2 keeps that offset finite. The
   exponentiated category coefficients are marginal hazard ratios under
-  the age and timing assumptions, conditional on the rank checks (§6.3).
+  the age and timing assumptions, conditional on rank and a finite
+  maximum (§6.3, §9.3). Full rank alone does not establish existence.
+  Use age intercepts without a global intercept, omit the reference
+  category, and fit by unpenalized maximum likelihood. Exclude zero
+  weights from likelihood and support checks. Test for a recession
+  direction before fitting. For positive-weight rows a vector with
+  `Xv = 0` at positive events and `Xv ≤ 0` at zero events, strictly
+  negative at least once, precludes a finite optimum (the Poisson
+  log likelihood increases along that ray). Treat it under (viii).
 - **M-H1, proportional hazards within a band (assumption).** Each category
   has one hazard ratio per band, constant at every single age. §4 compares
   that ratio with the model's age-standardized hazard ratio. This does
@@ -670,12 +728,12 @@ in Figure 2 (race and marital status) appears only as a plotted line.
 
 SM1 needs a coefficient for every category, sex and single age 0–120 in
 every path year (`specification.py:171–197`). No source covers all of
-them. **A source gap never becomes an empirical zero effect**: every age
-outside a source's support takes a named extrapolation, fixed below
-**[frozen here]** before any fit, and each sensitivity is a registered
-alternative reported beside the primary, never a replacement for it.
-Extrapolations act on the fitted conditional coefficients (§6), not on
-the marginal targets.
+them. **A source gap never becomes an empirical zero effect.**
+Use only the extrapolations below **[frozen here]**. An unidentified
+input stays unidentified (§4.5). Report sensitivities only with their
+own support, never as replacements for the primary.
+Unless a sensitivity specifies replacement targets (T-B1 or T-R2),
+apply §5's extrapolations to conditional coefficients after fitting.
 
 | Dimension | Ages the fit's sources support | Primary rule below | Primary rule above | Registered sensitivities |
 |---|---|---|---|---|
@@ -691,10 +749,28 @@ the marginal targets.
   `c_35–49(k) / c_65–75(k)`. For range `b`, the unweighted least-squares
   slope through the origin of `c_b(k)` on `c_65–75(k)` over the sex's
   four non-reference quintiles, `Σ_k c_b(k) c_65–75(k) / Σ_k c_65–75(k)²`,
-  replaces a quintile's ratio when `|z| < 2` for that quintile's 65–75
-  odds ratio, and every ratio stays within `[0.5, 3]`; this record
-  fixes both guards to keep a ratio of small numbers from driving the
-  sensitivity.
+  replaces the individual ratio if the denominator vanishes, the
+  relevant 65–75 contrast has `|z| < 2` or its z is unavailable.
+  Thus use the pooled slope for all four quintiles here, including
+  `q1` (M-C6). Clip this sensitivity's scale factor to `[0.5,3]`.
+  A zero pooled denominator makes T-E2 unavailable. Ages 25–34 copy
+  the 35–49 scale, and ages below 25 take the age-25 coefficient.
+- **T-E4.** At age `a` take the primary earnings coefficient at
+  `min(89,max(62,a+1))`. Thus ages through 63 take 62–64, then
+  64–68, 69–73, 74–78 and 79–83 take the next four bands and ages
+  84–120 take 85–89. Keep the primary recipient definition for the fit.
+- **T-R2.** For each sex, year and age 0–99 combine NH AIAN and NH
+  Asian probabilities with their respective ACS single-race population
+  weights (`HISP=01`, `RAC1P` 3–5 and 6, §6.2 top-code spread).
+  Divide the weighted mean by NH white `q` and take logs. Use these
+  single-age probability equations in place of the five M-R4 equations
+  with one free coefficient per age, adapting the design and rank checks
+  accordingly. Hold age 99's coefficient through 120. For diagnostic
+  e65 use the composite probability over total at 65–99 and invert the
+  same groups' ACS 100+ population-weighted mean central rate for
+  `e100_g` in M-R6. Copy 2019 source ratios and tail ratio back to
+  2010–2018. Require both groups and valid positive weights or report
+  unavailable. Keep the partial-group label.
 - **Ages under 25.** NCHS leaves out ages below 25 because people that
   young may not have finished their education (NVSR 74(4) p. 127); SM3's
   earnings proxy counts income from age 22 (S0.1 §1.2); and SM3's
@@ -718,15 +794,13 @@ the marginal targets.
 The sources publish marginal contrasts: OACT's earnings ratios do not
 hold education or race fixed; NCHS's education rates do not hold earnings
 or race fixed; NCHS's life tables do not hold earnings or education
-fixed. SM1 adds conditional log relative risks. When two dimensions vary
-together within a cell, the model's implied marginal contrast for one of
-them equals its own coefficient **plus** a composition term from the
-other dimensions' coefficients, weighted by how the other dimensions'
-categories spread across its categories. Adding marginal contrasts as
-coefficients therefore reproduces the marginal targets only in a
-population where the three dimensions are independent within every cell.
-Correlation can make the sum overshoot or undershoot; which one depends
-on the joint distribution, and no one can tell in advance (S0.1 §2.3).
+fixed. SM1 adds conditional log relative risks. Without caps, a
+single-age probability ratio includes both the category effect and a
+ratio of conditional means of the other risk multipliers. Independence
+within each cell removes that composition term. It does not invert
+pooling, match age mixes across groups or turn a hazard ratio into a
+probability ratio. Even with one varying dimension JR-A need not solve
+the system (S0.1 §2.3, §11.7).
 Turning marginal targets into conditional coefficients needs a
 **reference joint distribution** of the three attributes by sex and single
 age, and an assumption that the effects add on the log scale.
@@ -832,13 +906,13 @@ records which it does), with these attributes:
   evaluates OACT targets on the subpopulation with positive Social
   Security income (its own `P(d, r | s, a, t)`, the same `P(k | d, r)`);
   every other target on the whole population.
-- **What the proxy is not, and where it is weakest.** A benefit amount is
-  not an AIME, and Study 129 itself shows how they part. The amount
+- **Limits of the income proxy.** A benefit amount can differ from
+  the worker's AIME. Study 129 identifies several reasons. The amount
   depends on when the worker claims: the NRA is the age of first
   entitlement "without an age-based reduction" (p. 6), and "workers who
   can wait to retire may do so to receive a higher monthly Social Security
-  benefit" (p. 9). A person "may be entitled as a retired worker on their
-  own record and as a spouse on another record", and where the spouse
+  benefit" (p. 9). A person can qualify as a retired worker on their
+  own record and as a spouse on another record, and where the spouse
   benefit is the higher, "The total benefit is the same amount as the
   full spouse benefit" (p. 8, note 1), so the total follows the other
   record, not the beneficiary's own AIME. Women
@@ -847,13 +921,13 @@ records which it does), with these attributes:
   counts more than a retired-worker benefit: in every year 2010–2024 its
   definition includes survivor benefits, permanent disability insurance
   payments made by the Social Security Administration, and railroad
-  retirement (next bullet), none of which OACT's AIME ranking sees (M-E4);
-  Study 129 does not discuss survivors. **The proxy is therefore weakest
-  for women:** for a dually entitled woman, `Q̃` ranks an amount set on
-  her spouse's record, not her own AIME. JR-C-W (§6.5) shows how much
-  women's coefficients rest on it, and §6.6 lists what the gap leaves
-  unidentified.
-- **The income item's acceptance rule [frozen here].** This round read
+  retirement (next bullet), none of which OACT's AIME ranking sees (M-E4).
+  **Assumption.** Dual entitlement may make the proxy weakest for
+  women. When the spouse benefit exceeds the worker benefit the total
+  follows the spouse's record (Study 129 p. 8, note 1). This motivates
+  JR-C-W (§6.5). The study supplies no measured ranking of ACS proxy
+  errors by sex.
+- **The income item's acceptance rule [frozen here].** Round 1 read
   the item in the subject definitions for every year 2010–2024
   ("Income in the Past 12 Months", item 4; 2010 p. 79, 2024 p. 95) and in
   the data dictionaries for 2010–2019 and 2021–2024 (§13.6). The
@@ -869,18 +943,22 @@ records which it does), with these attributes:
   survivor benefits" in place of "Social Security pensions and survivor
   benefits" and is otherwise the same. Both describe the same benefit
   types, which this record takes as the proxy's stated content, not as a
-  failure. For each year it uses, the fit job checks the year's subject
-  definition and `SSP` dictionary entry: a file whose SHA-256 equals the
-  one §13.6 lists passes, and any other copy passes when the item's text
-  matches the frozen wording for its years, line breaks and spacing aside.
-  A year that fails, or whose documents the fit job cannot obtain (any future replacement included), takes `λ` from the nearest passing year, the
-  earlier year on a tie, keeps its own file for everything else, and
-  carries the label "income-item definition borrowed from" that year. If
-  no year passes, `SOURCE_UNAVAILABLE` (vi) applies (§10).
+  failure. First apply §10(v) and the §8.2 schema check. For an otherwise
+  usable year, check the income definition in the subject definitions
+  and `SSP` entry. Accept the §13.6 copies or identical item text
+  (ignoring spacing and line breaks). For the experimental 2020
+  dictionary (§13.7), check `SSP` against the frozen text and universe
+  above. Only the ACS dictionary and subject-definition documents in
+  §§13.6–13.7 may use text equivalence in lieu of byte identity under
+  §10(v). Compare every relied-on entry, including codes and universes.
+  A 2020 dictionary or schema mismatch invokes (iii) first. If only the
+  income definition fails or its separate documentation is unavailable,
+  borrow only `λ` from the nearest passing year (earlier on a tie), keep
+  all other inputs and label the donor year. If none passes, invoke (vi).
 
 ### 6.3 Joint marginal calibration [frozen here]
 
-Before this route runs, apply §10's disagreement consequence. If it
+Before this route runs, apply §10's comparison screen and any triggered consequence. If it
 removes competing sources, JR-C stops; no remaining source supplies its
 required education/race targets. Otherwise, for each knot `t` and sex `s`,
 the unknowns are:
@@ -893,8 +971,26 @@ the unknowns are:
 | `hispanic`, `black_non_hispanic` | 2 × 100 single ages = 200 | 200 NCHS contrasts (M-R1) |
 | `other_non_hispanic` | 5 bands | 5 NHIS contrasts (M-R4) |
 
-That is 247 equations in 247 unknowns per knot and sex. Coefficients at
-ages outside these blocks follow §5. Below 25, `R_ref` holds everyone at
+**Preflight before any joint solve.** Inventory all fifteen knots
+(2010–2024) and both sexes together, again for each requested refit.
+Require all 247 equations for 247 unknowns at each knot and sex.
+Option (b) leaves three education and one other-group equation
+unidentified at each, so at most 243 remain. Stop the complete solve
+at all fifteen knots under `SOURCE_UNAVAILABLE` (viii). Missing age
+support is open identification, not a Newton convergence failure.
+Never fit a reduced primary or grant a calibrated label.
+
+The fit still delivers supported source estimates, extraction and
+digitization checks, and dimension statuses. Mark every uncomputed
+joint reconstruction, e65 residual and bound **unavailable**, including
+earnings products. Keep each affected member inconclusive in the full
+family, preserving any observed point failure or other gate failure.
+Apply this rule throughout §§6–12 to every path, replicate and draw.
+Publish a sensitivity only to the extent its own inputs and checks
+permit it. No sensitivity fills a missing primary product.
+
+**Conditional on complete support.** Only then solve the full system.
+Coefficients at ages outside these blocks follow §5. Below 25, `R_ref` holds everyone at
 `q3` and `high_school` (§6.2), so its rows there vary by race and
 Hispanic origin only, and the race coefficients at ages 0–24 carry no
 earnings or education composition. At ages 25–61 they and the education
@@ -908,9 +1004,16 @@ against the baseline `q`, and averaging the normalized probabilities over
 the target's ages and subpopulation: crude for OACT and NCHS targets, and
 age-standardized hazards for NHIS targets (§4, common scale).
 
-- **Solver.** Newton's method on the full system, started from the
-  plain-addition coefficients (JR-A); convergence when every implied
-  target is within `1 × 10⁻¹⁰` of its target in log units. Each step
+- **JR-A start and sensitivity.** At each sex and knot start every
+  reference at zero. Assign each free coordinate its corresponding
+  marginal log target directly, including log hazard ratios as heuristic
+  log probability multipliers. In each 25–64 band assign the pooled
+  contrast `L` to `some_college`, take the single sex-specific NHIS log
+  split `δ_s` as the split coordinate and set `college = L + δ_s`.
+  Apply §5's copies. This deterministic start makes no pooled inversion
+  or exact reproduction claim. Missing targets leave it incomplete.
+- **Solver.** Start Newton's method on the full system from JR-A.
+  Require every implied target within `1 × 10⁻¹⁰` in log units. Each step
   starts from the full Newton step and halves it, up to 30 times, until
   the sum of squared log residuals falls; a start that would need a 31st
   halving, or that has not converged after 100 steps, fails to converge.
@@ -951,11 +1054,11 @@ age-standardized hazards for NHIS targets (§4, common scale).
 
 | Route | What it identifies | Reference distribution it needs | Where it comes from without PSID | What the public NHIS–LMF can and cannot supply | How it can go wrong |
 |---|---|---|---|---|---|
-| **JR-A: plain addition of marginals** | Each dimension's marginal contrast in its own source population; nothing joint | None; it assumes the three attributes are independent within every cell | Not needed | Not needed. It could check the education × race association, which this route ignores | Double counting wherever the dimensions vary together in the same direction of risk, and the reverse where they vary in opposite directions; the size depends on the deployment population and goes unmeasured |
-| **JR-B: education × race joint, earnings independent** | Education and race coefficients adjusted for each other; the earnings coefficient equals OACT's marginal contrast | `P(d, r \| s, a)` | ACS PUMS (§6.2), with `λ = 0` | Can supply the education × race association in its own population as a check; cannot supply anything about earnings | Counts the earnings–education and earnings–race overlap twice |
+| **JR-A: plain addition of marginals** | Heuristic vector of §6.3, including the pooled convention | None; it assumes the three attributes are independent within every cell | Not needed | Not needed. It could check the education × race association, which this route ignores | Double counting wherever the dimensions vary together in the same direction of risk, and the reverse where they vary in opposite directions; the size depends on the deployment population and goes unmeasured |
+| **JR-B: education × race joint, earnings independent** | Education and race coefficients adjusted for each other; solve §6.3 with `λ = 0` for all three blocks, retaining normalization and caps | `P(d, r \| s, a)` | ACS PUMS (§6.2), with `λ = 0` | Can supply the education × race association in its own population as a check; cannot supply anything about earnings | Counts the earnings–education and earnings–race overlap twice |
 | **JR-C: full joint calibration with a public earnings proxy (primary)** | Conditional coefficients that reproduce every marginal target on one named population, given the proxy's dependence and log-additivity | `P(k, d, r \| s, a)` | ACS PUMS with the Social Security income quintile and the ordered logit (§6.2) | Supplies the education targets at 65+, the split and `other_non_hispanic`; cannot supply the earnings dependence | The proxy's dependence differs from the AIME quintile's (§6.6); effects interact rather than add; the dependence in the deployment population (PSID cohorts) differs from the ACS's |
 | **JR-D: Cristia-bridged shrinkage** | The 1983–2003 ratio of mutually adjusted to marginal contrasts in SIPP–SSA data at 35–75, carried to modern marginals | None named; it is implicit in Cristia's sample | Cristia's Tables 3–6 | Nothing | The ratio may not carry across two to four decades and a different population; columns 2, 4, 6 also adjust for marital status; rounded z statistics; it reproduces no modern marginal on any named population, so no e65 check applies |
-| **JR-E: NHIS direct joint model** | Education and race hazard ratios adjusted for each other in NHIS's 2009–2019 population; earnings as JR-B | The NHIS sample itself | NHIS–LMF | Supplies everything for education × race at attained ages 25+; cannot supply earnings, single ages above 84 at interview, or deaths after 2019 | Does not reproduce NCHS's targets (different population, years and reporting); survey precision; the earnings overlap as JR-B |
+| **JR-E: NHIS direct joint model** | Education and race hazard ratios adjusted for each other in NHIS's retained §4.5 population; earnings as JR-B | The NHIS sample itself | NHIS–LMF | Supplies supported education × race terms at attained ages 25–84; cannot supply earnings, single ages above 84 at interview, or deaths after 2019 | Does not reproduce NCHS's targets (different population, years and reporting); survey precision; the earnings overlap as JR-B |
 | **JR-F: PSID reference population (not used, §12)** | As JR-C, with the deployment population's own joint distribution | The PSID cohort's lifetime-earnings × education × race distribution | — | — | PSID use follows the project's data-access record. This record does not use it; §12 states the rule for the primary |
 
 **JR-D's definition [frozen here].** For dimension `X`, sex `s` and
@@ -968,9 +1071,24 @@ the categories' shares in Cristia's sample: for race and ethnicity, Table
 education, the mean of Table 2's two Mortality Sample columns, 1984 and
 1996 (PDF p. 37); for earnings quintiles, equal weights, since each
 quintile holds a fifth by definition. The same weights serve every sex
-and age range, because neither table splits by them. `κ` stays within
-`[0, 1]`. JR-D's coefficients
-are `κ` times JR-A's, and ages outside 35–75 take the nearest range's `κ`.
+and age range, because neither table splits by them. Clip the slope
+to `[0,1]`. A zero slope denominator leaves JR-D unavailable. Multiply
+JR-A by `κ` at each age, extending 35–49 to 0–34 and 65–75 through 120.
+
+**JR-E [frozen here].** Use §4.5's sample, timing, weights, offset and
+Poisson checks, jointly classifiable rows only. Fit separately by sex
+in 25–34, 35–44, 45–54, 55–64, 65–74, 75–84 and, only with support,
+85–120. Use single-age intercepts and additive education and race main
+effects on log hazard, omitting high school and NH white. At each age
+compare each category to that joint reference, holding the other
+attribute at reference. Convert the two model hazards to annual
+probabilities by M-D4, then take their log probability ratio for SM1.
+Use JR-B earnings coefficients and copy age 25 down for both other
+dimensions. Fit a separate diagnostic at each supported 65+ band adding
+all products of the two sets of nonreference indicators. Report the
+interaction coefficients on the log hazard scale only. Neither these
+interactions nor a partial fit fills missing ages. Without JR-B earnings
+or 85+ support the complete JR-E table stays unavailable.
 
 ### 6.5 Choice
 
@@ -984,10 +1102,10 @@ marginals"), JR-B (JR-C with `λ = 0`), JR-C with `λ` scaled by 0.5 and by
    further dimensions of the same model" calls for coefficients that hold
    the other dimensions fixed. JR-A and JR-B set some of that adjustment
    to zero by construction, and JR-D borrows it from another era.
-2. **It makes S0.1's e65 conformance computable.** S0.1 requires a fixed
-   reference population and marginalization for the e65 target (§2.5).
-   Only routes that calibrate on a named population can reproduce a
-   marginal target there; JR-C reproduces all of them on one population.
+2. **One reference population.** S0.1 requires a fixed population and
+   marginalization for e65 (§2.5). JR-C attempts all marginal targets
+   together only after preflight. S2-17 stays open until a supported
+   full fit can assess joint feasibility.
 3. **Its inputs are public and current.** The ACS covers every knot year
    and is the same survey NCHS uses for its education denominators
    (NVSR 74(4) p. 132).
@@ -1006,8 +1124,8 @@ estimated dependence for recipients aged 62–84 only. Its label is
 how much the coefficients at ages 25–61 and 85 and over, and the targets
 evaluated on the whole population, rest on the copy.
 
-**JR-C-W, women's dependence from men's [frozen here].** The proxy is
-weakest for women (§6.2). In JR-C-W, women's ordered logit takes men's
+**JR-C-W, women's dependence from men's [frozen here].** Under §6.2's
+proxy concern, women's ordered logit takes men's
 `λ_D,G` and `λ_R,G` of the same knot year and age group, and women's cut
 points follow §6.2's recomputation; men's tables equal JR-C's. Its label
 is "women's dependence borrowed from men". The calibration runs
@@ -1024,12 +1142,10 @@ dependence men show.
   benefit that a dually entitled beneficiary receives in total (p. 8,
   note 1), and the survivor, disability and railroad retirement benefits
   that the ACS item counts and OACT's AIME ranking never sees (§6.2,
-  M-E4). **The gap is widest for women**, whose AIME the study says "may
-  not have closely aligned with their family income level" (p. 8): for a
-  dually entitled woman, the proxy ranks an amount set on the spouse's
-  record. No public source settles which way these move the estimated
-  dependence; JR-C-W (§6.5) shows how much women's coefficients rest on
-  it.
+  M-E4). Section 6.2 treats greater error for women as an assumption
+  motivated by dual entitlement (Study 129 p. 8). Neither the direction
+  nor the ranking of the errors follows from that evidence. JR-C-W
+  measures sensitivity where the inputs permit it.
 - **M-J1, the copied dependence (assumption).** The ordered logit sees
   only recipients aged 62–84 (§6.2). The fit applies that dependence to
   persons it never observed: non-recipients at 62–89, everyone at 25–61,
@@ -1045,17 +1161,17 @@ dependence men show.
   education composition.
 - **Interactions.** The model assumes the three effects add on the log
   scale. No public source has all three jointly with modern deaths. The
-  fit job reports NHIS's education × race interaction terms at 65+ as a
-  diagnostic; it does not gate on them.
+  fit job reports only supported NHIS education × race interaction
+  terms under JR-E (§6.4). They do not gate.
 - **The dynamic-versus-frozen rank difference** (M-E3), and the
   degree-versus-years education difference (M-D5).
 - **The earnings gradient below 62 and above 89, and every tail in §5.**
 - **The time paths of the NHIS-based coefficients.** NHIS's pooled
-  2009–2019 contrasts hold constant across the knots.
-- **DI origin.** The fit treats every reference-population member as
-  free; SM1 holds DI-origin persons at baseline in deployment, and S0.1
-  frozen text notes that this agrees with OACT's exclusion "in direction"
-  without proving equal definitions (S0.1 §2.3).
+  contrasts over retained follow-up (§4.5) hold constant across the knots.
+- **DI origin.** Every `R_ref` row stays free. Deployment treatment
+  after conversion depends on `di_origin` (§4.1, M-E4). S0.1 §2.3
+  notes directional agreement with OACT's exclusion under that default,
+  without equating the definitions.
 
 ## 7. Paths over time
 
@@ -1065,8 +1181,9 @@ dependence men show.
   three dimensions. At each knot `t`, each dimension's targets are its
   latest observed values at or before `t`; before a dimension's first
   observation it takes that first observation (hold-first backcast); the
-  three then calibrate jointly on `R_ref(t)` (§6.3). The result is one
-  complete coefficient table per knot (§7.5).
+  three then require joint calibration on `R_ref(t)` (§6.3). Only a
+  supported, successful solve yields a complete table per knot (§7.5).
+  This version therefore specifies the path without supplying it.
 - **After the last knot.** SM1's `HoldLastCoefficientPath` holds the 2024
   table for every later year and refuses years before 2010
   (`specification.py:76–106`). That holding is Q6's primary path: the
@@ -1074,7 +1191,7 @@ dependence men show.
 - **Last observed year per dimension.** Lifetime earnings 2022 (Study 129
   Figures 7–12; the last table year is 2020); education 2022 (NVSR 74(4));
   race and Hispanic origin 2024 (NVSR 75(5)); the NHIS-based targets pool
-  deaths 2009–2019 and stay the same at every knot.
+  retained follow-up within 2009–2019 and stay the same at every knot.
 
 | Knot | Lifetime earnings targets | Education targets, 25–64 | Race and Hispanic origin targets |
 |---|---|---|---|
@@ -1092,7 +1209,7 @@ dependence men show.
 
 Every knot also lists the NHIS-based targets (education at 65+, the
 split, `other_non_hispanic`), including the eight unidentified 85+ members
-that prevent a complete admitted primary fit under §4.5. "Held" means the fit imposes the same
+that prevent a complete admitted primary fit under §4.5. Conditional on a solve, "held" means the fit imposes the same
 published targets again on that year's reference population, so the
 conditional coefficients can still move with the population's
 composition.
@@ -1136,8 +1253,13 @@ composition.
   2010 for knots 2010–2014, 2015 for 2015–2019, and 2020 for 2020–2024;
   the other dimensions as in P-PRIMARY. Its last earnings level is 2020,
   so it cannot become the primary path without amending Q6 (S0.1 §2.3).
+  Publish the full P-TABLE sensitivity only with complete support and a
+  successful solve. Otherwise publish supported source products and
+  mark the full path unavailable, including under option (b).
 - **P-PRE (pre-pandemic).** From the 2020 knot onward, every dimension's
-  targets hold at their 2019 values. Reason: Study 129 reports that the
+  targets hold at their 2019 values. Label the exception explicitly:
+  the 2019 earnings target at 85–89 copies 2020 by backcast, so P-PRE
+  retains that pandemic-year observation. Study 129 reports that the
   pandemic changed some groups' spreads in 2020 and 2021 and that the
   changes "seem to be temporary" (p. 9), while Q6's last observed year
   for earnings, 2022, falls in that period.
@@ -1157,7 +1279,7 @@ age and for both sexes, by
 | Element | Value | Source or reason |
 |---|---|---|
 | Origin | 2024 | P-PRIMARY's last knot, so the alternative departs only where no data exist |
-| Earnings slope `g_E(s, B)` | For each sex and OACT band with at least ten annual points in 2005–2019: the least-squares slope, over those years, of `S(t) / S̄`, where `S(t) = L_E(q1)(t) − L_E(q5)(t)` from the annual figures and `S̄` is its mean over the same years. Bands with fewer points (80–84, five points; 85–89, none) take the mean of the 70–74 and 75–79 slopes for the same sex, each computed as above before the zero floor; the floor below then applies to the mean. Ages outside 62–89 take the nearest band's slope | Study 129 calls the gradient's trends "generally, slowly growing" (p. 10); 2005–2019 are the fifteen pre-pandemic years with at least three bands present, and the estimator leaves out the pandemic years because of p. 9 |
+| Earnings slope `g_E(s, B)` | For each sex and OACT band with at least ten annual points in 2005–2019: the least-squares slope, over those years, of `S(t) / S̄`, where `S(t) = L_E(q1)(t) − L_E(q5)(t)` from the annual figures and `S̄` is its mean over the same years. Any required zero mean spread makes P-WIDEN unavailable before division or borrowing. Bands with fewer points (80–84, five points; 85–89, none) take the mean of the 70–74 and 75–79 slopes for the same sex, each computed as above before the zero floor; the floor below then applies to the mean. Ages outside 62–89 take the nearest band's slope | Study 129 calls the gradient's trends "generally, slowly growing" (p. 10); 2005–2019 are the fifteen pre-pandemic years with at least three bands present, and the estimator leaves out the pandemic years because of p. 9 |
 | Negative slopes | Set to zero: no widening for that sex and band, which then equals P-PRIMARY | The alternative is a widening path; a fitted narrowing is not evidence for it |
 | Education slope `g_D(s)` | `g_E(s, 62–64)` | No national education series longer than five years exists (§3.2); 62–64 is the earnings band nearest NCHS's ages |
 | Race and Hispanic origin | `m(t) = 1`, held flat | CBO 41681 says the gaps between whites and blacks "have narrowed somewhat" (p. 2), with a qualifier on p. 1: the black–white gap held for men and narrowed for women; no source here supports a widening race path |
@@ -1178,8 +1300,8 @@ files before this rule runs: an earlier-year sensitivity cannot become
 Q6's primary, and no unavailable member leaves the family.
 One rule covers every path: all three dimensions share the same knot
 years; at each knot each dimension takes its latest observed targets at
-or before the knot (hold-first before its first observation); the joint
-calibration then yields one complete table holding every dimension ×
+or before the knot (hold-first before its first observation). Only a
+supported, successful joint calibration yields one complete table holding every dimension ×
 category × sex × single age 0–120, which `RelativeRiskSpec` validates
 (`specification.py:171–197`). No dimension carries its own knot years
 into SM1. **Q11:** SM owns death alignment, so these coefficients assume
@@ -1224,15 +1346,22 @@ The ACS codes come from the data dictionaries for 2010–2024 (§13.6,
 §13.7). Fix round 2 compared the 2020 experimental dictionary's `SCHL`,
 `HISP` and `RAC1P` codes and labels with this crosswalk: they match.
 `SCHL` retains its 24 codes and under-3 blank code; `HISP` retains 01–24
-and `RAC1P` 1–9. The 2010 and 2011 `RAC1P` 9 wording differs as §13.6
-records, with the same mapping. **The 2020 code-list item closes.**
+and `RAC1P` 1–9. See the Census PUMS dictionaries `PUMSDataDict10.pdf`
+and `PUMSDataDict11.pdf`, entry `RAC1P` code 9 (“Two or more major race
+groups”), and `PUMS_Data_Dictionary_2024.txt` (“Two or More Races”).
+The mapping stays the same. **The 2020 code-list item closes.**
 The 2020 variable-changes document pp. 2–4 names none of these three
 variables among changed codes; it explicitly keeps the weight names
 while using experimental person and replicate weights. The fit must use
 those 2020 experimental weights. This code/label check computes no ACS
 quantity and does not certify data URLs or survey precision. The fit
-job still checks `AGEP` and `SSP` against §6.2; this code-list closure
-waives neither check nor its existing failure rule. For every year the loader tests that each code lands in exactly one category. NHIS codes come from the 2009, 2016 and 2018 person layouts (pp. 265, 296,
+job checks `AGEP` and `SSP` against §6.2 too. Any 2020 dictionary
+or schema mismatch for `SCHL`, `HISP`, `RAC1P`, `AGEP` or `SSP` counts
+as a missing ACS year under `SOURCE_UNAVAILABLE` (iii), including
+when the file cannot supply the required experimental weights. Apply
+this rule before §6.2's separate income-definition rule for borrowing
+`λ`. For every year the loader tests that each code lands in exactly one
+category. NHIS codes come from the 2009, 2016 and 2018 person layouts (pp. 265, 296,
 294).
 
 **Race and Hispanic origin.**
@@ -1305,12 +1434,15 @@ they do not gate. Its order:
 1. Pin every input: source files at the hashes in §13 and the fit job's
    manifest, module versions, the seed (§9.3), and the reference
    population files.
-2. Build P-PRIMARY's fifteen tables (§7.1) and validate each with
-   `RelativeRiskSpec`.
-3. Run the deterministic reconstruction checks (§9.1).
-4. Compute the e65 residuals (§9.2) and every family member's
-   simultaneous bound (§9.3, §9.4).
-5. Run the invariants (§9.6).
+2. Extract supported source estimates and run the available source
+   checks (A2–A4). Evaluate §10's comparisons and §6.3's preflight.
+3. Only with complete support, solve and validate all fifteen
+   P-PRIMARY tables with `RelativeRiskSpec` and run A1, A5 and A6.
+4. Only with the requisite fits and inputs, compute joint reconstructions,
+   e65 residuals and diagnostic bounds (§9.2–§9.4).
+5. Run supported invariants (§9.6). Mark each unperformed check or
+   product unavailable and keep its affected members inconclusive
+   unless they fail. No unavailable check counts as success.
 6. Apply the pass conjunction (§9.5).
 
 ### 9.1 Deterministic reconstruction checks (tier A)
@@ -1349,8 +1481,12 @@ failure stops the procedure (§10, `GATE_FAIL_OR_REGRESSION_FAIL`).
 
 ### 9.2 Life expectancy at 65 [frozen here; limit frozen, S0.1 §2.5]
 
-- **Reference population and marginalization.** For group `g` of a
-  dimension, sex `s`, knot `t` and single age `a`: `h_g(a)` is the
+- **Reference population and marginalization.** Construct group inputs
+  only for the required earnings and race e65 series, starting at 65.
+  Use zeros at 0–64 as an inert prefix for array indexing alone. The
+  backward recursion at 65 never reads it (`life_table.py:168–177`).
+  Keep younger ages for the separate calibration equations. For group
+  `g`, sex `s`, knot `t` and required single age `a`, `h_g(a)` is the
   average of SM1's normalized probabilities over `g`'s rows of `R_ref(t)`
   (the other two dimensions' categories weighted by `w`), within the
   target's subpopulation: Social Security recipients at 62–89 for OACT
@@ -1358,8 +1494,18 @@ failure stops the procedure (§10, `GATE_FAIL_OR_REGRESSION_FAIL`).
   every age above the subpopulation's range. `h_all(a)` is the same
   average over every row of that subpopulation. The fitted group
   probability is `q_F,g(a) = q_base(s, a, t) × h_g(a) / h_all(a)`.
+- **Before solving or scoring each applicable quantity**, require finite
+  positive denominators (including weight sums, `h_all`, source totals
+  and tail divisors), positive finite log arguments, finite probabilities
+  in `[0,1]`, a strictly positive terminal probability, finite positive
+  tail expectations and finite hazards wherever a hazard enters (§4).
+  Check every required row, group, target and draw. In particular `q=1`
+  cannot supply a finite log hazard. Reject invalid inputs or derived
+  values under `SOURCE_UNAVAILABLE` (viii) before calling the life table
+  (`life_table.py:92–107`). Never clip `q_F`. The explicit source-target
+  caps below stand. Point and numerical gate failures retain priority.
 - **Earnings targets.** `q_T,g(a) = min(1, q_base(s, a, t) × ρ_g(a))` at
-  every age 0–120, with `ρ_g` the RMR of `g`'s band at the knot (after
+  every age 65–120, with `ρ_g` the RMR of `g`'s band at the knot (after
   backcasts and holds; above 89 the 85–89 RMR), and
   `e65_T,g = life_expectancy(q_T,g[0..120], 65)` under the closing rule
   below. OACT publishes RMRs, not life tables, so it has no closing of its
@@ -1377,7 +1523,10 @@ failure stops the procedure (§10, `GATE_FAIL_OR_REGRESSION_FAIL`).
   source NH white probability before its ratio to the source total;
   applying HR to either a probability or the already rescaled baseline
   would define a different target. The 85+ input remains unidentified
-  under §4.5, so this formula specifies a target, not an available value. Survivors run
+  under §4.5. Even with support this is an **aggregation approximation**.
+  Section 4 averages row hazards. Converting a ratio of those averages
+  on the NH white mean probability need not reproduce the mean of the
+  other group's row probabilities (§11.7). Survivors run
   `l(65) = 1` and `l(a + 1) = l(a)(1 − q_T,g(a))`, and person-years
   `L(a) = (l(a) + l(a + 1)) / 2`, NCHS's equation 17 (NVSR 75(5) p. 61).
   The open interval closes as NCHS closes it. NCHS sets `∞q100 = 1.0`,
@@ -1425,14 +1574,14 @@ failure stops the procedure (§10, `GATE_FAIL_OR_REGRESSION_FAIL`).
 
 ### 9.3 Uncertainty
 
-S0.1 froze the requirements (§2.5): simultaneous 95 percent bounds,
-Bonferroni over the family; NHIS resampling that respects strata, PSUs
-and family clusters; ACS replicate weights for its denominators;
-shared-source covariance; rounding, random variation, survey sampling and
-linkage sensitivity kept apart; no independent-person bootstrap; no
-complete-count rate treated as free of uncertainty. This record
-implements them as four components, each reported on its own and then
-combined.
+S0.1 §2.5 requires simultaneous 95 percent Bonferroni bounds over
+the family. Preserve NHIS strata, PSUs and family clusters, use ACS
+replicate weights for its denominators and preserve shared-source
+covariance. Never bootstrap people independently or assign zero
+uncertainty to a rate because deaths come from complete registration.
+Report the four components separately and combine the available ones
+for diagnostics. The procedure alone cannot establish simultaneous
+coverage.
 
 | Component | Source | How the engine draws or computes it |
 |---|---|---|
@@ -1440,7 +1589,7 @@ combined.
 | U2, random mortality variation | NCHS education | Poisson on the printed death counts: the `1/D` term of Formula 9 (NVSR 74(4) p. 132) and nothing else. Formula 9's ACS term `(SE(P)/P)²` enters through U3's replicate refits, so the ACS variance counts once |
 | | NCHS life tables | Poisson with expected deaths `q_x × P_x`, where `P_x` is the group's population at age `x` in `R_ref(t)`. The life-table reports print no death counts, so this is a registered approximation, used at the Medicare-supplemented ages too. For the open interval (§9.2), Poisson on its central rate `1 / e100` with expected deaths `P_100+ / e100`, `P_100+` being the group's population at 100 and over in `R_ref(t)` |
 | | OACT | **[open]** Study 129 prints rates and RMRs but no deaths or exposures (Tables 1–12), so the source cannot supply this component (row S2-24). It closes only through one of the three recorded routes below. Its direct and joint dependencies bar both earnings and race e65 members from passing while it stays open |
-| U3, survey sampling | ACS (reference population and NCHS education denominators) | One refit per ACS replicate, with the variance formula that each year's PUMS documentation gives and the fit job records. NCHS's denominators move with the same replicate: each category's share within sex and band is re-tabulated from that replicate and scaled to NCHS's printed total. The fit job also reports the ratio of its replicate standard errors to NCHS's printed ones (Table VIII, I–19) |
+| U3, survey sampling | ACS (reference population and NCHS education denominators) | One refit per ACS replicate, with the variance formula that each year's PUMS documentation gives and the fit job records. NCHS's denominators move with the same replicate: each category's share within sex and band uses that replicate, scaled to NCHS's printed total. The fit job also reports the ratio of its replicate standard errors to NCHS's printed ones (§3.2, including E-S1’s own denominators where available) |
 | | NHIS–LMF | Rao–Wu rescaled bootstrap: PSUs resampled with replacement within strata, separately for each design period: the 2009 layout's `STRAT_P`/`PSU_P` and the 2016 and 2018 layouts' `PSTRAT`/`PPSU`, with the periods' strata kept distinct, as the 2018 survey description directs for pooled years: years within one design period pool as one, and different periods count as statistically independent, with distinct strata (pp. 92–93); the fit job reads which names each intervening year uses. Use family key `(SRVY_YR, HHX, FMX)` and person key `(SRVY_YR, HHX, FMX, FPX)`; survey description p. 71 defines the identifiers for within-year merges. Before resampling, check that each family nests in exactly one `(design_period, stratum, PSU)`, and keep all of each person's follow-up together. Never merge PSUs or strata. Failed nesting or fewer than two PSUs in any full-sample stratum stops the NHIS variance calculation under `SOURCE_UNAVAILABLE` (viii), and blocks education, race and SM2. For `n_h ≥ 2` PSUs, draw `n_h − 1` with replacement; a PSU drawn `m_hi` times takes multiplier `n_h m_hi / (n_h − 1)`. Use the full pooled sample's design units before subpopulation restriction, preserving zero-contribution PSUs. A singleton cannot yield an admitted zero variance. Survey description pp. 92–94 supports pooling 2009–2015 and 2016–2018 within their respective design periods and separating the periods, not merging units |
 | U4, linkage and perturbation sensitivity | NHIS–LMF | Linkage: one discrete alternative fit, not draws, with NHIS weights replaced by the original sample-adult weight and ineligible persons dropped; the fit reports its conformance, and it does not gate. Perturbation: **[open]**, because public data cannot assess it. NCHS substituted synthetic data "for follow-up time or underlying cause of death for select records" and did not perturb vital status (LMF description p. 1), and the public data dictionary flags none of the altered records, so no public alternative can isolate the effect. The three closure routes below govern it; use of restricted-use linked files would first need an amendment to their exclusion (§3.4). Every NHIS target, every comparison using NHIS and every joint-fit product carries "public-file perturbation not assessed". Public data cannot size this component, so it enters no numeric bound; the dependency rule below carries it into verdicts. X-R1, which recodes `HISPAN_I` 10 and 11, is a crosswalk sensitivity (§8.2), not part of U4 |
 
@@ -1469,18 +1618,17 @@ uncertain input target inconclusive merely because it is an input.
   neither freezing the other target nor reporting a component separately
   removes the joint dependency. The one-age and two-age invented
   fixtures in §11.7 exhibit the two directions; they prove no invariance.
-- **Contrasts keep their reconstruction verdicts under one condition.**
-  A successful refit must use exactly the same perturbed target on both
-  sides of its reconstruction residual, at every imposing knot. Then
-  `F_k(β*) − T_k = 0` to the fixed solver tolerance, for NHIS and OACT
-  alike, and either missing component cancels from that residual. The
-  same condition applies to NCHS reconstruction contrasts. Missing age
-  identification, failed support/rank, a failed refit, an unmatched
-  perturbation on the two sides or a changed estimand removes this
-  exemption: keep the member in the family, label it unresolved under
-  `SOURCE_UNAVAILABLE`/open identification or fail under
-  `GATE_FAIL_OR_REGRESSION_FAIL` when the point residual fails. Never
-  assume cancellation for an e65 residual.
+- **Reconstruction exemption only for successful refits.**
+  Within each successful refit at every imposing knot, compare the implied contrast with the identical perturbed target.
+  For NHIS, OACT and NCHS, the common target then cancels from that
+  reconstruction residual up to solver tolerance. This component
+  exemption supplies no coverage and never applies to e65. It requires
+  the same estimand and perturbation on both sides, full support and
+  rank, and successful fits at all imposing knots. An unperformed refit
+  earns no exemption. Missing identification or support means
+  unavailable products and retained inconclusive members under
+  `SOURCE_UNAVAILABLE`. Keep numerical and point failures under
+  `GATE_FAIL_OR_REGRESSION_FAIL`.
 - **Exactly three closure routes, by component and residual.** Before
   any outcome, a recorded amendment may (1) use uncertainty the source
   publishes, (2) use deaths or exposure the project obtains sufficient
@@ -1501,11 +1649,10 @@ uncertain input target inconclusive merely because it is an input.
   propagation for each residual it exempts. An amendment names the
   person who chose the route, when they chose it and its evidence.
 - **Run and publish while components stay open.** The fit does not wait
-  for closure: run the supported steps and publish the residuals,
-  numeric bounds conditional on included components, all omitted-component
-  labels, and each dimension's status, subject to §4.5's identification
-  limit and §11.5's suppression. A closure obtained after those outcomes
-  cannot precede them: a verdict using it requires a new registered
+  for closure. Publish supported residuals and diagnostic bounds,
+  omissions and all statuses under §6.3 and §11.5. Mark uncomputed
+  products unavailable. Using a later closure
+  for a verdict requires a new registered
   version in the lane's attempt ledger under
   `GATE_FAIL_OR_REGRESSION_FAIL`. Preserve the first attempt's published
   verdicts and ledger entries; nothing replaces them. The new version
@@ -1515,38 +1662,106 @@ uncertain input target inconclusive merely because it is an input.
   origin, and SM2 as a whole cannot pass until every member's needed
   components close. Education keeps its separate reconstruction-conformance
   status, subject to every other rule, including the 85+ age limit.
-  Every coefficient interval handed to SM3/SM4 names **both** omitted
-  components: "OACT random variation not included" and "public-file
-  perturbation not assessed", with any residual-specific invariance
-  exemption named. **Reading for the next review:** an inconclusive SM2
-  still hands on these labeled intervals; the scopes of
-  `WEAK_POWER_OR_VACUITY` and `GATE_FAIL_OR_REGRESSION_FAIL` stay as §10
-  states them. This reading authorizes no use that a failed gate blocks.
-- **OACT Poisson sensitivity only.** Beside every affected e65 member,
+  **Review r3, ruling 1 settles the hand-on.** This record registers
+  no coefficient estimand for interval inference. Keep both §10 stop
+  scopes unchanged. Label omissions "OACT random variation not included"
+  and "public-file perturbation not assessed".
+
+  > Transfer only computed diagnostic intervals, with their verdicts, covered and omitted components including OACT variation and LMF perturbation, residual-specific exemptions and coverage limits. No residual bound defines a coefficient interval. An inconclusive SM2 grants no calibrated status, permission for dependent SM3 registration or SM4 use. All failed-gate stops stand.
+- **OACT Poisson sensitivity only.** For each computable affected e65 residual,
   report a bound adding Poisson variation with expected deaths equal to
   the target probability times one fifth of that age's Social Security
   recipients of that sex in `R_ref(t)`, labeled "likely understates OACT's
   random variation": those recipients include beneficiaries OACT excludes
   (M-E4). It closes no component and changes no verdict. Study 129 versus
-  Study 124 lacks this uncertainty too; report it without triggering
-  `GRADIENT_SOURCES_INCONSISTENT` until its needed component closes.
+  Study 124 needs that component for both vintages. Pairs (b) and (c)
+  need LMF perturbation because a change in follow-up can move NHIS
+  alone. No pair compares a reconstruction with its own target. Apply
+  §10's component and coverage checks to all three pairs.
+
+**Draw construction [frozen here].** These diagnostic choices preserve
+shared inputs but supply no coverage justification.
+
+- **Ordering.** Use NumPy `Generator(PCG64(child))`, pinning the version
+  before outcomes. Spawn once from §9.3's seed below in this order:
+  U1 Study 129, Study 124, NCHS education, NCHS life tables, then U2
+  NCHS education, NCHS life tables, OACT sensitivity, then U3 NHIS.
+  Within each stream use draw index first, then ascending source year,
+  table before figure, identifier, sex, age, category and quantity
+  (numeric indices ascending, strings in UTF-8 byte order). Use unique
+  source keys before backcasts or holds. Order surveys by period,
+  stratum, PSU and §9.3 family/person keys, ACS by file year and
+  original row number. Sample sorted PSU indices with uniform integer
+  draws. For each Poisson variate consume one independent uniform
+  even at zero mean. Take the least integer with CDF strictly greater
+  than that uniform. Reserve keys even on a failed draw. Order life-table
+  blocks by year, sex and age, then draw the shared counts in category
+  order, the group remainders in that order and the total remainder last.
+  Reuse innovations in isolated runs and shared comparisons.
+  Doubling appends draws. Never reseed by outcome.
+- **U1.** Add `(2U − 1)h` once per printed primitive or digitized point,
+  `U` uniform on `[0,1)`, `h` from §9.1 or §7.2 (use half the last
+  printed unit for other rounded inputs). Keep counts exact at U1.
+  Use perturbed RMRs directly. Transform rates and `qx` only after
+  perturbation. For each open interval form `m = lx / Tx` from the
+  paired perturbed entries. Derived quantities get no second jitter.
+  Outside a component run use point inputs for inactive components.
+- **Education.** With printed deaths `D`, denominator `P`, U1 rate
+  `r` per 100,000 and independent Poisson count `D*` of mean `D`,
+  use `m* = (r / 100000)(D*/D)(P/P*)`, then M-D1. Use unity for
+  each inactive factor. `P*` uses U3's same-year replicate shares.
+  Sum disjoint counts for totals, including a separate draw for
+  unstated deaths where applicable. Never draw an overlapping total
+  afresh. Use the printed denominator only once.
+- **Life tables.** For each sex, year and single age or open interval,
+  take U1 probability or central rate `v` and fixed point exposure `P`
+  from U2's table above. For Poisson mean `P v`, divide the drawn
+  count by `P` to recover `qx` or `m` (then `e100 = 1/m`). Couple
+  NH white, NH black and Hispanic subgroups with the total. Include
+  NH AIAN and NH Asian where both tables and exposures support T-R2.
+  For subgroup means `λ_i` and total mean `Λ`, set
+  `f = min(1, Λ / Σλ_i)` (take `f = 0` if `Σλ_i = 0`). Draw independent Poisson
+  counts with means `f λ_i`, plus independent remainders with means
+  `(1 − f)λ_i` per group and `max(0, Λ − Σλ_i)` for the total. Each group
+  uses its shared count plus its remainder. The total uses all shared
+  counts plus its remainder. This approximation shares as much count
+  mass as the margins permit even when the proxy exposures disagree.
+  In the separate OACT sensitivity draw once per sex, source target,
+  knot and age in that order at the specified proxy exposure and divide by that
+  exposure. Reuse the probability for all uses of that target and form
+  any aggregate from those counts.
+- **ACS pairing.** Vary one distinct ACS file year at a time with all
+  other years at point weights. Use the same replicate index throughout
+  that year, including every borrowed input and every use across knots.
+  Recompute the whole statistic including any across-knot maximum.
+  Sum the year-specific design variances under an explicit independence
+  approximation across distinct file years. Never pair unrelated years
+  by replicate number. Missing design information leaves variance open.
+- **Invalid draws.** If an input fails §9.2, a count yields zero where
+  positivity matters or a probability over one, or a required fit has
+  no finite estimate, record the affected draw and product as unresolved
+  under `SOURCE_UNAVAILABLE` (viii). Keep every index and member. Never
+  drop, replace, impute, clip or condition on successful draws. No bound
+  for an affected series, even after increasing `B`. Keep its members
+  inconclusive unless they fail. Preserve (iv), point failures, numerical
+  failures of the joint solver and all other gate stops. Apply this to
+  replicates too. A diagnostic-only failure affects that diagnostic alone.
 
 **The engine.**
 
 - **Monte Carlo draws** cover U1, U2 and NHIS's part of U3: `B = 2,000`
-  draws, each a full refit of every knot and sex (§6.3) followed by every
-  family member's residual. The seed is
-  `numpy.random.SeedSequence(2026110101)`, spawned into one child stream
-  per component and source in the order of §3's tables.
-- **ACS replicates** cover the ACS part of U3: one refit per replicate,
+  draws. Run supported source steps. Only after preflight, refit every
+  knot and sex (§6.3) and compute supported residuals. The seed is
+  `numpy.random.SeedSequence(2026110101)`, with the order above.
+- **ACS replicates** cover the ACS part of U3: one supported refit per replicate,
   with the Monte Carlo inputs at their point values.
 - **Component runs, reported only.** One joint Monte Carlo cannot show
   what each component contributes, so the fit also runs U1, U2 and NHIS's
   part of U3 one at a time: `B` draws of that component alone, from the
   same child stream the joint run uses, with every other input at its
-  point value and a full refit per draw. The ACS replicate refits already
+  point value and a full refit per draw only with support. The ACS replicate refits already
   isolate the ACS part of U3, and U4's alternative is a discrete fit. For
-  every family member the fit reports each component's standard deviation
+  each computable residual the fit reports each component's standard deviation
   beside the joint one. The component runs set no bound and change no
   verdict: the bound uses the joint draws and the ACS replicates, because
   capping and the tails make the response nonlinear, and the components'
@@ -1561,29 +1776,27 @@ uncertain input target inconclusive merely because it is an input.
   race contrasts and every race e65 target; an ACS replicate enters the
   reference population and NCHS's denominators together.
 - **Separate endpoints and approximation guard.** For each member set
-  `z = Φ⁻¹(1 − 0.025 / 6,884) ≈ 4.486`, `γ` to the sample skewness
-  of its Monte Carlo residuals, and `S = sqrt(Var_MC + Var_ACS)`.
+  `z = Φ⁻¹(1 − 0.025 / 6,884) ≈ 4.486`. For the `n` Monte Carlo
+  residuals (including each jackknife subset), let `m_j` denote the
+  mean of their jth powers about their sample mean, with divisor `n`.
+  Use `Var_MC = n m_2 / (n − 1)`, unadjusted moment skewness
+  `γ = m_3 / m_2^(3/2)` and `S = sqrt(Var_MC + Var_ACS)`.
   For each `u ∈ {−z, +z}`, set `c(u, γ) = u + (u² − 1)γ/6`.
   The lower endpoint is `r̂ + S c(−z, γ)`; the upper endpoint is
   `r̂ + S c(+z, γ)`. Always compute both; never use one corrected
   quantile as a symmetric half-width. For exactly constant Monte Carlo
-  residuals take `γ = 0`; keep any ACS variance in `S`.
+  residuals take `γ = 0`; keep any ACS variance in `S`. Monte Carlo skewness alone
+  does not estimate combined skewness when ACS contributes variance.
   Freeze the validity guard to finite inputs, `|γ| z < 3`, and explicit
   `c(−z, γ) < 0 < c(+z, γ)` and lower ≤ upper. The skewness guard
   makes the first-order quantile map strictly increasing throughout
-  `[−z, z]`, since its derivative is `1 + γu/3`. This is an operational
-  domain for the approximation, not a coverage theorem. Outside it a
-  member is inconclusive, never a pass; do not clip or reorder endpoints.
-  **First-order Cornish–Fisher alone does not establish nominal
-  Bonferroni coverage.** These are approximate, component-conditional
-  residual bounds using the nominal 95 percent Bonferroni allocation,
-  under the registered resampling and mapping assumptions. They claim
-  propagation of the included components under that approximation, not
-  certified 95 percent repeated-sample family coverage. A claim that
-  requires nominal coverage remains open unless a reviewed pre-outcome
-  coverage argument justifies it; the approximation alone cannot confer
-  that claim or a pass requiring it. Report the guard and this limitation
-  with each bound. Missing-component rules below apply independently.
+  `[−z, z]`, since its derivative is `1 + γu/3`. The guard checks ordering on
+  that range only. Outside the guard report
+  invalid endpoints and an inconclusive result unless the point fails.
+  Never clip or reorder endpoints. First-order Cornish–Fisher intervals
+  use the nominal allocation for the included components only. Report
+  the guard, omissions and lack of simultaneous coverage with each.
+  Neither precision nor a successful reconstruction proves coverage.
 - **Monte Carlo error of each endpoint.** Use a delete-one-draw
   jackknife, recomputing `S`, `γ` and `c` with ACS variance fixed, for
   lower and upper separately. For endpoint `E`, with leave-one-out
@@ -1593,7 +1806,7 @@ uncertain input target inconclusive merely because it is an input.
   point-fit residual and stays fixed. Every leave-one-out sample must
   pass the same validity guard. Require **each** endpoint's SE below
   `τ_k / 10`: less than 0.01 year for e65 and `ε / 10` for a contrast.
-  If either error exceeds its limit or a leave-one-out guard fails,
+  If either `SE_MC(E) ≥ τ_k / 10` or a leave-one-out guard fails,
   double `B`, up to 32,000. At exhaustion the member is inconclusive;
   a full-sample validity failure is immediately inconclusive. Tier A
   carries no simulation error. Point residuals outside tolerance fail
@@ -1684,8 +1897,8 @@ count quantities, never source table values.
   e65 members needs both OACT random variation and LMF perturbation
   through §9.3's joint dependency rule, until a recorded closure or
   reviewed residual-specific invariance amendment removes that need.
-  Successful same-target reconstruction contrasts retain their verdicts;
-  unavailable ages/inputs and point failures still cannot pass. Publish
+  A successful same-target refit may remove a component dependency
+  only. Coverage still gates every member, and point failures stand. Publish
   supported residuals and component-labeled bounds while components stay
   open. A closure after outcomes requires the new registered ledger
   version of §9.3, preserving first verdicts. Section 9.7 computes counts
@@ -1715,30 +1928,46 @@ count quantities, never source table values.
   Hispanic-origin e65 members also test the model's tail against NCHS's:
   their targets close the "100 and older" interval as NCHS does, while the
   model keeps the repository's closing (§9.2).
-- **What the contrast members cost.** The 6,614 contrast members under the same-target successful-refit
-  condition carry no residual source uncertainty; numerical failure and
-  identification limits still apply. Their inclusion raises the Bonferroni constant for the 270 e65
+- **What the contrast members cost.** Even when §9.3 exempts their
+  reconstruction residuals from component dependencies, all 6,614 need
+  coverage. Their inclusion raises the Bonferroni constant for the 270 e65
   members from `Φ⁻¹(1 − 0.025 / 270) ≈ 3.738` to about 4.486, which makes
-  those bounds about 20 percent wider; the family still follows S0.1's
+  the normal approximation about 20 percent wider at fixed SD. The family follows S0.1's
   definition (audit lines 657–659), and this record leaves it unchanged.
 - **Not in the family.** The sensitivities of §5, §6.5, §7.3 and §8.2, and the
   sources reported beside the fit.
 
 ### 9.5 Pass conjunction
 
-SM2 earns admission, labeled "calibrated, not validated", only if all
-of these hold:
+**Review r3, ruling 3 [frozen here].**
 
-1. every tier A check passes (§9.1);
-2. every one of the 6,884 members has its residual bound inside `±τ_k`,
-   with §9.3's endpoint validity/error and needed-component requirements
-   met; an approximation alone cannot establish required nominal coverage;
-3. every invariant of §9.6 holds;
-4. no condition in §10 blocks.
+> A point outside tolerance fails. Otherwise a member without a reviewed pre-outcome simultaneous coverage justification or deterministic enclosure valid over the registered domain is inconclusive. Approximate intervals are diagnostic only. A comparison without coverage or a required component cannot establish agreement or trigger disagreement. Preserve the first attempt under the new-version rule.
+
+This round registers neither justification nor enclosure. Every member
+that passes its point check therefore stays **inconclusive**. Approximate
+intervals serve only as diagnostics. Admission evidence must enter by a
+reviewed, recorded amendment before any outcome, covering all relevant
+components, dependencies and the full domain, including repeated knots.
+After outcomes §9.3's new-version and disclosure rules apply.
+
+SM2 can earn "calibrated, not validated" only by meeting all four requirements.
+
+1. Every tier A check passes (§9.1).
+2. Each of the 6,884 members has a point and a justified simultaneous
+   bound or valid enclosure wholly inside `±τ_k`, meets §9.3's applicable
+   validity, numerical precision and component rules and has full support.
+3. Every invariant of §9.6 holds.
+4. No condition in §10 blocks.
+
+Report unavailable products separately from verdicts. Any observed
+point failure dominates missing checks, bounds or coverage, including
+at other imposing knots. A dimension with a failure fails. Otherwise,
+any unresolved member or required comparison leaves it inconclusive.
+A gate failure takes precedence over inconclusiveness for SM2.
 
 A member whose point residual lies inside `±τ_k` but whose bound crosses
 it is **inconclusive**; a member whose point residual lies outside fails.
-An inconclusive member makes its dimension inconclusive (e65 by quintile
+Absent failure, an inconclusive member makes its dimension inconclusive (e65 by quintile
 and OACT contrasts: lifetime earnings; education contrasts: education;
 race contrasts, race e65 and `other_non_hispanic`: race and Hispanic
 origin). **A bound too wide to judge never passes.** The record publishes
@@ -1753,22 +1982,27 @@ reconstruction-conformance status subject to all other findings; §4.5's
 six education and two race 85+ members cannot pass under option (b).
 Every failed, unavailable or unidentified member stays in the 6,884-member
 conjunction. Endpoint invalidity or inadequate endpoint precision cannot
-turn an inconclusive member into a pass. A disagreement trigger removes
-competing sources from fitted roles as §10 requires; that removal never
+turn an inconclusive member into a pass. Each unresolved comparison
+leaves every dimension it touches inconclusive unless it fails, and
+never counts as agreement. A supported disagreement removes competing
+sources from fitted roles as §10 requires. That removal never
 shrinks the family or earns admission.
 
 ### 9.6 Invariants (design §6)
 
 - **Life tables.** Every fitted group life table (`q_F,g` for each knot,
   sex and group) satisfies `data/life_table.py`'s invariants:
-  `period_life_table` and `life_expectancy` agree, both with `f0 = 0.5`,
+  `period_life_table` and `life_expectancy` agree where `lx > 0`, both with `f0 = 0.5`,
   the uniform-deaths convention the module applies at every other age
   (`life_table.py:13`); `f0` moves only `L0` and `e0` (lines 143 and
-  173–177), which no SM2 quantity reads; survivorship and
-  remaining person-years `Tx` are nonnegative and nonincreasing with age;
-  interval person-years `Lx` are nonnegative; changing the
-  radix changes no life expectancy; raising any `q` cannot raise life
-  expectancy at an earlier age (`life_table.py:39–51`).
+  173–177), which no SM2 quantity reads. After certain death or underflow,
+  the forward table returns `NaN` where `lx = 0`. Compare conditional
+  expectations and radix invariance only at ages with positive survivorship
+  in both tables (`life_table.py:139–147,168–177`). Survivorship and
+  remaining person-years `Tx` stay nonnegative and nonincreasing with age.
+  Interval person-years `Lx` stay nonnegative. At positive survivorship
+  changing the radix leaves life expectancy unchanged and raising any
+  `q` cannot raise it at an earlier age (`life_table.py:39–51`).
 - **Registered ordering.** For each sex and knot: if the earnings e65
   targets rise strictly from `q1` to `q5`, the fitted e65 must rise the
   same way; if the targets do not (Study 129 reports exceptions for women
@@ -1788,7 +2022,7 @@ shrinks the family or earns admission.
 
 These count **eligibility to pass**, considering each component with all
 other issues resolved, including age identification, source availability,
-endpoint validity and the same-target successful-refit condition. Actual
+endpoint validity, coverage and the same-target successful-refit condition. Actual
 point failures remain failures. No real-data verdict enters these counts.
 They follow §9.3's needed-bound rule, not an input-target override.
 Option (b)'s eight unidentified 85+ contrasts remain in the member list;
@@ -1818,9 +2052,11 @@ source, dimension and kind. The test states its case table separately
 from §9.3's prose: reconstruction contrasts need neither component under
 the cancellation condition; both e65 kinds need both components. It
 checks exact table reproduction and family total, every subset's
-partition by dimension, monotonicity when components close, the union of
-barred members, contrast cancellation, every kind's dependencies, and
-Hypothesis-drawn invented lists against member-by-member enumeration.
+partition by dimension, monotonicity when components close, per-kind
+counts and dependencies, and Hypothesis lists against independent
+enumeration. Two synthetic kinds need opposite single components, so
+the union differs from the intersection even though the actual family
+cannot distinguish them. The generator and real dependencies stay intact.
 Hypothesis uses no database or deadline and omits `Phase.explain`.
 
 **CI does not run these blocks.** Any amendment to the member list must
@@ -1945,7 +2181,51 @@ CASES = [
     ("NCHS+NHIS", "race_hispanic_origin", "race_e65", (OACT, LMF)),
     ("NHIS", "race_hispanic_origin", "nhis_other_contrast", ()),
 ]
-EXPECTED = {case[:3]: set(case[3]) for case in CASES}
+SINGLES = [
+    ("invented", "education", "only_oact", (OACT,)),
+    ("invented", "education", "only_lmf", (LMF,)),
+]
+EXPECTED = {case[:3]: set(case[3]) for case in CASES + SINGLES}
+
+
+def inject_singles(monkeypatch):
+    original = generator.dependencies
+
+    def needs(source, dimension, kind):
+        if kind == "only_oact":
+            return {OACT}
+        if kind == "only_lmf":
+            return {LMF}
+        return original(source, dimension, kind)
+
+    monkeypatch.setattr(generator, "dependencies", needs)
+
+
+def test_counts_by_kind():
+    groups = generator.read_groups(RECORD)
+    counts = (63*2*4, 5*2*15, 5*2*4*2, 3*3*2, 2, 2*100*2*15, 4*2*15, 5*2)
+    actual = [(g["source"], g["dimension"], g["kind"], g["count"]) for g in groups]
+    expected = [(*case[:3], n) for case, n in zip(CASES, counts, strict=True)]
+    assert sorted(actual) == sorted(expected)
+
+
+def test_opposite_single_component_union(monkeypatch):
+    inject_singles(monkeypatch)
+    groups = [dict(source=s, dimension=d, kind=k, count=n)
+              for (s, d, k, _), n in zip(SINGLES, (2, 3), strict=True)]
+    left = {("only_oact", i) for i in range(2)}
+    right = {("only_lmf", i) for i in range(3)}
+    union = left | right
+    assert left.isdisjoint(right) and left and right
+    for opened, ids in [({OACT}, left), ({LMF}, right), ({OACT, LMF}, union)]:
+        counts = generator.grouped_counts(groups, opened)
+        assert counts["education"] == [len(ids), len(union - ids)]
+        for group in groups:
+            n = sum(kind == group["kind"] for kind, _ in ids)
+            assert generator.grouped_counts([group], opened)["education"][0] == n
+
+
+
 SUBSETS = [set(subset) for size in range(3)
            for subset in itertools.combinations((OACT, LMF), size)]
 
@@ -1961,7 +2241,7 @@ def enumerate_members(groups, opened):
 
 def barred_ids(groups, opened):
     return {(index, member) for index, group in enumerate(groups)
-            if generator.dependencies(group["source"], group["dimension"], group["kind"]) & opened
+            if EXPECTED[group["source"], group["dimension"], group["kind"]] & opened
             for member in range(group["count"])}
 
 
@@ -2004,7 +2284,7 @@ def test_closing_monotonic_and_union():
                     assert a[dimension][0] <= b[dimension][0]
     assert barred_ids(groups, {OACT, LMF}) == (
         barred_ids(groups, {OACT}) | barred_ids(groups, {LMF}))
-    # Count the union member by member; catches intersection aggregation.
+    # Count the union member by member on the registered kinds.
     union = barred_ids(groups, {OACT}) | barred_ids(groups, {LMF})
     counts = generator.grouped_counts(groups, {OACT, LMF})
     for dimension in generator.DIMENSIONS:
@@ -2022,7 +2302,7 @@ def test_contrasts_never_barred():
 
 @st.composite
 def invented_groups(draw):
-    cases = draw(st.lists(st.sampled_from(CASES), min_size=0, max_size=20))
+    cases = draw(st.lists(st.sampled_from(CASES + SINGLES), min_size=0, max_size=20))
     return [dict(source=source, dimension=dimension, kind=kind,
                  count=draw(st.integers(min_value=0, max_value=40)),
                  knots_or_ages="invented") for source, dimension, kind, _ in cases]
@@ -2032,25 +2312,90 @@ def invented_groups(draw):
           phases=(Phase.explicit, Phase.generate, Phase.shrink))
 @given(invented_groups())
 def test_grouped_equals_enumeration(groups):
-    for opened in SUBSETS:
-        assert generator.grouped_counts(groups, opened) == enumerate_members(groups, opened)
+    with pytest.MonkeyPatch.context() as patch:
+        inject_singles(patch)
+        for opened in SUBSETS:
+            assert generator.grouped_counts(groups, opened) == enumerate_members(groups, opened)
 ```
 
 ## 10. Named conditions
 
-This record fixes every fallback below now, before any outcome. **Nobody
-tunes anything so that sources agree** (S0.1 §2.5, frozen).
+These conditions keep both stop scopes intact under ruling 1. Transfer
+only the diagnostics §9.3 permits. Nobody tunes to force agreement
+(S0.1 §2.5, frozen).
+
+**Source precedence.** First compare every present pinned input to
+its expected bytes. An unexpected change invokes `SOURCE_UNAVAILABLE`
+(v) and stops the entire run, even for an optional input. Only the
+specific ACS documents in §6.2 follow its text/schema checks instead.
+A failed equivalence check invokes (v), except for §8.2’s 2020
+mismatches under (iii) and §6.2’s income-only rule.
+Record both hashes and the result of those checks. Never repin to
+avoid a stop. Then classify absence and layout failures by role.
+For an optional input withdraw only the affected sensitivity year
+or diagnostic and record why. A missing comparison input also leaves
+that slot unresolved. Apply all required-source stops independently,
+then the disagreement screen and §6.3 preflight. Preserve gate
+failures and the §12 referral whenever digitization fails.
+
+**Disagreement screen [frozen here].** Keep all 98 slots, separate
+from §9.4. Compare only like definitions and sex, overlapping ages,
+calendar overlap of at least half the shorter window, and populations
+differing at most in institutional coverage. Check actual support (§4.5).
+Retain unsupported or noncomparable slots as unresolved. Exclude
+OACT versus Cristia (age, years, earnings measure) and the incomplete
+composite versus the full other group.
+
+Use the same single-age TR 2026 baseline `q0` for the comparison year
+and sex on both sides. Assign it to each pair’s reference population.
+Extend each band ratio unchanged to its single ages.
+
+- **(a) Earnings, 50 slots.** Study 129 versus 124, five table years
+  1995–2015 (§3.1), two sexes and five quintiles. Use all retired
+  workers of that sex and band as reference on both sides. Apply each
+  published RMR as `min(1, q0 × RMR)` from 62 through the oldest band
+  both print that year (upper boundary 65, 70, 75, 80 or 85).
+- **(b) Race and Hispanic origin, 40 slots.** For each NCHS year
+  2010–2019, sex and group (`hispanic`, `black_non_hispanic`) use
+  NH white as reference at 25–84. Apply `min(1, q0 × q_g / q_NHW)`
+  at each age from NCHS. Fit §4.5 for the same groups and reference
+  in §4.3's M-R4 bands through 84. Apply `1 − (1 − q0)^HR` for NHIS.
+- **(c) Education, eight slots.** For 2018 and 2019, both sexes and
+  `less_than_high_school` and `some_college_or_more`, use `high_school`
+  as reference at 25–64. Pool the two college categories before fitting
+  §4.5 separately in each M-D1 band. Use the same NHIS hazard conversion
+  as (b). For NCHS convert each rate by M-D1 first, then apply
+  `min(1, q0 × q_g / q_high_school)`.
+
+For each side set temporary remaining years to zero at the exclusive
+upper boundary (85 for b, 65 for c). Recurse backward with
+`e_a = 1 − q_a/2 + (1 − q_a)e_(a+1)` to the first age. Subtract the
+second side from the first there. Apply §9.2's domain checks and §9.3's
+shared draws, separate endpoints and error checks to that difference
+with `τ = 0.1` year and `z = Φ⁻¹(1 − 0.025 / 98)`. Keep joint vintage
+dependence in (a). No independent-vintage assumption closes it.
+
+Ruling 3 makes all comparisons diagnostic only here. Require all
+needed components (including OACT variation for a and LMF perturbation
+for b and c) and reviewed simultaneous 95 percent coverage or valid
+enclosure under §9.5 before judging any slot. Only a bound wholly
+outside `[−0.1, 0.1]` triggers disagreement. Only a bound wholly inside
+can support agreement. Otherwise, including any missing requirement,
+record unresolved, never agreement, and keep each touched dimension
+inconclusive unless a failure takes precedence. A diagnostic point
+alone cannot trigger source removal. Preserve every trigger even if
+another slot remains unresolved.
 
 | Condition | Trigger for SM2 | What it stops | Fallback |
 |---|---|---|---|
-| `GRADIENT_SOURCES_INCONSISTENT` | Two comparable sources disagree beyond SM2's fit tolerance. "Comparable": the same SM category definitions and sex, overlapping ages, calendar windows that overlap at least half the shorter one, and populations that differ at most in institutional coverage. Assessed: (a) Study 129 against Study 124 at table years 1995–2015, bands 62–84; (b) NCHS life tables against NHIS–LMF for `hispanic` and `black_non_hispanic` at 25–84; (c) NCHS education for 2018 and 2019, the two fitted NCHS years inside NHIS's 2009–2019 window, against NHIS–LMF at 25–64, compared year by year as (b) compares, with NHIS's estimator (§4.5) run at attained ages 25–64 by sex and with `some_college` and `college` pooled into one category to match M-D2. Not assessed: OACT against Cristia (different years, ages and earnings measures), and `other_non_hispanic` against the partial composite (different groups). Metric: the difference in temporary life expectancy over the pair's shared ages, each built by applying the source's ratios to the TR 2026 baseline of the year compared: for (a), from 62 to the top of the year's oldest band printed in both studies, per table year, sex and quintile (5 × 2 × 5 = 50 comparisons); for (b), from 25 to 85, per NCHS year 2010–2019, sex and group (10 × 2 × 2 = 40); for (c), from 25 to 65, per NCHS year, sex and contrast (`less_than_high_school` and `some_college_or_more`, each against `high_school`; 2 × 2 × 2 = 8). NHIS's hazard ratios act on the baseline's hazard, `q = 1 − (1 − q_base)^HR` (M-D4's constant-force mapping). Triggered when a comparison's simultaneous 95 percent bound, Bonferroni over these 98 comparisons (`z = Φ⁻¹(1 − 0.025 / 98) ≈ 3.475`), excludes ±0.1 year, using §9.3's separate endpoints, validity/error checks and coverage limitation with this comparison-family critical value | Apply S0.1's frozen consequence (audit 694–696; design 905): OACT stays primary and all competing sources become registered sensitivities. Remove NCHS and NHIS from every fitted role, including NHIS education 65+, the split and the other group. The required education/race targets then lack a fitted source: JR-C, those dimensions and SM2 stop under `SOURCE_UNAVAILABLE`, open identification. Keep every family member and publish the trigger and the stopped statuses. Pair (a) lacks its random-variation component (§9.3), so report its comparison without a trigger until that dependency closes | Competing-source products run only as labeled registered sensitivities; none supplies a fallback fitted role |
-| `SOURCE_UNAVAILABLE` | (i) The digitization fails validation, or the digitizer cannot read a figure; (ii) an NHIS or LMF file is missing or its hash differs; (iii) an ACS year is missing; (iv) the ordered logit does not converge for some knot, sex or ACS replicate (§6.2); (v) any source file's hash differs from §13 or the fit job's manifest (the ACS documents of §13.6 follow §6.2's text rule instead); (vi) no ACS year's income-item documents pass §6.2's acceptance rule; (vii) an NCHS report/table file that §3 lists is missing or fails its layout; (viii) unidentified NHIS open-band ages, invalid dates, failed support/rank/derivatives, failed family nesting or a full-sample singleton (§4.5, §6.3, §9.3); or the disagreement consequence removes a required fitted source | (i) P-PRIMARY, and with it SM2's admission; (ii) admission of education and race; (iii) one missing year: nothing, the knot uses the nearest observed ACS year, the earlier one on a tie, labeled; two or more: SM2's admission; (iv) JR-C, and with it SM2's admission; (v) the run; (vi) JR-C, and with it SM2's admission (a year that fails alone only borrows `λ`, labeled, §6.2); (vii) any missing required NCHS year blocks its dimension and SM2: every missing contrast stays in the family, inconclusive, and every dependent e65 stays inconclusive. In particular a missing frozen last-observed source cannot shift Q6 to an earlier year. This tighter rule removes fix round 1's interior-year admission fallback as well. (viii) the affected estimator/knot/replicate and dimension, JR-C when it cannot form a complete table, and SM2; no dropping members or rank-deficient columns | (i) P-TABLE, computed and published labeled, never substituted; the Q6 question goes to Max (§12). (ii) T-D1 for education at 65+, Cristia's conditional `college`/`some_college` contrast for the split, T-R2 for `other_non_hispanic` at 2019–2024, with knots 2010–2018 taking the 2019 composite by §7.5's hold-first rule, labeled "partial group, held back from 2019", so no knot falls to a default zero; all labeled, none admitted. (iv) and (vi) JR-B, labeled, not admitted. (vii) an earlier-year product only as a labeled sensitivity pending an amendment; Q6's primary stays frozen. (viii) §4.5/§10's supported estimates and diagnostic sensitivities only, with no admitted complete primary; none retains a competing source in a fitted role after disagreement |
+| `GRADIENT_SOURCES_INCONSISTENT` | Any of the 98 slots meets the disagreement rule above | Apply S0.1's frozen consequence (audit 694–696; design 905): OACT stays primary and all competing sources become registered sensitivities. Remove NCHS and NHIS from every fitted role, including NHIS education 65+, the split and the other group. The required education/race targets then lack a fitted source: JR-C, those dimensions and SM2 stop under `SOURCE_UNAVAILABLE`, open identification. Keep every family member and publish the trigger and the stopped statuses. | Competing-source products run only as labeled registered sensitivities; none supplies a fallback fitted role |
+| `SOURCE_UNAVAILABLE` | (i) The digitization fails validation, or the digitizer cannot read a figure; (ii) a missing required NHIS/LMF file, failed anchor layout or empty retained pool (§4.5); (iii) a missing ACS year, including a missing top-code CSV or any 2020 dictionary/schema mismatch (§8.2); (iv) the ordered logit does not converge for some knot, sex or ACS replicate (§6.2); (v) any source file's hash differs from §13 or the fit job's manifest (only the ACS dictionaries and subject definitions in §§13.6–13.7 follow §6.2’s text and schema rules instead); (vi) no ACS year's income-item documents pass §6.2's acceptance rule; (vii) a required NCHS report/table file (§3.2–§3.3) is missing or fails its layout; (viii) unidentified NHIS open-band ages (preflight stops the entire solve at all fifteen knots, §6.3), invalid dates, inadmissible draws or nonfinite estimates (§9.3), invalid §9.2 domains, failed support/rank/derivatives, failed family nesting or a full-sample singleton (§4.5, §6.3, §9.3); or the disagreement consequence removes a required fitted source | (i) P-PRIMARY, and with it SM2's admission; (ii) admission of education, race and SM2; (iii) one missing year: nothing, the knot uses the nearest usable ACS year, the earlier one on a tie, labeled; two or more: SM2's admission; (iv) JR-C, and with it SM2's admission; (v) the run; (vi) JR-C, and with it SM2's admission (a year that fails alone only borrows `λ`, labeled, §6.2); (vii) any missing required NCHS year blocks its dimension and SM2: every missing contrast stays in the family, inconclusive, and every dependent e65 stays inconclusive unless a point fails. In particular a missing frozen last-observed source cannot shift Q6 to an earlier year. This tighter rule removes fix round 1's interior-year admission fallback as well. (viii) the affected estimator/knot/replicate and dimension, JR-C when it cannot form a complete table, and SM2; no dropping members or rank-deficient columns | (i) publish P-TABLE as a labeled sensitivity only with support (§7.3), never substitute it; the Q6 question goes to Max (§12). (ii) T-D1 for education at 65+, Cristia's pooled 25–64 conditional log hazard ratio (M-C3) for the split, T-R2 for `other_non_hispanic` at 2019–2024, with knots 2010–2018 taking the 2019 composite by §7.5's hold-first rule, labeled "partial group, held back from 2019", so no knot falls to a default zero; all labeled, none admitted. (iv) and (vi) JR-B, labeled, not admitted. (vii) an earlier-year product only as a labeled sensitivity pending an amendment; Q6's primary stays frozen. (viii) §4.5/§10's supported estimates and diagnostic sensitivities only, with no admitted complete primary; none retains a competing source in a fitted role after disagreement |
 | `EXPOSURE_UNRESOLVED` | Any report calls a comparison with a source reported beside the fit out of sample or a holdout, or describes a later role as blind to these sources | That claim | None: every SM2 source is an exposed target (§1) |
 | `FRAME_ATTRIBUTE_MISSING` | A frame that would use SM2's coefficients lacks a dimension's column; the Microcosm frame lacks education (design §7.2) | Use of the coefficients on that frame; closed-cohort work continues, labeled | None. The reference population's missing lifetime earnings is a declared proxy (§6.2), not this condition |
-| `SMALL_CELL_DISCLOSURE` | A published aggregate from NHIS or ACS microdata rests on fewer than 100 unweighted persons, or a published death-based cell on fewer than 20 deaths (§11.5) | Publication of that artifact until the writer suppresses the cell and any complement that reveals it | Suppression |
+| `SMALL_CELL_DISCLOSURE` | A published aggregate from NHIS or ACS microdata rests on fewer than 100 distinct unweighted people before expansion, or a published death-based cell on fewer than 20 distinct deaths (§11.5) | Publication of that artifact until the writer suppresses the cell and all complements across releases | Suppression |
 | `CELL_CONSERVATION_BROKEN` | SM1's cell log on `R_ref` at any knot shows an infeasible cell, or a feasible cell that does not conserve deaths | SM2's admission | None |
 | `GATE_FAIL_OR_REGRESSION_FAIL` | A tier A check fails; a family member's point residual lies outside `±τ`; a knot's calibration fails to converge or its prescribed starts disagree (§6.3); an invariant fails; an SM1 test regresses | SM2's admission and everything resting on it: SM3's registration on these coefficients and SM4's use of them. The fit publishes the result with no seed selection and no tolerance relief; a new attempt needs a new registered version and enters the lane's attempt ledger (design §8) | None |
-| `WEAK_POWER_OR_VACUITY` | A family member is inconclusive (§9.5), which includes each derived earnings or race e65 member while either needed OACT/LMF component stays open, and each unidentified 85+ member (§4.5, §9.3); or a report presents the contrast members' pass, which reproduces inputs by construction, as evidence that the gradients are right | The affected dimension's admission, and with it SM2's admission as a whole (§9.5); the claim | None. SM2 makes no 0.90-power claim (S0.1 §2.5). The fit still publishes every residual, bound and dimension status, except what §11.5 withholds |
+| `WEAK_POWER_OR_VACUITY` | A family member is inconclusive (§9.5). This includes in-tolerance points without justified coverage or enclosure, derived earnings or race e65 members with open dependencies and unidentified 85+ members (§4.5, §9.3). The condition also applies when a comparison remains unresolved for a dimension or a report presents successful reconstruction as evidence that the gradients are right | The affected dimension's admission, and with it SM2's admission as a whole (§9.5); the claim | None. SM2 makes no 0.90-power claim (S0.1 §2.5). The fit still publishes supported residuals and diagnostic bounds, unavailable flags and every dimension status, except what §11.5 withholds |
 
 ## 11. Build plan
 
@@ -2073,14 +2418,23 @@ registered version per milestone).
 
 1. **`sources.py`.** The source registry: for each input, its publisher,
    title, release date, URL, retrieval date, byte size, SHA-256, and the
-   tables and pages used. Every reader checks the hash first and refuses a
-   mismatch.
+   tables, pages, required or optional roles and applicable years.
+   Record expected and observed hashes, absence, changed bytes,
+   schema outcome and disposition separately. Check §10(v) first.
+   Pin all available inputs and module versions before any outcome.
 2. **`extract_oact.py`.** Two independent transcriptions of Study 129
    Tables 1–12 and Study 124 Tables 4–8, and their reconciliation; the
    Figures 7–12 vector digitizer with its 210-point validation (§7.2).
 3. **`extract_nchs.py`.** Two independent transcriptions of the education
    tables (2018–2022, and 2010–2017 for E-S1) and the life tables
    (2010–2024).
+   **`extract_cristia.py`** independently transcribes and reconciles
+   Tables 1–6 (PDF pp. 36–41) by the two §7.2 readers. Capture the
+   Table 1 weighted and Table 2 mortality-sample shares (§6.4),
+   Tables 3–4 ratios, and Tables 5–6 odds ratios and z statistics by
+   specification and reference. Mark omitted reference statistics
+   unavailable. Record units, denominators, profile and age mapping.
+   Never infer a missing z. Withhold affected sensitivities on failure.
 4. **`nhis_lmf.py`.** Readers for the NHIS 2009–2018 sample-adult and
    person files and the LMF files, the harmonization of §3.4 and §8.2, the
    estimator of §4.5 and the Rao–Wu bootstrap of §9.3. Its estimates
@@ -2116,12 +2470,14 @@ source's registry entry. Columns:
 | `table_or_figure`, `pdf_page`, `printed_page` | Locator |
 | `row_label`, `column_label`, `category_source` | Verbatim strings from the source |
 | `category_sm`, `sex`, `age_lower`, `age_upper`, `year` | Mapped keys (§8.2) |
-| `quantity` | One of `rmr`, `death_rate`, `qx`, `rate_per_100000`, `deaths`, `population`, `standard_error`, `odds_ratio`, `z_statistic`, `mortality_ratio`, `lx`, `Tx` |
+| `quantity` | One of `rmr`, `death_rate`, `qx`, `rate_per_100000`, `deaths`, `population`, `standard_error`, `odds_ratio`, `z_statistic`, `mortality_ratio`, `category_share`, `lx`, `Tx` |
 | `printed_string`, `value`, `decimals`, `half_width` | The string as printed, its parsed value, its printed decimals and its printing (or digitization) half-width |
 | `age_interval`, `interval_width`, `age_label_printed` | `single_age`, `closed_band` or `open`; a positive width for a finite interval and null for open. An open interval has `age_upper = null`, `age_lower = 100` and the source's printed age-label string. Never encode it as an annual probability at age 100 |
 | `quantity_units`, `radix`, `provenance_id` | Units of `lx` and `Tx`, the table's radix identifier, and a link to the sidecar's source hash, page and transcription provenance. Pair `lx` and `Tx` only within the same table, sex, year, open interval and radix |
 | `method`, `reader_version` | `text_layer_a`, `text_layer_b` or `vector_digitized`, and the tool version |
 | `transcription_check`, `validation_residual` | Whether the two transcriptions agree; for digitized values, the residual at validation points |
+| `panel`, `series`, `path_id`, `x_pdf`, `y_pdf`, `axis_anchors`, `transform`, `coordinate_units` | For figures retain the vector locator, page coordinates, calibration points and map to year and RMR. Use null printed fields for unprinted points. Link validation rows to the table key |
+| `specification`, `reference`, `denominator`, `missing_reason` | Preserve pooled scope and share units, reference omissions and unavailable statistics separately from numeric zeros |
 | `assumption_labels` | The §4–§7 labels that apply (for example `M-E2;BAND_BACKCAST_HOLD_FIRST`) |
 
 ### 11.4 How microdata stays out of the repository and out of a job's context
@@ -2134,9 +2490,13 @@ source's registry entry. Columns:
 - No agent displays a record: no `head`, `tail`, `cat`, `less`, sample,
   `print(df)` or row indexing of a microdata file, and no per-person value
   in a log, test output, fixture, commit, PR body, issue comment or prompt.
-- Readers catch every exception and re-raise it without row content.
-- Every output that reaches an agent is an aggregate over at least two
-  records; anything published also meets §11.5.
+- At every reader and output boundary catch exceptions before logging.
+  Emit only a fixed safe error code and allowable aggregate counts.
+  Discard the source exception and raise a clean error outside the
+  handler with chaining disabled. Suppress causes, contexts, traceback
+  locals and raw parser messages in logs, abort records and test output.
+- Every output reaching an agent aggregates at least two distinct
+  contributors. Publication also requires §11.5.
 - Tests use synthetic fixtures built from the layouts, never survey
   records.
 - Runs on real microdata go through the registered entry point on a
@@ -2148,26 +2508,41 @@ Every published aggregate derived from NHIS, LMF or ACS microdata rests on
 at least **100 unweighted persons** (the SSA MINT8 Table User Guide's
 "Sample Size Restrictions" minimum that S0.1 cites), and every published
 death-based cell on at least **20 deaths** (NCHS's own threshold for
-showing a rate, NVSR 74(4) p. 132). The writer suppresses a cell below
-either floor together with every complement that would reveal it by
-subtraction, and refuses an artifact that still holds one. This is a
-publication rule, not a precision guarantee (S0.1 §2.5).
+showing a rate, NVSR 74(4) p. 132). Count distinct people and death
+events on original identifiers before expansion. Count each positive
+contributor once per cell, even across fractional ages, quintiles,
+follow-up segments or replicates. Union original IDs for pooled cells.
+Check complements across all outputs, versions, margins, sensitivities
+and prior releases together. Suppress the whole subgroup and whatever
+additional cells permit subtraction or reconstruction. Refuse the
+artifact if any disclosure remains (S0.1 §2.5).
 
 **An NHIS target below a floor.** A target whose estimate rests on fewer
 than 100 unweighted persons or 20 deaths stays in the fit and in the
-critical family: the run computes its residual and bound in memory, and
-the artifact publishes its verdict (pass, inconclusive or fail) and
-withholds its value, standard error, bound and residual, together with
-every complement that would reveal them.
+critical family. Compute its residual and diagnostic bound only in
+memory and only where supported. Withhold the estimate, error, bound,
+residual and revealing complements. Publish only a safe verdict or
+unavailable status, subject to the same joint disclosure review.
 
 ### 11.6 Public files to download
 
-| Files | URL | Checked in this job |
+Before any outcome, verify deferred URLs, releases, files and layouts.
+Freeze exact bytes and SHA-256 for the registry, reference inputs and
+baseline, plus code revisions, package and reader versions, seeds and
+the complete module manifest (§9). Apply §10 to gaps or changes.
+Deferred work includes 2011–2016 and 2020–2021 life tables, internet
+tables for E-S1, remaining layout checks, NHIS intervening documents,
+all survey and public linkage data, ACS top-code and replicate design
+files and the fit environment. Section 13 gives historical evidence,
+not verification of current availability.
+
+| Files | URL | Evidence to date |
 |---|---|---|
 | Study 129, Study 124 | https://www.ssa.gov/oact/NOTES/pdf_studies/study129.pdf, https://www.ssa.gov/OACT/NOTES/pdf_studies/study124.pdf | Bytes in S0.1's source folder at the hashes in §13 |
+| Cristia, CBO Working Paper 2007-11 | https://www.cbo.gov/sites/default/files/110th-congress-2007-2008/workingpaper/2007-11_0.pdf | S manifest, capture 20160724165600. Verify PDF against §13.3 before extracting Tables 1–6 |
 | US Life Tables 2010–2024 | Under https://www.cdc.gov/nchs/data/nvsr/: `nvsr63/nvsr63_07.pdf` (2010), `nvsr64/nvsr64_11.pdf` (2011), `nvsr65/nvsr65_08.pdf` (2012), `nvsr66/nvsr66_03.pdf` (2013), `nvsr66/nvsr66_04.pdf` (2014), `nvsr67/nvsr67_07-508.pdf` (2015), `nvsr68/nvsr68_04-508.pdf` (2016), `nvsr68/nvsr68_07-508.pdf` (2017), `nvsr69/nvsr69-12-508.pdf` (2018), `nvsr70/nvsr70-19.pdf` (2019), `nvsr71/nvsr71-01.pdf` (2020), `nvsr72/nvsr72-12.pdf` (2021), `nvsr74/nvsr74-02.pdf` (2022), `nvsr74/nvsr74-06.pdf` (2023), `nvsr75/nvsr75-05.pdf` (2024) | Paths from the NVSR listing; 2010, 2017, 2018, 2019, 2022, 2023 and 2024 downloaded and their table lists read |
 | *Deaths: Final Data*, 2018–2022 | Under the same root: `nvsr69/nvsr69-13-508.pdf` and `nvsr69/nvsr69-13-tables-508.pdf` (2018); `nvsr70/nvsr70-08-508.pdf` and `nvsr70/nvsr70-08-tables-508.pdf` (2019); `nvsr72/nvsr72-10.pdf` and `nvsr72/nvsr72-10-tables.pdf` (2020); `nvsr73/nvsr73-08.pdf` (2021); `nvsr74/nvsr74-04.pdf` (2022) | All downloaded |
-| *Deaths: Final Data*, 2010–2017 (E-S1) | `nvsr61/nvsr61_04.pdf`, `nvsr63/nvsr63_03.pdf`, `nvsr63/nvsr63_09.pdf`, `nvsr64/nvsr64_02.pdf`, `nvsr65/nvsr65_04.pdf`, `nvsr66/nvsr66_06.pdf`, `nvsr67/nvsr67_05.pdf`, `nvsr68/nvsr68_09-508.pdf`, and the internet-table files each report's list of internet tables names | Reports downloaded; internet-table files not located |
+| *Deaths: Final Data*, 2010–2017 (E-S1) | `nvsr61/nvsr61_04.pdf`, `nvsr63/nvsr63_03.pdf`, `nvsr63/nvsr63_09.pdf`, `nvsr64/nvsr64_02.pdf`, `nvsr65/nvsr65_04.pdf`, `nvsr66/nvsr66_06.pdf`, `nvsr67/nvsr67_05.pdf`, `nvsr68/nvsr68_09-508.pdf`, and the internet-table files each report's list of internet tables names | Main reports include 2010–2014 Table VIII. Locate I–8 for those years, I–6 and I–12 for 2015 and I–6 and I–20 for 2016–2017. Earlier rounds did not locate the internet files (§3.2) |
 | Public LMF, NHIS 2009–2018 | https://ftp.cdc.gov/pub/Health_Statistics/NCHS/datalinkage/linked_mortality/NHIS_2009_MORT_2019_PUBLIC.dat through `NHIS_2018_MORT_2019_PUBLIC.dat`, and `R_ReadInProgramAllSurveys.R` in the same folder | Names, sizes and dates from the folder listing; no file downloaded |
 | NHIS 2009–2018 data files | https://ftp.cdc.gov/pub/Health_Statistics/NCHS/Datasets/NHIS/ followed by the year | Not listed in this job; the fit job lists each year's folder and records the sample-adult and person file names, sizes and hashes |
 | NHIS 2009–2018 documentation | https://ftp.cdc.gov/pub/Health_Statistics/NCHS/Dataset_Documentation/NHIS/ followed by the year, files `samadult_layout.pdf`, `personsx_layout.pdf`, `srvydesc.pdf` | 2009, 2016 and 2018 downloaded |
@@ -2182,19 +2557,28 @@ every complement that would reveal them.
 
 - Printing intervals contain the printed point, widen as the half-width
   grows, and swapping the two values negates the interval.
-- On generated finite `0 ≤ m < 2` and finite `μ ≥ 0` whose floating-point
-  conversion stays below one, `q = m / (1 + m/2)` and
-  `q = 1 − exp(−μ)` increase, stay in `[0, 1)` and invert within numerical
-  tolerance. Values `m ≥ 2` lie outside this property's domain.
+- For finite `0 ≤ m < 2` and `μ ≥ 0` test binary64
+  `q_m = m / (1 + m/2)` and `q_μ = −expm1(−μ)` for nondecreasing
+  output in `[0,1]`. Allow rounding to one but reject a nonfinite
+  hazard wherever §9.2 requires one. Only for inputs in `[0,1]`
+  require absolute round-trip error at most `1 × 10⁻¹²` using
+  `q_m / (1 − q_m/2)` and `−log1p(−q_μ)`. Test saturation separately
+  (including invented `μ = 36`). Near one, rounding can erase the
+  information needed by the inverse.
 - Every completed table holds each category, sex and age 0–120 exactly
   once, with zero reference coefficients, and §5's rules reproduce the held
   values exactly.
-- **Calibration round trip:** invented coefficients and an invented
-  reference population that passes the support/rank checks generate
-  targets, and §6.3 recovers the
-  coefficients within `1 × 10⁻⁹`. With `λ = 0` and one dimension varying,
-  JR-C equals JR-A on identifiable fixtures only. The null-direction
-  fixture with perfectly coincident education/race membership and
+- **Calibration round trip.** Use invented coefficients and populations
+  with an independently known unique, well-conditioned solution and full
+  support. Require recovery within `1 × 10⁻⁹` only on those fixtures.
+  Local rank and two-start agreement cannot guarantee global recovery.
+  Assert JR-C equals JR-A only there with one varying dimension,
+  independence, uncapped probability ratios, matching age compositions,
+  constant effects within bands and no pooled inversion. Test the
+  `L`, `L + δ_s` start directly. For distinct invented probabilities
+  `.1` and `.2`, check that the probability ratio differs from the
+  hazard ratio even without confounding. The null-direction fixture
+  with perfectly coincident education/race membership and
   coefficient shifts `(b, −b)` must fail the design/Jacobian rank check,
   even when both starts coincide and all categories have support.
   Permuting rows, or scaling every weight by one
@@ -2207,20 +2591,36 @@ every complement that would reveal them.
   invented records whose quintile weights equal the model's expected
   shares under known `λ` and cut points, recovers them within
   `1 × 10⁻⁶`, converging under §6.2's rule from §6.2's start.
-- When the invented population's attributes are independent, its
-  quintiles hold one fifth each, nothing caps, and the invented source
-  tables come from the same coefficients on the same population, the
-  fitted and target e65 agree exactly for every earnings quintile. For a
-  race and Hispanic-origin group they then differ by the tail alone:
+- **Rescaling (r3 M2).** At age 70 use equal total recipient and
+  nonrecipient weights, equal recipient fifths with invented probabilities
+  `(.9,.025,.025,.025,.025)`, and nonrecipient mean `.6`. The cell
+  conserves `.4`, yet rescaling the first fifth by `.4/.2` gives `1.8`.
+  Require rejection before scoring. Test zero denominators, a zero
+  terminal probability, nonfinite hazards, an empty young group and
+  certain death with zero subsequent survivorship too.
+- On uncapped fixtures with identical source and fitted populations,
+  require earnings e65 equality only when equal fifths and matching
+  age-specific source multipliers give the fitted probabilities at
+  every age through the tail. For direct race probability sources with
+  matching total and baseline and matching single-age probabilities at
+  65–99, test the following tail identity. Include the other group only
+  if the fixture independently establishes that converting the aggregate
+  hazard ratio reproduces its mean probability at every such age.
   `e65_F,g − e65_T,g = l(100) / l(65) × (e100_F,g − e100_T,g)`, with
   `e100_F,g = life_expectancy(q_F,g[0..120], 100)`, because NCHS's
   equation 17 and `life_table.py`'s `Lx = lx − 0.5 dx` give the same
-  person-years at 65–99 (`life_table.py:13`; NVSR 75(5) p. 61). The two
-  agree exactly when the invented open-interval ratio `e100_g /
-  e100_total` also equals `e100_F,g / e100_base`. The fitted life tables
-  satisfy `life_table.py`'s invariants.
+  person-years at 65–99 (`life_table.py:142–144`, NVSR 75(5) p. 61).
+  Equal tail expectations suffice for equality, as does zero survival
+  to 100. Apply §9.6's positive-survivorship rule.
+- **Noncommuting aggregation (r3 M3).** In five independent equally
+  likely earnings strata, use invented NH white probabilities
+  `(.1,.1,.2,.3,.3)` and double each for the other group. With no cap
+  and baseline equal to the source total, apply the ratio of mean row
+  hazards to the white mean probability under §9.2. Assert a discrepancy
+  from the mean doubled probability before 100. Test this approximation
+  separately from the tail identity.
 - **NCHS-closing identity (M7):** with every invented NCHS ratio equal
-  to one (`ρ_g(a) = 1` at 65–99 and `e100_g = e100_total`), §9.2's race
+  to one (including unit other-group HRs, `ρ_g(a) = 1` at 65–99 and `e100_g = e100_total`), §9.2's race
   target equals `life_expectancy(q_base(s, ·, t)[0..120], 65)` within
   `1 × 10⁻¹²`.
 - **NHIS implied value under proportional hazards (M-H1):** when every
@@ -2229,6 +2629,11 @@ every complement that would reveal them.
   the log of that multiple for any positive weights `W` and any age mixes
   of the two categories. A companion example with invented values shows
   the crude ratio failing the same check when the age mixes differ.
+- **Coverage (r3 M5).** Reproduce the symmetric rare-tail fixture from
+  review r3 with zero point residual and zero ACS variance. Use 1,998 copies of
+  each of `±.014` and two of each of `±.11` in 4,000 draws. Both endpoint errors can pass while
+  actual tails exceed their allocation. Require an inconclusive verdict,
+  retry at equality and preserve point failures.
 - **Endpoint checks (r2 M1):** use separate Cornish–Fisher endpoints for
   invented skewness −1.2, −1.5 and +1.2; reject all three under §9.3's
   validity guard, never accept a negative half-width, and test valid
@@ -2263,14 +2668,21 @@ every complement that would reveal them.
   different survey years never collide; a true within-year family
   spanning PSUs fails nesting. A full-sample singleton must stop variance
   estimation and cannot yield a passing zero variance.
+  Give two PSUs positive exposure with all events in one. Draw only
+  the other, keeping full design rank. Require unresolved status for
+  the unbounded intercept, no redraw, and retention of point failures.
+  Check invalid count conversions, common subgroup and total draws,
+  same-year replicate reuse and stream-prefix identity on doubling.
 - The digitizer recovers known values from synthetic vector figures
   within the plotting tolerance and rejects a figure with inconsistent
   ticks.
 - The NHIS estimator recovers known hazard ratios from synthetic
   person-time; the bootstrap never moves a PSU across strata.
-- The suppression writer refuses any artifact with a cell under 100
-  persons or 20 deaths.
-- `WideningCoefficientPath` equals P-PRIMARY through 2024, its multiplier
+- Expand the same invented people and events into many rows and
+  verify neither floor changes. Require suppression across separate
+  releases that jointly reveal a cell. Embed a sentinel in an invented
+  parser exception, its chain and locals. No output may reveal it.
+- With support and nonzero means, `WideningCoefficientPath` equals P-PRIMARY through 2024, its multiplier
   lies in `[1, 1.5]` and stops changing after 2054, and race coefficients
   never move.
 
@@ -2283,7 +2695,7 @@ every complement that would reveal them.
 - The fit's normalization against SM1's `normalize_probabilities` called
   directly on the expanded rows.
 - `period_life_table` against `life_expectancy` for every fitted table,
-  both with `f0 = 0.5` (§9.6).
+  only where forward survivorship is positive, both with `f0 = 0.5` (§9.6).
 - §9.2's direct sum for a race and Hispanic-origin target,
   `(Σ_{a=65..99} L(a) + l(100) × e100_T,g) / l(65)`, against
   `life_expectancy` on ages 0–100 with the probability at 100 set to
@@ -2304,11 +2716,10 @@ this record.
 
 1. **A failed figure digitization stops SM2; the table-only path doesn't
    stand in for Q6's primary.** If the digitization fails its validation,
-   SM2 stops and reports, the fit publishes P-TABLE as a labeled
-   sensitivity, and the question goes to Max with the failure's evidence,
+   SM2 stops and reports. Send the question and failure evidence to Max
    because using the 2020 tables as the last observed level amends Q6.
-   Nothing waits on this now; SM2's admission waits only if the validation
-   fails.
+   Publish P-TABLE only as a labeled sensitivity where §7.3 permits it.
+   Other stops stand independently.
 2. **SM2's primary never takes its reference covariates from the
    population of the held-out gate that tests it.** This applies the
    existing held-out separation and sets no new principle. SM2 stays on
@@ -2376,8 +2787,9 @@ already placed in this job's context; and the job read
 
 ### 13.3 S0.1's source folder
 
-`S` is `EV/mortality-groups-financing-20261021/s0_1-sources`. The job opened
-every file below by exact name; each hash matches `S/files.sha256`.
+`S` is `EV/mortality-groups-financing-20261021/s0_1-sources`.
+The following inventory distinguishes source reads from hashes in the
+manifest. A listed digest alone does not mean the job inspected that file.
 
 | File | SHA-256 | How read |
 |---|---|---|
@@ -2612,9 +3024,10 @@ URLs, sizes and hashes in its manifest; this job fetched nothing. It
 compared only `SCHL`, `HISP` and `RAC1P` codes/labels against §8.2 and
 read the variable-changes text. All three lists match the crosswalk;
 2020's code-list item closes. The experimental-weight distinction stays
-explicit. Section 8 changes only that ACS provenance/closure paragraph,
-including preservation of the `AGEP`/`SSP` fit-job checks; no category,
-column, reference or mapping changes. The PDF below received a hash
+explicit. Round 2 kept the `AGEP`/`SSP` checks but dropped their
+failure rule. Round 3 restores (iii) in §8.2 without changing mappings.
+Section 6.2's documentation exception to §10(v) includes the experimental
+dictionary here. The variable-changes PDF below received a hash
 check only; the job read its lane-supplied text conversion.
 
 | File in `I/acs-2020-docs/` | URL | SHA-256 | Reliance |
@@ -2670,11 +3083,13 @@ no saved copy and reread the relevant age, pooling and crosswalk parts
 in smaller selections. Its visible portion included published survey
 counts and ACS income bounds; none enters this record or the PR body.
 
-**Checks run.** The two §9.7 blocks extracted by that section's exact
-command pass 13 pytest cases; CI does not run them. All three required
-mutants produced named failing pytest tests under `run_capped.py` with
-1.5 GB RSS and 300 seconds: contrast barring, intersection aggregation,
-and removal of race e65's joint dependency. The job restored the
+**Checks run in round 2.** The then-current §9.7 blocks passed 13
+pytest cases. Under `run_capped.py` (1.5 GB RSS, 300 seconds) pytest
+named failures for barring contrasts, requiring all dependencies to
+be open and removing race e65's joint dependency. The second mutation
+differed from intersecting the barred sets. Review r3 found that the
+literal intersection and a swap of NHIS education and split counts
+survived that suite. Round 2 restored the
 unmutated generator from the record. The component-only eligibility
 table matches the review's needed-bound counts; option (b)'s eight age
 limits do not alter this table, which resolves other issues by definition.
@@ -2699,8 +3114,121 @@ stop, and no interior-year NCHS admission fallback. These freeze choices
 before outcomes and tighten support, precision and availability checks.
 All three component closure routes require recorded amendments; a
 closure after outcomes takes a new ledger version preserving the first
-attempt. **Reading for the next review:** inconclusive SM2 hands on
-intervals naming both omitted components, while §10's weak-power and
-failed-gate scopes stay unchanged (§9.3, §9.5). No outcome can settle a
-limit in this job; source uncertainty, unsupported ages, joint feasibility
+attempt. Review r3, ruling 1 settles round 2's reading (§9.3). Only
+computed diagnostic intervals with verdicts and limitations transfer.
+Both §10 stop scopes stand. No outcome can settle a
+limit in this job. Source uncertainty, unsupported ages, joint feasibility
 and nominal coverage remain limits as their operative sections state.
+
+### 13.8 Fix round 3, 14 December 2026
+
+Round 3 worked from `386984371eb501692af153948ea9c35d56591b3c`.
+It read the record, the older §8.2 wording at `65dc59fc`, the
+repository instructions, the design and audit passages on authority,
+conformance and stops, and the life-table, normalization and DI passages
+cited in §§1, 4, 6 and 9. It checked review r3, the r2 rulings, the prior PR text
+and the review's scratch against the local input bundle. It consulted
+the original freeze report on §13.2's departures. No network or
+microdata access, loader, fit or outcome. This job, clone and scratch
+remain exposed. None may feed a role blind to these sources or any
+excluded policy or comparison role.
+
+**Restrictions.** The job read the main list and fifteen pending
+notices in parts of at most 60 lines, before reading sources. All
+hashes matched the brief. The SM2 role permits the review r3 family
+under the 14 December notice. Paths below start at `EV` (§13.1).
+All digests in this section use SHA-256.
+
+```text
+b09a2a56533b6880dd832135a60d315e171fa6850079940d8c1aee795f1a6351  RESTRICTED-FILES.md
+4b4936f05955541d4ad8b09ecf35ff01d73df104b01ae06c3446122e815ab931  coordinator/restricted-files-pending-20261024.md
+9f78e02177b3591c58f7177179fdcb018d4daedf64b909e6dd6824e03e5972ac  coordinator/restricted-files-pending-20261025.md
+0fb8ba87bd8098062b3a133a2e501c0394ac34716e8ee93f1fb749baabf35a69  coordinator/restricted-files-pending-20261025b.md
+8268e05c8f2e885aa114eb08391db13dc13ea78be503a582b015fda88738774b  coordinator/restricted-files-pending-20261025c.md
+c405c38194a3a3535b275d84e458964b9f71ce50fd058339ac57c8c54e025609  coordinator/restricted-files-pending-20261029.md
+84ab3e1f4c5824a3fd97f8a742a293737deabc680d674724e7e6f2cf4dfc00f5  coordinator/restricted-files-pending-20261101.md
+cacdb34097d9c2ae8386dc025b40020611d45b018d1f4b20a71b313f62f2167f  coordinator/restricted-files-pending-20261106.md
+6d333ed13c563d1d0ccd80c26fbc349e31fdafd5822e7172c7b1c5174b8e3d89  coordinator/restricted-files-pending-20261106b.md
+db19d9549386df451887e4fde06a29e83e16f23f4f1052176b5c88a5961ce8d8  coordinator/restricted-files-pending-20261106c.md
+5203b47108b974960b16a58274dbfaebc5712c5a7405b1927dca3a645645f01e  coordinator/restricted-files-pending-20261106d.md
+02bd6d0a60ab02cf280d3fb17dacf9bb1e1e39e39d47cd1399fccaf3eb8eb02f  coordinator/restricted-files-pending-20261111.md
+abf48396da0102c8c4b512e6a8cfb1d7b038e147089278b8206d4b3b8ea1a18c  coordinator/restricted-files-pending-20261111b.md
+ec3a15e95e157d0a39c697677d00893cd2a922575e6db0cd59a1155f4fa65cb0  coordinator/restricted-files-pending-20261214.md
+39e2f4ad67feafac9327bc152b50fbd3507375166779372976a2c364cd57a90f  coordinator/restricted-files-pending-20261214b.md
+b6c757c40fb6b08cb4c2b1c5e10982ccef4d9b82d651ea5f5f1b33d545d17f67  coordinator/restricted-files-pending-20261214c.md
+```
+
+**Inputs.** `D` denotes `EV/mortality-groups-financing-20261021`.
+The job checked all 20 entries in the local bundle, 114 entries in
+`D/sm2-sources/files.sha256` and 15 in the ACS documentation list.
+The lists identify the individual files and hashes. In `S` the job
+consulted only the inventory, manifest and three texts below.
+Content checks covered Study 129 pp. 5, 8, 13–14, Cristia Tables 5–6
+(PDF pp. 40–41), the public LMF description pp. 1–2, the 2010–2017
+NCHS main reports’ education table locators (§3.2) and Census
+`RAC1P` entries for 2010, 2011 and 2024 (§8.2). Checking bytes
+does not establish a file's contents or present availability. The
+fit still needs §11.6's deferred checks and pins.
+
+```text
+a5e5b6171009c62afe4549bcab8c6900cd52af865b041cd160fae1a060d20ed0  D/s0_1-sources/files.sha256
+37b1dbf9c8fe520787dbc69a4accf917b33372b832ab518e94b3dc07515e6892  D/s0_1-sources/MANIFEST.md
+c94bebb0f918396f04c990c7f1d495d982f9d7a8503e0db637bd30ee3ac21f90  D/s0_1-sources/oact_study129.txt
+199af4eab22c9313bb7cc4e1b4981de7357b93b66b3e3d07a75675e8b7247c46  D/s0_1-sources/cbo_wp2007-11_cristia.txt
+f426c84347536f8635fddfef9a72950693cd22ae9fced81cddcc155b11775331  D/s0_1-sources/nchs_lmf_public-use-linked-mortality-file-description.txt
+650c87079c959fc66df827efdbdeea541f9bb496f82943d1b35b75d7eef12f04  D/sm2-sources/files.sha256
+7c96577be6b7e640e517f79c7c13736dc0b81d5dfc3a688b1f07dc687cac6bb3  D/builds/sm2-fix-r2-inputs/acs-2020-docs.sha256
+082776cc7761a3fd28d67196bb2deaf3a9eee0630de65230ddd339cf03a45a56  .fix-inputs/SHA256SUMS.txt
+01664d1b4bf5d561bf2c0f181c25c4a6a748ae2306b55ba5380bd169fb58ef10  .fix-scratch/review-r3-scratch/.review-scratch/coverage.py
+db046a8f0cfb496c03aee8483c61c5498a14d77d89c4d281e08a1093e809b65b  record at 38698437
+5ee8d4f5df12c1777503984def7717fbfe8285cb0cf038a15eb9e3fe40051cfe  docs/design/mortality_groups_financing.md
+486d63c91f95e49b97a1012fb41fe5a6937c94194400bf0e5778bd3835f668fc  docs/design/s0_1_source_audit.md
+594161147040726b7b36d75814e0336b5fcf601db4b5a23e1a95972005aa78e3  CLAUDE.md
+ab9f23bd155734b219c36f2cade0d1eb926e364ef39b0b91179b9e5ccd5dff92  src/populace_dynamics/data/life_table.py
+32dfd76dcd8ef6fe237123c043657289178ca150f4ceede76a92afc3ed9e4cdd  src/populace_dynamics/mortality_ses/model.py
+6000ba7b7039e2359920d62fd7f4c4948d729917a39ef7ad8c28d9f3da3c9ba3  src/populace_dynamics/engine/di_entitlement_rates.py
+44e5331a83b63d9a7e5c180af04a3fc4c173da08b90ae8c7d8a88958fe869015  src/populace_dynamics/mortality_ses/normalizer.py
+```
+
+**Local bundle, relative to `.fix-inputs/`.** This inventory includes
+files that received only a checksum check.
+
+```text
+0ded62a236139d0ad2d1ccddf80ed79a923a9d9ab68a5edefe58815b7cdfb099  helpers/job-env.sh
+46066124bf2f466c9214140b68f010d8ff423834bf15ddfc875e501a35f2a10b  helpers/sm2_fix_blob_count.sh
+363ada1276add91bb9cdf02364c897e0ca8b84dd92ae5e5b20488611b1f9f736  pr-595-body-before.md
+04587f937f4c5a829129218cfc5f7b1da6d5cffc6fc1e5fb996da8400971cf6a  review-scripts/check_math.py
+5223c8ebb500139fa58c1b84f51b285ce17c798ef92d4e5f21304210c475d107  review-scripts/joint_uncertainty.py
+112632b6cf7e7103be69e75e895beb85753bfe874cbb9f013a492c074ec8af7b  review-scripts/nhis2018_adult.txt
+cc3261f2201d2cafdf206e1b122f1560531df8db7f8c77b49f99260ff9ada1c2  review-scripts/nhis2018_educ.txt
+e7910dd4c3de1c788e5e24b10d1a16750b0db516f766ab64fb087e1cd3a48044  review-scripts/nhis2018_survey.txt
+720d35e5ce22f70a0f553890c3610c177e96803cd1171e5f4f81d471f7505eee  sm2-fix-r2-commit-msg.txt
+68b61a436cd6184f5620e3e10f0222068764ec5159f6027fe51678ff2b1b3750  sm2-fix-r2-prompt.md
+75b51ef983231772b99d2a496c44bf9c84d7de1144bbbca3a02e38da9e0be2ba  sm2-fix-r2-report.md
+9f183311c08d529d7962eab609eac7896ba0f9a8b4b02dbe465adac387716775  sm2-freeze-brief-20261101.md
+79b78bad88bf205c908510c1af6646de9fad16cc204e9f9937031cc96b5742f6  sm2-freeze-report.md
+1854d4de9ce6d25438dbe305cad791f2fcfca3c510f8308ee51de16e0d878dc0  sm2-review-r2.md
+49b167a9967361f129e25b45d36367346ea572bbdaeb6facb53d6e97621d2d5e  sm2-review-r3-files.txt
+c3b95e056048375b836e6d90b177123acbaddb81eff45b1f39926d79ff38e776  sm2-review-r3-prompt.md
+6e357fb28ed9a2c584b35ebade9baa9f2f133048f4259b710ed4ca0e1576fc0f  sm2-review-r3-reads.md
+2ed7d9f71cfa507524a2ba49c8a55fb7a7c2b8f38b4f085297efb413a8bb669e  sm2-review-r3-results.md
+dbc763cdab4fe68a5c0ea69c996f0913f04a24c65b31d492a10fa23ca3e17a5d  sm2-review-r3-scratch.tar
+42956317bc4b308d64139ea072f04d4ef4e3893bab8577056eca96283753e1f9  sm2-review-r3.md
+```
+
+**Checks.** Review r3's invented symmetric case passed the endpoint
+precision guard on retry but missed the required tail allocation.
+Its inversion case limits the round-trip test. A two-PSU fixture
+confirmed that a draw with full rank and positive exposure can lack
+a finite Poisson optimum. The §9.7 extraction and tests ran under
+`run_capped.py` with 1.5 GB RSS and 600 seconds per invocation.
+All 15 baseline tests passed. The literal intersection failed
+`test_opposite_single_component_union` and
+`test_grouped_equals_enumeration`. Exchanging the NHIS education
+and split counts failed `test_counts_by_kind`. This round makes no
+claim about rerunning the other mutations or the §11.7 test plan.
+
+| §9.7 block | SHA-256 |
+|---|---|
+| Generator | `ebcdddd17531bd80774dbf7c04afeef9f8d43959e5435bbcec1f35f3c3584b3f` |
+| Test | `b4258ac9ccf2c587e4f0001619eca7a542731d1a9bf9e809c76d0aa020535127` |
