@@ -195,7 +195,7 @@ def test_unknown_prior_history_keeps_its_row_on_the_whole_period():
     # 42 elapsed quarters, 1965Q2 to 1975Q3, half of which the 21 QCs meet. So
     # the proof must not reject the row. With an August onset a prior can end
     # in July, the proof drops 1975Q3, and the 40 quarters to 1975Q2 hold 20
-    # QCs, so that record keeps its row on either reading.
+    # QCs, so the proof keeps the row on either reading.
     person = i.Person(
         date(1944, 2, 2),
         sex=i.Sex.FEMALE,

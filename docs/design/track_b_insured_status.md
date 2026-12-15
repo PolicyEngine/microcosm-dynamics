@@ -3961,30 +3961,33 @@ We checked statutory conformance on invented declarations only, and we draw no
 population, behavioral, payment or forecast conclusion from it.
 
 `_unknown_prior_joint_shortfall` tests insured status on an optimistic clock.
-It first sets `earliest`, a quarter before which no prior can start. Where her
-record declares a fully insured route or `_aggregate_establishment_possible`
-finds one, it takes her birth quarter. Otherwise it searches from her first QC
-to the earlier of the onset and horizon quarters for the first quarter by which
-her QCs meet the fully insured requirement. Where none in that range does, it
-sets no `earliest`. It doesn't check that a prior starting at `earliest` could
-end before the onset. From `earliest` on, the clock keeps every QC and the
-quarter the proof tests and drops the other uncredited quarters, and without an
+With more than 4,096 possible annual QC assignments, it stops before trying any
+and disproves nothing. For each assignment it tries, it first sets `earliest`,
+a quarter before which no prior can start with those credits. Where the
+declaration gives her a fully insured route or
+`_aggregate_establishment_possible` finds one, the proof uses her birth
+quarter. Otherwise the proof searches from her first QC to the earlier of the
+onset and horizon quarters for the first quarter by which her QCs meet the
+fully insured requirement, and where none in that range does, it sets no
+`earliest`. It doesn't check that a prior starting at `earliest` could end
+before the onset. From `earliest` on, the clock keeps every QC and the quarter
+the proof tests and drops the other uncredited quarters, and without an
 `earliest` it keeps them all. Since round 23 the clock also drops an uncredited
 onset quarter when the proof tests that quarter and a prior can end there.
 
-Past 40 counted quarters, the section on the cap for a long subsequent-special
-period gives two readings. The Act asks for QCs in half of the whole period. In
-the capped reading, 404.130(d)(2) requires 20 QCs in the last 40 counted
-quarters, though its text doesn't say which 40.
+Past 40 counted quarters, the law has two readings, which we set out in the
+section on the cap for a long subsequent-special period. The Act asks for QCs
+in half of the whole period. In the capped reading, 404.130(d)(2) requires 20
+QCs in the last 40 counted quarters, though its text doesn't say which 40.
 
 `test_unknown_prior_history_keeps_its_row_on_the_whole_period` had an August
 1975 onset, so a prior could end on July 31, and the proof dropped 1975Q3 when
 it tested that quarter. The last 40 of the 81 quarters on the clock, 1965Q3 to
 1975Q2, then held 20 QCs. So the proof returned at its ordinary 20-of-40 check
 without calling `special_recent` for 1975Q3, and the test passed under either
-reading. In round 17 this test caught `proof_keeps_last_40`, which puts the
-capped reading in `special_recent`, and we left that mutation out of the lists
-for rounds 18 to 24.
+reading. In round 17 this test failed under `proof_keeps_last_40`, which puts
+the capped reading in `special_recent`, and we left that mutation out of the
+lists for rounds 18 to 24.
 
 The test now has a July onset. July opens 1975Q3, so no prior ends in that
 quarter before the onset, and the proof keeps 1975Q3 when it tests it. The last
@@ -3993,7 +3996,7 @@ through 1976Q2. A special prior could start by 1974Q4, before age 31, so at
 1975Q3 the proof also calls `special_recent`, which counts 42 elapsed quarters,
 1965Q2 to 1975Q3, half of which the 21 QCs meet. Under the capped reading,
 `special_recent` fails at every start from 1975Q3 to 1976Q2, `insured_status`
-raises `InvalidFamilyInput` on this record, and this test catches
+raises `InvalidFamilyInput` on this record, and this test fails under
 `proof_keeps_last_40` again.
 
 In round 25 we changed only the test, this note and the mutation record. To
