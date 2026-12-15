@@ -571,7 +571,7 @@ def test_batch_split_independent_of_the_caller_context(caller):
     units = {"u": TaxOnBenefitsInput(_household(), "SINGLE")}
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(
-            tob.bridge, "run_policyengine_us_variables", _invented_bridge
+            tob.named_bridge, "run_policyengine_us_variables", _invented_bridge
         )
         with localcontext(Context()):
             expected = tax_on_benefits_batch(units, 2026)["u"]

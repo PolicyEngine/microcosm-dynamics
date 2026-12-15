@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from populace_dynamics.bridge import policyengine_us as bridge
+from populace_dynamics.bridge import policyengine_us_named as named_bridge
 from populace_dynamics.tax_on_benefits import (
     PE_US_PACKAGE_RECORD_DIGEST,
     PE_US_VERSION,
@@ -260,7 +261,7 @@ class _PinnedOracleWorker:
         category = "job"
         if source == bridge._INSPECT_SOURCE:
             category = "inspect"
-        elif source == bridge._NAMED_VARIABLE_SOURCE:
+        elif source == named_bridge._NAMED_VARIABLE_SOURCE:
             job = json.loads(stdin)
             category = f"named year={job['year']} cases={len(job['cases'])}"
         started = time.monotonic()
@@ -353,7 +354,7 @@ def verified_pin_once():
         # Oracle jobs have hit the thirty-minute bound under host I/O.
         # Leave production timeouts unchanged; give real oracle jobs room
         # to finish on this host rather than substituting tax results.
-        if source == bridge._NAMED_VARIABLE_SOURCE:
+        if source == named_bridge._NAMED_VARIABLE_SOURCE:
             timeout = max(timeout, NAMED_JOB_SECONDS)
         return worker.run(interpreter, source, stdin, timeout)
 

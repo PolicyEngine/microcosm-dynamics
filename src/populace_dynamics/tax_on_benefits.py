@@ -23,6 +23,7 @@ from os import PathLike
 from typing import Any
 
 from populace_dynamics.bridge import policyengine_us as bridge
+from populace_dynamics.bridge import policyengine_us_named as named_bridge
 from populace_dynamics.section86 import (
     Section86Inclusions,
     exact_decimal_context,
@@ -339,7 +340,7 @@ def tax_on_benefits_batch(
     period = str(year)
 
     def run(cases, variables):
-        return bridge.run_policyengine_us_variables(
+        return named_bridge.run_policyengine_us_variables(
             cases,
             year=year,
             variables=variables,

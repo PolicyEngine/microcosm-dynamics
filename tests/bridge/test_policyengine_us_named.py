@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from populace_dynamics.bridge import policyengine_us as bridge
+from populace_dynamics.bridge import policyengine_us_named as named_bridge
 
 
 @pytest.fixture
@@ -76,7 +77,7 @@ def named_protocol(monkeypatch):
 
 
 def _run(case, **kwargs):
-    return bridge.run_policyengine_us_variables(
+    return named_bridge.run_policyengine_us_variables(
         [case],
         year=2026,
         variables=("income_tax", "filing_status"),
@@ -123,7 +124,7 @@ def test_native_arrays_preserve_order_enum_names_and_source_checks(
 )
 def test_invalid_variable_names_are_refused_before_interpreter(variables):
     with pytest.raises(ValueError, match="variable"):
-        bridge.run_policyengine_us_variables(
+        named_bridge.run_policyengine_us_variables(
             [bridge.RunCase("a", {})], year=2026, variables=variables
         )
 
@@ -131,7 +132,7 @@ def test_invalid_variable_names_are_refused_before_interpreter(variables):
 @pytest.mark.parametrize("ids", [(), ("",), (" ",), ("a", "a")])
 def test_invalid_case_ids_are_refused_before_interpreter(ids):
     with pytest.raises(ValueError, match="case|IDs"):
-        bridge.run_policyengine_us_variables(
+        named_bridge.run_policyengine_us_variables(
             [bridge.RunCase(case_id, {}) for case_id in ids],
             year=2026,
             variables=("income_tax",),

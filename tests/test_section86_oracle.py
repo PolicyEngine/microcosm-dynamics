@@ -18,6 +18,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from populace_dynamics.bridge import policyengine_us as bridge
+from populace_dynamics.bridge import policyengine_us_named as named_bridge
 from populace_dynamics.section86 import section86_inclusions
 from populace_dynamics.tax_on_benefits import PE_US_PACKAGE_RECORD_DIGEST
 
@@ -67,7 +68,7 @@ def oracle_python():
     def run_checked_job(interpreter, source, stdin, timeout):
         # Allow the host's slow policy-parameter I/O more time for these
         # invented-unit batches; inspection and pin-check budgets stay put.
-        if source == bridge._NAMED_VARIABLE_SOURCE:
+        if source == named_bridge._NAMED_VARIABLE_SOURCE:
             timeout = max(timeout, 3600)
         return worker.run(interpreter, source, stdin, timeout)
 
@@ -225,7 +226,7 @@ def test_independent_tiers_against_published_formulas(
     ]
     # One checked interpreter invocation batches every invented unit for
     # this year; the two inclusion formulas remain separate implementations.
-    result = bridge.run_policyengine_us_variables(
+    result = named_bridge.run_policyengine_us_variables(
         cases,
         year=year,
         variables=_VARIABLES,

@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from populace_dynamics.bridge import policyengine_us as bridge
+from populace_dynamics.bridge import policyengine_us_named as named_bridge
 
 
 @pytest.fixture(scope="module")
@@ -39,7 +40,7 @@ def named_result():
     other = copy.deepcopy(situation)
     for entry, value in zip(other["tax_units"].values(), second, strict=True):
         entry["income_tax"] = {"2026": value}
-    result = bridge.run_policyengine_us_variables(
+    result = named_bridge.run_policyengine_us_variables(
         [
             bridge.RunCase("first", situation, expected_state="TX"),
             bridge.RunCase("second", other, expected_state="TX"),
