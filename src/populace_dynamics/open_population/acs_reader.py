@@ -1,0 +1,575 @@
+"""Read a pinned one-year ACS person file for OP3 or OP5.
+
+Implement docs/design/open_population.md:163,165,186,299,302 (§§3–4),
+:362 (§5.4), :446 (§7) and :471 (§8), approved in ruling d1925.
+Callers declare the year and file kind truthfully, supply the capture's
+SHA-256, concept map and replicate design, and use a frozen scoring lock
+only for scoring. We check these declarations and the bytes. The caller
+owns the registration, lock authenticity and one-shot scoring. This reader
+accepts no callbacks and assumes ordinary, stable inputs and local paths.
+
+Use rectangular UTF-8 CSV with unique named columns. Map exact text codes
+before conversion. Only an explicit mapping to "" can mark a missing entry
+year. Use signed 64-bit decimal integers for age and reported year. Age
+must be nonnegative. An ID column of decimal integers sorts numerically
+(signed or unsigned 64-bit). Other ID columns sort as nonblank text.
+Supply finite binary64 weights and nonblank text for other concepts. A
+person weight is never negative. A replicate weight can be, because the
+Census Bureau subtracts group quarters estimates from population totals
+and lets negative replicate cells stand ("PUMS Accuracy of the Data
+(2013)", pp. 12-13). Census ships the nation's person records in two files,
+so the capture joins them under one header and pins the result.
+
+Pass masks and replicate estimates as lists, tuples, 1-D arrays
+or Series. Use positional booleans in canonical order for masks, with a
+matching index for Series. Supply finite binary64 estimates and factors.
+We do not defend against tampering with private storage, hostile objects,
+resource exhaustion or incorrect capture metadata.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import math
+import re
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+from io import BytesIO, TextIOWrapper
+from numbers import Integral, Real
+from pathlib import Path
+from types import MappingProxyType
+
+import numpy as np
+import pandas as pd
+
+from populace_dynamics.open_population.conventions import ConventionSource
+from populace_dynamics.open_population.errors import (
+    ControlSourceUnavailable,
+    OpenPopulationError,
+)
+
+ACS_YEARS = (2010, 2011, 2012, 2013, 2014)
+ACS_HOLDOUT_YEARS = frozenset({2014})
+REQUIRED_CONCEPTS = (
+    "household",
+    "person_number",
+    "person_weight",
+    "age",
+    "sex",
+    "nativity",
+    "citizenship",
+    "entry_year",
+)
+_KEYS = ["household", "person_number"]
+_SHA256 = re.compile(r"[0-9a-fA-F]{64}")
+_INTEGER = re.compile(r"[+-]?[0-9]+")
+
+
+class FiveYearFileRefused(OpenPopulationError):
+    """Reject pooled files even for locked scoring."""
+
+    code = "FIVE_YEAR_FILE_REFUSED"
+
+
+class InvalidFileKind(OpenPopulationError):
+    """Reject an unrecognized file kind."""
+
+    code = "INVALID_FILE_KIND"
+
+
+class UnsupportedAcsYear(OpenPopulationError):
+    """Reject years outside OP3's annual files."""
+
+    code = "UNSUPPORTED_ACS_YEAR"
+
+
+class HoldoutReadRefused(OpenPopulationError):
+    """Keep the scoring file closed without a frozen lock."""
+
+    code = "HOLDOUT_READ_REFUSED"
+
+
+class InvalidConceptMap(OpenPopulationError):
+    """Reject an incomplete or ambiguous annual map."""
+
+    code = "INVALID_CONCEPT_MAP"
+
+
+class InvalidReplicateDesign(OpenPopulationError):
+    """Reject an invalid design or an inconsistent replicate count."""
+
+    code = "INVALID_REPLICATE_DESIGN"
+
+
+class InvalidAcsEstimate(OpenPopulationError):
+    """Reject an invalid selection or unrepresentable calculation."""
+
+    code = "INVALID_ACS_ESTIMATE"
+
+
+def _named(value: object) -> bool:
+    return type(value) is str and bool(value.strip())
+
+
+def _integer(value: object) -> bool:
+    return isinstance(value, Integral) and not isinstance(
+        value, (bool, np.bool_, np.timedelta64)
+    )
+
+
+def _year(year: int) -> int:
+    if not _integer(year) or int(year) not in ACS_YEARS:
+        raise UnsupportedAcsYear("request a supported annual file")
+    return int(year)
+
+
+def _real(value: Real, refusal: type[OpenPopulationError]) -> float:
+    """Refuse booleans, nonfinite values, underflow and inexact integers."""
+    if not isinstance(value, Real) or isinstance(
+        value, (bool, np.bool_, np.timedelta64)
+    ):
+        raise refusal("expected a real number")
+    try:
+        number = float(value)
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise refusal("cannot convert the number") from exc
+    if (
+        not math.isfinite(number)
+        or (number == 0 and value != 0)
+        or (isinstance(value, np.floating) and value.dtype.itemsize > 8)
+        or (_integer(value) and int(number) != int(value))
+    ):
+        raise refusal("number outside binary64 support")
+    return number
+
+
+@dataclass(frozen=True)
+class ConceptMap:
+    """Snapshot one year's column names and exhaustive code translations."""
+
+    year: int
+    columns: Mapping[str, str]
+    codes: Mapping[str, Mapping[str, str]]
+    replicate_weight_columns: tuple[str, ...]
+    source: ConventionSource
+
+    def __post_init__(self) -> None:
+        if type(self.source) is not ConventionSource:
+            raise InvalidConceptMap("supply the map's ConventionSource")
+        if not _integer(self.year):
+            raise InvalidConceptMap("supply an integer map year")
+        if not isinstance(self.columns, Mapping) or not isinstance(
+            self.codes, Mapping
+        ):
+            raise InvalidConceptMap("supply column and code mappings")
+        if not isinstance(self.replicate_weight_columns, (list, tuple)):
+            raise InvalidConceptMap("supply a sequence of replicate columns")
+        columns = dict(self.columns)
+        replicates = tuple(self.replicate_weight_columns)
+        names = (*columns.values(), *replicates)
+        if not all(map(_named, (*columns, *names))) or len(names) != len(
+            set(names)
+        ):
+            raise InvalidConceptMap("name each source column exactly once")
+
+        codes = {}
+        for concept, table in self.codes.items():
+            if (
+                not _named(concept)
+                or concept not in columns
+                or not isinstance(table, Mapping)
+            ):
+                raise InvalidConceptMap("map codes only for named concepts")
+            translations = dict(table)
+            for raw, canonical in translations.items():
+                if type(raw) is not str or type(canonical) is not str:
+                    raise InvalidConceptMap("translate text codes to text")
+                if not canonical.strip() and not (
+                    concept == "entry_year" and canonical == ""
+                ):
+                    raise InvalidConceptMap("empty canonical value")
+            codes[concept] = MappingProxyType(translations)
+        object.__setattr__(self, "year", int(self.year))
+        object.__setattr__(self, "columns", MappingProxyType(columns))
+        object.__setattr__(self, "codes", MappingProxyType(codes))
+        object.__setattr__(self, "replicate_weight_columns", replicates)
+
+
+@dataclass(frozen=True, slots=True)
+class ReplicateDesign:
+    """Require the replicate count and variance multiplier together."""
+
+    count: int
+    factor: float
+    source: ConventionSource
+
+    def __post_init__(self) -> None:
+        if type(self.source) is not ConventionSource:
+            raise InvalidReplicateDesign(
+                "supply the design's ConventionSource"
+            )
+        if not _integer(self.count) or self.count <= 0:
+            raise InvalidReplicateDesign("supply a positive integer count")
+        factor = _real(self.factor, InvalidReplicateDesign)
+        if factor <= 0:
+            raise InvalidReplicateDesign("supply a positive factor")
+        object.__setattr__(self, "count", int(self.count))
+        object.__setattr__(self, "factor", factor)
+
+
+@dataclass(frozen=True, slots=True)
+class ScoringLock:
+    """Identify a gate and its frozen scoring record (design §5.4)."""
+
+    gate: str
+    frozen_sha256: str
+    source: ConventionSource
+
+    def __post_init__(self) -> None:
+        if type(self.source) is not ConventionSource:
+            raise HoldoutReadRefused("supply the lock's ConventionSource")
+        self.source.require_frozen(HoldoutReadRefused, "scoring")
+        if not _named(self.gate) or not (
+            type(self.frozen_sha256) is str
+            and _SHA256.fullmatch(self.frozen_sha256)
+        ):
+            raise HoldoutReadRefused("name a gate and its frozen SHA-256")
+
+
+def _check_count(design: ReplicateDesign, count: int) -> None:
+    if type(design) is not ReplicateDesign or design.count != count:
+        raise InvalidReplicateDesign("supply a design matching the replicates")
+
+
+def _integer_column(values: pd.Series, name: str) -> pd.Series:
+    """Keep nullable years and large identifiers out of float storage."""
+    if (
+        name in _KEYS
+        and all(map(_named, values))
+        and any(not _INTEGER.fullmatch(value) for value in values)
+    ):
+        return pd.Series(values.tolist(), dtype=object)
+
+    integers = []
+    for value in values:
+        if name == "entry_year" and (value is pd.NA or value is None):
+            integers.append(pd.NA)
+        elif _integer(value):
+            integers.append(int(value))
+        elif type(value) is str and _INTEGER.fullmatch(value):
+            try:
+                integers.append(int(value))
+            except ValueError as exc:
+                raise ControlSourceUnavailable("integer too large") from exc
+        else:
+            raise ControlSourceUnavailable(f"invalid {name}")
+
+    if name == "age" and any(value < 0 for value in integers):
+        raise ControlSourceUnavailable("negative age")
+    dtype = "Int64" if name == "entry_year" else "int64"
+    if name in _KEYS and any(value >= 2**63 for value in integers):
+        dtype = "uint64"
+    # Check bounds before pandas can round a mixed column via float.
+    limits = np.iinfo(dtype.lower())
+    if any(
+        value is not pd.NA and not limits.min <= value <= limits.max
+        for value in integers
+    ):
+        raise ControlSourceUnavailable(f"{name} outside integer range")
+    return pd.Series(integers, dtype=dtype)
+
+
+def _parse_weights(text: pd.Series) -> np.ndarray:
+    """Convert decimal text and distinguish true zeros from underflow."""
+    try:
+        weights = text.to_numpy(dtype=np.float64)
+        zeros = text[weights == 0].unique()
+        underflow = any(not Decimal(token).is_zero() for token in zeros)
+    except (TypeError, OverflowError, InvalidOperation, ValueError) as exc:
+        raise ControlSourceUnavailable("invalid weight text") from exc
+    if underflow:
+        raise ControlSourceUnavailable("weight underflow")
+    return weights
+
+
+def _weights(values: np.ndarray, *, signed: bool) -> np.ndarray:
+    """Validate numeric weights without casting booleans."""
+    if type(values) is not np.ndarray or values.dtype.kind not in "iuf":
+        raise ControlSourceUnavailable("supply numeric weights")
+    if values.dtype.itemsize > 8:
+        raise ControlSourceUnavailable("weights exceed binary64 precision")
+    weights = values.astype(np.float64, copy=False)
+    if not np.isfinite(weights).all():
+        raise ControlSourceUnavailable("weights must be finite")
+    if not signed and (weights < 0).any():
+        raise ControlSourceUnavailable("person weights cannot be negative")
+    return weights
+
+
+def _canonical_persons(persons: pd.DataFrame) -> pd.DataFrame:
+    """Build a fresh frame with immutable cells and a positional index."""
+    if (
+        not isinstance(persons, pd.DataFrame)
+        or not all(map(_named, persons.columns))
+        or not persons.columns.is_unique
+        or not set(REQUIRED_CONCEPTS).issubset(persons.columns)
+    ):
+        raise ControlSourceUnavailable("invalid canonical columns")
+    extra = sorted(set(persons.columns) - set(REQUIRED_CONCEPTS))
+    columns = {}
+    for name in (*REQUIRED_CONCEPTS, *extra):
+        values = persons[name]
+        if name in (*_KEYS, "age", "entry_year"):
+            columns[name] = _integer_column(values, name)
+        elif name == "person_weight":
+            columns[name] = _weights(values.to_numpy(), signed=False)
+        elif all(map(_named, values)):
+            columns[name] = pd.Series(values.tolist(), dtype=object)
+        else:
+            raise ControlSourceUnavailable(f"missing or nontext {name}")
+
+    frame = pd.DataFrame(columns)
+    if frame.duplicated(_KEYS).any():
+        raise ControlSourceUnavailable("duplicate household and person number")
+    return frame.sort_values(_KEYS)
+
+
+@dataclass(frozen=True, init=False, eq=False)
+class AcsYear:
+    """Own a sorted canonical frame and its aligned replicate weights.
+
+    Direct construction accepts canonical columns, numeric weights and
+    missing entry years as None or pd.NA. Pair rows by position. Only
+    read_acs_year opens files and enforces the file access rules.
+    """
+
+    year: int
+    _persons: pd.DataFrame = field(repr=False)
+    _replicate_weights: np.ndarray = field(repr=False)
+    design: ReplicateDesign
+
+    def __init__(
+        self,
+        year: int,
+        persons: pd.DataFrame,
+        replicate_weights: np.ndarray,
+        design: ReplicateDesign,
+    ) -> None:
+        object.__setattr__(self, "year", _year(year))
+        frame = _canonical_persons(persons)
+        if (
+            type(replicate_weights) is not np.ndarray
+            or replicate_weights.ndim != 2
+            or len(replicate_weights) != len(frame)
+        ):
+            raise InvalidReplicateDesign("supply a row per person")
+        _check_count(design, replicate_weights.shape[1])
+        # Advanced indexing copies even an already sorted matrix.
+        weights = _weights(replicate_weights, signed=True)
+        weights = weights[frame.index.to_numpy()]
+        object.__setattr__(self, "_replicate_weights", weights)
+        object.__setattr__(self, "_persons", frame.reset_index(drop=True))
+        object.__setattr__(self, "design", design)
+
+    @property
+    def persons(self) -> pd.DataFrame:
+        """Return the canonical rows in household and person order."""
+        frame = self._persons.copy(deep=True)
+        frame.columns = self._persons.columns.copy(deep=True)
+        return frame
+
+    @property
+    def replicate_weights(self) -> np.ndarray:
+        """Return weights in person order and declared replicate order."""
+        return self._replicate_weights.copy()
+
+    def __eq__(self, other: object) -> bool:
+        return (
+            isinstance(other, AcsYear)
+            and self.year == other.year
+            and self.design == other.design
+            and self._persons.equals(other._persons)
+            and np.array_equal(
+                self._replicate_weights, other._replicate_weights
+            )
+        )
+
+
+def _read_columns(content: bytes, columns: list[str]) -> pd.DataFrame:
+    """Check CSV structure before pandas can rename or shift fields."""
+    if b"\x00" in content:
+        raise ControlSourceUnavailable("unexpected NUL in CSV")
+    try:
+        with TextIOWrapper(
+            BytesIO(content), encoding="utf-8-sig", newline=""
+        ) as stream:
+            rows = csv.reader(stream, strict=True)
+            header = next(rows, [])
+            if (
+                not all(map(_named, header))
+                or len(header) != len(set(header))
+                or not set(columns).issubset(header)
+            ):
+                raise ControlSourceUnavailable("missing or duplicate column")
+            if any(len(row) != len(header) for row in rows):
+                raise ControlSourceUnavailable("inconsistent CSV row width")
+
+        return pd.read_csv(
+            BytesIO(content),
+            encoding="utf-8-sig",
+            usecols=columns,
+            dtype=str,
+            na_filter=False,
+            skip_blank_lines=False,
+        )
+    except ControlSourceUnavailable:
+        raise
+    except (csv.Error, ValueError, TypeError, OverflowError) as exc:
+        raise ControlSourceUnavailable("invalid CSV") from exc
+
+
+def read_acs_year(
+    path: str | Path,
+    *,
+    year: int,
+    file_kind: str,
+    concept_map: ConceptMap,
+    design: ReplicateDesign,
+    expected_sha256: str,
+    lock: ScoringLock | None = None,
+) -> AcsYear:
+    """Check access, map and design before reading one pinned byte string."""
+    if type(file_kind) is str and file_kind == "five_year":
+        raise FiveYearFileRefused("never read a pooled file")
+    if type(file_kind) is not str or file_kind != "one_year":
+        raise InvalidFileKind("request a one-year file")
+    year = _year(year)
+    if year in ACS_HOLDOUT_YEARS and lock is None:
+        raise HoldoutReadRefused("supply a scoring lock for the holdout")
+    if lock is not None and type(lock) is not ScoringLock:
+        raise HoldoutReadRefused("invalid scoring lock")
+    if type(concept_map) is not ConceptMap or concept_map.year != year:
+        raise InvalidConceptMap("supply the requested year's map")
+    if not set(REQUIRED_CONCEPTS).issubset(concept_map.columns):
+        raise InvalidConceptMap("map every required concept")
+    replicates = concept_map.replicate_weight_columns
+    _check_count(design, len(replicates))
+
+    if type(expected_sha256) is not str or not _SHA256.fullmatch(
+        expected_sha256
+    ):
+        raise ControlSourceUnavailable("supply the expected SHA-256")
+    try:
+        content = Path(path).read_bytes()
+    except (OSError, TypeError, ValueError, OverflowError) as exc:
+        raise ControlSourceUnavailable("cannot read annual file") from exc
+    if hashlib.sha256(content).hexdigest() != expected_sha256.lower():
+        raise ControlSourceUnavailable("SHA-256 mismatch")
+
+    raw = _read_columns(content, [*concept_map.columns.values(), *replicates])
+    canonical = {}
+    for name, column in concept_map.columns.items():
+        values = raw[column]
+        if name in concept_map.codes:
+            table = concept_map.codes[name]
+            if not values.isin(table).all():
+                raise ControlSourceUnavailable(f"unknown code for {name}")
+            values = values.map(dict(table))
+            if name == "entry_year":
+                values = values.astype(object).mask(values == "", pd.NA)
+        if name == "person_weight":
+            values = _parse_weights(values)
+        canonical[name] = values
+    # Keep only one column's conversion buffer beside the dense matrix.
+    weights = np.empty((len(raw), len(replicates)), dtype=np.float64)
+    for index, column in enumerate(replicates):
+        weights[:, index] = _parse_weights(raw[column])
+    del raw, content
+    return AcsYear(year, pd.DataFrame(canonical), weights, design)
+
+
+Mask = list[bool] | tuple[bool, ...] | np.ndarray | pd.Series
+
+
+def _selection(acs: AcsYear, mask: Mask) -> np.ndarray:
+    if type(acs) is not AcsYear:
+        raise InvalidAcsEstimate("supply an AcsYear")
+    if isinstance(mask, pd.Series) and not mask.index.equals(
+        acs._persons.index
+    ):
+        raise InvalidAcsEstimate("mask index must match the persons")
+    if (
+        not isinstance(mask, (list, tuple, np.ndarray, pd.Series))
+        or (isinstance(mask, np.ndarray) and mask.ndim != 1)
+        or isinstance(mask, np.ma.MaskedArray)
+        or len(mask) != len(acs._persons)
+        or not all(isinstance(x, (bool, np.bool_)) for x in mask)
+    ):
+        raise InvalidAcsEstimate("supply one boolean per person")
+    return np.asarray(mask, dtype=bool)
+
+
+def _sum(weights: np.ndarray, selected: np.ndarray) -> float:
+    try:
+        return math.fsum(weights[selected])
+    except OverflowError as exc:
+        raise InvalidAcsEstimate("total exceeds binary64 range") from exc
+
+
+def weighted_total(acs: AcsYear, mask: Mask) -> float:
+    """Sum person weights for the selected rows in canonical order."""
+    selected = _selection(acs, mask)
+    return _sum(acs._persons["person_weight"].to_numpy(), selected)
+
+
+def replicate_variance(
+    estimate: float,
+    replicate_estimates: (
+        list[float] | tuple[float, ...] | np.ndarray | pd.Series
+    ),
+    design: ReplicateDesign,
+) -> float:
+    """Scale the sum of squared differences from the main estimate."""
+    if (
+        not isinstance(
+            replicate_estimates, (list, tuple, np.ndarray, pd.Series)
+        )
+        or isinstance(replicate_estimates, np.ma.MaskedArray)
+        or (
+            isinstance(replicate_estimates, np.ndarray)
+            and replicate_estimates.ndim != 1
+        )
+    ):
+        raise InvalidAcsEstimate("supply a vector of replicate estimates")
+    _check_count(design, len(replicate_estimates))
+    center = _real(estimate, InvalidAcsEstimate)
+    squares = []
+    for value in replicate_estimates:
+        delta = _real(value, InvalidAcsEstimate) - center
+        square = delta * delta
+        if delta and square < sys.float_info.min:
+            raise InvalidAcsEstimate("squared difference underflows")
+        squares.append(square)
+    try:
+        total = math.fsum(squares)
+    except OverflowError as exc:
+        raise InvalidAcsEstimate("sum of squares overflows") from exc
+    result = design.factor * total
+    if not math.isfinite(result) or (total and not result):
+        raise InvalidAcsEstimate("variance outside binary64 range")
+    return result
+
+
+def weighted_total_with_variance(
+    acs: AcsYear, mask: Mask
+) -> tuple[float, float]:
+    """Use the same selection for the main and each replicate estimate."""
+    selected = _selection(acs, mask)
+    estimate = _sum(acs._persons["person_weight"].to_numpy(), selected)
+    replicates = [
+        _sum(column, selected) for column in acs._replicate_weights.T
+    ]
+    return estimate, replicate_variance(estimate, replicates, acs.design)
