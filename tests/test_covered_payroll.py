@@ -4,7 +4,9 @@ from dataclasses import fields, replace
 from fractions import Fraction
 from itertools import product
 from types import SimpleNamespace
+from unittest.mock import Mock
 
+import numpy as np
 import pandas as pd
 import pytest
 from hypothesis import Phase, example, given, settings
@@ -867,6 +869,47 @@ def test_fixed_width_joint_probability():
     assert row.oasdi_taxable_wages_person == Fraction(195, 4)
 
 
+def test_refuse_array_joint_status():
+    # A caller could change this status to covered_wage after validating a loss.
+    status = np.array("noncovered", dtype="U12")
+    with pytest.raises(PayrollInputError):
+        JointOutcome((status,), 1)
+
+
+def test_refuse_array_se_unit():
+    with pytest.raises(PayrollInputError):
+        component(1, "covered_self_employment", np.array("ordinary"))
+
+
+def test_refuse_array_probability_status():
+    probabilities = StatusProbabilities(0, 0, D, 0)
+    with pytest.raises(PayrollInputError):
+        probabilities.probability(np.array("noncovered"))
+
+
+def test_refuse_substitute_person_id():
+    # A mock claims to be a string through its __class__ attribute.
+    with pytest.raises(PayrollInputError):
+        person([], person_id=Mock(spec=str))
+
+
+def test_numpy_strings_become_plain_strings():
+    status = np.str_("covered_self_employment")
+    item = component(731, "covered_self_employment", np.str_("ordinary"))
+    source = person(
+        [item],
+        outcomes=[JointOutcome((status,), 1)],
+        person_id=np.str_("INVENTED"),
+    )
+    assert type(source.outcomes[0].statuses[0]) is str
+    assert type(item.se_unit) is str
+    assert type(source.person_id) is str
+    assert item.probabilities.probability(status) == 1
+    assert compute_person_year(source, invented_parameters()) == calculate(
+        [component(731, "covered_self_employment")]
+    )
+
+
 def test_refuse_substitute_probabilities():
     vector = StatusProbabilities(D, 0, 0, 0)
     substitute = SimpleNamespace(
@@ -1031,6 +1074,61 @@ def test_differential_varying_years():
         ),
     )
     assert_wage_differential(rows_by_year, parameters_by_year, proxy)
+
+
+def wage_boundary_rows(*, empty_year=None, carry_odd_years=True):
+    # INVENTED: one 37-cent wage at weight one in each populated slice.
+    frames = []
+    people = []
+    for year in range(2014, 2023):
+        records = [] if year == empty_year else [("INVENTED", year, 0.37, 1)]
+        frames.append(
+            pd.DataFrame(
+                records, columns=["person_id", "year", "earnings", "weight"]
+            )
+        )
+        if year >= 2015 and records:
+            people.append(
+                replace(
+                    person([component(37, "covered_wage")], year=year),
+                    weight=1,
+                    odd_year_carry_affected=carry_odd_years and year % 2 == 1,
+                )
+            )
+    parameters = invented_parameters(taxable_maximum_cents=73)
+    proxy = SimpleNamespace(
+        ssa=SimpleNamespace(wage_base_for=lambda year: 0.73),
+        rates=SimpleNamespace(
+            employee_for=lambda year: 0.05,
+            employer_for=lambda year: 0.06,
+            combined_for=lambda year: 0.11,
+        ),
+    )
+    ledger = build_revenue_ledger(
+        SimpleNamespace(slices=frames, draw_index=0), proxy
+    )
+    annual = build_annual_payroll(
+        people, {year: parameters for year in range(2015, 2023)}
+    )
+    return annual, ledger.annual_rows
+
+
+def test_differential_empty_year():
+    annual, ledger = wage_boundary_rows(empty_year=2017)
+    assert [row.year for row in annual] == [
+        year for year in range(2015, 2023) if year != 2017
+    ]
+    assert [row.year for row in ledger] == list(range(2015, 2023))
+    assert ledger[2] == RevenueAnnualRow(2017, 0, 0, 0, 0, 0, 0, 0, 0, True)
+
+
+def test_differential_carry_flags():
+    annual, ledger = wage_boundary_rows(carry_odd_years=False)
+    assert [row.year for row in annual] == list(range(2015, 2023))
+    assert [row.year for row in ledger] == list(range(2015, 2023))
+    for actual, expected in zip(annual, ledger, strict=True):
+        assert actual.odd_year_carry_affected is False
+        assert expected.odd_year_carry_affected == (expected.year % 2 == 1)
 
 
 def assert_wage_differential(rows_by_year, parameters_by_year, proxy):

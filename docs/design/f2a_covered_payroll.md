@@ -159,7 +159,10 @@ explicitly invented zero-deduction factor. They do not invent statutory rounding
 - Repeated computation and component, outcome and row reordering preserve the
   result: `test_determinism_component_outcome_and_row_order`.
 - All-covered wage-only annual rows match every shared `RevenueAnnualRow`
-  field: `test_differential_all_covered_wages` supplies invented frames and
+  field for each report year with people when the caller's carry flags match
+  the ledger's. The ledger reports zeros for an empty year and flags odd years.
+  F2a omits empty years and uses the caller's flags.
+  `test_differential_all_covered_wages` supplies invented frames and
   shaped parameter objects to `build_revenue_ledger`. It compares the reporter
   against that ledger at relative tolerance `2e-15`, absolute tolerance
   `1e-10` dollars or counts. The older ledger multiplies and sums floats; the

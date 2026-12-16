@@ -53,6 +53,16 @@ def _rational(value: int | Fraction, name: str) -> Fraction:
     )
 
 
+def _text(value: object, name: str, allowed: tuple[str, ...] = ()) -> str:
+    # A proxy can pass isinstance by overriding __class__.
+    if not issubclass(type(value), str):
+        raise PayrollInputError(f"{name} must be a string")
+    text = str.__str__(value)
+    if allowed and text not in allowed:
+        raise PayrollInputError(f"unknown {name}")
+    return text
+
+
 def _require_type(value: object, expected: type) -> None:
     if type(value) is not expected:
         raise PayrollInputError(f"expected {expected.__name__}")
@@ -77,8 +87,7 @@ class StatusProbabilities:
 
     def probability(self, status: Status) -> Fraction:
         """Return one exact marginal probability."""
-        if status not in STATUSES:
-            raise PayrollInputError("unknown coverage status")
+        status = _text(status, "coverage status", STATUSES)
         return Fraction(getattr(self, status), PROBABILITY_DENOMINATOR)
 
 
@@ -93,8 +102,8 @@ class EarningsComponent:
     def __post_init__(self) -> None:
         _integer(self.amount_cents, "amount_cents", signed=True)
         _require_type(self.probabilities, StatusProbabilities)
-        if self.se_unit not in _UNITS:
-            raise PayrollInputError("unknown statutory self-employment unit")
+        unit = _text(self.se_unit, "statutory self-employment unit", _UNITS)
+        object.__setattr__(self, "se_unit", unit)
         if self.amount_cents < 0:
             if self.probabilities.covered_wage:
                 raise NegativeCoveredWageError(
@@ -115,12 +124,15 @@ class JointOutcome:
     probability: Fraction
 
     def __post_init__(self) -> None:
-        if type(self.statuses) is not tuple or any(
-            status not in STATUSES for status in self.statuses
-        ):
+        if type(self.statuses) is not tuple:
             raise PayrollInputError(
                 "statuses must be a tuple of known statuses"
             )
+        statuses = tuple(
+            _text(status, "coverage status", STATUSES)
+            for status in self.statuses
+        )
+        object.__setattr__(self, "statuses", statuses)
         probability = _rational(self.probability, "outcome probability")
         if not 0 <= probability <= 1:
             raise PayrollInputError("outcome probability must lie in [0, 1]")
@@ -195,8 +207,10 @@ class PersonYear:
     odd_year_carry_affected: bool
 
     def __post_init__(self) -> None:
-        if not isinstance(self.person_id, str) or not self.person_id:
+        person_id = _text(self.person_id, "person_id")
+        if not person_id:
             raise PayrollInputError("person_id must be a nonempty string")
+        object.__setattr__(self, "person_id", person_id)
         _integer(self.year, "year")
         weight = _rational(self.weight, "weight")
         if weight <= 0:
