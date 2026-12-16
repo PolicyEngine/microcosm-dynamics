@@ -4,8 +4,10 @@ No population, behavioral, or forecast claim. Counterexamples were executed
 by the independent reviewer against the reviewed head.
 """
 
+from collections import Counter
 from dataclasses import replace
 from datetime import date
+from itertools import combinations, product
 
 import pytest
 from hypothesis import example, given, settings
@@ -167,6 +169,53 @@ def _fewest_recent_qcs(counts, quarter):
     return fewest
 
 
+def _long_period_split(counts, age_21, start, last):
+    """Look for a quarter where half the elapsed period passes but 20/40 fails.
+
+    Try each possible ending and disregard. Only a credited endpoint counts
+    inside a period (404.130(f)). Enumerate assignments in those years. In
+    the others, assign up to the number of slots in each window. With the
+    generated ages, 20 credits always clear the fully insured requirement.
+    """
+    for at in range(last, age_21 + 40, -1):
+        for end in range(start - 1, last + 2):
+            # end before start disregards the period. last + 1 continues it.
+            edges = {start // 4, end // 4}
+            options = []
+            for year in edges:
+                slots = [
+                    q
+                    for q in range(year * 4, year * 4 + 4)
+                    if q <= at and not start < q < end
+                ]
+                n = min(counts.get(year, 0), len(slots))
+                options.append(combinations(slots, n))
+            for choices in product(*options):
+                fixed = set().union(*choices)
+                elapsed = [
+                    q
+                    for q in range(age_21 + 1, at + 1)
+                    if not start <= q <= end or q in fixed
+                ]
+                if len(elapsed) <= 40:
+                    continue
+
+                def best(window, fixed=fixed, edges=edges):
+                    slots = Counter(q // 4 for q in window)
+                    return len(fixed.intersection(window)) + sum(
+                        min(n, counts.get(y, 0))
+                        for y, n in slots.items()
+                        if y not in edges
+                    )
+
+                if (
+                    best(elapsed) >= len(elapsed) // 2
+                    and best(elapsed[-40:]) < 20
+                ):
+                    return True
+    return False
+
+
 # A random draw of the property below found this record on 2026-12-14.
 LONG_PERIOD_DRAW = {
     "birth_year": 1991,
@@ -175,6 +224,27 @@ LONG_PERIOD_DRAW = {
     "elapsed_quarters": 11,
     "annual_counts": [3, 4, 0, 2, 4, 0, 4, 1, 0, 0, 3, 3, 1, 2, 2, 1],
 }
+
+
+def test_sixteen_lifetime_qcs_cannot_split_the_long_period_readings(
+    monkeypatch,
+):
+    case = {**LONG_PERIOD_DRAW, "annual_counts": [0] * 8 + [4] * 4 + [0] * 4}
+    prop = test_continuous_onset_status_and_dli_equal_plain_quarter_scan
+    check = prop.hypothesis.inner_test
+    check(**case)
+    original = i.insured_status
+
+    def refuse(person, *args, **kwargs):
+        if person.current_disability_period_established:
+            i._refuse(
+                i.InsuredUnsupportedReason.SUBSEQUENT_LONG_PERIOD, "injected"
+            )
+        return original(person, *args, **kwargs)
+
+    monkeypatch.setattr(i, "insured_status", refuse)
+    with pytest.raises(AssertionError):
+        check(**case)
 
 
 def test_the_drawn_record_refuses_by_the_long_period_cap():
@@ -288,6 +358,7 @@ def test_continuous_onset_status_and_dli_equal_plain_quarter_scan(
                 assert quarters[0] < age_31 <= last
                 assert _fewest_recent_qcs(counts, quarters[0]) < 20
                 assert last - age_21 > 40
+                assert _long_period_split(counts, age_21, quarters[0], last)
                 return
             # Only a partial year can move the start away from one filling.
             assert (

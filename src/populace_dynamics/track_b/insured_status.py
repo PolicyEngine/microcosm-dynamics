@@ -2177,7 +2177,9 @@ def _refuse_boundary_completions(person, lower, upper):
 _B1_EXCLUSION_HORIZON = date(1960, 7, 1)
 
 
-def _refuse_incoherent_priors(person, lower, upper, month, exit_month):
+def _refuse_incoherent_priors(
+    person, lower, upper, month, exit_month, *, deferred=()
+):
     """Refuse by name where no one placement begins every listed prior.
 
     The checks above take each listed prior on its own, so two priors can
@@ -2193,7 +2195,9 @@ def _refuse_incoherent_priors(person, lower, upper, month, exit_month):
     fillings would be tried, the rule refuses by name and the row keeps its
     weight. One prior needs no more than its own checks.
     """
-    supported = _joint_placements(person, lower, upper, month, exit_month)
+    supported = _joint_placements(
+        person, lower, upper, month, exit_month, deferred=deferred
+    )
     if supported is None or all(supported):
         return
     if any(supported):
@@ -2202,19 +2206,25 @@ def _refuse_incoherent_priors(person, lower, upper, month, exit_month):
             "Unknown earnings decide whether one placement begins every "
             "listed prior",
         )
+    if None in supported:
+        _refuse(
+            InsuredUnsupportedReason.DISABILITY_BEFORE_1956,
+            "One placement may begin every listed prior under RS00301.480",
+        )
     _refuse(
         InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
         "No one annual placement begins every listed prior",
     )
 
 
-def _joint_placements(person, lower, upper, month, exit_month):
+def _joint_placements(person, lower, upper, month, exit_month, *, deferred=()):
     """Per completion, whether one placement begins every listed prior.
 
     ``None`` for fewer than two priors. The horizon is the last prior's start
     year, or 1960 if later where RS 00301.480 B.1 may begin a prior: a QC
     from that prior's start through 1960 can move a 20 of 40 through
     September 1960, which excludes B.1 (RS 00301.480 A; ``_prior_basis``).
+    A None entry means only a disputed B.1 reading may work.
     No prior's test reads a later year. The search runs over the completions
     of the years open through the horizon (``_completions``). On each it
     fixes the years through the horizon whose placement can move some
@@ -2255,10 +2265,14 @@ def _joint_placements(person, lower, upper, month, exit_month):
                 exit_month,
                 every_placement=False,
             )
-        except InsuredConfigurationUnsupported:
-            return flagged and _flag_carries_prior(
+        except InsuredConfigurationUnsupported as error:
+            if flagged and _flag_carries_prior(
                 person, filling, filling, index, month, exit_month
-            )
+            ):
+                return True
+            if error.reason is InsuredUnsupportedReason.DISABILITY_BEFORE_1956:
+                return None
+            return False
         return True
 
     tried = 0
@@ -2270,6 +2284,7 @@ def _joint_placements(person, lower, upper, month, exit_month):
         rows, _ = _world(person, credits, _qid(month), exit_month, False)
         years = sorted(y for y in sensitive if y in rows and rows[y][1])
         options = [_assignment_candidates(*rows[y]) for y in years]
+        possible = False
         for choices in product(*options):
             tried += 1
             if tried > 4096:
@@ -2283,11 +2298,56 @@ def _joint_placements(person, lower, upper, month, exit_month):
                 (year, (choice, 0))
                 for year, choice in zip(years, choices, strict=True)
             )
-            if all(begins(filling, index) for index in range(len(periods))):
-                return True
-        return False
+            disputed = False
+            for index in range(len(periods)):
+                start = begins(filling, index)
+                if start is False:
+                    break
+                if start is None:
+                    disputed = True
+            else:
+                if not disputed:
+                    return True
+                possible = None
+        return possible
 
-    return [holds(credits) for credits in _completions(lower, upper, last)]
+    completions = _completions(lower, upper, last)
+    if not any(y <= last and lower[y] != upper[y] for y in deferred):
+        return [holds(credits) for credits in completions]
+
+    # Deferred bounds describe the same declaration. For each completion
+    # of UNKNOWN earnings, fix its annual QCs once across those bounds.
+    opened = [
+        y
+        for y in upper
+        if y <= last and y not in deferred and lower[y] != upper[y]
+    ]
+    groups = {}
+    for credits in completions:
+        key = tuple(credits[y] for y in opened)
+        groups.setdefault(key, []).append(credits)
+
+    def common(group):
+        # As in ``holds``: None where only a disputed B.1 reading works.
+        shared = sensitive.difference(deferred)
+        possible = False
+        for filling in _placements(
+            person, group[0], shared, month, exit_month, lambda c: c
+        ):
+            disputed = False
+            for credits in group:
+                start = holds({**filling, **{y: credits[y] for y in deferred}})
+                if start is False:
+                    break
+                if start is None:
+                    disputed = True
+            else:
+                if not disputed:
+                    return True
+                possible = None
+        return possible
+
+    return [common(group) for group in groups.values()]
 
 
 def _no_completion_holds_the_priors(person, lower, upper, month, exit_month):
@@ -2301,7 +2361,7 @@ def _no_completion_holds_the_priors(person, lower, upper, month, exit_month):
         supported = _joint_placements(person, lower, upper, month, exit_month)
     except InsuredConfigurationUnsupported:
         return False
-    return supported is not None and not any(supported)
+    return supported is not None and all(ok is False for ok in supported)
 
 
 def _completions(lower, upper, last):
@@ -2401,8 +2461,10 @@ def _flag_fits(person, lower, upper, index, month, exit_month, **options):
     ):
         return True
     binding = ((index, False),)
-    sensitive = _prior_sensitive_years(person, binding)
     start = person.prior_disability_periods[index].start.year
+    sensitive = {
+        y for y in _prior_sensitive_years(person, binding) if y <= start
+    }
     open_years = [
         year for year in upper if year <= start and lower[year] != upper[year]
     ]
@@ -3547,7 +3609,12 @@ def insured_status(
                 raise
             _refuse_boundary_completions(person, lower, upper)
             _refuse_incoherent_priors(
-                person, lower, upper, month, coverage_end_month
+                person,
+                lower,
+                upper,
+                month,
+                coverage_end_month,
+                deferred=deferred,
             )
         except InsuredConfigurationUnsupported:
             # A deferred row keeps its own reason, as it does once a
@@ -3870,6 +3937,16 @@ def insured_status(
         _prior_basis(person, lower, upper, index, month, coverage_end_month)
         for index in range(len(person.prior_disability_periods))
     )
+    if current_unknown and unknown:
+        # Upper credits can supply 20 of 40 where the lower record needs
+        # B.1. The history proof does not establish that prior's support.
+        for index, period in enumerate(person.prior_disability_periods):
+            if not period.special_insured and date(
+                1952, 7, 1
+            ) <= period.start < date(1956, 1, 1):
+                _prior_basis(
+                    person, lower, lower, index, month, coverage_end_month
+                )
     # Every placement attains what the proof above passes, so a prior that
     # picks among them can't move it.
     binding = tuple(

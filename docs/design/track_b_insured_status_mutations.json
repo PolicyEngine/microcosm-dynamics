@@ -16695,7 +16695,7 @@
           "after": "                if True:\n                    return None\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_every_placement_skipped.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_every_placement_skipped python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_every_placement_skipped.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_every_placement_skipped python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.ALL]",
@@ -16703,6 +16703,7 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[True-False-InsuredTest.DISABILITY]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.DISABILITY]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_unknown_establishment_needs_the_prior_on_lower_credits",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19400-start0]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19400-start1]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19401-start1]",
@@ -16712,15 +16713,15 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_names_the_placement_conflict[1961]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_names_the_placement_conflict[1964]"
       ],
-      "log": "scratch/b1/mutlog6/b1_every_placement_skipped.log",
+      "log": "scratch/b1/mutlog7/b1_every_placement_skipped.log",
       "name": "b1_every_placement_skipped",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_every_placement_skipped.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_every_placement_skipped.json"
     },
     {
       "changes": [
@@ -16729,7 +16730,7 @@
           "after": "        if count and 1951 <= year < quarter // 4\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_placement_skips_the_start_year.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_placement_skips_the_start_year python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_placement_skips_the_start_year.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_placement_skips_the_start_year python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.ALL]",
@@ -16737,6 +16738,7 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[True-False-InsuredTest.DISABILITY]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.DISABILITY]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_unknown_establishment_needs_the_prior_on_lower_credits",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19400-start0]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19400-start1]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19401-start1]",
@@ -16746,15 +16748,15 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_names_the_placement_conflict[1961]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_names_the_placement_conflict[1964]"
       ],
-      "log": "scratch/b1/mutlog6/b1_placement_skips_the_start_year.log",
+      "log": "scratch/b1/mutlog7/b1_placement_skips_the_start_year.log",
       "name": "b1_placement_skips_the_start_year",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_placement_skips_the_start_year.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_placement_skips_the_start_year.json"
     },
     {
       "changes": [
@@ -16763,7 +16765,7 @@
           "after": "    rows, _ = _world(person, credits, quarter, exit_month, False)\n    years = sorted(\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_placement_world_stops_at_the_start.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_placement_world_stops_at_the_start python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_placement_world_stops_at_the_start.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_placement_world_stops_at_the_start python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.ALL]",
@@ -16771,6 +16773,7 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[True-False-InsuredTest.DISABILITY]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.DISABILITY]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_unknown_establishment_needs_the_prior_on_lower_credits",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19400-start0]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[2-qcs_19400-start0]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[2-qcs_19400-start1]",
@@ -16778,15 +16781,15 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_names_the_placement_conflict[1961]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_names_the_placement_conflict[1964]"
       ],
-      "log": "scratch/b1/mutlog6/b1_placement_world_stops_at_the_start.log",
+      "log": "scratch/b1/mutlog7/b1_placement_world_stops_at_the_start.log",
       "name": "b1_placement_world_stops_at_the_start",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_placement_world_stops_at_the_start.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_placement_world_stops_at_the_start.json"
     },
     {
       "changes": [
@@ -16795,7 +16798,7 @@
           "after": "        if _pre1956_counts(person, filling, quarter, exit_month):\n            return True\n    return False\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_some_placement_suffices.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_some_placement_suffices python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_some_placement_suffices.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_some_placement_suffices python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.ALL]",
@@ -16803,6 +16806,7 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[True-False-InsuredTest.DISABILITY]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.DISABILITY]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_unknown_establishment_needs_the_prior_on_lower_credits",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19400-start0]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19400-start1]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_supported_flexible_answer_matches_a_placement_that_begins_it[1-qcs_19401-start1]",
@@ -16812,15 +16816,15 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_names_the_placement_conflict[1961]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_names_the_placement_conflict[1964]"
       ],
-      "log": "scratch/b1/mutlog6/b1_some_placement_suffices.log",
+      "log": "scratch/b1/mutlog7/b1_some_placement_suffices.log",
       "name": "b1_some_placement_suffices",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_some_placement_suffices.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_some_placement_suffices.json"
     },
     {
       "changes": [
@@ -16829,7 +16833,7 @@
           "after": "                _refuse(\n                    InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,\n                    \"Annual placement decides whether RS00301.480 began a \"\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_refusal_names_assignment.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_refusal_names_assignment python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_refusal_names_assignment.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_refusal_names_assignment python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-False-InsuredTest.ALL]",
@@ -16837,18 +16841,19 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[True-False-InsuredTest.DISABILITY]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.DISABILITY]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_placement_that_leaves_the_prior_unbegun_refuses_by_name[False-True-InsuredTest.ALL]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_unknown_establishment_needs_the_prior_on_lower_credits",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_names_the_placement_conflict[1961]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_names_the_placement_conflict[1964]"
       ],
-      "log": "scratch/b1/mutlog6/b1_refusal_names_assignment.log",
+      "log": "scratch/b1/mutlog7/b1_refusal_names_assignment.log",
       "name": "b1_refusal_names_assignment",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_refusal_names_assignment.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_refusal_names_assignment.json"
     },
     {
       "changes": [
@@ -16857,7 +16862,7 @@
           "after": "                coverage_end_month,\n                every_placement=True,\n            )\n            try:\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_support_check_asks_every_placement.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_support_check_asks_every_placement python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_support_check_asks_every_placement.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_support_check_asks_every_placement python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_an_impossible_current_period_stays_an_input_error[annual-known]",
@@ -16896,15 +16901,15 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[plain]",
         "tests/test_track_b_insured_status_b1_placement.py::test_years_after_the_last_start_and_1960_are_not_fixed"
       ],
-      "log": "scratch/b1/mutlog6/b1_support_check_asks_every_placement.log",
+      "log": "scratch/b1/mutlog7/b1_support_check_asks_every_placement.log",
       "name": "b1_support_check_asks_every_placement",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_support_check_asks_every_placement.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_support_check_asks_every_placement.json"
     },
     {
       "changes": [
@@ -16913,7 +16918,7 @@
           "after": "                _prior_basis(\n                    person,\n                    credits,\n                    credits,\n                    index,\n                    month,\n                    exit_month,\n                    every_placement=True,\n                )\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_undecided_check_asks_every_placement.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_undecided_check_asks_every_placement python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_undecided_check_asks_every_placement.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_undecided_check_asks_every_placement python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_an_impossible_current_period_stays_an_input_error[annual-known]",
@@ -16925,24 +16930,24 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_the_annual_record_errs_only_where_a_fixed_placement_does[plain-2]",
         "tests/test_track_b_insured_status_b1_placement.py::test_years_after_the_last_start_and_1960_are_not_fixed"
       ],
-      "log": "scratch/b1/mutlog6/b1_undecided_check_asks_every_placement.log",
+      "log": "scratch/b1/mutlog7/b1_undecided_check_asks_every_placement.log",
       "name": "b1_undecided_check_asks_every_placement",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_undecided_check_asks_every_placement.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_undecided_check_asks_every_placement.json"
     },
     {
       "changes": [
         {
-          "before": "            _refuse_boundary_completions(person, lower, upper)\n            _refuse_incoherent_priors(\n                person, lower, upper, month, coverage_end_month\n            )\n",
+          "before": "            _refuse_boundary_completions(person, lower, upper)\n            _refuse_incoherent_priors(\n                person,\n                lower,\n                upper,\n                month,\n                coverage_end_month,\n                deferred=deferred,\n            )\n",
           "after": "            _refuse_boundary_completions(person, lower, upper)\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_check_skipped.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_check_skipped python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_check_skipped.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_check_skipped python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[exit]",
@@ -16970,6 +16975,7 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[flag_simplified_pre1951]",
         "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[flag_transitional_insured]",
         "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[plain]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_one_placement_must_work_across_deferred_bounds",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_ordinary_priors_follow_the_fixed_placements[1-known]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_before_the_last_start_decides_the_joint_placement",
         "tests/test_track_b_insured_status_b1_placement.py::test_more_than_4096_fillings_refuse_by_name",
@@ -16978,18 +16984,19 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_keeps_a_row_that_three_counts_keep",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_input_error_holds_on_annual_pay_completions[1966]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_input_error_holds_on_annual_pay_completions[1971]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_joint_placement_can_depend_on_the_reading_of_b1",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_through_1960_decides_the_joint_placement",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_early_year_keeps_the_joint_unknown_refusal"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_check_skipped.log",
+      "log": "scratch/b1/mutlog7/b1_joint_check_skipped.log",
       "name": "b1_joint_check_skipped",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_check_skipped.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_check_skipped.json"
     },
     {
       "changes": [
@@ -16998,30 +17005,30 @@
           "after": "                # No search here"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_check_skipped_with_unknown_earnings.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_check_skipped_with_unknown_earnings python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_check_skipped_with_unknown_earnings.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_check_skipped_with_unknown_earnings python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_two_ordinary_priors_one_qc_keep_the_row_with_unknown_earnings",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_ordinary_priors_follow_the_fixed_placements[1-open]"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_check_skipped_with_unknown_earnings.log",
+      "log": "scratch/b1/mutlog7/b1_joint_check_skipped_with_unknown_earnings.log",
       "name": "b1_joint_check_skipped_with_unknown_earnings",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_check_skipped_with_unknown_earnings.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_check_skipped_with_unknown_earnings.json"
     },
     {
       "changes": [
         {
-          "before": "            if all(begins(filling, index) for index in range(len(periods))):\n",
-          "after": "            if any(begins(filling, index) for index in range(len(periods))):\n"
+          "before": "            disputed = False\n            for index in range(len(periods)):\n                start = begins(filling, index)\n                if start is False:\n                    break\n                if start is None:\n                    disputed = True\n            else:\n                if not disputed:\n                    return True\n                possible = None\n",
+          "after": "            if any(\n                begins(filling, index) for index in range(len(periods))\n            ):\n                return True\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_check_accepts_one_prior.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_check_accepts_one_prior python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_check_accepts_one_prior.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_check_accepts_one_prior python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[exit]",
@@ -17049,6 +17056,7 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[flag_simplified_pre1951]",
         "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[flag_transitional_insured]",
         "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[plain]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_one_placement_must_work_across_deferred_bounds",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_ordinary_priors_one_qc_keep_the_row_with_unknown_earnings",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_ordinary_priors_follow_the_fixed_placements[1-known]",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_ordinary_priors_follow_the_fixed_placements[1-open]",
@@ -17060,21 +17068,23 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_after_1960_can_decide_a_mixed_pair[2]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_input_error_holds_on_annual_pay_completions[1966]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_input_error_holds_on_annual_pay_completions[1971]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_the_joint_search_reaches_filling_4096",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_conflict_proved_at_the_cap_names_the_conflict[review]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_conflict_proved_at_the_cap_names_the_conflict[hunt]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_joint_placement_can_depend_on_the_reading_of_b1",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_through_1960_decides_the_joint_placement",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_early_year_keeps_the_joint_unknown_refusal",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_conflict_on_every_completion_outranks_unknown_earnings"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_check_accepts_one_prior.log",
+      "log": "scratch/b1/mutlog7/b1_joint_check_accepts_one_prior.log",
       "name": "b1_joint_check_accepts_one_prior",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_check_accepts_one_prior.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_check_accepts_one_prior.json"
     },
     {
       "changes": [
@@ -17083,7 +17093,7 @@
           "after": "    _refuse(\n        InsuredUnsupportedReason.UNKNOWN_EARNINGS,\n        \"No one annual placement begins every listed prior\",\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_refusal_names_unknown_earnings.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_refusal_names_unknown_earnings python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_refusal_names_unknown_earnings.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_refusal_names_unknown_earnings python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[exit]",
@@ -17108,15 +17118,15 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_two_ordinary_priors_one_qc_keep_the_row_with_unknown_earnings",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_ordinary_priors_follow_the_fixed_placements[1-open]"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_refusal_names_unknown_earnings.log",
+      "log": "scratch/b1/mutlog7/b1_joint_refusal_names_unknown_earnings.log",
       "name": "b1_joint_refusal_names_unknown_earnings",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_refusal_names_unknown_earnings.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_refusal_names_unknown_earnings.json"
     },
     {
       "changes": [
@@ -17125,21 +17135,21 @@
           "after": "                    coverage_end_month,\n                    every_placement=False,\n                )\n                _refuse_incoherent_priors(\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_unknown_branch_asks_some_placement.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_unknown_branch_asks_some_placement python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_unknown_branch_asks_some_placement.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_unknown_branch_asks_some_placement python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_names_the_placement_conflict[1961]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_names_the_placement_conflict[1964]"
       ],
-      "log": "scratch/b1/mutlog6/b1_unknown_branch_asks_some_placement.log",
+      "log": "scratch/b1/mutlog7/b1_unknown_branch_asks_some_placement.log",
       "name": "b1_unknown_branch_asks_some_placement",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_unknown_branch_asks_some_placement.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_unknown_branch_asks_some_placement.json"
     },
     {
       "changes": [
@@ -17148,20 +17158,20 @@
           "after": "\"Unknown earnings decide a valid established current \"\n                    \"period\",\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_unknown_detail_drops_may.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_unknown_detail_drops_may python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_unknown_detail_drops_may.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_unknown_detail_drops_may python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_unknown_earnings_still_decide_where_the_prior_is_fixed"
       ],
-      "log": "scratch/b1/mutlog6/b1_unknown_detail_drops_may.log",
+      "log": "scratch/b1/mutlog7/b1_unknown_detail_drops_may.log",
       "name": "b1_unknown_detail_drops_may",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_unknown_detail_drops_may.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_unknown_detail_drops_may.json"
     },
     {
       "changes": [
@@ -17170,7 +17180,7 @@
           "after": "    if supported is None or any(supported):\n        return\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_check_any_completion_suffices.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_check_any_completion_suffices python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_check_any_completion_suffices.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_check_any_completion_suffices python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_before_the_last_start_decides_the_joint_placement",
@@ -17178,15 +17188,15 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_through_1960_decides_the_joint_placement",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_early_year_keeps_the_joint_unknown_refusal"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_check_any_completion_suffices.log",
+      "log": "scratch/b1/mutlog7/b1_joint_check_any_completion_suffices.log",
       "name": "b1_joint_check_any_completion_suffices",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_check_any_completion_suffices.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_check_any_completion_suffices.json"
     },
     {
       "changes": [
@@ -17195,22 +17205,22 @@
           "after": ""
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_check_drops_the_unknown_refusal.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_check_drops_the_unknown_refusal python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_check_drops_the_unknown_refusal.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_check_drops_the_unknown_refusal python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_before_the_last_start_decides_the_joint_placement",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_through_1960_decides_the_joint_placement",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_early_year_keeps_the_joint_unknown_refusal"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_check_drops_the_unknown_refusal.log",
+      "log": "scratch/b1/mutlog7/b1_joint_check_drops_the_unknown_refusal.log",
       "name": "b1_joint_check_drops_the_unknown_refusal",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_check_drops_the_unknown_refusal.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_check_drops_the_unknown_refusal.json"
     },
     {
       "changes": [
@@ -17219,22 +17229,22 @@
           "after": "            tried += 1\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_check_drops_the_filling_cap.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_check_drops_the_filling_cap python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_check_drops_the_filling_cap.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_check_drops_the_filling_cap python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_more_than_4096_fillings_refuse_by_name",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_cap_keeps_a_row_that_every_completion_drops[annual]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_keeps_a_row_that_three_counts_keep"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_check_drops_the_filling_cap.log",
+      "log": "scratch/b1/mutlog7/b1_joint_check_drops_the_filling_cap.log",
       "name": "b1_joint_check_drops_the_filling_cap",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_check_drops_the_filling_cap.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_check_drops_the_filling_cap.json"
     },
     {
       "changes": [
@@ -17243,7 +17253,7 @@
           "after": "            sensitive |= set(range(1951, period.start.year + 1))\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_check_stops_at_the_start.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_check_stops_at_the_start python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_check_stops_at_the_start.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_check_stops_at_the_start python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_a_later_agricultural_year_is_fixed_in_the_joint_search[exit]",
@@ -17257,15 +17267,15 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_each_year_through_1960_is_fixed_in_the_joint_search[1960]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_early_year_keeps_the_joint_unknown_refusal"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_check_stops_at_the_start.log",
+      "log": "scratch/b1/mutlog7/b1_joint_check_stops_at_the_start.log",
       "name": "b1_joint_check_stops_at_the_start",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_check_stops_at_the_start.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_check_stops_at_the_start.json"
     },
     {
       "changes": [
@@ -17274,21 +17284,21 @@
           "after": "            sensitive |= set(range(1951, 1957))\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_check_stops_at_1956.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_check_stops_at_1956 python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_check_stops_at_1956.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_check_stops_at_1956 python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_each_year_through_1960_is_fixed_in_the_joint_search[1958]",
         "tests/test_track_b_insured_status_b1_placement.py::test_each_year_through_1960_is_fixed_in_the_joint_search[1960]"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_check_stops_at_1956.log",
+      "log": "scratch/b1/mutlog7/b1_joint_check_stops_at_1956.log",
       "name": "b1_joint_check_stops_at_1956",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_check_stops_at_1956.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_check_stops_at_1956.json"
     },
     {
       "changes": [
@@ -17297,20 +17307,20 @@
           "after": "            sensitive |= set(range(1951, _B1_EXCLUSION_HORIZON.year))\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_check_stops_before_1960.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_check_stops_before_1960 python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_check_stops_before_1960.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_check_stops_before_1960 python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_each_year_through_1960_is_fixed_in_the_joint_search[1960]"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_check_stops_before_1960.log",
+      "log": "scratch/b1/mutlog7/b1_joint_check_stops_before_1960.log",
       "name": "b1_joint_check_stops_before_1960",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_check_stops_before_1960.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_check_stops_before_1960.json"
     },
     {
       "changes": [
@@ -17319,67 +17329,67 @@
           "after": ""
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_completions_stop_at_the_last_start.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_completions_stop_at_the_last_start python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_completions_stop_at_the_last_start.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_completions_stop_at_the_last_start python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_through_1960_decides_the_joint_placement"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_completions_stop_at_the_last_start.log",
+      "log": "scratch/b1/mutlog7/b1_joint_completions_stop_at_the_last_start.log",
       "name": "b1_joint_completions_stop_at_the_last_start",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_completions_stop_at_the_last_start.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_completions_stop_at_the_last_start.json"
     },
     {
       "changes": [
         {
-          "before": "    return supported is not None and not any(supported)\n",
+          "before": "    return supported is not None and all(ok is False for ok in supported)\n",
           "after": "    return True\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_conflict_always_outranks_unknown.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_conflict_always_outranks_unknown python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_conflict_always_outranks_unknown.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_conflict_always_outranks_unknown python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_a_check_of_one_prior_can_keep_a_row_its_placements_drop[1945]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_conflict_on_some_completions_keeps_the_unknown_refusal"
       ],
-      "log": "scratch/b1/mutlog6/b1_conflict_always_outranks_unknown.log",
+      "log": "scratch/b1/mutlog7/b1_conflict_always_outranks_unknown.log",
       "name": "b1_conflict_always_outranks_unknown",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_conflict_always_outranks_unknown.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_conflict_always_outranks_unknown.json"
     },
     {
       "changes": [
         {
-          "before": "    return supported is not None and not any(supported)\n",
+          "before": "    return supported is not None and all(ok is False for ok in supported)\n",
           "after": "    return False\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_conflict_never_outranks_unknown.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_conflict_never_outranks_unknown python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_conflict_never_outranks_unknown.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_conflict_never_outranks_unknown python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_a_conflict_proved_at_the_cap_names_the_conflict[review]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_conflict_proved_at_the_cap_names_the_conflict[hunt]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_conflict_on_every_completion_outranks_unknown_earnings"
       ],
-      "log": "scratch/b1/mutlog6/b1_conflict_never_outranks_unknown.log",
+      "log": "scratch/b1/mutlog7/b1_conflict_never_outranks_unknown.log",
       "name": "b1_conflict_never_outranks_unknown",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_conflict_never_outranks_unknown.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_conflict_never_outranks_unknown.json"
     },
     {
       "changes": [
@@ -17388,7 +17398,7 @@
           "after": "        years = sorted(\n            y for y in sensitive if y in rows and rows[y][1] == 1\n        )\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_check_fixes_single_qc_years.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_check_fixes_single_qc_years python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_check_fixes_single_qc_years.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_check_fixes_single_qc_years python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_two_flexible_qcs_no_placement_fits_keep_the_row[exit]",
@@ -17400,24 +17410,24 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_a_cap_keeps_a_row_that_every_completion_drops[annual]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_keeps_a_row_that_three_counts_keep"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_check_fixes_single_qc_years.log",
+      "log": "scratch/b1/mutlog7/b1_joint_check_fixes_single_qc_years.log",
       "name": "b1_joint_check_fixes_single_qc_years",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_check_fixes_single_qc_years.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_check_fixes_single_qc_years.json"
     },
     {
       "changes": [
         {
-          "before": "            if all(begins(filling, index) for index in range(len(periods))):\n",
-          "after": "            if all(begins(filling, index) for index in range(2)):\n"
+          "before": "            for index in range(len(periods)):\n                start = begins(filling, index)\n",
+          "after": "            for index in range(2):\n                start = begins(filling, index)\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_check_reads_two_priors.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_check_reads_two_priors python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_check_reads_two_priors.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_check_reads_two_priors python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[exit]",
@@ -17425,17 +17435,18 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[flag_earned_basis]",
         "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[flag_simplified_pre1951]",
         "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[flag_transitional_insured]",
-        "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[plain]"
+        "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[plain]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_one_placement_must_work_across_deferred_bounds"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_check_reads_two_priors.log",
+      "log": "scratch/b1/mutlog7/b1_joint_check_reads_two_priors.log",
       "name": "b1_joint_check_reads_two_priors",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_check_reads_two_priors.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_check_reads_two_priors.json"
     },
     {
       "changes": [
@@ -17444,20 +17455,20 @@
           "after": "        person, tuple((index, False) for index in range(1, len(periods)))\n    )\n    for period in periods:\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_check_omits_the_first_prior.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_check_omits_the_first_prior python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_check_omits_the_first_prior.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_check_omits_the_first_prior python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_keeps_a_row_that_three_counts_keep"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_check_omits_the_first_prior.log",
+      "log": "scratch/b1/mutlog7/b1_joint_check_omits_the_first_prior.log",
       "name": "b1_joint_check_omits_the_first_prior",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_check_omits_the_first_prior.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_check_omits_the_first_prior.json"
     },
     {
       "changes": [
@@ -17466,29 +17477,33 @@
           "after": ""
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_check_fixes_years_past_its_horizon.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_check_fixes_years_past_its_horizon python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_check_fixes_years_past_its_horizon.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_check_fixes_years_past_its_horizon python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
-        "tests/test_track_b_insured_status_b1_placement.py::test_years_after_the_last_start_and_1960_are_not_fixed"
+        "tests/test_track_b_insured_status_b1_placement.py::test_years_after_the_last_start_and_1960_are_not_fixed",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_flagged_start_ignores_later_years[True-0]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_flagged_start_ignores_later_years[False-0]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_flagged_start_ignores_later_years[False-6]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_an_input_error_near_the_cap_holds_on_every_count"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_check_fixes_years_past_its_horizon.log",
+      "log": "scratch/b1/mutlog7/b1_joint_check_fixes_years_past_its_horizon.log",
       "name": "b1_joint_check_fixes_years_past_its_horizon",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_check_fixes_years_past_its_horizon.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_check_fixes_years_past_its_horizon.json"
     },
     {
       "changes": [
         {
-          "before": "    return [holds(credits) for credits in _completions(lower, upper, last)]\n",
-          "after": "    if holds(lower):\n        return [True]\n    return [holds(credits) for credits in _completions(lower, upper, last)]\n"
+          "before": "        return [holds(credits) for credits in completions]\n",
+          "after": "        if holds(lower):\n            return [True]\n        return [holds(credits) for credits in completions]\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_check_tries_lower_credits_first.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_check_tries_lower_credits_first python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_check_tries_lower_credits_first.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_check_tries_lower_credits_first python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_a_cap_keeps_a_row_that_every_completion_drops[fixed]",
@@ -17496,18 +17511,20 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_keeps_a_row_that_three_counts_keep",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_record_s_search_is_its_completions_searches[unknown1-False]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_record_s_search_is_its_completions_searches[unknown1-True]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_the_joint_search_reaches_filling_4096",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_conflict_proved_at_the_cap_names_the_conflict[review]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_input_error_near_the_cap_holds_on_every_count",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_through_1960_decides_the_joint_placement"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_check_tries_lower_credits_first.log",
+      "log": "scratch/b1/mutlog7/b1_joint_check_tries_lower_credits_first.log",
       "name": "b1_joint_check_tries_lower_credits_first",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_check_tries_lower_credits_first.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_check_tries_lower_credits_first.json"
     },
     {
       "changes": [
@@ -17516,25 +17533,250 @@
           "after": "        tried = 0\n"
         }
       ],
-      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut6/b1_joint_cap_counts_each_completion_alone.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp/b1_joint_cap_counts_each_completion_alone python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_joint_cap_counts_each_completion_alone.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_joint_cap_counts_each_completion_alone python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
       "exit_code": 1,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_more_than_4096_fillings_refuse_by_name",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_cap_keeps_a_row_that_every_completion_drops[annual]"
       ],
-      "log": "scratch/b1/mutlog6/b1_joint_cap_counts_each_completion_alone.log",
+      "log": "scratch/b1/mutlog7/b1_joint_cap_counts_each_completion_alone.log",
       "name": "b1_joint_cap_counts_each_completion_alone",
       "open_audit": {
         "os.system": 0,
         "restricted_opens": 0,
         "subprocess.Popen": 0
       },
-      "source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4",
-      "spec_path": "scratch/b1/mut6/b1_joint_cap_counts_each_completion_alone.json"
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_joint_cap_counts_each_completion_alone.json"
+    },
+    {
+      "changes": [
+        {
+          "before": "    sensitive = {\n        y for y in _prior_sensitive_years(person, binding) if y <= start\n    }\n",
+          "after": "    sensitive = _prior_sensitive_years(person, binding)\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_flag_fits_reads_past_the_start.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_flag_fits_reads_past_the_start python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_flagged_start_ignores_later_years[True-0]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_flagged_start_ignores_later_years[False-0]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_flagged_start_ignores_later_years[False-6]"
+      ],
+      "log": "scratch/b1/mutlog7/b1_flag_fits_reads_past_the_start.log",
+      "name": "b1_flag_fits_reads_past_the_start",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_flag_fits_reads_past_the_start.json"
+    },
+    {
+      "changes": [
+        {
+          "before": "            if error.reason is InsuredUnsupportedReason.DISABILITY_BEFORE_1956:\n                return None\n",
+          "after": "            if error.reason is InsuredUnsupportedReason.DISABILITY_BEFORE_1956:\n                return False\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_disputed_reading_fails.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_disputed_reading_fails python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_joint_placement_can_depend_on_the_reading_of_b1"
+      ],
+      "log": "scratch/b1/mutlog7/b1_disputed_reading_fails.log",
+      "name": "b1_disputed_reading_fails",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_disputed_reading_fails.json"
+    },
+    {
+      "changes": [
+        {
+          "before": "            if error.reason is InsuredUnsupportedReason.DISABILITY_BEFORE_1956:\n                return None\n",
+          "after": "            if error.reason is InsuredUnsupportedReason.DISABILITY_BEFORE_1956:\n                return True\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_disputed_reading_suffices.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_disputed_reading_suffices python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_joint_placement_can_depend_on_the_reading_of_b1",
+        "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_through_1960_decides_the_joint_placement"
+      ],
+      "log": "scratch/b1/mutlog7/b1_disputed_reading_suffices.log",
+      "name": "b1_disputed_reading_suffices",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_disputed_reading_suffices.json"
+    },
+    {
+      "changes": [
+        {
+          "before": "    if None in supported:\n",
+          "after": "    if False:\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_disputed_refusal_names_assignment.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_disputed_refusal_names_assignment python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_joint_placement_can_depend_on_the_reading_of_b1"
+      ],
+      "log": "scratch/b1/mutlog7/b1_disputed_refusal_names_assignment.log",
+      "name": "b1_disputed_refusal_names_assignment",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_disputed_refusal_names_assignment.json"
+    },
+    {
+      "changes": [
+        {
+          "before": "            disputed = False\n            for index in range(len(periods)):\n                start = begins(filling, index)\n                if start is False:\n                    break\n                if start is None:\n                    disputed = True\n            else:\n                if not disputed:\n                    return True\n                possible = None\n",
+          "after": "            disputed = False\n            for index in range(len(periods)):\n                start = begins(filling, index)\n                if start is False:\n                    break\n                if start is None:\n                    pass\n            else:\n                if not disputed:\n                    return True\n                possible = None\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_disputed_holds_counts_as_definite.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_disputed_holds_counts_as_definite python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_joint_placement_can_depend_on_the_reading_of_b1",
+        "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_through_1960_decides_the_joint_placement"
+      ],
+      "log": "scratch/b1/mutlog7/b1_disputed_holds_counts_as_definite.log",
+      "name": "b1_disputed_holds_counts_as_definite",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_disputed_holds_counts_as_definite.json"
+    },
+    {
+      "changes": [
+        {
+          "before": "    if not any(y <= last and lower[y] != upper[y] for y in deferred):\n",
+          "after": "    if True:\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_deferred_bounds_taken_apart.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_deferred_bounds_taken_apart python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_one_placement_must_work_across_deferred_bounds"
+      ],
+      "log": "scratch/b1/mutlog7/b1_deferred_bounds_taken_apart.log",
+      "name": "b1_deferred_bounds_taken_apart",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_deferred_bounds_taken_apart.json"
+    },
+    {
+      "changes": [
+        {
+          "before": "                coverage_end_month,\n                deferred=deferred,\n            )\n",
+          "after": "                coverage_end_month,\n            )\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_deferred_bounds_not_passed.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_deferred_bounds_not_passed python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_one_placement_must_work_across_deferred_bounds"
+      ],
+      "log": "scratch/b1/mutlog7/b1_deferred_bounds_not_passed.log",
+      "name": "b1_deferred_bounds_not_passed",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_deferred_bounds_not_passed.json"
+    },
+    {
+      "changes": [
+        {
+          "before": "    if current_unknown and unknown:\n        # Upper credits can supply 20 of 40 where the lower record needs\n",
+          "after": "    if False:\n        # Upper credits can supply 20 of 40 where the lower record needs\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_unknown_establishment_skips_lower_check.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_unknown_establishment_skips_lower_check python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_unknown_establishment_needs_the_prior_on_lower_credits"
+      ],
+      "log": "scratch/b1/mutlog7/b1_unknown_establishment_skips_lower_check.log",
+      "name": "b1_unknown_establishment_skips_lower_check",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_unknown_establishment_skips_lower_check.json"
+    },
+    {
+      "changes": [
+        {
+          "before": "            ) <= period.start < date(1956, 1, 1):\n                _prior_basis(\n                    person, lower, lower, index, month, coverage_end_month\n",
+          "after": "            ) <= period.start < date(1955, 1, 1):\n                _prior_basis(\n                    person, lower, lower, index, month, coverage_end_month\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_unknown_establishment_check_stops_at_1955.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_unknown_establishment_check_stops_at_1955 python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_unknown_establishment_needs_the_prior_on_lower_credits"
+      ],
+      "log": "scratch/b1/mutlog7/b1_unknown_establishment_check_stops_at_1955.log",
+      "name": "b1_unknown_establishment_check_stops_at_1955",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_unknown_establishment_check_stops_at_1955.json"
+    },
+    {
+      "changes": [
+        {
+          "before": "            if tried > 4096:\n",
+          "after": "            if tried > 4095:\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/b1/mut7/b1_filling_cap_one_lower.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/b1/hyp7/b1_filling_cap_one_lower python scratch/review/run_round24_named.py -p no:cacheprovider -q --tb=line -rf tests/test_track_b_insured_status_b1_placement.py",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_the_joint_search_reaches_filling_4096",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_conflict_proved_at_the_cap_names_the_conflict[review]"
+      ],
+      "log": "scratch/b1/mutlog7/b1_filling_cap_one_lower.log",
+      "name": "b1_filling_cap_one_lower",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+      "spec_path": "scratch/b1/mut7/b1_filling_cap_one_lower.json"
     }
   ],
-  "b1_placement_note": "The audit of ecbee31e found that _prior_basis returned None for a pre-1956 prior that only some annual placement begins. The first five mutations each undo one part of the fix in _pre1956_counts_on_every_placement or its call. Round 1's review found that the fix also made an impossible current period refuse where it had raised an input error, so the support checks before that error ask for some placement that begins each prior; the next two mutations make them ask for every placement. Round 2's review found two priors that each found their own placement where no one placement begins both, so _refuse_incoherent_priors asks for one placement that begins every listed prior; seven mutations skip it before the input error or before the UNKNOWN refusal, accept a placement that begins any one prior, name its refusal UNKNOWN earnings, pass where any completion has such a placement, drop its refusal where only some do, or drop its cap on fillings. The other two make the UNKNOWN branch's prior check ask for some placement, or drop \"may\" from that refusal's detail. Round 3's hunt found that the joint search left a QC after a B.1 start to the window-filling assignment, so it now fixes each year from 1951 through 1960 and runs the completions through 1960; three mutations leave the years after the start, after 1956 or 1960 itself unfixed, and one runs the completions only through the last start. It also found an UNKNOWN refusal of one prior's support masking a conflict on every completion; two mutations let the joint refusal replace every such refusal, or none. Round 3's review found that no test pinned two things the joint search does, fixing years with two flexible QCs and checking every listed prior. Two mutations fix only years with one flexible QC or check only the first two priors. Round 4's review found that trying lower credits first, which that round added, could raise an input error that a completion's own record doesn't; that the search fixed years no prior's test reads; and that a mutation that fixes no year only the first prior reads survived. The rule no longer tries lower credits first, and the seven mutations of that step are gone. Four more omit the first prior's years, fix years past the horizon, try lower credits first, or give each completion a cap of its own. Each ran against this source and failed a named test in tests/test_track_b_insured_status_b1_placement.py, with no restricted open and no subprocess.",
-  "b1_placement_test_sha256": "1ad3bebce591d6ffc99b3a27f6b73518cfaaae8e14e6b13899bd7506c527a309",
+  "b1_placement_note": "The audit of ecbee31e found that _prior_basis returned None for a pre-1956 prior that only some annual placement begins. The first five mutations each undo one part of the fix in _pre1956_counts_on_every_placement or its call. Round 1's review found that the fix also made an impossible current period refuse where it had raised an input error, so the support checks before that error ask for some placement that begins each prior; the next two mutations make them ask for every placement. Round 2's review found two priors that each found their own placement where no one placement begins both, so _refuse_incoherent_priors asks for one placement that begins every listed prior; seven mutations skip it before the input error or before the UNKNOWN refusal, accept a placement that begins any one prior, name its refusal UNKNOWN earnings, pass where any completion has such a placement, drop its refusal where only some do, or drop its cap on fillings. The other two make the UNKNOWN branch's prior check ask for some placement, or drop \"may\" from that refusal's detail. Round 3's hunt found that the joint search left a QC after a B.1 start to the window-filling assignment, so it now fixes each year from 1951 through 1960 and runs the completions through 1960; three mutations leave the years after the start, after 1956 or 1960 itself unfixed, and one runs the completions only through the last start. It also found an UNKNOWN refusal of one prior's support masking a conflict on every completion; two mutations let the joint refusal replace every such refusal, or none. Round 3's review found that no test pinned two things the joint search does, fixing years with two flexible QCs and checking every listed prior. Two mutations fix only years with one flexible QC or check only the first two priors. Round 4's review found that trying lower credits first, which that round added, could raise an input error that a completion's own record doesn't; that the search fixed years no prior's test reads; and that a mutation that fixes no year only the first prior reads survived. The rule no longer tries lower credits first, and the seven mutations of that step are gone. Four more omit the first prior's years, fix years past the horizon, try lower credits first, or give each completion a cap of its own. Round 5's review and hunt found that a flagged prior's check read years after its start; that a disputed reading of B.1 counted as a failing placement and could raise the input error; that the search took the bounds of a year whose credits the rule cannot convert as independent declarations; and that with the current period's establishment UNKNOWN, upper credits could hide a prior the lower record needs B.1 for. Ten mutations follow: one lets the flagged check read every prior-sensitive year; four make a disputed reading fail, suffice, refuse without naming disability_before_1956_unsupported, or count as definite in the joint search; two take the deferred bounds apart or stop passing them to the search; two skip the lower-credit check under UNKNOWN establishment or end it before 1955; and one lowers the filling cap by one. Each ran against this source and failed a named test in tests/test_track_b_insured_status_b1_placement.py, with no restricted open and no subprocess.",
+  "b1_placement_test_sha256": "063bbdb53146289b490dd628011f4a709fb51374f36b6f91b854dc5b6e601448",
   "b1_placement_replay": "Write round_24_runner_source to scratch/review/run_round24_named.py. For each b1_placement_mutations record, write name/source_sha256/changes to its spec_path, then execute its exact command under bash at the final source. Each command's python names an interpreter with the repository's dev dependencies; these runs used the repository's .venv. Mutations apply only in memory.",
-  "b1_placement_final_source_sha256": "5cdc107b0232cc667da0027205e591ad8c18ee8fa49ce8e1f794434cd5643da4"
+  "b1_placement_final_source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402"
 }
