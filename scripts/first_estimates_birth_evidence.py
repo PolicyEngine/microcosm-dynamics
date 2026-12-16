@@ -477,6 +477,10 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/acola_track/nulls.py"),
     Path("src/populace_dynamics/acola_track/runner.py"),
     Path("src/populace_dynamics/acola_track/statistics.py"),
+    # The opt-in SSI parameter projection (SSI1) and the reader of its
+    # captures; nothing in the historical projection imports them.
+    Path("src/populace_dynamics/income_resources/ssi/parameter_evidence.py"),
+    Path("src/populace_dynamics/income_resources/ssi/parameters.py"),
 )
 POST_REVIEW_SHARED_SOURCE_BLOBS = {
     Path(
