@@ -115,31 +115,65 @@ def _cell(name, value):
     return _csv(rows=rows)
 
 
+class _TwoPassFile(io.BytesIO):
+    """Serve two deterministic byte sequences through one handle."""
+
+    def __init__(self, first, second):
+        super().__init__(first)
+        self.second = second
+        self.passes = [bytearray()]
+
+    def read(self, size=-1):
+        assert size > 0
+        block = super().read(min(size, 37))
+        self.passes[-1].extend(block)
+        return block
+
+    def seek(self, offset, whence=0):
+        assert (offset, whence) == (0, 0)
+        self.passes.append(bytearray())
+        super().__init__(self.second)
+        return super().seek(0)
+
+
+def _serve(monkeypatch, path, first, second):
+    stream = _TwoPassFile(first, second)
+    original = Path.open
+    opens = []
+
+    def open_once(target, *args, **kwargs):
+        if target != path:
+            return original(target, *args, **kwargs)
+        opens.append(target)
+        assert opens == [path]
+        return stream
+
+    monkeypatch.setattr(Path, "open", open_once)
+    return stream
+
+
 def test_reads_declared_text_once_and_aligns_people_and_replicates(
     tmp_path, monkeypatch
 ):
     """Pin §§3.1 and 7 at docs/design/open_population.md:163,165,446."""
     content = _csv()
-    reads = []
-    parses = []
-    read_bytes = Path.read_bytes
+    path = tmp_path / "invented.csv"
+    stream = _serve(monkeypatch, path, content, content)
     read_csv = pd.read_csv
+    parsed = []
 
-    def snapshot(path):
-        reads.append(path)
-        return read_bytes(path)
-
-    def parse(stream, **kwargs):
-        parses.append(stream.getvalue())
+    def parse(source, **kwargs):
         assert set(kwargs["usecols"]) == set(_HEADER) - {"decoy"}
         assert kwargs["dtype"] is str
-        return read_csv(stream, **kwargs)
+        parsed.append(source.getvalue().encode())
+        return read_csv(source, **kwargs)
 
-    monkeypatch.setattr(Path, "read_bytes", snapshot)
     monkeypatch.setattr(pd, "read_csv", parse)
-    acs = _read(tmp_path, content)
-    assert reads == [tmp_path / "invented.csv"]
-    assert parses == [content]
+    monkeypatch.setattr(reader, "_CHUNK_ROWS", 2)
+    acs = _request(path, content)
+    assert stream.closed
+    assert stream.passes == [content, content]
+    assert parsed == [_csv(rows=_ROWS[:2]), _csv(rows=_ROWS[2:])]
     assert acs.year == 2013 and acs.design == _DESIGN
     expected = pd.DataFrame(
         {
@@ -706,14 +740,15 @@ def test_deeply_owned_map_and_year(tmp_path):
     with pytest.raises(TypeError):
         annual.codes["sex"] = {}
     original = _read(tmp_path, concept_map=annual)
-    frame, matrix = original.persons, original.replicate_weights
+    frame, matrix = original.persons, original.replicate_weights.copy()
     owned = AcsYear(2013, frame, matrix, _DESIGN)
     frame.loc[0, "age"] = 555
     matrix.fill(99)
     returned = owned.persons
     returned.loc[1, "person_weight"] = 100
     assert returned.loc[1, "person_weight"] == 100
-    owned.replicate_weights.fill(0)
+    with pytest.raises(ValueError):
+        owned.replicate_weights[0, 0] = 0
     assert owned == original == _read(tmp_path)
     assert weighted_total(owned, [False, True, False]) == 5
     assert not np.shares_memory(owned.replicate_weights, matrix)
@@ -1174,3 +1209,269 @@ def test_arbitrary_design_counts_and_multipliers(center, estimates, factor):
     assert replicate_variance(center, estimates, design) == expected
     with pytest.raises(InvalidReplicateDesign):
         replicate_variance(center, estimates[:-1], design)
+
+
+@settings(_CSV_SETTINGS, max_examples=4)
+@given(split=st.integers(1, 16))
+@example(split=1)
+def test_hashes_the_entire_second_pass_even_on_errors(
+    tmp_path, monkeypatch, split
+):
+    path = tmp_path / "only.csv"
+    content = _cell("decoy", "x" * 10000)
+    for changed in (
+        content.replace(b"hill", b"lake", 1),
+        content.replace(b"x" * split + b",2,6", b"y" * split + b",2,6"),
+        content[:-1],
+        b"\xff" + content[1:],
+        content + _csv(rows=[_ROWS[0]]),
+    ):
+        assert changed != content
+        with monkeypatch.context() as patch:
+            patch.setattr(reader, "_CHUNK_ROWS", 1)
+            stream = _serve(patch, path, content, changed)
+            with pytest.raises(ControlSourceUnavailable, match="changed"):
+                _request(path, content)
+            assert stream.closed
+            assert stream.passes == [content, changed]
+
+
+@settings(_CSV_SETTINGS, max_examples=6)
+@given(rows=st.permutations(_ROWS))
+def test_both_constructors_freeze_the_matrix_and_return_views(tmp_path, rows):
+    original = _read(tmp_path, _csv(rows=rows))
+    source = original.replicate_weights.copy()
+    direct = AcsYear(2013, original.persons, source, _DESIGN)
+    source[:] = 888
+    for annual in (original, direct):
+        view = annual.replicate_weights
+        assert not view.flags.writeable
+        assert view is not annual.replicate_weights
+        assert np.shares_memory(view, annual.replicate_weights)
+        assert not np.shares_memory(view, source)
+        with pytest.raises(ValueError):
+            view[0, 0] = 123
+        with pytest.raises(ValueError):
+            view.flags.writeable = True
+        assert annual.replicate_weights[0, 0] == 9
+
+
+def _chunk_rows():
+    return [
+        [index, 1, index + 1, *_ROWS[index % 3][3:-2], index, -index]
+        for index in range(7)
+    ]
+
+
+@settings(_CSV_SETTINGS, max_examples=6)
+@given(order=st.permutations(range(7)), token=_TOKEN)
+@example(order=list(reversed(range(7))), token='a,"')
+def test_chunk_size_preserves_sorted_people_and_weights(
+    tmp_path, monkeypatch, order, token
+):
+    rows = _chunk_rows()
+    for i, row in enumerate(rows):
+        row[_HEADER.index("petal")] = f'{i},"{token}\r\nnext\nend\r'
+        row[_HEADER.index("decoy")] = token + "\n\n"
+    expected = _read(tmp_path, _csv(rows=rows))
+    content = _csv(rows=[rows[i] for i in order])
+    for size in (1, 2, 3, len(rows), len(rows) + 1):
+        with monkeypatch.context() as patch:
+            patch.setattr(reader, "_CHUNK_ROWS", size)
+            actual = _read(tmp_path, content)
+        assert actual == expected
+        assert actual.persons["extra"].tolist() == [row[9] for row in rows]
+        np.testing.assert_array_equal(
+            actual.replicate_weights, [[i, -i] for i in range(len(rows))]
+        )
+
+
+@pytest.mark.parametrize("position", [0, 3, 6])
+@settings(_CSV_SETTINGS, max_examples=2)
+@given(key=st.sampled_from(["household", "person_number"]))
+def test_all_chunks_decide_id_spelling_and_bounds(
+    tmp_path, monkeypatch, position, key
+):
+    monkeypatch.setattr(reader, "_CHUNK_ROWS", 2)
+    index = list(_COLUMNS).index(key)
+    rows = _chunk_rows()
+    for i, row in enumerate(rows):
+        row[:2] = [1, 1]
+        row[index] = str(2**53 + i)
+    rows[1][index] = "007"
+    rows[2][index] = "7"
+    rows[position][index] = "west"
+    rows[4][index] = str(2**64)
+    rows[5][index] = "-1"
+    text = _read(tmp_path, _csv(rows=rows)).persons[key]
+    assert text.dtype == object
+    assert text.tolist() == sorted(row[index] for row in rows)
+
+    rows[2][index] = "8"
+    rows[4][index] = str(2**53 + 1)
+    rows[5][index] = "9"
+    rows[position][index] = str(2**64 - 1)
+    unsigned = _read(tmp_path, _csv(rows=rows)).persons[key]
+    assert unsigned.dtype == np.dtype("uint64")
+    assert unsigned.tolist() == sorted(int(row[index]) for row in rows)
+    rows[5][index] = "-1"
+    with pytest.raises(ControlSourceUnavailable, match="outside integer"):
+        _read(tmp_path, _csv(rows=rows))
+    rows[position][index] = str(-(2**63))
+    signed = _read(tmp_path, _csv(rows=rows)).persons[key]
+    assert signed.dtype == np.dtype("int64")
+    assert signed.tolist() == sorted(int(row[index]) for row in rows)
+    rows[position][index] = str(2**64)
+    with pytest.raises(ControlSourceUnavailable, match="outside integer"):
+        _read(tmp_path, _csv(rows=rows))
+
+
+_BAD_CHUNK = (
+    ("color", "unknown", "unknown code"),
+    ("mass", -1, "person weights"),
+    ("echo", "nan", "finite"),
+    ("chime", "1e-500", "underflow"),
+    ("echo", 2**53 + 1, "integer weight"),
+    ("rings", -1, "negative age"),
+    ("garden", " ", "nontext"),
+    ("decoy", "a\0b", "NUL"),
+    ("width", None, "row width"),
+    ("blank", None, "row width"),
+    ("duplicate", None, "duplicate household"),
+)
+
+
+@pytest.mark.parametrize("column,token,message", _BAD_CHUNK)
+@settings(_CSV_SETTINGS, max_examples=3)
+@given(position=st.sampled_from([0, 3, 6]))
+def test_refuses_an_error_in_any_chunk(
+    tmp_path, monkeypatch, column, token, message, position
+):
+    monkeypatch.setattr(reader, "_CHUNK_ROWS", 2)
+    rows = _chunk_rows()
+    if column == "width":
+        rows[position].append("undeclared")
+    elif column == "blank":
+        rows[position] = []
+    elif column == "duplicate":
+        other = 6 if position == 0 else 0
+        rows[position][0] = f"{other:03d}"
+    else:
+        rows[position][_HEADER.index(column)] = token
+    with pytest.raises(ControlSourceUnavailable, match=message):
+        _read(tmp_path, _csv(rows=rows))
+
+
+@pytest.mark.parametrize("ending", [b"\r", b"\n", b"\r\n"])
+@settings(_CSV_SETTINGS, max_examples=2)
+@given(terminated=st.booleans())
+def test_counts_lines_across_blocks_and_respects_character_limit(
+    tmp_path, monkeypatch, ending, terminated
+):
+    content = _csv().replace(b"\r\n", ending)
+    if not terminated:
+        content = content[: -len(ending)]
+    expected = _read(tmp_path)
+    monkeypatch.setattr(reader, "_BLOCK_BYTES", 1)
+    monkeypatch.setattr(reader, "_CHUNK_CHARS", 1)
+    assert _read(tmp_path, content) == expected
+
+
+@settings(_CSV_SETTINGS, max_examples=6)
+@given(order=st.permutations(range(3)))
+def test_fsum_keeps_small_weights_in_any_file_order(
+    tmp_path, monkeypatch, order
+):
+    monkeypatch.setattr(reader, "_CHUNK_ROWS", 1)
+    rows = [
+        [i, 1, w, *_ROWS[0][3:-2], w, w] for i, w in enumerate((2**53, 1, 1))
+    ]
+    annual = _read(tmp_path, _csv(rows=[rows[i] for i in order]))
+    assert weighted_total_with_variance(annual, [True] * 3) == (2**53 + 2, 0)
+
+
+@pytest.mark.parametrize("limit", ["rows", "characters"])
+@settings(_CSV_SETTINGS, max_examples=4)
+@given(order=st.permutations(range(7)), size=st.integers(1, 3))
+@example(order=list(reversed(range(7))), size=1)
+def test_sort_reuses_one_matrix_and_parses_bounded_chunks(
+    tmp_path, monkeypatch, order, size, limit
+):
+    rows = _chunk_rows()
+    content = _csv(rows=[rows[i] for i in order])
+    matrices = []
+    lengths = []
+    empty = np.empty
+    read_csv = pd.read_csv
+
+    def allocate(*args, **kwargs):
+        result = empty(*args, **kwargs)
+        if result.shape == (len(rows), len(_REPS)) and result.dtype == float:
+            matrices.append(result)
+        return result
+
+    def record(*args, **kwargs):
+        frame = read_csv(*args, **kwargs)
+        lengths.append(len(frame))
+        return frame
+
+    with monkeypatch.context() as patch:
+        if limit == "rows":
+            patch.setattr(reader, "_CHUNK_ROWS", size)
+        else:
+            patch.setattr(reader, "_CHUNK_CHARS", 1)
+            size = 1
+        patch.setattr(reader, "_BLOCK_BYTES", 1)
+        patch.setattr(np, "empty", allocate)
+        patch.setattr(pd, "read_csv", record)
+        annual = _read(tmp_path, content)
+    assert lengths == [
+        min(size, len(rows) - i) for i in range(0, len(rows), size)
+    ]
+    assert len(matrices) == 1
+    assert not matrices[0].flags.writeable
+    assert np.shares_memory(annual.replicate_weights, matrices[0])
+    np.testing.assert_array_equal(
+        annual.replicate_weights, [[i, -i] for i in range(len(rows))]
+    )
+
+
+def test_parsers_must_agree_on_chunk_row_count(tmp_path, monkeypatch):
+    read_csv = pd.read_csv
+
+    def drop_row(*args, **kwargs):
+        return read_csv(*args, **kwargs).iloc[:-1]
+
+    monkeypatch.setattr(pd, "read_csv", drop_row)
+    with pytest.raises(ControlSourceUnavailable, match="row count"):
+        _read(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "column", ["age", "household", "tie", "person_weight"]
+)
+@settings(_CSV_SETTINGS, max_examples=3)
+@given(position=st.integers(0, 2))
+def test_direct_construction_checks_scalar_cells(tmp_path, column, position):
+    original = _read(tmp_path)
+    for bad in (True, pd.NA, np.array([1])):
+        frame = original.persons
+        values = frame[column].to_numpy(dtype=object, copy=True)
+        values[position] = bad
+        frame[column] = pd.Series(values, dtype=object)
+        with pytest.raises(ControlSourceUnavailable):
+            AcsYear(2013, frame, original.replicate_weights, _DESIGN)
+
+
+@settings(_CSV_SETTINGS, max_examples=12)
+@given(column=st.sampled_from([*_COLUMNS.values(), *_REPS]))
+def test_checks_the_entire_header_before_column_selection(tmp_path, column):
+    for header in (
+        [name for name in _HEADER if name != column],
+        [*_HEADER, " "],
+        [*_HEADER, "decoy"],
+    ):
+        with pytest.raises(
+            ControlSourceUnavailable, match="missing or duplicate column"
+        ):
+            _read(tmp_path, _csv(header, []))

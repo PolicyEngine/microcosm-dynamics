@@ -2,9 +2,9 @@
 
 OP3 uses 2010–2014, including OP5's 2013 start. OP7 and OP8 score
 2019 (docs/design/open_population.md:163,165,167–168,186,299,302,304).
-Follow the scoring, ordering and pinning rules at :362,446,471 (ruling
-d1925). The other years serve the mortality lane's education model.
-Keep 2022 closed until its gate has a name.
+Follow docs/design/open_population.md:362,446,471 for scoring, ordering
+and pinning (ruling d1925). The other years serve the mortality lane's
+education model. Keep 2022 closed until its gate has a name.
 
 Callers declare the year and file kind truthfully, supply the capture's
 SHA-256, concept map and replicate design, and use a frozen scoring lock
@@ -12,7 +12,12 @@ only for scoring. A held-out year opens only for a lock that names one of
 its own gates in ACS_HOLDOUT_GATES. We check these declarations and the
 bytes. The caller owns the registration, lock authenticity and one-shot
 scoring. This reader accepts no callbacks and assumes ordinary, stable
-inputs and local paths.
+inputs and seekable local files. Hash the file before parsing, then hash
+the same open file again as we parse. Reject a different second digest.
+Keep the selected person columns and one replicate matrix. The physical
+line count bounds its rows, so quoted breaks can reserve extra address
+space. Limit each parsing chunk by row and character counts between
+complete CSV records. A single header or record must fit in memory.
 
 Use rectangular UTF-8 CSV with unique named columns. Each field, including
 an undeclared one, may contain up to csv.field_size_limit() characters.
@@ -43,13 +48,14 @@ import hashlib
 import math
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
-from io import BytesIO, TextIOWrapper
+from io import BufferedIOBase, StringIO, TextIOWrapper
 from numbers import Integral, Real
 from pathlib import Path
 from types import MappingProxyType
+from typing import BinaryIO
 
 import numpy as np
 import pandas as pd
@@ -375,7 +381,11 @@ def _canonical_persons(persons: pd.DataFrame) -> pd.DataFrame:
         else:
             raise ControlSourceUnavailable(f"missing or nontext {name}")
 
-    frame = pd.DataFrame(columns)
+    return _sort_persons(pd.DataFrame(columns))
+
+
+def _sort_persons(frame: pd.DataFrame) -> pd.DataFrame:
+    """Keep the positional index for the matching replicate permutation."""
     if frame.duplicated(_KEYS).any():
         raise ControlSourceUnavailable("duplicate household and person number")
     return frame.sort_values(_KEYS)
@@ -388,6 +398,8 @@ class AcsYear:
     Direct construction accepts canonical columns, numeric weights and
     missing entry years as None or pd.NA. Pair rows by position. Only
     read_acs_year opens files and enforces the file access rules.
+    Copy caller inputs on construction. Return a copy of the persons
+    and a read-only view of the stored replicate matrix.
     """
 
     year: int
@@ -402,7 +414,7 @@ class AcsYear:
         replicate_weights: np.ndarray,
         design: ReplicateDesign,
     ) -> None:
-        object.__setattr__(self, "year", _year(year))
+        year = _year(year)
         frame = _canonical_persons(persons)
         if (
             type(replicate_weights) is not np.ndarray
@@ -414,8 +426,21 @@ class AcsYear:
         # Advanced indexing copies even an already sorted matrix.
         weights = _weights(replicate_weights, signed=True)
         weights = weights[frame.index.to_numpy()]
+        self._store(year, frame, weights, design)
+
+    def _store(
+        self,
+        year: int,
+        frame: pd.DataFrame,
+        weights: np.ndarray,
+        design: ReplicateDesign,
+    ) -> None:
+        """Take ownership of validated, sorted rows and aligned weights."""
+        frame.index = pd.RangeIndex(len(frame))
+        weights.flags.writeable = False
+        object.__setattr__(self, "year", year)
         object.__setattr__(self, "_replicate_weights", weights)
-        object.__setattr__(self, "_persons", frame.reset_index(drop=True))
+        object.__setattr__(self, "_persons", frame)
         object.__setattr__(self, "design", design)
 
     @property
@@ -427,8 +452,8 @@ class AcsYear:
 
     @property
     def replicate_weights(self) -> np.ndarray:
-        """Return weights in person order and declared replicate order."""
-        return self._replicate_weights.copy()
+        """View read-only weights in person and declared replicate order."""
+        return self._replicate_weights.view()
 
     def __eq__(self, other: object) -> bool:
         return (
@@ -442,41 +467,189 @@ class AcsYear:
         )
 
 
-def _read_columns(content: bytes, columns: list[str]) -> pd.DataFrame:
-    """Check CSV structure before pandas can rename or shift fields."""
-    if b"\x00" in content:
-        raise ControlSourceUnavailable("unexpected NUL in CSV")
-    try:
-        with TextIOWrapper(
-            BytesIO(content), encoding="utf-8-sig", newline=""
-        ) as stream:
-            rows = csv.reader(stream, strict=True)
-            header = next(rows, [])
-            if (
-                not all(map(_named, header))
-                or len(header) != len(set(header))
-                or not set(columns).issubset(header)
-            ):
-                raise ControlSourceUnavailable("missing or duplicate column")
-            if any(len(row) != len(header) for row in rows):
-                raise ControlSourceUnavailable("inconsistent CSV row width")
+_BLOCK_BYTES = 1024 * 1024
+_CHUNK_ROWS = 16_384
+_CHUNK_CHARS = 8 * 1024 * 1024
 
-        # The pandas parser consumes one UTF-8 signature itself.
-        raw = pd.read_csv(
-            BytesIO(content),
-            encoding="utf-8",
-            usecols=columns,
-            dtype=str,
-            na_filter=False,
-            skip_blank_lines=False,
-        )
-        if not raw.columns.is_unique or set(raw) != set(columns):
-            raise ControlSourceUnavailable("unexpected selected columns")
-        return raw
+
+def _check_digest(stream: BinaryIO, expected: str) -> int:
+    """Pin the bytes and bound the row count without interpreting CSV."""
+    digest = hashlib.sha256()
+    breaks = 0
+    last = b""
+    while block := stream.read(_BLOCK_BYTES):
+        digest.update(block)
+        breaks += block.count(b"\n") + block.count(b"\r")
+        breaks -= block.count(b"\r\n")
+        if last == b"\r" and block.startswith(b"\n"):
+            breaks -= 1
+        last = block[-1:]
+    if digest.hexdigest() != expected:
+        raise ControlSourceUnavailable("SHA-256 mismatch")
+    # Count a final unterminated line and exclude the header. A quoted
+    # newline can only raise this bound. Never fill those spare rows.
+    return max(0, breaks + (last not in (b"", b"\r", b"\n")) - 1)
+
+
+class _HashedInput(BufferedIOBase):
+    """Hash the second pass below text decoding and newline handling."""
+
+    def __init__(self, stream: BinaryIO):
+        self.stream = stream
+        self.digest = hashlib.sha256()
+        self.nul = False
+
+    def readable(self) -> bool:
+        return True
+
+    def read1(self, size: int = -1) -> bytes:
+        block = self.stream.read(_BLOCK_BYTES if size < 0 else size)
+        self.digest.update(block)
+        self.nul |= b"\x00" in block
+        return block
+
+    def verify(self, expected: str) -> None:
+        """Check even the unread tail after a CSV or conversion refusal."""
+        while self.read1(_BLOCK_BYTES):
+            pass
+        if self.digest.hexdigest() != expected:
+            raise ControlSourceUnavailable("annual file changed while reading")
+        if self.nul:
+            raise ControlSourceUnavailable("unexpected NUL in CSV")
+
+
+def _selected_columns(
+    text: str, columns: list[str], count: int
+) -> pd.DataFrame:
+    """Keep only declared columns, preserving their unconverted text."""
+    raw = pd.read_csv(
+        StringIO(text, newline=""),
+        encoding="utf-8",
+        usecols=columns,
+        dtype=str,
+        na_filter=False,
+        skip_blank_lines=False,
+    )
+    if not raw.columns.is_unique or set(raw) != set(columns):
+        raise ControlSourceUnavailable("unexpected selected columns")
+    if len(raw) != count:
+        raise ControlSourceUnavailable("inconsistent CSV row count")
+    return raw
+
+
+def _read_columns(
+    stream: TextIOWrapper, columns: list[str]
+) -> Iterator[pd.DataFrame]:
+    """Give pandas complete, width-checked records with the original header."""
+    lines: list[str] = []
+    chars = 0
+
+    def capture() -> Iterator[str]:
+        nonlocal chars
+        for index, line in enumerate(stream):
+            lines.append(line)
+            chars += len(line)
+            # Let each parser consume exactly one optional signature.
+            yield line.removeprefix("\ufeff") if index == 0 else line
+
+    try:
+        rows = csv.reader(capture(), strict=True)
+        header = next(rows, [])
+        if (
+            not all(map(_named, header))
+            or len(header) != len(set(header))
+            or not set(columns).issubset(header)
+        ):
+            raise ControlSourceUnavailable("missing or duplicate column")
+        prefix = "".join(lines)
+        header_end = rows.line_num
+        lines.clear()
+        chars = count = 0
+        for row in rows:
+            if len(row) != len(header):
+                raise ControlSourceUnavailable("inconsistent CSV row width")
+            count += 1
+            if count >= _CHUNK_ROWS or chars >= _CHUNK_CHARS:
+                yield _selected_columns(
+                    prefix + "".join(lines), columns, count
+                )
+                lines.clear()
+                chars = count = 0
+
+        # A header alone still needs a frame with the declared schema.
+        if count or rows.line_num == header_end:
+            yield _selected_columns(prefix + "".join(lines), columns, count)
     except ControlSourceUnavailable:
         raise
     except (csv.Error, ValueError, TypeError, OverflowError) as exc:
         raise ControlSourceUnavailable("invalid CSV") from exc
+
+
+def _chunk_column(
+    values: pd.Series, name: str, concept_map: ConceptMap
+) -> pd.Series:
+    """Convert a selected column, keeping the spelling of every ID."""
+    if name in concept_map.codes:
+        table = concept_map.codes[name]
+        if not values.isin(table).all():
+            raise ControlSourceUnavailable(f"unknown code for {name}")
+        values = values.map(dict(table))
+        if name == "entry_year":
+            values = values.astype(object).mask(values == "", pd.NA)
+    if name in _KEYS:
+        return pd.Series(
+            values.to_numpy(dtype=object, copy=True), dtype=object
+        )
+    if name == "person_weight":
+        return pd.Series(_weights(_parse_weights(values), signed=False))
+    if name in ("age", "entry_year"):
+        return _integer_column(values, name)
+    # Share repeated immutable category strings within each chunk.
+    codes, labels = pd.factorize(values)
+    if (codes < 0).any() or not all(map(_named, labels)):
+        raise ControlSourceUnavailable(f"missing or nontext {name}")
+    return pd.Series(labels.to_numpy(dtype=object)[codes], dtype=object)
+
+
+def _parse_year(
+    stream: TextIOWrapper, capacity: int, concept_map: ConceptMap
+) -> tuple[pd.DataFrame, np.ndarray]:
+    """Build compact columns and align the matrix one replicate at a time."""
+    replicates = concept_map.replicate_weight_columns
+    selected = [*concept_map.columns.values(), *replicates]
+    parts: dict[str, list[pd.Series]] = {
+        name: [] for name in concept_map.columns
+    }
+    # Column-major storage keeps each gather contiguous. Quoted breaks
+    # reserve extra address space, but we touch only the logical rows.
+    matrix = np.empty((capacity, len(replicates)), dtype=np.float64, order="F")
+    start = 0
+    for raw in _read_columns(stream, selected):
+        stop = start + len(raw)
+        if stop > capacity:
+            raise ControlSourceUnavailable("annual file changed while reading")
+        for name, column in concept_map.columns.items():
+            parts[name].append(_chunk_column(raw[column], name, concept_map))
+        for index, column in enumerate(replicates):
+            weights = _parse_weights(raw[column])
+            matrix[start:stop, index] = _weights(weights, signed=True)
+        start = stop
+        del raw
+
+    columns = {}
+    extra = sorted(set(parts) - set(REQUIRED_CONCEPTS))
+    for name in (*REQUIRED_CONCEPTS, *extra):
+        values = pd.concat(parts.pop(name), ignore_index=True)
+        columns[name] = (
+            _integer_column(values, name) if name in _KEYS else values
+        )
+    frame = _sort_persons(pd.DataFrame(columns, copy=False))
+    if not frame.index.equals(pd.RangeIndex(start)):
+        order = frame.index.to_numpy()
+        for column in matrix[:start].T:
+            column[:] = column[order]
+    matrix.flags.writeable = False
+    return frame, matrix[:start]
 
 
 def read_acs_year(
@@ -489,7 +662,7 @@ def read_acs_year(
     expected_sha256: str,
     lock: ScoringLock | None = None,
 ) -> AcsYear:
-    """Check access, map and design before reading one pinned byte string."""
+    """Check access, map and design before opening one pinned file."""
     if type(file_kind) is str and file_kind == "five_year":
         raise FiveYearFileRefused("never read a pooled file")
     if type(file_kind) is not str or file_kind != "one_year":
@@ -519,33 +692,25 @@ def read_acs_year(
         expected_sha256
     ):
         raise ControlSourceUnavailable("supply the expected SHA-256")
+    expected = expected_sha256.lower()
     try:
-        content = Path(path).read_bytes()
+        with Path(path).open("rb") as stream:
+            capacity = _check_digest(stream, expected)
+            stream.seek(0)
+            tracked = _HashedInput(stream)
+            with TextIOWrapper(tracked, encoding="utf-8", newline="") as text:
+                try:
+                    frame, matrix = _parse_year(text, capacity, concept_map)
+                finally:
+                    tracked.verify(expected)
+    except ControlSourceUnavailable:
+        raise
     except (OSError, TypeError, ValueError, OverflowError) as exc:
         raise ControlSourceUnavailable("cannot read annual file") from exc
-    if hashlib.sha256(content).hexdigest() != expected_sha256.lower():
-        raise ControlSourceUnavailable("SHA-256 mismatch")
 
-    raw = _read_columns(content, [*concept_map.columns.values(), *replicates])
-    canonical = {}
-    for name, column in concept_map.columns.items():
-        values = raw[column]
-        if name in concept_map.codes:
-            table = concept_map.codes[name]
-            if not values.isin(table).all():
-                raise ControlSourceUnavailable(f"unknown code for {name}")
-            values = values.map(dict(table))
-            if name == "entry_year":
-                values = values.astype(object).mask(values == "", pd.NA)
-        if name == "person_weight":
-            values = _parse_weights(values)
-        canonical[name] = values
-    # Keep only one column's conversion buffer beside the dense matrix.
-    weights = np.empty((len(raw), len(replicates)), dtype=np.float64)
-    for index, column in enumerate(replicates):
-        weights[:, index] = _parse_weights(raw[column])
-    del raw, content
-    return AcsYear(year, pd.DataFrame(canonical), weights, design)
+    result = object.__new__(AcsYear)
+    result._store(year, frame, matrix, design)
+    return result
 
 
 Mask = list[bool] | tuple[bool, ...] | np.ndarray | pd.Series
