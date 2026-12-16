@@ -928,12 +928,16 @@ of `src/populace_dynamics/` outside `open_population/`: 302 modules at
     Plain types use names, attributes, subscripts of those, constants,
     tuples, lists and `|`. The rule checks syntax alone. It follows each
     string that spells an expression, including strings inside it, and
-    treats other strings as data. A string spells one if Python can read
-    it as one, so a final backslash keeps the newlines it continues onto.
+    treats other strings as data. Because the helper strips whitespace
+    and adds two newlines, it can flag `int()` followed by a backslash and
+    zero or one newline even though Python rejects both forms (a false
+    hit, never a miss).
     The rule flags a leading `*` even after whitespace because `typing`
-    rewrites it. It also flags a string too deep for the parser, and the
-    64th part (the hint plus 63 parsed strings), where the existing hint
-    checks can stop before reading another string.
+    rewrites it. It also flags the 64th part (the hint plus 63 parsed
+    strings, where the existing hint checks can stop) and strings that
+    raise `RecursionError` or `MemoryError` during parsing, but it treats
+    strings that raise `SyntaxError`, even at Python's nesting limit, as
+    unparseable text.
   - `member-introspection`: a dunder read on, or an introspection call
     such as `inspect.getmodule` or `getattr` on, a member of a module
     through which a class can be reached.

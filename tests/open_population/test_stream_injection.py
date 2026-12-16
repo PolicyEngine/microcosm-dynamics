@@ -4694,8 +4694,12 @@ def test_scan_messages_never_show_source_text():
 
 
 def test_every_kind_has_a_spelling():
-    """Each kind of hit is pinned by at least one invented spelling."""
-    kinds = {kind for _, kind in SPELLINGS.values()} | set(MARKERS.values())
+    """At least one invented spelling requests each kind of hit."""
+    kinds = {
+        hit
+        for text, kind in SPELLINGS.values()
+        for _, hit in _expected(text, kind)
+    }
     assert not SPECIFIC_KINDS & CATCH_ALL_KINDS
     assert kinds == SPECIFIC_KINDS | CATCH_ALL_KINDS
 
