@@ -307,6 +307,120 @@ def test_the_1999_cola_as_paid_ends_with_june_2001(death, tested):
     assert decision.applied
 
 
+@pytest.mark.parametrize(
+    "death, tested",
+    [
+        (YearMonth(1999, 12), ("109.60", "110.50")),
+        (YearMonth(1999, 11), ("107.10", "108.00")),
+    ],
+)
+def test_the_1999_cola_as_paid_starts_with_december_1999(death, tested):
+    """An invented 1934 birth: eligibility 1996, FRA January 1999.
+
+    $4,000 a year 1986-1994 and $5,680 in 1995, indexed to 1994: AIME 112,
+    PIA 100.80 (bend points $437/$2,635). $420 in 1999, the death year:
+    AIME 113, PIA 101.70, effective the death month. COLAs 2.9%, 2.1%,
+    1.3%, then 1999's. A December 1999 death takes 1999's as paid, 2.4%:
+    109.60 and 110.50, +$0.90, refused; the corrected 2.5% would give
+    109.70 and 110.70, applied. A November 1999 death takes no December
+    1999 COLA: 107.10 and 108.00, +$0.90, refused.
+    """
+    original, history = early_worker(1996, 1986, 1994)
+    history.update({1995: 5680, 1999: 420})
+    result = r.annual_recomputation(
+        original,
+        history,
+        1999,
+        F("100.80"),
+        PARAMS,
+        HISTORICAL_COLAS,
+        death_month=death,
+        fra_month=YearMonth(1999, 1),
+    )
+    assert result.effective_month == death
+    assert result.aime == 113
+    assert result.candidate_eligibility_pia == F("101.70")
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == tuple(
+        F(amount) for amount in tested
+    )
+    assert not decision.applied
+    assert result.eligibility_pia_in_force == F("100.80")
+
+
+@pytest.mark.parametrize(
+    "rate_2000, tested, applied",
+    [
+        ("2.5", ("109.70", "110.70"), True),
+        ("3.5", ("110.80", "111.70"), False),
+    ],
+)
+def test_the_1999_cola_as_paid_skips_eligibility_in_2000(
+    rate_2000, tested, applied
+):
+    """An invented 1938 birth: eligibility 2000, effective January 2001.
+
+    $4,000 a year 1990-1998 and $7,360 in 1999, indexed to 1998: AIME 119,
+    PIA 107.10 (bend points $531/$3,202). $420 in 2000: AIME 120, PIA
+    108.00. The only COLA is December 2000's; December 1999's precedes
+    eligibility and is never swapped. An invented 2.5% for December 2000
+    stands as given: 109.70 and 110.70, +$1.00, applied. The historical
+    3.5% gives 110.80 and 111.70, +$0.90, refused.
+    """
+    original, history = early_worker(2000, 1990, 1998)
+    history.update({1999: 7360, 2000: 420})
+    colas = HISTORICAL_COLAS | {2000: F(rate_2000)}
+    result = r.annual_recomputation(
+        original, history, 2000, F("107.10"), PARAMS, colas
+    )
+    assert result.effective_month == YearMonth(2001, 1)
+    assert (result.aime, result.candidate_eligibility_pia) == (120, F(108))
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == tuple(
+        F(amount) for amount in tested
+    )
+    assert decision.applied is applied
+
+
+def test_the_1999_cola_as_paid_follows_each_year_of_a_sequence():
+    """The $7,780 worker above, with $1 of pay in 2000 and in 2001.
+
+    AIME stays 120 and the candidate 108.00 against the 107.10 of record.
+    January 2000 takes 2.4%: 109.60 and 110.50, refused. January 2001 also
+    takes 2.4%, then 3.5%: 113.40 and 114.30, refused. January 2002 takes
+    the corrected 2.5%, 3.5% and 2.6%: 116.40 and 117.40, +$1.00,
+    applied. The carried base stays 107.10 until then and becomes 108.00.
+    """
+    original, history = early_worker(1999, 1989, 1997)
+    history.update({1998: 7780, 1999: 420, 2000: 1, 2001: 1})
+    results = r.recompute_sequence(
+        original,
+        history,
+        [1999, 2000, 2001],
+        F("107.10"),
+        PARAMS,
+        HISTORICAL_COLAS,
+    )
+    assert [v.effective_month for v in results] == [
+        YearMonth(2000, 1),
+        YearMonth(2001, 1),
+        YearMonth(2002, 1),
+    ]
+    assert [
+        (v.decision.pia_of_record, v.decision.candidate_pia) for v in results
+    ] == [
+        (F("109.60"), F("110.50")),
+        (F("113.40"), F("114.30")),
+        (F("116.40"), F("117.40")),
+    ]
+    assert [v.decision.applied for v in results] == [False, False, True]
+    assert [v.eligibility_pia_in_force for v in results] == [
+        F("107.10"),
+        F("107.10"),
+        F(108),
+    ]
+
+
 def test_invented_sub_dollar_fold_compares_against_pia_in_force():
     """35 years, original42000/420=100, PIA90.0; +420 =>101/90.9.
 

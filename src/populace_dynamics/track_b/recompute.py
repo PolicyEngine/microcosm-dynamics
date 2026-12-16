@@ -20,9 +20,14 @@ PIA arithmetic is exact 90/32/15 percent, dime-floored (415(a)(1), (i)).
 Each COLA is dime-floored using G's helper. RS 00605.501A settles the $1
 rule of 415(f)(4): compare the actual PIAs AFTER every COLA through the
 effective month, never whole-dollar benefits or eligibility-year PIAs.
-Those COLAs are the ones paid in the effective month: before July 2001,
-a history that holds December 1999's corrected 2.5% is tested on the 2.4%
-then paid (RS 00601.122 A). Any other rate is taken as given.
+Those COLAs are the ones paid in the effective month. SSA paid the
+December 1999 COLA at 2.4% through June 2001 and at the corrected 2.5% from
+July 2001, and the July 2001 increase reaches only eligibility years
+before 2000 (RS 00601.122 A, B). So where the eligibility year is 1999 or
+earlier and the effective month falls from December 1999 through June 2001,
+the $1 test takes December 1999's corrected 2.5% at 2.4%. Callers supply
+SSA's corrected history, with 2.5% for December 1999, for every effective
+month; the function swaps only that rate, and takes any other as given.
 Ordinary effectiveness is January following the earnings year; death-year
 earnings take effect in the month of death (415(f)(2)(D), CFR 404.282).
 The December processing described in Publication 05-10069 is not an
