@@ -134,6 +134,9 @@ PRODUCTION_SOURCE_PATHS = (
 )
 POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/artifacts.py"),
+    # The opt-in F1 tax calculation is outside the historical projection.
+    Path("src/populace_dynamics/section86.py"),
+    Path("src/populace_dynamics/tax_on_benefits.py"),
     Path("src/populace_dynamics/data/asec_firm_size.py"),
     Path("src/populace_dynamics/data/sipp_jobs.py"),
     Path("src/populace_dynamics/firms/banding.py"),
@@ -182,10 +185,12 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/open_population/events.py"),
     Path("src/populace_dynamics/open_population/exits.py"),
     Path("src/populace_dynamics/open_population/births.py"),
+    Path("src/populace_dynamics/open_population/acs_reader.py"),
     Path("src/populace_dynamics/open_population/schedule.py"),
     Path("src/populace_dynamics/open_population/harness.py"),
     Path("src/populace_dynamics/open_population/gates.py"),
     Path("src/populace_dynamics/open_population/streams.py"),
+    Path("src/populace_dynamics/open_population/conventions.py"),
     # The opt-in accounting-history validator is likewise unreachable.
     Path("src/populace_dynamics/engine/accounting_history.py"),
     # The opt-in identity transport is not imported by the historical reducer.
@@ -330,6 +335,9 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # nothing in the historical projection imports it.
     Path("src/populace_dynamics/track_b/gross_benefits.py"),
     Path("src/populace_dynamics/track_b/_provenance.py"),
+    # Insured status and QC accounting are opt-in statutory references.
+    Path("src/populace_dynamics/track_b/insured_status.py"),
+    Path("src/populace_dynamics/track_b/_insured_status_qc.py"),
     # R2 statutory payment mechanics also stay outside birth evidence.
     Path("src/populace_dynamics/track_b/ret_grace.py"),
     Path("src/populace_dynamics/track_b/ret_ledger.py"),
@@ -379,6 +387,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # it.
     Path("src/populace_dynamics/bridge/__init__.py"),
     Path("src/populace_dynamics/bridge/policyengine_us.py"),
+    Path("src/populace_dynamics/bridge/policyengine_us_named.py"),
     Path("src/populace_dynamics/bridge/depletion_cut.py"),
     Path("src/populace_dynamics/bridge/depletion_cut_population.py"),
     Path("src/populace_dynamics/bridge/depletion_cut_population_child.py"),
@@ -469,6 +478,24 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # imports them.
     Path("src/populace_dynamics/data/sipp_income.py"),
     Path("src/populace_dynamics/data/sipp_income_registry.py"),
+    # Registration 18's opt-in COLA layer is outside the historical reducer.
+    Path("src/populace_dynamics/acola_track/__init__.py"),
+    Path("src/populace_dynamics/acola_track/config.py"),
+    Path("src/populace_dynamics/acola_track/nulls.py"),
+    Path("src/populace_dynamics/acola_track/runner.py"),
+    Path("src/populace_dynamics/acola_track/statistics.py"),
+    # The opt-in SSI parameter projection (SSI1) and the reader of its
+    # captures; nothing in the historical projection imports them.
+    Path("src/populace_dynamics/income_resources/ssi/parameter_evidence.py"),
+    Path("src/populace_dynamics/income_resources/ssi/parameters.py"),
+    # The income-and-resources retirement-plan rules (WP2) are opt-in
+    # statutory references; nothing in the historical projection imports
+    # them.
+    Path("src/populace_dynamics/income_resources/contribution_limits.py"),
+    Path("src/populace_dynamics/income_resources/early_distribution.py"),
+    Path("src/populace_dynamics/income_resources/pension_cola.py"),
+    Path("src/populace_dynamics/income_resources/retirement_resources.py"),
+    Path("src/populace_dynamics/income_resources/retirement_rules.py"),
 )
 POST_REVIEW_SHARED_SOURCE_BLOBS = {
     Path(

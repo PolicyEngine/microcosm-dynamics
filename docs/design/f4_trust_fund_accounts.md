@@ -5,11 +5,12 @@
 The engine rolls caller-supplied annual flows forward. It reads no files,
 projects no flows and imports only the standard library. All fixtures are
 INVENTED. The engine makes no population, national-total, calibration or
-projection claim and describes no actual fund or year. This implements the
-accounting-conformance scope in the supplied design extract, line 375.
-Lines 930–932 limit publication to invented-flow tests and a later arithmetic
-replication; this change publishes only invented-flow tests. It publishes no
-long-horizon financing estimate and makes no admission claim.
+projection claim and describes no actual fund or year. It implements the
+accounting-conformance scope that the [design](mortality_groups_financing.md)
+sets for F4 in section 3.2. Until F5 is admitted, rule F of the design's kill
+criteria (section 8) lets F4's accounts publish only invented-flow tests and an
+arithmetic replication. This change publishes only invented-flow tests. It
+publishes no long-horizon financing estimate and makes no admission claim.
 
 Summarized rates, trust-fund ratios, the actuarial balance and any definition
 “as the Trustees Report defines” remain out of scope. A later change needs a
@@ -22,7 +23,9 @@ cleared definitions extract for them. This note supplies no formula for them.
 - `AnnualFlow(fund, year, noninterest_income, scheduled_cost)` accepts `OASI`
   or `DI`, a built-in integer year and non-negative built-in integer cents.
 - `AnnualRate(year, rate)` accepts a built-in integer year and a non-negative
-  `fractions.Fraction`. Each year's rate applies to both funds.
+  `fractions.Fraction`. Each year's rate applies to both funds. The engine
+  rebuilds each rate from plain integers, because a NumPy integer inside a
+  `Fraction` keeps fixed-width arithmetic.
 - `AccountRow(fund, year, path, opening_reserves, noninterest_income,
   interest, scheduled_cost, cost_paid, shortfall, closing_reserves)` records
   every money field as a `Fraction` of cents. `path` names `scheduled` or
@@ -46,6 +49,7 @@ The caller supplies exactly `OASI` and `DI` opening reserves, non-negative
 integer cents. Both funds must cover the same nonempty contiguous range;
 rates must cover exactly that range. Iterables may arrive in any order and
 may be generators. The engine sorts by year and does not mutate inputs.
+The engine reads each input once and works from that copy.
 Constructing a record stores values; `account_funds` validates them.
 
 `rows` contains six rows per year: scheduled OASI, DI, `OASDI_combined`,
@@ -128,7 +132,7 @@ years. A later source-based definition may replace this choice.
 
 ## Statutory context and choices
 
-The supplied plain text of 42 U.S.C. 401 provides the legal context:
+The text of 42 U.S.C. 401 provides the legal context:
 
 - Subsection (a) creates the OASI trust fund and specifies amounts credited
   to it. The caller supplies its income; the engine derives no tax flow.
@@ -141,8 +145,9 @@ The supplied plain text of 42 U.S.C. 401 provides the legal context:
   this note claims neither as a Trustees method and models no securities.
 - Subsection (f) credits interest and redemption or sale proceeds to the
   fund holding the obligations, respectively. The separate paths credit
-  interest to each originating account. The engine models no securities transactions; callers must avoid treating
-  redemption of existing principal as new income.
+  interest to each originating account. The engine models no securities
+  transactions; callers must avoid treating redemption of existing principal as
+  new income.
 - Subsection (h) directs specified disability benefits to DI and the other
   covered benefits to OASI. The separate payable accounts respect fund
   separation. `OASDI_combined` is an analytical pooling scenario, not an

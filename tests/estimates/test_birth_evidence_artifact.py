@@ -67,6 +67,8 @@ def test_reducer_input_identity_matches_reviewed_branch():
 def test_post_review_sources_are_outside_historical_reducer_identity():
     assert reducer.POST_REVIEW_SOURCE_EXCLUSIONS == (
         Path("src/populace_dynamics/artifacts.py"),
+        Path("src/populace_dynamics/section86.py"),
+        Path("src/populace_dynamics/tax_on_benefits.py"),
         Path("src/populace_dynamics/data/asec_firm_size.py"),
         Path("src/populace_dynamics/data/sipp_jobs.py"),
         Path("src/populace_dynamics/firms/banding.py"),
@@ -105,10 +107,12 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/open_population/events.py"),
         Path("src/populace_dynamics/open_population/exits.py"),
         Path("src/populace_dynamics/open_population/births.py"),
+        Path("src/populace_dynamics/open_population/acs_reader.py"),
         Path("src/populace_dynamics/open_population/schedule.py"),
         Path("src/populace_dynamics/open_population/harness.py"),
         Path("src/populace_dynamics/open_population/gates.py"),
         Path("src/populace_dynamics/open_population/streams.py"),
+        Path("src/populace_dynamics/open_population/conventions.py"),
         Path("src/populace_dynamics/engine/accounting_history.py"),
         Path("src/populace_dynamics/person_identity.py"),
         Path("src/populace_dynamics/forward_earnings_history.py"),
@@ -194,6 +198,8 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/track_b/reconstructed.py"),
         Path("src/populace_dynamics/track_b/gross_benefits.py"),
         Path("src/populace_dynamics/track_b/_provenance.py"),
+        Path("src/populace_dynamics/track_b/insured_status.py"),
+        Path("src/populace_dynamics/track_b/_insured_status_qc.py"),
         Path("src/populace_dynamics/track_b/ret_grace.py"),
         Path("src/populace_dynamics/track_b/ret_ledger.py"),
         Path("src/populace_dynamics/track_b/arf.py"),
@@ -226,6 +232,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("scripts/u2_u1_differential.py"),
         Path("src/populace_dynamics/bridge/__init__.py"),
         Path("src/populace_dynamics/bridge/policyengine_us.py"),
+        Path("src/populace_dynamics/bridge/policyengine_us_named.py"),
         Path("src/populace_dynamics/bridge/depletion_cut.py"),
         Path("src/populace_dynamics/bridge/depletion_cut_population.py"),
         Path("src/populace_dynamics/bridge/depletion_cut_population_child.py"),
@@ -301,6 +308,20 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/income_resources/coverage_rules.py"),
         Path("src/populace_dynamics/data/sipp_income.py"),
         Path("src/populace_dynamics/data/sipp_income_registry.py"),
+        Path("src/populace_dynamics/acola_track/__init__.py"),
+        Path("src/populace_dynamics/acola_track/config.py"),
+        Path("src/populace_dynamics/acola_track/nulls.py"),
+        Path("src/populace_dynamics/acola_track/runner.py"),
+        Path("src/populace_dynamics/acola_track/statistics.py"),
+        Path(
+            "src/populace_dynamics/income_resources/ssi/parameter_evidence.py"
+        ),
+        Path("src/populace_dynamics/income_resources/ssi/parameters.py"),
+        Path("src/populace_dynamics/income_resources/contribution_limits.py"),
+        Path("src/populace_dynamics/income_resources/early_distribution.py"),
+        Path("src/populace_dynamics/income_resources/pension_cola.py"),
+        Path("src/populace_dynamics/income_resources/retirement_resources.py"),
+        Path("src/populace_dynamics/income_resources/retirement_rules.py"),
     )
     assert reducer.POST_REVIEW_SHARED_SOURCE_BLOBS == {
         Path(
@@ -436,6 +457,8 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "populace_dynamics.track_b.reconstructed",
         "populace_dynamics.track_b.gross_benefits",
         "populace_dynamics.track_b._provenance",
+        "populace_dynamics.track_b.insured_status",
+        "populace_dynamics.track_b._insured_status_qc",
         "populace_dynamics.track_b.ret_grace",
         "populace_dynamics.track_b.ret_ledger",
         "populace_dynamics.track_b.arf",
@@ -606,6 +629,8 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "populace_dynamics.income_resources.ssi._child",
         "populace_dynamics.income_resources.ssi.contract",
         "populace_dynamics.income_resources.ssi.dataset_worker",
+        "populace_dynamics.income_resources.ssi.parameter_evidence",
+        "populace_dynamics.income_resources.ssi.parameters",
         "populace_dynamics.income_resources.ssi.pinning",
         "populace_dynamics.income_resources.ssi.records",
         "populace_dynamics.income_resources.ssi.runner",
@@ -635,6 +660,20 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "birth-evidence reducer: "
         f"{sorted(sipp_income_modules & reachable)}"
     )
+    income_resources_modules = {
+        "populace_dynamics.income_resources",
+        "populace_dynamics.income_resources.contribution_limits",
+        "populace_dynamics.income_resources.early_distribution",
+        "populace_dynamics.income_resources.pension_cola",
+        "populace_dynamics.income_resources.retirement_resources",
+        "populace_dynamics.income_resources.retirement_rules",
+    }
+    assert income_resources_modules.issubset(module_paths)
+    assert income_resources_modules.isdisjoint(reachable), (
+        "the opt-in income-and-resources modules became reachable from "
+        "the birth-evidence reducer: "
+        f"{sorted(income_resources_modules & reachable)}"
+    )
     assert graph_exclusions.isdisjoint(reachable), (
         "opt-in graph modules became reachable from the birth-evidence "
         f"reducer: {sorted(graph_exclusions & reachable)}"
@@ -653,6 +692,20 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
     }
     assert entrant_modules.issubset(module_paths)
     assert entrant_modules.isdisjoint(reachable)
+    # The set grows by itself, so a new part's module gets this check unasked.
+    open_population_modules = {
+        name
+        for name in module_paths
+        if name == "populace_dynamics.open_population"
+        or name.startswith("populace_dynamics.open_population.")
+    }
+    assert (
+        "populace_dynamics.open_population.harness" in open_population_modules
+    )
+    assert open_population_modules.isdisjoint(reachable), (
+        "the opt-in open-population package became reachable from the "
+        f"birth-evidence reducer: {sorted(open_population_modules & reachable)}"
+    )
     history_modules = {
         "populace_dynamics.person_identity",
         "populace_dynamics.forward_earnings_history",
@@ -741,6 +794,15 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "the opt-in Track A assembly became reachable from the "
         f"birth-evidence reducer: {sorted(track_a_modules & reachable)}"
     )
+    acola_modules = {"populace_dynamics.acola_track"} | {
+        f"populace_dynamics.acola_track.{name}"
+        for name in ("config", "nulls", "runner", "statistics")
+    }
+    assert acola_modules.issubset(module_paths)
+    assert acola_modules.isdisjoint(reachable), (
+        "the opt-in Registration 18 assembly became reachable from the "
+        f"birth-evidence reducer: {sorted(acola_modules & reachable)}"
+    )
     fra68_modules = {"populace_dynamics.fra68_track"} | {
         f"populace_dynamics.fra68_track.{name}"
         for name in ("benefits", "config", "reform", "runner")
@@ -817,6 +879,17 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "the opt-in Track M layer became reachable from the "
         f"birth-evidence reducer: {sorted(track_m_modules & reachable)}"
     )
+
+
+def test_every_open_population_module_is_an_exact_exclusion():
+    """A module the tuple misses fails here by name."""
+    package = ROOT / "src" / "populace_dynamics" / "open_population"
+    modules = {
+        path.relative_to(ROOT) for path in sorted(package.rglob("*.py"))
+    }
+    assert Path("src/populace_dynamics/open_population/harness.py") in modules
+    missing = modules - set(reducer.POST_REVIEW_SOURCE_EXCLUSIONS)
+    assert not missing, sorted(missing)
 
 
 def test_reducer_accepts_explicit_unresolved_upstream_boundary():
