@@ -773,8 +773,11 @@ def read_frame(
     and a token passed with such a file is not checked.
 
     The whole file, including every column, stays in memory during the
-    call. Peak memory is about the file size plus the tables. HDF5 decodes
-    only the requested fields. Each call hashes and parses the same bytes,
+    call. HDF5 decodes only the requested fields. Peak memory is the
+    file's bytes, plus those fields as read, plus the arrays made while the
+    two tables are built. For an invented file with the pinned frame's row
+    counts and size, that came to about 2.7 times the file's size, so allow
+    for about three times. Each call hashes and parses the same bytes,
     up to ``MAX_FRAME_BYTES``. Both tables must be stored in those bytes.
     Concurrent writes during the initial read can yield a mixed snapshot.
     The digest identifies bytes only. A modified copy of the pinned file
