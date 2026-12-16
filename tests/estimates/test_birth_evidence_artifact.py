@@ -106,6 +106,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/open_population/errors.py"),
         Path("src/populace_dynamics/open_population/events.py"),
         Path("src/populace_dynamics/open_population/exits.py"),
+        Path("src/populace_dynamics/open_population/exit_law.py"),
         Path("src/populace_dynamics/open_population/births.py"),
         Path("src/populace_dynamics/open_population/acs_reader.py"),
         Path("src/populace_dynamics/open_population/acs_bridge.py"),
