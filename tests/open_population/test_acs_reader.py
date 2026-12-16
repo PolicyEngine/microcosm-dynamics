@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import ast
+import builtins
 import csv
 import hashlib
 import io
 import math
+import os
 import sys
 from dataclasses import replace
 from inspect import Parameter, signature
@@ -183,19 +185,42 @@ def guarded_path(tmp_path, monkeypatch, request):
     path = tmp_path / "absent.csv"
     assert not path.exists()
 
-    def guard(method):
-        def checked(self, *args, **kwargs):
-            if self == path:
-                pytest.fail(
-                    f"ineligible request called Path.{method.__name__}"
-                )
-            return method(self, *args, **kwargs)
+    def guard(name, call):
+        def checked(target, *args, **kwargs):
+            if isinstance(target, (str, Path)) and Path(target) == path:
+                pytest.fail(f"ineligible request called {name}")
+            return call(target, *args, **kwargs)
 
         return checked
 
-    for method in ("stat", "open", "read_bytes"):
-        monkeypatch.setattr(Path, method, guard(getattr(Path, method)))
+    # Path.exists reaches os.stat without Path.stat, so guard what they share.
+    for owner, name in (
+        (os, "stat"),
+        (os, "lstat"),
+        (os, "open"),
+        (io, "open"),
+        (builtins, "open"),
+    ):
+        call = guard(f"{owner.__name__}.{name}", getattr(owner, name))
+        monkeypatch.setattr(owner, name, call)
     return request.param(path)
+
+
+@pytest.mark.parametrize(
+    "probe",
+    (
+        lambda path: Path(path).exists(),
+        lambda path: Path(path).stat(),
+        lambda path: Path(path).is_symlink(),
+        lambda path: Path(path).read_bytes(),
+        lambda path: os.path.getsize(path),
+        lambda path: open(path, "rb"),
+        lambda path: os.open(path, os.O_RDONLY),
+    ),
+)
+def test_path_guard_sees_every_kind_of_access(guarded_path, probe):
+    with pytest.raises(pytest.fail.Exception, match="ineligible request"):
+        probe(guarded_path)
 
 
 def test_order_of_refusals_on_a_missing_path(guarded_path):
