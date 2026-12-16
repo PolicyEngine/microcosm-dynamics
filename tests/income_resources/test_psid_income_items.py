@@ -682,6 +682,9 @@ def test_every_listed_code_reads_as_its_meaning():
         "$997 or more",
         "DK",
         "Amount",
+        "None of the above",
+        "One month or less",
+        "Before May",
     ],
 )
 def test_answer_in_words_cannot_pass_as_a_number(INVENTED_path, text):
