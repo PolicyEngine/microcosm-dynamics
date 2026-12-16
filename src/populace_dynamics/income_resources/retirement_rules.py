@@ -11,13 +11,35 @@ unresolved choices and balances a float can't hold exactly raise.
 
 Coverage: distribution years 2003 onward under the captured law, owner
 ages 0--120, table owner ages 70--120 before 2022 (72--120 thereafter),
-and Joint spouse ages 0--120. These functions take no input that would
-reveal the cases below, so callers must exclude them:
+and Joint spouse ages 0--120. The functions compute an owner's ordinary
+lifetime RMD. It is zero before the first distribution year, while
+continued work postpones that year, for an exempt account and in a year
+Congress waived. Otherwise it is the prior year-end balance divided by the
+table's factor, up to the balance on the distribution date. The functions
+take no input that would reveal a case where Treasury's rules set the
+amount any other way, so callers must exclude every such case. We found
+these in the regulations, and others may exist:
 
 * beneficiaries' accounts, special pre-1987 403(b) balances, and any
   plan share a court split off for a former spouse or other payee in a
   qualified domestic relations order (26 CFR 1.401(a)(9)-8(d)(2); A-6(b)
   of TD 8987's version);
+* an IRA for the year its owner dies, if the surviving spouse elects that
+  year to treat it as their own. Treasury counts some contributions to the
+  IRA as that election. For that year, the spouse owes only the unpaid part
+  of the deceased owner's RMD on that IRA (26 CFR 1.408-8(c)(2) and (3);
+  A-5 of TD 8987's version);
+* any employee benefit that still follows a pre-1984 election under section
+  242(b)(2) of the Tax Equity and Fiscal Responsibility Act. After the
+  employee revokes one, callers exclude the benefit while the plan owes a
+  catch-up distribution. A receiving plan may honor the election after a
+  merger if the employee didn't choose the transfer and the plan accounts
+  for the amount separately (26 CFR 1.401(a)(9)-8(h); A-13 to A-16 of TD
+  8987's version);
+* a governmental plan that follows its own reasonable, good-faith reading
+  of section 401(a)(9) where that reading gives another amount (26 CFR
+  1.401(a)(9)-1(a)(3); A-2(d) in the April 1, 2023 edition; and
+  1.403(b)-6(e)(8) for a 403(b) contract in such a plan);
 * DB annuities, QLACs, and any other contract or account whose amount
   depends on an annuity: a contract that already pays one, an account
   from which the owner bought one, and an account the owner elects to
@@ -36,7 +58,12 @@ reveal the cases below, so callers must exclude them:
   balance before the transfer, including a first amount deferred to
   April 1 (26 CFR 1.401(a)(9)-7(c)(1) and (e), 1.403(b)-6(e)(2) and
   1.408-8(d)(4); A-3, A-5 and A-8 of TD 8987's versions). The function
-  returns too little if the balance left is less than that amount.
+  returns too little if the balance left falls short of that amount.
+
+A pre-1987 balance keeps that status after a direct transfer to another
+403(b) contract only if the receiving issuer keeps the required records. If
+it doesn't, or if the owner rolls the balance over instead, callers include
+the amount (26 CFR 1.403(b)-6(e)(6)(ii) and (iv)).
 
 Callers pass one balance per call: one IRA's, one 403(b) contract's, or
 an employee's combined balance under one other plan. Treasury requires a
@@ -302,9 +329,10 @@ def required_minimum_distribution(
 ) -> float:
     """Return the float nearest the owner's exact obligation for the year.
 
-    Before calling, exclude the cases the module docstring lists. This
-    function takes no vesting, annuity, transfer or court-order history,
-    so for those cases it can return a wrong amount without an error.
+    Before calling, exclude the cases the module docstring describes. This
+    function takes no history of vesting, annuities, transfers, court
+    orders, pre-1984 elections or a spouse's death, so for those cases it
+    can return a wrong amount without an error.
 
     Treasury never lets the amount exceed the entire account balance on
     the date of the distribution (26 CFR 1.401(a)(9)-5(a)(1); A-1(a) of

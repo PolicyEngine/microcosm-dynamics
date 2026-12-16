@@ -2,9 +2,30 @@
 
 This rule covers ordinary owner-held IRA and employer DC balances for
 distribution years from 2003 under the captured law. It excludes inherited
-accounts, special pre-1987 403(b) balances, DB annuities and QLACs. It also
-excludes four cases that depend on facts the functions don't take as input:
+accounts, special pre-1987 403(b) balances, DB annuities and QLACs. The
+functions return zero before the first distribution year, while continued work
+postpones that year, for an exempt account and in a year Congress waived.
+Otherwise they divide the prior year-end balance by the table's factor, up to
+the balance on the distribution date. They take no input that would reveal a
+case where Treasury's rules set the amount any other way, so the caller
+excludes every such case. We found these in the regulations, and others may
+exist:
 
+- An IRA for the year its owner dies, if the surviving spouse elects that year
+  to treat it as their own. Treasury counts some contributions to the IRA as
+  that election. For that year, the spouse owes only the unpaid part of the
+  deceased owner's RMD on that IRA (26 CFR 1.408-8(c)(2) and (3); A-5 of TD
+  8987's version).
+- An employee benefit that still follows a pre-1984 election under section
+  242(b)(2) of the Tax Equity and Fiscal Responsibility Act. After the employee
+  revokes one, the caller excludes the benefit while the plan owes a catch-up
+  distribution. A receiving plan may honor the election after a merger if the
+  employee didn't choose the transfer and the plan accounts for the amount
+  separately (26 CFR 1.401(a)(9)-8(h); A-13 to A-16 of TD 8987's version).
+- A governmental plan that follows its own reasonable, good-faith reading of
+  section 401(a)(9) where that reading gives another amount (26 CFR
+  1.401(a)(9)-1(a)(3); A-2(d) in the April 1, 2023 edition; and
+  1.403(b)-6(e)(8) for a 403(b) contract in such a plan).
 - A plan share that a court split off for a former spouse or other payee in a
   qualified domestic relations order. Treasury treats it as a separate account
   that the plan can't combine with the employee's others (26 CFR
@@ -28,7 +49,12 @@ excludes four cases that depend on facts the functions don't take as input:
   amount figured on the balance before the transfer, including a first amount
   deferred to April 1 (26 CFR 1.401(a)(9)-7(c)(1) and (e), 1.403(b)-6(e)(2)
   and 1.408-8(d)(4); A-3, A-5 and A-8 of TD 8987's versions). The function
-  returns too little if the balance left is less than that amount.
+  returns too little if the balance left falls short of that amount.
+
+A pre-1987 balance keeps that status after a direct transfer to another 403(b)
+contract only if the receiving issuer keeps the required records. If it
+doesn't, or if the owner rolls the balance over instead, the caller includes
+the amount (26 CFR 1.403(b)-6(e)(6)(ii) and (iv)).
 
 The caller supplies the adjusted prior year-end balance and the balance on
 the distribution date. The adjustments include a rollover or transfer that
