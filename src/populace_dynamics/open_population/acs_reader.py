@@ -1,11 +1,12 @@
 """Read a pinned one-year ACS person file for demography or education.
 
-OP3 uses 2010–2014, including OP5's 2013 start. OP7 and OP8 score
-2019 (docs/design/open_population.md:163,165,167–168,186,299,302,304).
-Follow docs/design/open_population.md:362,446,471 for scoring, ordering
-and pinning (ruling d1925). The other years serve the mortality lane's
-education model. Its test will score 2022, so nobody reads 2022 until
-that test has a named gate, or 2018 until its score is recorded.
+OP3 uses 2010–2014, including OP5's 2013 start. OP7 and OP8 score 2019
+(docs/design/open_population.md §§3.1–3.2 and §4, gate_imm, gate_pop
+and gate_entrant_earn). Follow §5.4 (OP3), §7 (order invariance) and
+§8 (CONTROL_SOURCE_UNAVAILABLE) for scoring, ordering and pinning
+(ruling d1925). The other years serve the mortality lane's education model.
+Its test will score 2022, so nobody reads 2022 until that test has a named
+gate, or 2018 until its score is recorded.
 
 Callers declare the year and file kind truthfully, supply the capture's
 SHA-256, concept map and replicate design, and use a frozen scoring lock
@@ -14,13 +15,20 @@ its own gates in ACS_HOLDOUT_GATES. We check these declarations and the
 bytes. The gate's owner checks that the lock's record exists and is
 locked before any read, and that the file is scored once.
 
-This reader accepts no callbacks and assumes ordinary, stable inputs and
-seekable local files. Hash the file before parsing, then hash the same
-open file again as we parse. Reject a different second digest. Keep the
-selected person columns and one replicate matrix. The physical line count
-bounds its rows, so quoted breaks can reserve extra address space. Limit
-each parsing chunk by row and character counts between complete CSV
-records. A single header or record must fit in memory.
+The reader returns a result only if the parser read the file to its end
+and the SHA-256 of exactly the bytes it read equals the pin. We check the
+pin before parsing, then hash the same open file as we parse. Only a parse
+failure before the first EOF calls for hashing the unread tail.
+
+We rebuild the map and design before using them. Both construction paths
+store the validated design, and each variance calculation uses a fresh
+validated design with a binary64 factor.
+
+This reader accepts no callbacks and assumes ordinary inputs and seekable
+local files. Keep the selected person columns and one replicate matrix.
+The physical line count bounds its rows, so quoted breaks can reserve
+extra address space. Limit each parsing chunk by row and character counts
+between complete CSV records. A single header or record must fit in memory.
 
 Use rectangular UTF-8 CSV with unique named columns. Each field, including
 an undeclared one, may contain up to csv.field_size_limit() characters.
@@ -54,7 +62,7 @@ import hashlib
 import math
 import re
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from io import BufferedIOBase, StringIO, TextIOWrapper
@@ -149,12 +157,14 @@ def _integer(value: object) -> bool:
     )
 
 
-def _check_source(source: object, refusal: type[OpenPopulationError]) -> None:
-    """Rerun the source's own checks, in case a caller skipped them."""
+def _validated_source(
+    source: object, refusal: type[OpenPopulationError]
+) -> ConventionSource:
+    """Rebuild the source so the caller cannot change the stored record."""
     if type(source) is not ConventionSource:
         raise refusal("supply a ConventionSource")
     try:
-        replace(source)
+        return replace(source)
     except (AttributeError, TypeError, ValueError) as exc:
         raise refusal("incomplete ConventionSource") from exc
 
@@ -200,7 +210,7 @@ class ConceptMap:
     source: ConventionSource
 
     def __post_init__(self) -> None:
-        _check_source(self.source, InvalidConceptMap)
+        source = _validated_source(self.source, InvalidConceptMap)
         if not _integer(self.year):
             raise InvalidConceptMap("supply an integer map year")
         if not isinstance(self.columns, Mapping) or not isinstance(
@@ -234,6 +244,7 @@ class ConceptMap:
                 ):
                     raise InvalidConceptMap("empty canonical value")
             codes[concept] = MappingProxyType(translations)
+        object.__setattr__(self, "source", source)
         object.__setattr__(self, "year", int(self.year))
         object.__setattr__(self, "columns", MappingProxyType(columns))
         object.__setattr__(self, "codes", MappingProxyType(codes))
@@ -249,19 +260,20 @@ class ReplicateDesign:
     source: ConventionSource
 
     def __post_init__(self) -> None:
-        _check_source(self.source, InvalidReplicateDesign)
+        source = _validated_source(self.source, InvalidReplicateDesign)
         if not _integer(self.count) or self.count <= 0:
             raise InvalidReplicateDesign("supply a positive integer count")
         factor = _real(self.factor, InvalidReplicateDesign)
         if factor <= 0:
             raise InvalidReplicateDesign("supply a positive factor")
+        object.__setattr__(self, "source", source)
         object.__setattr__(self, "count", int(self.count))
         object.__setattr__(self, "factor", factor)
 
 
 @dataclass(frozen=True, slots=True)
 class ScoringLock:
-    """Identify a gate and its frozen scoring record (design §5.4)."""
+    """Identify a gate and its frozen scoring record (design §5.4, OP3)."""
 
     gate: str
     frozen_sha256: str
@@ -271,8 +283,8 @@ class ScoringLock:
         self._validate()
 
     def _validate(self) -> None:
-        _check_source(self.source, HoldoutReadRefused)
-        self.source.require_frozen(HoldoutReadRefused, "scoring")
+        source = _validated_source(self.source, HoldoutReadRefused)
+        source.require_frozen(HoldoutReadRefused, "scoring")
         if not _named(self.gate) or not (
             type(self.frozen_sha256) is str
             and _SHA256.fullmatch(self.frozen_sha256)
@@ -280,15 +292,17 @@ class ScoringLock:
             raise HoldoutReadRefused("name a gate and its frozen SHA-256")
 
 
-def _check_count(design: ReplicateDesign, count: int) -> None:
+def _validated_design(design: ReplicateDesign, count: int) -> ReplicateDesign:
+    """Return the design whose normalized fields passed validation."""
     if type(design) is not ReplicateDesign:
         raise InvalidReplicateDesign("supply a ReplicateDesign")
     try:
-        replace(design)  # Rerun the constructor's checks.
-    except AttributeError as exc:
+        design = replace(design)
+    except (AttributeError, TypeError) as exc:
         raise InvalidReplicateDesign("incomplete design") from exc
     if design.count != count:
         raise InvalidReplicateDesign("supply a design matching the replicates")
+    return design
 
 
 def _parse_integer(token: str) -> int:
@@ -455,7 +469,7 @@ class AcsYear:
             or len(replicate_weights) != len(frame)
         ):
             raise InvalidReplicateDesign("supply a row per person")
-        _check_count(design, replicate_weights.shape[1])
+        design = _validated_design(design, replicate_weights.shape[1])
         # Advanced indexing copies even an already sorted matrix.
         weights = _weights(replicate_weights, signed=True)
         weights = weights[frame.index.to_numpy()]
@@ -531,21 +545,28 @@ class _HashedInput(BufferedIOBase):
         self.stream = stream
         self.digest = hashlib.sha256()
         self.nul = False
+        self.eof = False
 
     def readable(self) -> bool:
         return True
 
     def read1(self, size: int = -1) -> bytes:
+        if self.eof or size == 0:
+            return b""
         block = self.stream.read(_BLOCK_BYTES if size < 0 else size)
+        if not block:
+            self.eof = True
+            return block
         self.digest.update(block)
         self.nul |= b"\x00" in block
         return block
 
-    def verify(self, expected: str) -> None:
-        """Check even the unread tail after a CSV or conversion refusal."""
-        while self.read1(_BLOCK_BYTES):
-            pass
-        if self.digest.hexdigest() != expected:
+    def verify(self, expected: str, *, parsed: bool) -> None:
+        """Distinguish a changed file from an early parsing failure."""
+        if not parsed and not self.eof:
+            while self.read1(_BLOCK_BYTES):
+                pass
+        if not self.eof or self.digest.hexdigest() != expected:
             raise ControlSourceUnavailable("annual file changed while reading")
         if self.nul:
             raise ControlSourceUnavailable("unexpected NUL in CSV")
@@ -714,12 +735,19 @@ def read_acs_year(
             lock.gate not in ACS_HOLDOUT_GATES[year]
         ):
             raise HoldoutReadRefused("this gate does not score the holdout")
-    if type(concept_map) is not ConceptMap or concept_map.year != year:
+    if type(concept_map) is not ConceptMap:
+        raise InvalidConceptMap("supply a ConceptMap")
+    try:
+        concept_map = replace(concept_map)
+    except (AttributeError, TypeError) as exc:
+        raise InvalidConceptMap("incomplete concept map") from exc
+    if concept_map.year != year:
         raise InvalidConceptMap("supply the requested year's map")
     if not set(REQUIRED_CONCEPTS).issubset(concept_map.columns):
         raise InvalidConceptMap("map every required concept")
-    replicates = concept_map.replicate_weight_columns
-    _check_count(design, len(replicates))
+    design = _validated_design(
+        design, len(concept_map.replicate_weight_columns)
+    )
 
     if type(expected_sha256) is not str or not _SHA256.fullmatch(
         expected_sha256
@@ -732,10 +760,12 @@ def read_acs_year(
             stream.seek(0)
             tracked = _HashedInput(stream)
             with TextIOWrapper(tracked, encoding="utf-8", newline="") as text:
+                parsed = False
                 try:
                     frame, matrix = _parse_year(text, capacity, concept_map)
+                    parsed = True
                 finally:
-                    tracked.verify(expected)
+                    tracked.verify(expected, parsed=parsed)
     except ControlSourceUnavailable:
         raise
     except (OSError, TypeError, ValueError, OverflowError) as exc:
@@ -801,7 +831,16 @@ def replicate_variance(
         )
     ):
         raise InvalidAcsEstimate("supply a vector of replicate estimates")
-    _check_count(design, len(replicate_estimates))
+    design = _validated_design(design, len(replicate_estimates))
+    return _variance(estimate, replicate_estimates, design)
+
+
+def _variance(
+    estimate: float,
+    replicate_estimates: Iterable[float],
+    design: ReplicateDesign,
+) -> float:
+    """Apply the validated design to the matching replicate estimates."""
     center = _real(estimate, InvalidAcsEstimate)
     squares = []
     for value in replicate_estimates:
@@ -825,8 +864,9 @@ def weighted_total_with_variance(
 ) -> tuple[float, float]:
     """Use the same selection for the main and each replicate estimate."""
     selected = _selection(acs, mask)
+    design = _validated_design(acs.design, acs._replicate_weights.shape[1])
     estimate = _sum(acs._persons["person_weight"].to_numpy(), selected)
     replicates = [
         _sum(column, selected) for column in acs._replicate_weights.T
     ]
-    return estimate, replicate_variance(estimate, replicates, acs.design)
+    return estimate, _variance(estimate, replicates, design)

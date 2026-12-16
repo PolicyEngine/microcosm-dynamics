@@ -155,7 +155,7 @@ def _serve(monkeypatch, path, first, second):
 def test_reads_declared_text_once_and_aligns_people_and_replicates(
     tmp_path, monkeypatch
 ):
-    """Pin §§3.1 and 7 at docs/design/open_population.md:163,165,446."""
+    """Check docs/design/open_population.md §3.1 (OP3, OP5) and §7 order."""
     content = _csv()
     path = tmp_path / "invented.csv"
     stream = _serve(monkeypatch, path, content, content)
@@ -230,6 +230,7 @@ def guarded_path(tmp_path, monkeypatch, request):
 
     # Path.exists reaches os.stat without Path.stat, so guard what they share.
     for owner, name in (
+        (os, "access"),
         (os, "stat"),
         (os, "lstat"),
         (os, "open"),
@@ -248,6 +249,7 @@ def guarded_path(tmp_path, monkeypatch, request):
         lambda path: Path(path).stat(),
         lambda path: Path(path).is_symlink(),
         lambda path: Path(path).read_bytes(),
+        lambda path: os.access(path, os.R_OK),
         lambda path: os.path.getsize(path),
         lambda path: open(path, "rb"),
         lambda path: os.open(path, os.O_RDONLY),
@@ -440,6 +442,68 @@ def test_a_design_that_skipped_its_checks_is_refused(guarded_path, fields):
         replicate_variance(0, [1, 2], design)
     with pytest.raises(InvalidReplicateDesign):
         _request(guarded_path, b"", design=design)
+
+
+def test_empty_map_refuses_before_access(guarded_path):
+    with pytest.raises(InvalidConceptMap, match="INVALID_CONCEPT_MAP"):
+        _request(guarded_path, b"", concept_map=object.__new__(ConceptMap))
+
+
+@pytest.mark.parametrize(
+    "record, refusal",
+    [
+        (ConceptMap, InvalidConceptMap),
+        (ReplicateDesign, InvalidReplicateDesign),
+    ],
+)
+def test_rebuild_type_errors_are_named_before_access(
+    guarded_path, monkeypatch, record, refusal
+):
+    def rebuild(value):
+        if type(value) is record:
+            raise TypeError("wrong field type")
+        return replace(value)
+
+    monkeypatch.setattr(reader, "replace", rebuild)
+    with pytest.raises(refusal, match=refusal.code):
+        _request(guarded_path, b"")
+
+
+def test_each_call_uses_one_snapshot_per_input(tmp_path, monkeypatch):
+    annual = replace(_MAP)
+    design = replace(_DESIGN)
+    rebuilt = []
+
+    def rebuild(value):
+        snapshot = replace(value)
+        if type(value) in (ConceptMap, ReplicateDesign):
+            rebuilt.append(type(value))
+        if value is annual:
+            object.__setattr__(annual, "replicate_weight_columns", _REPS[::-1])
+        if value is design:
+            object.__setattr__(design, "factor", 1.0)
+        return snapshot
+
+    monkeypatch.setattr(reader, "replace", rebuild)
+    acs = _read(tmp_path, concept_map=annual, design=design)
+    assert rebuilt == [ConceptMap, ReplicateDesign]
+    assert acs.design == _DESIGN
+    assert acs.design.source is not design.source
+    np.testing.assert_array_equal(
+        acs.replicate_weights, [[9, 4], [8, 0], [2, 6]]
+    )
+    rebuilt.clear()
+    direct = AcsYear(acs.year, acs.persons, acs.replicate_weights, acs.design)
+    assert direct.design is not acs.design
+    assert direct.design.source is not acs.design.source
+    assert direct == acs
+    assert rebuilt == [ReplicateDesign]
+    rebuilt.clear()
+    assert weighted_total_with_variance(acs, [True] * 3) == (15, 15.375)
+    assert rebuilt == [ReplicateDesign]
+    rebuilt.clear()
+    assert replicate_variance(15, [19, 10], acs.design) == 15.375
+    assert rebuilt == [ReplicateDesign]
 
 
 def test_no_default_conventions():
@@ -717,25 +781,40 @@ def test_weights_accept_each_decimal_form(tmp_path, token):
 @pytest.mark.parametrize("column", ["nest", "twig", "rings", "season"])
 @pytest.mark.parametrize("sign", ["", "+", "-"])
 def test_leading_zeros_never_make_an_integer_too_long(tmp_path, column, sign):
-    """Python stops int() at sys.get_int_max_str_digits() digits."""
-    zeros = "0" * (sys.get_int_max_str_digits() + 1)
+    """Keep magnitude checks independent of Python's optional digit limit."""
     concept = {v: k for k, v in _COLUMNS.items()}[column]
     annual = replace(_MAP, codes={"sex": _CODES["sex"]})
     rows = [[*row[:7], 1801, *row[8:]] for row in _ROWS]
     index = _HEADER.index(column)
-    for digits in ("", "12"):
-        rows[0][index] = sign + zeros + digits
+    limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
+    width = 20
+    if 0 < limit < csv.field_size_limit() - len(sign):
+        width = limit + 1
+    for magnitude in (0, 12):
+        rows[0][index] = sign + str(magnitude).zfill(width)
         content = _csv(rows=rows)
-        value = int(sign + (digits or "0"))
+        value = -magnitude if sign == "-" else magnitude
         if concept == "age" and value < 0:
             with pytest.raises(ControlSourceUnavailable, match="negative"):
                 _read(tmp_path, content, concept_map=annual)
             continue
         persons = _read(tmp_path, content, concept_map=annual).persons
         assert value in persons[concept].tolist()
-    rows[0][index] = sign + "1" + zeros
-    with pytest.raises(ControlSourceUnavailable, match="too large"):
+    rows[0][index] = sign + str(2**64)
+    with pytest.raises(
+        ControlSourceUnavailable, match="CONTROL_SOURCE_UNAVAILABLE"
+    ):
         _read(tmp_path, _csv(rows=rows), concept_map=annual)
+
+
+def test_too_many_significant_digits_get_a_named_refusal(tmp_path):
+    limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
+    if not 0 < limit < csv.field_size_limit():
+        return
+    with pytest.raises(
+        ControlSourceUnavailable, match="CONTROL_SOURCE_UNAVAILABLE: integer"
+    ):
+        _read(tmp_path, _cell("nest", "9" * (limit + 1)))
 
 
 def test_replicate_weights_may_be_negative_but_person_weights_may_not(
@@ -1051,6 +1130,73 @@ _CSV_SETTINGS = settings(
 )
 
 
+@settings(_CSV_SETTINGS, max_examples=5)
+@given(value=st.integers(0, 2**64 - 1), zeros=st.integers(1, 5000))
+@example(value=2**64 - 1, zeros=5000)
+@example(value=12, zeros=18)
+def test_padded_unsigned_id_keeps_every_digit(tmp_path, value, zeros):
+    row = ("0" * zeros + str(value), *_ROWS[0][1:])
+    annual = _read(tmp_path, _csv(rows=[row]))
+    assert annual.persons["household"].tolist() == [value]
+
+
+_BAD_MAP_FIELDS = {
+    "source": None,
+    "year": 2013.0,
+    "columns": _COLUMNS | {"age": "nest"},
+    "codes": {"age": None},
+    "replicate_weight_columns": ("echo", "echo"),
+}
+
+
+@settings(_CSV_SETTINGS, max_examples=10)
+@given(field=st.sampled_from(tuple(_BAD_MAP_FIELDS)), missing=st.booleans())
+@example(field="replicate_weight_columns", missing=False)
+@example(field="source", missing=True)
+def test_recheck_each_map_field_before_access(guarded_path, field, missing):
+    annual = replace(_MAP)
+    if missing:
+        object.__delattr__(annual, field)
+    else:
+        object.__setattr__(annual, field, _BAD_MAP_FIELDS[field])
+    with pytest.raises(InvalidConceptMap, match="INVALID_CONCEPT_MAP"):
+        _request(guarded_path, b"", concept_map=annual)
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+@settings(_CSV_SETTINGS, max_examples=3)
+@given(numerator=st.integers(1, 16))
+@example(numerator=3)
+def test_variance_uses_the_normalized_factor(tmp_path, dtype, numerator):
+    factor = dtype(numerator / 8)
+    design = object.__new__(ReplicateDesign)
+    object.__setattr__(design, "count", 2)
+    object.__setattr__(design, "factor", factor)
+    object.__setattr__(design, "source", _INVENTED)
+    canonical = ReplicateDesign(2, factor, _INVENTED)
+    estimates = [0.1, -1.7]
+    expected = replicate_variance(1, estimates, canonical)
+    assert float(replicate_variance(1, estimates, design)) == expected
+
+    row = (1, 1, 1, *_ROWS[0][3:-2], *estimates)
+    acs = _read(tmp_path, _csv(rows=[row]), design=design)
+    direct = AcsYear(acs.year, acs.persons, acs.replicate_weights, design)
+    for result in (acs, direct):
+        assert result.design is not design
+        assert type(result.design.factor) is float
+        assert result.design == canonical
+    # Exercise the public total even if a caller bypassed storage checks.
+    object.__setattr__(acs, "design", design)
+    total, variance = weighted_total_with_variance(acs, [True])
+    assert total == 1
+    assert float(variance) == expected
+    object.__delattr__(design, "source")
+    with pytest.raises(
+        InvalidReplicateDesign, match="INVALID_REPLICATE_DESIGN"
+    ):
+        weighted_total_with_variance(acs, [True])
+
+
 @settings(_CSV_SETTINGS, max_examples=30)
 @given(
     year=st.sampled_from(ACS_YEARS),
@@ -1198,7 +1344,7 @@ def test_replicate_sum_can_overflow_before_cancellation(tmp_path, tail):
 def test_file_closures_for_every_year_and_lock(
     tmp_path, guarded_path, year, gate, locked
 ):
-    """Enforce docs/design/open_population.md:362 (§5.4) before access."""
+    """Enforce docs/design/open_population.md §5.4 (OP3) before access."""
     params = dict(
         year=year,
         concept_map=replace(_MAP, year=year),
@@ -1338,6 +1484,68 @@ def test_arbitrary_design_counts_and_multipliers(center, estimates, factor):
         replicate_variance(center, estimates[:-1], design)
 
 
+@settings(_CSV_SETTINGS, max_examples=5)
+@given(cut=st.integers(0, 12))
+@example(cut=0)
+@example(cut=4)
+def test_restoring_bytes_after_eof_cannot_complete_the_parse(
+    tmp_path, monkeypatch, cut
+):
+    """Restore the pinned file between parsing and verification."""
+    path = tmp_path / "invented.csv"
+    content = _csv(rows=_ROWS[:2])
+    prefix = _csv(rows=_ROWS[:1])
+    parse = reader._parse_year
+
+    def shortened(*args):
+        path.write_bytes(content[: len(prefix) + cut])
+        try:
+            return parse(*args)
+        finally:
+            path.write_bytes(content)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reader, "_parse_year", shortened)
+        with pytest.raises(
+            ControlSourceUnavailable,
+            match="CONTROL_SOURCE_UNAVAILABLE: .*changed",
+        ):
+            _read(tmp_path, content)
+    stable = _request(path, content)
+    assert stable.persons["household"].tolist() == [2, 10]
+    assert weighted_total(stable, [True, True]) == 8
+
+
+@pytest.mark.parametrize("unread", [0, 1])
+def test_success_requires_observed_eof_even_if_the_digest_matches(
+    tmp_path, monkeypatch, unread
+):
+    content = _csv()
+    control = _read(tmp_path, content)
+
+    def stop_early(text, capacity, concept_map):
+        size = len(content) - unread
+        assert text.buffer.read1(size) == content[:size]
+        return control.persons, control.replicate_weights
+
+    monkeypatch.setattr(reader, "_parse_year", stop_early)
+    with pytest.raises(ControlSourceUnavailable, match="changed"):
+        _read(tmp_path, content)
+
+
+def test_first_eof_ends_reads_and_hashing():
+    stream = io.BytesIO(b"first")
+    tracked = reader._HashedInput(stream)
+    assert tracked.read1(0) == b""
+    assert tracked.read1() == b"first"
+    assert tracked.read1() == b""
+    stream.write(b"later")
+    stream.seek(len(b"first"))
+    assert tracked.read1() == b""
+    assert stream.tell() == len(b"first")
+    assert tracked.digest.hexdigest() == _digest(b"first")
+
+
 @settings(_CSV_SETTINGS, max_examples=4)
 @given(split=st.integers(1, 16))
 @example(split=1)
@@ -1388,6 +1596,81 @@ def _chunk_rows():
         [index, 1, index + 1, *_ROWS[index % 3][3:-2], index, -index]
         for index in range(7)
     ]
+
+
+@settings(_CSV_SETTINGS, max_examples=5)
+@given(order=st.permutations(range(7)), count=st.integers(3, 6))
+@example(order=[4, 1, 6, 0, 3, 5, 2], count=3)
+def test_every_replicate_follows_its_person_across_chunks(
+    tmp_path, monkeypatch, order, count
+):
+    names = tuple(f"echo{i}" for i in range(count))
+    rows = _chunk_rows()
+    for i, row in enumerate(rows):
+        row[-2:] = [i * count + j for j in reversed(range(count))]
+    content = _csv((*_HEADER[:-2], *reversed(names)), [rows[i] for i in order])
+    empty = np.empty
+
+    def allocate(*args, **kwargs):
+        result = empty(*args, **kwargs)
+        if result.shape == (len(rows), count) and result.dtype == float:
+            # Make a missed write observable regardless of allocator reuse.
+            result.fill(np.nan)
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reader, "_CHUNK_ROWS", 2)
+        patch.setattr(np, "empty", allocate)
+        annual = _read(
+            tmp_path,
+            content,
+            concept_map=replace(_MAP, replicate_weight_columns=names),
+            design=replace(_DESIGN, count=count),
+        )
+    assert annual.persons["household"].tolist() == list(range(len(rows)))
+    expected = np.arange(len(rows) * count).reshape(len(rows), count)
+    np.testing.assert_array_equal(annual.replicate_weights, expected)
+
+
+@settings(_CSV_SETTINGS, max_examples=4)
+@given(limit=st.integers(46, 60))
+@example(limit=50)
+def test_chunk_character_limit_accumulates_complete_rows(
+    tmp_path, monkeypatch, limit
+):
+    rows = _chunk_rows()[:6]
+    content = _csv(rows=rows)
+    lengths = []
+    select = reader._selected_columns
+
+    def record(text, columns, count):
+        frame = select(text, columns, count)
+        lengths.append(len(frame))
+        return frame
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reader, "_CHUNK_CHARS", limit)
+        patch.setattr(reader, "_selected_columns", record)
+        _read(tmp_path, content)
+    assert lengths == [2, 2, 2]
+
+
+@settings(_CSV_SETTINGS, max_examples=3)
+@given(ending=st.sampled_from(["\n", "\r", "\r\n"]))
+@example(ending="\r\n")
+def test_every_chunk_replays_the_complete_quoted_header(
+    tmp_path, monkeypatch, ending
+):
+    label = "two" + ending + "lines"
+    columns = _COLUMNS | {"extra": label}
+    header = (*columns.values(), "decoy", *_REPS)
+    rows = _chunk_rows()
+    monkeypatch.setattr(reader, "_CHUNK_ROWS", 2)
+    assert _read(
+        tmp_path,
+        _csv(header, rows),
+        concept_map=replace(_MAP, columns=columns),
+    ) == _read(tmp_path, _csv(rows=rows))
 
 
 @settings(_CSV_SETTINGS, max_examples=6)
