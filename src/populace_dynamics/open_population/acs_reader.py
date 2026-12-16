@@ -12,29 +12,33 @@ SHA-256, concept map and replicate design, and use a frozen scoring lock
 only for scoring. A held-out year opens only for a lock that names one of
 its own gates in ACS_HOLDOUT_GATES. We check these declarations and the
 bytes. The gate's owner checks that the lock's record exists and is
-locked before any read, and that the file is scored once. This reader accepts no callbacks and assumes ordinary, stable
-inputs and seekable local files. Hash the file before parsing, then hash
-the same open file again as we parse. Reject a different second digest.
-Keep the selected person columns and one replicate matrix. The physical
-line count bounds its rows, so quoted breaks can reserve extra address
-space. Limit each parsing chunk by row and character counts between
-complete CSV records. A single header or record must fit in memory.
+locked before any read, and that the file is scored once.
+
+This reader accepts no callbacks and assumes ordinary, stable inputs and
+seekable local files. Hash the file before parsing, then hash the same
+open file again as we parse. Reject a different second digest. Keep the
+selected person columns and one replicate matrix. The physical line count
+bounds its rows, so quoted breaks can reserve extra address space. Limit
+each parsing chunk by row and character counts between complete CSV
+records. A single header or record must fit in memory.
 
 Use rectangular UTF-8 CSV with unique named columns. Each field, including
 an undeclared one, may contain up to csv.field_size_limit() characters.
 Map exact text codes before conversion. Only an explicit mapping to "" can
 mark a missing entry year. Use signed 64-bit decimal integers for age and
 reported year. Age must be nonnegative. An ID column of decimal integers
-sorts numerically (signed or unsigned 64-bit). Other IDs sort as nonblank text.
-Supply nonblank text for other concepts and finite binary64 weights.
-Integer arrays and weight tokens matching [+-]?[0-9]+ after any translation
-must convert exactly. Decimal and exponent tokens round to the nearest
-binary64 value. Refuse a weight with a space, an underscore or a digit
-outside ASCII, although Python's float() reads them. Only replicate weights may be negative because the
-Census Bureau subtracts group quarters estimates from population totals
-and lets negative replicate cells stand ("PUMS Accuracy of the Data
-(2013)", pp. 12-13). Census ships the nation's person records in two files,
-so the capture joins them under one header and pins the result.
+sorts numerically (signed or unsigned 64-bit). Other IDs sort as nonblank
+text. Supply nonblank text for other concepts.
+
+Supply finite binary64 weights. Integer arrays and weight tokens matching
+[+-]?[0-9]+ after any translation must convert exactly. Decimal and
+exponent tokens round to the nearest binary64 value. Refuse a weight with
+a space, an underscore or a digit outside ASCII, although Python's float()
+reads them. Only replicate weights may be negative, because the Census
+Bureau subtracts group quarters estimates from population totals and lets
+negative replicate cells stand ("PUMS Accuracy of the Data (2013)",
+pp. 12-13). Census ships the nation's person records in two files, so the
+capture joins them under one header and pins the result.
 
 Pass masks and replicate estimates as lists, tuples, 1-D arrays
 or Series. Use positional booleans in canonical order for masks, with a
