@@ -1386,12 +1386,19 @@ def test_lead_series_must_follow_survivor_order(ages):
             return np.repeat(0.5, len(f))
 
         def exit_unit_leads(self, f, context):
-            if self.kind == "sorted":
+            if self.kind in ("sorted", "restored"):
                 f = f.sort_values("age")
             leads = f.groupby("family").person_id.transform("min")
+            if self.kind == "restored":
+                leads = leads.sort_index()
+            elif self.kind == "named":
+                leads = leads.rename_axis("row")
+            elif self.kind == "float":
+                leads = leads.set_axis(leads.index.astype(float))
             return leads.to_numpy() if self.kind == "array" else leads
 
-    for kind in ("simple", "array"):
+    # Same labels in the same order pass, whatever the index's class or name.
+    for kind in ("simple", "array", "restored", "named"):
         result = run_gate(
             frame,
             _modules(_unchanged),
@@ -1400,6 +1407,8 @@ def test_lead_series_must_follow_survivor_order(ages):
         )
         assert _exits(result, PopulationEventKind.EMIGRATION) == {13, 19}
     _refuses_before_draw(frame, Hazard("sorted"), ExitLeadInvalid, "index")
+    # Float labels equal to the positions still name no survivor.
+    _refuses_before_draw(frame, Hazard("float"), ExitLeadInvalid, "index")
 
 
 @pytest.mark.parametrize("mode", ["direct", "registry"])

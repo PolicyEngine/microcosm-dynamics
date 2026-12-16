@@ -66,7 +66,11 @@ def _draw_ids(
     if not callable(method):
         raise ExitLeadInvalid("declare a callable exit_unit_leads")
     raw = method(survivors.copy(deep=True), context)
-    if isinstance(raw, pd.Series) and not raw.index.identical(survivors.index):
+    # A lead Series keeps the survivors' labels, in order, in their dtype.
+    if isinstance(raw, pd.Series) and (
+        raw.index.dtype != survivors.index.dtype
+        or not raw.index.equals(survivors.index)
+    ):
         raise ExitLeadInvalid("keep the survivors' index in order")
     if np.ma.isMaskedArray(raw):
         raise ExitLeadInvalid("supply an unmasked vector of lead IDs")
