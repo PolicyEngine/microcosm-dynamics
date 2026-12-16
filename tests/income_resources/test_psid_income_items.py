@@ -945,6 +945,8 @@ def test_number_words_must_match_the_code_and_unit(
         ("not_ascertained", "NA; refused"),
         ("not_ascertained", "NA; DK"),
         ("dk_or_refused", "DK"),
+        ("unanswered", "NA; DK"),
+        ("unanswered", "DK whether received; NA value"),
         ("dont_know", "DK whether received; NA value"),
         ("not_ascertained", "NA whether received; DK value"),
         ("not_ascertained", "NA value of plan; refused"),
@@ -962,6 +964,99 @@ def test_every_named_meaning_checks_its_answer(INVENTED_path, meaning, wrong):
     codes = (reg.Code(1, 1, wrong, meaning),)
     with pytest.raises(reg.ItemError, match="contradicts answer"):
         _validate_replacement(1, codes=codes)
+
+
+# PSID's note at ER78001 says a 2021 telephone interview records DK and
+# NA; refused alike. These expectations come from the codebook, not from
+# the registry: ER79341 (p. 479) asks about receipt, ER80155 (p. 722) holds
+# an amount, and PSID corrected the four P46 plan types.
+CORRECTED_2021 = ("ER80188", "ER80266", "ER80394", "ER80472")
+
+
+def test_2021_dk_and_refused_read_as_one_unanswered_state():
+    table = {item.variable: item for item in reg.wave_registry(2021).items}
+    for variable, codes in (
+        ("ER79341", (8, 9)),
+        ("ER80155", (9999998, 9999999)),
+    ):
+        answers = [reg.adjudicate(table[variable], code) for code in codes]
+        assert [(answer.text, answer.meaning) for answer in answers] == [
+            ("DK", "unanswered"),
+            ("NA; refused", "unanswered"),
+        ]
+    for variable in CORRECTED_2021:
+        answers = [reg.adjudicate(table[variable], code) for code in (8, 9)]
+        assert [(answer.text, answer.meaning) for answer in answers] == [
+            ("DK", "dont_know"),
+            ("NA; refused", "na_or_refused"),
+        ]
+
+
+@pytest.mark.parametrize(
+    ("wave", "merged", "apart"),
+    [(2019, 0, 235), (2021, 231, 4), (2023, 0, 235)],
+)
+def test_only_2021_merges_dk_and_refused(wave, merged, apart):
+    meanings = [
+        {code.meaning for code in item.codes}
+        for item in reg.wave_registry(wave).items
+    ]
+    assert sum("unanswered" in each for each in meanings) == merged
+    assert (
+        sum({"dont_know", "na_or_refused"} <= each for each in meanings)
+        == apart
+    )
+    for other in set(reg.REGISTRY) - {2021}:
+        assert not any(
+            code.meaning == "unanswered"
+            for item in reg.wave_registry(other).items
+            for code in item.codes
+        ), other
+
+
+def _with_meanings(source, variable, dk, refused):
+    """Return the wave with one item's codes 8 and 9 refiled."""
+    index = next(
+        n for n, item in enumerate(source.items) if item.variable == variable
+    )
+    item = source.items[index]
+    codes = tuple(
+        replace(
+            code,
+            meaning={"DK": dk, "NA; refused": refused}.get(
+                code.text, code.meaning
+            ),
+        )
+        for code in item.codes
+    )
+    items = list(source.items)
+    items[index] = replace(item, codes=codes)
+    return replace(source, items=tuple(items))
+
+
+def test_validation_holds_the_2021_merge_item_by_item():
+    source = reg.wave_registry(2021)
+    for variable, dk, refused in (
+        ("ER79341", "dont_know", "na_or_refused"),
+        ("ER80155", "unanswered", "na_or_refused"),
+        ("ER79341", "dont_know", "unanswered"),
+    ):
+        with pytest.raises(reg.ItemError, match="PSID merges DK"):
+            reg.validate(_with_meanings(source, variable, dk, refused))
+    for variable in CORRECTED_2021:
+        with pytest.raises(reg.ItemError, match="keeps DK and NA; refused"):
+            reg.validate(
+                _with_meanings(source, variable, "unanswered", "unanswered")
+            )
+    earlier = reg.wave_registry(2019)
+    with pytest.raises(reg.ItemError, match="keeps DK and NA; refused"):
+        reg.validate(
+            _with_meanings(earlier, "ER74066", "unanswered", "unanswered")
+        )
+    for variable in CORRECTED_2021:
+        dropped = tuple(i for i in source.items if i.variable != variable)
+        with pytest.raises(reg.ItemError, match="Unregistered corrected item"):
+            reg.validate(replace(source, items=dropped))
 
 
 def test_only_reported_answers_go_without_a_text_check():

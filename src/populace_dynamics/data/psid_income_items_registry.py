@@ -8,8 +8,7 @@ retains the answer, including the universe for inapplicable responses.
 Only spacing across PDF lines is folded, which also rejoins ER3203's 1994
 bound of -.01 after a break at its minus sign. Labels keep the setup
 files' own spacing. Each interview number has one generic question and
-answer, because the codebook's text counts families. No frequency belongs
-here.
+answer, because the codebook's text counts families.
 
 Invariants
 ----------
@@ -21,17 +20,20 @@ Invariants
   parser accepts the five commands PSID's setups use, once each and in
   their order, and only in a layout both SPSS modes read alike.
 * An answer belongs to one disjoint, representable interval and has one
-  disposition. Missing states stay distinct. Adjudicating an unverified
-  answer raises. Every named meaning checks the answer's own text, and an
-  answer in words never passes as a number in a numeric field. The digest
-  in _REVIEW binds each answer to its question, so any edit to either
-  refuses until someone recomputes it.
+  disposition. Missing states stay distinct where the codebook tells them
+  apart. PSID's note at ER78001 says a 2021 telephone interview records
+  DK and NA; refused alike, so outside the four items PSID corrected, the
+  registry files both as unanswered, and no other wave does. Adjudicating
+  an unverified answer raises. Every named meaning checks the answer's own
+  text, and an answer in words never passes as a number in a numeric
+  field. The digest in _REVIEW binds each answer to its question, so any
+  edit to either refuses until someone recomputes it.
 * Where the codebook says what a wild code should have been, the code
   takes that answer from the same item. Other wild codes stay unverified.
-* Metadata contains no frequency or share. A wave's printed range of
-  interview numbers can end at its count of families, so the interview
-  item lists whatever its field can hold. Absences concern only these
-  sources.
+* The metadata classes have no dedicated frequency field. A wave's
+  printed range of interview numbers can end at its count of families, so
+  the interview item lists whatever its field can hold. Absences concern
+  only these sources.
   Unknown waves and concepts, including missing annual amounts, have no
   fallback. Each reported amount names its own period field. Reporting
   units never imply an annual conversion.
@@ -44,7 +46,7 @@ import os
 import re
 import stat
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -282,6 +284,7 @@ MISSING = frozenset(
         "not_ascertained",
         "dk_or_refused",
         "na_or_refused",
+        "unanswered",
         "loss_of_unknown_size",
     }
 )
@@ -410,6 +413,7 @@ _ANSWERS_BY_MEANING = {
         "annuities and no further information from bracket questions",
     },
     "na_or_refused": {"NA; refused"},
+    "unanswered": {"DK", "NA; refused"},
     "not_calculated": {"Latino sample family"},
     "loss_of_unknown_size": {
         "Loss, NA/DK how much",
@@ -621,6 +625,18 @@ def validate(source: Wave) -> None:
         raise ItemError("Missing family interview")
     if keys.intersection(source.absent):
         raise ItemError("Contradictory absence")
+    # A wave that merges DK with NA; refused merges them in every item but
+    # the ones PSID corrected, and no other wave merges them at all.
+    kept = _CORRECTED_NONRESPONSE.get(source.wave, frozenset())
+    if not kept <= variables:
+        raise ItemError("Unregistered corrected item")
+    for item in source.items:
+        meanings = {code.meaning for code in item.codes}
+        if source.wave in _CORRECTED_NONRESPONSE and item.variable not in kept:
+            if meanings & {"dont_know", "na_or_refused"}:
+                raise ItemError("PSID merges DK and NA; refused here")
+        elif "unanswered" in meanings:
+            raise ItemError("PSID keeps DK and NA; refused apart here")
     for item in source.items:
         if item.unit.endswith("_period") and item.unit not in keys:
             raise ItemError("Missing reporting period")
@@ -773,6 +789,38 @@ def _fields(rows: str) -> tuple[Item, ...]:
             )
         )
     return tuple(items)
+
+
+# PSID's note at ER78001 says a 2021 telephone interview records DK and
+# NA; refused alike, for a question asked but not answered, and that a web
+# interview uses neither. PSID corrected the P46 plan types listed here
+# because their paths differ.
+_CORRECTED_NONRESPONSE = {
+    2021: frozenset({"ER80188", "ER80266", "ER80394", "ER80472"}),
+}
+
+
+def _unanswered(wave: int, items: tuple[Item, ...]) -> tuple[Item, ...]:
+    """File DK and NA; refused as one answer outside the corrected items."""
+    kept = _CORRECTED_NONRESPONSE[wave]
+    return tuple(
+        (
+            item
+            if item.variable in kept
+            else replace(
+                item,
+                codes=tuple(
+                    (
+                        replace(code, meaning="unanswered")
+                        if code.meaning in ("dont_know", "na_or_refused")
+                        else code
+                    )
+                    for code in item.codes
+                ),
+            )
+        )
+        for item in items
+    )
 
 
 # fmt: off
@@ -13413,6 +13461,7 @@ ER77429 8807 8812 2009 1490 1671 243 1767 0
             'Current and former plan types use 1 formula, 5 account and 7 both.',
             'P45 asks about expected benefits from previous employers, with a qualification about payments that have not yet begun. P46 can say second in the text for slot one. Keep the second-plan reading open alongside the first-plan suffix. Index by numbered label.',
             'W threshold answers refer to the associated flow interval. Keep them separate from amounts. P48 code 1 means withdrawal. P64 code 1 means transfer to a new employer.',
+            "PSID's note at ER78001 says a telephone interview records DK and NA; refused alike, for a question asked but not answered, and that a web interview uses neither. The reader reports both as unanswered, except in the four P46 items that PSID corrected because their paths differ: ER80188, ER80266, ER80394 and ER80472.",
         ),
         absent=(
             'family_ira_addition',
@@ -13441,7 +13490,7 @@ ER77429 8807 8812 2009 1490 1671 243 1767 0
             'wife_any_age',
             'family_rmd_identifier',
         ),
-        items=_fields(r"""
+        items=_unanswered(2021, _fields(r"""
 ER78002 2 6 2 1491 1672 77 - 0
 ER79205 2352 2352 443 1293 1673 86 - 0
 ER79206 2353 2358 443 1294 1421 116 1768 592
@@ -13741,7 +13790,7 @@ ER81724 6929 6934 1365 1513 1727 243 1806 602
 ER81745 7012 7017 1370 1514 1728 244 624 0
 ER81754 7047 7052 1373 1515 1729 243 1807 0
 ER81756 7054 7059 1373 1516 1730 243 1808 0
-"""),
+""")),
     ),
     2023: Wave(
         wave=2023,
@@ -13758,6 +13807,7 @@ ER81756 7054 7059 1373 1516 1730 243 1808 0
             'Current and former plan types use 1 formula, 5 account and 7 both.',
             'P45 asks about expected benefits from previous employers, with a qualification about payments that have not yet begun. P46 can say second in the text for slot one. Keep the second-plan reading open alongside the first-plan suffix. Index by numbered label.',
             'W threshold answers refer to the associated flow interval. Keep them separate from amounts. P48 code 1 means withdrawal. P64 code 1 means transfer to a new employer.',
+            "The codebook's P46 entries point to a note about DK and NA; refused at ER82001, but the codebook prints no such note. The reader keeps the two answers apart, as PSID labels them.",
         ),
         absent=(
             'family_ira_addition',
@@ -14125,7 +14175,7 @@ _REVIEW: dict[int, str] = {
     2015: "af54ce1349ee9af334e80e719d14991dbeba25bd4aebbeda5bd56fbd135c7451",
     2017: "b064cfc255e21481ad82ce8a002fd26376a23df9ad629bde7dfa3bf392cee0b5",
     2019: "480e9b465fa30d9bf8baa10b847b61c83f84594fd9139181c211a03ca1925f5c",
-    2021: "646f7cb90f29d95c7645ff306e8f705e06ff0a9021120b5659b5a20f3adf45a0",
-    2023: "b2bd0c3415a48d5b47976da54b2020516cd46eefae7daa6a6dcf68c7df3e821a",
+    2021: "31bba5d285ee5d78b3cbeadcb78d93516959f774c72aa97924c5b62b457baaa9",
+    2023: "1f9f7a6f0f56739138763a81acdacd7930df8fb8b09850a5de47594451ff57e7",
 }
 # fmt: on

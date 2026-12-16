@@ -13,11 +13,12 @@ Invariants
   joined families or a cut record refuse. Token width equals end minus
   start plus one. Every listed code has exactly one disposition. Refuse
   undocumented values.
-* Beside each item's values, a <key>_state column names the meaning of
-  every family's answer. The value column holds a number only where the
-  answer is that number, a top or bottom code, or a category. It is null
-  for a missing answer, for an answer in words such as "Already receiving
-  all benefits", and for a code whose meaning stays open.
+* The reader returns a <key>_state column for each item except the
+  interview number. It names the meaning of every family's answer. The
+  value column holds a number only where the answer is that number, a top
+  or bottom code, or a category. It is null for a missing answer, for an
+  answer in words such as "Already receiving all benefits", and for a code
+  whose meaning stays open.
 * Where the codebook says what a wild code should have been, both columns
   hold that answer. For example, code 0 marked "should be 5, No" reads as
   5 and no. Any other wild code reads as null and unverified, so it can't
@@ -25,7 +26,8 @@ Invariants
 * Each family appears once. A missing, duplicate or nonpositive ID
   raises. Results repeat and permuting records only permutes the rows.
 * Retain reported amounts and their units without annualizing. Reject
-  absent annual fields. No metadata schema admits a frequency.
+  absent annual fields. The metadata classes have no dedicated frequency
+  field.
 * ssi_item_concordance returns exactly its source fields, refusing
   uncovered waves and leaving absent annual SSI absent. Compare
   each variable once, with ties impossible in the ordered differences.

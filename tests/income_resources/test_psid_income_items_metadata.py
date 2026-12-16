@@ -67,3 +67,50 @@ def test_all_labels_positions_and_invented_tokens(wave):
         assert result[key].iat[0] == value, key
         if key != "interview":
             assert result[f"{key}_state"].iat[0] == state, key
+
+
+def test_2021_reader_reports_only_the_reasons_psid_records():
+    """Codes 8 and 9 share one state outside the four corrected P46 items."""
+    path, length = _verified_setup(2021)
+    source = reg.wave_registry(2021)
+    template, _ = INVENTED_record(source, length)
+    table = {item.variable: item for item in source.items}
+    keys = {
+        "ER79341": "head_retirement_pensions_receipt",
+        "ER80155": "head_employer_reported",
+        "ER80188": "head_1_type",
+        "ER80472": "wife_2_type",
+    }
+    assert {variable: table[variable].key for variable in keys} == keys
+
+    def INVENTED_family(interview, codes):
+        record = bytearray(template)
+        for variable, value in {"ER78002": interview, **codes}.items():
+            item = table[variable]
+            token = str(value).encode("ascii").rjust(item.width)
+            record[item.start - 1 : item.end] = token
+        return bytes(record)
+
+    records = [
+        INVENTED_family(
+            1, {"ER79341": 8, "ER80155": 9999998, "ER80188": 8, "ER80472": 8}
+        ),
+        INVENTED_family(
+            2, {"ER79341": 9, "ER80155": 9999999, "ER80188": 9, "ER80472": 9}
+        ),
+    ]
+    frame = reader.read_family_items(
+        2021, setup_path=path, records=records, concepts=tuple(keys.values())
+    )
+    assert frame["head_retirement_pensions_receipt_state"].tolist() == [
+        "unanswered",
+        "unanswered",
+    ]
+    assert frame["head_employer_reported_state"].tolist() == [
+        "unanswered",
+        "unanswered",
+    ]
+    for key in ("head_1_type", "wife_2_type"):
+        assert frame[f"{key}_state"].tolist() == ["dont_know", "na_or_refused"]
+    for key in keys.values():
+        assert frame[key].isna().all(), key
