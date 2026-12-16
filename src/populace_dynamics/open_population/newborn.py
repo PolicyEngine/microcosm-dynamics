@@ -1,43 +1,49 @@
 """Append the newborn packet from docs/design/open_population.md:162,361,446–447.
 
-Use only the mother's spouse or partner in the authoritative state. Sort
-mothers by ID and draw sex from each mother's tagged stream. Children get
-ordinals at year end (engine/loop.py:358–360). Leave the module RNG alone.
-BirthEntryAdapter supplies entry provenance (open_population/births.py:91–110).
+Sort mothers by ID and draw sex from each mother's tagged stream. Children
+get ordinals at year end (engine/loop.py:358–360). Leave the module RNG
+alone. BirthEntryAdapter adds provenance (open_population/births.py:91–110).
 
-Require unique string columns on the roster, births and nonempty state.
-With no current births, return a copy without changing storage. Otherwise:
+Require unique string labels on the roster, births and nonempty state.
+Require a birth_year on every birth before selecting this year's births.
+Copy the roster unchanged if none apply. In a birth year, apply these rules.
 
-* Keep every incumbent. Widen every integer column, including unrelated
-  columns, to nullable Int64 or UInt64 of the same sign. Match each child's
-  integer storage to the roster. Convert booleans to nullable boolean.
-* Require unique nonmissing person IDs and one birth per mother. Roster
-  IDs and birth mother IDs use integer storage of any width or object cells
-  holding integers in the signed 64-bit range (engine/accounting.py:563–606).
-* Check years, ages, links, birth orders, parity, household and marital
-  state IDs by value. Accept signed-range integers, missing values and
-  whole floats of magnitude below 2**53. Unsigned households keep their
-  full range. Require a mother on the birth-year roster with sex "female",
-  a positive birth order and nonmissing state IDs. Status is text or missing.
-* Require a finite nonnegative numeric weight for each mother under
-  engine/accounting.py:255–279,609–663. Carry it exactly as received.
-  Household and start_weight may be absent or missing.
-* Entry, adult-domain and foreign_born flags accept only booleans or
-  missing cells in boolean or object columns. Refuse sparse packet fields
-  and categorical numbers. Allow categorical sex. Leave other fields alone.
+* Read IDs, links, years, ages, counts and households from integer columns
+  of any width or object cells holding integers. Refuse even whole floats
+  and all-missing float columns. Require signed 64-bit values except for
+  unsigned household columns (engine/accounting.py:563–606 for IDs).
+* Keep incumbents. Widen integers to same-sign nullable Int64 or UInt64,
+  convert flags to nullable boolean and categorical sex to string. Entry,
+  adult-domain and foreign_born flags take booleans or missing cells only.
+  Refuse interval columns, sparse packet fields, categorical numbers and
+  non-native byte order on household_id, weight or start_weight. Pandas
+  may put an unrelated column in native byte order. Its values stay.
+* Require unique roster IDs, nonmissing state IDs and one birth per mother
+  with positive birth order. Require sex "female" on the birth-year roster
+  and carry the mother's finite nonnegative weight exactly as received
+  (engine/accounting.py:255–279,609–663). Household and start_weight may
+  be absent or missing.
+* Use the authoritative spouse or partner. Without a link or abroad marker,
+  only never_married, divorced or widowed means unpartnered. A missing
+  state row always means partner_unknown. Status must be text or missing.
 
 Read distinct nonnegative maternal ordinals from the context mapping.
-Require a Python integer cursor and fresh consecutive IDs, returned in a
-one-dimensional int64 array, list or tuple of integers. Check both cursors
-(engine/loop.py:43–64,263–266). Raise IdOrStreamCollision for unsafe streams
-or allocation (docs/design/open_population.md:470), NewbornPacketRefused for
-invalid inputs and ControlSourceUnavailable for an unfrozen required pin.
+Require a Python integer cursor and fresh consecutive IDs in a 1-D int64
+array, list or tuple. Check both cursors (engine/loop.py:43–64,263–266).
+Before allocation, reject an ID that a roster link, or any year's marital
+row or link, already names. Raise IdOrStreamCollision for unsafe streams or
+allocation (docs/design/open_population.md:470), NewbornPacketRefused for
+bad inputs and ControlSourceUnavailable for an unfrozen required pin.
 
-Assembly must align signs across cohorts for IDs, weights and other integer
-columns. The sealed joins (engine/loop.py:149–152,281–283) can promote mixed
-signs to float. The packet cannot recover lost precision. A narrow or
-unsigned opening column closes a birth year in its same-sign nullable
-64-bit type.
+Before the run, assembly must use nullable integers of one sign per column
+on the opening roster and in all scheduled cohorts. An omitted column adds
+missing cells that can turn plain integers into floats at the sealed joins
+(engine/loop.py:149–152,281–283). We refuse floats where we read integers but
+cannot detect rounding in weights, unrelated fields or joins after the last
+birth. Assembly must reserve all outside IDs that links name, including
+links in later cohorts. Missing means None, NaN or pd.NA. We refuse pd.NaT
+in integer fields. A missing age passes here, then the aging step refuses
+it (engine/steps.py:147).
 """
 
 from __future__ import annotations
@@ -90,19 +96,21 @@ NEWBORN_G_FIELDS: Mapping[str, str] = MappingProxyType(
 NEWBORN_G_WORKER_LINKS = ("parent_person_id", SECOND_PARENT_COLUMN)
 _ENTRY_FLAGS = ("synthetic_entry", *OUT_OF_DOMAIN_COLUMNS.values())
 _PACKET_FLAGS = (*_ENTRY_FLAGS, FOREIGN_BORN_COLUMN)
-_LINKS = {
+# See engine/marital.py:49 and cola_track_a/adapters.py:113.
+_UNPARTNERED = ("never_married", "divorced", "widowed")
+_STATE_LINKS = (
     "spouse_person_id",
     "partner_person_id",
     SPOUSE_ABROAD_COLUMN,
-    SPOUSE_ABROAD_YEAR_COLUMN,
-    "widowhood_year",
     "late_spouse_person_id",
-}
-_ROSTER_NUMBERS = _LINKS | {
+)
+_ROSTER_LINKS = (*_STATE_LINKS, "parent_person_id", SECOND_PARENT_COLUMN)
+_LINK_YEARS = (SPOUSE_ABROAD_YEAR_COLUMN, "widowhood_year")
+_ROSTER_NUMBERS = {
+    *_ROSTER_LINKS,
+    *_LINK_YEARS,
     "age",
     "birth_year",
-    "parent_person_id",
-    SECOND_PARENT_COLUMN,
     BIRTH_ORDER_COLUMN,
     PARITY_COLUMN,
     "household_id",
@@ -178,24 +186,23 @@ def _missing(value):
     )
 
 
-def _integer(value, strict):
+def _integer(value):
     """Check one scalar before any fixed-width conversion."""
     if isinstance(value, (int, np.integer)) and not isinstance(
         value, (bool, np.timedelta64)
     ):
         return int(value)
-    if (
-        not strict
-        and isinstance(value, (float, np.floating))
-        and value.is_integer()
-        and abs(int(value)) < 2**53
-    ):
-        return int(value)
     raise TypeError("expected an exact integer")
 
 
-def _integers(values, what, *, strict=False, unsigned=False, household=False):
+def _integers(values, what, *, unsigned=False, household=False):
     """Build data and missing bits separately to prevent float inference."""
+    dtype = getattr(values, "dtype", None)
+    if dtype is not None and (
+        isinstance(dtype, (pd.SparseDtype, pd.CategoricalDtype))
+        or not (types.is_integer_dtype(dtype) or types.is_object_dtype(dtype))
+    ):
+        raise NewbornPacketRefused(f"{what} must hold integer IDs or counts")
     try:
         if np.ma.isMaskedArray(values):
             raise TypeError("masked integer array")
@@ -204,7 +211,7 @@ def _integers(values, what, *, strict=False, unsigned=False, household=False):
         data, mask = [], []
         for value in values:
             missing = _missing(value)
-            number = 0 if missing else _integer(value, strict)
+            number = 0 if missing else _integer(value)
             if not low <= number < high:
                 raise OverflowError("outside the integer domain")
             data.append(number)
@@ -219,22 +226,12 @@ def _integers(values, what, *, strict=False, unsigned=False, household=False):
         ) from error
 
 
-def _numbers(series, what=None, *, identity=False):
-    """Distinguish identity columns from fields the sealed joins can float."""
-    dtype = series.dtype
-    if isinstance(dtype, (pd.SparseDtype, pd.CategoricalDtype)) or not (
-        types.is_integer_dtype(dtype)
-        or types.is_object_dtype(dtype)
-        or (not identity and types.is_float_dtype(dtype))
-    ):
-        raise NewbornPacketRefused(
-            f"{what or series.name} must hold integer IDs or counts"
-        )
+def _numbers(series):
+    """Name the column and its storage even when an object cell fails."""
     return _integers(
         series,
-        what or series.name,
-        strict=identity,
-        unsigned=types.is_unsigned_integer_dtype(dtype),
+        f"{series.name} ({series.dtype})",
+        unsigned=types.is_unsigned_integer_dtype(series.dtype),
         household=series.name == "household_id",
     )
 
@@ -259,7 +256,7 @@ def _check_status(frame):
         for value in frame["marital_status"]
     ):
         raise NewbornPacketRefused(
-            "marital status must be a scalar string or missing"
+            "marital_status must be a scalar string or missing"
         )
 
 
@@ -270,16 +267,14 @@ class _Roster:
         self.frame = roster = _packet_frame(frame, "roster")
         if "person_id" not in roster:
             raise NewbornPacketRefused("the roster needs person_id")
-        ids = _numbers(roster["person_id"], "roster IDs", identity=True)
+        ids = _numbers(roster["person_id"])
         self.rows = {
             int(person): i
             for i, person in enumerate(ids)
             if person is not pd.NA
         }
         if len(self.rows) != len(roster):
-            raise NewbornPacketRefused(
-                "the roster needs unique nonmissing IDs"
-            )
+            raise NewbornPacketRefused("roster needs unique nonmissing IDs")
         roster["person_id"] = ids
         for column in ("year", SPOUSE_ABROAD_COLUMN):
             if column in roster:
@@ -296,36 +291,31 @@ class _Roster:
         for column, dtype in roster.dtypes.items():
             if column in ("person_id", "year", SPOUSE_ABROAD_COLUMN):
                 continue
-            if column in _PACKET_FIELDS and isinstance(dtype, pd.SparseDtype):
-                raise NewbornPacketRefused(
-                    f"{column} cannot use sparse storage"
-                )
-            if isinstance(dtype, pd.CategoricalDtype) and column in _CARRIES:
-                raise NewbornPacketRefused(
-                    f"{column} cannot use categorical storage"
-                )
+            carry = column in _CARRIES
+            categorical = isinstance(dtype, pd.CategoricalDtype)
+            sparse = isinstance(dtype, pd.SparseDtype)
+            if (
+                isinstance(dtype, pd.IntervalDtype)
+                or (sparse and column in _PACKET_FIELDS)
+                or (carry and categorical)
+                or (carry and not getattr(dtype, "isnative", True))
+            ):
+                raise NewbornPacketRefused(f"{column} cannot use {dtype}")
             if column in _PACKET_FLAGS:
                 roster[column] = _flags(roster[column])
             elif column in _ROSTER_NUMBERS:
                 roster[column] = _numbers(roster[column])
             elif types.is_integer_dtype(dtype):
-                target = (
-                    "UInt64"
-                    if types.is_unsigned_integer_dtype(dtype)
-                    else "Int64"
-                )
+                unsigned = types.is_unsigned_integer_dtype(dtype)
+                target = "UInt64" if unsigned else "Int64"
                 roster[column] = pd.array(roster[column], dtype=target)
-            elif types.is_bool_dtype(dtype) and not isinstance(
-                dtype, pd.CategoricalDtype
-            ):
+            elif types.is_bool_dtype(dtype) and not categorical:
                 roster[column] = roster[column].astype("boolean")
 
 
 def _cell(frame, column, position):
     """Read by column so a neighboring float cannot round an ID."""
-    if column not in frame:
-        return None
-    value = frame[column].iat[position]
+    value = frame[column].iat[position] if column in frame else None
     if _missing(value):
         return None
     return value if isinstance(value, str) else int(value)
@@ -342,22 +332,29 @@ def read_second_parents(
     records as one snapshot. Return one link or reason for each mother.
     """
     roster = frame if isinstance(frame, _Roster) else _Roster(frame)
+    return _second_parents(roster, mothers, _normalized_state(marital))
+
+
+def _normalized_state(marital):
+    """Keep all years for allocation, including rows outside the lookup."""
     state = _state_frame(marital)
     _check_status(state)
+    if len(state) and "person_id" not in state:
+        raise NewbornPacketRefused("marital state needs person_id")
+    for column in ("person_id", "year", *_LINK_YEARS, *_STATE_LINKS):
+        if column in state:
+            state[column] = _numbers(state[column])
+    return state
+
+
+def _second_parents(roster, mothers, state):
     dated = "year" in state and "year" in roster.frame
     rows = {}
     if len(state):
-        if "person_id" not in state:
-            raise NewbornPacketRefused("marital state needs person_id")
-        for column in state:
-            if column in _LINKS or column in ("person_id", "year"):
-                state[column] = _numbers(state[column])
         years = state["year"].array if dated else None
         for i, person in enumerate(state["person_id"]):
             if person is pd.NA:
-                raise NewbornPacketRefused(
-                    "marital state needs nonmissing IDs"
-                )
+                raise NewbornPacketRefused("state needs nonmissing IDs")
             if dated and years[i] is pd.NA:
                 continue
             key = int(person), int(years[i]) if dated else None
@@ -365,7 +362,7 @@ def read_second_parents(
             rows[key] = -1 if key in rows else i
 
     result = {}
-    for value in _integers(mothers, "mother IDs", strict=True):
+    for value in _integers(mothers, "mother IDs"):
         if value is pd.NA or int(value) not in roster.rows:
             raise NewbornPacketRefused("a mother is absent from the roster")
         mother = int(value)
@@ -395,10 +392,10 @@ def read_second_parents(
         status = _cell(state, "marital_status", row)
         if link is not None or abroad is not None:
             reason = UNLINKED_PARTNER_OUTSIDE_ROSTER
-        elif status is None or status == "married":
-            reason = UNLINKED_PARTNER_UNKNOWN
-        else:
+        elif status in _UNPARTNERED:
             reason = UNLINKED_UNPARTNERED
+        else:
+            reason = UNLINKED_PARTNER_UNKNOWN
         result[mother] = (pd.NA, reason)
     return result
 
@@ -411,7 +408,7 @@ def _male_draws(context, mothers, share):
             mother in mapping for mother in mothers
         ):
             raise IdOrStreamCollision("a mother has no projection RNG ordinal")
-        ordinals = [_integer(mapping[mother], True) for mother in mothers]
+        ordinals = [_integer(mapping[mother]) for mother in mothers]
         if min(ordinals) < 0 or len(set(ordinals)) != len(mothers):
             raise IdOrStreamCollision(
                 "maternal ordinals must be distinct and nonnegative"
@@ -432,7 +429,20 @@ def _male_draws(context, mothers, share):
         raise IdOrStreamCollision("invalid newborn sex stream") from error
 
 
-def _allocate_child_ids(context: PeriodContext, count: int, roster: _Roster):
+def _check_links(frame, columns, start, stop):
+    """Check whole columns against the predicted allocation before use."""
+    for column in columns:
+        if column in frame:
+            links = frame[column].array.astype("Int64", copy=False)
+            inside = links >= start
+            # Every validated link fits int64, even when stop does not.
+            if stop < 2**63:
+                inside &= links < stop
+            if inside.any():
+                raise IdOrStreamCollision(f"newborn IDs overlap {column}")
+
+
+def _allocate_child_ids(context, count, roster, state):
     """Check both ends of the allocation (engine/loop.py:43–64)."""
     unsigned = roster.frame["person_id"].dtype == "UInt64"
     try:
@@ -459,6 +469,8 @@ def _allocate_child_ids(context: PeriodContext, count: int, roster: _Roster):
             raise IdOrStreamCollision(
                 "newborn IDs overlap or exceed the namespace"
             )
+        _check_links(roster.frame, _ROSTER_LINKS, start, stop)
+        _check_links(state, ("person_id", *_STATE_LINKS), start, stop)
         allocated = allocator.allocate(count)
         if type(allocated) not in (list, tuple) and not (
             type(allocated) is np.ndarray
@@ -466,7 +478,7 @@ def _allocate_child_ids(context: PeriodContext, count: int, roster: _Roster):
             and allocated.ndim == 1
         ):
             raise IdOrStreamCollision("invalid allocator result type or shape")
-        ids = _integers(allocated, "child IDs", strict=True, unsigned=unsigned)
+        ids = _integers(allocated, "child IDs", unsigned=unsigned)
         if ids.isna().any() or [int(x) for x in ids] != list(expected):
             raise IdOrStreamCollision(
                 "child IDs must match the requested range"
@@ -486,7 +498,8 @@ def _allocate_child_ids(context: PeriodContext, count: int, roster: _Roster):
 
 def _maternal_rows(roster, mothers, year):
     """Check the accountant's weight rule without using its float result."""
-    maternal = roster.frame.iloc[[roster.rows[m] for m in mothers]]
+    columns = [c for c in ("sex", "year", *_CARRIES) if c in roster.frame]
+    maternal = roster.frame[columns].iloc[[roster.rows[m] for m in mothers]]
     if not all(
         isinstance(value, str) and value == "female"
         for value in maternal["sex"]
@@ -536,18 +549,21 @@ def append_newborn_packet(
     required = {"parent_person_id", "birth_year", BIRTH_ORDER_COLUMN}
     if required - set(births):
         raise NewbornPacketRefused("births need mother, year and birth_order")
-    years = _numbers(births["birth_year"], "birth years")
-    current = births.loc[years == context.year]
-    if len(current) == 0:
+    years = _numbers(births["birth_year"])
+    if years.isna().any():
+        raise NewbornPacketRefused("a birth needs a birth_year")
+    current = np.asarray(years == context.year, dtype=bool)
+    if not current.any():
         return _unchanged(frame, marital)
-    ids = _numbers(current["parent_person_id"], "mother IDs", identity=True)
-    orders = _numbers(current[BIRTH_ORDER_COLUMN], "birth orders")
+    # Select by column, so that an unused one cannot stop a birth.
+    ids = _numbers(births["parent_person_id"][current])
+    orders = _numbers(births[BIRTH_ORDER_COLUMN][current])
     if ids.isna().any():
         raise NewbornPacketRefused("a birth needs a mother")
     if orders.isna().any() or (orders < 1).any():
         raise NewbornPacketRefused("birth_order must be a positive count")
     order = {int(m): int(n) for m, n in zip(ids, orders, strict=True)}
-    if len(order) != len(current):
+    if len(order) != len(ids):
         raise NewbornPacketRefused("a mother has two births in one year")
     mothers = sorted(order)
     roster = _Roster(frame)
@@ -558,7 +574,8 @@ def append_newborn_packet(
     except (AttributeError, TypeError, ValueError, OverflowError) as error:
         raise NewbornPacketRefused("invalid roster storage") from error
     existing = roster.frame
-    parents = read_second_parents(roster, mothers, marital)
+    state = _normalized_state(marital)
+    parents = _second_parents(roster, mothers, state)
     maternal = _maternal_rows(roster, mothers, context.year)
     count = len(mothers)
     male = _male_draws(context, mothers, sex_ratio.share_male)
@@ -597,7 +614,7 @@ def append_newborn_packet(
                 index=existing.index,
                 dtype=packet[column].dtype,
             )
-    packet["person_id"] = _allocate_child_ids(context, count, roster)
+    packet["person_id"] = _allocate_child_ids(context, count, roster, state)
     return pd.concat([existing, packet], ignore_index=True)
 
 
