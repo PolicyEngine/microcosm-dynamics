@@ -18,6 +18,13 @@ no file.
 * :mod:`~populace_dynamics.starting_stock.limits`: named limits the
   starting stock reports beside each inferred PIA.
 
+Numeric inputs accept integers (including NumPy integers), Python
+floats (including numpy.float64), rationals and Decimal. Floats and
+decimals must be finite. Convert other float widths deliberately.
+Widening numpy.float32 can change its shortest decimal and the
+resulting payment. Integer fields such as ages, years and draw keys require
+integers. Booleans are never numbers here. Only a Python bool is a flag.
+
 Invariants, each a Hypothesis test in
 ``tests/starting_stock/test_pia_properties.py``.
 
@@ -35,12 +42,14 @@ and returned amounts in a round trip.
    factors held fixed.
 5. **The posterior is a distribution.** Its weights are non-negative,
    sum to one within floating-point precision, and cover only ages
-   from 62 to the smaller of 70 and the person's age.
+   from 62 to the smaller of 70 and the person's age. A positive
+   share can round to zero in this float representation.
 6. **Draws are a function of the key.** For fixed inputs, the same seed
    and person id give the same age, even when others join the batch.
-7. **Draws follow the posterior.** Under independent uniform hash
-   words, the chance of exceeding the test's Bernstein tolerance
-   at any age in one example is less than one in a billion.
+7. **Draws follow the raw weights.** Only feasible ages with positive
+   weight can be drawn. Under independent uniform 64-bit hash words,
+   the chance of exceeding the test's Bernstein tolerance at any age
+   in one example is less than one in a billion.
 8. **Disabled workers.** With a claim factor of 1, the inferred PIA is
    the benefit over the COLA factor.
 """

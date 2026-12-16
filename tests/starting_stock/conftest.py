@@ -12,8 +12,10 @@ import those two modules as before.
 
 from __future__ import annotations
 
-import importlib
+import ast
+import importlib.util
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -80,28 +82,134 @@ GUARD = _BarredModuleFinder(BARRED_MODULES)
 sys.meta_path.insert(0, GUARD)
 
 
+def _in_tree(name, root):
+    return name == root or name.startswith(root + ".")
+
+
 def _take_package(root):
     """Save the whole tree, including parent packages with child attributes."""
     return {
         name: sys.modules.pop(name)
         for name in tuple(sys.modules)
-        if name == root or name.startswith(root + ".")
+        if _in_tree(name, root)
     }
 
 
+class _ReplayImports:
+    """Block a new external observer before it can retain replay objects."""
+
+    def __init__(self, root):
+        self.root = root
+        self.unexpected = set()
+
+    def find_spec(self, fullname, path=None, target=None):
+        if not _in_tree(fullname, self.root):
+            self.unexpected.add(fullname)
+            raise ImportError(f"new external import during replay: {fullname}")
+        return None
+
+
+def _import_names(node, parent):
+    if isinstance(node, ast.Import):
+        return {alias.name for alias in node.names}
+    base = importlib.util.resolve_name(
+        "." * node.level + (node.module or ""), parent
+    )
+    return {base} | {f"{base}.{alias.name}" for alias in node.names}
+
+
+def _check_package_source(name, tree):
+    """Check direct uses and aliases introduced by import statements."""
+    aliases = {}
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    aliases[alias.asname] = alias.name
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                target = f"{node.module}.{alias.name}"
+                assert target != "sys.modules", f"{name} reads sys.modules"
+                aliases[alias.asname or alias.name] = target
+
+    def qualified(node):
+        if isinstance(node, ast.Name):
+            return aliases.get(node.id, node.id)
+        if isinstance(node, ast.Attribute):
+            return f"{qualified(node.value)}.{node.attr}"
+        return ""
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            assert node in tree.body, f"{name} has a nested import"
+        elif isinstance(node, ast.Call):
+            assert qualified(node.func) not in {
+                "importlib.import_module",
+                "builtins.__import__",
+                "__import__",
+            }, f"{name} calls a dynamic importer"
+        elif isinstance(node, ast.Attribute):
+            assert (
+                qualified(node) != "sys.modules"
+            ), f"{name} reads sys.modules"
+
+
+def _check_sources(modules, package, barred):
+    for name, module in modules.items():
+        assert name not in barred, f"barred module {name}"
+        tree = ast.parse(Path(module.__file__).read_bytes())
+        if _in_tree(name, package):
+            _check_package_source(name, tree)
+        else:
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    names = _import_names(node, module.__spec__.parent)
+                    forbidden = barred.intersection(names)
+                    assert not forbidden, f"{name} imports {forbidden}"
+
+
 def check_imports(package, guard=GUARD):
-    """Replay local dependencies even if another test already loaded them."""
+    """Check imports in three scopes.
+
+    1. Replay the import with a clean root package tree. Reject direct
+       and transitive barred attempts, even after a caught ImportError.
+    2. In the replayed package's own modules, require module-level
+       import statements only. Reject calls to importlib.import_module
+       or __import__ and reads of sys.modules.
+    3. In other modules replayed under the same root, reject absolute
+       or relative imports naming a barred module at any depth.
+
+    Source checks exclude names built at run time, indirect imports
+    through an unbarred helper imported locally inside a dependency,
+    and code outside the root package.
+    """
     root = package.partition(".")[0]
-    saved = _take_package(root)
+    assert guard in sys.meta_path
+    # Warm external dependencies against the normal classes. An extension
+    # module may not support unloading or a second initialization.
+    before = sys.modules.copy()
     try:
-        assert guard in sys.meta_path
         importlib.import_module(package)
-        # Also catch optional imports whose ImportError was swallowed.
         assert not guard.attempts
+    finally:
+        sys.modules.update(before)
+    # Keep any normally loaded local classes alongside their observers.
+    before = sys.modules.copy()
+    replay = _ReplayImports(root)
+    _take_package(root)
+    sys.meta_path.insert(0, replay)
+    try:
+        importlib.import_module(package)
+        assert not guard.attempts
+        assert (
+            not replay.unexpected
+        ), f"new external imports: {replay.unexpected}"
         assert guard.barred.isdisjoint(sys.modules)
     finally:
-        _take_package(root)
-        sys.modules.update(saved)
+        sys.meta_path.remove(replay)
+        modules = _take_package(root)
+        sys.modules.update(before)
+    _check_sources(modules, package, guard.barred)
 
 
 @pytest.fixture(scope="session")

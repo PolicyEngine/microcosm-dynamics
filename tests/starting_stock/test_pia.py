@@ -8,11 +8,15 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import inspect
 import math
+import numbers
 import sys
+from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
 
+import numpy as np
 import pytest
 
 from populace_dynamics import claiming
@@ -32,6 +36,7 @@ from populace_dynamics.starting_stock import (
     single_year_age,
 )
 from populace_dynamics.starting_stock import pia as pia_module
+from populace_dynamics.starting_stock._numbers import ingest
 
 from .conftest import GUARD, _BarredModuleFinder, check_imports
 
@@ -52,7 +57,7 @@ def _uniform(prefix: str, seed: int, person_id: int) -> Fraction:
 # The import guard
 # --------------------------------------------------------------------------
 def test_import_guard_keeps_barred_modules_out():
-    """Check every import made by the package, including cached dependencies."""
+    """Check the replay and the local sources even with cached dependencies."""
     assert len(GUARD.barred) == 2
     check_imports("populace_dynamics.starting_stock")
 
@@ -91,6 +96,437 @@ def test_guard_catches_invented_imports(
     finally:
         for name in (package, hidden, f"{root}.helper", root):
             sys.modules.pop(name, None)
+
+
+@pytest.fixture
+def invented_stock(tmp_path, monkeypatch):
+    """Make an invented import tree and restore its cache after each case."""
+    folder = tmp_path / "toy"
+    folder.mkdir()
+    (folder / "__init__.py").write_text("")
+    (folder / "hidden.py").write_text("class Hidden: pass")
+    (folder / "helper.py").write_text("from . import hidden")
+    (folder / "stock.py").write_text("class Worker: pass")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    try:
+        yield folder
+    finally:
+        for name in tuple(sys.modules):
+            if name in {"toy", "toy_observer"} or name.startswith("toy."):
+                sys.modules.pop(name)
+
+
+def _toy_guard(monkeypatch):
+    guard = _BarredModuleFinder({"toy.hidden"})
+    monkeypatch.setattr(sys, "meta_path", [guard, *sys.meta_path])
+    return guard
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def get():\n    from . import hidden\n    return hidden.Hidden",
+        "def get():\n    from . import helper\n    return helper.hidden.Hidden",
+        "import sys\nif 'toy.hidden' in sys.modules:\n    from . import hidden",
+    ],
+)
+def test_guard_rejects_cached_shapes(invented_stock, monkeypatch, source):
+    (invented_stock / "stock.py").write_text(source)
+    hidden = importlib.import_module("toy.hidden")
+    stock = importlib.import_module("toy.stock")
+    if hasattr(stock, "get"):
+        assert stock.get() is hidden.Hidden
+    else:
+        assert stock.hidden is hidden
+
+    guard = _toy_guard(monkeypatch)
+    with pytest.raises(AssertionError, match="toy.stock"):
+        check_imports("toy.stock", guard)
+    assert sys.modules["toy.stock"] is stock
+    assert sys.modules["toy"].hidden is hidden
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "import toy.hidden",
+        "import toy.hidden as other",
+        "from toy import hidden",
+        "from toy.hidden import Hidden",
+        "from . import hidden",
+        "from .hidden import Hidden",
+    ],
+)
+def test_guard_checks_local_dependencies_at_any_depth(
+    invented_stock, monkeypatch, statement
+):
+    (invented_stock / "stock.py").write_text("from . import helper")
+    (invented_stock / "helper.py").write_text(f"def get():\n    {statement}")
+    with pytest.raises(AssertionError, match="toy.hidden"):
+        check_imports("toy.stock", _toy_guard(monkeypatch))
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "class C:\n    import math",
+        "if False:\n    import math",
+        "try:\n    import math\nexcept ImportError:\n    pass",
+        "from contextlib import nullcontext\nwith nullcontext():\n    import math",
+        "for i in ():\n    import math",
+        "import importlib\ndef get(): return importlib.import_module('math')",
+        "from importlib import import_module as load\nload('math')",
+        "def get(): return __import__('math')",
+        "import sys as system\ncache = system.modules",
+        "from sys import modules as cache",
+    ],
+)
+def test_guard_requires_static_package_imports(
+    invented_stock, monkeypatch, source
+):
+    (invented_stock / "stock.py").write_text(source)
+    with pytest.raises(AssertionError, match="toy.stock"):
+        check_imports("toy.stock", _toy_guard(monkeypatch))
+
+
+def test_guard_records_swallowed_attempt(invented_stock, monkeypatch):
+    (invented_stock / "stock.py").write_text("from . import helper")
+    (invented_stock / "helper.py").write_text(
+        "try:\n    from . import hidden\nexcept ImportError:\n    pass"
+    )
+    guard = _toy_guard(monkeypatch)
+    with pytest.raises(AssertionError, match="toy.hidden"):
+        check_imports("toy.stock", guard)
+    assert guard.attempts
+
+
+@pytest.mark.parametrize("preload", [False, True])
+def test_guard_ignores_unrelated_imports(invented_stock, monkeypatch, preload):
+    (invented_stock / "unrelated.py").write_text("from . import hidden")
+    (invented_stock / "stock.py").write_text("from . import helper")
+    (invented_stock / "helper.py").write_text("def get():\n    import math")
+    if preload:
+        unrelated = importlib.import_module("toy.unrelated")
+    check_imports("toy.stock", _toy_guard(monkeypatch))
+    if preload:
+        assert sys.modules["toy"].unrelated is unrelated
+        assert unrelated.hidden is sys.modules["toy.hidden"]
+
+
+@pytest.mark.parametrize("replay_only", [False, True])
+def test_guard_preserves_observer_identity(
+    invented_stock, monkeypatch, replay_only
+):
+    (invented_stock / "stock.py").write_text(
+        "class Worker: pass\nimport toy_observer"
+    )
+    (invented_stock.parent / "toy_observer.py").write_text(
+        "from toy.stock import Worker"
+    )
+    if replay_only:
+        stock = importlib.import_module("toy.stock")
+        del sys.modules["toy_observer"]
+    before = sys.modules.copy()
+    guard = _toy_guard(monkeypatch)
+    if replay_only:
+        with pytest.raises(ImportError, match="toy_observer"):
+            check_imports("toy.stock", guard)
+        assert "toy_observer" not in sys.modules
+        assert sys.modules["toy.stock"] is stock
+    else:
+        check_imports("toy.stock", guard)
+    assert all(sys.modules[name] is obj for name, obj in before.items())
+    observer = importlib.import_module("toy_observer")
+    assert observer.Worker is sys.modules["toy"].stock.Worker
+
+
+# --------------------------------------------------------------------------
+# Numeric inputs
+# --------------------------------------------------------------------------
+def _numpy_fraction(a, b):
+    return Fraction(np.int64(a), np.int64(b))
+
+
+class _FractionSubclass(Fraction):
+    pass
+
+
+@numbers.Rational.register
+class _OtherRational:
+    def __init__(self, value):
+        self.numerator = np.int64(value)
+        self.denominator = np.int64(1)
+
+
+class _IndexOnly:
+    def __index__(self):
+        return 1
+
+
+def _check_scalar(call, n, kind):
+    """Try every representation at one position, holding the others fixed."""
+    expected = call(n)
+    for value in (int(n), np.int32(n), np.int64(n), np.uint64(n)):
+        if kind == "flag":
+            with pytest.raises(TypeError):
+                call(value)
+        else:
+            assert call(value) == expected, (kind, value)
+
+    for value in (
+        float(n),
+        np.float64(n),
+        Fraction(n),
+        _FractionSubclass(n),
+        _numpy_fraction(n, 1),
+        _OtherRational(n),
+        Decimal(n),
+    ):
+        if kind == "number":
+            assert call(value) == expected, (kind, value)
+        else:
+            with pytest.raises(TypeError):
+                call(value)
+
+    for value in (True, False):
+        if kind == "flag":
+            call(value)
+        else:
+            with pytest.raises(TypeError):
+                call(value)
+    for value in (
+        np.bool_(True),
+        np.float16(n),
+        np.float32(n),
+        np.longdouble(n),
+        complex(n),
+        "false",
+        None,
+        object(),
+        _IndexOnly(),
+    ):
+        with pytest.raises(TypeError, match=type(value).__name__):
+            call(value)
+
+    for value in (math.nan, math.inf, -math.inf):
+        error = ValueError if kind in {"number", "code"} else TypeError
+        if kind == "months":
+            error = ValueError if math.isnan(value) else OverflowError
+        with pytest.raises(error):
+            call(value)
+
+
+_ONE_COLA = dict(cola_rates={1: 1}, eligibility_year=1, payment_year=2)
+_CLAIM = dict(
+    age=62, birth_year=1960, sex="male", award_shares=lambda s, y: {62: 1}
+)
+_KEY = dict(person_id=0, seed=0)
+_INTEGER_FIELDS = {
+    "age",
+    "birth_year",
+    "eligibility_year",
+    "payment_year",
+    "person_id",
+    "seed",
+}
+
+
+@pytest.mark.parametrize(
+    "function, inputs",
+    [
+        (cola_factor, _ONE_COLA),
+        (
+            benefit_from_pia,
+            dict(**_ONE_COLA, pia=1, claim_factor=1, statutory_rounding=True),
+        ),
+        (infer_pia, dict(**_ONE_COLA, monthly_benefit=1, claim_factor=1)),
+        (rounding_bound, dict(**_ONE_COLA, monthly_benefit=1, claim_factor=1)),
+        (
+            retired_worker_claim_factor,
+            dict(claim_age_months=744, birth_year=1960),
+        ),
+        (disabled_worker_claim_factor, {}),
+        (claim_age_posterior, _CLAIM),
+        (draw_claim_age, dict(**_CLAIM, **_KEY)),
+        (
+            single_year_age,
+            dict(
+                **_KEY,
+                age_top_code=80,
+                sex="male",
+                age_shares=lambda c, s: {80: 1},
+            ),
+        ),
+        (has_two_reasons, dict(reason_1=1, reason_2=1)),
+        (
+            has_all_four_components,
+            dict(retirement=1, disability=1, survivors=1, dependents=1),
+        ),
+        (is_top_coded, dict(age_top_code=80)),
+        (needs_linked_pia, dict(survivors=1, dependents=1)),
+    ],
+)
+def test_public_numeric_inputs(function, inputs, invented_ssa_parameters):
+    if function is retired_worker_claim_factor:
+        inputs = dict(inputs, params=invented_ssa_parameters)
+    assert set(inputs) == set(inspect.signature(function).parameters)
+    for field, default in inputs.items():
+        if field in {"sex", "params"}:
+            continue
+
+        def call(value, field=field):
+            return function(**{**inputs, field: value})
+
+        if field == "cola_rates":
+            _check_scalar(lambda year: call({year: 1}), 1, "integer")
+            _check_scalar(lambda rate: call({1: rate}), 1, "number")
+        elif field in {"award_shares", "age_shares"}:
+            first = 62 if field == "award_shares" else 80
+            _check_scalar(
+                lambda age: call(lambda *_: {age: 1}), first, "integer"
+            )
+            _check_scalar(
+                lambda w, age=first: call(lambda *_: {age: w}), 1, "number"
+            )
+        elif field == "statutory_rounding":
+            _check_scalar(call, True, "flag")
+            with pytest.raises(TypeError):
+                call(0)
+        elif field == "claim_age_months":
+            _check_scalar(call, default, "months")
+        elif field == "age_top_code":
+            _check_scalar(call, default, "code")
+        else:
+            kind = "integer" if field in _INTEGER_FIELDS else "number"
+            _check_scalar(call, default, kind)
+
+
+def test_schedule_inputs_are_normalized(invented_ssa_parameters):
+    def factor(**changes):
+        params = replace(invented_ssa_parameters, **changes)
+        return tuple(
+            retired_worker_claim_factor(age, 1960, params)
+            for age in (744, 840)
+        )
+
+    _check_scalar(
+        lambda y: factor(fra_months_by_birth_year=[(y, 798)]), 1900, "integer"
+    )
+    _check_scalar(
+        lambda n: factor(fra_months_by_birth_year=[(1900, n)]), 798, "integer"
+    )
+    _check_scalar(
+        lambda n: factor(early_first_bracket_months=n), 30, "integer"
+    )
+    _check_scalar(lambda r: factor(early_monthly_rates=(r, 0)), 1, "number")
+    _check_scalar(lambda r: factor(early_monthly_rates=(0, r)), 1, "number")
+    _check_scalar(lambda n: factor(max_delayed_months=n), 48, "integer")
+    _check_scalar(
+        lambda y: factor(delayed_credit_by_birth_year=[(y, 1)]),
+        1900,
+        "integer",
+    )
+    _check_scalar(
+        lambda r: factor(delayed_credit_by_birth_year=[(1900, r)]), 1, "number"
+    )
+
+
+@pytest.mark.parametrize("value", [Decimal("NaN"), Decimal("Infinity")])
+def test_nonfinite_decimal_errors(value):
+    with pytest.raises(ValueError):
+        infer_pia(value, **EMPTY, claim_factor=1)
+    with pytest.raises(TypeError):
+        has_two_reasons(1, value)
+    with pytest.raises(TypeError):
+        claim_age_posterior(
+            62, 1960, "male", award_shares=lambda *_: {62: value}
+        )
+
+
+def test_ingest_returns_plain_scalars():
+    assert type(ingest("n", np.int64(1))) is int
+    assert type(ingest("f", np.float64(0.7))) is float
+    for value in (
+        _numpy_fraction(2, 3),
+        _FractionSubclass(1),
+        _OtherRational(2),
+    ):
+        q = ingest("q", value)
+        assert type(q) is Fraction
+        assert type(q.numerator) is type(q.denominator) is int
+
+
+def test_deliberate_float_conversion_can_change_dollars():
+    def paid(factor):
+        return benefit_from_pia(
+            1000, **EMPTY, claim_factor=factor, statutory_rounding=True
+        )
+
+    assert paid(np.float64(0.7)) == paid(0.7) == 700
+    assert paid(float(np.float32(0.7))) == 699
+    with pytest.raises(TypeError, match="float32"):
+        paid(np.float32(0.7))
+
+
+def test_numpy_fraction_payment():
+    paid = benefit_from_pia(
+        2001,
+        eligibility_year=0,
+        payment_year=1,
+        cola_rates={0: _numpy_fraction(1, 1_000_000_000_000_003)},
+        claim_factor=1,
+        statutory_rounding=True,
+    )
+    assert paid == 2001, paid
+
+
+@pytest.mark.parametrize(
+    "years, numerator, denominator, expected",
+    [(3, 1, 1, 1.306041), (40, 1, 1, 7.040200), (0, 212, 213, 1.000000599)],
+)
+def test_numpy_fraction_bound(years, numerator, denominator, expected):
+    def path(fraction):
+        return dict(
+            eligibility_year=0,
+            payment_year=years,
+            cola_rates=dict.fromkeys(range(years), fraction(1, 50)),
+            claim_factor=fraction(numerator, denominator),
+        )
+
+    inputs = path(_numpy_fraction)
+    plain = path(Fraction)
+    bound = rounding_bound(1000, **inputs)
+    assert bound == rounding_bound(1000, **plain)
+    assert bound == pytest.approx(expected, abs=5e-7 if years else 5e-10)
+    inferred = infer_pia(1000, **inputs)
+    assert inferred == infer_pia(1000, **plain)
+    back = benefit_from_pia(inferred, **inputs, statutory_rounding=True)
+    assert abs(back - 1000) <= bound
+    if not years:
+        assert (
+            benefit_from_pia(1005, **inputs, statutory_rounding=True) == 1000
+        )
+
+
+def test_numpy_fraction_draws():
+    half = _numpy_fraction(1, 2)
+    assert (
+        draw_claim_age(
+            0,
+            63,
+            1960,
+            "male",
+            award_shares=lambda s, y: {62: half, 63: half},
+            seed=0,
+        )
+        == 63
+    )
+    assert (
+        single_year_age(
+            0, 80, "male", age_shares=lambda c, s: {80: half, 81: half}, seed=0
+        )
+        == 80
+    )
 
 
 # --------------------------------------------------------------------------
@@ -210,6 +646,43 @@ def test_claim_factor_reconstruction_is_only_for_close_floats(
         )
         == expected
     )
+
+
+@pytest.mark.parametrize(
+    "factor, expected",
+    [
+        (1 - 3 * 2**-52, 1000),
+        (
+            1 - 2**-50,
+            1000,
+        ),  # Inclusive relative to q = 1, outside relative to f.
+        (math.nextafter(1 - 2**-50, 0), 999),
+    ],
+)
+def test_reconstruction_threshold_relative_to_q(factor, expected):
+    paid = benefit_from_pia(
+        1000, **EMPTY, claim_factor=factor, statutory_rounding=True
+    )
+    assert paid == expected
+
+
+@pytest.mark.parametrize(
+    "amount, exact, float_payment, exact_payment",
+    [
+        (1500, Decimal("0.9999999999999999"), 1500, 1499),
+        (12_000_000, Fraction(12_030_001, 12_000_000), 12_030_000, 12_030_001),
+    ],
+)
+def test_float_claim_recovery_limits(
+    amount, exact, float_payment, exact_payment
+):
+    def paid(factor):
+        return benefit_from_pia(
+            amount, **EMPTY, claim_factor=factor, statutory_rounding=True
+        )
+
+    assert paid(float(exact)) == float_payment
+    assert paid(exact) == exact_payment
 
 
 def test_exact_values_survive_the_cola_chain():
@@ -733,6 +1206,24 @@ def test_draw_and_posterior_handle_integer_counts_beyond_float_range():
     assert (
         draw_claim_age(12345, 63, 1960, "male", award_shares=counts, seed=7)
         == 62
+    )
+
+
+def test_display_can_lose_a_weight_kept_by_the_draw(monkeypatch):
+    def shares(sex, year):
+        return {62: 1, 63: 10**400}
+
+    assert claim_age_posterior(63, 1960, "male", award_shares=shares) == {
+        62: 0.0,
+        63: 1.0,
+    }
+    # Only the first point of the 64-bit grid can hit this tiny first bin.
+    monkeypatch.setattr(
+        "populace_dynamics.starting_stock.claim_age._hash_word",
+        lambda *args: 0,
+    )
+    assert (
+        draw_claim_age(0, 63, 1960, "male", award_shares=shares, seed=0) == 62
     )
 
 

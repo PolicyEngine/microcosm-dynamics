@@ -8,9 +8,13 @@ deadline, and no explain phase.
 
 from __future__ import annotations
 
+import hashlib
 import math
+from bisect import bisect_right
 from collections import Counter
+from itertools import accumulate
 
+import pytest
 from hypothesis import Phase, assume, example, given, settings
 from hypothesis import strategies as st
 
@@ -326,6 +330,50 @@ def _check_counts(counts, posterior):
         assert abs(counts[age] - DRAWS * share) <= tolerance, (age, share)
 
 
+def _check_claim_counts(counts, posterior, weights):
+    assert counts.keys() <= posterior.keys()
+    assert set(counts) <= set(range(62, 62 + len(weights)))
+    assert all(weights[age - 62] > 0 for age in counts)
+    _check_counts(counts, posterior)
+
+
+def test_frequency_check_rejects_impossible_age():
+    with pytest.raises(AssertionError):
+        _check_claim_counts(
+            {61: 1, 62: 1999, 63: 2000}, {62: 0.5, 63: 0.5}, [1, 1]
+        )
+
+
+def test_both_draws_match_integer_tickets():
+    """Locate a ticket among integer counts independently for 10,000 keys."""
+    counts = [3, 0, 7, 2, 1]
+    ends = list(accumulate(counts))
+    awards = dict(enumerate(counts, 62))
+    band = dict(enumerate(counts, 80))
+
+    def offset(draw, seed, pid):
+        key = f"populace_dynamics.starting_stock.{draw}.v1|{seed}|{pid}"
+        word = int(hashlib.sha256(key.encode("ascii")).hexdigest()[:16], 16)
+        ticket = word * ends[-1] // 2**64
+        return bisect_right(ends, ticket)
+
+    for pid in range(10_000):
+        seed = pid % 37 - 18
+        claim = draw_claim_age(
+            pid,
+            66,
+            1960,
+            "female",
+            award_shares=lambda s, y: awards,
+            seed=seed,
+        )
+        year = single_year_age(
+            pid, 80, "female", age_shares=lambda c, s: band, seed=seed
+        )
+        assert claim == 62 + offset("claim_age", seed, pid)
+        assert year == 80 + offset("single_year_age", seed, pid)
+
+
 def _rare_awards(sex, year):
     return {62: 1 - 0.000009, 63: 0.000009}
 
@@ -366,9 +414,9 @@ def test_draws_follow_the_posterior(person, award_shares, seed):
         draw_claim_age(pid, **person, award_shares=award_shares, seed=seed)
         for pid in range(DRAWS)
     )
-    weights = _feasible_weights(person, award_shares)
-    assert all(weights[age - 62] > 0 for age in counts)
-    _check_counts(counts, posterior)
+    _check_claim_counts(
+        counts, posterior, _feasible_weights(person, award_shares)
+    )
 
 
 @LIGHTER

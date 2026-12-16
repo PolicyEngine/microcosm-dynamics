@@ -38,11 +38,15 @@ The displayed float posterior never enters the comparison.
 from __future__ import annotations
 
 import hashlib
-import math
-import numbers
-import operator
 from collections.abc import Callable, Mapping
 from fractions import Fraction
+
+from populace_dynamics.starting_stock._numbers import (
+    Number,
+    ingest,
+    integer,
+    real,
+)
 
 __all__ = [
     "CLAIM_AGE_KEY_PREFIX",
@@ -76,38 +80,20 @@ TOP_CODE_BANDS: dict[int, tuple[int, int | None]] = {
 
 _TWO_TO_THE_64 = 2**64
 
-Weight = int | float | Fraction
-AwardShares = Callable[[str, int], Mapping[int, Weight]]
-AgeShares = Callable[[int, str], Mapping[int, Weight]]
-
-
-def _integer(label: str, value: object) -> int:
-    """An integer, refusing booleans, floats and strings."""
-    if isinstance(value, bool):
-        raise TypeError(f"{label} must be an integer, not a bool")
-    try:
-        return operator.index(value)
-    except TypeError as error:
-        raise TypeError(f"{label} must be an integer") from error
+AwardShares = Callable[[str, int], Mapping[int, Number]]
+AgeShares = Callable[[int, str], Mapping[int, Number]]
 
 
 def _top_code(value: object) -> int:
-    """Apply the same integer contract to the flag and the draw."""
-    if isinstance(value, float) and not math.isfinite(value):
-        raise ValueError("age_top_code must be finite")
-    return _integer("age_top_code", value)
+    """Preserve the ValueError for a nonfinite float top code."""
+    if isinstance(value, float):
+        value = ingest("age_top_code", value)
+    return integer("age_top_code", value)
 
 
 def _weight(label: str, value: object) -> Fraction:
     """Keep integer counts and rational shares exact, including float ratios."""
-    if isinstance(value, bool) or not isinstance(value, numbers.Real):
-        raise TypeError(f"{label} must be a real number")
-    if isinstance(value, numbers.Integral):
-        value = int(value)
-    elif not isinstance(value, Fraction):
-        value = float(value)
-        if not math.isfinite(value):
-            raise ValueError(f"{label} must be finite")
+    value = real(label, value)
     if value < 0:
         raise ValueError(f"{label} must not be negative")
     return Fraction(value)
@@ -122,8 +108,8 @@ def _total(weights: dict[int, Fraction]) -> Fraction:
 
 def _hash_word(prefix: str, seed: object, person_id: object) -> int:
     """Numerator of the person's uniform, with denominator 2**64."""
-    seed_int = _integer("seed", seed)
-    person_int = _integer("person_id", person_id)
+    seed_int = integer("seed", seed)
+    person_int = integer("person_id", person_id)
     key = f"{prefix}|{seed_int:d}|{person_int:d}".encode("ascii")
     return int.from_bytes(hashlib.sha256(key).digest()[:8], "big")
 
@@ -154,12 +140,16 @@ def claim_age_posterior(
     ``age``, the weight is the share at ``c`` in entitlement year
     ``birth_year + c``. Return the normalised shares as floats, keyed by
     every feasible claim age in rising order, including zero weights.
+    Float conversion may lose a positive share. For example, weights
+    1 and 10**400 display as 0.0 and 1.0. The draws keep both raw
+    weights and compare them exactly with the 64-bit hash word.
 
     Raises:
-        ValueError: ``age`` is under 62, so no claim age is feasible;
-            every weight is zero; or a share is negative or not finite.
+        ValueError: age under 62, all weights zero, a negative share
+            or a nonfinite float share.
         KeyError: ``award_shares`` gives no share for a feasible age.
-        TypeError: ``age`` or ``birth_year`` is not an integer.
+        TypeError: a noninteger age or year, unsupported share type
+            or nonfinite Decimal share.
     """
     weights = _claim_weights(age, birth_year, sex, award_shares)
     total = _total(weights)
@@ -170,8 +160,8 @@ def _claim_weights(
     age: int, birth_year: int, sex: str, award_shares: AwardShares
 ) -> dict[int, Fraction]:
     """Unnormalised shares at the feasible ages in chronological order."""
-    age_int = _integer("age", age)
-    birth = _integer("birth_year", birth_year)
+    age_int = integer("age", age)
+    birth = integer("birth_year", birth_year)
     if age_int < EARLIEST_CLAIM_AGE:
         raise ValueError(
             f"age {age_int} is under {EARLIEST_CLAIM_AGE}: no claim age is "
@@ -182,7 +172,10 @@ def _claim_weights(
         EARLIEST_CLAIM_AGE, min(LATEST_CLAIM_AGE, age_int) + 1
     ):
         year = birth + claim_age
-        shares = award_shares(sex, year)
+        shares = {
+            integer("claim age", age): share
+            for age, share in award_shares(sex, year).items()
+        }
         if claim_age not in shares:
             raise KeyError(
                 f"award_shares({sex!r}, {year}) gives no share at claim "
@@ -203,7 +196,7 @@ def draw_claim_age(
     award_shares: AwardShares,
     seed: int,
 ) -> int:
-    """One whole claim age from :func:`claim_age_posterior`.
+    """One whole claim age drawn from the raw award weights.
 
     The uniform is keyed by ``seed`` and ``person_id`` alone (see the
     module docstring), so the draw is a function of the person and the
@@ -232,10 +225,10 @@ def single_year_age(
 
     Raises:
         ValueError: a nonfinite float code, an integer code other than
-            80 or 85, an age outside the band, a negative or nonfinite
-            share, or no positive shares.
-        TypeError: an invalid share type or a noninteger age, finite
-            code, seed or person id.
+            80 or 85, an age outside the band, a negative share, a
+            nonfinite float share or no positive shares.
+        TypeError: an invalid share type, a nonfinite Decimal share
+            or a noninteger age, finite code, seed or person id.
     """
     code = _top_code(age_top_code)
     if code not in TOP_CODE_BANDS:
@@ -247,7 +240,7 @@ def single_year_age(
     word = _hash_word(SINGLE_YEAR_AGE_KEY_PREFIX, seed, person_id)
     weights: dict[int, Fraction] = {}
     for single_age, share in age_shares(code, sex).items():
-        single = _integer("single year of age", single_age)
+        single = integer("single year of age", single_age)
         if single < low or (high is not None and single > high):
             raise ValueError(
                 f"age {single} lies outside top code {code}'s band"

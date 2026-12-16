@@ -34,14 +34,13 @@ when converted to float.
 from __future__ import annotations
 
 import math
-import numbers
-import operator
 from collections.abc import Mapping
-from decimal import Decimal
+from dataclasses import replace
 from fractions import Fraction
 
 from populace_dynamics import claiming
 from populace_dynamics.ss.params import SSAParameters
+from populace_dynamics.starting_stock._numbers import Number, ingest, integer
 
 __all__ = [
     "MIN_AMOUNT",
@@ -59,8 +58,6 @@ __all__ = [
     "disabled_worker_claim_factor",
 ]
 
-Number = int | float | Decimal | Fraction
-
 #: A float still resolves a millionth of a dollar at this monthly amount.
 MAX_AMOUNT = 1_000_000_000
 #: One millionth of a dollar keeps positive amounts far above underflow.
@@ -77,16 +74,6 @@ MAX_COLA_RATE = 1
 MAX_COLAS = 100
 
 
-def _year(label: str, value: object) -> int:
-    """An integer year, refusing booleans and non-integers."""
-    if isinstance(value, bool):
-        raise TypeError(f"{label} must be an integer year, not a bool")
-    try:
-        return operator.index(value)
-    except TypeError as error:
-        raise TypeError(f"{label} must be an integer year") from error
-
-
 def _checked(
     label: str,
     value: Number,
@@ -96,19 +83,7 @@ def _checked(
     allow_zero: bool = False,
 ) -> Number:
     """Validate exact inputs before any lossy conversion to binary64."""
-    if isinstance(value, bool) or not isinstance(
-        value, (numbers.Real, Decimal)
-    ):
-        raise TypeError(f"{label} must be a real number")
-    if isinstance(value, numbers.Integral):
-        value = int(value)
-    elif isinstance(value, Decimal):
-        if not value.is_finite():
-            raise ValueError(f"{label} must be finite")
-    elif not isinstance(value, Fraction):
-        value = float(value)
-        if not math.isfinite(value):
-            raise ValueError(f"{label} must be finite")
+    value = ingest(label, value)
     if allow_zero and value == 0:
         return 0
     minimum = low if isinstance(value, float) else Fraction(str(low))
@@ -132,12 +107,13 @@ def _rates(
     eligibility_year: int,
     payment_year: int,
 ) -> list[Number]:
-    first = _year("eligibility_year", eligibility_year)
-    last = _year("payment_year", payment_year)
+    first = integer("eligibility_year", eligibility_year)
+    last = integer("payment_year", payment_year)
     if last < first:
         raise ValueError("payment_year is before eligibility_year")
     if last - first > MAX_COLAS:
         raise ValueError(f"at most {MAX_COLAS} COLAs are supported")
+    cola_rates = {integer("COLA year", k): v for k, v in cola_rates.items()}
     rates = []
     for year in range(first, last):
         if year not in cola_rates:
@@ -200,6 +176,10 @@ def benefit_from_pia(
 ) -> float:
     """Return the monthly benefit for a PIA at eligibility.
 
+    statutory_rounding must be a Python bool. Convert narrower floats
+    deliberately before calling. Widening a float32 can change its
+    shortest decimal and hence the payable dollars.
+
     The unrounded path uses the float product shared with infer_pia.
     With statutory rounding, floor to dimes after each COLA, apply the
     claim factor, then floor to dollars. No COLAs means no dime floor.
@@ -207,18 +187,27 @@ def benefit_from_pia(
     Integers, Decimal and Fraction inputs are exact. Float PIAs and
     rates stand for their shortest round-trip decimals. For a float
     claim factor f, use q = Fraction(f).limit_denominator(100_000)
-    when abs(f - q) <= q * 2**-50 in exact arithmetic. Otherwise use
-    its shortest decimal. This recovers monthly fractions such as
-    11/15, so 1500 times float(11/15) pays $1100 even though the
-    represented float is slightly below 11/15.
+    when the distance relative to ``q`` satisfies abs(f - q) / q <= 2**-50
+    in exact arithmetic. Otherwise use the shortest decimal. This
+    recovers monthly fractions such as 11/15, so 1500 times
+    float(11/15) pays $1100 even though the float lies below 11/15.
+
+    Recovery can change a deliberate decimal. On $1,500 the float
+    0.9999999999999999 becomes 1 and pays $1,500. The exact decimal
+    pays $1,499. A denominator above 100,000 can also prevent recovery.
+    For one month at an invented annual credit of 0.030001, the float
+    1.0025000833333333 pays $12,030,000 on $12,000,000. The intended
+    12030001/12000000 pays $12,030,001. Pass a Decimal or Fraction
+    to specify the factor exactly.
 
     See the module for amount and factor limits and cola_factor for
     year and rate errors.
     """
+    rounding = ingest("statutory_rounding", statutory_rounding, "flag")
     amount = _amount("pia", pia)
     claim = _claim(claim_factor)
     rates = _rates(cola_rates, eligibility_year, payment_year)
-    if statutory_rounding:
+    if rounding:
         carried = _exact(amount)
         for rate in rates:
             dimes = math.floor(10 * carried * (1 + _exact(rate)))
@@ -311,11 +300,39 @@ def retired_worker_claim_factor(
 ) -> float:
     """The benefit-to-PIA factor for a retired worker's claim age.
 
-    A thin wrapper on :func:`populace_dynamics.claiming.benefit_factor`
-    (402(q) before full retirement age, 402(w) after, capped at 70), so
-    callers of this package import one module.
+    Age in months and birth year must be integers. Delegate to
+    :func:`populace_dynamics.claiming.benefit_factor` (402(q) before
+    full retirement age, 402(w) after, capped at 70).
     """
-    return claiming.benefit_factor(claim_age_months, birth_year, params)
+    months = ingest("claim_age_months", claim_age_months, "months")
+    birth = integer("birth_year", birth_year)
+    # Normalize the schedules used by the oracle without modifying the
+    # caller's bundle. Its rate calculations use binary64.
+    normalized = replace(
+        params,
+        fra_months_by_birth_year=[
+            (integer("FRA birth year", year), integer("FRA months", age))
+            for year, age in params.fra_months_by_birth_year
+        ],
+        early_monthly_rates=tuple(
+            float(ingest("early monthly rate", rate))
+            for rate in params.early_monthly_rates
+        ),
+        early_first_bracket_months=integer(
+            "early bracket months", params.early_first_bracket_months
+        ),
+        delayed_credit_by_birth_year=[
+            (
+                integer("credit birth year", year),
+                float(ingest("credit rate", rate)),
+            )
+            for year, rate in params.delayed_credit_by_birth_year
+        ],
+        max_delayed_months=integer(
+            "max delayed months", params.max_delayed_months
+        ),
+    )
+    return claiming.benefit_factor(months, birth, normalized)
 
 
 def disabled_worker_claim_factor() -> float:
