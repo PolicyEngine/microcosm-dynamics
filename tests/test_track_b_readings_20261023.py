@@ -7,9 +7,9 @@ subpackages included, whose name ends in any case with one of ``SOURCES``
 (``_scanned``), except the ``OWN_REGISTERS`` at the top of the package. It
 fails instead of skipping a folder it can't list or a path it can't stat,
 and it fails at a link or any other special file (``_package_files``),
-an editor's lock link among them, and at a file removed while it walks.
-With its markers
-removed, a scanned file must hold nothing ``STRAYS`` matches. The
+an editor's lock link among them. It fails if a listed entry disappears
+before a required check or read. With its markers removed, a scanned
+file must hold nothing ``STRAYS`` matches. The
 ``MARKER`` ids are exactly ``READINGS`` plus ``OTHER_ROUNDS``, each in the
 G, R2, R3 or grace module, and each is ``DOCUMENTED`` in a Track B design
 note. Notes: G, R2 and R3 name their ``READINGS`` the same way, and none
@@ -20,7 +20,9 @@ statutory excerpt appears in its capture as ``source_text`` normalizes
 it, with each run of whitespace in the capture read as one space. Reads:
 every test here runs under ``track_b_reads_only``, a tripwire for this
 module's and the capture helper's own reads. It resolves each path
-strictly and refuses one it can't resolve. It lets ``Path.open``,
+strictly and refuses one it can't resolve. It expects a stable checkout
+and checks the file identity at ``Path.open`` before returning the stream.
+It lets ``Path.open``,
 ``read_text`` and ``read_bytes`` reach only the Track B package, the
 statute captures and the notes, lets ``iterdir`` list only the package
 and ``glob`` only the notes, lets the ``METADATA`` methods run, and
@@ -129,11 +131,11 @@ LETTER = re.compile(r"(\s*)[A-Za-z]")
 TAG_ENDS = (r"[^>]*", r"""(?:[^>"']|"[^"]*"|'[^']*')*""")
 #: The text after each h1 to h6 opening tag, up to its closing tag or the
 #: end of the note, read once with each of the ``TAG_ENDS``. The tag name
-#: ends at whitespace, "/" or ">". The lookahead lets an unclosed tag's
-#: text overlap the next heading's.
+#: ends at whitespace, "/" or ">". The lookahead checks each start,
+#: even one inside an earlier match.
 HTML_HEADINGS = tuple(
     re.compile(
-        rf"<h([1-6])(?=[\s/>]){tag}>(?=(.*?)(?:</h\1\s*>|\Z))",
+        rf"(?=<h([1-6])(?=[\s/>]){tag}>(.*?)(?:</h\1\s*>|\Z))",
         re.IGNORECASE | re.DOTALL,
     )
     for tag in TAG_ENDS
@@ -169,8 +171,9 @@ def _package_files():
     ``Path.iterdir`` raises when it can't list a folder, and ``Path.lstat``
     when it can't read a path's metadata, so the walk fails instead of
     skipping files. It also fails at a link or any other special file, an
-    editor's lock link among them, and at a file removed while it walks,
-    such as a cache file.
+    editor's lock link among them. A listed entry that disappears before
+    the walk can inspect it fails the walk. The walk need not notice a
+    cache file that disappears after its last check.
     """
     files, folders = [], [MODULES]
     while folders:
@@ -273,13 +276,17 @@ def _open_judgment_items(text):
 def _is_note(path, design):
     """Whether a path is a Track B note in the notes folder ``design``.
 
-    A note is a regular file, not a link, named ``track_b_*.md`` in that
-    exact case and directly in ``design``. The guard lists notes with this
+    A note is a regular file with one directory entry, named
+    ``track_b_*.md`` in that exact case and directly in ``design``.
+    The guard lists notes with this
     test, and ``_note_text`` reads only a note that passes it.
     """
+    if not fnmatch.fnmatchcase(path.name, "track_b_*.md"):
+        return False
+    info = path.lstat()
     return (
-        fnmatch.fnmatchcase(path.name, "track_b_*.md")
-        and stat.S_ISREG(path.lstat().st_mode)
+        stat.S_ISREG(info.st_mode)
+        and info.st_nlink == 1
         and path.resolve(strict=True) == design / path.name
     )
 
@@ -403,13 +410,26 @@ def _path_guard(opened, **originals):
     def reading(name):
         def checked_read(path, *args, **kwargs):
             target = resolved(path)
+            if name == "open":
+                before = target.lstat()
             assert (
                 target.is_relative_to(package)
                 or target.is_relative_to(captures)
                 or note(path)
             ), target
-            opened.append(target)
-            return real[name](path, *args, **kwargs)
+            if name == "open":
+                stream = real[name](path, *args, **kwargs)
+                try:
+                    actual = os.fstat(stream.fileno())
+                    assert os.path.samestat(before, actual), f"changed {path}"
+                except BaseException:
+                    stream.close()
+                    raise
+                opened.append((name, target))
+                return stream
+            result = real[name](path, *args, **kwargs)
+            opened.append((name, target))
+            return result
 
         return checked_read
 
@@ -448,7 +468,7 @@ def _path_guard(opened, **originals):
 
 
 def _install_guard(monkeypatch):
-    """Install the ``_path_guard`` methods, and return the files opened."""
+    """Install the ``_path_guard`` methods, and return completed reads."""
     opened = []
     _clear_capture_caches()
     for name, method in _path_guard(opened).items():
@@ -463,7 +483,8 @@ def track_b_reads_only(monkeypatch):
     So that a blind role can run this module without reaching a restricted
     file, every test runs with the ``_path_guard`` methods in place of
     ``Path``'s. The capture helper's caches start empty, so its reads run
-    under them too. The fixture returns the files opened. It is a tripwire
+    under them too. The fixture records completed calls to ``read_text``
+    and ``read_bytes`` with their paths. It is a tripwire
     for this module's and the capture helper's own reads, not a sandbox:
     code that calls ``open()`` or ``os`` itself, a ``Path`` method saved
     before the fixture starts, or a read when Python imports this module,
@@ -507,6 +528,7 @@ def test_each_note_names_its_readings_and_opens_no_judgment_item(note):
     ("line", "opens"),
     [
         ("## Needs Max's judgment", True),
+        ("## \u00dfNeeds Max's judgment", True),
         ("## Needs Max\u2019s judgement", True),
         ("## <B>Needs Max's judgment</B>", True),
         # The reading as written flags a phrase that a removal cuts.
@@ -526,6 +548,10 @@ def test_each_note_names_its_readings_and_opens_no_judgment_item(note):
         ("## <b>Needs &#</b>77;ax\u2019s judgment", False),
         ("## &lt;b&gt;Needs Max's judgment", False),
         ('An explanation <h2 class="a>b">Needs Max\'s judgment</h2>', True),
+        (
+            '<!-- <h1 " -->\n\nIntro <h2 title=">x">Needs Max\'s judgment</h2>',
+            True,
+        ),
         ("An explanation <h1-widget>Needs Max's judgment</h1-widget>", False),
         ("An explanation <h2:widget>Needs Max's judgment</h2:widget>", False),
         # The test keeps a "<" as text unless a letter, "/", "!" or "?"
@@ -554,6 +580,8 @@ def test_each_note_names_its_readings_and_opens_no_judgment_item(note):
             False,
         ),
         ("Intro <h3>Needs Max<!-- </h3> -->'s judgment</h3>", False),
+        ("Intro <h1>Needs Max</h1/>'s judgment", True),
+        ("Intro <h1>Needs Max</h1 >'s judgment", False),
     ],
 )
 def test_openings_follow_the_stated_rules(line, opens):
@@ -564,12 +592,17 @@ def test_long_character_references_follow_python_limits():
     # html.unescape converts a decimal reference with int(), which refuses
     # more digits than sys.get_int_max_str_digits() allows. A hexadecimal
     # reference has no such limit, so the test decodes it.
-    limit = sys.get_int_max_str_digits()
-    if not limit:
-        pytest.skip("this interpreter sets no limit on decimal conversion")
-    with pytest.raises(ValueError):
-        _open_judgment_items(f"## &#{'0' * limit}78;eeds Max's judgment\n")
-    assert _open_judgment_items(f"## &#x{'0' * limit}4e;eeds Max's judgment\n")
+    limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
+    zeros = "0" * (limit or 4300)
+    if limit:
+        with pytest.raises(ValueError):
+            _open_judgment_items(f"## &#{zeros}78;eeds Max's judgment\n")
+    assert _open_judgment_items(f"## &#x{zeros}4e;eeds Max's judgment\n")
+
+
+def test_character_references_without_the_limit_api(monkeypatch):
+    monkeypatch.delattr(sys, "get_int_max_str_digits", raising=False)
+    test_long_character_references_follow_python_limits()
 
 
 def _failing_at(method, reached):
@@ -624,6 +657,7 @@ def test_the_scan_fails_at_a_link(monkeypatch):
         ("arf.py", True),
         ("stub.PYI", True),
         ("rates.Yaml", True),
+        ("file.YML", True),
         ("..py", True),
         (".py", True),
         ("arf.py~", False),
@@ -683,7 +717,7 @@ def _as_kind(method, reached, kind):
     return reporting
 
 
-@pytest.mark.parametrize("fault", ["a link", "elsewhere"])
+@pytest.mark.parametrize("fault", ["a link", "hard link", "elsewhere"])
 @pytest.mark.parametrize("check", ["documented", "named"])
 def test_the_note_checks_read_no_note_in_place_of_a_note(
     monkeypatch, check, fault
@@ -695,6 +729,16 @@ def test_the_note_checks_read_no_note_in_place_of_a_note(
         monkeypatch.setattr(
             Path, "lstat", _as_kind(Path.lstat, note, stat.S_IFLNK)
         )
+    elif fault == "hard link":
+        lstat = Path.lstat
+
+        def shared(path):
+            info = lstat(path)
+            if path == note:
+                return os.stat_result((*info[:3], 2, *info[4:]))
+            return info
+
+        monkeypatch.setattr(Path, "lstat", shared)
     else:
         resolve = Path.resolve
 
@@ -711,6 +755,49 @@ def test_the_note_checks_read_no_note_in_place_of_a_note(
             test_each_note_names_its_readings_and_opens_no_judgment_item("R3")
 
 
+def test_a_note_must_resolve_to_its_place_in_the_notes_folder(monkeypatch):
+    # The identity check at open also stops a note that resolves elsewhere,
+    # so this pins _is_note's own check of where the note resolves.
+    note = NOTES["R3"]
+    design = _trusted(Path(__file__).resolve().parents[1])[1]
+    assert _is_note(note, design)
+    resolve = Path.resolve
+
+    def elsewhere(path, *args, **kwargs):
+        if path == note:
+            return resolve(MODULES / "arf.py", *args, **kwargs)
+        return resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", elsewhere)
+    assert not _is_note(note, design)
+
+
+def test_note_text_reads_only_a_note():
+    module = MODULES / "arf.py"
+    with pytest.raises(AssertionError, match="arf.py"):
+        _note_text(module)
+
+
+def test_the_guard_logs_no_read_that_fails(track_b_reads_only):
+    track_b_reads_only.clear()
+    with pytest.raises(OSError):
+        MODULES.read_text(encoding="utf-8")
+    assert track_b_reads_only == []
+
+
+def test_the_guard_closes_a_different_file_before_reading(monkeypatch):
+    note = NOTES["R3"]
+    original = os.fstat
+
+    def different(fd):
+        info = original(fd)
+        return os.stat_result((info.st_mode, info.st_ino + 1, *info[2:]))
+
+    monkeypatch.setattr(os, "fstat", different)
+    with pytest.raises(AssertionError, match="changed"):
+        _note_text(note)
+
+
 def test_the_guard_reads_nothing_it_cannot_resolve(monkeypatch):
     # A metadata error while resolving leaves a lenient resolution with the
     # path as written, link or not, so the guard resolves strictly.
@@ -725,6 +812,20 @@ def test_the_guard_reads_nothing_it_cannot_resolve(monkeypatch):
     monkeypatch.setattr(os, "lstat", failing)
     with pytest.raises(AssertionError, match="unresolved"):
         module.read_text(encoding="utf-8")
+
+
+def test_the_guard_resolves_the_parent_strictly(monkeypatch):
+    parent = Path(__file__).resolve().parents[1] / "docs"
+    lstat = os.lstat
+
+    def failing(path, *args, **kwargs):
+        if os.fsdecode(path) == str(parent):
+            raise PermissionError(str(parent))
+        return lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", failing)
+    with pytest.raises(PermissionError):
+        _install_guard(monkeypatch)
 
 
 @pytest.mark.parametrize("folder", TRUSTED)
@@ -863,34 +964,39 @@ def test_the_checks_list_and_open_only_track_b_paths(track_b_reads_only):
         with pytest.raises(AssertionError):
             list(guard[method](start, *pattern))
 
-    def reads(check, *arguments):
+    def reads(check, *arguments, methods=False):
         _clear_capture_caches()
         track_b_reads_only.clear()
         check(*arguments)
-        return set(track_b_reads_only)
+        completed = {(op, p) for op, p in track_b_reads_only if op != "open"}
+        paths = {p for _, p in completed}
+        assert paths == {p for _, p in track_b_reads_only}
+        return completed if methods else paths
 
     # The expected reads come from the trusted folders and fixed names, not
     # from resolving the notes, so a note that a link replaces fails here.
-    notes = {design / path.name for path in NOTES.values()}
+    notes = {
+        "G": design / "track_b_g_gross_benefits.md",
+        "R2": design / "track_b_r2_ret_ledger.md",
+        "R3": design / "track_b_r3_arf_recompute.md",
+    }
     assert package / "gross_benefits.py" in reads(
         test_markers_and_logged_readings_match_in_both_directions
     )
-    assert notes <= reads(
+    assert set(notes.values()) <= reads(
         test_every_marker_names_a_reading_documented_in_a_design_note
     )
-    assert notes == set().union(
-        *(
-            reads(
-                test_each_note_names_its_readings_and_opens_no_judgment_item,
-                note,
-            )
-            for note in NOTES
-        )
-    )
+    for note, expected in notes.items():
+        assert reads(
+            test_each_note_names_its_readings_and_opens_no_judgment_item,
+            note,
+        ) == {expected}
     for quote in STATUTE_QUOTES:
         assert reads(
-            test_new_statutory_excerpts_are_quoted_verbatim, quote
+            test_new_statutory_excerpts_are_quoted_verbatim,
+            quote,
+            methods=True,
         ) == {
-            captures / "manifest.json",
-            captures / STATUTE_CAPTURE,
+            ("read_text", captures / "manifest.json"),
+            ("read_bytes", captures / STATUTE_CAPTURE),
         }

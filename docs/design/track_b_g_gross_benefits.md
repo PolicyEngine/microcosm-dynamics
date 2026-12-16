@@ -3287,8 +3287,9 @@ matched the pinned 402 SHA-256 byte for byte.
   `..py`. It walks the package with `Path.iterdir` and `Path.lstat`, which
   raise when they can't list a folder or read a path's metadata, so it fails
   instead of skipping files. It also fails at a link or any other special
-  file in the package, an editor's lock link among them, and at a file
-  removed while it walks, such as a cache file. It reads the files and the
+  file in the package, an editor's lock link among them. It fails if a
+  listed entry disappears before a required check or read. It can miss
+  the loss of a cache file after its last check. It reads the files and the
   design notes as UTF-8, so it fails on a file that doesn't decode. If it
   can't list the design notes, it finds none of the ids they document and
   fails.
@@ -3311,14 +3312,16 @@ matched the pinned 402 SHA-256 byte for byte.
 
   So a wrapped, reworded, recased or misspelled marker fails while any of
   these survive in it. Wordings with none of them, such as "conflicting
-  sources" with no id, pass.
+  sources" with no id, pass. The test counts a marker inside a string
+  and allows repeated markers. It counts a whole id in an HTML comment
+  as documentation.
 - **Ids.** The marker ids must be exactly this pass's ids plus the ids other
   rounds register in that test, each in the G, R2, R3 or grace module. Each
   must appear in a Track B design note as a whole token, with no letter A to
   Z, digit 0 to 9, underscore or hyphen on either side, and this note and
   the R2 and R3 notes must name each of their own readings that way. The
-  test reads a note for these checks only if it is a regular file, not a
-  link, directly in `docs/design`, so a link in a note's place fails them.
+  test requires a regular file directly in `docs/design` with a link
+  count of one. It rejects symbolic links and files with other hard links.
 - **Openings.** None of those three notes may open a heading, paragraph,
   list item, table row or other block with "Needs Max's judgment". The
   test reads every line, code blocks included. A non-blank line
@@ -3331,9 +3334,11 @@ matched the pinned 402 SHA-256 byte for byte.
   the end of the note, also counts as an opening. The test ends a tag
   name at whitespace, `/` or `>`, so it finds no heading in
   `<h1-widget>`. It reads each heading tag as ending at its first `>`,
-  and again as ending at its first `>` outside quotes. It ends the
-  heading's text at the first closing tag it finds, even one inside a
-  quoted attribute or a comment.
+  and again as ending at its first `>` outside quotes. It stops at the
+  first closing tag of the same level, even inside a quoted attribute or
+  a comment. It matches `</h` in either case, the level digit, optional
+  whitespace and `>`. So `</h1 >` ends a level-one heading and `</h1/>`
+  does not.
 
   The test reads each opening three times: twice with HTML tags and Markdown
   link targets removed, and once as written. It finds both in the text as
@@ -3357,11 +3362,12 @@ matched the pinned 402 SHA-256 byte for byte.
   variant spelling "needsmaxsjudgement". Since it also reads every opening
   as written, it never flags fewer openings for removing markup, even where
   it removes words a reader sees, as in `<b and c>`. `html.unescape`
-  converts a decimal character reference with `int()`, which by default
-  refuses more than 4,300 digits, so an opening that holds a longer decimal
-  reference makes the test error. `sys.set_int_max_str_digits` changes that
-  limit, and a hexadecimal reference has none.
-  `test_long_character_references_follow_python_limits` runs both.
+  converts a decimal character reference with `int()`. On Python versions
+  with `sys.set_int_max_str_digits`, the default limit is 4,300 digits.
+  A longer decimal reference raises an error unless a caller raises or
+  disables the limit. `test_long_character_references_follow_python_limits`
+  checks that error when a limit applies. It always checks a long
+  hexadecimal reference, which has no such limit.
 
   In each reading the test drops every character that doesn't decompose to
   a letter A to Z, so it still finds the phrase through punctuation,
@@ -3414,10 +3420,17 @@ matched the pinned 402 SHA-256 byte for byte.
   fixture to refuse each one the interpreter has, whatever the module lists
   as metadata. It also runs each check again and requires the files it
   reads, by names it builds from the trusted folders: a package module for
-  the marker check, the three notes for the note checks, and for each quote
-  the capture manifest and the statute capture. Other tests run the
+  the marker check, all three notes for the documentation check, the
+  named note alone for each individual check, and for each quote
+  a successful `read_text` of the manifest and `read_bytes` of the statute
+  capture. Opening a file alone does not count. Other tests run the
   fixture's installer with each trusted folder missing, moved by a link or
   replaced by a file, and run a read that a metadata error stops resolving.
+  The fixture expects a stable checkout. When `Path.open` returns a
+  file, the fixture compares its device and inode with those it checked
+  before the open. It closes a different file before the caller can read
+  it. It cannot detect edits to the same file or guarantee a snapshot
+  across path checks and listings.
   The fixture is not a sandbox: code that calls `open()` or `os` itself, a
   `Path` method saved before a test starts, or a read when Python imports
   the module, reads past it.
