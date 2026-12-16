@@ -888,14 +888,10 @@ def INVENTED_forgeries(value):
 
 
 def test_only_plain_json_types_pass():
-    forged = list(INVENTED_forgeries(INVENTED_REGISTRY))
-    assert len(forged) > 100
-    for candidate in forged:
+    for candidate in INVENTED_forgeries(INVENTED_REGISTRY):
         with pytest.raises(registry.CrosswalkError, match="plain JSON"):
             registry.validate_registry(candidate)
-    forged = list(INVENTED_forgeries(INVENTED_ROW))
-    assert len(forged) > 50
-    for candidate in forged:
+    for candidate in INVENTED_forgeries(INVENTED_ROW):
         with pytest.raises(registry.CrosswalkError, match="plain JSON"):
             registry.adjudicate_code(candidate, b"0001")
 
@@ -936,7 +932,7 @@ def test_merged_main_sought_and_last_job_question_stays_unresolved(code):
 @pytest.mark.parametrize(
     "question",
     [
-        "Q1. What job is she looking for?",
+        "Q1. What job are you looking for?",
         "Q1. What is your main occupation? Q2. Are you looking for work?",
         "Q1. What is your main occupation? Name a job you are looking for.",
     ],

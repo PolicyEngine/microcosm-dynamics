@@ -22,9 +22,12 @@ Invariants:
 * Validation recomputes the complete tables from the pinned registries and
   comparison projections. Unsupported codes, items, statuses and extra
   fields, including frequency fields, refuse. Unknown waves/facts refuse.
+* A table to validate and a comparison source must hold plain JSON types
+  only, since a subclass could compare equal and then return other values.
 * Results are deterministic and independent of registry or source-row order.
 
-Tests use INVENTED metadata only and include Hypothesis properties.
+Tests use INVENTED metadata and the committed registries, with Hypothesis
+properties. None opens a survey record.
 """
 
 from __future__ import annotations
@@ -41,6 +44,7 @@ from populace_dynamics.data.psid_job_crosswalk_registry import (
     FACTS,
     CrosswalkError,
     _job_attachment,
+    _plain,
     _supported_facts,
     validate_registry,
 )
@@ -145,12 +149,9 @@ def _case(row: dict, value: dict) -> dict:
 
 
 def _same(actual: dict, expected: dict) -> bool:
-    try:
-        return json.dumps(
-            actual, sort_keys=True, allow_nan=False
-        ) == json.dumps(expected, sort_keys=True, allow_nan=False)
-    except (TypeError, ValueError) as error:
-        raise CrosswalkError("Invalid evidence JSON representation") from error
+    """Compare a caller's table with a rebuilt one, if it's plain JSON."""
+    _plain(actual)
+    return actual == expected
 
 
 def build_fact_evidence(registries: Iterable[dict]) -> dict:
@@ -291,7 +292,7 @@ def fact_evidence_for(
 ) -> dict:
     """Return one validated fact row, refusing an unknown wave or fact."""
     validate_fact_evidence(table, registries)
-    if type(wave) is not int or fact not in FIELD_PURPOSES:
+    if type(wave) is not int or type(fact) is not str:
         raise CrosswalkError("Unknown evidence wave or fact")
     matches = [
         row
@@ -377,6 +378,7 @@ def load_comparison_sources(repository_root: Path) -> tuple[dict, ...]:
 
 
 def _comparison_source(source: dict) -> None:
+    _plain(source)
     if not isinstance(source, dict) or set(source) != {
         "path",
         "sha256",

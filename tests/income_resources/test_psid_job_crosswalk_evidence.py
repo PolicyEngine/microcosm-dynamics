@@ -196,6 +196,56 @@ def test_evidence_refuses_text_that_fakes_equality():
             build([candidate])
 
 
+class INVENTED_Table(dict):
+    """Look the same when compared or serialized, then return other rows."""
+
+    def __getitem__(self, key):
+        rows = super().__getitem__(key)
+        if key != "rows":
+            return rows
+        return [dict(row, status="identified") for row in rows]
+
+
+def test_validators_refuse_a_table_that_returns_other_rows():
+    registries = [INVENTED_REGISTRY]
+    table = evidence.build_fact_evidence(registries)
+    forged = INVENTED_Table(table)
+    assert forged == table and json.dumps(forged) == json.dumps(table)
+    assert INVENTED_fact(forged, "amount")["status"] == "identified"
+    for use in (
+        lambda: evidence.fact_evidence_for(forged, 1994, "amount", registries),
+        lambda: evidence.validate_fact_evidence(forged, registries),
+        lambda: evidence.validate_frame_capabilities(
+            INVENTED_Table(evidence.build_frame_capabilities(registries)),
+            registries,
+        ),
+        lambda: evidence.validate_differential(
+            INVENTED_Table(evidence.build_differential(registries, [])),
+            registries,
+            [],
+        ),
+    ):
+        with pytest.raises(CrosswalkError, match="plain JSON"):
+            use()
+
+
+def test_fact_lookup_needs_a_plain_fact_name():
+    table = evidence.build_fact_evidence([INVENTED_REGISTRY])
+    with pytest.raises(CrosswalkError, match="Unknown evidence"):
+        evidence.fact_evidence_for(
+            table, 1994, INVENTED_Text("amount"), [INVENTED_REGISTRY]
+        )
+
+
+@pytest.mark.parametrize("field", ["variable", "label", "role", "slot"])
+def test_comparison_text_cannot_hide_a_difference(field):
+    """A label that denies every inequality would hide its own drift."""
+    source = deepcopy(INVENTED_SOURCE)
+    source["rows"][0][field] = INVENTED_Text(source["rows"][0][field])
+    with pytest.raises(CrosswalkError, match="plain JSON"):
+        evidence.build_differential([INVENTED_REGISTRY], [source])
+
+
 def test_candidate_category_does_not_establish_covered_railroad_employer():
     table = evidence.build_fact_evidence([INVENTED_REGISTRY])
     row = INVENTED_fact(table, "railroad_covered_employer")
