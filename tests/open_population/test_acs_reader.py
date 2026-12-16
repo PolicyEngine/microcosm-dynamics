@@ -216,13 +216,18 @@ def test_no_engine_import_even_inside_a_function():
 
 @pytest.fixture(params=[Path, str])
 def guarded_path(tmp_path, monkeypatch, request):
-    """Fail on metadata or file access to this request's path alone."""
+    """Fail on metadata or file access to this request's path alone.
+
+    The path counts however it is named: as text, bytes or a path object.
+    """
     path = tmp_path / "absent.csv"
     assert not path.exists()
 
     def guard(name, call):
         def checked(target, *args, **kwargs):
-            if isinstance(target, (str, Path)) and Path(target) == path:
+            if isinstance(target, (str, bytes, os.PathLike)) and (
+                Path(os.fsdecode(target)) == path
+            ):
                 pytest.fail(f"ineligible request called {name}")
             return call(target, *args, **kwargs)
 
@@ -250,8 +255,11 @@ def guarded_path(tmp_path, monkeypatch, request):
         lambda path: Path(path).is_symlink(),
         lambda path: Path(path).read_bytes(),
         lambda path: os.access(path, os.R_OK),
+        lambda path: os.access(os.fsencode(path), os.R_OK),
+        lambda path: os.stat(os.fsencode(path)),
         lambda path: os.path.getsize(path),
         lambda path: open(path, "rb"),
+        lambda path: open(os.fsencode(path), "rb"),
         lambda path: os.open(path, os.O_RDONLY),
     ),
 )
@@ -945,6 +953,25 @@ def test_deeply_owned_map_and_year(tmp_path):
     assert owned == original == _read(tmp_path)
     assert weighted_total(owned, [False, True, False]) == 5
     assert not np.shares_memory(owned.replicate_weights, matrix)
+
+
+@pytest.mark.parametrize(
+    "build",
+    (
+        lambda source: ConceptMap(2013, _COLUMNS, _CODES, _REPS, source),
+        lambda source: ReplicateDesign(2, 0.375, source),
+    ),
+    ids=("map", "design"),
+)
+def test_a_map_or_design_keeps_its_own_source(build):
+    """Editing the caller's source afterwards leaves the stored record."""
+    source = replace(_INVENTED)
+    built = build(source)
+    assert built.source == source
+    assert built.source is not source
+    object.__setattr__(source, "record", "edited")
+    assert built.source.record == _INVENTED.record
+    assert built == build(_INVENTED)
 
 
 def test_direct_construction_checks_pairs_and_copies_a_single_permutation(
