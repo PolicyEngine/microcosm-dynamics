@@ -7,9 +7,9 @@ in the mortality slot for the year about to close. The entrant frame carries
 the activation year and kind separately from nativity
 (``engine/entrant_schedule.py:299–320``).
 
-This is the unaligned law. It matches outflows in expectation and leaves
-weights fixed. OP6 selects whole units against realized targets. Composition
-stays report-only under EMIGRATION_UNIDENTIFIED (§8).
+Weights and annual risks must be exact in binary64. Match outflows in
+expectation at fixed weights. OP6 selects whole units against realized
+targets. Composition stays report-only under EMIGRATION_UNIDENTIFIED (§8).
 
 For annual risk r and scale s, set q = min(1, s*r). Current-year
 immigrants face 1 - (1 - q)**share and everyone else faces q. Choose the
@@ -131,26 +131,39 @@ def _require_source(source: ConventionSource) -> None:
         raise TypeError("each exit convention needs a ConventionSource")
 
 
-def _named(value: object) -> bool:
-    return isinstance(value, str) and bool(value.strip())
-
-
-def _sex_label(sex: object) -> str:
+def _label(value: object) -> str:
     """Read the string value even when an enum formats it differently."""
-    return str.__str__(sex) if isinstance(sex, str) else ""
+    return str.__str__(value) if isinstance(value, str) else ""
 
 
-def _nonnegative(value: object) -> bool:
-    return (
-        isinstance(value, Real)
-        and not isinstance(value, (bool, np.bool_))
-        and math.isfinite(value)
-        and value >= 0
-    )
+def _exact(value: object) -> float | None:
+    """Return a finite nonnegative number that binary64 holds exactly."""
+    # NumPy registers its durations as integers.
+    if isinstance(value, (bool, np.timedelta64)):
+        return None
+    # Compare integers in Python so NumPy cannot round both operands.
+    if isinstance(value, np.integer):
+        value = value.item()
+    try:
+        if isinstance(value, (Real, Decimal)):
+            number = float(value)
+            if math.isfinite(number) and number >= 0 and number == value:
+                return number
+    except (OverflowError, ValueError):
+        pass
+    return None
+
+
+def _binary64(value: object, refusal: type[OpenPopulationError]) -> float:
+    number = _exact(value)
+    if number is None:
+        raise refusal("expected a finite nonnegative value exact in binary64")
+    return number
 
 
 def _whole(value: object) -> bool:
-    return _nonnegative(value) and value == int(value)
+    number = _exact(value)
+    return number is not None and number.is_integer()
 
 
 def _interval(lo: object, hi: object) -> bool:
@@ -182,8 +195,8 @@ class _ExitTable:
         for lo, hi, sex, foreign, start, end, q in table.itertuples(
             index=False, name=None
         ):
-            sex = _sex_label(sex)
-            if not _interval(lo, hi) or not _named(sex):
+            sex = _label(sex)
+            if not _interval(lo, hi) or not sex.strip():
                 raise ExitShapeInvalid("invalid age interval or sex")
             if not isinstance(foreign, (bool, np.bool_)):
                 raise ExitShapeInvalid("foreign_born must be boolean")
@@ -192,7 +205,8 @@ class _ExitTable:
                     raise ExitShapeInvalid("invalid years since entry")
             elif not (pd.isna(start) and pd.isna(end)):
                 raise ExitShapeInvalid("native duration bounds must be null")
-            if not _nonnegative(q) or q > 1:
+            q = _binary64(q, ExitShapeInvalid)
+            if q > 1:
                 raise ExitShapeInvalid("probability must lie in [0, 1]")
             previous = groups.setdefault((sex, foreign), [])
             for a, b, c, d in previous:
@@ -204,9 +218,7 @@ class _ExitTable:
                     raise ExitShapeInvalid("overlapping exit strata")
             previous.append((lo, hi, start, end))
             duration = (int(start), int(end)) if foreign else (None, None)
-            cells.append(
-                (int(lo), int(hi), sex, bool(foreign), *duration, float(q))
-            )
+            cells.append((int(lo), int(hi), sex, bool(foreign), *duration, q))
         object.__setattr__(shape, "_cells", tuple(cells))
 
 
@@ -230,7 +242,7 @@ class ExitLawShape:
         if not all(_whole(age) for age in frame["age"]):
             raise ExtrapolationUndeclared("invalid age at risk")
         age = frame["age"].to_numpy()
-        sex, labels = pd.factorize(frame["sex"].map(_sex_label))
+        sex, labels = pd.factorize(frame["sex"].map(_label))
         label_codes = {label: i for i, label in enumerate(labels)}
         born = frame[FOREIGN_BORN_COLUMN]
         if not all(isinstance(v, (bool, np.bool_)) for v in born):
@@ -284,7 +296,8 @@ class ExitUnitRule:
 
     def __post_init__(self) -> None:
         _require_source(self.source)
-        if self.unit_column is not None and not _named(self.unit_column):
+        column = self.unit_column
+        if column is not None and not _label(column).strip():
             raise ExitUnitInvalid("name an exit unit column or supply None")
 
     def _codes(self, frame: pd.DataFrame) -> np.ndarray:
@@ -298,7 +311,10 @@ class ExitUnitRule:
 
 @dataclass(frozen=True)
 class ExitCategoryRule:
-    """Map control components to categories and label survivors in ID order."""
+    """Map control components to categories and label survivors in ID order.
+
+    A Series of labels must keep the index of the frame it describes.
+    """
 
     components_by_category: Mapping[str, tuple[str, ...]]
     category_of: Callable[[pd.DataFrame, PeriodContext], Sequence[str]]
@@ -308,17 +324,16 @@ class ExitCategoryRule:
         _require_source(self.source)
         if not callable(self.category_of) or not self.components_by_category:
             raise ExitCategoryInvalid("supply categories and a row rule")
-        groups = dict(self.components_by_category)
-        for label, names in groups.items():
-            if not (
-                _named(label)
-                and isinstance(names, tuple)
-                and names
-                and all(map(_named, names))
-            ):
-                raise ExitCategoryInvalid(
-                    "name each category and its components"
-                )
+        groups = {}
+        for key, names in self.components_by_category.items():
+            label = _label(key)
+            if not label.strip() or label in groups:
+                raise ExitCategoryInvalid("supply distinct category names")
+            if not isinstance(names, tuple) or not names:
+                raise ExitCategoryInvalid("supply a tuple of components")
+            groups[label] = tuple(map(_label, names))
+            if not all(name.strip() for name in groups[label]):
+                raise ExitCategoryInvalid("name each category's components")
         object.__setattr__(
             self, "components_by_category", MappingProxyType(groups)
         )
@@ -521,7 +536,11 @@ def _size(
 def _unit_means(
     codes: np.ndarray, weights: np.ndarray, probabilities: np.ndarray
 ) -> np.ndarray:
-    """Keep zero-weight people on the roster (engine/accounting.py:802–805)."""
+    """Keep zero-weight people on the roster (engine/accounting.py:802–805).
+
+    Splitting a member can change a weightless unit's plain mean because
+    each copy counts once. Positive-mass units use weights instead.
+    """
     means = np.empty(len(codes))
     means[codes] = probabilities
     mixed = np.zeros(len(codes), dtype=bool)
@@ -590,11 +609,8 @@ class AlignedExitLaw:
         if self.controls.direction is not ControlDirection.OUTFLOW:
             raise ExitDirectionInvalid("exit controls must describe outflow")
         self.controls.require_universe(ControlUniverse.RESIDENT_ROSTER)
-        assigned = [
-            name
-            for names in self.categories.components_by_category.values()
-            for name in names
-        ]
+        groups = self.categories.components_by_category
+        assigned = [name for names in groups.values() for name in names]
         if sorted(assigned) != list(self.controls.components()):
             raise ExitCategoryInvalid(
                 "assign each control component exactly once"
@@ -657,38 +673,44 @@ class AlignedExitLaw:
         # Give the category rule canonical rows even outside the harness.
         order = np.argsort(survivors["person_id"].to_numpy())
         frame = survivors.iloc[order].reset_index(drop=True)
-        if "weight" not in frame or not all(
-            map(_nonnegative, frame["weight"])
-        ):
-            raise ExitWeightInvalid("expected finite nonnegative weights")
-        weights = frame["weight"].to_numpy(dtype=float)
+        # Keep weights exact in binary64 (engine/accounting.py:609–650).
+        column = frame.get("weight")
+        if not isinstance(column, pd.Series):
+            raise ExitWeightInvalid("supply one weight column")
+        if column.dtype == np.float64:
+            weights = column.to_numpy()
+            if not np.isfinite(weights).all() or (weights < 0).any():
+                raise ExitWeightInvalid("expected finite nonnegative weights")
+        else:
+            weights = np.fromiter(
+                (_binary64(w, ExitWeightInvalid) for w in column), float
+            )
         risks, entrants = self.shape._risks(frame, context.year)
         # A zero share removes current arrivals from the risk set before
         # sizing their relatives (design §5.4, conventions.py:207–211).
         excluded = entrants & (self.timing.entry_year_exit_share == 0)
         codes = self._unit_codes(frame, excluded)
         raw = self.categories.category_of(frame.copy(deep=True), context)
-        labels = np.asarray(raw, dtype=object)
-        if labels.shape != (len(frame),) or not all(
-            _named(label) and label in groups for label in labels
+        if isinstance(raw, (str, Mapping)) or not (
+            isinstance(raw, Sequence) or getattr(raw, "ndim", None) == 1
         ):
-            raise ExitCategoryInvalid(
-                "supply one declared category per survivor"
-            )
-        by_unit = np.empty(len(frame), dtype=object)
-        by_unit[codes] = labels
-        if not np.array_equal(labels, by_unit[codes]):
-            raise ExitUnitSplit(
-                "members of an exit unit must share a category"
-            )
+            raise ExitCategoryInvalid("supply one label per survivor")
+        # Read labels by position, so refuse a Series in another order.
+        if isinstance(raw, pd.Series) and not raw.index.equals(frame.index):
+            raise ExitCategoryInvalid("keep the index of the survivors given")
+        positions = {label: i for i, label in enumerate(groups)}
+        indices = np.fromiter((positions.get(_label(x), -1) for x in raw), int)
+        if len(indices) != len(frame) or (indices < 0).any():
+            raise ExitCategoryInvalid("need one declared label per survivor")
+        by_unit = np.empty_like(indices)
+        by_unit[codes] = indices
+        if not np.array_equal(indices, by_unit[codes]):
+            raise ExitUnitSplit("exit unit members must share a category")
 
         probabilities = np.zeros(len(frame))
-        targets = {
-            category: _target(controls, names)
-            for category, names in groups.items()
-        }
-        for category, target in targets.items():
-            selected = (labels == category) & ~excluded
+        targets = {k: _target(controls, names) for k, names in groups.items()}
+        for i, (category, target) in enumerate(targets.items()):
+            selected = (indices == i) & ~excluded
             probabilities[selected] = _size(
                 category,
                 target,
@@ -700,8 +722,8 @@ class AlignedExitLaw:
         if self.units.unit_column is not None:
             probabilities = _unit_means(codes, weights, probabilities)
         expected = {}
-        for category, target in targets.items():
-            selected = labels == category
+        for i, (category, target) in enumerate(targets.items()):
+            selected = indices == i
             expected[category] = _expected(
                 category, weights[selected], probabilities[selected], target
             )

@@ -330,6 +330,30 @@ def test_timing_precedes_unit_averaging_and_sizing(share, scale):
     )
 
 
+@settings(max_examples=8, deadline=None, derandomize=True)
+@given(annual=st.floats(0, 1), share=st.sampled_from([0.25, 0.5, 0.75]))
+@example(annual=1.0, share=0.5)
+@example(annual=math.nextafter(1.0, 0.0), share=0.5)
+@example(annual=1e-300, share=0.5)
+@example(annual=1e-320, share=0.5)
+@example(annual=0.0, share=0.5)
+def test_entry_year_probability_agrees_at_the_edges(annual, share):
+    """Let the incumbent alone set scale one for a weightless arrival."""
+    frame = _roster().iloc[:2].assign(weight=[1000.0, 0.0])
+    frame.loc[1, ["entry_kind", "entry_year"]] = [ENTRY_KIND_IMMIGRANT, YEAR]
+    timing = ExitTimingConvention(share, SOURCE)
+    law = replace(_pair_law([0.5, annual], 0.5), timing=timing)
+    incumbent, entrant = law(frame, _context())
+    assert incumbent == 0.5
+    shared = timing.entry_year_probability(np.array([annual])).item()
+    if annual in (0, 1):
+        assert shared == entrant == annual
+    else:
+        # Allow one step only for subnormal results (conventions.py:244–246).
+        step = math.ulp(0.0) if entrant < np.finfo(float).tiny else 0.0
+        assert math.isclose(entrant, shared, rel_tol=1e-12, abs_tol=step)
+
+
 @pytest.mark.parametrize("share", [0.0, 1.0])
 def test_entry_year_endpoints_and_kind(share):
     frame = _roster()
@@ -447,6 +471,24 @@ def test_zero_and_full_controls_include_zero_weight_units():
     full = _law(2, 0.0, column="family", share=0)
     np.testing.assert_array_equal(
         full(frame, _context()), [0.5, 0.5, 1, 0, 1, 1 / 6]
+    )
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(copies=st.integers(2, 5))
+@example(copies=2)
+def test_splitting_a_weightless_family_member_changes_the_plain_mean(copies):
+    frame = _roster().iloc[:3].assign(weight=[0.0, 0.0, 1000.0])
+    law = _law(0, 0.5, column="family")
+    split = frame.iloc[[0] * copies + [1, 2]].assign(
+        person_id=range(copies + 2)
+    )
+    np.testing.assert_array_equal(
+        law(frame, _context()), [0.1875, 0.1875, 0.5]
+    )
+    mean = (copies * 0.125 + 0.25) / (copies + 1)
+    np.testing.assert_array_equal(
+        law(split, _context()), [mean] * (copies + 1) + [0.5]
     )
 
 
@@ -613,6 +655,89 @@ def test_final_tolerance_uses_exact_products(j, weight):
     else:
         with pytest.raises(ExitPrecisionUnavailable, match="1e-12"):
             law(frame, _context())
+
+
+def _sized(risks, weights, arriving, share, target):
+    """Size one invented category straight from its cells."""
+    return exit_law._size(
+        "invented",
+        target,
+        np.array(weights, dtype=float),
+        np.array(risks),
+        np.array(arriving, dtype=bool),
+        ExitTimingConvention(share, SOURCE),
+    )
+
+
+@settings(max_examples=60, deadline=None, derandomize=True)
+@given(
+    cells=st.lists(
+        st.tuples(
+            st.integers(1, 1000),
+            st.sampled_from([0, 1, 5, 1000]),
+            st.booleans(),
+        ),
+        min_size=1,
+        max_size=4,
+    ),
+    share=st.sampled_from([0.1, 0.3, 0.5, 0.9]),
+    part=st.sampled_from([0.001, 0.1, 0.5, 0.9, 0.99]),
+)
+@example(cells=[(500, 1, True)], share=0.1, part=0.001)
+@example(cells=[(500, 1, True)], share=0.3, part=0.1)
+def test_the_first_precision_never_changes_an_answer(cells, share, part):
+    """Force uncertain trials at two digits before refining the bounds."""
+    risks, weights, arriving = zip(*cells, strict=True)
+    risks = [r / 1000 for r in risks]
+    target = part * sum(weights)
+    if not target:
+        return
+    usual = _sized(risks, weights, arriving, share, target)
+    with patch.object(exit_law, "_PRECISIONS", (2, 4, 8, 16, 40, 80, 160)):
+        coarse = _sized(risks, weights, arriving, share, target)
+    np.testing.assert_array_equal(coarse, usual)
+
+
+@pytest.mark.parametrize("share", [0.3, 0.5])
+def test_a_weightless_arrival_keeps_its_part_year_exposure(share):
+    """Size the category on others alone, then time the arrival's own risk."""
+    p = _sized([0.5, 0.25], [1000, 0], [False, True], share, 500.0)
+    assert p[0] == 0.5
+    _within_one_ulp(p[1:], [1 - Decimal("0.75") ** Decimal(share)])
+
+
+def test_full_exposure_takes_the_exact_linear_path():
+    """A share of one leaves no fractional cell, so no search may run."""
+    with patch.object(exit_law, "_fractional", side_effect=AssertionError):
+        p = _sized([0.5, 0.25], [1000, 1000], [False, True], 1.0, 375.0)
+    np.testing.assert_array_equal(p, [0.25, 0.125])
+
+
+def test_two_tiny_exposures_keep_the_root_inside_the_bracket():
+    """At this share the terms beyond first order are negligible."""
+    share = 1e-60
+    p = _sized([0.5, 1.0], [1000, 1000], [True, True], share, 5e-58)
+    # The product of the annual survivals equals exp(-0.5) to first order.
+    scale = 1.5 - math.sqrt(0.25 + 2 * math.exp(-0.5))
+    expected = [-share * math.log1p(-r * scale) for r in (0.5, 1.0)]
+    np.testing.assert_allclose(p, expected, rtol=1e-12, atol=0)
+
+
+def test_weightless_arrival_at_an_incumbents_cap():
+    p = _sized([0.5, 0.375], [1000, 0], [False, True], 0.5, 1000.0)
+    np.testing.assert_array_equal(p, [1, 0.5])
+
+
+def test_full_exposure_rounds_the_exact_linear_solution():
+    risks, weights = [1.0, 0.75, 0.55], [1024, 1e-40, 1e-40]
+    target = math.nextafter(512.0, math.inf)
+    p = _sized(risks, weights, [False, True, False], 1.0, target)
+    scale = Fraction(target) / sum(
+        Fraction(r) * Fraction(w) for r, w in zip(risks, weights, strict=True)
+    )
+    np.testing.assert_array_equal(
+        p, [float(scale * Fraction(r)) for r in risks]
+    )
 
 
 def _pair_reference(risks, weights, target, share):
@@ -864,6 +989,189 @@ def _modules(mortality):
 
 def _exits(result, kind):
     return {event.person_id for event in result.events if event.kind is kind}
+
+
+def _gate(frame, law):
+    return run_gate(
+        frame,
+        _modules(_unchanged),
+        GateRunRequest(YEAR, 2),
+        emigration_hazard=law,
+    )
+
+
+def _refuses_before_draw(frame, law, error, match):
+    with patch.object(
+        DirectRNGStreams,
+        "tagged_child_generator",
+        autospec=True,
+        side_effect=DirectRNGStreams.tagged_child_generator,
+    ) as draw:
+        with pytest.raises(error, match=match):
+            _gate(frame, law)
+        draw.assert_not_called()
+
+
+class C(str, Enum):
+    A = "red"
+    B = "blue"
+    FIR = "fir"
+
+
+class _Alias(str):
+    """Give distinct keys the same string value."""
+
+    __hash__ = str.__hash__
+
+    def __eq__(self, other):
+        return self is other
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_enum_value_and_display_name_get_separate_exits(reverse):
+    frame = _roster().iloc[:2].assign(weight=1000.0)
+    groups = [(C.A, ("fir", "elm")), ("C.A", ("ash",))]
+    labels = ["red", "C.A"]
+    if reverse:
+        groups.reverse()
+    rule = ExitCategoryRule(dict(groups), lambda f, c: labels, SOURCE)
+    law = replace(_law(0.5, 0.5), categories=rule)
+    p = law(frame, _context())
+    totals = dict(zip(labels, frame.weight * p, strict=True))
+    assert totals == {"red": 500, "C.A": 500}
+    assert law.expected_exits(frame, _context()) == totals
+    with patch.object(DirectRNGStreams, "tagged_child_generator") as draw:
+        draw.return_value.random.return_value = 0.25
+        result = _gate(frame, law)
+    assert _exits(result, PopulationEventKind.EMIGRATION) == {11, 13}
+
+
+@settings(max_examples=8, deadline=None, derandomize=True)
+@given(keys=st.booleans(), labels=st.booleans(), reverse=st.booleans())
+def test_category_and_component_names_use_string_values(keys, labels, reverse):
+    frame = _roster().iloc[:2].assign(weight=1000.0, color=["red", "blue"])
+    if reverse:
+        frame = frame.iloc[::-1]
+    base = _law(0.25, 0.5, pooled=False)
+    groups = base.categories.components_by_category
+    names = {C.A: (C.FIR, "elm"), C.B: ("ash",)} if keys else groups
+    values = [C.A, C.B] if labels else ["red", "blue"]
+    rule = ExitCategoryRule(names, lambda f, c: values, SOURCE)
+    law = replace(base, categories=rule)
+    stored = rule.components_by_category
+    assert stored == groups
+    for key, components in stored.items():
+        assert all(type(name) is str for name in (key, *components))
+    np.testing.assert_array_equal(
+        law(frame, _context()), base(frame, _context())
+    )
+    assert law.expected_exits(frame, _context()) == {"red": 250, "blue": 500}
+
+
+def test_duplicate_string_values_refuse_even_for_distinct_keys():
+    groups = {_Alias("red"): ("fir", "elm"), _Alias("red"): ("ash",)}
+    assert len(groups) == 2
+    with pytest.raises(ExitCategoryInvalid):
+        ExitCategoryRule(groups, lambda f, c: [], SOURCE)
+
+
+def test_unit_members_share_the_category_of_their_string_value():
+    frame = _roster().iloc[:2].assign(weight=1000.0)
+    rule = ExitCategoryRule(
+        {"red": COMPONENTS}, lambda f, c: ["red", _Alias("red")], SOURCE
+    )
+    # Neither row can meet the control alone, even before family averaging.
+    law = replace(_law(1.5, 0, column="family"), categories=rule)
+    np.testing.assert_array_equal(law(frame, _context()), [0.75, 0.75])
+    assert law.expected_exits(frame, _context()) == {"red": 1500}
+
+
+@settings(max_examples=8, deadline=None, derandomize=True)
+@given(
+    hidden=st.sampled_from(["red", "blue"]),
+    column=st.sampled_from([None, "family"]),
+    index=st.integers(0, 1),
+)
+@example(hidden="red", column=None, index=1)
+@example(hidden="blue", column=None, index=1)
+@example(hidden="red", column="family", index=1)
+@example(hidden="blue", column="family", index=1)
+def test_masked_categories_refuse_before_drawing(hidden, column, index):
+    frame = _roster().iloc[:2].assign(weight=1000.0)
+    raw = np.ma.array(["red", "red"], mask=False)
+    raw[index] = hidden
+    raw.mask[index] = True
+    law = (
+        _law(1, 0, column=column, pooled=False)
+        if column
+        else _law(0, 1, pooled=False)
+    )
+    rule = replace(law.categories, category_of=lambda f, c: raw)
+    _refuses_before_draw(
+        frame,
+        replace(law, categories=rule),
+        ExitCategoryInvalid,
+        "per survivor",
+    )
+
+
+def test_clear_category_mask_preserves_assignments():
+    frame = _roster().iloc[:2].assign(weight=1000.0)
+    raw = np.ma.array(["red", "blue"], mask=False)
+    law = _law(0, 1, pooled=False)
+    rule = replace(law.categories, category_of=lambda f, c: raw)
+    result = _gate(frame, replace(law, categories=rule))
+    assert _exits(result, PopulationEventKind.EMIGRATION) == {13}
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "ab",
+        {"a": 0, "b": 1},
+        np.array([["a"], ["b"]]),
+        pd.DataFrame(columns=["a", "b"]),
+        ["a", None],
+        ["a", np.nan],
+        ["a", pd.NA],
+        ["a", "unknown"],
+    ],
+)
+def test_categories_require_one_declared_string_per_survivor(raw):
+    rule = ExitCategoryRule(
+        {"a": ("fir", "elm"), "b": ("ash",)}, lambda f, c: raw, SOURCE
+    )
+    with pytest.raises(ExitCategoryInvalid, match="per survivor"):
+        replace(_law(0, 0), categories=rule)(_roster().iloc[:2], _context())
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_series_of_labels_must_keep_the_survivors_index(reverse):
+    """Sorting by label once sent the wrong survivor abroad."""
+    frame = _roster().iloc[:2].assign(weight=1000.0, color=["blue", "red"])
+    law = _law(0, 1, pooled=False)
+
+    def ruled(category_of):
+        rule = replace(law.categories, category_of=category_of)
+        return replace(law, categories=rule)
+
+    given = frame.iloc[::-1] if reverse else frame
+    kept = ruled(lambda f, c: f["color"])(given, _context())
+    np.testing.assert_array_equal(kept, [0, 1] if reverse else [1, 0])
+    for other in (
+        lambda f, c: f.sort_values("color", ascending=False)["color"],
+        lambda f, c: f.set_index("person_id")["color"],
+    ):
+        _refuses_before_draw(given, ruled(other), ExitCategoryInvalid, "index")
+
+
+@pytest.mark.parametrize("last", [0, 1])
+def test_inexact_capacity_weight_refuses_before_drawing(last):
+    frame = (
+        _roster().iloc[:2].assign(weight=np.array([10**16 - 1, last], "int64"))
+    )
+    law = _pair_law([0.75, 0.125], 1e13)
+    _refuses_before_draw(frame, law, ExitWeightInvalid, "binary64")
 
 
 @pytest.mark.parametrize("mode", ["direct", "registry"])
@@ -1365,6 +1673,112 @@ def test_refuse_missing_unit(absent):
 def test_refuse_invalid_weights(weight):
     with pytest.raises(ExitWeightInvalid, match="EXIT_WEIGHT_INVALID"):
         _law()(_roster().assign(weight=weight), _context())
+
+
+def _check_weight(column, value):
+    """Compare against the original Python number before NumPy coercion."""
+    frame = _roster().iloc[:2].assign(weight=column)
+    law = _law(0, 0.25)
+    if value != float(value):
+        with pytest.raises(ExitWeightInvalid, match="binary64"):
+            law(frame, _context())
+    else:
+        binary = frame.assign(weight=[float(value), 1000.0])
+        np.testing.assert_array_equal(
+            law(frame, _context()), law(binary, _context())
+        )
+
+
+@settings(max_examples=14, deadline=None, derandomize=True)
+@given(power=st.sampled_from([53, 63]), offset=st.integers(-4096, 4096))
+@example(power=53, offset=1)
+@example(power=53, offset=2)
+@example(power=63, offset=-1)
+@example(power=63, offset=0)
+@example(power=63, offset=1)
+def test_integer_weights_require_exact_binary64_in_every_storage(
+    power, offset
+):
+    value = 2**power + offset
+    signed = value < 2**63
+    plain = np.array([value, 1000], "int64" if signed else "uint64")
+    nullable = pd.array(plain, dtype="Int64" if signed else "UInt64")
+    for column in (plain, nullable, pd.Series(list(plain), dtype=object)):
+        _check_weight(column, value)
+
+
+@settings(max_examples=12, deadline=None, derandomize=True)
+@given(value=st.fractions(0, 1, max_denominator=256))
+@example(value=Fraction(1, 4))
+@example(value=Fraction(1, 3))
+@example(value=Fraction(1, 2**1075))
+@example(value=Decimal("0.25"))
+@example(value=Decimal("0.1"))
+@pytest.mark.parametrize("field", ["weight", "probability"])
+def test_fractional_weights_and_risks_require_exact_binary64(field, value):
+    if field == "weight":
+        _check_weight(pd.Series([value, 1000], dtype=object), value)
+        return
+    table = (
+        _table().iloc[:1].assign(probability=pd.Series([value], dtype=object))
+    )
+    if value == float(value):
+        shape = ExitLawShape(table, SOURCE)
+        assert shape.table.probability.item() == float(value)
+    else:
+        with pytest.raises(ExitShapeInvalid, match="binary64"):
+            ExitLawShape(table, SOURCE)
+
+
+@pytest.mark.parametrize("dtype", ["float32", "Float32", "Float64", object])
+def test_exact_float_weights_and_risks_keep_their_values(dtype):
+    value = np.float32(0.3)
+    _check_weight(pd.Series([value, 1000], dtype=dtype), float(value))
+    table = (
+        _table().iloc[:1].assign(probability=pd.Series([value], dtype=dtype))
+    )
+    assert ExitLawShape(table, SOURCE).table.probability.item() == float(value)
+
+
+@pytest.mark.parametrize("field", ["weight", "probability"])
+def test_overflow_has_a_named_refusal(field):
+    huge = pd.Series([10**400], dtype=object)
+    if field == "weight":
+        with pytest.raises(ExitWeightInvalid, match="binary64"):
+            _law()(_roster().iloc[:1].assign(weight=huge), _context())
+    else:
+        with pytest.raises(ExitShapeInvalid, match="binary64"):
+            ExitLawShape(_table().iloc[:1].assign(probability=huge), SOURCE)
+
+
+@pytest.mark.parametrize(
+    "value", [np.timedelta64(20, "ns"), 10**400], ids=["duration", "huge"]
+)
+@pytest.mark.parametrize(
+    "field", ["age", "entry_year", "age_hi", "years_since_entry_hi"]
+)
+def test_durations_and_huge_integers_have_named_refusals(field, value):
+    """NumPy counts a duration as an integer and 10**400 has no float."""
+    table, frame = _table(), _roster()
+    source = table if field in table else frame
+    column = source[field].astype(object)
+    # The law reads entry years and duration bounds only for immigrants.
+    column.iloc[np.flatnonzero(source["foreign_born"])[0]] = value
+    if source is table:
+        with pytest.raises(ExitShapeInvalid):
+            ExitLawShape(table.assign(**{field: column}), SOURCE)
+    else:
+        with pytest.raises(ExtrapolationUndeclared, match="invalid"):
+            _law()(frame.assign(**{field: column}), _context())
+
+
+def test_a_duration_is_not_a_weight_or_a_risk():
+    """One nanosecond would otherwise read as a certain exit."""
+    cell = pd.Series([np.timedelta64(1, "ns")], dtype=object)
+    with pytest.raises(ExitWeightInvalid, match="binary64"):
+        _law()(_roster().iloc[:1].assign(weight=cell), _context())
+    with pytest.raises(ExitShapeInvalid, match="binary64"):
+        ExitLawShape(_table().iloc[:1].assign(probability=cell), SOURCE)
 
 
 def test_refuse_beyond_risk_set_by_category_and_after_timing():
