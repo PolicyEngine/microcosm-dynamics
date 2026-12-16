@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import inspect
 from pathlib import Path
 from unittest import mock
 
@@ -812,7 +813,12 @@ def test_duplicate_label_declaration(tmp_path, position):
     setup, _, sha = invented.write_family(tmp_path, [], setup=text)
     with invented.rejects(SetupMismatch) as caught:
         verify_setup(setup, sha256=sha, variables=_expected("XHRA"))
-    assert (caught.value.kind, caught.value.variable) == ("duplicate", "XHRA")
+    expected = (
+        ("unparsable", None)
+        if position == "separate"
+        else ("duplicate", "XHRA")
+    )
+    assert (caught.value.kind, caught.value.variable) == expected
 
 
 def test_ambiguous_folded_label(tmp_path):
@@ -1060,6 +1066,203 @@ def test_records_hash_first(tmp_path, monkeypatch, reader):
     assert (caught.value.kind, caught.value.variable) == ("records hash", None)
 
 
+_LIBRARY_CALLS = {
+    "columns": (pd, "DataFrame"),
+    "hours": (psid_work_hours.np, "select"),
+    "worker": (psid_worker_status.np, "where"),
+    "interview": (pd.Series, "le"),
+    "presence": (pd.Series, "isin"),
+}
+
+
+def _reader_call(tmp_path, monkeypatch, operation, case):
+    bad = case == "records"
+    row = invented.full_record(
+        35678,
+        filler="QZR",
+        hours=(6789 if bad else 3267, 30),
+        status=(7 if bad else 1, 1),
+    )
+    setup, path, sha = invented.write_family(tmp_path, [row])
+    # Bad ASCII in the unregistered filler triggers a caller's retry.
+    record = path.read_bytes().replace(b"QZR", b"QZ\xff")
+    if bad and operation == "columns":
+        record = record.rstrip(b"\n")[:-1]
+    path.write_bytes(record)
+    if case == "missing":
+        path.unlink()
+    if case == "setup":
+        setup.write_bytes(b"changed")
+    wave = None if case == "wave" else WAVE
+    entry = invented.hours_entry(sha)
+    monkeypatch.setitem(psid_work_hours_registry.REGISTRY, WAVE, entry)
+    monkeypatch.setitem(
+        psid_worker_status_registry.REGISTRY,
+        WAVE,
+        invented.worker_status_entry(sha),
+    )
+
+    def read():
+        if operation == "columns":
+            return read_verified_columns(
+                setup, path, wave=wave, sha256=sha, variables=_expected("XID")
+            )
+        if operation == "hours":
+            return psid_work_hours.read_annual_hours(wave, data_dir=tmp_path)
+        if operation == "worker":
+            return psid_worker_status.read_worker_status(
+                wave, data_dir=tmp_path
+            )
+        if operation == "interview":
+            codes = pd.Series([35678, 35678] if bad else [35678])
+            return interview_numbers(codes, entry["interview"], wave)
+        return coded_presence(
+            pd.Series([7 if bad else 1]), entry["spouse_present"], wave
+        )
+
+    return read, record
+
+
+@pytest.mark.parametrize(
+    "operation,case",
+    [
+        (operation, case)
+        for operation in _LIBRARY_CALLS
+        for case in ("records", "library", "setup", "missing", "wave")
+        if case in ("records", "library")
+        or operation in ("hours", "worker")
+        or (operation == "columns" and case != "wave")
+    ],
+)
+def test_reader_error_context(tmp_path, monkeypatch, operation, case):
+    read, record = _reader_call(tmp_path, monkeypatch, operation, case)
+    expected = {
+        "records": PsidReadError,
+        "library": PsidReadError,
+        "setup": SetupMismatch,
+        "missing": FileNotFoundError,
+        "wave": TypeError,
+    }[case]
+    if case == "library":
+
+        def fail(*args, **kwargs):
+            raise ValueError(record)
+
+        monkeypatch.setattr(*_LIBRARY_CALLS[operation], fail)
+
+    with pytest.raises(expected) as outside:
+        read()
+    try:
+        record.decode("ascii")
+    except UnicodeDecodeError as earlier:
+        assert earlier.object == record
+        with pytest.raises(expected) as inside:
+            read()
+    else:
+        pytest.fail("the invented record must trigger the retry")
+
+    assert type(inside.value) is type(outside.value) is expected
+    assert str(inside.value) == str(outside.value)
+    for error in (inside.value, outside.value):
+        invented.assert_clean(error, record, "35678", b"QZ\xff")
+        assert error.__context__ is error.__cause__ is None
+        assert error.__suppress_context__ is True
+
+
+@pytest.mark.parametrize("exception", [PsidReadError, SetupMismatch])
+def test_external_refusal(tmp_path, monkeypatch, exception):
+    read, record = _reader_call(tmp_path, monkeypatch, "hours", "library")
+
+    def fail(*args, **kwargs):
+        try:
+            raise RuntimeError(record)
+        except RuntimeError as cause:
+            if exception is PsidReadError:
+                error = exception(WAVE, None, "external refusal")
+            else:
+                error = exception("absent")
+            error.saved = record
+            error.add_note("planted note 3267")
+            raise error from cause
+
+    monkeypatch.setattr(*_LIBRARY_CALLS["hours"], fail)
+    with invented.rejects(PsidReadError, record, "3267") as caught:
+        read()
+    error = caught.value
+    assert error.kind == "internal error"
+    assert error.fault.startswith("ValueError at test_readers.py:")
+    assert not hasattr(error, "saved")
+    assert not getattr(error, "__notes__", ())
+    assert error.__context__ is error.__cause__ is None
+
+
+@pytest.mark.parametrize("case", ["traceback", "filename"])
+def test_unavailable_fault(tmp_path, monkeypatch, case):
+    read, record = _reader_call(tmp_path, monkeypatch, "columns", "library")
+
+    class MissingTrace(OSError):
+        @property
+        def __traceback__(self):
+            return None
+
+    class BadName:
+        def __format__(self, spec):
+            raise ValueError(record)
+
+    fake_path = mock.Mock()
+    fake_path.name = BadName()
+    original = Path.read_bytes
+
+    def fail(path):
+        if path.suffix == ".txt":
+            if case == "traceback":
+                raise MissingTrace(record)
+            patch.setattr(psid_setup_verifier, "Path", lambda _: fake_path)
+            raise OSError(record)
+        return original(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_bytes", fail)
+        with invented.rejects(PsidReadError, record) as caught:
+            read()
+    error = caught.value
+    assert error.kind == "unreadable records"
+    assert error.fault is None
+    assert error.__context__ is error.__cause__ is None
+
+
+@pytest.mark.parametrize("exception", [KeyboardInterrupt, SystemExit])
+def test_control_flow_passes_through(monkeypatch, exception):
+    sentinel = exception()
+    cause = ValueError()
+
+    def fail(*args, **kwargs):
+        raise sentinel from cause
+
+    monkeypatch.setattr(pd.Series, "le", fail)
+    with pytest.raises(exception) as caught:
+        interview_numbers(pd.Series([1]), {"variable": "AA"}, WAVE)
+    assert caught.value is sentinel
+    assert sentinel.__cause__ is cause
+
+
+@pytest.mark.parametrize(
+    "reader",
+    [
+        read_verified_columns,
+        interview_numbers,
+        coded_presence,
+        psid_work_hours.read_annual_hours,
+        psid_worker_status.read_worker_status,
+    ],
+)
+def test_reader_metadata(reader):
+    original = reader.__wrapped__
+    assert reader.__name__ == original.__name__
+    assert reader.__doc__ == original.__doc__
+    assert inspect.signature(reader) == inspect.signature(original)
+
+
 @pytest.mark.parametrize(
     "fault, expected",
     [
@@ -1086,23 +1289,8 @@ def test_records_hash_first(tmp_path, monkeypatch, reader):
     "operation", ["columns", "hours", "worker", "interview", "presence"]
 )
 def test_library_failure(tmp_path, monkeypatch, operation, fault, expected):
-    row = invented.full_record(35678, filler="QZR")
-    setup, path, sha = invented.write_family(tmp_path, [row])
-    entry = invented.hours_entry(sha)
-    series = pd.Series([35678])
-    monkeypatch.setitem(psid_work_hours_registry.REGISTRY, WAVE, entry)
-    monkeypatch.setitem(
-        psid_worker_status_registry.REGISTRY,
-        WAVE,
-        invented.worker_status_entry(sha),
-    )
-    target, attribute = {
-        "columns": (pd, "DataFrame"),
-        "hours": (psid_work_hours.np, "select"),
-        "worker": (psid_worker_status.np, "where"),
-        "interview": (pd.Series, "le"),
-        "presence": (pd.Series, "isin"),
-    }[operation]
+    read, _ = _reader_call(tmp_path, monkeypatch, operation, "library")
+    target, attribute = _LIBRARY_CALLS[operation]
 
     def fail(*args, **kwargs):
         exc = fault("record 35678", b"QZR")
@@ -1111,18 +1299,7 @@ def test_library_failure(tmp_path, monkeypatch, operation, fault, expected):
 
     monkeypatch.setattr(target, attribute, fail)
     with invented.rejects(PsidReadError, "planted note") as caught:
-        if operation == "columns":
-            read_verified_columns(
-                setup, path, wave=WAVE, sha256=sha, variables=_expected("XID")
-            )
-        elif operation == "hours":
-            psid_work_hours.read_annual_hours(WAVE, data_dir=tmp_path)
-        elif operation == "worker":
-            psid_worker_status.read_worker_status(WAVE, data_dir=tmp_path)
-        elif operation == "interview":
-            interview_numbers(series, entry["interview"], WAVE)
-        else:
-            coded_presence(series, entry["spouse_present"], WAVE)
+        read()
     error = caught.value
     assert error.kind == "internal error"
     assert error.fault.startswith(f"{expected} at test_readers.py:")
@@ -1178,15 +1355,29 @@ SOURCES = (
 
 
 def test_no_raise_in_handler_or_bare_raise():
+    bare = []
+    handled = []
     for module in SOURCES:
         tree = ast.parse(Path(module.__file__).read_text())
+        if module is psid_setup_verifier:
+            helper = next(
+                node
+                for node in tree.body
+                if isinstance(node, ast.FunctionDef)
+                and node.name == "_clean_raise"
+            )
         for node in ast.walk(tree):
             if isinstance(node, ast.ExceptHandler):
-                assert not any(
-                    isinstance(child, ast.Raise) for child in ast.walk(node)
+                handled.extend(
+                    child
+                    for child in ast.walk(node)
+                    if isinstance(child, ast.Raise)
                 )
-            if isinstance(node, ast.Raise):
-                assert node.exc is not None
+            if isinstance(node, ast.Raise) and node.exc is None:
+                bare.append(node)
+    assert len(bare) == 1
+    assert handled == bare
+    assert bare[0] in ast.walk(helper)
 
 
 def test_no_exception_notes():

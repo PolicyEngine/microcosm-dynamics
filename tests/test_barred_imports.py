@@ -61,6 +61,181 @@ def test_barred_attempts(tree, source, cached):
     assert not marker.exists()
 
 
+_PLUGINS = """
+import sys
+from importlib.machinery import PathFinder
+
+class Plugins:
+    @staticmethod
+    def find_spec(fullname, path=None, target=None):
+        if fullname.startswith("toy_vault."):
+            return PathFinder.find_spec(fullname, path, target)
+
+sys.meta_path.insert(0, Plugins())
+"""
+
+_DYNAMIC = 'import importlib\nimportlib.import_module("toy_vault.blocked")'
+_RUNPY = 'import runpy\nrunpy.run_module("toy_vault.blocked")'
+_ALIAS = """
+from importlib.util import module_from_spec, spec_from_file_location
+spec = spec_from_file_location("toy_alias", "toy_vault/blocked.py")
+spec.loader.exec_module(module_from_spec(spec))
+"""
+
+
+@pytest.mark.parametrize(
+    "source,entry",
+    [
+        pytest.param("import toy_vault.blocked", ".", id="direct"),
+        pytest.param(_DYNAMIC, ".", id="dynamic"),
+        pytest.param(_RUNPY, ".", id="runpy"),
+        pytest.param(_ALIAS, ".", id="alias"),
+        pytest.param(_DYNAMIC, "", id="empty"),
+        pytest.param(_DYNAMIC, "plugins", id="relative"),
+    ],
+)
+def test_finder_ahead(tree, tmp_path, source, entry):
+    prefix = "plugins/" if entry == "plugins" else ""
+    marker = tree(
+        {
+            "toy_client.py": (
+                "import os, sys\n"
+                f"os.chdir({str(tmp_path)!r})\nsys.path[0] = {entry!r}\n"
+                "import toy_dependency\n"
+            ),
+            prefix + "toy_dependency.py": _PLUGINS + source,
+            prefix + "toy_vault/__init__.py": "",
+            prefix
+            + "toy_vault/blocked.py": (
+                f"open({str(tmp_path / 'ran')!r}, 'w').close()"
+            ),
+        }
+    )
+    assert barred_attempts(["toy_client"], {"toy_vault.blocked"}) == [
+        "toy_vault.blocked"
+    ]
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "blocked.py",
+        "blocked.extension.so",
+        "blocked/__init__.py",
+        "__pycache__/blocked.cpython-314.pyc",
+        "blocked/__pycache__/__init__.cpython-314.pyc",
+    ],
+)
+def test_open_barred_path(tree, tmp_path, suffix):
+    path = "other/toy_vault/" + suffix
+    marker = tree(
+        {
+            path: "never read",
+            "toy_client.py": (
+                f"open({bytes(tmp_path / path)!r}, 'rb').close()\n"
+                f"open({str(tmp_path / 'ran')!r}, 'w').close()"
+            ),
+        }
+    )
+    assert barred_attempts(["toy_client"], {"toy_vault.blocked"}) == [
+        "toy_vault.blocked"
+    ]
+    assert not marker.exists()
+
+
+def test_import_event_precedes_finders(tree, tmp_path):
+    marker = tree(
+        {
+            "toy_client.py": (
+                "import sys\n"
+                "class Plugins:\n"
+                "    def find_spec(self, fullname, path=None, target=None):\n"
+                "        if fullname == 'toy_hidden':\n"
+                f"            open({str(tmp_path / 'ran')!r}, 'w').close()\n"
+                "sys.meta_path.insert(0, Plugins())\n"
+                "import toy_hidden"
+            ),
+        }
+    )
+    assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
+    assert not marker.exists()
+
+
+def test_redirected_name(tree):
+    marker = tree(
+        {
+            "toy_client.py": """
+import importlib.util, sys
+class Redirect:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "toy_hidden":
+            return importlib.util.spec_from_file_location(
+                fullname, sys.path[0] + "/toy_replacement.py"
+            )
+sys.meta_path.insert(0, Redirect())
+importlib.import_module("toy_hidden")
+""",
+            "toy_replacement.py": "value = 42",
+        }
+    )
+    assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "try: import toy_hidden\nexcept ImportError: raise ValueError",
+            id="wrapped",
+        ),
+        pytest.param(
+            "import runpy\nrunpy.run_module('toy_hidden')", id="runpy"
+        ),
+    ],
+)
+def test_wrapped_refusal(tree, source):
+    marker = tree({"toy_client.py": source})
+    assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "ending", [b"\r", b"\n", b"\r\n"], ids=["cr", "lf", "crlf"]
+)
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        (b"# header\nexec(x)\n", ["toy_client:2: exec"]),
+        (b's="# eval"\n# exec\npass\n', []),
+        ('"a"\n# extra\nval=ｅｖａｌ\n'.encode(), ["toy_client:3: eval"]),
+    ],
+    ids=["exec", "comments", "fullwidth"],
+)
+def test_source_newlines(tree, tmp_path, ending, source, expected):
+    tree({})
+    path = tmp_path / "toy_client.py"
+    path.write_bytes(source.replace(b"\n", ending))
+    assert source_faults({"toy_client": path}, set()) == expected
+
+
+def test_colliding_sources(tree, tmp_path):
+    module = "toy_pkg/unit.py"
+    package = "toy_pkg/unit/__init__.py"
+    tree(
+        {
+            "toy_pkg/__init__.py": "",
+            module: "value = 1",
+            package: "def later():\n    import never_allowed",
+        }
+    )
+    with pytest.raises(ValueError) as caught:
+        package_sources("toy_pkg")
+    for path in (module, package):
+        assert str(tmp_path / path) in str(caught.value)
+
+
 def test_attempts_sorted_once(tree):
     marker = tree(
         {

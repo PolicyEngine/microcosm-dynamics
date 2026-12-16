@@ -27,7 +27,9 @@ class BarredModuleFinder:
 
     Record (name, first importer outside the import machinery) in attempts
     and raise ImportError naming both. Leave all other lookups alone.
-    Imports satisfied by sys.modules never reach a finder.
+    Imports satisfied by sys.modules never reach a finder. A finder
+    inserted ahead of this one can also handle a lookup first. Use
+    barred_attempts as the check of record.
     """
 
     def __init__(self, scopes, barred=BARRED_MODULES):
@@ -60,22 +62,53 @@ def install(*scopes):
 
 
 _CHILD = """
-import importlib, json, sys
+import importlib, json, os, sys
 
-sys.path[:], modules, barred = json.load(sys.stdin)
+search_path, modules, barred, machinery = json.load(sys.stdin)
 output, sys.stdout = sys.stdout, sys.stderr
-attempts = set()
+parts = {name: name.split(".") for name in barred}
+attempts = {}
 
 class Refused(ImportError):
     pass
 
+def refuse(fullname):
+    frame = sys._getframe(1).f_back
+    importer = None
+    while frame:
+        name = frame.f_globals.get("__name__", "")
+        if name and name.partition(".")[0] not in machinery:
+            importer = name
+            break
+        frame = frame.f_back
+    attempts.setdefault(fullname, importer)
+    raise Refused(f"{fullname} is barred (from {importer})", name=fullname)
+
 class Finder:
     def find_spec(self, fullname, path=None, target=None):
-        if fullname in barred:
-            attempts.add(fullname)
-            raise Refused(fullname, name=fullname)
+        if fullname in parts:
+            refuse(fullname)
+
+def audit(event, args):
+    if event == "import" and args[0] in parts:
+        refuse(args[0])
+    if event != "open" or isinstance(args[0], int):
+        return
+    path = os.path.abspath(os.fsdecode(args[0])).split(os.sep)
+    stem, dot, ending = path.pop().partition(".")
+    if not dot or not ending:
+        return
+    if path and path[-1] == "__pycache__":
+        path.pop()
+    if stem != "__init__":
+        path.append(stem)
+    for fullname, suffix in parts.items():
+        if path[-len(suffix):] == suffix:
+            refuse(fullname)
 
 sys.meta_path.insert(0, Finder())
+sys.addaudithook(audit)
+sys.path[:] = search_path
 error = None
 for module in modules:
     try:
@@ -85,6 +118,9 @@ for module in modules:
     except BaseException as exc:
         error = f"{module}: {type(exc).__name__}"
         break
+for name in barred:
+    if name in sys.modules:
+        attempts.setdefault(name, None)
 json.dump([sorted(attempts), error], output)
 """
 
@@ -92,21 +128,28 @@ json.dump([sorted(attempts), error], output)
 def barred_attempts(modules, barred=BARRED_MODULES):
     """Return sorted barred names requested while importing modules.
 
-    A fresh interpreter uses our search path. Its first finder refuses
-    barred lookups before any file can run, even if the caller cached the
-    module or a dependency catches ImportError. Other failures raise
-    RuntimeError with the requested module and exception class.
+    A fresh interpreter uses our search path. Its finder and audit hook
+    refuse barred lookups and file opens, even if a dependency installs
+    an earlier finder or catches ImportError. A matching path suffix
+    under any root counts, including package initializers and bytecode.
+    The final sys.modules check detects a barred name served from another
+    file, but cannot prevent that file from running. A compiled extension
+    raises no open event, so one served by an earlier finder is seen only
+    by that check. That check also counts names already cached at child
+    startup. Later calls are outside this check.
+    Return recorded attempts even if an import fails. With no attempts,
+    failures raise RuntimeError naming the module and exception class.
     Caller modules, package attributes, path and finders stay untouched.
-    Only import-time lookups count. This excludes modules already cached
-    at child startup and later calls into the imported modules.
     """
     result = subprocess.check_output(
         [sys.executable, "-I", "-B", "-c", _CHILD],
-        input=json.dumps([sys.path, list(modules), list(barred)]).encode(),
+        input=json.dumps(
+            [sys.path, list(modules), list(barred), list(_MACHINERY)]
+        ).encode(),
         stderr=subprocess.PIPE,
     )
     attempts, error = json.loads(result)
-    if error:
+    if error and not attempts:
         raise RuntimeError(error)
     return attempts
 
@@ -150,6 +193,8 @@ def source_faults(sources, allowed):
                 name = prefix + alias.name
                 if name not in permitted:
                     faults.append(f"{module}:{alias.lineno}: import {name}")
+        # BytesIO.readline splits only on LF. Match the compiler's lines.
+        source = source.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
         for token in tokenize.tokenize(BytesIO(source).readline):
             if token.type != tokenize.NAME:
                 continue
@@ -160,7 +205,7 @@ def source_faults(sources, allowed):
 
 
 def package_sources(package):
-    """Map every .py under a dotted package on disk, ignoring sys.modules."""
+    """Map .py files on disk, raising ValueError for a dotted-name clash."""
     folders = None
     for part in package.split("."):
         spec = PathFinder.find_spec(part, folders)
@@ -174,5 +219,8 @@ def package_sources(package):
             parts = path.relative_to(folder).with_suffix("").parts
             if parts[-1] == "__init__":
                 parts = parts[:-1]
-            sources[".".join((package, *parts))] = path
+            name = ".".join((package, *parts))
+            if name in sources and sources[name] != path:
+                raise ValueError(f"{name}: {sources[name]} and {path}")
+            sources[name] = path
     return sources

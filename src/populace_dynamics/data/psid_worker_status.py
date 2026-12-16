@@ -61,7 +61,8 @@ Invariants tested with invented records in ``tests/psid_readers``
    bytes or values except row counts in messages, args, repr, attributes,
    notes or cause and context chains at any depth. Traceback frames retain
    locals. Never print or store them. See `psid_setup_verifier` for fault
-   diagnostics.
+   diagnostics. Its _clean_raise decorator detaches both exception
+   chains whatever the caller is handling.
 """
 
 from __future__ import annotations
@@ -75,6 +76,7 @@ import pandas as pd
 
 from populace_dynamics.data.psid_setup_verifier import (
     PsidReadError,
+    _clean_raise,
     _read_error,
     coded_presence,
     family_file_paths,
@@ -318,6 +320,7 @@ def _read(
     raise error
 
 
+@_clean_raise
 def read_worker_status(
     wave: int,
     *,

@@ -26,9 +26,11 @@ from populace_dynamics.data import (
     psid_worker_status_registry,
 )
 from populace_dynamics.data.psid_setup_verifier import (
+    SetupMismatch,
     _parse_setup,
     verify_setup,
 )
+from tests.psid_readers import invented
 
 REGISTRIES = {
     "hours": (psid_work_hours_registry.REGISTRY, psid_work_hours),
@@ -130,3 +132,42 @@ def test_full_setup_parser_agreement(wave):
     same_labels = labels == list(psid.parse_sps_labels(path).items())
     assert same_layout
     assert same_labels
+
+
+def _refuse_setup(tmp_path, text):
+    setup, _, digest = invented.write_family(tmp_path, [], setup=text)
+    with pytest.raises(SetupMismatch) as caught:
+        verify_setup(setup, sha256=digest, variables={"AA": ("key", 1, 5)})
+    assert (caught.value.kind, caught.value.variable) == ("unparsable", None)
+
+
+@pytest.mark.parametrize("ending", ["", "\n"], ids=["eof", "newline"])
+@pytest.mark.parametrize(
+    "block",
+    [
+        'VARIABLE LABELS\nAA "other"',
+        "DATA LIST /\nAA 6-10",
+        'VARIABLE LABELS\nBB "key"',
+        "DATA LIST /\nBB 6-10",
+    ],
+    ids=["label", "layout", "ambiguous", "disjoint"],
+)
+def test_second_block(tmp_path, block, ending):
+    text = invented.setup_text([("AA", 1, 5, "key")])
+    _refuse_setup(tmp_path, text + block + "\n." + ending)
+
+
+@pytest.mark.parametrize(
+    "layout,labels",
+    [
+        ("AA 1-5", 'AA "key" BB "key"'),
+        ("AA 1-5", 'AA "key".'),
+        ("AA 1-5.", 'AA "key"'),
+        ("AA 1-5 /* BB 6-10 */", 'AA "key"'),
+    ],
+    ids=["two-labels", "label-period", "layout-period", "comment"],
+)
+def test_unchecked_declarations(tmp_path, layout, labels):
+    _refuse_setup(
+        tmp_path, f"DATA LIST /\n{layout}\n.\nVARIABLE LABELS\n{labels}\n.\n"
+    )

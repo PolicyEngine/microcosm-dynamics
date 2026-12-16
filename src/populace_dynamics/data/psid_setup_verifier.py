@@ -22,10 +22,14 @@ Once record bytes or codes are in memory, exceptions leaving
 read_verified_columns, interview_numbers, coded_presence, read_annual_hours
 or read_worker_status expose no record bytes or values except row counts.
 This covers the message, args, repr, instance attributes and notes, and
-both cause and context chains to any depth. For unexpected errors, fault
+both cause and context chains to any depth. Whatever the caller is
+handling, _clean_raise clears both links and suppresses context on every
+Exception leaving those five functions. KeyboardInterrupt, SystemExit and
+other exceptions outside Exception pass unchanged. For unexpected errors, fault
 retains the innermost file name and line number and the nearest built-in
 exception class name in method resolution order. The exception's own
 class qualifies only if it is a built-in exception by identity.
+If diagnostics are unavailable, fault is None.
 Traceback frames keep local variables alive, including record bytes.
 Callers must never print or store frame locals.
 """
@@ -143,19 +147,38 @@ def _parse_setup(
         .replace("\r\n", "\n")
         .replace("\r", "\n")
     )
+
+    # Count headers independently of terminators. Even an unfinished
+    # second block would make the first-match parser ambiguous.
+    def block(header: str, pattern: str) -> str:
+        starts = list(re.finditer(rf"^[ \t]*({header})\b", text, re.MULTILINE))
+        match = re.search(pattern, text, re.DOTALL)
+        if (
+            len(starts) != 1
+            or not match
+            or match.start() != starts[0].start(1)
+        ):
+            raise ValueError("expected one complete setup block")
+        return match.group(1)
+
+    columns = block("DATA LIST", r"DATA LIST\b.*?/(.*?)\n\s*\.\s*\n")
+    declarations = block(
+        "VARIABLE LABELS", r"VARIABLE LABELS\s*\n(.*?)\n\s*\.\s*\n"
+    )
+    # Require full coverage. A layout can pack several fields per line,
+    # while psid's label expression only sees the first one on a line.
+    if psid._COLSPEC_RE.sub("", columns).strip() or any(
+        line.strip() and not psid._LABEL_RE.fullmatch(line.rstrip())
+        for line in declarations.split("\n")
+    ):
+        raise ValueError("unparsed setup declaration")
     layout = [
         (name, int(start), int(end))
-        for block in re.findall(
-            r"DATA LIST\b.*?/(.*?)\n\s*\.\s*\n", text, re.DOTALL
-        )
-        for name, start, end in psid._COLSPEC_RE.findall(block)
+        for name, start, end in psid._COLSPEC_RE.findall(columns)
     ]
     labels = [
         (name, label.strip())
-        for block in re.findall(
-            r"VARIABLE LABELS\s*\n(.*?)\n\s*\.\s*\n", text, re.DOTALL
-        )
-        for name, label in psid._LABEL_RE.findall(block)
+        for name, label in psid._LABEL_RE.findall(declarations)
     ]
     return layout, labels
 
@@ -268,22 +291,67 @@ def _fault_name(exc: Exception) -> str:
     )
 
 
+def _clean_raise(reader):
+    """Detach caller exceptions at the outermost raise of each reader.
+
+    Exceptions outside Exception, including KeyboardInterrupt and
+    SystemExit, pass through unchanged.
+    """
+
+    def wrapped(*args, **kwargs):
+        try:
+            return reader(*args, **kwargs)
+        except Exception as error:
+            error.__context__ = None
+            error.__cause__ = None
+            error.__suppress_context__ = True
+            raise
+
+    # Preserve introspection without adding functools to the reader imports.
+    wrapped.__name__ = reader.__name__
+    wrapped.__qualname__ = reader.__qualname__
+    wrapped.__doc__ = reader.__doc__
+    wrapped.__module__ = reader.__module__
+    wrapped.__annotations__ = reader.__annotations__
+    wrapped.__wrapped__ = reader
+    return wrapped
+
+
+_READER_FILES = frozenset(
+    str(Path(__file__).with_name(filename))
+    for filename in (
+        "psid_setup_verifier.py",
+        "psid_work_hours.py",
+        "psid_work_hours_registry.py",
+        "psid_worker_status.py",
+        "psid_worker_status_registry.py",
+    )
+)
+
+
 def _read_error(
     wave: int, exc: Exception, *, reading: bool = False
 ) -> Exception:
     """Keep deliberate refusals and discard the payload of library errors."""
-    if isinstance(exc, (PsidReadError, SetupMismatch)):
-        return exc
     kind = (
         "unreadable records"
-        if reading and isinstance(exc, OSError)
+        if reading and issubclass(type(exc), OSError)
         else "internal error"
     )
-    tb = exc.__traceback__
-    while tb.tb_next is not None:
-        tb = tb.tb_next
-    filename = Path(tb.tb_frame.f_code.co_filename).name
-    fault = f"{_fault_name(exc)} at {filename}:{tb.tb_lineno}"
+    try:
+        tb = exc.__traceback__
+        while tb.tb_next is not None:
+            tb = tb.tb_next
+        source = tb.tb_frame.f_code.co_filename
+        if source in _READER_FILES and isinstance(
+            exc, (PsidReadError, SetupMismatch)
+        ):
+            return exc
+        filename = Path(source).name
+        fault = f"{_fault_name(exc)} at {filename}:{tb.tb_lineno}"
+    except Exception:
+        # Even obtaining diagnostic metadata can invoke library code.
+        fault = None
     return PsidReadError(wave, None, kind, fault=fault)
 
 
@@ -353,6 +421,7 @@ def _read_codes(
     return pd.DataFrame(out, index=range(len(starts)), dtype="int64")
 
 
+@_clean_raise
 def read_verified_columns(
     setup_path: str | Path,
     records_path: str | Path,
@@ -393,6 +462,7 @@ def read_verified_columns(
     raise error
 
 
+@_clean_raise
 def interview_numbers(codes: pd.Series, item: Mapping, wave: int) -> pd.Series:
     """Check a family interview number column; return it as ``int64``.
 
@@ -433,6 +503,7 @@ def interview_numbers(codes: pd.Series, item: Mapping, wave: int) -> pd.Series:
     raise error
 
 
+@_clean_raise
 def coded_presence(codes: pd.Series, item: Mapping, wave: int) -> pd.Series:
     """Return a boolean presence column from a coded checkpoint item.
 
