@@ -3623,7 +3623,7 @@ did not run other mutations or implement §11.7's prospective suite.
 
 ### 13.10 Lane revision, 15 and 16 December 2026
 
-The lane session (Claude) made four small revisions after round 4.
+The lane session (Claude) made five small revisions after round 4.
 
 - **15 December.** It corrected one page citation in §10. The round 4
   report therefore gives the hash of the file before that change.
@@ -3639,7 +3639,16 @@ The lane session (Claude) made four small revisions after round 4.
 - **16 December, after a third check.** It found that the next
   paragraphs couldn't bound what round 1's own run read, and that
   `compare_numbers.py` could miss a number written with an exponent.
-  The next paragraphs now answer both.
+  The next paragraphs then answered the second and bounded the first,
+  as far as a run in another checkout can.
+- **16 December, after a fourth check.** It found that the bound
+  misses one kind of read, that the log's counts are classifications
+  rather than opens it saw, that the account of Hypothesis's folder
+  went past what the lane had checked, and that `compare_numbers_2.py`
+  gets three kinds of invented input wrong. The next paragraphs now
+  state the first as a limit, describe the counts and the folder as
+  far as the evidence goes, and claim the comparison only for the one
+  pair of files it was run on.
 
 The lane read this record, the two reports, the job reports and the
 bundle's checksum list for this. It also collected the four test modules
@@ -3658,31 +3667,41 @@ four modules and nothing else, and the project collects only files named
 `test_*.py`, so both forms collect the same tests.
 
 The lane ran the four modules at `1ff0f027`, where again only this
-record differs from `2a5617e7`, in a partial checkout. It logged each
-file Python opened, each path the run looked for and didn't find, each
-folder it listed and each process it started. All 116 tests passed, and
-they started no other process. Outside its virtual environment, the run
-opened 277 files in the repository: the 141 it imports, `pyproject.toml`
-and 135 in `.hypothesis/constants`. That folder is where Hypothesis keeps
-the numbers and strings it has read from the package's modules, one file
-per module, named by a hash of that module's source. It reads a file
-there only under the hash of a module the run has imported, so what it
-reads there comes from those modules. Git ignores the folder. The
+record differs from `2a5617e7`, in a partial checkout. It logged the
+paths the run's audit events named and classed each as opened or as
+looked for and missing, with each folder the run listed and each
+process start it saw. All 116 tests passed, and the log saw no other
+process start. Outside its virtual environment, the log classed 277
+paths in the repository as opened: the 141 the run imports,
+`pyproject.toml` and 135 in `.hypothesis/constants`. That folder is
+where Hypothesis means to keep the numbers and strings it reads from
+the package's modules. It names each file by the start of a hash of a
+module's source, sometimes with a suffix, so two modules with the same
+source share a file, and it looks up a file only under the key of a
+module the run has imported. The lane didn't check where the files'
+contents came from. Git ignores the folder. The
 earlier run, which this replaces, had moved Hypothesis's folder outside
 the repository, so its log listed none of those files. This run left
 the folder where round 1's run would have kept it, unless round 1's
 settings moved it.
 
-The run looked for 1,082 paths it didn't find: 820 signs of a virtual
-environment, which pytest looks for in each folder; 141 compiled copies
-of modules; 87 in Hypothesis's folder, most of them its database of
-failing examples, which this checkout lacks; 32 settings and package
+The log classed 1,082 paths as looked for and missing: 820 signs of a
+virtual environment, which pytest looks for in each folder; 141
+compiled copies of modules; 87 in Hypothesis's folder, most of them its
+database of failing examples, which this checkout lacks, and one the
+name of a temporary file Hypothesis uses when it writes a file into its
+constants folder; 32 settings and package
 files; `odr`; and an installed package's `entry_points.txt`. Git shows
 that the tree at `2a5617e7` holds none of them. The run also listed 20
 folders. Three of them hold names in that tree that the partial checkout
 leaves out: the top level, `src/populace_dynamics/estimates` and
-`tests`. Listing a folder reads its names, not its files, and the run
-tried to import no module it couldn't find.
+`tests`. Listing a folder reads its names, not its files, and the log
+shows no attempt to import a module that wasn't there. But code can
+pick a file from a folder listing, or check whether an optional module
+exists before importing it. In round 1's full checkout such a branch
+could have read a tracked file that this checkout leaves out, and the
+run here would never have tried that file. The replay doesn't bound
+reads on those branches.
 
 The log can't see a file that a compiled library opens by itself. So the
 lane ran the tests again with the kernel set to kill the run if it read
@@ -3691,10 +3710,14 @@ earlier log's list, which leaves out Hypothesis's files, the kernel
 killed the run. In four further runs the lane took one file off the new
 list, a different one each time, and the kernel killed each run.
 
-Two things stay open, because no run in another checkout can show them.
-Round 1's checkout may have held files git doesn't track, such as
-entries in Hypothesis's folder. And a compiled library could have tried
-to open a file that this checkout leaves out. In the same folder:
+Three things stay open, because no run in another checkout can show
+them. Round 1's checkout may have held files git doesn't track, such as
+entries in Hypothesis's folder. A compiled library could have tried to
+open a file that this checkout leaves out. And code that chose a file
+from a folder listing or an optional-module check could have read, in
+round 1's checkout, a tracked file that this one leaves out. Round 1's
+own record of its reads would close all three; an inventory shown to
+cover those branches would close the last. In the same folder:
 
 ```text
 6d8b3e7be7ee2de1e0d3738f3a2fbc12dcdbbe73ebd6d40d2dd93c3499c5493d  test-trace-2.json
@@ -3714,6 +3737,19 @@ and it drops a number only when the number lies wholly inside a hash.
 `test_compare_numbers_2.py` tests it both ways: spellings of one value
 must match and nearby values must not. It also checks that the earlier
 `compare_numbers.py` misses the cases the third check found.
+
+A fourth check found three kinds of input it gets wrong, and the lane
+confirmed each on invented files. It reads two numbers joined by a
+comma with no space, such as a range's start and stop, as one number
+with a thousands separator. It can drop a number written against a
+unit letter, because the run looks like a hash. And it rounds integers
+too long for Python's default decimal precision, so such an integer
+can miss its own hexadecimal spelling and match a neighbour. So the
+claim below is for this pair of files only. The fourth check tokenized
+both files its own way and found the same shared numbers. The lane did
+the same with Python's own number tokens for code, exact values, both
+readings of every comma and no hash rule in the module, and found no
+shared value outside the kinds listed below.
 
 ```text
 e927cd747ab1594a556433e6e2ef69ed12208d8312e0fcd0a371f2d030ba451a  compare_numbers_2.py
