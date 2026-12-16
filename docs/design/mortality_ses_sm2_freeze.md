@@ -1119,8 +1119,20 @@ masses, then apply §4’s common `W(a) = N_all(a)` to both sides.
   final solution, before inspecting residuals for conformance. At a
   clipping boundary require the check for both one-sided Jacobians;
   inability to evaluate either leaves identification unresolved.
-  Run the corresponding category/single-age design check on each retained NHIS
-  Poisson fit and the free-parameter design on each ordered logit too.
+  Run the same column-normalized SVD test on each retained NHIS Poisson
+  fit and each ordered logit, with these designs.
+  - *NHIS Poisson.* One row per single age and category with positive
+    at-risk time, after §4.5 omits event-free ages. Its mass is the
+    survey-weighted person-years in that cell. The columns are the age
+    intercepts and the fit's category indicators (education and race
+    main effects in JR-E). Category support is §4.5's band rule alone.
+    An age where one category has no at-risk time stays in, and its own
+    intercept absorbs it.
+  - *Ordered logit.* One row per single age, education, race and cut
+    `k` with a positive total weight. Its mass is that weight, summed
+    over quintiles. The columns are the age's four cut points `c_k(a)`
+    and the free `λ`. Build the design in the cut points, never in the
+    optimizer's log gaps.
   Missing support, deficient rank or an unavailable derivative stops
   that knot/replicate under existing `SOURCE_UNAVAILABLE` (viii), open
   identification, and blocks its dimension and SM2. Never inspect a
@@ -2541,8 +2553,8 @@ components and coverage close. No unresolved slot counts as agreement.
 
 For each side set temporary remaining years to zero at the exclusive
 upper boundary (85 for b, 65 for c). Recurse backward with
-`e_a = 1 − q_a/2 + (1 − q_a)e_(a+1)` to the first age. Subtract the
-second side from the first there. Apply §9.2's domain checks and §9.3's
+`e_a = 1 − q_a/2 + (1 − q_a)e_(a+1)` to the first age. Subtract
+Study 124 from Study 129 for (a), and NHIS from NCHS for (b) and (c). Apply §9.2's domain checks and §9.3's
 shared draws, separate endpoints and error checks to that difference
 with `τ = 0.1` year and `z = Φ⁻¹(1 − 0.025 / 98)`. Keep joint vintage
 dependence in (a). No independent-vintage assumption closes it.
@@ -2574,9 +2586,13 @@ another slot remains unresolved.
 ### 11.1 When the fit job starts
 
 **The fit job starts only after this record merges.** Its brief and its
-first commit cite the merge commit and this file's blob hash at that
-commit (`git rev-parse <merge>:docs/design/mortality_ses_sm2_freeze.md`),
-and it refuses to run if the file at its base differs. Every change
+first commit cite the controlling merge commit and this file's blob hash
+at that commit
+(`git rev-parse <merge>:docs/design/mortality_ses_sm2_freeze.md`),
+and it refuses to run if the file at its base differs. The controlling
+merge is the latest one on `master`, before the fit's first commit, that
+changed this file: this record's own, or that of an amendment accepted
+and recorded as below. It cites earlier merges as history. Every change
 to a frozen item after merge requires an amendment and fresh review.
 The mortality, groups and financing lane drafts each amendment.
 An independent reviewer accepts it and the project coordinator records
@@ -3066,6 +3082,11 @@ percentages in Study 129's text, and the TR 2026 example values in
 `life_table.py`'s docstring. None of those appears in this record
 either.
 
+The table shows 15 source files opened and eight unopened, besides the
+two inventories. The first job's report says 17 opened and eight only
+hashed, plus the two inventories. Its 17 appears to count the
+inventories twice.
+
 ### 13.4 Documents this job fetched
 
 Thirty-three files from `www.cdc.gov/nchs/` and
@@ -3175,7 +3196,8 @@ notes and technical notes pp. 53–62, masked), `nchs_nvsr75-05.pdf`
 `nchs_nvsr74-04.txt` (p. 132, masked),
 `nchs_lmf_public-use-linked-mortality-file-description.txt` (p. 1),
 `nchs_lmf_public-use-linked-mortality-files-data-dictionary.txt` (a
-search for a perturbation flag), `nhis2018_samadult_layout.pdf` (pp. 6–8),
+search for a perturbation flag), `nhis2018_samadult_layout.pdf` (pp. 7–8
+in the round's read log; this list first said pp. 6–8),
 `nhis2018_personsx_layout.pdf` (p. 294, the `EDUC1` codes),
 `nhis2018_srvydesc.pdf` (converted to text in the round's scratch folder;
 search hits on pp. 8, 16, 70 and 82–94, and pp. 83, 92 and 93 read),
@@ -3510,7 +3532,17 @@ and all 24 in `.review-inputs`. It consulted the r4 report and notes,
 the current PR draft, earlier rulings, report and review passages,
 NHIS text and review code. The r4 prompt appears here for the checksum
 check. For the earlier bundle the list names the extracts and helpers
-used in addition to the manifest. The job ran the review's invented
+used in addition to the manifest. The job also checksummed the other
+fifteen. Its report and this list don't say that it read any of them,
+but no log of its reads was checked, so count them as exposed too:
+`pr-595-body-before.md`, `pr-595-body.md`,
+`review-scripts/check_math.py`, `review-scripts/nhis2018_educ.txt`,
+`sm2-fix-r3-commit-msg.txt`, `sm2-fix-r3-report.md`,
+`sm2-fix-r3-scratch.tar`, `sm2-freeze-brief-20261101.md`,
+`sm2-freeze-report.md`, `sm2-review-r3-files.txt`,
+`sm2-review-r3-prompt.md`, `sm2-review-r3-reads.md`,
+`sm2-review-r3-results.md`, `sm2-review-r3-scratch.tar` and
+`sm2-review-r3.md`. The job ran the review's invented
 uncertainty cases and consulted its mutation script.
 
 ```text
@@ -3579,6 +3611,31 @@ under `run_capped.py` with 1.5 GB RSS and 600 seconds per invocation.
 All 16 baseline cases passed. The sole round 4 mutant added one stdout
 newline. Only `test_cli_stdout_exact` failed, with 15 passes. The job
 did not run other mutations or implement §11.7's prospective suite.
+
+### 13.10 Lane revision, 15 and 16 December 2026
+
+The lane session (Claude) made two small revisions after round 4.
+
+- **15 December.** It corrected one page citation in §10. The round 4
+  report therefore gives the hash of the file before that change.
+- **16 December.** A narrow independent check found five choices still
+  open: the two rank-test designs, NHIS support and row mass, the sign
+  of the comparisons and the controlling merge. §6.3, §10 and §11.1 now
+  settle them. A values scan found no carried-over value and asked for
+  a complete source inventory, so §§13.3, 13.6 and 13.9 now give one.
+
+The lane read this record, the two reports, the job reports and the
+bundle's checksum list for this. It also collected the four test modules
+in `tests/mortality_ses`, without running a test, to list the repository
+files they import. At `31c505c0` there are 141, including the
+suite's shared `conftest.py`. None is under `src/populace_dynamics/bridge/`.
+The list is `builds/sm2-fix-r4-revision/test-imports-31c505c0.txt` in the
+lane's evidence folder, SHA-256
+`bc2f391e531399105789de053d8a98569ab3a4896913d70aaec80eda6d56a2c3`.
+Round 1 ran the same tests at an earlier commit, so its list may differ.
+A script compared the numbers in `life_table.py`'s docstring
+and comments with this record. Only the half-year constant and the rate
+base of 100,000 match.
 
 | §9.7 block | SHA-256 |
 |---|---|
