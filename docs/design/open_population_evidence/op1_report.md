@@ -889,8 +889,10 @@ of `src/populace_dynamics/` outside `open_population/`: 302 modules at
     one `register` dispatches on, the first in Python's order (positional
     parameters, `*args`, keyword-only parameters, `**kwargs`, then the
     return). The hint checks follow nested quotes and
-    `typing.ForwardRef("…")` up to the parts limit below. The scan follows
-    `register` through aliases such as `reg = f.register`.
+    `typing.ForwardRef("…")`. Once they hold 64 parts they start on no
+    other, but they finish the one they are on, so they can read more than
+    64. The scan follows `register` through aliases such as
+    `reg = f.register`.
   - Private names found on only one class, whether read as an attribute,
     probed with `hasattr` or `getattr`, or held as a string.
   - Reads of the trusted places, below.
@@ -913,21 +915,25 @@ of `src/populace_dynamics/` outside `open_population/`: 302 modules at
     string or an instance.
   - `source-read`: `inspect.getsource` and its kin, and any call into
     `linecache`, `dis`, `marshal` or `tokenize`.
-  - `dynamic-code` covers `eval`, `exec`, `compile` and `ForwardRef` when
-    the folder cannot read the first positional argument and the module
-    binds something tracked. Outside annotations the scan follows literal
-    code in that argument through five levels. It reports a sixth level
-    as `dynamic-code` whatever the module binds.
+  - `dynamic-code` covers `eval`, `exec` and `ForwardRef`, as names or
+    attributes, and `compile` as a bare name only, when the folder cannot
+    read the first positional argument and the module binds something
+    tracked. Outside annotations the scan follows literal code in that
+    argument through five levels, if the text parses as a suite just as it
+    is written. It reports a sixth level as `dynamic-code` whatever the
+    module binds.
   - `annotation-code` flags each annotation that goes beyond a plain type,
     even if nothing reads it. The scan adds the hit on the annotation's
     line, or the enclosing call's line for a hint in a literal suite.
     Plain types use names, attributes, subscripts of those, constants,
     tuples, lists and `|`. The rule checks syntax alone. It follows each
     string that spells an expression, including strings inside it, and
-    treats other strings as data. It flags a leading `*` even after
-    whitespace because `typing` rewrites it. It also flags a recursion or
-    memory error and the 64th part (the hint plus 63 parsed strings),
-    where the existing hint checks can stop before reading another string.
+    treats other strings as data. A string spells one if Python can read
+    it as one, so a final backslash keeps the newlines it continues onto.
+    The rule flags a leading `*` even after whitespace because `typing`
+    rewrites it. It also flags a string too deep for the parser, and the
+    64th part (the hint plus 63 parsed strings), where the existing hint
+    checks can stop before reading another string.
   - `member-introspection`: a dunder read on, or an introspection call
     such as `inspect.getmodule` or `getattr` on, a member of a module
     through which a class can be reached.
@@ -1014,9 +1020,15 @@ of `src/populace_dynamics/` outside `open_population/`: 302 modules at
   the path to the registry module.
   At `5a4fc14c`, the sum, the union, the slices and the attributes raised
   `RecursionError` at 1000 links.
+  A module, or literal code in it, that is too deep for Python's parser
+  still stops the scan with the parser's error.
   The scan unwinds a module path again at each link, as master's does, so
-  a chain of n links takes about n² steps. The test of 1500 `sys.modules`
-  reads beside a check took 18.6 and 25.5 s in the two host runs below.
+  a chain of n links takes about n² link visits. Attribute names also
+  lengthen the path at each step, so a long chain of them can copy about
+  n³ characters. With n `sys.modules` reads beside a check, one scan took
+  0.21, 0.80 and 3.2 s of CPU time on the host for 375, 750 and 1,500
+  reads. Master's took 0.23 s for 375 and raised `RecursionError` at 750.
+  The test of 1500 reads took 18.6 and 25.5 s in the two host runs below.
   `test_module_path_agrees_with_a_recursive_walk_on_short_chains`
   compares all 26,180 paths from 11 bases and up to three of 13 links.
   `test_module_path_agrees_with_a_recursive_walk` adds 200 Hypothesis
@@ -1067,7 +1079,12 @@ of `src/populace_dynamics/` outside `open_population/`: 302 modules at
     one part of a plain type with code, inside or outside quotes.
     `test_annotation_strings_shrink_at_every_parse` counts parses for
     a quoted union of 3,000 names and repeated quoting up to 64 KiB.
-    `test_unfinished_annotation_parse_counts_as_code` forces both errors.
+  - `test_hint_strings_spell_whatever_python_compiles` pads a plain and a
+    code expression in 14,641 ways and compares the reading with Python's
+    compiler. `test_scan_reads_a_hint_whose_last_line_continues` runs three
+    working checks for each of three endings.
+    `test_scan_reports_a_hint_too_deep_to_parse` forces both parser errors
+    on one inner string and scans a quoted union of 60,000 names.
   - `test_scan_follows_re_exports_across_modules` is unchanged: aliases one
     and two modules away, a star import, a module alias, and a same-named
     local class that is not caught.
@@ -1126,11 +1143,13 @@ of `src/populace_dynamics/` outside `open_population/`: 302 modules at
      own package, scripts, tests and third-party code. The scan can miss
      a read of a plain annotation defined inside an `exec` suite, a
      standalone `ForwardRef` whose text starts with a space before `*`,
-     and literal code in bytes with a UTF-8 signature.
-     `test_scan_misses_four_working_checks` pins those three misses and
+     literal code in bytes with a UTF-8 signature, and an `eval` literal
+     that starts with a space, which Python strips and the scan does not.
+     `test_scan_misses_five_working_checks` pins those four misses and
      the variable holding text in class 1. Each check distinguishes the
      two classes in Python (the `ForwardRef` one from 3.14, since earlier
-     versions refuse to build it).
+     versions refuse to build it). The scan also skips a call to
+     `builtins.compile`.
 
   So a clean scan is evidence, not proof. Behaviour is checked
   separately, at run time: on the paths the reader runs and §4's identity
@@ -1523,9 +1542,9 @@ the tests, described below. With a case added for each, these ran again:
 
 The first run, before those two cases, gave the rest:
 - The same modules took 146.6 s at a lower load.
-- The four companion modules: 100 passed. Four more tests read
+- The four companion modules: 100 passed and four failed. Those four read
   `runs/first_estimates_birth_evidence_draw0.json`, which that checkout
-  leaves out, so only CI ran them.
+  left out. CI supplies their result.
 - The real tree took 27.2 s, against 25.5 s for master's scan.
 - On the 14,293 generated annotations, the built scan drops no hit that
   master gives, pruning changes no result, and 15 of the 3,306 lookups have
@@ -1536,6 +1555,19 @@ The first run, before those two cases, gave the rest:
   hint's string without stripping its leading space. The two new cases in
   `test_scan_reports_code_in_every_annotation_position` each give no hit
   under their mutant.
+
+Review op1-scanfix-r9 then found a hole. Python reads a string that ends in
+a backslash and two newlines as an expression, but the scan stripped the
+newlines before parsing, so code in such a hint gave no hit. The older hint
+reader did the same, so an alias of the class in such a string hid a read
+of the annotation or a dispatch on it. Master misses all three. One helper,
+`_spelled`, now reads every string in a hint. The session compared it with
+Python's compiler on 9,447,840 paddings of five expressions, on Python 3.14
+and 3.13. It read every string that Python, `eval` or the earlier strip
+reads, as the same expression. The review also found that a string too deep
+for the parser stopped the scan, and corrected several sentences above.
+PR #593's description gives the results of the suite, the comparisons with
+master and the mutants for this change.
 
 ### Commands and results
 

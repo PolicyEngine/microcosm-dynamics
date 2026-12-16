@@ -418,7 +418,8 @@ _BINDING_NODES = (
 )
 # Re-exports are followed at most this many steps, so a cycle ends.
 _RESOLVE_STEPS = 16
-# A hint's nested strings are parsed into at most this many parts.
+# Both readers of a hint's strings stop here. ``_holds_code`` stops at the
+# part itself; ``_hint_parts`` first finishes the part it is walking.
 _HINT_PARTS = 64
 # ast.walk visits the operator itself, so only ``|`` passes.
 _PLAIN_HINT_NODES = (
@@ -1213,14 +1214,28 @@ def _annotations(tree: ast.AST) -> Iterable[ast.expr]:
                 yield node.returns
 
 
+def _spelled(text: str) -> ast.expr | None:
+    """Parse the expression a hint's string spells, if it spells one.
+
+    Stripping a string also drops the newlines that a final backslash
+    continues onto, so this puts two back. It then reads every string that
+    Python reads as an expression. It can raise ``RecursionError`` or
+    ``MemoryError`` on a deep one.
+    """
+    try:
+        return ast.parse(text.strip() + "\n\n", mode="eval").body
+    except (SyntaxError, ValueError):
+        return None
+
+
 def _holds_code(hint: ast.expr) -> bool:
     """Return whether an annotation holds more than a plain type.
 
     Check syntax alone, including expressions inside strings that
-    ``typing.get_type_hints`` can evaluate. Each string we parse is shorter
-    than the literal that held it, so the rule needs no budget.
-    Count the hint itself as part one and flag the point where
-    ``_hint_parts`` stops following nested strings.
+    ``typing.get_type_hints`` can evaluate. Each string is shorter than the
+    literal that held it, so the rule needs no budget. Count the hint
+    itself as part one and flag the 64th part, since ``_hint_parts`` can
+    stop following strings there.
     """
     parts = [hint]
     for part in parts:
@@ -1233,16 +1248,16 @@ def _holds_code(hint: ast.expr) -> bool:
                 return True
             if not _is_name_literal(node):
                 continue
-            text = node.value.strip()
-            if text.startswith("*"):
+            if node.value.lstrip().startswith("*"):
                 # typing reads a leading star as an unpacking.
                 return True
             try:
-                parts.append(ast.parse(text, mode="eval").body)
-            except (SyntaxError, ValueError):
-                continue
+                spelled = _spelled(node.value)
             except (RecursionError, MemoryError):
                 return True
+            if spelled is None:
+                continue
+            parts.append(spelled)
             if len(parts) >= _HINT_PARTS:
                 return True
     return False
@@ -1255,10 +1270,12 @@ def _embedded(
 
     A literal passed to ``eval``, ``exec``, ``compile`` or ``ForwardRef``
     is code the module runs, so the scan checks it as part of the module;
-    each parsed tree takes its call's location. Inside an annotation the
-    hint checks parse such literals instead, so they are skipped here.
-    Code nested more than ``_EMBED_DEPTH`` deep is not parsed: its call
-    goes in ``unexpanded``, and the scan reports it as dynamic code.
+    each parsed tree takes its call's location. The literal must parse as
+    a suite as written, so ``eval(" x")``, which Python strips, is missed.
+    Inside an annotation the hint checks parse such literals instead, so
+    they are skipped here. Past ``_EMBED_DEPTH`` levels the parsed tree is
+    thrown away: its call goes in ``unexpanded``, and the scan reports it
+    as dynamic code.
     """
     found = []
     hinted = _annotation_nodes(tree)
@@ -1918,7 +1935,10 @@ class _ModuleBindings:
 
         Python evaluates a string hint as the expression it spells, and a
         string inside that again, so ``"'R'"`` and ``ForwardRef("R")`` both
-        name ``R``. Each parsed part takes the hint's location.
+        name ``R``. Each parsed part takes the hint's location. The walk
+        finishes the part it is on, so it can return more than
+        ``_HINT_PARTS``. It skips a string too deep to parse, and
+        ``_holds_code`` reports that hint.
         """
         cached = self.hint_cache.get(id(hint))
         if cached is not None and cached[0] is hint:
@@ -1931,8 +1951,10 @@ class _ModuleBindings:
                 if text is None:
                     continue
                 try:
-                    parsed = ast.parse(text.strip(), mode="eval").body
-                except (SyntaxError, ValueError):
+                    parsed = _spelled(text)
+                except (RecursionError, MemoryError):
+                    continue
+                if parsed is None:
                     continue
                 _relocate(parsed, hint)
                 for item in ast.walk(parsed):
@@ -4131,7 +4153,7 @@ def _plain_type(node):
             if text.lstrip().startswith("*"):
                 return False
             try:
-                return _plain_type(ast.parse(text.strip(), mode="eval").body)
+                return _plain_type(ast.parse(text.lstrip(), mode="eval").body)
             except (SyntaxError, ValueError):
                 return True
         case ast.Name() | ast.Constant():
@@ -4186,6 +4208,68 @@ def test_annotation_rule_agrees_with_recursive_grammar(plain, code, layers):
         assert _holds_code(node) is not expected
 
 
+_CONTINUED = ("\\\n\n", "\\\r\n\r\n", "\\\n\\\n\n")
+
+
+@pytest.mark.parametrize("end", _CONTINUED)
+def test_scan_reads_a_hint_whose_last_line_continues(end):
+    """Read a hint string that ends in a backslash and its newlines.
+
+    Each module is a working check: code in a hint, a hint the module reads
+    back, and a dispatch on a hint. Python needs the newlines to parse it.
+    """
+    code = f"lambda x: isinstance(x, R){end}"
+    name = f"R{end}"
+    read = "def f(x): return typing.get_type_hints(g)['v']"
+    cases = {
+        f"def g(v: {code!r}): pass\n{read}(x)\n": [
+            (3, "annotation-code"),
+            (4, "annotation-read"),
+        ],
+        f"def g(v: {name!r}): pass\n{read} is type(x)\n": [
+            (4, "annotation-read")
+        ],
+        "import functools\n"
+        "f = functools.singledispatch(lambda x: False)\n"
+        f"@f.register\ndef _(x: {name!r}): return True\n": [
+            (6, "dispatch-annotation")
+        ],
+    }
+    for body, expected in cases.items():
+        text = _HINT_SETUP + body
+        assert _answers(text) == [True, False]
+        for prune in (True, False):
+            hits = scan_sources([_invented(text)], prune=prune)
+            assert [(h.line, h.kind) for h in hits] == expected, describe(hits)
+
+
+_PAD = ("", " ", "\t", "\n", "\r\n", "\r", "\f", "\v", "\xa0", "\\\n", "# c\n")
+
+
+def test_hint_strings_spell_whatever_python_compiles():
+    """Compare with Python's compiler on every padding of two expressions.
+
+    ``typing`` compiles a hint's string as it stands, and ``eval`` drops its
+    leading spaces and tabs first. The scan once stripped both ends, so the
+    third text keeps what it read then.
+    """
+    read = 0
+    for before, *after in product(_PAD, repeat=4):
+        for body in ("int", "int()"):
+            text = before + body + "".join(after)
+            for source in (text, text.lstrip(" \t"), text.strip()):
+                try:
+                    tree = compile(
+                        source, "<hint>", "eval", ast.PyCF_ONLY_AST
+                    ).body
+                except SyntaxError:
+                    continue
+                read += 1
+                assert ast.dump(_spelled(text)) == ast.dump(tree)
+                assert _holds_code(ast.Constant(text)) is (body == "int()")
+    assert read
+
+
 def test_annotation_strings_shrink_at_every_parse(monkeypatch):
     """Count parses of a long union and the deepest quotes that fit."""
     quoted = ["int"]
@@ -4197,7 +4281,7 @@ def test_annotation_strings_shrink_at_every_parse(monkeypatch):
     seen = []
 
     def counted(text, mode):
-        seen.append(text)
+        seen.append(text.strip())
         return parse(text, mode=mode)
 
     for chain in ([repr(union), union], quoted[::-1]):
@@ -4213,23 +4297,44 @@ def test_annotation_strings_shrink_at_every_parse(monkeypatch):
 
 
 @pytest.mark.parametrize("error", (RecursionError, MemoryError))
-def test_unfinished_annotation_parse_counts_as_code(monkeypatch, error):
-    def fail(*args, **kwargs):
-        raise error
+def test_scan_reports_a_hint_too_deep_to_parse(monkeypatch, error):
+    """Fail the parse of one inner string, then try a real deep union."""
+    parse = ast.parse
 
-    with monkeypatch.context() as patch:
-        patch.setattr(ast, "parse", fail)
-        assert _holds_code(ast.Constant("int"))
+    def fail(text, *args, **kwargs):
+        if text.strip() == "int | R":
+            raise error
+        return parse(text, *args, **kwargs)
+
+    deep = "|".join(["int"] * 60_000)
+    try:
+        parse(deep, mode="eval")
+    except (RecursionError, MemoryError):
+        found = [(2, "annotation-code")]
+    else:
+        found = []
+    for hint, expected in (
+        ("int | R", [(2, "annotation-code")]),
+        (repr("int | R"), [(2, "annotation-code")]),
+        (deep, found),
+    ):
+        source = _invented(f"{_IMPORT} as R\nv: {hint!r}\n")
+        for prune in (True, False):
+            with monkeypatch.context() as patch:
+                patch.setattr(ast, "parse", fail)
+                hits = scan_sources([source], prune=prune)
+            assert [(h.line, h.kind) for h in hits] == expected
 
 
-def test_scan_misses_four_working_checks():
-    """Pin four limits of the heuristic that section 6 describes."""
+def test_scan_misses_five_working_checks():
+    """Pin five limits of the heuristic that section 6 describes."""
     bodies = [
         f"S = {_SET_CHECK!r}\n{_DEFAULT_F}def g(v: S): pass\n"
         "typing.get_type_hints(g)",
         "exec(\"def g(v: 'R'): pass\")\n"
         "def f(x): return typing.get_type_hints(g)['v'] is type(x)",
         r"def f(x): return eval(b'\xef\xbb\xbfisinstance(x, R)')",
+        "def f(x): return eval(' isinstance(x, R)')",
     ]
     if sys.version_info >= (3, 14):
         # Earlier versions refuse this reference when they build it.
