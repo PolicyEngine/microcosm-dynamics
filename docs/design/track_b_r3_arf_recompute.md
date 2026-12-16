@@ -366,6 +366,11 @@ flooring each increase to a dime (415(i); existing G capture). A complete
 COLA history must report zero increases explicitly. The $1 rule compares
 actual dime PIAs after those COLAs; whole-dollar check amounts and
 eligibility-level differences cannot substitute (415(f)(4); RS 00605.501).
+The COLAs are the ones paid in the effective month. SSA paid the December
+1999 COLA at 2.4% until July 2001 and at the corrected 2.5% from then
+(RS 00601.122 A), so a recomputation effective from December 1999 through
+June 2001 is tested on 2.4%. The COLA history the caller supplies holds the
+corrected rate, and the eligibility-level PIA carried forward is unchanged.
 
 An ordinary recomputation takes effect in January after the earnings year.
 Death-year earnings take effect in the death month when death is at or
@@ -547,6 +552,7 @@ Each row has a Hypothesis property test beside the example tests.
 | Refusals retain every row and weight and block a PIA target | `test_refusals_retained_in_weighted_denominator` |
 | Invalid histories are never counted as coverage gaps | `test_input_error_is_never_classified_as_coverage` |
 | Death-month effectiveness excludes later COLAs | `test_death_effective_month_excludes_later_cola` |
+| A recomputation effective December 1999 through June 2001 is tested on the 2.4% December 1999 COLA then paid | `test_december_1999_cola_as_paid_decides_the_dollar_test`, `test_the_1999_cola_as_paid_ends_with_june_2001` |
 
 Exact ARF comparisons against G have zero tolerance. Published-source
 parameters are reused rather than fit. Deliberate rule mutations and their
