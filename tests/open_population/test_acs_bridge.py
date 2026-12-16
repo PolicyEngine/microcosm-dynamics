@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import ast
 from dataclasses import FrozenInstanceError, replace
+from fractions import Fraction
 from inspect import Parameter, signature
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from pandas.testing import assert_frame_equal
 
@@ -492,6 +493,74 @@ def test_signed_unsigned_boundary_and_nullable_units():
     )
 
 
+@pytest.mark.parametrize(
+    "labels",
+    [
+        [7, 7, 8, 7, 7, None, None],
+        [_BIG + 1, _BIG + 1, _BIG, _BIG + 1, None, _BIG + 1, _BIG],
+        [_MAX + 2, _MAX + 2, _MAX + 1, None, _MAX + 2, _MAX + 2, None],
+        ["a", "a", "b", "a", "a", None, "b"],
+    ],
+)
+@pytest.mark.parametrize(
+    "container",
+    [
+        pd.Categorical,
+        pd.CategoricalIndex,
+        lambda x: pd.Series(x, index=range(7, 0, -1), dtype="category"),
+    ],
+)
+def test_categories_beside_a_gap_keep_exact_labels(container, labels):
+    links = household_links(_family())
+    assert_frame_equal(
+        restrict_links(links, container(labels)), _restricted(links, labels)
+    )
+
+
+@pytest.mark.parametrize("start", [_MAX - 3, _MAX + 1, -_MAX - 4, 3])
+def test_integer_ranges_past_int64_match_python_ranges(start):
+    links = household_links(_family())
+    span = pd.RangeIndex(start, start + 7)
+    assert_frame_equal(
+        restrict_links(links, span),
+        _restricted(links, list(range(start, start + 7))),
+    )
+    if start == 3:
+        still = replace(_RULE, younger_share=0, older_share=0)
+        ages = attained_ages(span, still, year=1, seed=1)
+        assert ages.tolist() == list(range(3, 10))
+    else:
+        with pytest.raises(InvalidAttainedAges):
+            attained_ages(span, _RULE, year=1, seed=1)
+
+
+@pytest.mark.parametrize("dtype", ["i8", "u1", ">i4", "O"])
+def test_array_subclasses_match_base_arrays(tmp_path, dtype):
+    plain = np.array([1, 1, 2, 1, 1, 2, 1], dtype=dtype)
+    if dtype == "O":
+        special = plain.view(np.recarray)
+    else:
+        special = np.memmap(
+            tmp_path / "values.bin", dtype=dtype, mode="w+", shape=plain.shape
+        )
+        special[:] = plain
+    links = household_links(_family())
+    assert_frame_equal(
+        restrict_links(links, special), _restricted(links, plain.tolist())
+    )
+    ages = attained_ages(special, _RULE, year=5, seed=6)
+    assert type(ages) is np.ndarray
+    np.testing.assert_array_equal(
+        ages, attained_ages(plain, _RULE, year=5, seed=6)
+    )
+    assert special.tolist() == plain.tolist()
+    for bad in (special[:, None], np.ma.array(special)):
+        with pytest.raises(InvalidUnit):
+            restrict_links(links, bad)
+        with pytest.raises(InvalidAttainedAges):
+            attained_ages(bad, _RULE, year=5, seed=6)
+
+
 @pytest.mark.parametrize("dtype", ["datetime64[ns]", "timedelta64[ns]"])
 def test_missing_temporal_labels_drop_but_values_are_not_integers(dtype):
     links = household_links(_family())
@@ -765,6 +834,8 @@ def test_require_unambiguous_link_columns_and_valid_positions():
         links.assign(stratum="illegal"),
         links.assign(partner_link=pd.NA),
         links.assign(spouse_row=1.5),
+        links.assign(parent_row=np.zeros(7, dtype="int64")),
+        links.assign(parent_row=pd.array([None] * 7, dtype="Int32")),
         links.assign(second_parent_row=pd.array([-1] * 7, dtype="Int64")),
         links.assign(parent_row=pd.array([7] * 7, dtype="Int64")),
     ):
@@ -1016,6 +1087,22 @@ def test_threshold_ties_and_largest_possible_draw(monkeypatch):
         1,
         1,
     ]
+
+
+@settings(max_examples=60, deadline=None, derandomize=True)
+@example(seed=0, step=-1)
+@given(seed=st.integers(0, 2**32 - 1), step=st.integers(-1, 1))
+def test_upper_share_is_compared_exactly_at_its_threshold(seed, step):
+    """One less the share can round onto a draw that falls just short."""
+    draw = np.random.default_rng(
+        [seed, ATTAINED_AGE_STREAM_TAG, 2011]
+    ).random()
+    older = 1 - draw
+    if step:
+        older = np.nextafter(older, max(step, 0))
+    rule = replace(_RULE, younger_share=0, older_share=older)
+    reaches = Fraction(draw) + Fraction(older) >= 1
+    assert attained_ages([40], rule, year=2011, seed=seed)[0] == 40 + reaches
 
 
 @settings(max_examples=45, deadline=None, derandomize=True)

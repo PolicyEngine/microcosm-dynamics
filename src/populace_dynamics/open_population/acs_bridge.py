@@ -8,11 +8,12 @@ unsigned 64-bit column. Keep person numbers attached when changing order.
 Pass restrict_links the intact output of either link function. We check
 its schema and position bounds and rely on the caller for graph integrity.
 
-Pass positional lists, tuples, ranges, 1-D unmasked NumPy arrays or pandas
-vectors. Unit labels are integers or text, possibly mixed, with missing
-scalars for drops. Interview ages are nonnegative signed 64-bit integers.
-Use Python or NumPy integers for integer inputs and binary64 or narrower
-floats or integers for shares. Booleans never count as numbers.
+Pass positional lists, tuples, ranges, 1-D unmasked NumPy arrays (memory
+maps included) or pandas vectors. Unit labels are integers or text,
+possibly mixed, with missing scalars for drops. Interview ages are
+nonnegative signed 64-bit integers. Use Python or NumPy integers for
+integer inputs and binary64 or narrower floats or integers for shares.
+Booleans never count as numbers.
 
 Callers supply the rule, its provenance and the whole year's reader order
 before any selection. We accept no callbacks and assume ordinary stable
@@ -114,7 +115,7 @@ def _columns(frame, required, refusal):
 
 def _vector(values, refusal):
     """Keep native integers and preserve individual types everywhere else."""
-    if isinstance(values, (list, tuple, range)):
+    if isinstance(values, (list, tuple, range, pd.RangeIndex)):
         return np.fromiter(values, dtype=object, count=len(values))
     if isinstance(
         values, (pd.Series, pd.Index, pd.api.extensions.ExtensionArray)
@@ -122,9 +123,15 @@ def _vector(values, refusal):
         if values.ndim != 1:
             raise refusal("expected a vector")
         if not isinstance(values.dtype, np.dtype):
-            return values.to_numpy(dtype=object)
+            # Conversion would turn integer categories beside a gap to floats.
+            return np.fromiter(values, dtype=object, count=len(values))
         values = values.to_numpy()
-    if type(values) is np.ndarray and values.ndim == 1:
+    if (
+        isinstance(values, np.ndarray)
+        and not isinstance(values, np.ma.MaskedArray)
+        and values.ndim == 1
+    ):
+        values = np.asarray(values)
         if values.dtype.kind in "iu":
             # Pandas grouping needs native byte order. Preserve signedness.
             dtype = np.uint64 if values.dtype.kind == "u" else np.int64
@@ -393,7 +400,9 @@ def attained_ages(
     engine/entrant_schedule.py:299–306). An interview age of zero can
     become -1 for someone not yet born. Consumers decide how to handle
     these rows and report their weight. The supplied shares encode the
-    date's effect. Use nonnegative integers for the year and seed.
+    date's effect. A draw below the younger share takes a year off, and
+    one that reaches one less the older share adds a year, both compared
+    exactly. Use nonnegative integers for the year and seed.
     """
     if type(rule) is not AttainedAgeRule:
         raise InvalidAttainedAgeRule("supply an AttainedAgeRule")
@@ -406,7 +415,11 @@ def attained_ages(
         [int(seed), ATTAINED_AGE_STREAM_TAG, int(year)]
     )
     draw = rng.random(len(values))
-    older = draw >= 1 - rule.older_share
+    # One less the share can round down, and no float lies in between.
+    cutoff = 1 - rule.older_share
+    if 1 - cutoff > rule.older_share:
+        cutoff = np.nextafter(cutoff, 1)
+    older = draw >= cutoff
     if ((values == _INT_MAX) & older).any():
         raise InvalidAttainedAges("attained age exceeds signed int64")
     return (
