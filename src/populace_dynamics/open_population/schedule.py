@@ -28,13 +28,22 @@ from populace_dynamics.engine.loop import (
     SCHEDULED_ENTRIES_KEY,
     SyntheticPersonIdAllocator,
 )
-from populace_dynamics.open_population.errors import IdOrStreamCollision
+from populace_dynamics.open_population.errors import (
+    IdOrStreamCollision,
+    OpenPopulationError,
+)
 
 ScheduleBuilder = Callable[
     [SyntheticPersonIdAllocator], EntrantSchedule | Mapping[int, pd.DataFrame]
 ]
 _INT64_MAX = np.iinfo(np.int64).max
 _INT64_MIN = np.iinfo(np.int64).min
+
+
+class ScheduleIntegerLoss(OpenPopulationError):
+    """Refuse a schedule whose roster join changes an integer."""
+
+    code = "SCHEDULE_INTEGER_LOSS"
 
 
 def _ids(values: Iterable[object]) -> list[int]:
@@ -90,11 +99,64 @@ def _frames(
             )
         copied = frame.copy(deep=True)
         copied[ENTRY_KIND_COLUMN] = ENTRY_KIND_IMMIGRANT
-        copied["entry_year"] = year
+        copied["entry_year"] = pd.Series(year, copied.index, dtype="Int64")
         result[year] = copied.sort_values(
             "person_id", kind="stable"
         ).reset_index(drop=True)
     return dict(sorted(result.items()))
+
+
+def _check_integers(original: pd.DataFrame, joined: pd.DataFrame) -> None:
+    """Compare columns separately so a mixed row cannot promote integers."""
+    for name, column in original.items():
+        if name not in joined or column.dtype.kind not in "iuO":
+            continue
+        for i, (before, after) in enumerate(
+            zip(column, joined[name], strict=True)
+        ):
+            if not pd.api.types.is_integer(before):
+                continue
+            # Python compares a float to an int exactly. NumPy can round
+            # the integer to the nearest float before comparing them.
+            if isinstance(after, np.generic):
+                after = after.item()
+            if pd.isna(after) or int(before) != after:
+                person = original["person_id"].iloc[i]
+                raise ScheduleIntegerLoss(
+                    f"joining {name} changes person {person}"
+                )
+
+
+def _check_joins(
+    opening: pd.DataFrame, cohorts: Mapping[int, pd.DataFrame]
+) -> None:
+    """Check the joins at engine/loop.py:149–152,281–283 before projection."""
+    parts = [opening, *cohorts.values()]
+    names = {
+        name
+        for part in parts
+        for name, dtype in part.dtypes.items()
+        if dtype.kind in "iuO"
+    }
+    columns = [part.loc[:, part.columns.isin(names)] for part in parts]
+    joined = pd.concat(columns, ignore_index=True, sort=False)
+    # A later object column can mask an earlier promotion to float in
+    # the all-at-once join. Replay activation order for differing cohorts.
+    if any(not part.dtypes.equals(columns[1].dtypes) for part in columns[2:]):
+        current = columns[0]
+        for cohort in columns[1:]:
+            current = pd.concat(
+                [current, cohort], ignore_index=True, sort=False
+            )
+        _compare_parts(parts, current)
+    _compare_parts(parts, joined)
+
+
+def _compare_parts(parts: list[pd.DataFrame], joined: pd.DataFrame) -> None:
+    start = 0
+    for part in parts:
+        _check_integers(part, joined.iloc[start : start + len(part)])
+        start += len(part)
 
 
 def prepare_scheduled_entries(
@@ -107,9 +169,12 @@ def prepare_scheduled_entries(
 ) -> dict[str, Any]:
     """Return fresh metadata owning one allocator and copied entrant frames.
 
-    A builder receives the exact allocator placed in the returned metadata;
-    it can call ``build_entrant_schedule`` unchanged. Already-built frames
+    A builder receives the exact allocator placed in the returned metadata.
+    It can call ``build_entrant_schedule`` unchanged. Already-built frames
     retain their IDs, and the fresh allocation cursor starts above them.
+    Both paths refuse any integer loss when joining the opening roster and
+    cohorts, including integers in object columns. Float joins that preserve
+    the values pass. This check does not change the caller's storage.
     """
     if frames is not None and schedule_builder is not None:
         raise ValueError("provide frames or schedule_builder, not both")
@@ -160,6 +225,8 @@ def prepare_scheduled_entries(
             raise IdOrStreamCollision(
                 "schedule builder did not use the projection allocator"
             )
+    if normalized:
+        _check_joins(initial_slice, normalized)
     prepared[SCHEDULED_ENTRIES_KEY] = normalized
     prepared["synthetic_id_allocator"] = allocator
     try:
