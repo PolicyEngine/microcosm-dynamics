@@ -2371,7 +2371,12 @@ def test_empty_gate_accepts_any_id_count_and_link_storage(mode, dtype):
 
 
 @example(name=SECOND_PARENT_COLUMN, row=1, value=0, born=True)
+@example(name=SECOND_PARENT_COLUMN, row=1, value=False, born=False)
+@example(name=SECOND_PARENT_UNLINKED_COLUMN, row=0, value=False, born=True)
 @example(name="synthetic_entry", row=0, value=False, born=False)
+@example(name="synthetic_entry", row=0, value=0, born=False)
+@example(name="synthetic_entry", row=0, value=True, born=False)
+@example(name=FERTILITY_MARKER, row=1, value=np.bool_(False), born=True)
 @example(name=FOREIGN_BORN_COLUMN, row=2, value=np.bool_(False), born=True)
 @example(name=FERTILITY_MARKER, row=1, value=np.bool_(True), born=False)
 @example(name=SECOND_PARENT_UNLINKED_COLUMN, row=0, value=pd.NaT, born=True)
@@ -2408,9 +2413,8 @@ def test_added_column_is_empty_for_every_incumbent(name, row, value, born):
 
     step = _step(_table(float(born)), materialize=add)
     flag = isinstance(value, (bool, np.bool_)) and not value
-    if pd.isna(value) or (
-        flag and name not in ("parent_person_id", "birth_order")
-    ):
+    flags = ("synthetic_entry", *OUT_OF_DOMAIN_COLUMNS.values())
+    if pd.isna(value) or (flag and name in flags):
         assert name in step(frame, _context(frame), _marital(), None)
     else:
         with pytest.raises(
@@ -2426,6 +2430,7 @@ _ROSTER_COLUMNS = set(_roster().columns)
 @example(name="nawi")
 @example(name="taxable_max")
 @example(name="future")
+@example(name="out_of_domain_retirement")
 @settings(max_examples=5, deadline=None, derandomize=True)
 @given(
     name=st.text(max_size=32).filter(
@@ -2470,6 +2475,45 @@ def test_gate_refuses_invented_incumbent_links(mode, column, value):
 
     with pytest.raises(AccountingIdentityError, match=f"{person}.*{column}"):
         _gate(frame, mode, materialize=invent)
+
+
+@pytest.mark.parametrize("mode", ["direct", "registry"])
+@example(value=False)
+@example(value=np.bool_(False))
+@example(value=0)
+@example(value=None)
+@settings(max_examples=3, deadline=None, derandomize=True)
+@given(value=st.integers(-10, 10) | st.just(pd.NA))
+def test_new_second_parent_cannot_link_a_prior_child_to_zero(mode, value):
+    frame = _roster((0, 4))
+    frame.loc[0, "sex"] = "male"
+    frame["household_id"] = pd.array([90, 10], dtype="Int64")
+    table = _table(0.0)
+    table[(25, 0, 2000)] = 1.0
+
+    def packet(updated, births, context, *args):
+        out = _materializer([])(updated, births, context, *args)
+        if context.period_index == 2:
+            assert births.empty
+            assert out.person_id.tolist() == [0, 4, 5]
+            out[SECOND_PARENT_COLUMN] = pd.Series(
+                [None, None, value], dtype=object
+            )
+        return out
+
+    def run():
+        return _gate(frame, mode, years=2, table=table, materialize=packet)
+
+    if pd.isna(value):
+        final = run().projection.slices[-1].set_index("person_id")
+        assert final.at[5, "parent_person_id"] == 4
+        assert final[SECOND_PARENT_COLUMN].isna().all()
+        assert final[SECOND_PARENT_COLUMN].dtype == pd.Int64Dtype()
+    else:
+        with pytest.raises(
+            AccountingIdentityError, match=f"5.*{SECOND_PARENT_COLUMN}"
+        ):
+            run()
 
 
 @example(label="entry_kind", dtype="string", born=True)
@@ -2876,6 +2920,145 @@ def test_gate_refuses_rounded_link_on_return(mode, link):
 
 
 @pytest.mark.parametrize("mode", ["direct", "registry"])
+@pytest.mark.parametrize(
+    "dtype,limit", [("float32", 2**24), ("float64", 2**53)]
+)
+@example(sign=-1, offset=-1)
+@example(sign=1, offset=-1)
+@example(sign=-1, offset=0)
+@example(sign=1, offset=0)
+@example(sign=-1, offset=1)
+@example(sign=1, offset=1)
+@example(sign=-1, offset=2)
+@example(sign=1, offset=2)
+@settings(max_examples=3, deadline=None, derandomize=True)
+@given(sign=st.sampled_from([-1, 1]), offset=st.integers(-32, 32))
+def test_gate_checks_returned_second_parent_precision(
+    mode, dtype, limit, sign, offset
+):
+    partner = sign * (limit + offset)
+    frame = _roster((4, partner - sign, partner))
+    frame.loc[1:, "sex"] = "male"
+    frame["spouse_person_id"] = pd.array([partner, pd.NA, 4], dtype="Int64")
+
+    def packet(updated, births, *args):
+        out = _materializer([])(updated, births, *args)
+        link = updated.set_index("person_id").at[4, "spouse_person_id"]
+        out[SECOND_PARENT_COLUMN] = pd.Series(
+            [None] * len(updated) + [int(link)], dtype=dtype
+        )
+        if offset == 1:
+            assert int(out[SECOND_PARENT_COLUMN].iat[-1]) == partner - sign
+        return out
+
+    if offset >= 0:
+        with pytest.raises(
+            AccountingIdentityError, match=f"rounded {SECOND_PARENT_COLUMN}"
+        ):
+            _gate(frame, mode, materialize=packet)
+    else:
+        final = _gate(frame, mode, materialize=packet).projection.slices[-1]
+        assert final[SECOND_PARENT_COLUMN].dtype == pd.Int64Dtype()
+        assert final[SECOND_PARENT_COLUMN].iloc[:-1].isna().all()
+        assert int(final[SECOND_PARENT_COLUMN].iat[-1]) == partner
+
+
+@example(value=np.float32(2**24), dtype="object", valid=False)
+@example(value=-(2**24), dtype="Float32", valid=False)
+@example(value=np.float32(2**24 - 1), dtype="object", valid=True)
+@example(value=4.5, dtype="float64", valid=False)
+@example(value=4 + 0j, dtype="complex128", valid=False)
+@example(value=4 + 0j, dtype="object", valid=False)
+@example(value=np.complex64(4 + 1j), dtype="object", valid=False)
+@example(value=complex(4, np.nan), dtype="object", valid=False)
+@example(value=False, dtype="object", valid=False)
+@example(value="4", dtype="object", valid=False)
+@example(value=2**63, dtype="object", valid=False)
+@example(value=-(2**63) - 1, dtype="object", valid=False)
+@example(value=2**63 - 1, dtype="object", valid=True)
+@example(value=-(2**63), dtype="object", valid=True)
+@settings(max_examples=5, deadline=None, derandomize=True)
+@given(
+    value=st.integers(-(2**63), 2**63 - 1),
+    dtype=st.just("object"),
+    valid=st.just(True),
+)
+def test_second_parent_requires_an_exact_signed_id(value, dtype, valid):
+    frame = _roster((4,))
+
+    def packet(*args):
+        out = _capture([])(*args)
+        out[SECOND_PARENT_COLUMN] = pd.Series([None, value], dtype=dtype)
+        return out
+
+    step = _step(materialize=packet)
+    if valid:
+        links = step(frame, _context(frame), _marital(), None)[
+            SECOND_PARENT_COLUMN
+        ]
+        assert links.dtype == pd.Int64Dtype()
+        assert pd.isna(links.iat[0])
+        assert int(links.iat[1]) == int(value)
+    else:
+        # A complex column also represents the incumbent's None as complex.
+        person = 4 if dtype == "complex128" else 900
+        with pytest.raises(
+            AccountingIdentityError, match=f"{person}.*{SECOND_PARENT_COLUMN}"
+        ):
+            step(frame, _context(frame), _marital(), None)
+
+
+@pytest.mark.parametrize("streams", [DirectRNGStreams, ProjectionRNGRegistry])
+@example(draw=2, period=2)
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(draw=st.integers(1, 30), period=st.integers(1, 4))
+def test_both_callbacks_replay_the_original_nonzero_draw(
+    streams, draw, period
+):
+    frame = _roster((4, 17))
+    original = streams(draw, 4)
+    context = replace(
+        _context(frame, year=START + period, draw=draw, registry=original),
+        person_ordinals={4: 1, 17: 0},
+    )
+
+    def uniforms(registry, index, ordinals):
+        return [
+            registry.tagged_child_generator(
+                index,
+                ProjectionModule.FERTILITY,
+                LIVE_FERTILITY_STREAM_TAG,
+                ordinal,
+            ).random()
+            for ordinal in ordinals
+        ]
+
+    expected = uniforms(original, period, [1, 0])
+    observed = []
+
+    def record(served):
+        values = uniforms(
+            served.rng_registry,
+            served.period_index,
+            [served.person_ordinals[i] for i in (4, 17)],
+        )
+        observed.append(values)
+        return values
+
+    def packet(updated, births, served, *args):
+        record(served)
+        return updated
+
+    step = _step(
+        _table(0.0),
+        draws=lambda ids, served: record(served),
+        materialize=packet,
+    )
+    step(frame, context, _marital(), None)
+    assert observed == [expected, expected]
+
+
+@pytest.mark.parametrize("mode", ["direct", "registry"])
 @example(callback="draws", change=2)
 @example(callback="materialize", change=2)
 @settings(max_examples=2, deadline=None, derandomize=True)
@@ -2921,6 +3104,50 @@ def test_callback_stream_writes_cannot_change_next_year(
     assert [year for year, _ in control[0]] == [START + 1, START + 2]
     assert control[1] == [17, 4]
     assert run(True) == control
+
+
+@pytest.mark.parametrize("mode", ["direct", "registry"])
+@example(dtype="object")
+@example(dtype="Int64")
+@settings(max_examples=3, deadline=None, derandomize=True)
+@given(dtype=st.sampled_from(["float64", "string", "int64"]))
+def test_empty_seed_prepares_for_a_first_year_arrival(mode, dtype):
+    columns = [
+        "person_id",
+        PARITY_COLUMN,
+        "birth_order",
+        "parent_person_id",
+        SECOND_PARENT_COLUMN,
+    ]
+    opening = _roster(())
+    opening[columns] = None
+    opening = opening.astype(dict.fromkeys(columns, dtype))
+    original = opening.copy()
+    entrant = _roster((4,)).assign(age=24)
+    seed = ParitySeed({}, METHODS[0], _source())
+
+    def run(frame, fertility):
+        return run_gate(
+            frame,
+            _modules(fertility, initialize=seed.seed),
+            GateRunRequest(START + 1, start_year=START),
+            scheduled_entries={START + 1: entrant},
+            rng_streams=mode,
+        )
+
+    closed = run(opening, _unchanged)
+    assert closed.projection.slices[-1].person_id.tolist() == [4]
+    live = run(opening, _step())
+    first, last = live.projection.slices
+    assert first.empty and set(first[columns].dtypes.astype(str)) == {"Int64"}
+    assert last.person_id.tolist() == [4, 5]
+    assert last.parent_person_id.dropna().tolist() == [4]
+    assert last.parity.iat[0] == last.birth_order.iat[1] == 1
+    assert last[SECOND_PARENT_COLUMN].isna().all()
+    assert_frame_equal(opening, original)
+    for populated in ("object", "float64"):
+        with pytest.raises(IdOrStreamCollision, match="person_id"):
+            run(_roster((1,)).astype({"person_id": populated}), _step())
 
 
 @pytest.mark.parametrize("mode", ["direct", "registry"])

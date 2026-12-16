@@ -9,8 +9,10 @@ Use unique string labels and immutable scalar cells. Reject containers and
 np.void records. Require distinct, nonmissing int64 or Int64 person IDs.
 Keep parity, birth_order and parent_person_id as Int64. Accept int64 or
 object with exact integers or missing cells. Counts must be nonnegative.
-Accept any empty storage (engine/accounting.py:565–572) but hand over and
-return all four empty fields as Int64 when present.
+Accept any empty storage (engine/accounting.py:565–572). ParitySeed.seed
+prepares empty person IDs, counts and both parent links as Int64 before
+the first join (engine/loop.py:182–187,203–206,281–286). Hand over empty
+person IDs as Int64 and require the materializer to return them that way.
 
 The loop joins entrants before fertility (engine/loop.py:271–286,317–322).
 Give the opening roster and every entrant cohort matching nullable integer
@@ -39,9 +41,16 @@ or string storage.
 
 Only add parent_person_id, second_parent_person_id,
 second_parent_unlinked_reason, birth_order, foreign_born, synthetic_entry
-and the five OUT_OF_DOMAIN_COLUMNS. New incumbent cells must be missing or
-a Python or NumPy False, never numeric zero. BirthEntryAdapter adds entry_kind
-and entry_year (births.py:91–104).
+and the five OUT_OF_DOMAIN_COLUMNS. New incumbent cells must be missing.
+Only synthetic_entry and the five domain flags also accept Python or NumPy
+False, never numeric zero. BirthEntryAdapter adds entry_kind and entry_year
+(births.py:91–104).
+
+Keep returned second_parent_person_id values as Int64 after checking the
+packet. Accept missing or whole signed int64 values. For floats require
+an absolute value below 2**(np.finfo(dtype).nmant + 1) and keep the 2**53
+ceiling above. Reject booleans, fractions and all complex cells. OP2(a)
+chooses the second parent (design §5.4).
 
 Pair ascending child IDs with events in mother-ID order. Check each child's
 mother and birth year, age zero and maternal weight, household and start
@@ -138,14 +147,14 @@ def _real(value: object) -> bool:
 
 _SIGNED_64 = (np.dtype("int64"), pd.Int64Dtype())
 _NORMALIZED = (PARITY_COLUMN, BIRTH_ORDER_COLUMN, "parent_person_id")
+_FLAGS = ("synthetic_entry", *OUT_OF_DOMAIN_COLUMNS.values())
 _NEW_COLUMNS = (
     "parent_person_id",
     SECOND_PARENT_COLUMN,
     SECOND_PARENT_UNLINKED_COLUMN,
     BIRTH_ORDER_COLUMN,
     FOREIGN_BORN_COLUMN,
-    "synthetic_entry",
-    *OUT_OF_DOMAIN_COLUMNS.values(),
+    *_FLAGS,
 )
 _MARKER = OUT_OF_DOMAIN_COLUMNS["fertility"]
 _BOOLEAN = (bool, np.bool_)
@@ -208,6 +217,14 @@ def _validate_roster(frame: pd.DataFrame) -> np.ndarray:
 def _count(value: object) -> bool:
     """Accept only exact counts that fit persistent storage."""
     return _integer(value) and 0 <= int(value) <= np.iinfo(np.int64).max
+
+
+def _prepare_empty(frame: pd.DataFrame) -> None:
+    """Give empty fields nullable storage before the loop joins entrants."""
+    if frame.empty:
+        for name in ("person_id", *_NORMALIZED, SECOND_PARENT_COLUMN):
+            if name in frame:
+                frame[name] = pd.array([], dtype="Int64")
 
 
 def _normalize_storage(frame: pd.DataFrame, ids: np.ndarray) -> None:
@@ -278,6 +295,7 @@ class ParitySeed:
         if set(self.parity) - set(ids):
             raise ParitySeedMissing("a seeded person ID is off the roster")
         out = frame.copy()
+        _prepare_empty(out)
         out[PARITY_COLUMN] = pd.array(
             [self.parity.get(int(person_id), pd.NA) for person_id in ids],
             dtype="Int64",
@@ -477,6 +495,38 @@ def _compatible_storage(before: object, after: object) -> bool:
     return after in other or types.is_string_dtype(after)
 
 
+def _normalize_second_parents(result: pd.DataFrame) -> None:
+    """Check the returned link at its original precision before conversion."""
+    links = result[SECOND_PARENT_COLUMN]
+    if links.dtype == pd.Int64Dtype():
+        return
+    exact = []
+    # Series iteration can widen float32 to Python float. Read each scalar
+    # directly so boxed and nullable floats retain their own precision too.
+    for row, person in enumerate(result["person_id"]):
+        value = links.iat[row]
+        # Pandas also treats a complex number with a NaN part as missing.
+        if pd.isna(value) and not isinstance(
+            value, (complex, np.complexfloating)
+        ):
+            exact.append(pd.NA)
+            continue
+        if isinstance(value, (float, np.floating)):
+            if abs(value) >= 2 ** (np.finfo(type(value)).nmant + 1):
+                raise AccountingIdentityError(
+                    f"person_id {person} has a possibly rounded "
+                    f"{SECOND_PARENT_COLUMN}"
+                )
+            if value.is_integer():
+                value = int(value)
+        if not _integer(value) or not -(2**63) <= int(value) < 2**63:
+            raise AccountingIdentityError(
+                f"person_id {person} has invalid {SECOND_PARENT_COLUMN}"
+            )
+        exact.append(int(value))
+    result[SECOND_PARENT_COLUMN] = pd.array(exact, dtype="Int64")
+
+
 def _check_materialization(
     result: pd.DataFrame,
     incumbents: dict[str, list[object]],
@@ -518,13 +568,15 @@ def _check_materialization(
             value = actual[positions[person]]
             if expected is not None:
                 _check_field(person, name, expected[i], value)
-            elif not (
-                pd.isna(value) or (isinstance(value, _BOOLEAN) and not value)
+            elif not pd.isna(value) and not (
+                name in _FLAGS and isinstance(value, _BOOLEAN) and not value
             ):
                 raise AccountingIdentityError(
                     f"person_id {person} has a value in new column {name}"
                 )
     _check_children(result, positions, incumbents, parents, events)
+    if SECOND_PARENT_COLUMN in result:
+        _normalize_second_parents(result)
 
 
 def _callback_context(context: PeriodContext) -> PeriodContext:
@@ -710,8 +762,7 @@ class LiveRosterFertility:
         """
         ids = _validate_roster(frame)
         updated = frame.copy()
-        if not ids.size:
-            updated["person_id"] = pd.array(ids, dtype="Int64")
+        _prepare_empty(updated)
         _normalize_storage(updated, ids)
         if "sex" not in frame:
             raise FertilityInputInvalid("fertility needs roster sex")
