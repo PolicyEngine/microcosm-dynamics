@@ -14,6 +14,12 @@ with unique string columns, distinct integer person IDs, integer ages and
 source years, and immutable scalar cells. Only columns the sealed schedule
 doesn't read may hold missing cells.
 
+Require zero or a normal binary64 value (at least np.finfo(float).tiny)
+for each donor weight, control, universe factor, scheduled amount, entrant
+weight, donor share and term in mean survival. Reject positive amounts
+that underflow to zero. Probabilities can be smaller. With every exposure
+at zero, expected year-end weight equals the control up to ordinary rounding.
+
 Each callback takes a copy of the full donor frame and an activation year.
 Return a one-dimensional sequence, NumPy array or pandas Series in row
 order, including zero-weight donors. We ignore index labels. Callbacks must
@@ -35,7 +41,6 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import InitVar, dataclass, field
 from decimal import Decimal, InvalidOperation
-from fractions import Fraction
 from numbers import Integral, Real
 from pathlib import Path
 from types import MappingProxyType
@@ -87,14 +92,17 @@ _DECIMAL = re.compile(
     r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?"
 )
 _INT64 = np.iinfo(np.int64)
+_TINY = np.finfo(float).tiny
+
+
+def _is_integer(value: object) -> bool:
+    return isinstance(value, Integral) and not isinstance(
+        value, (bool, np.bool_, np.timedelta64)
+    )
 
 
 def _integer(value: object, refusal: type[OpenPopulationError]) -> int:
-    if (
-        not isinstance(value, Integral)
-        or isinstance(value, (bool, np.bool_, np.timedelta64))
-        or not _INT64.min <= int(value) <= _INT64.max
-    ):
+    if not _is_integer(value) or not _INT64.min <= int(value) <= _INT64.max:
         raise refusal("expected a signed 64-bit integer")
     return int(value)
 
@@ -115,17 +123,27 @@ def _number(
     return result
 
 
+def _check_amount(
+    value: float | np.ndarray,
+    refusal: type[OpenPopulationError],
+    what: str,
+    zero: bool | np.ndarray = True,
+) -> None:
+    """Allow zero only where the inputs permit an exact zero."""
+    valid = (value >= _TINY) | ((value == 0) & zero)
+    if not np.all(valid & np.isfinite(value)):
+        raise refusal(f"{what} must be zero or a positive normal float")
+
+
 def _cell(name: str, text: str) -> float:
     if not _DECIMAL.fullmatch(text):
         raise ControlSourceUnavailable(f"invalid V.A2 number in {name}")
     exact = Decimal(text)
     value = float(exact)
     if not math.isfinite(value) or (value == 0 and exact):
-        raise ControlSourceUnavailable(
-            f"unrepresentable V.A2 number in {name}"
-        )
-    if name.endswith(("_inflow", "_outflow")) and value < 0:
-        raise ControlSourceUnavailable(f"negative V.A2 flow in {name}")
+        raise ControlSourceUnavailable(f"unrepresentable V.A2 {name}")
+    if name.endswith(("_inflow", "_outflow")):
+        _check_amount(value, ControlSourceUnavailable, name)
     return value
 
 
@@ -201,15 +219,10 @@ class VA2Table:
             rows = _parse(content, self.alternative)
         except ControlSourceUnavailable:
             raise
-        except (
-            csv.Error,
-            ValueError,
-            InvalidOperation,
-            OverflowError,
-        ) as error:
+        except (csv.Error, ValueError, InvalidOperation, OverflowError) as err:
             raise ControlSourceUnavailable(
                 "invalid V.A2 transcription"
-            ) from error
+            ) from err
         object.__setattr__(self, "rows", rows)
 
     def _controls(self, direction: ControlDirection) -> ComponentControls:
@@ -283,10 +296,9 @@ class UniverseBridge:
             year = _integer(key[0], UniverseBridgeUnresolved)
             name = _component(key[1], UniverseBridgeUnresolved)
             factor = _number(value, UniverseBridgeUnresolved, "factor")
-            if factor < 0 or (year, name) in factors:
-                raise UniverseBridgeUnresolved(
-                    "expected one nonnegative factor per key"
-                )
+            _check_amount(factor, UniverseBridgeUnresolved, "factor")
+            if (year, name) in factors:
+                raise UniverseBridgeUnresolved("duplicate universe factor")
             factors[year, name] = factor
         object.__setattr__(self, "factors", MappingProxyType(factors))
 
@@ -301,23 +313,21 @@ class UniverseBridge:
         controls.require_universe(ControlUniverse.SOCIAL_SECURITY_AREA)
         amounts = {}
         for key, amount in controls.thousands.items():
+            _check_amount(amount, ControlSourceUnavailable, "area control")
             if key not in self.factors:
                 raise UniverseBridgeUnresolved(f"no universe factor for {key}")
             factor = self.factors[key]
             result = amount * factor
-            if not math.isfinite(result) or (
-                result == 0 and amount > 0 and factor > 0
-            ):
-                raise UniverseBridgeUnresolved(
-                    f"unrepresentable control for {key}"
-                )
+            _check_amount(
+                result,
+                UniverseBridgeUnresolved,
+                f"control for {key}",
+                zero=amount == 0 or factor == 0,
+            )
             amounts[key] = result
 
-        status = min(
-            controls.source.status,
-            self.source.status,
-            key=tuple(ConventionStatus).index,
-        )
+        statuses = (controls.source.status, self.source.status)
+        status = min(statuses, key=tuple(ConventionStatus).index)
         return ComponentControls(
             amounts,
             controls.direction,
@@ -351,6 +361,19 @@ def _resident_inflow(controls: ComponentControls) -> None:
     if controls.direction is not ControlDirection.INFLOW:
         raise InvalidInflowSchedule("an immigrant schedule needs inflow")
     controls.require_universe(ControlUniverse.RESIDENT_ROSTER)
+    for amount in controls.thousands.values():
+        _check_amount(amount, ControlSourceUnavailable, "resident control")
+
+
+def _dense_codes(cells: list[Any]) -> np.ndarray:
+    """Keep exact integers through engine/entrant_schedule.py:317–319."""
+    if all(map(_is_integer, cells)):
+        lo, hi = min(map(int, cells)), max(map(int, cells))
+        if _INT64.min <= lo and hi <= _INT64.max:
+            return np.array(cells, dtype=np.int64)
+        if 0 <= lo and hi <= np.iinfo(np.uint64).max:
+            return np.array(cells, dtype=np.uint64)
+    return np.array(cells, dtype=object)
 
 
 def _donor_snapshot(donor: pd.DataFrame) -> pd.DataFrame:
@@ -365,14 +388,17 @@ def _donor_snapshot(donor: pd.DataFrame) -> pd.DataFrame:
     try:
         # A nullable array can carry a NaN outside its missing-value mask.
         for name, column in frame.items():
-            for item in column:
-                if not pd.api.types.is_scalar(item) or (
-                    name in _DONOR_CODES and pd.isna(item)
+            cells = list(column) if name in _DONOR_CODES else column
+            for item in cells:
+                if (
+                    isinstance(item, np.void)
+                    or not pd.api.types.is_scalar(item)
+                    or (name in _DONOR_CODES and pd.isna(item))
                 ):
-                    raise InvalidInflowDonor(
-                        f"{name} needs scalar cells, and donor codes can't be "
-                        "missing"
-                    )
+                    raise InvalidInflowDonor(f"invalid scalar in {name}")
+            if name in _DONOR_CODES and any(map(_is_integer, cells)):
+                codes = _dense_codes(cells)
+                frame[name] = pd.Series(codes, frame.index, dtype=codes.dtype)
         for name in ("person_id", "source_year", "entry_age"):
             frame[name] = np.array(
                 [_integer(item, InvalidInflowDonor) for item in frame[name]],
@@ -380,13 +406,11 @@ def _donor_snapshot(donor: pd.DataFrame) -> pd.DataFrame:
             )
         if frame["person_id"].duplicated().any():
             raise InvalidInflowDonor("duplicate donor person ID")
-        frame["weight"] = np.array(
-            [
-                _number(item, InvalidInflowDonor, "weight")
-                for item in frame["weight"]
-            ],
-            dtype=np.float64,
+        weights = np.array(
+            [_number(w, InvalidInflowDonor, "weight") for w in frame["weight"]]
         )
+        _check_amount(weights, InvalidInflowDonor, "donor weight")
+        frame["weight"] = weights
         with np.errstate(over="raise"):
             _validate_donor(frame)
     except InvalidInflowDonor:
@@ -429,19 +453,6 @@ def _probabilities(
         raise TimingBridgeUnresolved(f"{what} failed for {year}") from error
 
 
-def _exact_survival(weights: pd.Series, q: np.ndarray, e: np.ndarray) -> float:
-    """Round the mean once from binary64 weights and applied risks."""
-    exact = list(map(Fraction, weights))
-    mean = sum(
-        weight * (1 - Fraction(death)) * (1 - Fraction(exit_risk))
-        for weight, death, exit_risk in zip(exact, q, e, strict=True)
-    ) / sum(exact)
-    result = float(mean)
-    if mean and result == 0:
-        raise TimingBridgeUnresolved("unrepresentable donor survival")
-    return result
-
-
 def _survival(
     donor: pd.DataFrame,
     year: int,
@@ -449,36 +460,32 @@ def _survival(
     mortality_probability: Probability,
     annual_exit_probability: Probability,
 ) -> float:
-    """Average joint survival with the seam's positive donor proportions.
-
-    Recompute exactly if normalizing or weighting a term underflows.
-    The exit conversion must succeed independently.
-    """
+    """Average joint survival with the seam's positive donor proportions."""
     q = _probabilities(mortality_probability, donor, year, "mortality")
     annual = _probabilities(
         annual_exit_probability, donor, year, "annual exit"
     )
-    with np.errstate(all="raise"):
-        try:
-            # ExitTimingConvention owns the hazard conversion
-            # (open_population/conventions.py:225–246).
+    positive = donor["weight"].to_numpy() > 0
+    weights = donor.loc[positive, "weight"]
+    try:
+        with np.errstate(all="raise"):
+            # Apply open_population/conventions.py:225–246 to every donor.
             e = timing.entry_year_probability(annual)
-            # Match engine/entrant_schedule.py:249–255 after float conversion.
-            positive = donor["weight"].to_numpy() > 0
-            weights = donor.loc[positive, "weight"]
             total = float(weights.sum())
-        except (ArithmeticError, ValueError) as error:
-            raise TimingBridgeUnresolved(
-                "unrepresentable donor survival"
-            ) from error
-        q, e = q[positive], e[positive]
+    except (ArithmeticError, ValueError) as error:
+        raise TimingBridgeUnresolved("invalid donor survival") from error
+    q, e = q[positive], e[positive]
+    # Check even risk-free shares against engine/entrant_schedule.py:249–255.
+    with np.errstate(under="ignore"):
+        d = weights.to_numpy(dtype=np.float64) / total
+        _check_amount(d, TimingBridgeUnresolved, "donor share", zero=False)
         if not q.any() and not e.any():
             return 1.0
-        try:
-            d = weights.to_numpy(dtype=np.float64) / total
-            surviving = d * (1 - q) * (1 - e)
-        except FloatingPointError:
-            return _exact_survival(weights, q, e)
+        surviving = d * (1 - q) * (1 - e)
+    certain = (q == 1) | (e == 1)
+    _check_amount(
+        surviving, TimingBridgeUnresolved, "survival term", zero=certain
+    )
     # Rounding the total weight can put the proportions' sum above one.
     return min(1.0, math.fsum(surviving))
 
@@ -582,8 +589,7 @@ class TimingBridge:
             total = math.fsum(weights)
         except OverflowError as error:
             raise TimingBridgeUnresolved("timing total overflow") from error
-        if not math.isfinite(total):
-            raise TimingBridgeUnresolved("unrepresentable timing adjustment")
+        _check_amount(total, TimingBridgeUnresolved, "scheduled amount")
         return total, survival
 
 
@@ -594,9 +600,7 @@ def _provenance(record: Mapping[str, Any]) -> dict[str, Any]:
     snapshot = {}
     for name, value in record.items():
         if type(name) is not str or name in snapshot:
-            raise InvalidInflowSchedule(
-                "expected unique string provenance keys"
-            )
+            raise InvalidInflowSchedule("expected unique provenance keys")
         try:
             snapshot[name] = deepcopy(value)
         except (TypeError, ValueError) as error:
@@ -621,11 +625,12 @@ def inflow_schedule_builder(
     Pass distinct activation years, a Python bool and string-keyed mappings of
     copyable provenance. Use production=True for every production invocation.
     The returned callable takes the run's own allocator
-    (open_population/schedule.py:140–145). Only the sealed builder reweights
+    (open_population/schedule.py:204–209). Only the sealed builder reweights
     donors and allocates IDs (engine/entrant_schedule.py:278–315). Its record
     calls the amount it receives the control, and here that amount is already
     bridged. ``provenance["timing_bridge"]`` keeps the resident control, the
-    survival and the sources behind it.
+    survival and the sources behind it. Discard the allocator if a build
+    refuses, because the sealed builder may already have advanced it.
     """
     _resident_inflow(controls)
     if type(bridge) is not TimingBridge:
@@ -651,22 +656,14 @@ def inflow_schedule_builder(
         raise InvalidInflowSchedule("supply distinct activation years")
 
     amounts = {year: controls.for_year(year) for year in sorted(requested)}
-    sizes = {
-        year: bridge._size(
-            frame,
-            held,
-            year,
-            mortality_probability,
-            annual_exit_probability,
+    thousands, survivals = {}, {}
+    for year, held in amounts.items():
+        thousands[year], survivals[year] = bridge._size(
+            frame, held, year, mortality_probability, annual_exit_probability
         )
-        for year, held in amounts.items()
-    }
-    thousands = {year: total for year, (total, _) in sizes.items()}
     bridge_record = {
         "resident_control_thousands": amounts,
-        "mean_entry_year_survival": {
-            year: survival for year, (_, survival) in sizes.items()
-        },
+        "mean_entry_year_survival": survivals,
         "scheduled_thousands": thousands,
         "arrival_exposure": dict(bridge.arrival_exposure),
         "entry_year_exit_share": bridge.timing.entry_year_exit_share,
@@ -692,15 +689,15 @@ def inflow_schedule_builder(
     count = int(positive.sum()) * len(active)
 
     def build(allocator: SyntheticPersonIdAllocator) -> EntrantSchedule:
-        if (
-            not isinstance(allocator, SyntheticPersonIdAllocator)
-            or type(allocator.next_id) is not int
-            or allocator.next_id < _INT64.min
-            or allocator.next_id + count - 1 > _INT64.max
-        ):
-            raise IdOrStreamCollision(
-                "expected an allocator with enough signed IDs"
-            )
+        if not isinstance(
+            allocator, SyntheticPersonIdAllocator
+        ) or not _is_integer(allocator.next_id):
+            raise IdOrStreamCollision("expected an integer allocator cursor")
+        cursor = int(allocator.next_id)
+        if cursor < _INT64.min or cursor + count - 1 > _INT64.max:
+            raise IdOrStreamCollision("not enough signed IDs")
+        # engine/loop.py:54–63 also adds the count to the cursor.
+        allocator.next_id = cursor
         try:
             with np.errstate(over="raise", invalid="raise"):
                 schedule = build_entrant_schedule(
@@ -718,9 +715,11 @@ def inflow_schedule_builder(
             raise InvalidInflowSchedule(
                 "cannot materialize entrant weights"
             ) from error
-        # Only these three integers occur on every roster row. Nullable
-        # integers prevent float promotion at engine/loop.py:281–283.
         for cohort in schedule.frames.values():
+            for name in ("weight", "start_weight"):
+                values = cohort[name].to_numpy()
+                _check_amount(values, InvalidInflowSchedule, name, zero=False)
+            # Use nullable integers for columns the opening roster may lack.
             for name, dtype in cohort.dtypes.items():
                 if name in ("person_id", "year", "age"):
                     continue
