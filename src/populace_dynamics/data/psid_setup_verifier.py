@@ -23,13 +23,19 @@ read_verified_columns, interview_numbers, coded_presence, read_annual_hours
 or read_worker_status expose no record bytes or values except row counts.
 This covers the message, args, repr, instance attributes and notes, and
 both cause and context chains to any depth. Whatever the caller is
-handling, _clean_raise clears both links and suppresses context on every
-Exception leaving those five functions. KeyboardInterrupt, SystemExit and
-other exceptions outside Exception pass unchanged. For unexpected errors, fault
-retains the innermost file name and line number and the nearest built-in
-exception class name in method resolution order. The exception's own
-class qualifies only if it is a built-in exception by identity.
-If diagnostics are unavailable, fault is None.
+handling, _clean_raise uses BaseException's own descriptors to clear
+both links and suppress context on each Exception leaving these functions,
+regardless of its class. This includes each member of an exception group
+at every depth. Cleanup does not follow exceptions stored only in another
+exception's args or attributes. Those objects retain their own links.
+KeyboardInterrupt, SystemExit and other exceptions outside Exception pass
+unchanged.
+
+For unexpected errors, fault retains the innermost file name and line
+number and the nearest built-in exception class name in method resolution
+order. The exception's own class qualifies only if it is a built-in
+exception by identity. If diagnostics are unavailable, or the exception's
+class defines its own __traceback__, fault is None.
 Traceback frames keep local variables alive, including record bytes.
 Callers must never print or store frame locals.
 """
@@ -291,6 +297,31 @@ def _fault_name(exc: Exception) -> str:
     )
 
 
+# Use the interpreter's exception slots even when a subclass hides them
+# or refuses attribute access. Python 3.10 has no exception groups.
+_CONTEXT = vars(BaseException)["__context__"]
+_CAUSE = vars(BaseException)["__cause__"]
+_SUPPRESS = vars(BaseException)["__suppress_context__"]
+_TRACEBACK = vars(BaseException)["__traceback__"]
+_GROUP = getattr(builtins, "BaseExceptionGroup", None)
+_MEMBERS = vars(_GROUP)["exceptions"] if _GROUP is not None else None
+
+
+def _detach(error: Exception) -> None:
+    pending = [error]
+    seen = set()
+    while pending:
+        item = pending.pop()
+        if id(item) in seen:
+            continue
+        seen.add(id(item))
+        _CONTEXT.__set__(item, None)
+        _CAUSE.__set__(item, None)
+        _SUPPRESS.__set__(item, True)
+        if _GROUP is not None and issubclass(type(item), _GROUP):
+            pending.extend(_MEMBERS.__get__(item))
+
+
 def _clean_raise(reader):
     """Detach caller exceptions at the outermost raise of each reader.
 
@@ -302,9 +333,7 @@ def _clean_raise(reader):
         try:
             return reader(*args, **kwargs)
         except Exception as error:
-            error.__context__ = None
-            error.__cause__ = None
-            error.__suppress_context__ = True
+            _detach(error)
             raise
 
     # Preserve introspection without adding functools to the reader imports.
@@ -339,16 +368,25 @@ def _read_error(
         else "internal error"
     )
     try:
-        tb = exc.__traceback__
+        tb = _TRACEBACK.__get__(exc)
         while tb.tb_next is not None:
             tb = tb.tb_next
         source = tb.tb_frame.f_code.co_filename
-        if source in _READER_FILES and isinstance(
-            exc, (PsidReadError, SetupMismatch)
+        if source in _READER_FILES and issubclass(
+            type(exc), (PsidReadError, SetupMismatch)
         ):
             return exc
-        filename = Path(source).name
-        fault = f"{_fault_name(exc)} at {filename}:{tb.tb_lineno}"
+        # Keep diagnostics unavailable for classes that hide their
+        # traceback, without calling the overriding descriptor.
+        if any(
+            "__traceback__" in vars(base)
+            for base in type(exc).__mro__
+            if base is not BaseException
+        ):
+            fault = None
+        else:
+            filename = Path(source).name
+            fault = f"{_fault_name(exc)} at {filename}:{tb.tb_lineno}"
     except Exception:
         # Even obtaining diagnostic metadata can invoke library code.
         fault = None

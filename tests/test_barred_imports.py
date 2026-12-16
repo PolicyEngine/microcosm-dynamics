@@ -5,6 +5,7 @@ from importlib import import_module
 
 import pytest
 
+from tests import barred_imports as guard
 from tests.barred_imports import (
     BarredModuleFinder,
     barred_attempts,
@@ -160,6 +161,264 @@ def test_import_event_precedes_finders(tree, tmp_path):
     )
     assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
     assert not marker.exists()
+
+
+# Both finders serve the same other file. A spec-like object isolates
+# lookup from ModuleSpec construction, even when a failed import vanishes.
+_REDIRECT = """
+import importlib.machinery, importlib.util, os, pkgutil, runpy, sys, types
+
+key = 'toy_hidden'
+other = os.path.join(sys.path[0], 'toy_other.py')
+loader = importlib.machinery.SourceFileLoader(key, other)
+
+def duck_spec():
+    return types.SimpleNamespace(
+        name=key, loader=loader, origin=other, cached=None, parent='',
+        submodule_search_locations=None, loader_state=None, has_location=True,
+        _initializing=False, _uninitialized_submodules=[]
+    )
+
+class Redirect:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == key:
+            open(os.path.join(sys.path[0], 'asked'), 'w').close()
+            if duck:
+                return duck_spec()
+            return importlib.util.spec_from_file_location(key, other)
+
+redirect = Redirect()
+"""
+
+
+def _redirect(tree, tmp_path, source, *, duck=False, replace=False, error=""):
+    install = (
+        "sys.meta_path = [redirect, *sys.meta_path]"
+        if replace
+        else "sys.meta_path.insert(0, redirect)"
+    )
+    return tree(
+        {
+            "toy_client.py": "import toy_dependency",
+            "toy_dependency.py": (
+                _REDIRECT + f"duck = {duck!r}\n{install}\n" + source
+            ),
+            "toy_other.py": (
+                "assert __name__ == 'toy_hidden'\n"
+                f"open({str(tmp_path / 'ran')!r}, 'w').close()\n" + error
+            ),
+        }
+    )
+
+
+_OPTIONAL = """
+try:
+    importlib.import_module(key)
+except ImportError:
+    pass
+"""
+
+
+@pytest.mark.parametrize("replace", [False, True], ids=["insert", "replace"])
+@pytest.mark.parametrize(
+    "source,error,duck",
+    [
+        pytest.param("runpy.run_module(key)", "", False, id="runpy"),
+        pytest.param(
+            "runpy.run_module(key, alter_sys=True)", "", False, id="alter"
+        ),
+        pytest.param(_OPTIONAL, "raise ImportError", False, id="caught"),
+        pytest.param(
+            "importlib.import_module(key)",
+            "raise RuntimeError",
+            False,
+            id="uncaught",
+        ),
+        pytest.param("pkgutil.resolve_name(key)", "", False, id="resolve"),
+        pytest.param("importlib.util.find_spec(key)", "", False, id="find"),
+        pytest.param("runpy.run_module(key)", "", True, id="duck-runpy"),
+        pytest.param(_OPTIONAL, "raise ImportError", True, id="duck-import"),
+    ],
+)
+def test_refuse_before_finder(tree, tmp_path, source, error, duck, replace):
+    marker = _redirect(
+        tree, tmp_path, source, duck=duck, replace=replace, error=error
+    )
+    assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
+    assert not (tmp_path / "asked").exists()
+    assert not marker.exists()
+
+
+_EXEC_SPEC = "\nspec.loader.exec_module(importlib.util.module_from_spec(spec))"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "spec = importlib.util.spec_from_file_location(key, other)"
+            + _EXEC_SPEC,
+            id="file",
+        ),
+        pytest.param(
+            "importlib.util.spec_from_loader(key, loader)", id="loader"
+        ),
+        pytest.param("loader.load_module()", id="load-module"),
+        pytest.param(
+            "importlib.machinery.ModuleSpec(name=key, loader=None)",
+            id="keyword",
+        ),
+        pytest.param(
+            "spec = redirect.find_spec(key)" + _EXEC_SPEC, id="direct"
+        ),
+        pytest.param(
+            "spec = importlib.util.spec_from_file_location(key, other)\n"
+            "importlib._bootstrap._load(spec)",
+            id="bootstrap",
+        ),
+    ],
+)
+def test_refuse_spec(tree, tmp_path, source):
+    marker = _redirect(tree, tmp_path, source)
+    assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(
+            "importlib.util._find_spec = lambda *args: None", id="lookup"
+        ),
+        pytest.param("importlib.machinery.ModuleSpec = object", id="spec"),
+        pytest.param(
+            "importlib.util._find_spec = importlib._bootstrap._find_spec = "
+            "partial(importlib._bootstrap._find_spec)",
+            id="not-function",
+        ),
+    ],
+)
+def test_guard_installation(tree, tmp_path, monkeypatch, change):
+    marker = tree(
+        {"toy_client.py": f"open({str(tmp_path / 'ran')!r}, 'w').close()"}
+    )
+    prefix = (
+        "import importlib.util, importlib.machinery\n"
+        "from functools import partial\n"
+    )
+    monkeypatch.setattr(guard, "_CHILD", prefix + change + "\n" + guard._CHILD)
+    with pytest.raises(RuntimeError, match="guard couldn't be installed"):
+        barred_attempts(["toy_client"], BARRED)
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "hook",
+    [
+        "_bootstrap._find_spec",
+        "util._find_spec",
+        "machinery.ModuleSpec.__init__",
+    ],
+)
+def test_guard_removed(tree, hook):
+    tree(
+        {
+            "toy_client.py": (
+                "import importlib.util, importlib.machinery\n"
+                f"importlib.{hook} = lambda *a: None"
+            )
+        }
+    )
+    with pytest.raises(RuntimeError, match="guard was removed"):
+        barred_attempts(["toy_client"], BARRED)
+
+
+@pytest.mark.parametrize(
+    "request_source",
+    [
+        "importlib.import_module(key)",
+        "importlib.util.spec_from_loader(key, loader)",
+    ],
+    ids=["lookup", "spec"],
+)
+def test_refusal_importer(tree, tmp_path, request_source):
+    source = f"""
+try:
+    {request_source}
+except ImportError as exc:
+    assert exc.name == key
+    assert str(exc) == "toy_hidden is barred (from toy_dependency)"
+    open(os.path.join(sys.path[0], 'caught'), 'w').close()
+"""
+    marker = _redirect(tree, tmp_path, source)
+    assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
+    assert (tmp_path / "caught").exists()
+    assert not marker.exists()
+
+
+def test_attempt_survives_removed_hook(tree):
+    source = """
+import importlib.util
+try:
+    import toy_hidden
+except ImportError:
+    importlib.util._find_spec = None
+"""
+    tree({"toy_client.py": source})
+    assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
+
+
+_CACHE_NAME = """
+import sys, types
+sys.modules['toy_hidden'] = types.ModuleType('toy_hidden')
+"""
+
+
+def test_name_left_in_cache(tree):
+    tree({"toy_client.py": _CACHE_NAME})
+    assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
+
+
+def test_limit_temporary_cache_entry(tree):
+    tree({"toy_client.py": _CACHE_NAME + "del sys.modules['toy_hidden']"})
+    assert barred_attempts(["toy_client"], BARRED) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "module = types.ModuleType(key)\n"
+            "exec(compile(open(other).read(), other, 'exec'), vars(module))",
+            id="manual-module",
+        ),
+        pytest.param("runpy.run_path(other, run_name=key)", id="run-path"),
+        pytest.param("spec = duck_spec()" + _EXEC_SPEC, id="duck-spec"),
+    ],
+)
+def test_limit_no_lookup_or_spec(tree, tmp_path, source):
+    marker = _redirect(tree, tmp_path, source)
+    assert barred_attempts(["toy_client"], BARRED) == []
+    assert marker.exists()
+
+
+def test_limit_hooks_restored(tree, tmp_path):
+    source = """
+bootstrap = importlib._bootstrap
+util = importlib.util
+cls = importlib.machinery.ModuleSpec
+saved = bootstrap._find_spec, util._find_spec, cls.__init__
+try:
+    bootstrap._find_spec = util._find_spec = redirect.find_spec
+    cls.__init__ = object.__init__
+    runpy.run_module(key)
+finally:
+    bootstrap._find_spec, util._find_spec, cls.__init__ = saved
+"""
+    marker = _redirect(tree, tmp_path, source, duck=True)
+    assert barred_attempts(["toy_client"], BARRED) == []
+    assert (tmp_path / "asked").exists()
+    assert marker.exists()
 
 
 def test_redirected_name(tree):

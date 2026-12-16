@@ -62,12 +62,17 @@ def install(*scopes):
 
 
 _CHILD = """
-import importlib, json, os, sys
+import importlib.machinery, importlib.util, json, os, sys, types
 
 search_path, modules, barred, machinery = json.load(sys.stdin)
 output, sys.stdout = sys.stdout, sys.stderr
 parts = {name: name.split(".") for name in barred}
 attempts = {}
+
+def report(error):
+    # sys.stdout now points to stderr. Flush the saved stream explicitly.
+    json.dump([sorted(attempts), error], output)
+    output.flush()
 
 class Refused(ImportError):
     pass
@@ -106,6 +111,35 @@ def audit(event, args):
         if path[-len(suffix):] == suffix:
             refuse(fullname)
 
+# importlib.util keeps its own reference to the bootstrap lookup.
+bootstrap = getattr(importlib, "_bootstrap", None)
+lookup = getattr(bootstrap, "_find_spec", None)
+spec_class = getattr(bootstrap, "ModuleSpec", None)
+if (
+    type(lookup) is not types.FunctionType
+    or getattr(importlib.util, "_find_spec", None) is not lookup
+    or spec_class is None
+    or getattr(importlib.machinery, "ModuleSpec", None) is not spec_class
+):
+    report("guard couldn't be installed")
+    sys.exit(0)
+
+init = spec_class.__init__
+
+def find_spec(name, *args, **kwargs):
+    if name in parts:
+        refuse(name)
+    return lookup(name, *args, **kwargs)
+
+def init_spec(self, *args, **kwargs):
+    name = args[0] if args else kwargs.get("name")
+    if name in parts:
+        refuse(name)
+    return init(self, *args, **kwargs)
+
+bootstrap._find_spec = find_spec
+importlib.util._find_spec = find_spec
+spec_class.__init__ = init_spec
 sys.meta_path.insert(0, Finder())
 sys.addaudithook(audit)
 sys.path[:] = search_path
@@ -121,25 +155,44 @@ for module in modules:
 for name in barred:
     if name in sys.modules:
         attempts.setdefault(name, None)
-json.dump([sorted(attempts), error], output)
+if (
+    getattr(bootstrap, "_find_spec", None) is not find_spec
+    or getattr(importlib.util, "_find_spec", None) is not find_spec
+    or getattr(bootstrap, "ModuleSpec", None) is not spec_class
+    or getattr(importlib.machinery, "ModuleSpec", None) is not spec_class
+    or spec_class.__init__ is not init_spec
+):
+    error = "guard was removed"
+report(error)
 """
 
 
 def barred_attempts(modules, barred=BARRED_MODULES):
     """Return sorted barred names requested while importing modules.
 
-    A fresh interpreter uses our search path. Its finder and audit hook
-    refuse barred lookups and file opens, even if a dependency installs
-    an earlier finder or catches ImportError. A matching path suffix
-    under any root counts, including package initializers and bytecode.
-    The final sys.modules check detects a barred name served from another
-    file, but cannot prevent that file from running. A compiled extension
-    raises no open event, so one served by an earlier finder is seen only
-    by that check. That check also counts names already cached at child
-    startup. Later calls are outside this check.
-    Return recorded attempts even if an import fails. With no attempts,
-    failures raise RuntimeError naming the module and exception class.
-    Caller modules, package attributes, path and finders stay untouched.
+    A fresh interpreter uses our search path. It refuses barred names at
+    importlib lookup before any finder and at ModuleSpec construction.
+    Its audit hook also refuses opens of a barred file under any name.
+    A matching path suffix under any root counts, including package
+    initializers and bytecode. The child counts barred names left in
+    sys.modules at the end.
+
+    Code can run under a barred name without an importlib lookup or a
+    ModuleSpec built for that name. Examples include a hand-built module
+    executing another file's source, runpy.run_path(other_file, run_name=key)
+    and a spec-like object passed to module_from_spec and exec_module.
+    A hand-written sys.modules entry removed before the end also escapes
+    the final check. These examples leave the barred file unopened and
+    the list is open.
+
+    The hooks use CPython internals. If the required aliases or lookup
+    function are unavailable, the child fails closed before importing
+    the requested modules. It checks the hooks again at the end, so a
+    replacement escapes that check only if restored before then.
+    Return recorded attempts even after import failure or hook removal.
+    With no attempts, either raises RuntimeError. Import failures name
+    the module and exception class. Caller modules, package attributes,
+    path and finders stay untouched.
     """
     result = subprocess.check_output(
         [sys.executable, "-I", "-B", "-c", _CHILD],

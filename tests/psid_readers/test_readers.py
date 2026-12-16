@@ -6,8 +6,12 @@ PSID use follows the project's data-access record.
 from __future__ import annotations
 
 import ast
+import builtins
 import hashlib
 import inspect
+import traceback
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from unittest import mock
 
@@ -1167,6 +1171,188 @@ def test_reader_error_context(tmp_path, monkeypatch, operation, case):
         invented.assert_clean(error, record, "35678", b"QZ\xff")
         assert error.__context__ is error.__cause__ is None
         assert error.__suppress_context__ is True
+
+
+@dataclass(frozen=True)
+class _FrozenFailure(Exception):
+    reason: str
+
+
+class _NoAssignment(Exception):
+    def __setattr__(self, name, value):
+        raise RuntimeError("no assignment")
+
+
+class _ReadOnlyLinks(Exception):
+    __context__ = property(BaseException.__context__.__get__)
+    __cause__ = property(BaseException.__cause__.__get__)
+    __suppress_context__ = property(BaseException.__suppress_context__.__get__)
+
+
+class _UnavailableVariables(Mapping):
+    def __init__(self, fail):
+        self.fail = fail
+
+    def __getitem__(self, key):
+        self.fail()
+
+    def __iter__(self):
+        return iter(["XID"])
+
+    def __len__(self):
+        return 1
+
+
+def _nested_failure(message):
+    def raised(error):
+        try:
+            raise error
+        except Exception as member:
+            return member
+
+    shared = raised(_FrozenFailure(message))
+    inner = raised(builtins.ExceptionGroup("inner", [shared]))
+    return builtins.ExceptionGroup(
+        message, [inner, shared, raised(ValueError())]
+    )
+
+
+def _assert_detached(error, record):
+    # Independently inspect the real links, including shared group members.
+    group = getattr(builtins, "BaseExceptionGroup", None)
+    pending = [error]
+    seen = set()
+    while pending:
+        item = pending.pop()
+        if id(item) in seen:
+            continue
+        seen.add(id(item))
+        assert BaseException.__context__.__get__(item) is None
+        assert BaseException.__cause__.__get__(item) is None
+        assert BaseException.__suppress_context__.__get__(item) is True
+        invented.assert_clean(item, record, "35678", b"QZ\xff")
+        if group and issubclass(type(item), group):
+            pending.extend(group.exceptions.__get__(item))
+    formatted = "".join(traceback.format_exception(error))
+    assert "35678" not in formatted
+    assert "QZ" not in formatted
+    assert r"\xff" not in formatted
+
+
+@pytest.mark.parametrize(
+    "operation,site,failure",
+    [
+        pytest.param("columns", "mapping", _FrozenFailure, id="frozen"),
+        pytest.param("columns", "mapping", _NoAssignment, id="no-setattr"),
+        pytest.param("columns", "mapping", _ReadOnlyLinks, id="properties"),
+        pytest.param(
+            "columns",
+            "mapping",
+            _nested_failure,
+            marks=pytest.mark.skipif(
+                not hasattr(builtins, "ExceptionGroup"), reason="no groups"
+            ),
+            id="group",
+        ),
+        *[
+            pytest.param(op, "setup", _FrozenFailure, id=f"setup-{op}")
+            for op in ("columns", "hours", "worker")
+        ],
+        *[
+            pytest.param(op, "path", _FrozenFailure, id=f"path-{op}")
+            for op in ("hours", "worker")
+        ],
+    ],
+)
+def test_pre_read_links(tmp_path, monkeypatch, operation, site, failure):
+    read, record = _reader_call(tmp_path, monkeypatch, operation, "library")
+    setup, records = family_file_paths(WAVE, tmp_path)
+    message = "catalog unavailable"
+    raised = []
+
+    def fail():
+        error = failure(message)
+        raised.append(error)
+        raise error from LookupError("offline")
+
+    if site == "mapping":
+        digest = hashlib.sha256(setup.read_bytes()).hexdigest()
+
+        def read():
+            read_verified_columns(
+                setup,
+                records,
+                wave=WAVE,
+                sha256=digest,
+                variables=_UnavailableVariables(fail),
+            )
+
+    elif site == "setup":
+        original = Path.read_bytes
+
+        def read_bytes(path):
+            if path == setup:
+                fail()
+            return original(path)
+
+        monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    else:
+
+        class UnavailablePath:
+            def __fspath__(self):
+                fail()
+
+        reader = (
+            psid_work_hours.read_annual_hours
+            if operation == "hours"
+            else psid_worker_status.read_worker_status
+        )
+
+        def read():
+            reader(WAVE, data_dir=UnavailablePath())
+
+    try:
+        record.decode("ascii")
+    except UnicodeDecodeError as caller:
+        assert caller.object == record
+        with pytest.raises(Exception) as inside:
+            read()
+    else:
+        pytest.fail("expected a decoding failure")
+    with pytest.raises(Exception) as outside:
+        read()
+    assert inside.value is raised[0]
+    assert outside.value is raised[1]
+    assert str(inside.value) == str(outside.value)
+    assert inside.value.args[0] == message
+    for error in (inside.value, outside.value):
+        _assert_detached(error, record)
+
+
+def test_disguised_library_error(tmp_path, monkeypatch):
+    read, record = _reader_call(tmp_path, monkeypatch, "columns", "library")
+    fake = mock.Mock(tb_next=None)
+    fake.tb_frame.f_code.co_filename = psid_setup_verifier.__file__
+
+    class Impostor(ValueError):
+        __class__ = property(lambda self: PsidReadError)
+        __traceback__ = property(lambda self: fake)
+
+    planted = Impostor(record)
+    planted.saved = record
+
+    def fail(*args, **kwargs):
+        raise planted
+
+    monkeypatch.setattr(*_LIBRARY_CALLS["columns"], fail)
+    with pytest.raises(Exception) as caught:
+        read()
+    error = caught.value
+    assert type(error) is PsidReadError
+    assert error is not planted
+    assert error.kind == "internal error"
+    assert not hasattr(error, "saved")
+    _assert_detached(error, record)
 
 
 @pytest.mark.parametrize("exception", [PsidReadError, SetupMismatch])
