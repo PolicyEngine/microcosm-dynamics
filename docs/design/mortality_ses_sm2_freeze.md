@@ -3623,7 +3623,7 @@ did not run other mutations or implement §11.7's prospective suite.
 
 ### 13.10 Lane revision, 15 and 16 December 2026
 
-The lane session (Claude) made three small revisions after round 4.
+The lane session (Claude) made four small revisions after round 4.
 
 - **15 December.** It corrected one page citation in §10. The round 4
   report therefore gives the hash of the file before that change.
@@ -3636,6 +3636,10 @@ The lane session (Claude) made three small revisions after round 4.
   left out JR-E's joint rows and its diagnostic's products. It also found
   that three statements in the inventory lacked evidence. §6.3, §13.3 and
   the next paragraphs now answer it.
+- **16 December, after a third check.** It found that the next
+  paragraphs couldn't bound what round 1's own run read, and that
+  `compare_numbers.py` could miss a number written with an exponent.
+  The next paragraphs now answer both.
 
 The lane read this record, the two reports, the job reports and the
 bundle's checksum list for this. It also collected the four test modules
@@ -3648,35 +3652,78 @@ lane's evidence folder, SHA-256
 
 **What round 1's test run opened.** Round 1 ran the same code. From its
 starting commit, `2a5617e7`, to `31c505c0`, this record is the only file
-that changed. The lane ran the four modules at `31c505c0` and logged each
-file Python opened. All 116 tests passed, and they started no other
-process. Outside its virtual environment, the run opened those 141 files
-and `pyproject.toml` in the repository, and nothing else there. The clone
-was a partial checkout, so the log also names what the run looked for and
-didn't find. Besides pytest's own searches for its settings, that was two
-paths the repository doesn't hold at `31c505c0` either: `odr` and an
-installed package's `entry_points.txt`.
+that changed. Round 1 ran the folder `tests/mortality_ses`, and the lane
+names its four modules instead. At `2a5617e7` the folder holds those
+four modules and nothing else, and the project collects only files named
+`test_*.py`, so both forms collect the same tests.
+
+The lane ran the four modules at `1ff0f027`, where again only this
+record differs from `2a5617e7`, in a partial checkout. It logged each
+file Python opened, each path the run looked for and didn't find, each
+folder it listed and each process it started. All 116 tests passed, and
+they started no other process. Outside its virtual environment, the run
+opened 277 files in the repository: the 141 it imports, `pyproject.toml`
+and 135 in `.hypothesis/constants`. That folder is where Hypothesis keeps
+the numbers and strings it has read from the package's modules, one file
+per module, named by a hash of that module's source. It reads a file
+there only under the hash of a module the run has imported, so what it
+reads there comes from those modules. Git ignores the folder. The
+earlier run, which this replaces, had moved Hypothesis's folder outside
+the repository, so its log listed none of those files. This run left
+the folder where round 1's run would have kept it, unless round 1's
+settings moved it.
+
+The run looked for 1,082 paths it didn't find: 820 signs of a virtual
+environment, which pytest looks for in each folder; 141 compiled copies
+of modules; 87 in Hypothesis's folder, most of them its database of
+failing examples, which this checkout lacks; 32 settings and package
+files; `odr`; and an installed package's `entry_points.txt`. Git shows
+that the tree at `2a5617e7` holds none of them. The run also listed 20
+folders. Three of them hold names in that tree that the partial checkout
+leaves out: the top level, `src/populace_dynamics/estimates` and
+`tests`. Listing a folder reads its names, not its files, and the run
+tried to import no module it couldn't find.
 
 The log can't see a file that a compiled library opens by itself. So the
 lane ran the tests again with the kernel set to kill the run if it read
-any other repository file, and all 116 passed. In four further runs the
-lane took one file off the list, a different one each time, and the
-kernel killed each run. In the same folder:
+any repository file not on the log's list, and all 116 passed. With the
+earlier log's list, which leaves out Hypothesis's files, the kernel
+killed the run. In four further runs the lane took one file off the new
+list, a different one each time, and the kernel killed each run.
+
+Two things stay open, because no run in another checkout can show them.
+Round 1's checkout may have held files git doesn't track, such as
+entries in Hypothesis's folder. And a compiled library could have tried
+to open a file that this checkout leaves out. In the same folder:
 
 ```text
-58a19374fdea48bbc9ea33e15e60887da7047a2f1e9a53a2ed27e6d3b1197a3f  test-opens-31c505c0.txt
-a8724789782f633efc6c5f29becad5fcfc99a5a490ef9fea1902bd44b327a7b4  trace_opens.py
+6d8b3e7be7ee2de1e0d3738f3a2fbc12dcdbbe73ebd6d40d2dd93c3499c5493d  test-trace-2.json
+1bdbb8f3095ee54b9ec11de2bd35cd32978df309205c3d44fab8c60c29f38f59  trace_opens_2.py
+4c4b04a85931b7f7d555d99eec73cc4163d4c80cbef848c0f4dfe5005d40155b  tree_check.py
+b9afced736fedf53bac6c344e77791cfbc1de91a695ad5c5c7c81cbe9198ae3d  tree-check-output.txt
+ff134c9d5106d373f94bb7730bd4ef6c00e9a38516b0efe6333c8eb8825df3f0  limit-list-2.txt
 031f2c5d9c1832d263aeb6f0159416552524a6569d7edb52e6885789b5173a71  limit_reads.py
+e545987d6aad762decf884ebf43a5974cf81bdf38ae59053003a7165f9b399bb  run-limit-2.log
 ```
 
-**`life_table.py`'s numbers.** `compare_numbers.py` in the same folder
+**`life_table.py`'s numbers.** `compare_numbers_2.py` in the same folder
 compares every number in that file with this record, in docstrings,
-comments and code alike. Its SHA-256 is
-`765539491064bd69a60fe01d18cb4a48a97c8341bc2a5780d81677611e78105a`.
-They share only the half-year constant, the rate base of 100,000, the
-year 2026, the 256 in "SHA-256" and whole numbers below 120. None of the
-file's example values is here. Anyone can rerun it: the file is in this
-repository, at the SHA-256 in §13.2.
+comments and code alike. It reads thousands separators, underscores,
+decimal points, exponents and hexadecimal, octal and binary prefixes,
+and it drops a number only when the number lies wholly inside a hash.
+`test_compare_numbers_2.py` tests it both ways: spellings of one value
+must match and nearby values must not. It also checks that the earlier
+`compare_numbers.py` misses the cases the third check found.
+
+```text
+e927cd747ab1594a556433e6e2ef69ed12208d8312e0fcd0a371f2d030ba451a  compare_numbers_2.py
+310db533e520d988df9ca651d6f1137d6fe9a69ef0bb3d71e1084ca3eacb6dce  test_compare_numbers_2.py
+```
+
+The file and this record share only the half-year constant, the rate
+base of 100,000, the year 2026, the 256 in "SHA-256" and whole numbers
+below 120. None of the file's example values is here. Anyone can rerun
+it: the file is in this repository, at the SHA-256 in §13.2.
 
 | §9.7 block | SHA-256 |
 |---|---|
