@@ -124,24 +124,48 @@ def barred_module_guard():
     return GUARD
 
 
-def check_imports(package, *extra, barred=BARRED_MODULES):
-    """Replay imports through a fresh, strict finder with a clean local tree.
+class _ReplayFinder(BarredModuleFinder):
+    """Stop new external imports before they can attach a child or observer."""
 
-    Evict parents too so cached child attributes cannot satisfy a from-import.
-    Fresh imports attach to new parents. Restore the original modules even
-    when the package catches an ImportError or the replay fails.
+    def __init__(self, root, barred):
+        super().__init__(barred)
+        self.strict = True
+        self.root = root
+
+    def local(self, name):
+        return name == self.root or name.startswith(self.root + ".")
+
+    def find_spec(self, fullname, path=None, target=None):
+        super().find_spec(fullname, path, target)
+        if not self.local(fullname):
+            self.attempted = fullname
+            raise ImportError(f"new external import during replay: {fullname}")
+        return None
+
+
+def check_imports(package, *extra, barred=BARRED_MODULES):
+    """Replay normally imported modules with a fresh local package tree.
+
+    Callers load dependencies first, against the original classes. Never
+    evict external modules, which may include single-load extensions.
+    Reject new external imports, even if the importer catches ImportError.
     """
-    root = package.partition(".")[0]
-    finder = BarredModuleFinder(barred)
-    finder.strict = True
-    with (
-        patch.dict(sys.modules),
-        patch.object(sys, "meta_path", [finder, *sys.meta_path]),
-    ):
-        for name in tuple(sys.modules):
-            if name == root or name.startswith(root + "."):
-                del sys.modules[name]
-        for name in (package, *extra):
-            importlib.import_module(name)
+    finder = _ReplayFinder(package.partition(".")[0], barred)
+    original = {
+        name: module
+        for name, module in sys.modules.copy().items()
+        if finder.local(name)
+    }
+    try:
+        for name in original:
+            del sys.modules[name]
+        with patch.object(sys, "meta_path", [finder, *sys.meta_path]):
+            for name in (package, *extra):
+                importlib.import_module(name)
         if finder.attempted:
             raise ImportError(f"caught import of {finder.attempted}")
+    finally:
+        for name in tuple(sys.modules):
+            if finder.local(name):
+                del sys.modules[name]
+        sys.modules.update(original)

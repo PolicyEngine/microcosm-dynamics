@@ -7,13 +7,17 @@ ten invariants are in ``test_reader_properties.py``.
 from __future__ import annotations
 
 import ast
+import hashlib
 import importlib
 import importlib.util
+import io
 import math
+import mmap
 import os
 import re
 import sys
 import threading
+from decimal import Decimal
 from fractions import Fraction
 from itertools import combinations
 from pathlib import Path
@@ -147,6 +151,54 @@ def test_import_guard_with_preloaded_modules(
         assert [vars(parent) for parent in parents] == attrs
 
 
+@pytest.mark.parametrize("mode", ["success", "fresh", "swallowed"])
+def test_replay_preserves_external_parent_and_observer(
+    tmp_path, monkeypatch, mode
+):
+    root = tmp_path / "_frame_trial"
+    side = tmp_path / "_frame_sidecar"
+    for folder in (root, side):
+        folder.mkdir()
+        (folder / "__init__.py").touch()
+    (side / "fresh.py").touch()
+    (side / "observer.py").write_text("from _frame_trial.reader import Worker")
+    (root / "reader.py").write_text(
+        "class Worker: pass\n"
+        "import _frame_sidecar as side\n"
+        "if side.mode == 'fresh':\n"
+        "    import _frame_sidecar.fresh\n"
+        "if side.mode == 'swallowed':\n"
+        "    try:\n"
+        "        import _frame_sidecar.fresh\n"
+        "    except ImportError:\n"
+        "        pass\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    with patch.dict(sys.modules):
+        parent = importlib.import_module(side.name)
+        parent.mode = "success"
+        package = "_frame_trial.reader"
+        module = importlib.import_module(package)
+        observer = importlib.import_module("_frame_sidecar.observer")
+        parent.mode = mode
+        before = sys.modules.copy()
+        if mode == "success":
+            check_imports(package, barred=set())
+        else:
+            with pytest.raises(ImportError, match="_frame_sidecar.fresh"):
+                check_imports(package, barred=set())
+        assert not hasattr(parent, "fresh")
+        assert "_frame_sidecar.fresh" not in sys.modules
+        assert sys.modules.keys() == before.keys()
+        assert all(sys.modules[k] is v for k, v in before.items())
+        assert parent.observer is observer
+        assert (
+            observer.Worker
+            is module.Worker
+            is sys.modules[root.name].reader.Worker
+        )
+
+
 def test_guard_refuses_each_barred_name_and_names_the_importer(
     barred_module_guard,
 ):
@@ -273,6 +325,15 @@ def test_import_policy_excludes_unlisted_modules(statement):
     assert not _allowed_import(module)
 
 
+def test_reader_avoids_low_level_ids():
+    tree = ast.parse(Path(reader.__file__).read_text(encoding="utf-8"))
+    assert not [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and node.attr == "id"
+    ]
+
+
 def test_package_imports_h5py_only_inside_functions_and_nothing_else():
     folder = Path(frame_start.__file__).parent
     sources = sorted(folder.glob("*.py"))
@@ -289,8 +350,7 @@ def test_package_imports_h5py_only_inside_functions_and_nothing_else():
             for module in _imports(node):
                 assert _allowed_import(module), (source.name, module)
         if source.name == "reader.py":
-            # Keep the instrumented import in the named-field property
-            # as the sole route to h5py in the reader.
+            # Keep the h5py import lazy and centralized.
             imports = [
                 node
                 for node in ast.walk(tree)
@@ -355,7 +415,7 @@ def test_entry_point_token_for_a_registered_name(monkeypatch):
         entry_point_token("another-run")
 
 
-def test_token_is_bound_to_the_issuing_process(pinned_path, monkeypatch):
+def test_token_requires_the_issuing_pid(pinned_path, monkeypatch):
     monkeypatch.setattr(
         reader, "REGISTERED_ENTRY_POINTS", frozenset({"a-run"})
     )
@@ -526,54 +586,244 @@ def test_symlink_swap_cannot_change_the_hashed_file(
     assert len(frame.households) == 3
 
 
-@pytest.mark.parametrize("restore_mtime", [False, True])
-def test_rewrite_before_values_is_detected(
-    invented_path, monkeypatch, restore_mtime
+def _same_size_frames(tmp_path):
+    path = tmp_path / "original.h5"
+    other = tmp_path / "replacement.h5"
+    person = person_table([{}])
+    write_tables(path, person, household_table([1], [10]))
+    write_tables(other, person, household_table([1], [31]))
+    first, second = path.read_bytes(), other.read_bytes()
+    assert len(first) == len(second) and first != second
+    return path, first, second
+
+
+def test_shared_mapping_cannot_hide_a_pinned_frame(tmp_path, monkeypatch):
+    path, first, second = _same_size_frames(tmp_path)
+    digest = hashlib.sha256(second).hexdigest()
+    monkeypatch.setattr(pin, "FRAME_PIN", {"sha256": digest})
+    monkeypatch.setattr(reader, "REGISTERED_ENTRY_POINTS", frozenset({"run"}))
+    with (
+        path.open("r+b") as file,
+        mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_WRITE) as shared,
+    ):
+        shared[:] = first
+        # Model unchanged metadata even on systems that advance timestamps.
+        info = os.fstat(file.fileno())
+        fstat = os.fstat
+
+        def stable_metadata(fd):
+            current = fstat(fd)
+            return info if os.path.samestat(info, current) else current
+
+        monkeypatch.setattr(reader.os, "fstat", stable_metadata)
+        assert (
+            read_frame(path).provenance["sha256"]
+            == hashlib.sha256(first).hexdigest()
+        )
+        assert frame_start.frame_sha256(path) != digest
+        shared[:] = second
+        with pytest.raises(RealFrameRefused):
+            read_frame(path)
+        frame = read_frame(path, token=entry_point_token("run"))
+        assert frame.provenance["matches_pin"] is True
+        assert (
+            frame.provenance["sha256"]
+            == frame_start.frame_sha256(path)
+            == digest
+        )
+        assert frame.households.household_weight.tolist() == [31]
+
+
+def test_rewrite_after_capture_keeps_original_rows_and_digest(
+    tmp_path, monkeypatch
 ):
+    path, first, second = _same_size_frames(tmp_path)
+    digest = hashlib.sha256(first).hexdigest()
+    sha256 = hashlib.sha256
+
+    def rewrite(data):
+        path.write_bytes(second)
+        return sha256(data)
+
+    monkeypatch.setattr(reader.hashlib, "sha256", rewrite)
+    frame = read_frame(path)
+    assert path.read_bytes() == second
+    assert frame.provenance["sha256"] == digest
+    assert frame.households.household_weight.tolist() == [10]
+
+
+def test_hdf5_receives_the_hashed_bytes(invented_path, monkeypatch):
+    images = []
     original = h5py.File
-    requests = []
 
-    def rewrite(file, mode):
-        before = invented_path.stat()
-        with invented_path.open("r+b") as handle:
-            if restore_mtime:
-                handle.seek(-1, os.SEEK_END)
-                byte = handle.read(1)
-                handle.seek(-1, os.SEEK_END)
-                handle.write(bytes([byte[0] ^ 1]))
-            else:
-                handle.seek(0, os.SEEK_END)
-                handle.write(b"changed")
-        if restore_mtime:
-            os.utime(
-                invented_path, ns=(before.st_atime_ns, before.st_mtime_ns)
-            )
-        return original(file, mode)
+    def capture(source, mode):
+        if isinstance(source, (str, bytes, os.PathLike)):
+            pytest.fail("HDF5 received a path")
+        images.append(source.getvalue())
+        return original(source, mode)
 
-    def record(*args, **kwargs):
-        requests.append(True)
-        raise AssertionError("unexpected dataset read")
+    monkeypatch.setattr(h5py, "File", capture)
+    frame = read_frame(invented_path)
+    assert images == [invented_path.read_bytes()]
+    assert hashlib.sha256(images[0]).hexdigest() == frame.provenance["sha256"]
+    assert len(images[0]) == frame.provenance["file_size"]
 
-    monkeypatch.setattr(h5py, "File", rewrite)
-    monkeypatch.setattr(h5py.Dataset, "__getitem__", record)
-    with pytest.raises(FrameReadError, match="changed"):
+
+def test_one_open_closed_before_hash(invented_path, monkeypatch):
+    opened = []
+    hashed = []
+    original = open
+    sha256 = hashlib.sha256
+
+    def track(path, *args, **kwargs):
+        file = original(path, *args, **kwargs)
+        if path == os.fspath(invented_path) or path == invented_path:
+            opened.append(file)
+        return file
+
+    def digest(data):
+        if len(opened) != 1 or not opened[0].closed:
+            pytest.fail("expected exactly one closed input before hashing")
+        hashed.append(data)
+        return sha256(data)
+
+    monkeypatch.setattr("builtins.open", track)
+    monkeypatch.setattr(io, "open", track)
+    monkeypatch.setattr(reader.hashlib, "sha256", digest)
+    frame = read_frame(invented_path)
+    assert len(opened) == len(hashed) == 1
+    assert sha256(hashed[0]).hexdigest() == frame.provenance["sha256"]
+
+
+def test_frame_byte_limit(invented_path, monkeypatch):
+    limit = invented_path.stat().st_size
+    monkeypatch.setattr(reader, "MAX_FRAME_BYTES", limit)
+    assert read_frame(invented_path).provenance["file_size"] == limit
+    with invented_path.open("ab") as file:
+        file.write(b"x")
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("oversize input reached hashing or HDF5")
+
+    monkeypatch.setattr(reader.hashlib, "sha256", unexpected)
+    monkeypatch.setattr(h5py, "File", unexpected)
+    with pytest.raises(FrameReadError) as caught:
         read_frame(invented_path)
-    assert not requests
+    assert str(caught.value) == "frame exceeds MAX_FRAME_BYTES"
 
 
-def test_rewrite_after_last_read_is_detected(invented_path, monkeypatch):
-    getitem = h5py.Dataset.__getitem__
+def test_read_frame_refuses_a_directory(tmp_path):
+    with pytest.raises(FrameReadError):
+        read_frame(tmp_path)
 
-    def rewrite(table, *args, **kwargs):
-        values = getitem(table, *args, **kwargs)
-        if table.name == "/household/table":
-            with invented_path.open("ab") as handle:
-                handle.write(b"changed")
-        return values
 
-    monkeypatch.setattr(h5py.Dataset, "__getitem__", rewrite)
-    with pytest.raises(FrameReadError, match="changed"):
+def test_read_frame_refuses_a_nonregular_file(monkeypatch, invented_path):
+    monkeypatch.setattr(reader.stat, "S_ISREG", lambda mode: False)
+    with pytest.raises(FrameReadError, match="regular file"):
         read_frame(invented_path)
+
+
+def test_short_reads_reach_eof(tmp_path, monkeypatch):
+    path, first, _ = _same_size_frames(tmp_path)
+    original = open
+
+    def small_reads(*args, **kwargs):
+        file = original(*args, **kwargs)
+        read = file.read
+        file.read = lambda size: read(min(size, 7))
+        return file
+
+    monkeypatch.setattr(reader, "open", small_reads, raising=False)
+    frame = read_frame(path)
+    assert frame.provenance["file_size"] == len(first)
+    assert frame.provenance["sha256"] == hashlib.sha256(first).hexdigest()
+    assert frame_start.frame_sha256(path) == frame.provenance["sha256"]
+
+
+def test_mount_cannot_supply_a_table(tmp_path, monkeypatch):
+    path = tmp_path / "host.h5"
+    target = tmp_path / "child.h5"
+    person = person_table([{}])
+    with h5py.File(path, "w") as host, h5py.File(target, "w") as child:
+        host.create_group("person").create_dataset("table", data=person)
+        host.create_group("household")
+        child.create_dataset("table", data=households_for(person))
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("requested values before validating both tables")
+
+    for operation in ("__getitem__", "__array__", "read_direct"):
+        monkeypatch.setattr(h5py.Dataset, operation, unexpected)
+    before = frame_structure(path)
+    assert before.entities == ("person",)
+    with h5py.File(path, "r") as host, h5py.File(target, "r") as child:
+        h5py.h5f.mount(host.id, b"household", child.id)
+        try:
+            assert host["household/table"].file.id == child.id
+            assert frame_structure(path) == before
+            with pytest.raises(FrameReadError) as caught:
+                read_frame(path)
+            assert caught.value.entity == "household"
+        finally:
+            h5py.h5f.unmount(host.id, b"household")
+
+
+@pytest.mark.parametrize("kind", ["dangling", "local", "outside"])
+def test_structure_skips_unrelated_links(tmp_path, monkeypatch, kind):
+    path = write_tables(tmp_path / "frame.h5", person_table([{}]))
+    target = write_tables(tmp_path / "other.h5", person_table([{}]))
+    links = {
+        "dangling": h5py.SoftLink("/absent"),
+        "local": h5py.SoftLink("/person"),
+        "outside": h5py.ExternalLink(str(target), "/person"),
+    }
+    with h5py.File(path, "r+") as handle:
+        handle["alias"] = links[kind]
+
+    # Following the link would let HDF5 open the target internally.
+    get = h5py.Group.get
+
+    def checked(group, name, *args, **kwargs):
+        if name in ("alias", "/alias") and not kwargs.get("getlink"):
+            pytest.fail("followed unrelated link")
+        return get(group, name, *args, **kwargs)
+
+    getitem = h5py.Group.__getitem__
+
+    def checked_index(group, name):
+        if name in ("alias", "/alias"):
+            pytest.fail("indexed unrelated link")
+        return getitem(group, name)
+
+    monkeypatch.setattr(h5py.Group, "get", checked)
+    monkeypatch.setattr(h5py.Group, "__getitem__", checked_index)
+    assert frame_structure(path).entities == ("household", "person")
+
+
+def test_structure_skips_unrelated_indirect_tables(tmp_path):
+    path = write_tables(tmp_path / "frame.h5", person_table([{}]))
+    with h5py.File(path, "r+") as handle:
+        handle.create_group("alias")["table"] = h5py.SoftLink("/person/table")
+        handle.create_group("virtual").create_virtual_dataset(
+            "table",
+            h5py.VirtualLayout(shape=(1,), dtype=invented.person_dtype()),
+        )
+        handle.create_group("remote").create_dataset(
+            "table",
+            shape=(1,),
+            dtype=invented.person_dtype(),
+            external=[(str(tmp_path / "unused.bin"), 0, 10000)],
+        )
+    assert frame_structure(path).entities == ("household", "person")
+
+
+def test_structure_rejects_a_person_soft_link(tmp_path):
+    path = write_tables(tmp_path / "frame.h5", person_table([{}]))
+    with h5py.File(path, "r+") as handle:
+        handle.move("person", "local")
+        handle["person"] = h5py.SoftLink("/local")
+    with pytest.raises(FrameReadError, match="hard link"):
+        frame_structure(path)
 
 
 @pytest.mark.parametrize("read", [read_frame, frame_structure])
@@ -897,21 +1147,74 @@ def test_a_library_error_at_the_read_becomes_a_frame_read_error(
     _assert_no_chained_exception(caught.value)
 
 
-def test_a_file_that_changes_while_it_is_read_raises(
-    invented_path, monkeypatch
+@pytest.mark.parametrize(
+    ("function", "library", "operation"),
+    [
+        (frame_start.frame_sha256, hashlib, "sha256"),
+        (frame_structure, os.path, "basename"),
+        (read_frame, pd, "DataFrame"),
+        (observed_prior_year_wage, np, "where"),
+        (kish_effective_n, np, "sum"),
+    ],
+)
+def test_error_categories_are_builtin_only(
+    tmp_path, monkeypatch, function, library, operation
 ):
-    real = reader._stat_key
-    calls = []
+    marker = "private_cell_98765432"
+    planted = type(marker, (LookupError,), {"__module__": "builtins"})
+    argument = write_tables(tmp_path / "frame.h5", person_table([{}]))
+    if function is observed_prior_year_wage:
+        argument = read_rows(
+            tmp_path, [{}], optional=[columns.PRIOR_YEAR_WAGE]
+        )
+    elif function is kish_effective_n:
+        argument = [1.0]
 
-    def moving(path):
-        calls.append(path)
-        key = real(path)
-        return key if len(calls) == 1 else key[:-1] + (key[-1] + 1,)
+    def fail(*args, **kwargs):
+        error = planted(marker)
+        error.add_note(marker)
+        raise error
 
-    reader._HASH_CACHE.clear()
-    monkeypatch.setattr(reader, "_stat_key", moving)
-    with pytest.raises(FrameReadError, match="changed"):
-        read_frame(invented_path)
+    with monkeypatch.context() as changes:
+        changes.setattr(library, operation, fail)
+        with pytest.raises(FrameReadError) as caught:
+            function(argument)
+    error = caught.value
+    assert str(error) == f"{function.__name__} failed (LookupError)"
+    _assert_no_chained_exception(error)
+    for detail in (
+        str(error),
+        repr(error),
+        error.args,
+        getattr(error, "__notes__", ()),
+    ):
+        assert marker not in repr(detail)
+
+
+@pytest.mark.parametrize("refused", [True, False])
+def test_reader_errors_release_internal_data(tmp_path, monkeypatch, refused):
+    path = write_tables(tmp_path / "frame.h5", person_table([{"age": 81}]))
+    if refused:
+        monkeypatch.setattr(pin, "FRAME_PIN", {"sha256": sha256_of(path)})
+    with pytest.raises(
+        RealFrameRefused if refused else FrameValueError
+    ) as caught:
+        read_frame(path)
+    error = caught.value
+    _assert_no_chained_exception(error)
+    tb = error.__traceback__
+    seen = False
+    while tb:
+        frame = tb.tb_frame
+        if frame.f_globals["__name__"].startswith(frame_start.__name__):
+            seen = True
+            for value in frame.f_locals.values():
+                assert not isinstance(
+                    value,
+                    (bytes, io.BytesIO, np.ndarray, pd.DataFrame, pd.Series),
+                )
+        tb = tb.tb_next
+    assert seen
 
 
 # --------------------------------------------------------------------------
@@ -948,6 +1251,28 @@ def test_unsigned_integer_amount_above_limit_raises(tmp_path):
     with pytest.raises(FrameValueError) as caught:
         read_frame(write_tables(tmp_path / "frame.h5", person))
     assert caught.value.count == 1
+
+
+def test_annual_hours_accept_both_signed_limits(tmp_path):
+    pairs = [(7, 1317624576693539401), (-(2**32), 2**31), (2**63 - 1, 1)]
+    frame = read_rows(tmp_path, [{"WKSWORK": w, "HRSWK": h} for w, h in pairs])
+    assert frame.persons["annual_hours"].tolist() == [
+        2**63 - 1,
+        -(2**63),
+        2**63 - 1,
+    ]
+
+
+def test_annual_hours_count_overflow_in_both_directions(tmp_path):
+    pairs = [(2**32, 2**31), (1, 1), (-3, 3074457345618258603)]
+    with pytest.raises(FrameValueError) as caught:
+        read_rows(tmp_path, [{"WKSWORK": w, "HRSWK": h} for w, h in pairs])
+    assert caught.value.column == "annual_hours"
+    assert caught.value.count == 2
+    assert (
+        str(caught.value)
+        == "2 rows hold an out-of-range annual_hours product in the person table"
+    )
 
 
 def test_annual_hours_keep_the_signed_cps_product(tmp_path):
@@ -1144,7 +1469,7 @@ def test_derived_columns(tmp_path):
         columns.OPTIONAL_PERSON_FIELD_NAMES,
     ],
 )
-def test_optional_columns_are_read_and_recorded(tmp_path, optional):
+def test_optional_columns_are_requested_and_recorded(tmp_path, optional):
     path = tmp_path / "frame.h5"
     invented.write_invented_frame(
         path, n_households=10, seed=2, optional_columns=optional
@@ -1467,10 +1792,70 @@ def test_kish_effective_n_rejects_bad_weights(weights):
     _assert_no_chained_exception(caught.value)
 
 
+@pytest.mark.parametrize(
+    "weights",
+    [
+        [Decimal("2e-324"), Decimal("4e-324")],
+        [Decimal("1e-400"), Decimal("2e-400")],
+        [10**400, 10**400],
+        [Fraction(1, 3), 1],
+        [1, Decimal("2")],
+        np.array([1, 2], dtype=object),
+        [1 + 2j],
+        ["1", "2"],
+        [np.datetime64("2000-01-01")],
+        [[1], [1, 2]],
+    ],
+)
+def test_kish_rejects_unsupported_storage(weights):
+    with pytest.raises(FrameReadError) as caught:
+        kish_effective_n(weights)
+    assert (
+        str(caught.value) == "weights must be real numbers of at most 64 bits"
+    )
+
+
+@pytest.mark.parametrize("mask", [False, [True, False]])
+def test_kish_rejects_masked_arrays(mask):
+    with pytest.raises(FrameReadError, match="masked array"):
+        kish_effective_n(np.ma.array([1, 2], mask=mask))
+
+
+@pytest.mark.parametrize(
+    "weights",
+    [
+        [1, 3, 5],
+        [1.0, 0.25, 3.5],
+        np.array([True, False]),
+        np.array([1, 2**63 - 1], dtype=np.int64),
+        np.array([1, 2**64 - 1], dtype=np.uint64),
+        np.array([1, 2, 3], dtype=np.float32),
+        np.array([3, 5, 8], dtype=np.float16),
+    ],
+)
+def test_kish_accepted_weights_agree_with_fractions(weights):
+    exact = [Fraction(value) for value in np.asarray(weights).tolist()]
+    expected = sum(exact) ** 2 / sum(w * w for w in exact)
+    assert math.isclose(
+        kish_effective_n(weights), float(expected), rel_tol=1e-14
+    )
+
+
+def test_kish_longdouble_depends_on_width():
+    weights = np.array([1, 2], dtype=np.longdouble)
+    if np.dtype(np.longdouble).itemsize > 8:
+        with pytest.raises(
+            FrameReadError, match="real numbers of at most 64 bits"
+        ):
+            kish_effective_n(weights)
+    else:
+        assert kish_effective_n(weights) == pytest.approx(1.8)
+
+
 def test_kish_effective_n_rejects_values_that_are_not_numbers():
     with pytest.raises(FrameReadError) as caught:
         kish_effective_n(["9876x"])
-    assert not re.search(r"\d", str(caught.value))
+    assert "9876x" not in str(caught.value)
     _assert_no_chained_exception(caught.value)
 
 

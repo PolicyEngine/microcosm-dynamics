@@ -64,8 +64,8 @@ ENTITY_GROUPS: tuple[str, ...] = (
 TIME_PERIOD_GROUP = "_time_period"
 SOURCE_YEARS: tuple[int, ...] = (2022, 2023, 2024)
 
-# Fields the real person table carries beside those the reader reads. The
-# writer fills them so the other entity groups link up.
+# Additional fields the reader does not request from HDF5. The writer
+# fills them so the other entity groups link up.
 _PERSON_LINK_FIELDS = (
     ("person_tax_unit_id", "<i8"),
     ("person_family_id", "<i8"),

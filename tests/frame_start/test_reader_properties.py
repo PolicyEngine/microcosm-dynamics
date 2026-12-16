@@ -10,10 +10,10 @@ than taken from the package.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
-from contextlib import contextmanager
-from types import MappingProxyType, SimpleNamespace
+from types import MappingProxyType
 
 import h5py
 import numpy as np
@@ -24,6 +24,7 @@ from hypothesis import strategies as st
 
 from populace_dynamics.frame_start import (
     FrameReadError,
+    FrameValueError,
     MissingFrameColumn,
     RealFrameRefused,
     entry_point_token,
@@ -40,6 +41,7 @@ from ._helpers import (
     BRIEF_HOUSEHOLD_FIELDS,
     BRIEF_PERSON_FIELDS,
     OPTIONAL_FIELDS,
+    read_rows,
     scratch_dir,
     sha256_of,
     with_dtype,
@@ -177,10 +179,10 @@ def test_round_trip(options):
             assert column not in persons.columns
             continue
         assert persons[column].tolist() == _expected(person[field]), field
-    assert (
-        persons["annual_hours"].tolist()
-        == (person["WKSWORK"] * person["HRSWK"]).tolist()
-    )
+    assert persons["annual_hours"].tolist() == [
+        int(w) * int(h)
+        for w, h in zip(person["WKSWORK"], person["HRSWK"], strict=True)
+    ]
     assert persons["marital_group"].tolist() == [
         MARITAL_GROUP[code] for code in person["A_MARITL"].tolist()
     ]
@@ -191,6 +193,27 @@ def test_round_trip(options):
     assert households["household_weight"].tolist() == (
         household["household_weight"].tolist()
     )
+
+
+signed = st.integers(-(2**63), 2**63 - 1)
+
+
+@LIGHT
+@given(st.lists(st.tuples(signed, signed), min_size=1, max_size=8))
+def test_annual_hours_match_python_integers(pairs):
+    rows = [{"WKSWORK": w, "HRSWK": h} for w, h in pairs]
+    expected = [w * h for w, h in pairs]
+    bad = sum(not -(2**63) <= product < 2**63 for product in expected)
+    with scratch_dir() as folder:
+        if bad:
+            with pytest.raises(FrameValueError) as caught:
+                read_rows(folder, rows)
+            assert caught.value.count == bad
+        else:
+            assert (
+                read_rows(folder, rows).persons["annual_hours"].tolist()
+                == expected
+            )
 
 
 # --------------------------------------------------------------------------
@@ -333,64 +356,48 @@ def _add_extra_fields(tables):
 
 
 def _track_reads(patch, requests):
-    """Give the reader only metadata and projected reads of the real file.
+    """Record dataset requests even through a previously captured loader."""
+    dataset = h5py.Dataset
+    getitem = dataset.__getitem__
+    direct = dataset.read_direct
+    array = dataset.__array__
 
-    No raw group, dataset or ID reaches the reader. Forbid other APIs
-    even when the reader would catch an ordinary library exception.
-    """
+    def indexed(table, args, new_dtype=None):
+        # FieldsView passes the projected compound dtype to __getitem__.
+        names = None if new_dtype is None else new_dtype.names
+        requests.append((table.name, names))
+        return getitem(table, args, new_dtype=new_dtype)
 
-    class Restricted:
-        def __getattr__(self, name):
-            pytest.fail(f"unexpected HDF5 operation: {name}")
+    def read_direct(table, dest, *args, **kwargs):
+        requests.append((table.name, dest.dtype.names))
+        return direct(table, dest, *args, **kwargs)
 
-        def __getitem__(self, key):
-            pytest.fail("HDF5 indexing without a projection")
+    def as_array(table, *args, **kwargs):
+        requests.append((table.name, None))
+        return array(table, *args, **kwargs)
 
-    class Dataset(Restricted):
-        def __init__(self, table):
-            self.shape = table.shape
-            self.dtype = table.dtype
-            self.is_virtual = table.is_virtual
-            self.id = Restricted()
-            self.id.get_create_plist = table.id.get_create_plist
-
-            class Projection:
-                def __init__(self, names):
-                    self.names = tuple(names)
-
-                def __getitem__(self, selection):
-                    assert selection == slice(None)
-                    requests.append((table.name, self.names))
-                    return table.fields(list(self.names))[selection]
-
-            self.fields = Projection
-
-    class Group(Restricted):
-        def __init__(self, group):
-            def get(name, *, getlink=False):
-                obj = group.get(name, getlink=getlink)
-                if getlink or obj is None:
-                    return obj
-                if isinstance(obj, h5py.Group):
-                    return Group(obj)
-                return Dataset(obj)
-
-            self.get = get
-
-    @contextmanager
-    def opened(file, mode):
-        with h5py.File(file, mode) as handle:
-            yield Group(handle)
-
-    api = SimpleNamespace(
-        File=opened, Group=Group, HardLink=h5py.HardLink, Dataset=Dataset
-    )
-    patch.setattr(reader, "_import_h5py", lambda: api)
+    patch.setattr(dataset, "__getitem__", indexed)
+    patch.setattr(dataset, "read_direct", read_direct)
+    patch.setattr(dataset, "__array__", as_array)
 
 
 @LIGHT
 @given(frame_options)
-def test_only_named_fields_are_read(options):
+def test_only_named_fields_are_requested_from_hdf5(options):
+    """Check every high-level Dataset value request against provenance.
+
+    This check covers frame_start, excluding outside code and low-level
+    reads through an ID obtained some other way. A separate source check
+    rejects direct .id access in reader.py.
+    """
+    _check_requests(options)
+
+
+def test_dataset_requests_match_provenance():
+    _check_requests(dict(n_households=3, seed=10))
+
+
+def _check_requests(options):
     requests = []
     tables = _add_extra_fields(invented.draw_invented_frame(**options))
     with scratch_dir() as folder, pytest.MonkeyPatch.context() as patch:
@@ -421,6 +428,27 @@ def test_only_named_fields_are_read(options):
 # --------------------------------------------------------------------------
 # 5. The refusal
 # --------------------------------------------------------------------------
+
+
+@LIGHT
+@given(frame_options)
+def test_hdf5_input_matches_provenance(options):
+    original = h5py.File
+    images = []
+
+    def capture(source, mode):
+        images.append(source.getvalue())
+        return original(source, mode)
+
+    with scratch_dir() as folder, pytest.MonkeyPatch.context() as patch:
+        path = folder / "frame.h5"
+        invented.write_invented_frame(path, **options)
+        patch.setattr(h5py, "File", capture)
+        frame = read_frame(path)
+        assert images == [path.read_bytes()]
+    assert frame.provenance["sha256"] == hashlib.sha256(images[0]).hexdigest()
+    assert frame.provenance["file_size"] == len(images[0])
+
 
 names = st.text(alphabet=st.characters(codec="utf-8"), min_size=1, max_size=20)
 
@@ -493,15 +521,13 @@ def test_the_prior_year_wage_is_finite_exactly_where_it_is_observed(options):
 
 
 @LIGHT
-@given(frame_options, st.booleans())
-def test_two_reads_of_one_file_are_equal(options, clear_cache):
+@given(frame_options)
+def test_two_reads_of_one_file_are_equal(options):
     tables = invented.draw_invented_frame(**options)
     with scratch_dir() as folder:
         path = folder / "frame.h5"
         invented.write_frame_tables(path, tables)
         first = read_frame(path)
-        if clear_cache:
-            reader._HASH_CACHE.clear()
         second = read_frame(path)
     pd.testing.assert_frame_equal(
         first.persons, second.persons, check_exact=True

@@ -1,8 +1,9 @@
 """Read Microcosm's US frame into the person and household start tables.
 
 ``frame_structure`` reads HDF5 metadata only. ``read_frame`` is the one
-function that reads values, and it reads only the fields
-:mod:`~populace_dynamics.frame_start.columns` lists, by name.
+function that returns values. It loads the entire file into memory and
+requests only the named fields from HDF5. The field list is in
+:mod:`~populace_dynamics.frame_start.columns`.
 
 ``read_frame`` refuses the pinned release unless the caller passes the token
 of a registered entry point. ``REGISTERED_ENTRY_POINTS`` starts empty, so
@@ -15,15 +16,17 @@ description. Validation errors report counts without including cell values.
 
 from __future__ import annotations
 
+import builtins
 import hashlib
 import hmac
+import io
 import os
 import secrets
-from collections import OrderedDict
+import stat
 from dataclasses import dataclass
 from functools import wraps
 from types import MappingProxyType
-from typing import Any, BinaryIO, NamedTuple
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -35,8 +38,7 @@ REGISTERED_ENTRY_POINTS: frozenset[str] = frozenset()
 # Forked processes inherit this key. Include the issuing PID in the MAC.
 _TOKEN_KEY = secrets.token_bytes(32)
 
-_HASH_CACHE_SIZE = 128
-_HASH_CACHE: OrderedDict[tuple, str] = OrderedDict()
+MAX_FRAME_BYTES = 2 * 1024**3
 
 _KIND_WORDS = MappingProxyType(
     {
@@ -197,9 +199,11 @@ def entry_point_token(name: str) -> str:
     """Return the token of a registered entry point.
 
     Raises :class:`UnregisteredEntryPoint` for any name not in
-    ``REGISTERED_ENTRY_POINTS``. Tokens work only in the issuing process.
-    They prevent unregistered calls. Code in this process can still
-    rewrite the registry and issue its own tokens.
+    ``REGISTERED_ENTRY_POINTS``. A token verifies in a process with the
+    issuing process's key and process ID. A forked child inherits the key,
+    so the guarantee excludes a descendant that later reuses the issuer's
+    process ID. Tokens prevent unregistered calls. Code in this process
+    can still rewrite the registry and issue its own tokens.
     """
     if not isinstance(name, str) or name not in REGISTERED_ENTRY_POINTS:
         raise UnregisteredEntryPoint(
@@ -219,67 +223,75 @@ def _entry_point_for(token: Any) -> str | None:
     return None
 
 
-class _FileKey(NamedTuple):
-    device: int
-    inode: int
-    size: int
-    mtime_ns: int
-    ctime_ns: int
-
-
-def _stat_key(file: BinaryIO) -> _FileKey:
-    stat = os.fstat(file.fileno())
-    return _FileKey(
-        stat.st_dev,
-        stat.st_ino,
-        stat.st_size,
-        stat.st_mtime_ns,
-        stat.st_ctime_ns,
-    )
-
-
-def _check_file(file: BinaryIO, key: _FileKey) -> None:
-    if _stat_key(file) != key:
-        raise FrameReadError(None, None, "the file changed while it was read")
-
-
-def _hash_with_key(file: BinaryIO) -> tuple[str, _FileKey]:
-    key = _stat_key(file)
-    digest = _HASH_CACHE.get(key)
-    if digest is None:
-        sha = hashlib.sha256()
-        for block in iter(lambda: file.read(1 << 20), b""):
-            sha.update(block)
-        digest = sha.hexdigest()
-    _check_file(file, key)
-    _HASH_CACHE[key] = digest
-    _HASH_CACHE.move_to_end(key)
-    while len(_HASH_CACHE) > _HASH_CACHE_SIZE:
-        _HASH_CACHE.popitem(last=False)
-    return digest, key
+_BUILTIN_ERRORS = {
+    id(cls): cls.__name__
+    for cls in vars(builtins).values()
+    if isinstance(cls, type) and issubclass(cls, BaseException)
+}
 
 
 def _sanitize(function):
-    """Raise outside the handler so library errors leave no context."""
+    """Discard internal tracebacks and raise outside the library handler."""
 
     @wraps(function)
     def checked(*args, **kwargs):
         try:
             return function(*args, **kwargs)
-        except FrameError:
-            raise
+        except FrameError as error:
+            clean = error
         except Exception as error:
-            reason = f"{function.__name__} failed ({type(error).__name__})"
-        raise FrameReadError(None, None, reason)
+            # A library can put arbitrary text even in a class name.
+            category = next(
+                _BUILTIN_ERRORS[id(cls)]
+                for cls in type.__getattribute__(type(error), "__mro__")
+                if id(cls) in _BUILTIN_ERRORS
+            )
+            reason = f"{function.__name__} failed ({category})"
+            clean = FrameReadError(None, None, reason)
+        except BaseException as error:
+            # Preserve control flow without retaining the file or its tables.
+            clean = error
+        clean.__context__ = clean.__cause__ = None
+        raise clean.with_traceback(None)
 
     return checked
 
 
 @_sanitize
 def frame_sha256(path: str | os.PathLike) -> str:
-    """Return the SHA-256 cached by device, inode, size and both file times."""
+    """Hash the bytes read during this call. A later read may differ."""
+    sha = hashlib.sha256()
     with open(os.fspath(path), "rb") as file:
-        return _hash_with_key(file)[0]
+        for block in iter(lambda: file.read(1 << 20), b""):
+            sha.update(block)
+    return sha.hexdigest()
+
+
+def _open_nonblocking(path, flags):
+    # Opening a FIFO must not wait for a writer before the file type check.
+    return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
+
+
+def _frame_bytes(path: str) -> bytes:
+    """Use size only as an allocation hint. Read up to one byte past the cap."""
+    remaining = MAX_FRAME_BYTES + 1
+    with open(path, "rb", opener=_open_nonblocking) as file:
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise FrameReadError(None, None, "expected a regular file")
+        # A stable regular file usually needs just one allocation. Continue
+        # to EOF even after a short read or a change to the reported size.
+        request = info.st_size or 1 << 20
+        parts = []
+        while block := file.read(min(request, remaining)):
+            remaining -= len(block)
+            if remaining <= 0:
+                raise FrameReadError(
+                    None, None, "frame exceeds MAX_FRAME_BYTES"
+                )
+            parts.append(block)
+            request = 1 << 20
+    return b"".join(parts)
 
 
 # --------------------------------------------------------------------------
@@ -319,14 +331,17 @@ def _table_structure(name: str, table) -> TableStructure:
 
 def _read_structure(path: str, h5py) -> dict[str, TableStructure]:
     tables: dict[str, TableStructure] = {}
-    with h5py.File(path, "r") as handle:
-        for name in sorted(handle.keys()):
-            table = _find_table(handle, name, h5py)
-            if not isinstance(table, h5py.Dataset):
+    # A fresh fileobj driver isolates this view from existing HDF5 mounts.
+    with open(path, "rb") as file, h5py.File(file, "r") as handle:
+        for name in sorted(n for n in handle if isinstance(n, str)):
+            try:
+                table = _find_table(handle, name, h5py)
+            except FrameReadError:
+                if name in ("person", "household"):
+                    raise
                 continue
-            if table.dtype.names is None:
-                continue
-            tables[name] = _table_structure(name, table)
+            if isinstance(table, h5py.Dataset) and table.dtype.names:
+                tables[name] = _table_structure(name, table)
     return tables
 
 
@@ -334,10 +349,12 @@ def _read_structure(path: str, h5py) -> dict[str, TableStructure]:
 def frame_structure(path: str | os.PathLike) -> FrameStructure:
     """Return each table's row count, field names and dtypes.
 
-    It reads HDF5 metadata only, never a dataset value, so it runs on any
-    self-contained frame, the pinned release included, with no token.
-    Both links to each table must be hard links within the file. Virtual
-    datasets and datasets stored in external files are refused.
+    This describes the file as HDF5 read it during this call. It reads
+    metadata only, without hashing, loading values or requiring a token.
+    For person and household, indirect links, virtual datasets and external
+    storage raise an error. Other names are listed only for local compound
+    tables reached by hard links. Unrelated soft and external links are
+    skipped without following them.
     """
     path = os.fspath(path)
     h5py = _import_h5py()
@@ -358,10 +375,10 @@ def frame_structure(path: str | os.PathLike) -> FrameStructure:
 
 
 def _hard_child(parent, name: str, entity: str, h5py):
-    link = parent.get(name, getlink=True)
+    link = parent.get(name, getlink=True, getclass=True)
     if link is None:
         return None
-    if not isinstance(link, h5py.HardLink):
+    if link is not h5py.HardLink:
         raise FrameReadError(entity, None, "expected a hard link")
     return parent.get(name)
 
@@ -375,8 +392,7 @@ def _find_table(handle, entity: str, h5py):
     if isinstance(table, h5py.Dataset):
         if table.is_virtual:
             raise FrameReadError(entity, None, "virtual dataset")
-        # Check the count directly without decoding any external file names.
-        if table.id.get_create_plist().get_external_count():
+        if table.external:
             raise FrameReadError(entity, None, "external storage")
         if table.shape is None:
             raise FrameReadError(entity, None, "NULL dataspace")
@@ -431,7 +447,7 @@ def _read_named(table, field_names: list[str]) -> np.ndarray:
 
 
 def _read_fields(table, entity: str, field_names: list[str]) -> np.ndarray:
-    """Read the named fields, and only those, in one pass over the table."""
+    """Request only the named fields from HDF5 in one pass over the table."""
     ok, raw = _attempt(_read_named, table, field_names)
     if ok:
         return raw
@@ -657,6 +673,20 @@ def _build_households(raw: np.ndarray, specs) -> pd.DataFrame:
     return households
 
 
+def _annual_hours(weeks: np.ndarray, hours: np.ndarray) -> np.ndarray:
+    """Multiply as Python integers before checking the signed result."""
+    products = weeks.astype(object) * hours.astype(object)
+    bad = np.count_nonzero((products < -(2**63)) | (products > _INT64_MAX))
+    if bad:
+        raise FrameValueError(
+            "person",
+            "annual_hours",
+            bad,
+            "an out-of-range annual_hours product",
+        )
+    return products.astype(np.int64)
+
+
 def _build_persons(
     raw: np.ndarray, specs, households: pd.DataFrame, strict: bool
 ) -> tuple[pd.DataFrame, dict[str, int]]:
@@ -692,8 +722,8 @@ def _build_persons(
 
     out["age_top_code"] = _age_top_code(out["age"])
     out["marital_group"] = _marital_group(out["cps_marital_code"])
-    out["annual_hours"] = (
-        out["cps_weeks_worked"] * out["cps_usual_weekly_hours"]
+    out["annual_hours"] = _annual_hours(
+        out["cps_weeks_worked"], out["cps_usual_weekly_hours"]
     )
 
     household_index = pd.Index(households["household_id"].to_numpy())
@@ -742,16 +772,19 @@ def read_frame(
     registered entry point. A file with any other hash reads without one,
     and a token passed with such a file is not checked.
 
-    Hashing and HDF5 use one open file. Both tables must be stored in
-    that file. Descriptor checks detect ordinary concurrent changes, but
-    cannot protect against a process able to rewrite the file undetectably.
+    The whole file, including every column, stays in memory during the
+    call. Peak memory is about the file size plus the tables. HDF5 decodes
+    only the requested fields. Each call hashes and parses the same bytes,
+    up to ``MAX_FRAME_BYTES``. Both tables must be stored in those bytes.
+    Concurrent writes during the initial read can yield a mixed snapshot.
     The digest identifies bytes only. A modified copy of the pinned file
     has a different digest and is outside the refusal.
 
     Integer amounts must be within ±2**53 for exact conversion to float64.
-    ``annual_hours`` multiplies WKSWORK and HRSWK as stored. A negative
-    code times a positive value gives a negative product. Handle CPS
-    missing codes before interpreting the result as hours worked.
+    For ``annual_hours``, the exact product of WKSWORK and HRSWK as stored
+    must fit in a signed 64-bit integer or :class:`FrameValueError` is
+    raised. A negative code times a positive value gives a negative product.
+    Handle CPS missing codes before interpreting the result as hours worked.
 
     A spouse request needs a unique holder of the line in the household,
     counting the seeker. Self-links and nonreciprocal matches are dropped.
@@ -763,14 +796,8 @@ def read_frame(
     counts are available in ``provenance["spouse_links"]``.
     """
     path = os.fspath(path)
-    with open(path, "rb") as file:
-        return _read_frame(file, os.path.basename(path), token, strict)
-
-
-def _read_frame(
-    file: BinaryIO, file_name: str, token: str | None, strict: bool
-) -> StartFrame:
-    digest, key_before = _hash_with_key(file)
+    data = _frame_bytes(path)
+    digest = hashlib.sha256(data).hexdigest()
     matches_pin = digest == str(pin.FRAME_PIN["sha256"])
     entry_point = None
     if matches_pin:
@@ -782,8 +809,7 @@ def _read_frame(
             )
 
     h5py = _import_h5py()
-    file.seek(0)
-    ok, opened = _attempt(h5py.File, file, "r")
+    ok, opened = _attempt(h5py.File, io.BytesIO(data), "r")
     if not ok:
         raise FrameReadError(
             None, None, "the file could not be opened as HDF5"
@@ -802,13 +828,10 @@ def _read_frame(
         )
         person_fields = [spec.field for spec in person_specs]
         household_fields = [spec.field for spec in household_specs]
-        _check_file(file, key_before)
         person_raw = _read_fields(person_table, "person", person_fields)
         household_raw = _read_fields(
             household_table, "household", household_fields
         )
-
-    _check_file(file, key_before)
 
     households = _build_households(household_raw, household_specs)
     persons, link_counts = _build_persons(
@@ -817,8 +840,8 @@ def _read_frame(
 
     provenance = MappingProxyType(
         {
-            "file_name": file_name,
-            "file_size": key_before.size,
+            "file_name": os.path.basename(path),
+            "file_size": len(data),
             "sha256": digest,
             "matches_pin": matches_pin,
             "entry_point": entry_point,
@@ -837,7 +860,6 @@ def _read_frame(
             "spouse_links": MappingProxyType(link_counts),
         }
     )
-    _check_file(file, key_before)
     return StartFrame(
         persons=persons, households=households, provenance=provenance
     )
@@ -887,13 +909,19 @@ def observed_prior_year_wage(frame: StartFrame) -> pd.Series:
 def kish_effective_n(weights) -> float:
     """Kish's effective sample size: the squared sum over the sum of squares.
 
-    Normalize finite weights by their maximum before summing or squaring.
-    Raises :class:`FrameReadError` for invalid vectors, including empty,
-    negative, non-finite and all-zero inputs. Messages carry no weight.
+    Accept every finite, nonnegative vector with a positive weight that
+    untyped ``np.asarray(weights)`` represents as booleans, signed or unsigned
+    integers, or floats of at most 64 bits per item. Masked arrays are
+    refused even with an empty mask. Invalid inputs raise FrameReadError.
+    Normalize by the maximum before summing or squaring.
     """
-    ok, values = _attempt(np.asarray, weights, np.float64)
-    if not ok:
-        raise FrameReadError(None, None, "weights must be numbers")
+    if isinstance(weights, np.ma.MaskedArray):
+        raise FrameReadError(None, None, "weights must not be a masked array")
+    ok, values = _attempt(np.asarray, weights)
+    if not ok or values.dtype.kind not in "biuf" or values.dtype.itemsize > 8:
+        raise FrameReadError(
+            None, None, "weights must be real numbers of at most 64 bits"
+        )
     if values.ndim != 1:
         raise FrameReadError(None, None, "weights must be one-dimensional")
     if values.size == 0:
@@ -902,6 +930,7 @@ def kish_effective_n(weights) -> float:
         raise FrameReadError(None, None, "weights hold a non-finite value")
     if np.any(values < 0):
         raise FrameReadError(None, None, "weights hold a negative value")
+    values = values.astype(np.float64, copy=False)
     maximum = values.max()
     if maximum == 0.0:
         raise FrameReadError(None, None, "weights are all zero")

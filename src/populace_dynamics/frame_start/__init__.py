@@ -17,6 +17,7 @@ these with Hypothesis, over invented frames.
 
 1. **Round trip.** ``read_frame`` returns one row per person written, with
    unique ``person_id``, and each column equal to what the writer drew.
+   The exact annual hours product must fit in a signed 64-bit integer.
 2. **Weights.** Every ``person_weight`` equals the weight of the person's
    household, and the person weights sum to the sum over households of
    weight times size.
@@ -25,16 +26,16 @@ these with Hypothesis, over invented frames.
    Each requested line has one holder in that household for a kept pair.
    The three disagreement counts vanish exactly when the two partner
    columns agree, treating two missing partners as equal.
-4. **Named fields only.** ``provenance["fields_read"]`` holds only the
-   fields :mod:`~populace_dynamics.frame_start.columns` lists and records
-   exactly the projections requested via ``table.fields([...])[:]``. No
-   result column or provenance entry carries an unlisted field's values.
-5. **The refusal.** For a file whose hash equals the pin's, ``read_frame``
-   raises :class:`RealFrameRefused` with no token, a wrong token, or the
-   token of an unregistered name, and reads with a registered name's token.
-   The token must come from the calling process. Both tables must be
-   self-contained in the hashed file. ``frame_structure`` inspects that
-   file without a token.
+4. **Named fields only.** The whole file enters memory. Every request for
+   values from HDF5 names only fields listed in
+   :mod:`~populace_dynamics.frame_start.columns`. ``provenance["fields_read"]``
+   records those requests exactly. No result column or provenance entry
+   carries an unlisted field's values.
+5. **The refusal.** Each read hashes the same bytes it gives HDF5. For
+   bytes matching the pin, ``read_frame`` raises :class:`RealFrameRefused`
+   unless the token matches a registered name, the process key and the
+   current process ID. Both tables must be self-contained in those bytes.
+   ``frame_structure`` inspects metadata without a token.
 6. **The prior-year wage gate.** :func:`observed_prior_year_wage` is finite
    on exactly the rows where the channel is ``asec`` and
    ``previous_year_income_available`` is true. Other rows are missing.
@@ -44,14 +45,15 @@ these with Hypothesis, over invented frames.
    wrong dtype or an unknown code names the column without quoting the
    value. A row count can share digits with a value. Library failures leave
    neither cell text nor the original exception in the error chain.
+   Reader errors discard internal tracebacks that could retain file bytes
+   or table values.
 9. **Age codes.** ``age_top_code`` is ``80_84`` exactly where age is 80, and
    ``85_plus`` exactly where it is 85.
-10. **Kish.** For positive integer weights, :func:`kish_effective_n` equals
-    the value from the replicated sample, in which each person appears
-    weight times: the squared row count over the sum, across persons, of
-    each person's squared row count. Scaling all finite weights by the
-    same power of two without overflow or loss of precision preserves the
-    effective size.
+10. **Kish.** For supported positive integer weights of at most 64 bits,
+    :func:`kish_effective_n` agrees to floating-point precision with the
+    squared size of the replicated sample divided by the sum of squared
+    replication counts. Scaling supported finite weights by the same power
+    of two without overflow or loss of precision preserves effective size.
 """
 
 from __future__ import annotations

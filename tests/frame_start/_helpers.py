@@ -190,9 +190,8 @@ OPTIONAL_FIELDS = (
     "A_HGA",
 )
 HOUSEHOLD_FIELDS = ("household_id", "household_weight")
-# Every field the reader may read, written out here from the T1 brief's
-# section 3.2 rather than taken from the package, so the test of invariant
-# 4 doesn't trust the list it checks.
+# Fields the reader may request from HDF5, written out independently
+# from section 3.2 so invariant 4 checks the package against the brief.
 BRIEF_PERSON_FIELDS = frozenset(
     name for name in RELEASE_DTYPES if name not in HOUSEHOLD_FIELDS
 ) | frozenset(OPTIONAL_FIELDS)

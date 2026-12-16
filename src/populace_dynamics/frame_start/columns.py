@@ -1,6 +1,6 @@
-"""The fields the frame reader may read, and the columns it writes.
+"""Fields the reader may request from HDF5 and the columns it writes.
 
-Every field ``read_frame`` reads is listed here, and no other. Each entry
+Every field ``read_frame`` requests from HDF5 is listed here. Each entry
 gives the field's name in the file, the column it becomes in
 :class:`~populace_dynamics.frame_start.reader.StartFrame`, the storage the
 reader accepts for it, and the dtype the writer of invented frames uses.
@@ -42,7 +42,7 @@ ACCEPTED_KINDS = MappingProxyType(
 class FieldSpec:
     """One field of an entity table and the column it becomes.
 
-    ``column`` is ``None`` for a field the reader reads only to derive other
+    ``column`` is ``None`` for a field requested only to derive other
     columns (the CPS line numbers behind the spouse links).
     """
 
@@ -246,8 +246,7 @@ REQUIRED_HOUSEHOLD_FIELD_NAMES = tuple(
     s.field for s in REQUIRED_HOUSEHOLD_FIELDS
 )
 
-# Every field the reader may read, by entity. Nothing outside these sets is
-# ever requested from the file.
+# Fields the reader may request from HDF5, by entity.
 READABLE_FIELDS = MappingProxyType(
     {
         "person": frozenset(
