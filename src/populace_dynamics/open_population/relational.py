@@ -114,8 +114,14 @@ def _ids(emigrant_ids: Iterable[int]) -> set[int]:
 
 
 def _integers(column: pd.Series) -> pd.Series:
-    """Keep nullable IDs exact even for mixed signed and unsigned scalars."""
-    if pd.api.types.is_integer_dtype(column.dtype):
+    """Keep nullable IDs exact even for mixed signed and unsigned scalars.
+
+    Cast only dense NumPy and nullable integers. Read any other storage cell
+    by cell, because casting a sparse column can round IDs above 2**53.
+    """
+    if isinstance(column.array, pd.arrays.IntegerArray) or (
+        isinstance(column.dtype, np.dtype) and column.dtype.kind in "iu"
+    ):
         if pd.api.types.is_unsigned_integer_dtype(column.dtype):
             largest = column.max()
             if not pd.isna(largest):
@@ -142,7 +148,11 @@ def _check_frame(frame: pd.DataFrame) -> None:
 
 
 def exact_links(frame: pd.DataFrame) -> pd.DataFrame:
-    """Keep joins from promoting marital IDs and years to floats."""
+    """Keep joins from promoting marital IDs and years to floats.
+
+    Check all five fields that are present. Leave object columns as objects
+    and store the rest as nullable Int64.
+    """
     _check_frame(frame)
     prepared = frame.copy()
     for name in (_LINK, "late_spouse_person_id", "widowhood_year", *_ABROAD):

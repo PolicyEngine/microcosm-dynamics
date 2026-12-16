@@ -135,6 +135,7 @@ def test_exact_mixed_signedness_and_existing_history():
 )
 @example(links=[None, 21, 20, BIG], emigrants={21, BIG}, year=2**63 - 1)
 @example(links=[BIG], emigrants={BIG - 1}, year=START)
+@example(links=[0, None, 20], emigrants={0}, year=START)
 def test_pure_idempotent_and_only_matching_links(links, emigrants, year):
     frame = _roster(dict(enumerate(links)))
     frame.index = frame.index[::-1]
@@ -342,9 +343,12 @@ def _couples():
     )
 
 
-def _check_history(frame, exits):
-    """Derive expected state from opening links and exit dates independently."""
-    result = _run(frame, exits)
+def _check_history(frame, exits, stored=None):
+    """Derive expected state from opening links and exit dates independently.
+
+    Run the same roster in other storage if the caller supplies one.
+    """
+    result = _run(frame if stored is None else stored, exits)
     assert sorted((e.person_id, e.year, e.kind) for e in result.events) == [
         (pid, *exits[pid]) for pid in sorted(exits)
     ]
@@ -432,6 +436,28 @@ def test_adjacent_large_spouses_leave_for_different_reasons():
     )
 
 
+def _sparse(values, dtype, fill=np.nan):
+    cells = [fill if pd.isna(value) else value for value in values]
+    return pd.Series(
+        np.array(cells, dtype=object), dtype=pd.SparseDtype(dtype, fill)
+    )
+
+
+@pytest.mark.parametrize("dtype", ["int64", "uint64"])
+@pytest.mark.parametrize("causes", [(DEATH, MOVE), (MOVE, DEATH)])
+def test_sparse_links_keep_adjacent_large_spouses_apart(dtype, causes):
+    frame = _roster({1: BIG, 2: BIG - 1, 3: None, BIG - 1: 2, BIG: 1})
+    stored = frame.assign(spouse_person_id=_sparse(frame[LINK], dtype))
+    assert _integer(stored.at[0, LINK]) == BIG
+    exits = {
+        BIG - 1: (START + 1, causes[0]),
+        BIG: (START + 1, causes[1]),
+    }
+    _check_history(frame, exits, stored)
+    moved = apply_spouse_abroad(stored, emigrant_ids=[BIG], year=START)
+    assert moved[ABROAD].dropna().tolist() == [BIG]
+
+
 @pytest.mark.parametrize("cause", [DEATH, MOVE])
 def test_no_stayer_means_no_widowhood_or_new_column(cause):
     _check_history(
@@ -495,6 +521,41 @@ def test_exact_links_checks_a_private_copy_without_adding_fields(dtype, value):
         assert_frame_equal(frame, before, check_exact=True)
         expected = before if dtype == "object" else before.astype("Int64")
         assert_frame_equal(out, expected, check_exact=True)
+
+
+@settings(max_examples=12, deadline=None, derandomize=True)
+@given(
+    dtype=st.sampled_from(["int64", "uint64"]),
+    value=st.integers(2**53, 2**63 - 1),
+)
+@example(dtype="int64", value=BIG)
+@example(dtype="uint64", value=BIG)
+def test_exact_links_keeps_sparse_histories_exact(dtype, value):
+    for field in LINK_FIELDS:
+        frame = pd.DataFrame({field: _sparse([value, None, 0], dtype)})
+        before = frame.copy()
+        out = exact_links(frame)[field]
+        assert_frame_equal(frame, before, check_exact=True)
+        assert out.dtype == pd.Int64Dtype()
+        assert [None if pd.isna(v) else _integer(v) for v in out] == [
+            value,
+            None,
+            0,
+        ]
+
+
+def test_a_float_fill_in_a_sparse_link_is_refused():
+    # pandas calls this dtype an integer, yet the filled cell is a float.
+    frame = _roster({1: 2, 2: 1})
+    frame[LINK] = _sparse([2, 1.0], "int64", 1.0)
+    assert isinstance(frame.at[1, LINK], float)
+    _refused_before_projection(
+        frame,
+        ExitAwareMaritalStep(_bare(frame)),
+        None,
+        InvalidRelationalInput,
+        LINK,
+    )
 
 
 def test_exact_links_requires_a_frame_with_unique_string_columns():
