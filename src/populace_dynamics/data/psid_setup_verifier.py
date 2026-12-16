@@ -22,14 +22,17 @@ Once record bytes or codes are in memory, exceptions leaving
 read_verified_columns, interview_numbers, coded_presence, read_annual_hours
 or read_worker_status expose no record bytes or values except row counts.
 This covers the message, args, repr, instance attributes and notes, and
-both cause and context chains to any depth. Unexpected faults retain only
-the exception type name and innermost file name and line number.
+both cause and context chains to any depth. For unexpected errors, fault
+retains the innermost file name and line number and the nearest built-in
+exception class name in method resolution order. The exception's own
+class qualifies only if it is a built-in exception by identity.
 Traceback frames keep local variables alive, including record bytes.
 Callers must never print or store frame locals.
 """
 
 from __future__ import annotations
 
+import builtins
 import hashlib
 import re
 from collections import Counter
@@ -131,17 +134,27 @@ class VerifiedLayout:
     record_width: int
 
 
-def _parse_setup(data: bytes) -> tuple[list[tuple[str, int, int]], list[tuple[str, str]]]:
+def _parse_setup(
+    data: bytes,
+) -> tuple[list[tuple[str, int, int]], list[tuple[str, str]]]:
     """Use psid's SPSS grammar, retaining repeated declarations for checks."""
-    text = data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    text = (
+        data.decode("utf-8", errors="replace")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+    )
     layout = [
         (name, int(start), int(end))
-        for block in re.findall(r"DATA LIST\b.*?/(.*?)\n\s*\.\s*\n", text, re.DOTALL)
+        for block in re.findall(
+            r"DATA LIST\b.*?/(.*?)\n\s*\.\s*\n", text, re.DOTALL
+        )
         for name, start, end in psid._COLSPEC_RE.findall(block)
     ]
     labels = [
         (name, label.strip())
-        for block in re.findall(r"VARIABLE LABELS\s*\n(.*?)\n\s*\.\s*\n", text, re.DOTALL)
+        for block in re.findall(
+            r"VARIABLE LABELS\s*\n(.*?)\n\s*\.\s*\n", text, re.DOTALL
+        )
         for name, label in psid._LABEL_RE.findall(block)
     ]
     return layout, labels
@@ -153,7 +166,9 @@ def verify_setup(
     sha256: str,
     variables: Mapping[str, Mapping | tuple],
 ) -> VerifiedLayout:
-    """Return verified columns and record width. Raise :class:`SetupMismatch` unless the setup file matches.
+    """Return verified columns and record width.
+
+    Raise :class:`SetupMismatch` unless the setup file matches.
 
     Args:
         setup_path: The SPSS setup (``.sps``) file.
@@ -200,7 +215,9 @@ def verify_setup(
         if columns[variable] != (start, end):
             raise SetupMismatch("columns", variable)
         selected[variable] = columns[variable]
-    return VerifiedLayout(MappingProxyType(selected), max(end for _, _, end in layout))
+    return VerifiedLayout(
+        MappingProxyType(selected), max(end for _, _, end in layout)
+    )
 
 
 class PsidReadError(ValueError):
@@ -234,16 +251,39 @@ class PsidReadError(ValueError):
         super().__init__(message)
 
 
-def _read_error(wave: int, exc: Exception, *, reading: bool = False) -> Exception:
+# Freeze the built-in exception classes before any record processing.
+_BUILTIN_EXCEPTIONS = tuple(
+    cls
+    for cls in vars(builtins).values()
+    if isinstance(cls, type) and issubclass(cls, BaseException)
+)
+
+
+def _fault_name(exc: Exception) -> str:
+    """Compare by identity even for classes with custom equality."""
+    return next(
+        base.__name__
+        for base in type(exc).__mro__
+        if any(base is builtin for builtin in _BUILTIN_EXCEPTIONS)
+    )
+
+
+def _read_error(
+    wave: int, exc: Exception, *, reading: bool = False
+) -> Exception:
     """Keep deliberate refusals and discard the payload of library errors."""
     if isinstance(exc, (PsidReadError, SetupMismatch)):
         return exc
-    kind = "unreadable records" if reading and isinstance(exc, OSError) else "internal error"
+    kind = (
+        "unreadable records"
+        if reading and isinstance(exc, OSError)
+        else "internal error"
+    )
     tb = exc.__traceback__
     while tb.tb_next is not None:
         tb = tb.tb_next
     filename = Path(tb.tb_frame.f_code.co_filename).name
-    fault = f"{type(exc).__name__} at {filename}:{tb.tb_lineno}"
+    fault = f"{_fault_name(exc)} at {filename}:{tb.tb_lineno}"
     return PsidReadError(wave, None, kind, fault=fault)
 
 
@@ -289,7 +329,9 @@ def _record_starts(data: bytes, width: int, wave: int) -> list[int]:
     return starts
 
 
-def _read_codes(data: bytes, layout: VerifiedLayout, wave: int) -> pd.DataFrame:
+def _read_codes(
+    data: bytes, layout: VerifiedLayout, wave: int
+) -> pd.DataFrame:
     starts = _record_starts(data, layout.record_width, wave)
     out = {}
     for name, (first, last) in layout.columns.items():
@@ -340,7 +382,10 @@ def read_verified_columns(
     try:
         data = records_path.read_bytes()
         reading = False
-        if records_sha256 is not None and hashlib.sha256(data).hexdigest() != records_sha256.lower():
+        if (
+            records_sha256 is not None
+            and hashlib.sha256(data).hexdigest() != records_sha256.lower()
+        ):
             raise PsidReadError(wave, None, "records hash")
         return _read_codes(data, layout, wave)
     except Exception as exc:

@@ -15,15 +15,14 @@ import tempfile
 from pathlib import Path
 
 import pandas as pd
-import pytest
 from hypothesis import HealthCheck, Phase, given, settings
 from hypothesis import strategies as st
 
 from populace_dynamics.data import psid, psid_work_hours, psid_worker_status
-from populace_dynamics.data.psid_setup_verifier import _parse_setup
 from populace_dynamics.data.psid_setup_verifier import (
     PsidReadError,
     SetupMismatch,
+    _parse_setup,
     verify_setup,
 )
 from tests.psid_readers import invented
@@ -43,7 +42,6 @@ HOURS_CODES = st.one_of(
 )
 STATUS_CODES = st.sampled_from((1, 2, 3, 8, 9, 0))
 WORKED_CODES = st.sampled_from((0, 1, 5, 8, 9))
-RESOLVING_CODES = st.sampled_from((5, 8, 9))
 FILLER = st.integers(0, 999)
 
 
@@ -54,7 +52,7 @@ def role(draw, *, present: bool = True) -> dict:
     if not present:
         return {"hours": 0, "status": 0, "worked": draw(WORKED_CODES)}
     status = draw(STATUS_CODES)
-    worked = draw(RESOLVING_CODES if status == 0 else WORKED_CODES)
+    worked = draw(WORKED_CODES)
     return {"hours": draw(HOURS_CODES), "status": status, "worked": worked}
 
 
@@ -117,7 +115,13 @@ def _status_oracle(code: int, worked: int, present: bool) -> str:
     if not present:
         return "no_spouse"
     if code == 0:
-        return {5: "not_working", 8: "missing", 9: "missing"}[worked]
+        return {
+            0: "no_job_in_hours_year",
+            1: "no_job_in_hours_year",
+            5: "not_working",
+            8: "missing",
+            9: "missing",
+        }[worked]
     return {
         1: "employee",
         2: "both",
@@ -185,7 +189,9 @@ def test_duplicate_or_nonpositive_interview_raises(fams, data):
         target = data.draw(st.integers(0, len(fams) - 1))
         bad = data.draw(st.integers(-9999, 0))
         lines[target] = _line(dict(fams[target], interview=bad))
-        kind = "undocumented code" if bad < 0 else "non-positive interview number"
+        kind = (
+            "undocumented code" if bad < 0 else "non-positive interview number"
+        )
     for reader in ("hours", "status"):
         with tempfile.TemporaryDirectory() as folder:
             setup, records, sha = invented.write_family(Path(folder), lines)
@@ -395,48 +401,87 @@ def test_parser_agrees_with_psid(widths, newline, suffix):
     start = 1
     layout = []
     for i, width in enumerate(widths):
-        layout.append((f"VAR{i}", start, start+width-1, f"ITEM {i} END"))
+        layout.append((f"VAR{i}", start, start + width - 1, f"ITEM {i} END"))
         start += width
-    data = invented.setup_text(layout).encode().replace(b"END", suffix).replace(b"\n", newline)
+    data = (
+        invented.setup_text(layout)
+        .encode()
+        .replace(b"END", suffix)
+        .replace(b"\n", newline)
+    )
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "setup.sps"
         path.write_bytes(data)
         parsed, labels = _parse_setup(data)
-        assert parsed == list(psid.parse_sps_layout(path).iloc[:, :3].itertuples(index=False, name=None))
+        assert parsed == list(
+            psid.parse_sps_layout(path)
+            .iloc[:, :3]
+            .itertuples(index=False, name=None)
+        )
         assert dict(labels) == psid.parse_sps_labels(path)
 
 
 @SETTINGS
-@given(fams=families(), data=st.data(), newline=st.sampled_from(["\n", "\r\n"]), trailing=st.booleans())
+@given(
+    fams=families(),
+    data=st.data(),
+    newline=st.sampled_from(["\n", "\r\n"]),
+    trailing=st.booleans(),
+)
 def test_arbitrary_filler_bytes(fams, data, newline, trailing):
     lines = [_line(f) for f in fams]
     with tempfile.TemporaryDirectory() as folder:
         expected = _read_both(Path(folder), lines)
-        setup, records, sha = invented.write_family(Path(folder), lines, newline=newline, trailing=trailing)
-        byte = st.integers(0,255).filter(lambda b: b != 10)
+        setup, records, sha = invented.write_family(
+            Path(folder), lines, newline=newline, trailing=trailing
+        )
+        byte = st.integers(0, 255).filter(lambda b: b != 10)
         body = bytearray(records.read_bytes())
         for i in range(len(lines)):
             offset = i * (invented.WIDTH + len(newline)) + 5
-            body[offset:offset+3] = bytes(data.draw(st.lists(byte, min_size=3,max_size=3)))
+            body[offset : offset + 3] = bytes(
+                data.draw(st.lists(byte, min_size=3, max_size=3))
+            )
         records.write_bytes(body)
-        hours = psid_work_hours._read(invented.hours_entry(sha), WAVE, setup, records)
-        status = psid_worker_status._read(invented.worker_status_entry(sha), WAVE, setup, records)
+        hours = psid_work_hours._read(
+            invented.hours_entry(sha), WAVE, setup, records
+        )
+        status = psid_worker_status._read(
+            invented.worker_status_entry(sha), WAVE, setup, records
+        )
         pd.testing.assert_frame_equal(hours, expected[0])
         pd.testing.assert_frame_equal(status, expected[1])
 
 
 @SETTINGS
-@given(fams=families(), data=st.data(), newline=st.sampled_from(["\n", "\r\n"]), trailing=st.booleans())
+@given(
+    fams=families(),
+    data=st.data(),
+    newline=st.sampled_from(["\n", "\r\n"]),
+    trailing=st.booleans(),
+)
 def test_one_bad_width(fams, data, newline, trailing):
     lines = [_line(f) for f in fams]
-    i = data.draw(st.integers(0, len(lines)-1))
+    i = data.draw(st.integers(0, len(lines) - 1))
     delta = data.draw(st.integers(1, invented.WIDTH))
-    lines[i] = lines[i][:-delta] if data.draw(st.booleans()) else lines[i] + "0"*delta
+    lines[i] = (
+        lines[i][:-delta]
+        if data.draw(st.booleans())
+        else lines[i] + "0" * delta
+    )
     if not lines[-1]:
         trailing = True
     with tempfile.TemporaryDirectory() as folder:
-        setup, records, sha = invented.write_family(Path(folder), lines, newline=newline, trailing=trailing)
-        for module, entry in ((psid_work_hours, invented.hours_entry), (psid_worker_status, invented.worker_status_entry)):
+        setup, records, sha = invented.write_family(
+            Path(folder), lines, newline=newline, trailing=trailing
+        )
+        for module, entry in (
+            (psid_work_hours, invented.hours_entry),
+            (psid_worker_status, invented.worker_status_entry),
+        ):
             with invented.rejects(PsidReadError) as caught:
                 module._read(entry(sha), WAVE, setup, records)
-            assert (caught.value.kind, caught.value.rows) == ("record width", 1)
+            assert (caught.value.kind, caught.value.rows) == (
+                "record width",
+                1,
+            )

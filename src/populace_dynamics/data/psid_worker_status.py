@@ -14,40 +14,54 @@ The item describes the job held at the interview, or the most recent
 main job for a person not working then; it is not a statement about the
 year the hours and earnings refer to.
 
-Statuses (:data:`STATUSES`), per role:
+Worker status table for documented codes (RP means reference person).
+"Present" includes the RP and any spouse or partner in the family.
 
-* ``employee``, ``both``, ``self_employed``: codes 1, 2 and 3
-  (:data:`CODE_MEANINGS`);
-* ``missing``: codes 8 (DK) and 9 (NA; refused);
-* the inapplicable code 0 (:data:`INAPPLICABLE_CODE`) resolves through
-  the items the codebook names for it: ``no_spouse`` when the
-  spouse-presence item says no spouse or partner is in the family unit;
-  otherwise, by the whether-worked-since item
-  (:data:`WORKED_SINCE_STATUSES`), ``not_working`` for "has not worked
-  for money since January 1" of the prior year (code 5) and ``missing``
-  for DK, NA or refused whether worked (8, 9).
+==============  =============  ============  =============================
+Who             Status code    Worked since  Result
+==============  =============  ============  =============================
+Absent spouse   0              any           no_spouse
+Absent spouse   1, 2, 3, 8, 9  any           raises (see below)
+Present         1, 2, 3        any           employee, both, self_employed
+Present         8, 9           any           missing
+Present         0              5             not_working
+Present         0              8, 9          missing
+Present         0              0, 1          no_job_in_hours_year
+==============  =============  ============  =============================
 
-Worker status' ``not_working`` (no work for money since January 1 of
-the prior year) is a different concept from hours' ``not_working`` in
-:mod:`populace_dynamics.data.psid_work_hours` (no work for money in the
-hours year).
+A nonzero status for an absent spouse raises "worker status for an
+absent spouse". A blank or undocumented code in either item raises
+even when the other item determines the result. No other pair raises.
 
-Invariants (tested with invented records in ``tests/psid_readers``):
+For 2023, worker status ``not_working`` (whether-worked code 5) means
+"has not worked for money since January 1, 2021". The item label and
+question give different start dates, as the worker registry records.
+``no_job_in_hours_year`` means "did not work for money in 2022".
+Neither measures hours. The caller chooses how to map these statuses.
 
-1. One row per record: every physical record gives exactly one row, in
-   input order.  A duplicate or non-positive interview number raises.
-2. Closed statuses: every row's status belongs to :data:`STATUSES`, for
-   every code the registry documents.
-3. Missing never becomes a status: a DK, NA or refused code, or an
-   inapplicable code whose whether-worked item is DK, NA or refused,
-   gives ``missing``; a missing spouse gives ``no_spouse``.
-4. Undocumented codes, undocumented combinations and blanks raise
-   :class:`PsidReadError`, whose message names the wave, the variable
-   and the kind of fault, counts rows, and carries no record value.
-5. Only registered columns reach the result.
-6. The setup file is verified first (:func:`verify_setup`); any changed
-   byte, label or column refuses the read.
-7. Determinism: two reads give equal frames.
+Each row represents a family interview. The family file cannot identify
+people who moved out. See the reader function for person attachment.
+
+Invariants tested with invented records in ``tests/psid_readers``
+
+1. Read each file once. The pinned setup digest, unique declarations,
+   unambiguous folded labels, columns and full width come from the same
+   bytes. Check ``records_sha256``, if supplied, before interpreting records.
+2. Require at least one record and the full byte width on each. LF ends
+   a record and absorbs one preceding CR. The last terminator is optional.
+   A final LF adds no record. Beyond framing and width, inspect only
+   registered fields. Require one to eighteen ASCII digits with optional
+   ASCII spaces on either side. Blanks and undocumented codes raise.
+3. Preserve file order with one row per record. Require positive, unique
+   interview numbers within the registered domain. Repeated reads of
+   the same inputs give equal frames.
+4. Use the table above for the closed set of statuses. Preserve the raw
+   status code, including when the result is ``missing`` or ``no_spouse``.
+5. Once record bytes or codes are in memory, errors expose no record
+   bytes or values except row counts in messages, args, repr, attributes,
+   notes or cause and context chains at any depth. Traceback frames retain
+   locals. Never print or store them. See `psid_setup_verifier` for fault
+   diagnostics.
 """
 
 from __future__ import annotations
@@ -79,6 +93,7 @@ __all__ = [
     "PsidReadError",
     "read_worker_status",
     "registered_waves",
+    "resolve_status",
     "worker_status_variables",
 ]
 
@@ -89,10 +104,12 @@ STATUSES: tuple[str, ...] = (
     "self_employed",
     "both",
     "not_working",
+    "no_job_in_hours_year",
     "no_spouse",
     "missing",
 )
-#: The status of each worker-status code that decides it alone.
+#: Only codes that decide alone. Code 0 is deliberately absent because
+#: it needs the presence and whether-worked checks in resolve_status.
 CODE_MEANINGS: dict[int, str] = {
     1: "employee",
     2: "both",
@@ -103,8 +120,9 @@ CODE_MEANINGS: dict[int, str] = {
 #: The inapplicable code; it resolves through the cited items.
 INAPPLICABLE_CODE = 0
 #: How the whether-worked-since item resolves the inapplicable code.
-#: Its other codes (0 working now, 1 yes) contradict code 0 and raise.
 WORKED_SINCE_STATUSES: dict[int, str] = {
+    0: "no_job_in_hours_year",
+    1: "no_job_in_hours_year",
     5: "not_working",
     8: "missing",
     9: "missing",
@@ -117,6 +135,32 @@ COLUMNS: tuple[str, ...] = (
     "spouse_worker_status",
     "spouse_worker_status_code",
 )
+
+
+def resolve_status(
+    code: int, worked_since: int, *, spouse_present: bool = True
+) -> str:
+    """Resolve one documented pair. Use the default for the reference person.
+
+    Raise ValueError for either unknown code or a nonzero status when
+    the spouse is absent.
+    """
+    if (
+        any(
+            isinstance(value, bool) or not isinstance(value, (int, np.integer))
+            for value in (code, worked_since)
+        )
+        or (code != INAPPLICABLE_CODE and code not in CODE_MEANINGS)
+        or worked_since not in WORKED_SINCE_STATUSES
+    ):
+        raise ValueError("undocumented code")
+    if not spouse_present:
+        if code != INAPPLICABLE_CODE:
+            raise ValueError("worker status for an absent spouse")
+        return "no_spouse"
+    if code == INAPPLICABLE_CODE:
+        return WORKED_SINCE_STATUSES[worked_since]
+    return CODE_MEANINGS[code]
 
 
 def registered_waves() -> tuple[int, ...]:
@@ -169,10 +213,10 @@ def _check_codes(entry: Mapping[str, Any]) -> None:
                 "CODE_MEANINGS"
             )
         worked = entry["worked_since"][role]
-        if not set(WORKED_SINCE_STATUSES) <= set(worked["codes"]):
+        if set(WORKED_SINCE_STATUSES) != set(worked["codes"]):
             raise ValueError(
-                f"registry: codes of {worked['variable']} lack a "
-                "resolution code"
+                f"registry: codes of {worked['variable']} differ from "
+                "WORKED_SINCE_STATUSES"
             )
 
 
@@ -209,20 +253,11 @@ def _status(
             "worker status for an absent spouse",
             rows=int(stray.sum()),
         )
-    resolve = inapplicable & ~absent
-    unresolved = resolve & ~worked.isin(list(WORKED_SINCE_STATUSES))
-    if unresolved.any():
-        raise PsidReadError(
-            wave,
-            item["variable"],
-            "inapplicable code without its condition",
-            rows=int(unresolved.sum()),
-        )
     status = np.where(
         absent,
         "no_spouse",
         np.where(
-            resolve,
+            inapplicable,
             worked.map(WORKED_SINCE_STATUSES).fillna("").to_numpy(),
             codes.map(CODE_MEANINGS).fillna("").to_numpy(),
         ),
@@ -237,7 +272,8 @@ def _read(
     wave: int,
     setup_path: Path,
     records_path: Path,
-    *, records_sha256: str | None = None,
+    *,
+    records_sha256: str | None = None,
 ) -> pd.DataFrame:
     _check_codes(entry)
     items = _items(entry)
@@ -254,10 +290,13 @@ def _read(
     )
 
     try:
+
         def codes(key: str) -> pd.Series:
             return raw[items[key]["variable"]]
 
-        interview = interview_numbers(codes("interview"), items["interview"], wave)
+        interview = interview_numbers(
+            codes("interview"), items["interview"], wave
+        )
         present = coded_presence(
             codes("spouse_present"), items["spouse_present"], wave
         )
@@ -280,7 +319,10 @@ def _read(
 
 
 def read_worker_status(
-    wave: int, *, data_dir: str | Path | None = None, records_sha256: str | None = None
+    wave: int,
+    *,
+    data_dir: str | Path | None = None,
+    records_sha256: str | None = None,
 ) -> pd.DataFrame:
     """Read one wave's worker status, one row per family interview.
 
@@ -289,6 +331,16 @@ def read_worker_status(
     :mod:`populace_dynamics.data.psid` resolves it.  The setup is
     verified against the registry before the records are opened, and
     only the registered columns are read.
+
+    To attach a role's columns to a person, select current members of
+    responding families in the interview wave and exclude moved-out
+    members. The family file alone cannot identify who moved out. Use
+    relationship 10 for the reference person and 20 or 22 for the spouse
+    or partner. Require one person per interview and role. For each role,
+    join its columns one-to-one on ``interview``, keeping ``person_id``
+    and the wave.
+
+    Supply ``records_sha256`` to check the records digest before parsing.
 
     Returns:
         :data:`COLUMNS`, in file order: ``interview`` (``int64``), and
@@ -305,4 +357,6 @@ def read_worker_status(
 
     entry = _entry(wave)
     setup_path, records_path = family_file_paths(wave, data_dir)
-    return _read(entry, wave, setup_path, records_path, records_sha256=records_sha256)
+    return _read(
+        entry, wave, setup_path, records_path, records_sha256=records_sha256
+    )

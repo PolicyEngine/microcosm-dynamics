@@ -10,8 +10,8 @@ check that an error message carries no digit of a planted value.
 from __future__ import annotations
 
 import hashlib
-from contextlib import contextmanager
 from collections.abc import Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -227,10 +227,19 @@ def assert_clean(error: BaseException, *plants) -> None:
         if id(exc) in seen:
             continue
         seen.add(id(exc))
-        pending.extend(e for e in (exc.__cause__, exc.__context__) if e is not None)
-        for value in (exc, *exc.args, *vars(exc).values(), *getattr(exc, "__notes__", ())):
+        pending.extend(
+            e for e in (exc.__cause__, exc.__context__) if e is not None
+        )
+        for value in (
+            exc,
+            *exc.args,
+            *vars(exc).values(),
+            *getattr(exc, "__notes__", ()),
+        ):
             for plant in plants:
-                raw = plant if isinstance(plant, bytes) else str(plant).encode()
+                raw = (
+                    plant if isinstance(plant, bytes) else str(plant).encode()
+                )
                 for rendered in (str(value), repr(value)):
                     assert raw not in rendered.encode()
                     assert repr(raw)[2:-1] not in rendered

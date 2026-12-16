@@ -25,26 +25,36 @@ Statuses (:data:`STATUSES`), per role:
   row carries it.
 
 The 2023 codebook documents no top code for either total, so the set
-has no ``top_coded`` status.  Hours' ``not_working`` (no work for money
-in the hours year) is a different concept from worker status'
-``not_working`` in :mod:`populace_dynamics.data.psid_worker_status` (no
-work for money since January 1 of the year before the hours year).
+has no ``top_coded`` status. Hours measure work in the hours year.
 
-Invariants (tested with invented records in ``tests/psid_readers``):
+For 2023, worker status ``not_working`` (whether-worked code 5) means
+"has not worked for money since January 1, 2021". The item label and
+question give different start dates, as the worker registry records.
 
-1. One row per record: every physical record gives exactly one row, in
-   input order.  A duplicate or non-positive interview number raises.
-2. Closed statuses: every row's status belongs to :data:`STATUSES`, for
-   every code the registry documents.
-3. Missing never becomes zero: a documented missing code gives null
-   hours, and a missing spouse gives ``no_spouse`` with null hours.
-4. Undocumented codes and blanks raise :class:`PsidReadError`, whose
-   message names the wave, the variable and the kind of fault, counts
-   rows, and carries no record value.
-5. Only registered columns reach the result.
-6. The setup file is verified first (:func:`verify_setup`); any changed
-   byte, label or column refuses the read.
-7. Determinism: two reads give equal frames.
+Each row represents a family interview. The family file cannot identify
+people who moved out. See the reader function for person attachment.
+
+Invariants tested with invented records in ``tests/psid_readers``
+
+1. Read each file once. The pinned setup digest, unique declarations,
+   unambiguous folded labels, columns and full width come from the same
+   bytes. Check ``records_sha256``, if supplied, before interpreting records.
+2. Require at least one record and the full byte width on each. LF ends
+   a record and absorbs one preceding CR. The last terminator is optional.
+   A final LF adds no record. Beyond framing and width, inspect only
+   registered fields. Require one to eighteen ASCII digits with optional
+   ASCII spaces on either side. Blanks and undocumented codes raise.
+3. Preserve file order with one row per record. Require positive, unique
+   interview numbers within the registered domain. Repeated reads of
+   the same inputs give equal frames.
+4. Use the closed set of hours statuses above. Missing hours and an
+   absent spouse give null hours. For an absent spouse require the
+   inapplicable hours code. Only a present person's zero means zero hours.
+5. Once record bytes or codes are in memory, errors expose no record
+   bytes or values except row counts in messages, args, repr, attributes,
+   notes or cause and context chains at any depth. Traceback frames retain
+   locals. Never print or store them. See `psid_setup_verifier` for fault
+   diagnostics.
 """
 
 from __future__ import annotations
@@ -177,7 +187,8 @@ def _read(
     wave: int,
     setup_path: Path,
     records_path: Path,
-    *, records_sha256: str | None = None,
+    *,
+    records_sha256: str | None = None,
 ) -> pd.DataFrame:
     items = _items(entry)
     for role in ROLES:
@@ -195,10 +206,13 @@ def _read(
     )
 
     try:
+
         def codes(key: str) -> pd.Series:
             return raw[items[key]["variable"]]
 
-        interview = interview_numbers(codes("interview"), items["interview"], wave)
+        interview = interview_numbers(
+            codes("interview"), items["interview"], wave
+        )
         present = coded_presence(
             codes("spouse_present"), items["spouse_present"], wave
         )
@@ -219,7 +233,10 @@ def _read(
 
 
 def read_annual_hours(
-    wave: int, *, data_dir: str | Path | None = None, records_sha256: str | None = None
+    wave: int,
+    *,
+    data_dir: str | Path | None = None,
+    records_sha256: str | None = None,
 ) -> pd.DataFrame:
     """Read one wave's annual hours of work, one row per family interview.
 
@@ -230,6 +247,16 @@ def read_annual_hours(
     only the registered columns are read.  For interviews and hours,
     the upper bound is the largest integer that fits the field width
     after excluding any special codes at the top of the range.
+
+    To attach a role's columns to a person, select current members of
+    responding families in the interview wave and exclude moved-out
+    members. The family file alone cannot identify who moved out. Use
+    relationship 10 for the reference person and 20 or 22 for the spouse
+    or partner. Require one person per interview and role. For each role,
+    join its columns one-to-one on ``interview``, keeping ``person_id``
+    and the wave.
+
+    Supply ``records_sha256`` to check the records digest before parsing.
 
     Returns:
         :data:`COLUMNS`, in file order: ``interview`` (``int64``), and
@@ -245,4 +272,6 @@ def read_annual_hours(
 
     entry = _entry(wave)
     setup_path, records_path = family_file_paths(wave, data_dir)
-    return _read(entry, wave, setup_path, records_path, records_sha256=records_sha256)
+    return _read(
+        entry, wave, setup_path, records_path, records_sha256=records_sha256
+    )

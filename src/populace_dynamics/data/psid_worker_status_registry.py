@@ -16,12 +16,10 @@ position beside another.
 * ``worker_status``: question BC22 (reference person) and DE22 (spouse)
   for job 1, which the codebook titles "CURRENT OR MOST RECENT MAIN
   JOB".  Only the main job is registered; jobs 2 to 4 are not.
-* ``worked_since``: questions BC3A and DE3A, whether the person did any
-  work for money since January 1 of the prior year.  The inapplicable
-  code 0 of BC22 and DE22 covers both "has not worked for money since
-  January 1, 2021" and "DK, NA, or RF whether worked", and the codebook
-  tells them apart by these items' codes 5 and 8 or 9.  They are read
-  only to resolve that code.
+* ``worked_since`` resolves status code 0. BC22 has three clauses
+  (no work in the hours year, no work since the stated date, or an
+  unknown answer). DE22 has a fourth clause for an absent spouse.
+  Check absence first, then use BC3A or DE3A for a present person.
 * ``interview`` and ``spouse_present``: as in
   :mod:`populace_dynamics.data.psid_work_hours_registry`; DE22's and
   DE3A's "no Spouse/Partner in FU" code is keyed on ``ER83493=5``.
@@ -31,6 +29,24 @@ Dates as the 2023 codebook prints them: BC22, DE22, BC3A and DE3A say
 (``ER82164``, ``ER82483``; not registered) say "since January 1, 2022";
 the BC3A and DE3A labels say "SINCE JAN 1 OF PRIOR YEAR".  The meanings
 below quote the codebook as written.
+
+For a present person, pairs (status, worked since) (0, 1) and (0, 0)
+give ``no_job_in_hours_year``. The first clause, "did not work for money
+in 2022", names no item. Neither answer contradicts that clause.
+
+* Reference person (ER82186 p. 63). ER82155 p. 51 gives 1 "Yes" and
+  0 "working now or only temporarily laid off" or "doing any work for
+  money now".
+* Spouse (ER82505 pp. 182–183). ER82474 gives 1 "Yes" on p. 170 and
+  0 "working now or only temporarily laid off" or "doing any work for
+  money now" on p. 171.
+* ER82164 p. 53 and ER82483 p. 173 distinguish "Current main job",
+  "Most recent main job" and "Has not worked for money since January 1,
+  2022".
+
+The ruling rests on these six entries. The nine conditions were unread
+when this note was written (ER82150, ER82151, ER82152, ER82154, ER82469,
+ER82470, ER82471, ER82473 and ER83493).
 """
 
 from __future__ import annotations
