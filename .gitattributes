@@ -40,3 +40,7 @@ data/external/*.source.html.gz binary
 
 # The depletion-cut sources are byte-pinned to their fetch records (SHA-256).
 docs/analysis/pe_us_depletion_cut_20261001/sources/** binary
+
+# R3's HTTP body captures are pinned by SHA-256 in their manifest; some
+# archived 2001 SSA pages end lines with CRLF, so never normalize them.
+tests/data/track_b/arf_recompute_sources/*.html binary

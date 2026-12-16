@@ -19,7 +19,11 @@ text for 42 U.S.C. 402(q) and 415(f), with complete response hashes.
 `pdftotext -layout`, with the complete PDF's hash. R3 made no network requests.
 
 RS 00601.122 and RS 00601.123 joined on 2026-12-16, each fetched from its
-live page; their manifest entries record those retrievals.
+live page; their manifest entries record those retrievals. On the same day
+five sources on the December 1999 COLA correction joined them: the Federal
+Register notice of SSA's plan, two 2001 SSA pages from the Internet Archive's
+raw copies, and verbatim excerpts of Pub. L. 106-554 sec. 308 (GPO) and of the
+Railroad Retirement Board's account of SSA's payments (RCM 6.8.65).
 
 | Source | Rule or supported/refused case |
 | --- | --- |
@@ -30,6 +34,11 @@ live page; their manifest entries record those retrievals.
 | RS 00615.590, .595, .598 | Disability-widow variants and deceased worker adjustment |
 | RS 00601.122 | December 1999 COLA paid at 2.4% before July 2001, corrected to 2.5% from then |
 | RS 00601.123 | The special one-time payment for 12/99 to 6/01: a fixed 2000 amount by benefit type and 11/99 PIA, and seven times the June-to-July 2001 increase in the monthly benefit credited |
+| Pub. L. 106-554 sec. 308 | Payments targeted to each beneficiary's shortfall; disregarded as income under title VIII and means-tested programs |
+| 66 FR 28589 | SSA's approved plan: title II benefits paid in August 2001 and later at a 2.5% December 1999 COLA; December 2000 stays 3.5% |
+| SSA CPI-error questions and answers (2001) | The general distribution: $1 to $4 for each month of 2000, and the 2001 difference for seven months; SSI disregard |
+| SSA release, 2001-07-12 | Lump sums scheduled for delivery on July 16, 2001 |
+| RRB RCM 6.8.65 | SSA's own method: a PIA-range approximation of $12 to $48 for 2000, and the July 2001 net increase for 2001 |
 | RS 00605.005, .401, .405, .407 | Eligibility basis, recomputation/recalculation distinction, administrative finality and family-effect limit |
 | RS 00605.501, .560, .570, .580 | $1 test after COLAs, AERO, processing and recalculation refusals |
 | 20 CFR 404.280-.288 | Preserved formula, earnings cutoff, next January/death effective dates, exceptional methods |

@@ -2,8 +2,8 @@
   "schema_version": 1,
   "purpose": "Track B milestone R3 statutory ARF and recomputation rules and worked examples; no population data",
   "capture_formats": {
-    "http_body": "Decoded HTTP response body, unmodified; POMS HTML or eCFR section XML as of 2026-10-07.",
-    "http_text_excerpt": "Verbatim LII excerpts after stripping tags and collapsing whitespace; served_bodies pins the full responses.",
+    "http_body": "Decoded HTTP response body, unmodified: POMS HTML, eCFR section XML as of 2026-10-07, a Federal Register notice, or a 2001 SSA page from the Internet Archive's raw (id_) copy.",
+    "http_text_excerpt": "Verbatim excerpts of a served body (LII or GPO HTML after stripping tags, or an RRB PDF through pdftotext), with whitespace collapsed; served_bodies pins the full responses.",
     "browser_text": "SSA PDF excerpts obtained by the orchestrator through its browser, extracted by pdftotext -layout; served_bodies pins the PDF."
   },
   "sources": [
@@ -227,6 +227,75 @@
       "poms_transmittal": "TN 16 (10-23)",
       "page_date": "10/06/2023",
       "title": "RS 00601.123 - Special One-Time Payment For 12/99 \u2013 6/01 - 10/06/2023"
+    },
+    {
+      "id": "fr_66_28589",
+      "citation": "66 FR 28589 (2001-05-23)",
+      "url": "https://www.govinfo.gov/content/pkg/FR-2001-05-23/html/01-13131.htm",
+      "retrieved_at_utc": "2026-12-16T23:24:38Z",
+      "capture": "http_body",
+      "file": "fr_66_28589.html",
+      "bytes": 13159,
+      "sha256": "168edd8b1356dedfa0d998f3b3af963217d8fb0fae7250ea82e69caf05c7de1d",
+      "title": "Benefit Adjustments Pursuant to Public Law 106-554"
+    },
+    {
+      "id": "ssa_cpi_error_qa_2001",
+      "citation": "SSA, Adjustments to Compensate for the Consumer Price Index Error, Questions and Answers (2001; Internet Archive copy of 2001-08-05)",
+      "url": "https://web.archive.org/web/20010805142217id_/http://www.ssa.gov/pressoffice/cpierrors.htm",
+      "retrieved_at_utc": "2026-12-16T23:24:40Z",
+      "capture": "http_body",
+      "file": "ssa_cpi_error_qa_2001.html",
+      "bytes": 12379,
+      "sha256": "b675c2e7c24fe52ea5430336a68f6a140e8326d4e0e9b2e15294a4c938166526",
+      "title": "Adjustments to Compensate for the Consumer Price Index Error"
+    },
+    {
+      "id": "ssa_release_2001_07_12",
+      "citation": "SSA press release, 2001-07-12 (Internet Archive copy of 2001-08-01)",
+      "url": "https://web.archive.org/web/20010801175818id_/http://www.ssa.gov/pressoffice/cpifix71201.htm",
+      "retrieved_at_utc": "2026-12-16T23:24:48Z",
+      "capture": "http_body",
+      "file": "ssa_release_2001_07_12.html",
+      "bytes": 5256,
+      "sha256": "ee2ae2bb70dfab685805674c8308a555d27f288ca195a9f8de27abc7357a4416",
+      "title": "Social Security Administration to Issue One-Time Payments to Approximately 50 Million Beneficiaries"
+    },
+    {
+      "id": "pl_106_554_sec308",
+      "citation": "Pub. L. 106-554, sec. 1(a)(7) [Appendix G, title III, sec. 308], 114 Stat. 2763A-636 (GPO)",
+      "capture": "http_text_excerpt",
+      "file": "pl_106_554_sec308_excerpt.txt",
+      "served_bodies": [
+        {
+          "url": "https://www.govinfo.gov/content/pkg/PLAW-106publ554/html/PLAW-106publ554.htm",
+          "retrieved_at_utc": "2026-12-16T23:24:55Z",
+          "bytes": 2420245,
+          "sha256": "bdf9332908c43fb4840f1a8b9c9794708445d13a46cbd843eeb36311983a7eea"
+        }
+      ],
+      "url": "https://www.govinfo.gov/content/pkg/PLAW-106publ554/html/PLAW-106publ554.htm",
+      "retrieved_at_utc": "2026-12-16T23:24:55Z",
+      "bytes": 4793,
+      "sha256": "cca37dfb8b5d6afe0ec7884ee068dfe1014addad50a92e351adf33fdfe6cdbcd"
+    },
+    {
+      "id": "rrb_rcm_6_8_65",
+      "citation": "RRB Retirement Claims Manual 6.8.65, Correction of SSA Benefits (revised 2025-09-30)",
+      "capture": "http_text_excerpt",
+      "file": "rrb_rcm_6_8_65_excerpt.txt",
+      "served_bodies": [
+        {
+          "url": "https://www.rrb.gov/sites/default/files/2025-10/RCM-6-8.pdf",
+          "retrieved_at_utc": "2026-12-16T23:24:57Z",
+          "bytes": 1680920,
+          "sha256": "9f212364a3a930f568d66db3195c92fb9cba6ff86190847e431c5d3e833fc302"
+        }
+      ],
+      "url": "https://www.rrb.gov/sites/default/files/2025-10/RCM-6-8.pdf",
+      "retrieved_at_utc": "2026-12-16T23:24:57Z",
+      "bytes": 1237,
+      "sha256": "63d510d25253e640d39fedfbf61ae8db0ccda6c75b9d2c76572b5f3664ffabd2"
     },
     {
       "id": "poms_rs_00605_005",
