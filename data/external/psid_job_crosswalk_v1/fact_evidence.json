@@ -2133,78 +2133,6 @@
           "job_attachment": "source_context"
         },
         {
-          "row_id": "1969:head:job_sought_original_coding:occupation:V640",
-          "item": "occupation",
-          "code": "1",
-          "meaning": "frame_category",
-          "role": "head",
-          "slot": "job_sought_original_coding",
-          "job_attachment": "prospective_job_sought"
-        },
-        {
-          "row_id": "1969:head:job_sought_original_coding:occupation:V640",
-          "item": "occupation",
-          "code": "2",
-          "meaning": "frame_category",
-          "role": "head",
-          "slot": "job_sought_original_coding",
-          "job_attachment": "prospective_job_sought"
-        },
-        {
-          "row_id": "1969:head:job_sought_original_coding:occupation:V640",
-          "item": "occupation",
-          "code": "3",
-          "meaning": "frame_category",
-          "role": "head",
-          "slot": "job_sought_original_coding",
-          "job_attachment": "prospective_job_sought"
-        },
-        {
-          "row_id": "1969:head:job_sought_original_coding:occupation:V640",
-          "item": "occupation",
-          "code": "4",
-          "meaning": "frame_category",
-          "role": "head",
-          "slot": "job_sought_original_coding",
-          "job_attachment": "prospective_job_sought"
-        },
-        {
-          "row_id": "1969:head:job_sought_original_coding:occupation:V640",
-          "item": "occupation",
-          "code": "5",
-          "meaning": "frame_category",
-          "role": "head",
-          "slot": "job_sought_original_coding",
-          "job_attachment": "prospective_job_sought"
-        },
-        {
-          "row_id": "1969:head:job_sought_original_coding:occupation:V640",
-          "item": "occupation",
-          "code": "6",
-          "meaning": "frame_category",
-          "role": "head",
-          "slot": "job_sought_original_coding",
-          "job_attachment": "prospective_job_sought"
-        },
-        {
-          "row_id": "1969:head:job_sought_original_coding:occupation:V640",
-          "item": "occupation",
-          "code": "7",
-          "meaning": "frame_category",
-          "role": "head",
-          "slot": "job_sought_original_coding",
-          "job_attachment": "prospective_job_sought"
-        },
-        {
-          "row_id": "1969:head:job_sought_original_coding:occupation:V640",
-          "item": "occupation",
-          "code": "8",
-          "meaning": "frame_category",
-          "role": "head",
-          "slot": "job_sought_original_coding",
-          "job_attachment": "prospective_job_sought"
-        },
-        {
           "row_id": "1969:head:main_or_last_job_retrospective_1970_coding:occupation:V640_A",
           "item": "occupation",
           "code": "1:195",
@@ -2311,6 +2239,78 @@
           "role": "head",
           "slot": "main_or_last_job_retrospective_1970_coding",
           "job_attachment": "source_context"
+        },
+        {
+          "row_id": "1969:head:unresolved_main_sought_or_last_job_original_coding:occupation:V640",
+          "item": "occupation",
+          "code": "1",
+          "meaning": "frame_category",
+          "role": "head",
+          "slot": "unresolved_main_sought_or_last_job_original_coding",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1969:head:unresolved_main_sought_or_last_job_original_coding:occupation:V640",
+          "item": "occupation",
+          "code": "2",
+          "meaning": "frame_category",
+          "role": "head",
+          "slot": "unresolved_main_sought_or_last_job_original_coding",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1969:head:unresolved_main_sought_or_last_job_original_coding:occupation:V640",
+          "item": "occupation",
+          "code": "3",
+          "meaning": "frame_category",
+          "role": "head",
+          "slot": "unresolved_main_sought_or_last_job_original_coding",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1969:head:unresolved_main_sought_or_last_job_original_coding:occupation:V640",
+          "item": "occupation",
+          "code": "4",
+          "meaning": "frame_category",
+          "role": "head",
+          "slot": "unresolved_main_sought_or_last_job_original_coding",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1969:head:unresolved_main_sought_or_last_job_original_coding:occupation:V640",
+          "item": "occupation",
+          "code": "5",
+          "meaning": "frame_category",
+          "role": "head",
+          "slot": "unresolved_main_sought_or_last_job_original_coding",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1969:head:unresolved_main_sought_or_last_job_original_coding:occupation:V640",
+          "item": "occupation",
+          "code": "6",
+          "meaning": "frame_category",
+          "role": "head",
+          "slot": "unresolved_main_sought_or_last_job_original_coding",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1969:head:unresolved_main_sought_or_last_job_original_coding:occupation:V640",
+          "item": "occupation",
+          "code": "7",
+          "meaning": "frame_category",
+          "role": "head",
+          "slot": "unresolved_main_sought_or_last_job_original_coding",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1969:head:unresolved_main_sought_or_last_job_original_coding:occupation:V640",
+          "item": "occupation",
+          "code": "8",
+          "meaning": "frame_category",
+          "role": "head",
+          "slot": "unresolved_main_sought_or_last_job_original_coding",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "1969:spouse:main_or_last_job_original_coding:occupation:V609",
@@ -2504,13 +2504,13 @@
           "job_attachment": "source_context"
         },
         {
-          "row_id": "1969:head:job_sought_original_coding:occupation:V640",
+          "row_id": "1969:head:unresolved_main_sought_or_last_job_original_coding:occupation:V640",
           "item": "occupation",
           "code": "9",
           "meaning": "ambiguous",
           "role": "head",
-          "slot": "job_sought_original_coding",
-          "job_attachment": "prospective_job_sought"
+          "slot": "unresolved_main_sought_or_last_job_original_coding",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "1969:spouse:main_or_last_job_original_coding:occupation:V609",
@@ -67780,240 +67780,6 @@
           "job_attachment": "source_context"
         },
         {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "10",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "11",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "12",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "13",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "14",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "15",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "16",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "17",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "18",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "19",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "20",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "31",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "40",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "41",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "45",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "50",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "51",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "52",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "55",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "61",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "62",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "70",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "71",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "73",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "75",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "80",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
           "row_id": "1985:spouse:universe_u_job_sought:occupation:V12108",
           "item": "occupation",
           "code": "10",
@@ -68462,6 +68228,240 @@
           "role": "spouse",
           "slot": "universe_u_previous_job",
           "job_attachment": "source_context"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "10",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "11",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "12",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "13",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "14",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "15",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "16",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "17",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "18",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "19",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "20",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "31",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "40",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "41",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "45",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "50",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "51",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "52",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "55",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "61",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "62",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "70",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "71",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "73",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "75",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "80",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "candidates": [
@@ -68759,15 +68759,6 @@
           "job_attachment": "source_context"
         },
         {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "55",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
           "row_id": "1985:spouse:universe_u_job_sought:occupation:V12108",
           "item": "occupation",
           "code": "55",
@@ -68775,6 +68766,15 @@
           "role": "spouse",
           "slot": "universe_u_job_sought",
           "job_attachment": "prospective_job_sought"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "55",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "scope": "Only the listed substantive source codes establish this fact. Industry and occupation identify the printed category only; finer statutory facts require their own cases. CE3 must establish job attachment before applying unresolved-slot evidence."
@@ -69022,15 +69022,6 @@
           "job_attachment": "source_context"
         },
         {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "17",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
           "row_id": "1985:spouse:universe_u_job_sought:occupation:V12108",
           "item": "occupation",
           "code": "17",
@@ -69038,6 +69029,15 @@
           "role": "spouse",
           "slot": "universe_u_job_sought",
           "job_attachment": "prospective_job_sought"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "17",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "scope": "Only the listed substantive source codes establish this fact. Industry and occupation identify the printed category only; finer statutory facts require their own cases. CE3 must establish job attachment before applying unresolved-slot evidence."
@@ -69212,15 +69212,6 @@
           "job_attachment": "source_context"
         },
         {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "17",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
           "row_id": "1985:spouse:universe_u_job_sought:occupation:V12108",
           "item": "occupation",
           "code": "17",
@@ -69228,6 +69219,15 @@
           "role": "spouse",
           "slot": "universe_u_job_sought",
           "job_attachment": "prospective_job_sought"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "17",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "scope": "Only the listed substantive source codes establish this fact. Industry and occupation identify the printed category only; finer statutory facts require their own cases. CE3 must establish job attachment before applying unresolved-slot evidence."
@@ -69439,15 +69439,6 @@
           "job_attachment": "source_context"
         },
         {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "73",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
           "row_id": "1985:spouse:universe_u_last_job:occupation:V12121",
           "item": "occupation",
           "code": "980:984",
@@ -69464,6 +69455,15 @@
           "role": "spouse",
           "slot": "universe_u_previous_job",
           "job_attachment": "source_context"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "73",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "candidates": [
@@ -69686,15 +69686,6 @@
           "job_attachment": "source_context"
         },
         {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "71",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
           "row_id": "1985:spouse:universe_u_last_job:occupation:V12121",
           "item": "occupation",
           "code": "821:824",
@@ -69711,6 +69702,15 @@
           "role": "spouse",
           "slot": "universe_u_previous_job",
           "job_attachment": "source_context"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "71",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "candidates": [
@@ -70256,24 +70256,6 @@
           "job_attachment": "source_context"
         },
         {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "13",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
-          "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-          "item": "occupation",
-          "code": "14",
-          "meaning": "frame_category",
-          "role": "spouse",
-          "slot": "universe_u_extra_job_2_question_k86",
-          "job_attachment": "source_context"
-        },
-        {
           "row_id": "1985:spouse:universe_u_job_sought:occupation:V12108",
           "item": "occupation",
           "code": "13",
@@ -70290,6 +70272,24 @@
           "role": "spouse",
           "slot": "universe_u_job_sought",
           "job_attachment": "prospective_job_sought"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "13",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
+        },
+        {
+          "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+          "item": "occupation",
+          "code": "14",
+          "meaning": "frame_category",
+          "role": "spouse",
+          "slot": "universe_u_unresolved_extra_job_slot_V12188",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "1985:spouse:universe_u_unresolved_job_scope_question_k21:government_level:V12124",
@@ -234029,8 +234029,8 @@
           "code": "1",
           "meaning": "federal",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER53568",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "2013:ER53568",
@@ -234038,8 +234038,8 @@
           "code": "2",
           "meaning": "state",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER53568",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "2013:ER53568",
@@ -234047,8 +234047,8 @@
           "code": "3",
           "meaning": "local",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER53568",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "2013:ER53568",
@@ -234056,8 +234056,8 @@
           "code": "4",
           "meaning": "private",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER53568",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "candidates": [
@@ -234130,8 +234130,8 @@
           "code": "7",
           "meaning": "other",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER53568",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "scope": "Only the listed substantive source codes establish this fact. Industry and occupation identify the printed category only; finer statutory facts require their own cases. CE3 must establish job attachment before applying unresolved-slot evidence."
@@ -239017,8 +239017,8 @@
           "code": "1",
           "meaning": "federal",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER53568",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "candidates": [],
@@ -239543,8 +239543,8 @@
           "code": "3",
           "meaning": "local",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER53568",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "2013:ER53864",
@@ -240434,8 +240434,8 @@
           "code": "1",
           "meaning": "federal",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER60583",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "2015:ER60583",
@@ -240443,8 +240443,8 @@
           "code": "2",
           "meaning": "state",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER60583",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "2015:ER60583",
@@ -240452,8 +240452,8 @@
           "code": "3",
           "meaning": "local",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER60583",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "2015:ER60583",
@@ -240461,8 +240461,8 @@
           "code": "4",
           "meaning": "private",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER60583",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "candidates": [
@@ -240535,8 +240535,8 @@
           "code": "7",
           "meaning": "other",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER60583",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "scope": "Only the listed substantive source codes establish this fact. Industry and occupation identify the printed category only; finer statutory facts require their own cases. CE3 must establish job attachment before applying unresolved-slot evidence."
@@ -245422,8 +245422,8 @@
           "code": "1",
           "meaning": "federal",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER60583",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "candidates": [],
@@ -245948,8 +245948,8 @@
           "code": "3",
           "meaning": "local",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER60583",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "2015:ER60923",
@@ -246839,8 +246839,8 @@
           "code": "1",
           "meaning": "federal",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER66598",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "2017:ER66598",
@@ -246848,8 +246848,8 @@
           "code": "2",
           "meaning": "state",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER66598",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "2017:ER66598",
@@ -246857,8 +246857,8 @@
           "code": "3",
           "meaning": "local",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER66598",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "2017:ER66598",
@@ -246866,8 +246866,8 @@
           "code": "4",
           "meaning": "private",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER66598",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "candidates": [
@@ -246940,8 +246940,8 @@
           "code": "7",
           "meaning": "other",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER66598",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "scope": "Only the listed substantive source codes establish this fact. Industry and occupation identify the printed category only; finer statutory facts require their own cases. CE3 must establish job attachment before applying unresolved-slot evidence."
@@ -251683,8 +251683,8 @@
           "code": "1",
           "meaning": "federal",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER66598",
+          "job_attachment": "unresolved_source_slot"
         }
       ],
       "candidates": [],
@@ -252209,8 +252209,8 @@
           "code": "3",
           "meaning": "local",
           "role": "spouse",
-          "slot": "job_4",
-          "job_attachment": "source_context"
+          "slot": "unresolved_job_slot_ER66598",
+          "job_attachment": "unresolved_source_slot"
         },
         {
           "row_id": "2017:ER66975",
@@ -271586,7 +271586,7 @@
       "item": "occupation",
       "row_ids": [
         "1969:head:extra_job_1_original_coding:occupation:V661",
-        "1969:head:job_sought_original_coding:occupation:V640",
+        "1969:head:unresolved_main_sought_or_last_job_original_coding:occupation:V640",
         "1969:spouse:main_or_last_job_original_coding:occupation:V609"
       ],
       "facts": [
@@ -284608,8 +284608,8 @@
         "1985:spouse:universe_u_extra_job_1:occupation:V12169",
         "1985:spouse:universe_u_extra_job_1_question_k86:occupation:V12185",
         "1985:spouse:universe_u_extra_job_2:occupation:V12173",
-        "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-        "1985:spouse:universe_u_job_sought:occupation:V12108"
+        "1985:spouse:universe_u_job_sought:occupation:V12108",
+        "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188"
       ],
       "facts": [
         {
@@ -284752,13 +284752,13 @@
               "job_attachment": "source_context"
             },
             {
-              "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
+              "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
               "item": "occupation",
               "code": "73",
               "meaning": "frame_category",
               "role": "spouse",
-              "slot": "universe_u_extra_job_2_question_k86",
-              "job_attachment": "source_context"
+              "slot": "universe_u_unresolved_extra_job_slot_V12188",
+              "job_attachment": "unresolved_source_slot"
             }
           ],
           "candidate_codes": [
@@ -284923,13 +284923,13 @@
               "job_attachment": "source_context"
             },
             {
-              "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
+              "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
               "item": "occupation",
               "code": "71",
               "meaning": "frame_category",
               "role": "spouse",
-              "slot": "universe_u_extra_job_2_question_k86",
-              "job_attachment": "source_context"
+              "slot": "universe_u_unresolved_extra_job_slot_V12188",
+              "job_attachment": "unresolved_source_slot"
             }
           ],
           "candidate_codes": [
@@ -285104,15 +285104,6 @@
               "job_attachment": "source_context"
             },
             {
-              "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-              "item": "occupation",
-              "code": "17",
-              "meaning": "frame_category",
-              "role": "spouse",
-              "slot": "universe_u_extra_job_2_question_k86",
-              "job_attachment": "source_context"
-            },
-            {
               "row_id": "1985:spouse:universe_u_job_sought:occupation:V12108",
               "item": "occupation",
               "code": "17",
@@ -285120,6 +285111,15 @@
               "role": "spouse",
               "slot": "universe_u_job_sought",
               "job_attachment": "prospective_job_sought"
+            },
+            {
+              "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+              "item": "occupation",
+              "code": "17",
+              "meaning": "frame_category",
+              "role": "spouse",
+              "slot": "universe_u_unresolved_extra_job_slot_V12188",
+              "job_attachment": "unresolved_source_slot"
             }
           ],
           "scope": "Only the listed source categories establish this fact, conditional on their source job context. Every other printed category leaves it awaiting_ce2. Finer members of a broad group require a separately pinned code frame; no external crosswalk is applied."
@@ -285281,15 +285281,6 @@
               "job_attachment": "source_context"
             },
             {
-              "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-              "item": "occupation",
-              "code": "17",
-              "meaning": "frame_category",
-              "role": "spouse",
-              "slot": "universe_u_extra_job_2_question_k86",
-              "job_attachment": "source_context"
-            },
-            {
               "row_id": "1985:spouse:universe_u_job_sought:occupation:V12108",
               "item": "occupation",
               "code": "17",
@@ -285297,6 +285288,15 @@
               "role": "spouse",
               "slot": "universe_u_job_sought",
               "job_attachment": "prospective_job_sought"
+            },
+            {
+              "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+              "item": "occupation",
+              "code": "17",
+              "meaning": "frame_category",
+              "role": "spouse",
+              "slot": "universe_u_unresolved_extra_job_slot_V12188",
+              "job_attachment": "unresolved_source_slot"
             }
           ],
           "scope": "Only the listed source categories establish this fact, conditional on their source job context. Every other printed category leaves it awaiting_ce2. Finer members of a broad group require a separately pinned code frame; no external crosswalk is applied."
@@ -285451,15 +285451,6 @@
               "job_attachment": "source_context"
             },
             {
-              "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-              "item": "occupation",
-              "code": "55",
-              "meaning": "frame_category",
-              "role": "spouse",
-              "slot": "universe_u_extra_job_2_question_k86",
-              "job_attachment": "source_context"
-            },
-            {
               "row_id": "1985:spouse:universe_u_job_sought:occupation:V12108",
               "item": "occupation",
               "code": "55",
@@ -285467,6 +285458,15 @@
               "role": "spouse",
               "slot": "universe_u_job_sought",
               "job_attachment": "prospective_job_sought"
+            },
+            {
+              "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+              "item": "occupation",
+              "code": "55",
+              "meaning": "frame_category",
+              "role": "spouse",
+              "slot": "universe_u_unresolved_extra_job_slot_V12188",
+              "job_attachment": "unresolved_source_slot"
             }
           ],
           "scope": "Only the listed source categories establish this fact, conditional on their source job context. Every other printed category leaves it awaiting_ce2. Finer members of a broad group require a separately pinned code frame; no external crosswalk is applied."
@@ -285772,24 +285772,6 @@
               "job_attachment": "source_context"
             },
             {
-              "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-              "item": "occupation",
-              "code": "13",
-              "meaning": "frame_category",
-              "role": "spouse",
-              "slot": "universe_u_extra_job_2_question_k86",
-              "job_attachment": "source_context"
-            },
-            {
-              "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-              "item": "occupation",
-              "code": "14",
-              "meaning": "frame_category",
-              "role": "spouse",
-              "slot": "universe_u_extra_job_2_question_k86",
-              "job_attachment": "source_context"
-            },
-            {
               "row_id": "1985:spouse:universe_u_job_sought:occupation:V12108",
               "item": "occupation",
               "code": "13",
@@ -285806,6 +285788,24 @@
               "role": "spouse",
               "slot": "universe_u_job_sought",
               "job_attachment": "prospective_job_sought"
+            },
+            {
+              "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+              "item": "occupation",
+              "code": "13",
+              "meaning": "frame_category",
+              "role": "spouse",
+              "slot": "universe_u_unresolved_extra_job_slot_V12188",
+              "job_attachment": "unresolved_source_slot"
+            },
+            {
+              "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+              "item": "occupation",
+              "code": "14",
+              "meaning": "frame_category",
+              "role": "spouse",
+              "slot": "universe_u_unresolved_extra_job_slot_V12188",
+              "job_attachment": "unresolved_source_slot"
             }
           ],
           "scope": "Only the listed source categories establish this fact, conditional on their source job context. Every other printed category leaves it awaiting_ce2. Finer members of a broad group require a separately pinned code frame; no external crosswalk is applied."

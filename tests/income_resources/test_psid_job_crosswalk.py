@@ -21,9 +21,16 @@ from populace_dynamics.data import psid_job_crosswalk_registry as registry
 
 INVENTED_SETUP = (
     b"DATA LIST FILE='INVENTED_RECORDS' FIXED /\n"
-    b"ID 1-4\nWORK 5-8\n.\nVARIABLE LABELS\n"
-    b'ID "INVENTED interview"\nWORK "INVENTED employee"\n.\n'
+    b"  ID 1-4\n  WORK 5-8\n  .\nVARIABLE LABELS\n"
+    b'  ID "INVENTED interview"\n  WORK "INVENTED employee"\n  .\n'
 )
+GOVERNMENT_QUESTION = (
+    "Q1. Do you work for the federal, state, or local government, a "
+    "private company, or what?"
+)
+INDUSTRY_QUESTION = "Q1. What kind of business is that in?"
+OCCUPATION_QUESTION = "Q1. What is your main occupation?"
+SOUGHT_QUESTION = "Q1. What kind of job are you looking for?"
 INVENTED_VALUE = {
     "code": "1",
     "source_text": "Employee",
@@ -79,6 +86,12 @@ INVENTED_REGISTRY = {
         }
     ],
 }
+
+
+def INVENTED_government_row():
+    row = deepcopy(INVENTED_ROW)
+    row.update(item="government_level", frame_text=GOVERNMENT_QUESTION)
+    return row
 
 
 def INVENTED_wave_file(tmp_path, candidate=None):
@@ -373,16 +386,105 @@ def test_disjoint_codes_have_exactly_one_disposition(codes):
 )
 @settings(deadline=None)
 def test_government_never_adds_an_unstated_level(meaning, text):
-    row = deepcopy(INVENTED_ROW)
-    row["item"] = "government_level"
+    row = INVENTED_government_row()
     row["values"][0].update(meaning=meaning, source_text=text)
-    with pytest.raises(registry.CrosswalkError, match="lacks source"):
+    with pytest.raises(registry.CrosswalkError, match="exact source meaning"):
         registry.validate_row(row)
-    row["values"][0]["meaning"] = "government_unspecified"
+    row["values"][0].update(
+        meaning="government_unspecified", source_text="Government"
+    )
     assert (
         registry.adjudicate_code(row, b"0001")["meaning"]
         == "government_unspecified"
     )
+
+
+INVENTED_GOVERNMENT_READINGS = {
+    "Federal government": "federal",
+    "State government": "state",
+    "Local government": "local",
+    "Local government; public school system": "local",
+    "State or local government": "state_or_local",
+    "Private company; non-government": "private",
+    "Government": "government_unspecified",
+    "Self-employed": "other",
+    "Other": "other",
+    "INVENTED unreviewed answer": None,
+    "Yes": None,
+    "No": None,
+}
+
+
+@pytest.mark.parametrize(
+    "meaning", sorted(registry.MEANINGS["government_level"])
+)
+@pytest.mark.parametrize("text", INVENTED_GOVERNMENT_READINGS)
+def test_government_meaning_equals_its_one_reading(text, meaning):
+    row = INVENTED_government_row()
+    row["values"][0].update(
+        meaning=meaning,
+        source_text=text,
+        alternatives=["federal", "state"] if meaning == "ambiguous" else [],
+    )
+    reading = INVENTED_GOVERNMENT_READINGS[text]
+    if meaning == (reading or "ambiguous"):
+        assert registry.adjudicate_code(row, b"0001")["meaning"] == meaning
+    else:
+        with pytest.raises(
+            registry.CrosswalkError, match="exact source meaning"
+        ):
+            registry.validate_row(row)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Which employer did you turn down, the federal, state, or local "
+        "government, a private company, or what?",
+        "Did you decline to work for the federal, state, or local "
+        "government, a private company, or what?",
+        "Does your father work for the federal, state, or local government, "
+        "a private company, or what?",
+        "Would you work for the federal, state, or local government, a "
+        "private company, or what?",
+        "Do you work for the federal, state, or local government, a private "
+        "company, or what? Which of these did you turn down?",
+        "Do you work for someone else, yourself, or what?",
+        "INVENTED statement without a question mark",
+    ],
+)
+def test_government_answer_needs_a_question_about_ones_own_employer(question):
+    row = INVENTED_government_row()
+    row["values"][0].update(
+        source_text="Federal government",
+        meaning="federal",
+        facts={"federal_service": "establishes"},
+    )
+    assert registry.adjudicate_code(row, b"0001")["facts"] == {
+        "federal_service": "establishes"
+    }
+    row["frame_text"] = "Q1. " + question
+    with pytest.raises(registry.CrosswalkError, match="exact source meaning"):
+        registry.adjudicate_code(row, b"0001")
+
+
+@pytest.mark.parametrize(
+    "answer,meaning", [("Yes", "government_unspecified"), ("No", "other")]
+)
+def test_bare_government_answer_needs_a_yes_or_no_question(answer, meaning):
+    row = INVENTED_government_row()
+    row["values"][0].update(source_text=answer, meaning=meaning)
+    with pytest.raises(registry.CrosswalkError, match="exact source meaning"):
+        registry.validate_row(row)
+    row["frame_text"] = (
+        "Q1. Do you work for the federal, state or local government?"
+    )
+    assert registry.adjudicate_code(row, b"0001")["meaning"] == meaning
+    row["values"][0]["meaning"] = (
+        "other" if answer == "Yes" else "government_unspecified"
+    )
+    with pytest.raises(registry.CrosswalkError, match="exact source meaning"):
+        registry.validate_row(row)
 
 
 @pytest.mark.parametrize(
@@ -395,8 +497,7 @@ def test_government_never_adds_an_unstated_level(meaning, text):
     ],
 )
 def test_government_named_levels_are_preserved(meaning, text):
-    row = deepcopy(INVENTED_ROW)
-    row["item"] = "government_level"
+    row = INVENTED_government_row()
     row["values"][0].update(meaning=meaning, source_text=text)
     assert registry.adjudicate_code(row, b"0001")["meaning"] == meaning
 
@@ -415,12 +516,13 @@ def test_government_named_levels_are_preserved(meaning, text):
 def test_government_aggregate_never_establishes_an_individual_level(
     meaning, aggregate
 ):
-    row = deepcopy(INVENTED_ROW)
-    row["item"] = "government_level"
+    row = INVENTED_government_row()
     row["values"][0].update(meaning=meaning, source_text=aggregate)
-    with pytest.raises(registry.CrosswalkError, match="source text authority"):
+    with pytest.raises(registry.CrosswalkError, match="exact source meaning"):
         registry.validate_row(row)
-    row["values"][0]["meaning"] = "government_unspecified"
+    row["values"][0].update(
+        meaning="ambiguous", alternatives=["federal", "state", "local"]
+    )
     registry.validate_row(row)
 
 
@@ -432,12 +534,11 @@ def test_government_aggregate_never_establishes_an_individual_level(
 def test_government_negation_never_establishes_its_named_level(
     meaning, negation
 ):
-    row = deepcopy(INVENTED_ROW)
-    row["item"] = "government_level"
+    row = INVENTED_government_row()
     row["values"][0].update(
         meaning=meaning, source_text=f"{negation} {meaning} government"
     )
-    with pytest.raises(registry.CrosswalkError, match="source text authority"):
+    with pytest.raises(registry.CrosswalkError, match="exact source meaning"):
         registry.validate_row(row)
 
 
@@ -461,6 +562,7 @@ def test_ambiguous_meaning_keeps_named_options():
     row = deepcopy(INVENTED_ROW)
     row["values"][0].update(
         meaning="ambiguous",
+        source_text="INVENTED employee, or both",
         alternatives=["employee", "both"],
     )
     assert registry.adjudicate_code(row, b"0001")["alternatives"] == [
@@ -469,6 +571,12 @@ def test_ambiguous_meaning_keeps_named_options():
     ]
     row["values"][0]["alternatives"] = ["employee"]
     with pytest.raises(registry.CrosswalkError, match="named alternatives"):
+        registry.validate_row(row)
+    # An answer with one reading can't be filed as open.
+    row["values"][0].update(
+        source_text="Someone else only", alternatives=["employee", "both"]
+    )
+    with pytest.raises(registry.CrosswalkError, match="exact source meaning"):
         registry.validate_row(row)
 
 
@@ -485,18 +593,30 @@ INVENTED_ESTABLISHMENTS = {
         "Student employed by enrolled school",
     ),
 }
+INVENTED_ITEM_QUESTIONS = {
+    "government_level": GOVERNMENT_QUESTION,
+    "industry": INDUSTRY_QUESTION,
+    "occupation": OCCUPATION_QUESTION,
+}
+
+
+def INVENTED_service_row(fact):
+    row = deepcopy(INVENTED_ROW)
+    value = row["values"][0]
+    row["item"], value["source_text"] = INVENTED_ESTABLISHMENTS[fact]
+    row["frame_text"] = INVENTED_ITEM_QUESTIONS[row["item"]]
+    value["meaning"] = (
+        "federal" if fact == "federal_service" else "frame_category"
+    )
+    value["facts"] = {fact: "establishes"}
+    return row
 
 
 @given(fact=st.sampled_from(registry.FACTS))
 @settings(deadline=None)
 def test_only_substantive_unambiguous_codes_can_establish_facts(fact):
-    row = deepcopy(INVENTED_ROW)
+    row = INVENTED_service_row(fact)
     value = row["values"][0]
-    row["item"], value["source_text"] = INVENTED_ESTABLISHMENTS[fact]
-    value["meaning"] = (
-        "federal" if fact == "federal_service" else "frame_category"
-    )
-    value["facts"] = {fact: "establishes"}
     assert registry.adjudicate_code(row, b"0001")["facts"] == value["facts"]
     value.update(disposition="missing", meaning="missing")
     with pytest.raises(registry.CrosswalkError, match="cannot carry facts"):
@@ -508,6 +628,117 @@ def test_only_substantive_unambiguous_codes_can_establish_facts(fact):
     )
     with pytest.raises(registry.CrosswalkError, match="cannot establish"):
         registry.validate_row(row)
+
+
+SERVICE_FACTS = [fact for fact in registry.FACTS if fact != "federal_service"]
+
+
+@pytest.mark.parametrize("fact", SERVICE_FACTS)
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Q1. What kind of job would you take?",
+        "Q1. What is your father's main occupation?",
+        "Q1. What kind of business did you turn down?",
+        "Q1. INVENTED statement without a question mark",
+        "Q1. What is your main occupation? Q2. Which job did you refuse?",
+        "Q1. What kind of business is that in? Q2. Did you take it?",
+    ],
+)
+def test_service_claim_under_an_unreviewed_question_stays_a_candidate(
+    fact, question
+):
+    row = INVENTED_service_row(fact)
+    row["frame_text"] = question
+    assert registry.adjudicate_code(row, b"0001")["facts"] == {
+        fact: "candidate_only"
+    }
+
+
+@pytest.mark.parametrize("fact", SERVICE_FACTS)
+@pytest.mark.parametrize("slot", ["job_1", None, "main", "last_job"])
+def test_job_sought_cannot_take_the_slot_of_a_job_held(fact, slot):
+    row = INVENTED_service_row(fact)
+    row.update(frame_text=SOUGHT_QUESTION, slot=slot)
+    with pytest.raises(registry.CrosswalkError, match="disagree on the job"):
+        registry.adjudicate_code(row, b"0001")
+    row["slot"] = "head_job_sought"
+    assert registry.job_attachment(row) == "prospective_job_sought"
+    assert registry.adjudicate_code(row, b"0001")["facts"] == {
+        fact: "candidate_only"
+    }
+
+
+@pytest.mark.parametrize("code", range(1, 9))
+def test_merged_main_sought_and_last_job_question_stays_unresolved(code):
+    """PSID's 1969 field V640 holds one code for all three questions."""
+    row = INVENTED_service_row("domestic_service")
+    row["frame_text"] = (
+        "D2. What is your main occupation?\n"
+        "E1. What kind of job are you looking for?\n"
+        "F2. What kind of work did you do when you worked?\nINVENTED note."
+    )
+    row["values"][0]["code"] = str(code)
+    for slot in ("job_1", "job_sought_original_coding"):
+        row["slot"] = slot
+        with pytest.raises(registry.CrosswalkError, match="disagree"):
+            registry.validate_row(row)
+    row["slot"] = "unresolved_main_sought_or_last_job"
+    assert registry.job_attachment(row) == "unresolved_source_slot"
+    token = f"{code:04d}".encode("ascii")
+    assert registry.adjudicate_code(row, token)["facts"] == {
+        "domestic_service": "candidate_only"
+    }
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Q1. What job is she looking for?",
+        "Q1. What is your main occupation? Q2. Are you looking for work?",
+        "Q1. What is your main occupation? Name a job you are looking for.",
+    ],
+)
+@pytest.mark.parametrize("slot", ["job_1", "job_sought", "unresolved_job"])
+def test_unreviewed_question_about_a_job_sought_refuses(question, slot):
+    row = INVENTED_service_row("domestic_service")
+    row.update(frame_text=question, slot=slot)
+    with pytest.raises(registry.CrosswalkError, match="Unreviewed question"):
+        registry.validate_row(row)
+
+
+@pytest.mark.parametrize(
+    "label,suffix,slot,agrees",
+    [
+        ("INVENTED GOVT--JOB 4", "--JOB 4", "job_4", True),
+        ("INVENTED GOVT--JOB 4", "--JOB 3", "job_4", False),
+        ("INVENTED GOVT--JOB 4", "--JOB 3", "job_3", False),
+        ("INVENTED GOVT--JOB 4", "--JOB 4", "job_3", False),
+        ("INVENTED GOVT", "--JOB 3", "job_4", False),
+        ("INVENTED GOVT XJB3", "--FOURTH EXTRA JOB", "extra_job_3", False),
+        ("INVENTED GOVT XJB4", "--FOURTH EXTRA JOB", "extra_job_4", True),
+        ("INVENTED XTRA JOB2", "--FIRST EXTRA JOB", "extra_job_2", False),
+        ("INVENTED XTRA JOB2", "--SECOND EXTRA JOB", "extra_job_2", True),
+        ("INVENTED GOVT", "", "main", True),
+    ],
+)
+def test_slot_label_and_question_give_one_job_number(
+    label, suffix, slot, agrees
+):
+    row = INVENTED_government_row()
+    row.update(label=label, frame_text=GOVERNMENT_QUESTION + suffix, slot=slot)
+    row["values"][0].update(
+        source_text="Federal government", meaning="federal"
+    )
+    if agrees:
+        assert registry.job_attachment(row) == "source_context"
+        registry.validate_row(row)
+    else:
+        with pytest.raises(registry.CrosswalkError, match="number other jobs"):
+            registry.validate_row(row)
+    row["slot"] = "unresolved_job_slot"
+    assert registry.job_attachment(row) == "unresolved_source_slot"
+    registry.validate_row(row)
 
 
 def test_unknown_fact_and_unknown_fact_evidence_refuse():
@@ -571,8 +802,8 @@ def test_invented_setup_checks_exact_bytes_label_and_columns(tmp_path):
 
 
 def test_invented_packed_layout_and_labels_stay_in_their_commands(tmp_path):
-    source = INVENTED_SETUP.replace(b"ID 1-4\nWORK 5-8", b"ID 1-4 WORK 5-8")
-    source += b'VALUE LABELS WORK 1 "INVENTED category".\n'
+    source = INVENTED_SETUP.replace(b"ID 1-4\n  WORK 5-8", b"ID 1-4 WORK 5-8")
+    assert source != INVENTED_SETUP
     candidate = deepcopy(INVENTED_REGISTRY)
     candidate["setup"]["sha256"] = hashlib.sha256(source).hexdigest()
     registry.verify_setup(candidate, INVENTED_setup_file(tmp_path, source))
@@ -686,7 +917,13 @@ def test_registry_cannot_refer_to_an_archive_or_absolute_path():
 @settings(deadline=None)
 def test_both_incorporation_interests_remain_simultaneous(code):
     row = deepcopy(INVENTED_ROW)
-    row["item"] = "incorporation"
+    row.update(
+        item="incorporation",
+        frame_text=(
+            "Q1. Is it a corporation or an unincorporated business, or do "
+            "you have an interest in both kinds?"
+        ),
+    )
     row["values"][0].update(code=str(code), source_text="Both", meaning="both")
     result = registry.adjudicate_code(row, f"{code:04d}".encode("ascii"))
     assert result["disposition"] == "substantive"
@@ -705,7 +942,7 @@ def INVENTED_verify_source(tmp_path, source, candidate=None):
 def test_command_names_only_at_statement_start(tmp_path, prefix):
     for command in (b"DATA LIST", b"VARIABLE LABELS"):
         source = INVENTED_SETUP.replace(command, prefix + command)
-        with pytest.raises(registry.CrosswalkError):
+        with pytest.raises(registry.CrosswalkError, match="Unsupported"):
             INVENTED_verify_source(tmp_path, source)
 
 
@@ -714,7 +951,12 @@ def test_command_names_only_at_statement_start(tmp_path, prefix):
 @settings(deadline=None)
 def test_setup_quoted_commands_are_inert(tmp_path_factory, quote, spaces):
     prefix = (
-        b"TITLE " + quote + b"INVENTED" + quote * 2 + b". " + b" " * spaces
+        b"FILE HANDLE INVENTED / NAME = "
+        + quote
+        + b"INVENTED"
+        + quote * 2
+        + b". "
+        + b" " * spaces
     )
     source = (
         prefix
@@ -753,7 +995,7 @@ def test_setup_complete_statements_and_escaped_quotes(tmp_path):
 def test_duplicate_setup_declarations_across_statements_refuse(
     tmp_path, suffix
 ):
-    with pytest.raises(registry.CrosswalkError, match="Duplicate"):
+    with pytest.raises(registry.CrosswalkError, match="Repeated or misplaced"):
         INVENTED_verify_source(tmp_path, INVENTED_SETUP + suffix)
 
 
@@ -765,11 +1007,17 @@ def test_ambiguous_layout_refuses(tmp_path, extra):
 
 
 @pytest.mark.parametrize(
-    "suffix", [b"", b"\nWORK 'unfinished.\n", b"\nWORK ???.\n"]
+    "suffix,reason",
+    [
+        (b"", "Unterminated setup statement"),
+        (b"  WORK 'unfinished.\n", "Unterminated setup string"),
+        (b"  WORK ???.\n", "Ambiguous setup declaration"),
+    ],
 )
-def test_unfinished_or_ambiguous_labels_refuse(tmp_path, suffix):
-    with pytest.raises(registry.CrosswalkError):
-        INVENTED_verify_source(tmp_path, INVENTED_SETUP[:-2] + suffix)
+def test_unfinished_or_ambiguous_labels_refuse(tmp_path, suffix, reason):
+    source = INVENTED_SETUP.removesuffix(b"  .\n") + suffix
+    with pytest.raises(registry.CrosswalkError, match=reason):
+        INVENTED_verify_source(tmp_path, source)
 
 
 @given(depth=st.integers(min_value=0, max_value=3), relative=st.booleans())
@@ -917,6 +1165,7 @@ def test_employment_question_and_phrase_must_agree(text, meaning, question):
 
 def test_extra_job_employer_question_supports_employee_status():
     row = deepcopy(INVENTED_ROW)
+    row["slot"] = "extra_job_2"
     row["frame_text"] = (
         "Q1. Did she work for the federal, state, or local government, a private company, or what?--second extra job"
     )
@@ -1013,7 +1262,7 @@ def test_setup_comment_prose_preserves_statement_boundaries(tmp_path, command):
 @given(
     command=st.sampled_from(["*", "COMMENT", "comment"]),
     stop=st.sampled_from([". ", ".  ", ".\t", "' . "]),
-    ending=st.sampled_from([".\n", ". \r\n", "\n\n"]),
+    ending=st.sampled_from([".\n", ". \r\n", ".\t\n"]),
 )
 @example(command="*", stop=". ", ending=".\n")
 @settings(deadline=None)
@@ -1038,16 +1287,21 @@ def test_period_inside_a_comment_line_cannot_free_a_declaration(
 
 
 @pytest.mark.parametrize(
-    "command", ["* INVENTED note. ", "GET DATA /TYPE=TXT. "]
+    "command,reason",
+    [
+        ("* INVENTED note. ", "precede"),
+        ("GET DATA /TYPE=TXT. ", "Unsupported"),
+    ],
 )
 def test_declarations_found_only_after_a_midline_period_refuse(
-    tmp_path, command
+    tmp_path, command, reason
 ):
     source = INVENTED_SETUP.replace(
-        b"DATA LIST FILE='INVENTED_RECORDS' FIXED /\nID 1-4\nWORK 5-8\n",
-        command.encode() + b"DATA LIST / ID 1-4 WORK 5-8",
+        b"DATA LIST FILE='INVENTED_RECORDS' FIXED /\n  ID 1-4\n  WORK 5-8\n",
+        command.encode() + b"DATA LIST / ID 1-4 WORK 5-8\n",
     )
-    with pytest.raises(registry.CrosswalkError, match="precede"):
+    assert source != INVENTED_SETUP
+    with pytest.raises(registry.CrosswalkError, match=reason):
         INVENTED_verify_source(tmp_path, source)
 
 
@@ -1055,9 +1309,14 @@ def test_declarations_found_only_after_a_midline_period_refuse(
     "before,after,reason",
     [
         (b"ID 1-4\n", b"ID 1-4\n\n", "Blank line"),
-        (b"WORK 5-8\n.\n", b"WORK 5-8\n", "Unterminated setup statement"),
+        (b"WORK 5-8\n  .\n", b"WORK 5-8\n", "Unterminated setup statement"),
+        (b"  WORK 5-8\n", b"WORK 5-8\n", "Unterminated setup statement"),
         (b"DATA LIST", b"* INVENTED note\nDATA LIST", "Unterminated"),
-        (b"INVENTED interview", b"INVENTED\ninterview", "setup string"),
+        (b"DATA LIST", b"* INVENTED note\n\nDATA LIST", "Blank line"),
+        (b"WORK 5-8\n", b"WORK 5-8 /* INVENTED note\n", "Comment inside"),
+        (b"WORK 5-8\n", b"WORK 5-8 (2)\n", "Ambiguous"),
+        (b"VARIABLE", b"* INVENTED\rVARIABLE", "Stray line break"),
+        (b"INVENTED interview", b"INVENTED\n  interview", "setup string"),
         (b"WORK 5-8\n", b"WORK 5-8. ID 1-4\n", "Ambiguous"),
     ],
 )
@@ -1090,3 +1349,88 @@ def test_setup_layout_precedes_labels(tmp_path):
     layout, labels = INVENTED_SETUP.split(b"VARIABLE LABELS")
     with pytest.raises(registry.CrosswalkError, match="precede"):
         INVENTED_verify_source(tmp_path, b"VARIABLE LABELS" + labels + layout)
+
+
+# SPSS never runs the declarations after FINISH, inside DO IF or among
+# inline data. It does run an abbreviated or a second label command.
+@pytest.mark.parametrize(
+    "command",
+    [
+        b"FINISH.",
+        b"BEGIN DATA.",
+        b"END DATA.",
+        b"DO IF (1 = 0).",
+        b"INPUT PROGRAM.",
+        b"DEFINE !INVENTED ().",
+        b"INCLUDE 'INVENTED.sps'.",
+        b"VAR LAB WORK 'INVENTED changed'.",
+        b"VARIABLE LABEL WORK 'INVENTED changed'.",
+        b"VARIABLE LABELSWORK 'INVENTED changed'.",
+        b"VALUE LABELS WORK 1 'INVENTED category'.",
+        b"RENAME VARIABLES (ID=WORK) (WORK=ID).",
+    ],
+)
+def test_other_setup_commands_refuse(tmp_path, command):
+    layout, labels = INVENTED_SETUP.split(b"VARIABLE LABELS")
+    for source in (
+        command + b"\n" + INVENTED_SETUP,
+        layout + command + b"\nVARIABLE LABELS" + labels,
+        INVENTED_SETUP + command + b"\n",
+    ):
+        with pytest.raises(
+            registry.CrosswalkError, match="Unsupported setup command"
+        ):
+            INVENTED_verify_source(tmp_path, source)
+
+
+def test_labels_inside_inline_data_refuse(tmp_path):
+    source = (
+        b"DATA LIST / ID 1-4 (A) WORK 5-8 (A).\nBEGIN DATA.\n"
+        b"VARIABLE LABELS ID 'INVENTED interview' WORK 'INVENTED employee'.\n"
+        b"END DATA.\n"
+    )
+    with pytest.raises(registry.CrosswalkError, match="Unsupported"):
+        INVENTED_verify_source(tmp_path, source)
+    source = source.replace(b"BEGIN DATA.\n", b"").replace(b"END DATA.\n", b"")
+    INVENTED_verify_source(tmp_path, source)
+
+
+@pytest.mark.parametrize("opening", [b"* note", b"COMMENT note", b"FORMATS"])
+@pytest.mark.parametrize(
+    "late",
+    [
+        b"VARIABLE LABELS WORK 'INVENTED changed'.",
+        b"VARIABLE\n LABELS WORK 'INVENTED changed'.",
+        b"VAR LAB WORK 'INVENTED changed'.",
+        b"+ VARIABLE LABELS WORK 'INVENTED changed'.",
+        b"FINISH.",
+    ],
+)
+def test_any_column_one_line_in_an_open_statement_refuses(
+    tmp_path, opening, late
+):
+    source = INVENTED_SETUP + opening + b"\n" + late + b"\n"
+    with pytest.raises(
+        registry.CrosswalkError, match="Unterminated setup statement"
+    ):
+        INVENTED_verify_source(tmp_path, source)
+
+
+def test_comment_banner_and_the_five_setup_commands_pass(tmp_path):
+    layout, labels = INVENTED_SETUP.split(b"VARIABLE LABELS")
+    banner = b"****************\n   Label : INVENTED\n***************.\n\n"
+    handle = b"FILE HANDLE PSID / NAME = '[PATH]\\INVENTED.TXT' LRECL = 8 .\n"
+    middle = b"   EXECUTE .\n   FORMATS\n   WORK (F4.0)\n   .\n   "
+    INVENTED_verify_source(
+        tmp_path,
+        banner + handle + layout + middle + b"VARIABLE LABELS" + labels,
+    )
+    for moved in (
+        handle + layout + middle * 2,
+        layout + handle,
+        layout + middle + b"EXECUTE.\n",
+    ):
+        with pytest.raises(registry.CrosswalkError, match="Repeated"):
+            INVENTED_verify_source(
+                tmp_path, moved + b"VARIABLE LABELS" + labels
+            )

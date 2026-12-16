@@ -28,21 +28,21 @@ from populace_dynamics.data.psid_job_crosswalk_registry import CrosswalkError
 INVENTED_WAVE = 1994
 INVENTED_RECORD_WIDTH = 16
 INVENTED_SETUP = b"""DATA LIST FILE = INVENTED /
-I_ID 1 - 4
-I_HEAD 5 - 6
-I_SPOUSE 7 - 8
-I_SECOND 9 - 10
-I_STATE 11 - 12
-I_END 13 - 16
-.
+   I_ID 1 - 4
+   I_HEAD 5 - 6
+   I_SPOUSE 7 - 8
+   I_SECOND 9 - 10
+   I_STATE 11 - 12
+   I_END 13 - 16
+   .
 VARIABLE LABELS
-I_ID "INVENTED family interview"
-I_HEAD "INVENTED head government"
-I_SPOUSE "INVENTED spouse government"
-I_SECOND "INVENTED head second government"
-I_STATE "INVENTED family state"
-I_END "INVENTED ending field"
-.
+   I_ID "INVENTED family interview"
+   I_HEAD "INVENTED head government"
+   I_SPOUSE "INVENTED spouse government"
+   I_SECOND "INVENTED head second government"
+   I_STATE "INVENTED family state"
+   I_END "INVENTED ending field"
+   .
 """
 INVENTED_SPECS = (
     ("head", "main", "I_HEAD", "INVENTED head government", 5, 6),
@@ -68,7 +68,7 @@ INVENTED_GOVERNMENT_VALUES = [
     },
     {
         "code": "2",
-        "source_text": "INVENTED government, level not specified",
+        "source_text": "Government",
         "disposition": "substantive",
         "meaning": "government_unspecified",
         "alternatives": [],
@@ -145,13 +145,18 @@ def INVENTED_sources(tmp_path: Path) -> dict:
                 "start": start,
                 "end": end,
                 "codebook_page": 1,
-                "question": "INVENTED Q1",
+                "question": "Q1",
                 "frame": (
                     "INVENTED state frame"
                     if is_state
                     else "INVENTED government frame"
                 ),
-                "frame_text": "INVENTED textual code frame",
+                "frame_text": (
+                    "INVENTED textual code frame"
+                    if is_state
+                    else "Q1. Do you work for the federal, state, or local "
+                    "government, a private company, or what?"
+                ),
                 "universe": "INVENTED questionnaire universe",
                 "values": values,
             }
@@ -357,7 +362,7 @@ def test_raw_row_subclass_refuses_adjudication_and_attachment(
         adjudicate_job_context(
             [forged], registry_dir=INVENTED_sources["registry_dir"]
         )
-    with pytest.raises(CrosswalkError, match="expected raw job-context"):
+    with pytest.raises(CrosswalkError, match="expected a raw job-context"):
         attach_person_ids([forged], {b"0001": {"head": "INVENTED_P"}})
 
 
@@ -402,11 +407,90 @@ def test_raw_token_subclasses_refuse_before_interpretation(
             return 2
 
     raw = _read(INVENTED_sources, [_invented_record(family)])[0]
-    forged = replace(raw, **{field: INVENTED_Token(getattr(raw, field))})
-    with pytest.raises(CrosswalkError, match="raw tokens must be bytes"):
-        adjudicate_job_context(
-            [forged], registry_dir=INVENTED_sources["registry_dir"]
+    for kind in (INVENTED_Token, bytearray):
+        forged = replace(raw, **{field: kind(getattr(raw, field))})
+        _refuses_both_ways(
+            INVENTED_sources, forged, "raw tokens must be bytes"
         )
+
+
+def _refuses_both_ways(INVENTED_sources, raw, reason):
+    """Adjudication and person attachment share one check of a raw row."""
+    with pytest.raises(CrosswalkError, match=reason):
+        adjudicate_job_context(
+            [raw], registry_dir=INVENTED_sources["registry_dir"]
+        )
+    with pytest.raises(CrosswalkError, match=reason):
+        attach_person_ids(
+            [raw], {b"0001": {"head": "INVENTED_H", "spouse": "INVENTED_S"}}
+        )
+
+
+class INVENTED_Alias(str):
+    """Text that claims to equal whatever it is compared with."""
+
+    def __new__(cls, text, hashes_as):
+        alias = super().__new__(cls, text)
+        alias.hashes_as = hashes_as
+        return alias
+
+    def __eq__(self, other):
+        return True
+
+    def __ne__(self, other):
+        return False
+
+    def __hash__(self):
+        return hash(self.hashes_as)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        field.name
+        for field in fields(RawJobContextToken)
+        if field.type in ("str", "str | None")
+    ],
+)
+def test_text_that_fakes_equality_refuses(INVENTED_sources, field):
+    raw = _read(INVENTED_sources, [_invented_record()])[0]
+    alias = INVENTED_Alias("INVENTED forged", getattr(raw, field))
+    _refuses_both_ways(
+        INVENTED_sources,
+        replace(raw, **{field: alias}),
+        "text fields must be plain strings",
+    )
+
+
+def test_every_raw_field_has_a_checked_type():
+    assert {field.type for field in fields(RawJobContextToken)} == {
+        "int",
+        "bytes",
+        "str",
+        "str | None",
+    }
+
+
+@INVENTED_PROPERTY_SETTINGS
+@given(token=st.binary(max_size=6).filter(lambda token: len(token) != 2))
+@example(token=b"1")
+@example(token=b"001")
+def test_token_width_must_equal_its_columns(INVENTED_sources, token):
+    raw = _read(INVENTED_sources, [_invented_record()])[0]
+    _refuses_both_ways(
+        INVENTED_sources, replace(raw, raw_token=token), "width drift"
+    )
+
+
+def test_aliased_names_select_no_item_or_role(INVENTED_sources):
+    alias = INVENTED_Alias("INVENTED unknown", "government_level")
+    with pytest.raises(CrosswalkError, match="must contain item names"):
+        _read(INVENTED_sources, INVENTED_unread_records(), items=[alias])
+    rows = _read(INVENTED_sources, [_invented_record()])
+    head = [row for row in rows if row.role == "head"]
+    role = INVENTED_Alias("INVENTED unknown", "head")
+    with pytest.raises(CrosswalkError, match="invalid family or roles"):
+        attach_person_ids(head, {b"0001": {role: "INVENTED_P"}})
 
 
 @pytest.mark.parametrize(
@@ -516,15 +600,15 @@ def test_setup_comments_cannot_supply_columns_or_labels(
 
     def declarations(prefix, first, text):
         return f"""{prefix}DATA LIST FILE = INVENTED /
-I_ID 1-4
-WORK {first}-{first + 3}
-I_END 13-16
-.
+   I_ID 1-4
+   WORK {first}-{first + 3}
+   I_END 13-16
+   .
 {prefix}VARIABLE LABELS
-I_ID "INVENTED family interview"
-WORK "{text}"
-I_END "INVENTED ending field"
-.
+   I_ID "INVENTED family interview"
+   WORK "{text}"
+   I_END "INVENTED ending field"
+   .
 """
 
     registry = copy.deepcopy(INVENTED_sources["registry"])
@@ -647,10 +731,9 @@ def test_equal_float_coordinates_refuse_before_registry_lookup(
 ):
     raw = _read(INVENTED_sources, [_invented_record()])[index]
     forged = replace(raw, **{field: float(getattr(raw, field))})
-    with pytest.raises(CrosswalkError, match="coordinates must be integers"):
-        adjudicate_job_context(
-            [forged], registry_dir=INVENTED_sources["registry_dir"]
-        )
+    _refuses_both_ways(
+        INVENTED_sources, forged, "coordinates must be integers"
+    )
 
 
 def test_duplicate_raw_rows_refuse_in_adjudication(INVENTED_sources):

@@ -654,14 +654,6 @@
     },
     {
       "wave": 1969,
-      "item": "occupation",
-      "registry_row_id": "1969:head:job_sought_original_coding:occupation:V640",
-      "registry_path": "data/external/psid_job_crosswalk_v1/wave1969.json",
-      "variable": "V640",
-      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
-    },
-    {
-      "wave": 1969,
       "item": "employee_self_or_mixed",
       "registry_row_id": "1969:head:main_or_last_job_original_coding:employee_self_or_mixed:V641",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1969.json",
@@ -690,6 +682,14 @@
       "registry_row_id": "1969:head:prior_wave_1968_collapsed_occupation_employment_class:employee_self_or_mixed:V988",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1969.json",
       "variable": "V988",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1969,
+      "item": "occupation",
+      "registry_row_id": "1969:head:unresolved_main_sought_or_last_job_original_coding:occupation:V640",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1969.json",
+      "variable": "V640",
       "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
     },
     {
@@ -3823,14 +3823,6 @@
     {
       "wave": 1985,
       "item": "occupation",
-      "registry_row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
-      "registry_path": "data/external/psid_job_crosswalk_v1/wave1985.json",
-      "variable": "V12188",
-      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
-    },
-    {
-      "wave": 1985,
-      "item": "occupation",
       "registry_row_id": "1985:spouse:universe_u_job_sought:occupation:V12108",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1985.json",
       "variable": "V12108",
@@ -3866,6 +3858,14 @@
       "registry_row_id": "1985:spouse:universe_u_previous_job:occupation:V12144",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1985.json",
       "variable": "V12144",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1985,
+      "item": "occupation",
+      "registry_row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1985.json",
+      "variable": "V12188",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -23271,6 +23271,39 @@
       "field": "label",
       "registry_value": "E11 INDUSTRY-LAST JOB  (WF-U)",
       "comparison_value": "E11 INDUSTRY-LAST JOB (WF-U)"
+    },
+    {
+      "wave": 2013,
+      "item": "government_level",
+      "registry_row_id": "2013:ER53568",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave2013.json",
+      "variable": "ER53568",
+      "comparison_path": "data/external/psid_modern_job_context_raw_extraction_specs_v1.json",
+      "field": "slot",
+      "registry_value": "unresolved_job_slot_ER53568",
+      "comparison_value": "job_4"
+    },
+    {
+      "wave": 2015,
+      "item": "government_level",
+      "registry_row_id": "2015:ER60583",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave2015.json",
+      "variable": "ER60583",
+      "comparison_path": "data/external/psid_modern_job_context_raw_extraction_specs_v1.json",
+      "field": "slot",
+      "registry_value": "unresolved_job_slot_ER60583",
+      "comparison_value": "job_4"
+    },
+    {
+      "wave": 2017,
+      "item": "government_level",
+      "registry_row_id": "2017:ER66598",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave2017.json",
+      "variable": "ER66598",
+      "comparison_path": "data/external/psid_modern_job_context_raw_extraction_specs_v1.json",
+      "field": "slot",
+      "registry_value": "unresolved_job_slot_ER66598",
+      "comparison_value": "job_4"
     }
   ]
 }

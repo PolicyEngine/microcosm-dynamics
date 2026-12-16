@@ -15,6 +15,7 @@ from populace_dynamics.data.psid_covered_earnings_registry import (
     STAGED_INTERVIEW_WAVES,
 )
 from populace_dynamics.data.psid_job_crosswalk_registry import (
+    job_attachment,
     registered_waves,
     wave_registry,
 )
@@ -46,6 +47,39 @@ def committed_dictionary_metadata():
 
 def test_every_staged_wave_has_an_individually_validated_registry():
     assert registered_waves() == STAGED_INTERVIEW_WAVES
+
+
+@pytest.mark.parametrize(
+    "wave,variable",
+    [
+        (1969, "V640"),
+        (1985, "V12188"),
+        (1994, "ER2540"),
+        (1995, "ER5539"),
+        (2013, "ER53568"),
+        (2015, "ER60583"),
+        (2017, "ER66598"),
+    ],
+)
+def test_conflicting_source_job_references_stay_unresolved(wave, variable):
+    rows = [
+        row
+        for row in wave_registry(wave)["rows"]
+        if row["variable"] == variable
+    ]
+    assert rows
+    assert {job_attachment(row) for row in rows} == {"unresolved_source_slot"}
+    identifiers = {row["row_id"] for row in rows}
+    facts = json.loads((ARTIFACTS / "fact_evidence.json").read_bytes())
+    cases = [
+        case
+        for row in facts["rows"]
+        if row["wave"] == wave
+        for case in row["cases"] + row["candidates"]
+        if case["row_id"] in identifiers
+    ]
+    assert cases
+    assert {c["job_attachment"] for c in cases} == {"unresolved_source_slot"}
 
 
 @pytest.mark.parametrize("wave", STAGED_INTERVIEW_WAVES)

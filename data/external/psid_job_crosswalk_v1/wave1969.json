@@ -296,9 +296,9 @@
       ]
     },
     {
-      "row_id": "1969:head:job_sought_original_coding:occupation:V640",
+      "row_id": "1969:head:unresolved_main_sought_or_last_job_original_coding:occupation:V640",
       "role": "head",
-      "slot": "job_sought_original_coding",
+      "slot": "unresolved_main_sought_or_last_job_original_coding",
       "item": "occupation",
       "variable": "V640",
       "label": "OCCUPATION OF HEAD",
@@ -307,8 +307,8 @@
       "codebook_page": 50,
       "question": "D2; E1; F2",
       "frame": "psid_wave_1969_occupation_1_digit_groups",
-      "frame_text": "D2. What is your main occupation?\nE1. What kind of job are you looking for?\nF2. What kind of work did you do when you worked?\nOnly the categories printed in this pinned wave codebook are adjudicated. Finer code lists referenced there remain an open source question; no outside crosswalk is used.",
-      "universe": "D2. What is your main occupation?\nE1. What kind of job are you looking for?\nF2. What kind of work did you do when you worked?",
+      "frame_text": "D2. What is your main occupation?\nE1. What kind of job are you looking for?\nF2. What kind of work did you do when you worked?\nOnly the categories printed in this pinned wave codebook are adjudicated. Finer code lists referenced there remain an open source question; no outside crosswalk is used.\nSlot remains unresolved between named source alternatives: main_job versus job_sought versus last_job. The source label and its inapplicable universe are preserved.",
+      "universe": "D2. What is your main occupation?\nE1. What kind of job are you looking for?\nF2. What kind of work did you do when you worked?\nSlot remains unresolved between named source alternatives: main_job versus job_sought versus last_job. The source label and its inapplicable universe are preserved.",
       "values": [
         {
           "code": "0",

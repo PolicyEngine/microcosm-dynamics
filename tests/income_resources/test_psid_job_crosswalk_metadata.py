@@ -42,16 +42,20 @@ def _staged_setup(wave: int) -> tuple[dict, Path]:
 
 
 def _invented_record(registry: dict, family: int, seed: bytes) -> bytes:
-    """Create an entirely invented record at registered column positions."""
+    """Create an entirely invented record at registered column positions.
 
-    record = bytearray(b" " * registry["record_width"])
+    Bytes outside the registered fields also vary by position, so a slice
+    from any neighbouring column gives different bytes.
+    """
+
+    record = bytearray(
+        (position * 7 + position // 251) % 256
+        for position in range(registry["record_width"])
+    )
     for row in registry["rows"]:
-        width = row["end"] - row["start"] + 1
-        INVENTED_pattern = seed or b"\x00"
-        INVENTED_token = (
-            INVENTED_pattern * (1 + width // len(INVENTED_pattern))
-        )[:width]
-        record[row["start"] - 1 : row["end"]] = INVENTED_token
+        for position in range(row["start"] - 1, row["end"]):
+            shift = seed[position % len(seed)] if seed else 0
+            record[position] = (record[position] + shift) % 256
     interview = registry["interview"]
     width = interview["end"] - interview["start"] + 1
     INVENTED_family = f"{family:0{width}d}".encode("ascii")
@@ -78,12 +82,19 @@ def test_invented_tokens_follow_real_column_specifications(
         wave, setup_path=path, records=[INVENTED_record]
     )
     assert len(result) == len(registry["rows"])
-    assert {raw.row_id for raw in result} == {
-        row["row_id"] for row in registry["rows"]
-    }
+    # Take each slice from the registry, never from the reader's own answer.
+    specs = {row["row_id"]: row for row in registry["rows"]}
+    assert {raw.row_id for raw in result} == set(specs)
     for raw in result:
-        assert len(raw.raw_token) == raw.end - raw.start + 1
-        assert raw.raw_token == INVENTED_record[raw.start - 1 : raw.end]
+        spec = specs[raw.row_id]
+        assert (raw.variable, raw.start, raw.end) == (
+            spec["variable"],
+            spec["start"],
+            spec["end"],
+        )
+        assert (
+            raw.raw_token == INVENTED_record[spec["start"] - 1 : spec["end"]]
+        )
 
 
 @pytest.mark.parametrize("wave", registered_waves())

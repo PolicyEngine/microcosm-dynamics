@@ -4955,7 +4955,7 @@
     {
       "row_id": "2017:ER66598",
       "role": "spouse",
-      "slot": "job_4",
+      "slot": "unresolved_job_slot_ER66598",
       "item": "government_level",
       "variable": "ER66598",
       "label": "DE24 WORK FOR GOVT?--JOB 4",
@@ -4964,8 +4964,8 @@
       "codebook_page": 224,
       "question": "DE24",
       "frame": "wave_questionnaire_government_level",
-      "frame_text": "DE24. ([Do/Did] you/[Does/Did] [Spouse/Partner]) work for the federal, state, or local\ngovernment, a private company, or what?--JOB 3",
-      "universe": "DE24. ([Do/Did] you/[Does/Did] [Spouse/Partner]) work for the federal, state, or local\ngovernment, a private company, or what?--JOB 3\nSource-listed not-applicable universe: Inap.: no fourth employer; did not work for money in 2016; has not worked for money since January 1, 2015 (ER66444=5); DK, NA, or RF whether worked for money since January 1, 2015 (ER66444=8 or 9); works/worked for both someone else and self or self-employed only (ER66596=2 or 3); DK, NA, or RF whether is/was employed by someone else only, both someone else and self, or self-employed only (ER66596=8 or 9); no Spouse/Partner in FU (ER67399=5)",
+      "frame_text": "DE24. ([Do/Did] you/[Does/Did] [Spouse/Partner]) work for the federal, state, or local\ngovernment, a private company, or what?--JOB 3\nSlot remains unresolved between named source alternatives: label_job_4 versus question_job_3. The source label and its inapplicable universe are preserved.",
+      "universe": "DE24. ([Do/Did] you/[Does/Did] [Spouse/Partner]) work for the federal, state, or local\ngovernment, a private company, or what?--JOB 3\nSource-listed not-applicable universe: Inap.: no fourth employer; did not work for money in 2016; has not worked for money since January 1, 2015 (ER66444=5); DK, NA, or RF whether worked for money since January 1, 2015 (ER66444=8 or 9); works/worked for both someone else and self or self-employed only (ER66596=2 or 3); DK, NA, or RF whether is/was employed by someone else only, both someone else and self, or self-employed only (ER66596=8 or 9); no Spouse/Partner in FU (ER67399=5)\nSlot remains unresolved between named source alternatives: label_job_4 versus question_job_3. The source label and its inapplicable universe are preserved.",
       "values": [
         {
           "code": "1",
@@ -7158,6 +7158,42 @@
       "slot": "job_4",
       "item": "state_of_residence",
       "statement": "The pinned setup family/2017/FAM2017ER.sps and codebook family/2017/FAM2017ER_codebook.pdf contain no state_of_residence field assigned to spouse/job_4 in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "spouse",
+      "slot": "unresolved_job_slot_ER66598",
+      "item": "industry",
+      "statement": "The pinned setup family/2017/FAM2017ER.sps and codebook family/2017/FAM2017ER_codebook.pdf contain no industry field assigned to spouse/unresolved_job_slot_ER66598 in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "spouse",
+      "slot": "unresolved_job_slot_ER66598",
+      "item": "occupation",
+      "statement": "The pinned setup family/2017/FAM2017ER.sps and codebook family/2017/FAM2017ER_codebook.pdf contain no occupation field assigned to spouse/unresolved_job_slot_ER66598 in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "spouse",
+      "slot": "unresolved_job_slot_ER66598",
+      "item": "employee_self_or_mixed",
+      "statement": "The pinned setup family/2017/FAM2017ER.sps and codebook family/2017/FAM2017ER_codebook.pdf contain no employee_self_or_mixed field assigned to spouse/unresolved_job_slot_ER66598 in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "spouse",
+      "slot": "unresolved_job_slot_ER66598",
+      "item": "incorporation",
+      "statement": "The pinned setup family/2017/FAM2017ER.sps and codebook family/2017/FAM2017ER_codebook.pdf contain no incorporation field assigned to spouse/unresolved_job_slot_ER66598 in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "spouse",
+      "slot": "unresolved_job_slot_ER66598",
+      "item": "state_of_residence",
+      "statement": "The pinned setup family/2017/FAM2017ER.sps and codebook family/2017/FAM2017ER_codebook.pdf contain no state_of_residence field assigned to spouse/unresolved_job_slot_ER66598 in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "spouse",
+      "slot": "job_4",
+      "item": "government_level",
+      "statement": "The pinned setup family/2017/FAM2017ER.sps and codebook family/2017/FAM2017ER_codebook.pdf contain no government_level field assigned to spouse/job_4 in this metadata crosswalk. The setup label of ER66598 names job 4 and its codebook question names job 3, so this crosswalk lists that field under unresolved_job_slot_ER66598. This statement concerns these sources and this context assignment."
     }
   ]
 }

@@ -7362,9 +7362,9 @@
       ]
     },
     {
-      "row_id": "1985:spouse:universe_u_extra_job_2_question_k86:occupation:V12188",
+      "row_id": "1985:spouse:universe_u_unresolved_extra_job_slot_V12188:occupation:V12188",
       "role": "spouse",
-      "slot": "universe_u_extra_job_2_question_k86",
+      "slot": "universe_u_unresolved_extra_job_slot_V12188",
       "item": "occupation",
       "variable": "V12188",
       "label": "K86-87 OCC-XTRA JOB2 W-U",
@@ -7373,8 +7373,8 @@
       "codebook_page": 379,
       "question": "K86",
       "frame": "psid_wave_1985_occupation_2_digit_printed_groups_with_census_1970_comparables",
-      "frame_text": "K86. What sort of work did you do?-FIRST EXTRA JOB\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit code values from the 1970 Census occupation code. See the note at V12121 for\na full description of this volume.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
-      "universe": "K86. What sort of work did you do?-FIRST EXTRA JOB\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit code values from the 1970 Census occupation code. See the note at V12121 for\na full description of this volume.",
+      "frame_text": "K86. What sort of work did you do?-FIRST EXTRA JOB\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit code values from the 1970 Census occupation code. See the note at V12121 for\na full description of this volume.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nSlot remains unresolved between named source alternatives: label_extra_job_2 versus question_extra_job_1. The source label and its inapplicable universe are preserved.",
+      "universe": "K86. What sort of work did you do?-FIRST EXTRA JOB\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit code values from the 1970 Census occupation code. See the note at V12121 for\na full description of this volume.\nSlot remains unresolved between named source alternatives: label_extra_job_2 versus question_extra_job_1. The source label and its inapplicable universe are preserved.",
       "values": [
         {
           "code": "0",
@@ -8704,31 +8704,31 @@
     },
     {
       "role": "spouse",
-      "slot": "universe_u_extra_job_2_question_k86",
+      "slot": "universe_u_unresolved_extra_job_slot_V12188",
       "item": "government_level",
       "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_u_extra_job_2_question_k86",
+      "slot": "universe_u_unresolved_extra_job_slot_V12188",
       "item": "industry",
       "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_u_extra_job_2_question_k86",
+      "slot": "universe_u_unresolved_extra_job_slot_V12188",
       "item": "employee_self_or_mixed",
       "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_u_extra_job_2_question_k86",
+      "slot": "universe_u_unresolved_extra_job_slot_V12188",
       "item": "incorporation",
       "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_u_extra_job_2_question_k86",
+      "slot": "universe_u_unresolved_extra_job_slot_V12188",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },

@@ -11,8 +11,9 @@ Invariants:
   integers. Only this module's own raw row type is accepted, never a
   subclass that could replace a value. Each token has end - start + 1
   bytes, returned unchanged, with no trimming, decoding, numeric coercion,
-  or record-terminator removal. Adjudication requires plain integers for
-  the wave, earnings year, column positions and codebook page.
+  or record-terminator removal. Adjudication and person attachment both
+  require plain integers for the wave, earnings year, column positions and
+  codebook page, and plain strings for every text field.
 * Each listed value code has one disposition, and unverified codes raise in
   the separate registry adjudicator. Government meanings add no unstated
   level. The raw reader does not interpret any value code.
@@ -105,7 +106,7 @@ def _selected_rows(
     requested = tuple(items)
     if not requested:
         raise CrosswalkError("items must request at least one item")
-    if any(not isinstance(item, str) for item in requested):
+    if any(type(item) is not str for item in requested):
         raise CrosswalkError("items must contain item names")
     if len(requested) != len(set(requested)):
         raise CrosswalkError("duplicate requested items")
@@ -198,6 +199,49 @@ def read_family_job_context_raw(
     )
 
 
+_TEXT_FIELDS = (
+    "row_id",
+    "role",
+    "item",
+    "variable",
+    "label",
+    "setup_relative_path",
+    "setup_sha256",
+    "codebook_relative_path",
+    "codebook_sha256",
+)
+_INTEGER_FIELDS = (
+    "wave",
+    "earnings_reference_year",
+    "start",
+    "end",
+    "codebook_page",
+)
+
+
+def _check_raw_row(raw: RawJobContextToken) -> None:
+    """Refuse any field whose own type could change how it compares.
+
+    Equal floats and booleans alias integers, a bytearray can change after
+    the check, and a str or bytes subclass can define its own equality.
+    """
+    if type(raw) is not RawJobContextToken:
+        raise CrosswalkError("expected a raw job-context token")
+    if any(type(getattr(raw, name)) is not int for name in _INTEGER_FIELDS):
+        raise CrosswalkError("raw coordinates must be integers")
+    if (
+        type(raw.raw_token) is not bytes
+        or type(raw.family_interview_raw_token) is not bytes
+    ):
+        raise CrosswalkError("raw tokens must be bytes")
+    if any(type(getattr(raw, name)) is not str for name in _TEXT_FIELDS) or (
+        raw.slot is not None and type(raw.slot) is not str
+    ):
+        raise CrosswalkError("raw text fields must be plain strings")
+    if len(raw.raw_token) != raw.end - raw.start + 1:
+        raise CrosswalkError("raw token provenance or width drift")
+
+
 def adjudicate_job_context(
     raw_rows: Iterable[RawJobContextToken],
     *,
@@ -213,18 +257,7 @@ def adjudicate_job_context(
     seen = set()
     output = []
     for raw in raw_rows:
-        if type(raw) is not RawJobContextToken:
-            raise CrosswalkError("expected a raw job-context token")
-        # Equal floats and booleans can alias integer keys and coordinates.
-        coordinates = (
-            raw.wave,
-            raw.earnings_reference_year,
-            raw.start,
-            raw.end,
-            raw.codebook_page,
-        )
-        if any(type(value) is not int for value in coordinates):
-            raise CrosswalkError("raw coordinates must be integers")
+        _check_raw_row(raw)
         if raw.wave not in registries:
             registries[raw.wave] = wave_registry(
                 raw.wave, directory=registry_dir
@@ -235,11 +268,6 @@ def adjudicate_job_context(
         ]
         if len(matches) != 1:
             raise CrosswalkError("raw row is absent from the wave registry")
-        if (
-            type(raw.raw_token) is not bytes
-            or type(raw.family_interview_raw_token) is not bytes
-        ):
-            raise CrosswalkError("raw tokens must be bytes")
         interview = registry["interview"]
         if len(raw.family_interview_raw_token) != (
             interview["end"] - interview["start"] + 1
@@ -252,7 +280,7 @@ def adjudicate_job_context(
             raw.raw_token,
             registry,
         )
-        if raw != expected or len(raw.raw_token) != raw.end - raw.start + 1:
+        if raw != expected:
             raise CrosswalkError("raw token provenance or width drift")
         key = (raw.wave, raw.family_interview_raw_token, raw.row_id)
         if key in seen:
@@ -289,16 +317,20 @@ def attach_person_ids(
     """
 
     raw = tuple(raw_rows)
-    if any(type(row) is not RawJobContextToken for row in raw):
-        raise CrosswalkError("expected raw job-context tokens")
+    for row in raw:
+        _check_raw_row(row)
     if len({row.wave for row in raw}) > 1:
         raise CrosswalkError("person attachment requires one interview wave")
     families = {row.family_interview_raw_token for row in raw}
+    if any(type(family) is not bytes for family in person_ids):
+        raise CrosswalkError("person mapping has invalid family or roles")
     if set(person_ids) != families:
         raise CrosswalkError("person mapping must match the raw families")
     identities: set[str | int] = set()
-    for family, roles in person_ids.items():
-        if type(family) is not bytes or not isinstance(roles, Mapping):
+    for roles in person_ids.values():
+        if not isinstance(roles, Mapping) or any(
+            type(role) is not str for role in roles
+        ):
             raise CrosswalkError("person mapping has invalid family or roles")
         if not roles or set(roles).difference({"head", "spouse"}):
             raise CrosswalkError("person mapping needs head/spouse roles")

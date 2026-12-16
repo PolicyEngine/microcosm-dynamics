@@ -40,6 +40,7 @@ from populace_dynamics.data.psid_job_crosswalk_registry import (
     DIRECT_MEANINGS,
     FACTS,
     CrosswalkError,
+    job_attachment,
     supported_facts,
     validate_registry,
 )
@@ -139,15 +140,7 @@ def _case(row: dict, value: dict) -> dict:
         "meaning": value["meaning"],
         "role": row["role"],
         "slot": row["slot"],
-        "job_attachment": (
-            "prospective_job_sought"
-            if "job_sought" in str(row["slot"])
-            else (
-                "unresolved_source_slot"
-                if row["slot"] is not None and "unresolved_" in row["slot"]
-                else "source_context"
-            )
-        ),
+        "job_attachment": job_attachment(row),
     }
 
 
@@ -541,7 +534,8 @@ def build_differential(
                                 "comparison_value": compared[field],
                             }
                         )
-    if len({source["path"] for source in capsules}) != len(capsules):
+    # "./a.json" and "a.json" name one file.
+    if len({Path(source["path"]) for source in capsules}) != len(capsules):
         raise CrosswalkError("Duplicate comparison source path")
 
     def order(row):

@@ -36,6 +36,20 @@ def INVENTED_value(code, text, meaning, facts=None):
     }
 
 
+INVENTED_QUESTIONS = {
+    "government_level": (
+        "Q1. Do you work for the federal, state, or local government, a "
+        "private company, or what?"
+    ),
+    "occupation": "Q1. What is your main occupation?",
+    "industry": "Q1. What kind of business is that in?",
+    "incorporation": (
+        "Q1. Is it a corporation or an unincorporated business, or do you "
+        "have an interest in both kinds?"
+    ),
+}
+
+
 def INVENTED_row(item, values, *, slot="job_1"):
     return {
         "row_id": "INVENTED_" + item,
@@ -47,9 +61,9 @@ def INVENTED_row(item, values, *, slot="job_1"):
         "start": 2,
         "end": 4,
         "codebook_page": 1,
-        "question": "INVENTED Q1",
+        "question": "Q1",
         "frame": "INVENTED frame",
-        "frame_text": "INVENTED source frame",
+        "frame_text": INVENTED_QUESTIONS.get(item, "INVENTED source frame"),
         "universe": "INVENTED respondent",
         "values": values,
     }
@@ -248,6 +262,36 @@ def test_incorporation_meaning_must_match_answer(incorporated, bare):
     )
 
 
+@pytest.mark.parametrize(
+    "item,question,text",
+    [
+        ("incorporation", "Is your business incorporated?", "No"),
+        ("incorporation", "Is your business incorporated?", "Yes"),
+        ("incorporation", "Is your business incorporated?", "Both"),
+        ("incorporation", INVENTED_QUESTIONS["incorporation"][4:], "Other"),
+        (
+            "incorporation",
+            INVENTED_QUESTIONS["incorporation"][4:],
+            "Corporation",
+        ),
+        (
+            "employee_self_or_mixed",
+            "Do you work for someone else, yourself, or what?",
+            "Self-employed only",
+        ),
+        (
+            "employee_self_or_mixed",
+            "Do you work for someone else, yourself, or what?",
+            "Both",
+        ),
+    ],
+)
+def test_both_needs_the_answer_both_to_a_choice_question(item, question, text):
+    row = INVENTED_row(item, [INVENTED_value(1, text, "both")])
+    row["frame_text"] = "Q1. " + question
+    _assert_unsupported(row)
+
+
 @given(postal=st.from_regex("[A-Z]{2}", fullmatch=True))
 @example(postal="NY")
 @example(postal="CA")
@@ -305,6 +349,9 @@ def test_unresolved_source_slot_remains_explicit_in_conditional_case():
 def test_sought_occupation_does_not_establish_service_performed(role):
     candidate = deepcopy(INVENTED_REGISTRY)
     occupation = candidate["rows"][1]
+    occupation["frame_text"] = "Q1. What kind of job are you looking for?"
+    with pytest.raises(CrosswalkError, match="disagree on the job sought"):
+        evidence.build_fact_evidence([candidate])
     occupation.update(role=role, slot=role + "_job_sought")
     assert adjudicate_code(occupation, b"001")["facts"] == {
         "domestic_service": "candidate_only"
@@ -315,6 +362,30 @@ def test_sought_occupation_does_not_establish_service_performed(role):
     table = evidence.build_fact_evidence([candidate])
     row = INVENTED_fact(table, "domestic_service")
     assert row["status"] == "awaiting_ce2" and row["candidates"]
+    (sought,) = INVENTED_fact(table, "occupation")["cases"]
+    assert sought["job_attachment"] == "prospective_job_sought"
+
+
+def test_merged_question_gives_every_code_an_unresolved_attachment():
+    """One 1969 field covers a main job, a job sought and a last job."""
+    candidate = deepcopy(INVENTED_REGISTRY)
+    occupation = candidate["rows"][1]
+    claim = occupation["values"][0]
+    occupation.update(
+        slot="unresolved_main_sought_or_last_job",
+        frame_text=(
+            "D2. What is your main occupation?\n"
+            "E1. What kind of job are you looking for?\n"
+            "F2. What kind of work did you do when you worked?"
+        ),
+        values=[dict(claim, code=str(code)) for code in range(1, 9)],
+    )
+    table = evidence.build_fact_evidence([candidate])
+    cases = INVENTED_fact(table, "occupation")["cases"]
+    assert [case["code"] for case in cases] == [str(n) for n in range(1, 9)]
+    assert {c["job_attachment"] for c in cases} == {"unresolved_source_slot"}
+    service = INVENTED_fact(table, "domestic_service")
+    assert not service["cases"] and len(service["candidates"]) == 8
 
 
 @pytest.mark.parametrize(
@@ -330,7 +401,7 @@ def test_negated_government_text_cannot_establish_federal_fact(text):
 def test_fact_claim_on_unsupported_item_refuses():
     value = INVENTED_value(
         1,
-        "Private Household Workers",
+        "Other",
         "other",
         {"domestic_service": "establishes"},
     )
@@ -381,7 +452,13 @@ def test_fabricated_or_omitted_fact_evidence_refuses(mutation):
 
 @pytest.mark.parametrize(
     "wave,fact",
-    [(1995, "amount"), (True, "amount"), (1994, "INVENTED_UNKNOWN")],
+    [
+        (1995, "amount"),
+        (True, "amount"),
+        (1994, "INVENTED_UNKNOWN"),
+        (1994, []),
+        (1994, {}),
+    ],
 )
 def test_unknown_wave_or_fact_refuses(wave, fact):
     table = evidence.build_fact_evidence([INVENTED_REGISTRY])
@@ -516,6 +593,22 @@ def test_variable_and_context_cannot_claim_the_same_registry_row(
     source["rows"] = [first]
     report = evidence.build_differential([INVENTED_REGISTRY], [source, second])
     assert len(report["overlaps"]) == 2
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "INVENTED_modern.json",
+        "./INVENTED_modern.json",
+        ".//INVENTED_modern.json",
+    ],
+)
+def test_one_comparison_file_counts_once_under_any_spelling(path):
+    again = dict(deepcopy(INVENTED_SOURCE), path=path)
+    with pytest.raises(CrosswalkError, match="Duplicate comparison source"):
+        evidence.build_differential(
+            [INVENTED_REGISTRY], [INVENTED_SOURCE, again]
+        )
 
 
 @given(st.permutations((0, 1, 2, 3)))

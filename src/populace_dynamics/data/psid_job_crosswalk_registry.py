@@ -9,16 +9,20 @@ supplies an inferred missing-value disposition.
 Invariants (the reader module supplies the record-attachment checks):
 
 * Verify only regular files opened without following links beneath the
-  setup root. Real commands must uniquely declare each variable's exact
-  label and inclusive columns. Comments and quoted commands cannot do so.
+  setup root. A setup holds only the five commands every staged setup
+  holds, once each and in that order, and they declare each variable's
+  exact label and inclusive columns. Any other command refuses.
 * Tokens are plain bytes of the inclusive field width. Adjudication
   retains them unchanged. Both signed endpoints must fit that width.
 * Every listed code has exactly one explicit disposition; unverified raises.
-* Government levels require exact source phrases. Employment and
-  incorporation answers require matching questions. Postal identity
-  requires a reviewed code mapping for that frame.
-* Only supported items and phrases can establish service. A prospective
-  job never establishes service performed.
+* Every government, employment and incorporation meaning, "other" and
+  "both" included, must equal the reading of its exact answer under a
+  reviewed question. Postal identity requires a reviewed code mapping for
+  that frame.
+* Only supported items and phrases can establish service, and only under a
+  reviewed question about work performed. A job sought never does.
+* A slot agrees with its question and label on whether the job was sought
+  and on its number, or says that the source leaves it unresolved.
 * Repeated reads and adjudications are deterministic and order independent;
   registry coordinates are unique, so a reader cannot duplicate a slot.
 * Unknown waves, items and unpinned setups refuse.
@@ -159,19 +163,31 @@ _TOKEN = re.compile(rb" *[+-]?[0-9]+ *\Z")
 _QUOTED = r""""(?:[^"]|"")*"|'(?:[^']|'')*'"""
 _STRING = re.compile(_QUOTED)
 _COMMENT = re.compile(r"\s*(?:\*|COMMENT\b)", re.IGNORECASE)
-_DATA_LIST = re.compile(r"DATA\s+LIST\b", re.IGNORECASE)
-_VARIABLE_LABELS = re.compile(r"VARIABLE\s+LABELS\b", re.IGNORECASE)
-_DECLARATION = re.compile(
-    r"\s*(?:DATA\s+LIST|VARIABLE\s+LABELS)\b", re.IGNORECASE
+# Every staged setup holds these five commands, once each, in this order.
+_COMMANDS = (
+    "FILE HANDLE",
+    "DATA LIST",
+    "EXECUTE",
+    "FORMATS",
+    "VARIABLE LABELS",
 )
+
+_COMMAND = re.compile(
+    "(?:"
+    + "|".join(name.replace(" ", r"\s+") for name in _COMMANDS)
+    + r")(?=\s|$)",
+    re.IGNORECASE,
+)
+
 _LAYOUT_HEADER = re.compile(
     rf"(?:\s+FILE\s*=\s*(?:{_QUOTED}|[\w.]+))?(?:\s+FIXED)?\s*/\s*",
     re.IGNORECASE,
 )
 _LAYOUT = re.compile(
     r"\s*([A-Za-z][A-Za-z0-9_]*)\s+([0-9]+)\s*-\s*([0-9]+)"
-    r"(?:\s*\([A-Za-z0-9.]+\))?(?=\s|$)"
+    r"(?:\s*\(A\))?(?=\s|$)"
 )
+
 _LABEL = re.compile(rf"\s*([A-Za-z][A-Za-z0-9_]*)\s+({_QUOTED})(?=\s|$)")
 
 
@@ -307,6 +323,81 @@ _GOVERNMENT_PHRASES = {
     },
 }
 
+# A question about any government, without naming levels, gets a bare yes
+# or no. A choice question gets a named answer.
+_GOVERNMENT_ANSWERS = {
+    **{
+        phrase: meaning
+        for meaning, phrases in _GOVERNMENT_PHRASES.items()
+        for phrase in phrases
+    },
+    "government": "government_unspecified",
+    "other": "other",
+    "self-employed": "other",
+}
+_BARE_GOVERNMENT_ANSWERS = {"yes": "government_unspecified", "no": "other"}
+
+# Every printed question behind a government answer, and every one behind
+# a service claim, matches one of these forms in full. "YEAR" stands for
+# the printed year. Codebooks misspell "business" in one wave.
+_QUESTION_ID = re.compile(r"(?<![a-z0-9])(?:el|[a-z]{1,2}[0-9]+[a-z]?)\.\s*")
+_YEAR = re.compile(r"\b(?:19|20)[0-9]{2}\b")
+_WORKER = (
+    r"(?:(?:do|does|did|\(do/did\)|\(does/did\)|\(do/does/did\)) "
+    r'(?:she|you|you \((?:head|wife/"wife")\)|your \(wife/"wife"\)'
+    r'|\(you ?/(?:head|she|he/she|spouse/partner|wife/"wife")\))'
+    r"|\(\[do/did\] you/\[does/did\] "
+    r"(?:reference person|\[spouse/partner\])\))"
+)
+_GOVERNMENT_QUESTION = re.compile(
+    r"(?:when you work for others, "
+    r"|\(in (?:her|your) work for someone else,?\) )?" + _WORKER + " ?"
+    r"work for (?:the federal, state,? or local government"
+    r"(?P<choice>, a private company, or what)?"
+    r"|(?P<probed>the government or a private company))"
+)
+_GOVERNMENT_PROBE = re.compile(
+    r"(?:current or most recent main job|job [2-4]) if r says government "
+    r"probe: is that the federal, state, or local government"
+)
+_HOLDER = (
+    r"(?:her|your(?: \((?:head's|wife's/(?:\"wife's\"|\"wife\"'s"
+    r"|friend's))\))?)"
+)
+_WORK_QUESTION = re.compile(
+    r"\(?(?:previous main job )?"
+    r"(?:tell me a little more about what (?:she does|you do)\. )?(?:"
+    rf"what (?:is|was) {_HOLDER} main occupation"
+    rf"|what (?:is|was) {_HOLDER} occupation"
+    rf"(?: on (?:{_HOLDER} last job|that job in YEAR)"
+    r"| when (?:she|you(?: \(head\))?) (?:first )?started working for "
+    r"(?:them|that employer(?: (?:in|during) YEAR)?"
+    rf"|{_HOLDER} (?:present|last|other present|other previous) employer "
+    r"in YEAR))?"
+    rf"|what (?:are|were) (?:{_HOLDER}|\[your/her/his\]) most important "
+    r"activities (?:and|or) duties"
+    r"|what (?:kind|sort) of work (?:do|does|did) "
+    r"(?:she|you|your \(wife/friend\)) do"
+    rf"(?: (?:in|on) {_HOLDER} last job| when you worked)?"
+    r"|what do you do when you work"
+    r"|(?:think of your first full-time, regular job; )?"
+    r"what did (?:she|you) do)"
+)
+_INDUSTRY_QUESTION = re.compile(
+    r"what kind of (?:business|buisness)(?: (?:or|of) industry)? "
+    r"(?:is|was|\(is/was\)) (?:that|it)(?: in)?"
+)
+_SOUGHT_QUESTION = re.compile(
+    r'what kind of job (?:are you(?: \((?:head|wife/"wife")\))?'
+    r"|is (?:she|your \(wife/friend\))) looking for"
+)
+_JOB_NUMBER = re.compile(
+    r"(?:\b|x)j(?:o)?b[ _]?([1-4])(?![0-9])"
+    r"|\b(first|second|third|fourth) extra job\b",
+    re.IGNORECASE,
+)
+_ORDINALS = {"first": "1", "second": "2", "third": "3", "fourth": "4"}
+
 # Question IDs repeat across waves. Match the wording in frame_text, not
 # an ID alone. Job suffixes follow the question mark in these choice items.
 _EMPLOYMENT_ANSWERS = {
@@ -325,8 +416,11 @@ _EMPLOYER_ANSWERS = {
     "local government; public school system": "employee",
     "private company; non-government": "employee",
     "self-employed": "self",
+    "other": "other",
 }
 _INCORPORATION_ANSWERS = {
+    "both": "both",
+    "other": "other",
     "corporation": "incorporated",
     "incorporated": "incorporated",
     "unincorporated": "not_incorporated",
@@ -350,6 +444,12 @@ _DERIVED_EMPLOYMENT = (
     "(Collapsed V. 197) Whether working at time of interview in 1968 "
     "and whether self-employed or not"
 )
+_DERIVED_EMPLOYMENT_ANSWERS = {
+    "self-employed businessmen and farmers (v. 197 = 3, 8)": "self",
+    "not self-employed (v. 197 = 1 - 2, 4 - 7)": "other",
+    "not working (v. 197 = 0)": "other",
+    "miscellaneous, na (v. 197 = 9)": "ambiguous",
+}
 _EMPLOYMENT_QUESTIONS = {
     "([are/were] you/[is/was] [spouse/partner]) self-employed, ([are/were] you/[is/was] [spouse/partner]) employed by someone else, or what",
     "([are/were] you/[is/was] reference person) self-employed, ([are/were] you/[is/was] [he/she]) employed by someone else, or what",
@@ -444,18 +544,92 @@ _EMPLOYMENT_QUESTIONS = {
 }
 
 
+def _question_clauses(row: dict) -> list[str]:
+    """Split a row's printed question at its question marks.
+
+    Drop each clause's question ID. Text after the last question mark is
+    the codebook's note about its codes.
+    """
+    text = " ".join(row["frame_text"].split()).casefold()
+    text = _YEAR.sub("YEAR", _QUESTION_ID.sub("", text))
+    return [clause.lstrip(" )-") for clause in text.split("?")[:-1]]
+
+
+def _job_numbers(text: str) -> set[str]:
+    return {
+        _ORDINALS.get(str(match[2]).casefold(), match[1])
+        for match in _JOB_NUMBER.finditer(text)
+    }
+
+
+def job_attachment(row: dict) -> str:
+    """Name the job context that a row's question, label and slot share.
+
+    The slot is free text, so it can't settle the context by itself. A
+    question about a job sought needs a slot that says so. A question that
+    also covers work performed, or a label and question that give different
+    job numbers, needs a slot marked unresolved. Any other pairing refuses.
+    """
+    slot = row["slot"] or ""
+    clauses = _question_clauses(row)
+    sought = [c for c in clauses if _SOUGHT_QUESTION.fullmatch(c)]
+    printed = " ".join(row["frame_text"].split()).casefold()
+    if printed.count("looking for") != len(sought):
+        raise CrosswalkError("Unreviewed question about a job sought")
+    if "unresolved_" in slot:
+        return "unresolved_source_slot"
+    if bool(sought) != ("job_sought" in slot) or 0 < len(sought) < len(
+        clauses
+    ):
+        raise CrosswalkError("Slot and question disagree on the job sought")
+    numbers = [
+        found
+        for found in map(_job_numbers, (row["label"], row["frame_text"], slot))
+        if found
+    ]
+    if any(found != numbers[0] for found in numbers):
+        raise CrosswalkError("Slot, label and question number other jobs")
+    return "prospective_job_sought" if sought else "source_context"
+
+
+def _asks_about_work_performed(row: dict) -> bool:
+    """Require every printed clause to be a reviewed work question."""
+    clauses = _question_clauses(row)
+    if row["item"] == "occupation":
+        forms = (_WORK_QUESTION,)
+    elif row["item"] == "industry":
+        forms = (_INDUSTRY_QUESTION,)
+    else:
+        forms = (_GOVERNMENT_QUESTION, _GOVERNMENT_PROBE)
+    return bool(clauses) and all(
+        any(form.fullmatch(clause) for form in forms) for clause in clauses
+    )
+
+
+def _government_meaning(row: dict, text: str) -> str | None:
+    """Read a government answer only under a reviewed question."""
+    if not _asks_about_work_performed(row):
+        return None
+    question = _GOVERNMENT_QUESTION.fullmatch(_question_clauses(row)[0])
+    if question is None:
+        return None
+    if question["choice"] is None and question["probed"] is None:
+        answer = _BARE_GOVERNMENT_ANSWERS.get(text)
+        if answer is not None:
+            return answer
+    return _GOVERNMENT_ANSWERS.get(text)
+
+
 def _question_meaning(row: dict, text: str) -> str | None:
     """Resolve only reviewed answer and question pairs."""
     frame = " ".join(row["frame_text"].split())
     item = row["item"]
+    if item == "government_level":
+        return _government_meaning(row, text)
     if row["question"] is None:
         # The derived 1968 occupation category has no questionnaire ID.
-        if (
-            item == "employee_self_or_mixed"
-            and frame == _DERIVED_EMPLOYMENT
-            and text == "self-employed businessmen and farmers (v. 197 = 3, 8)"
-        ):
-            return "self"
+        if item == "employee_self_or_mixed" and frame == _DERIVED_EMPLOYMENT:
+            return _DERIVED_EMPLOYMENT_ANSWERS.get(text)
         return None
     prefix = row["question"] + ". "
     if not frame.startswith(prefix):
@@ -479,21 +653,23 @@ def _question_meaning(row: dict, text: str) -> str | None:
 def supported_facts(row: dict, value: dict) -> set[str]:
     """Check a declared meaning and return the facts this context supports.
 
-    A service claim requires the reviewed item and complete source phrase.
-    A job sought can supply a category but cannot establish service performed.
+    A service claim requires the reviewed item, the complete source phrase
+    and a reviewed question about work performed. Without that question the
+    claim stays a candidate, as it does for a job sought.
     """
+    attachment = job_attachment(row)
     if value["disposition"] != "substantive":
         return set()
     item, meaning = row["item"], value["meaning"]
     direct = meaning in DIRECT_MEANINGS[item]
     text = " ".join(value["source_text"].split()).casefold()
-    if item == "government_level" and meaning in _GOVERNMENT_PHRASES:
-        if text not in _GOVERNMENT_PHRASES[meaning]:
-            raise CrosswalkError(
-                "Government level lacks source text authority"
-            )
-    elif item in ("employee_self_or_mixed", "incorporation") and direct:
-        if _question_meaning(row, text) != meaning:
+    if item in (
+        "government_level",
+        "employee_self_or_mixed",
+        "incorporation",
+    ):
+        reading = _question_meaning(row, text)
+        if reading != meaning and (meaning != "ambiguous" or reading):
             raise CrosswalkError(
                 "Answer and question lack exact source meaning"
             )
@@ -503,6 +679,10 @@ def supported_facts(row: dict, value: dict) -> set[str]:
         if postal is None or value["alternatives"] != [postal]:
             raise CrosswalkError("State lacks a source-backed postal mapping")
 
+    performed = (
+        attachment != "prospective_job_sought"
+        and _asks_about_work_performed(row)
+    )
     supported = {item} if direct else set()
     for fact, claim in value["facts"].items():
         if claim != "establishes":
@@ -513,7 +693,7 @@ def supported_facts(row: dict, value: dict) -> set[str]:
             raise CrosswalkError(
                 "Establishing fact lacks exact source meaning"
             )
-        if "job_sought" not in str(row["slot"]):
+        if performed:
             supported.add(fact)
     return supported
 
@@ -724,29 +904,40 @@ def _setup_statements(text: str) -> Iterator[str]:
 
     Only a period that closes a line ends a statement. Text after a period
     inside a line stays in that statement, so a comment's later words never
-    become a declaration. Quotes mean nothing inside a comment, and a blank
-    line ends one.
+    become a declaration. Quotes mean nothing inside a comment.
 
-    SPSS reads two layouts differently in its interactive and batch modes:
-    a blank line inside a command, and a declaration that starts on a later
-    line of an unfinished statement. Both refuse.
+    SPSS's batch mode starts a command at any line whose first column holds
+    text. Its interactive mode waits for the closing period. The two agree
+    only if every later line of a statement is indented, so any other line
+    refuses. The one exception is a comment line that opens with an
+    asterisk, which both modes read as a comment.
     """
     pending: list[str] = []
     comment = False
-    for line in text.split("\n"):
+    lines = text.split("\n")
+    if not lines[-1]:
+        # The file's last newline ends a line, so no blank line follows it.
+        lines.pop()
+    for line in lines:
+        line = line.removesuffix("\r")
+        if len(line.splitlines()) > 1:
+            raise CrosswalkError("Stray line break inside a setup line")
         if not line.strip():
-            if pending and not comment:
+            if pending:
                 raise CrosswalkError("Blank line inside a setup statement")
-            pending = []
             continue
         if not pending:
             comment = bool(_COMMENT.match(line))
-        elif _DECLARATION.match(line):
+        elif not line[0].isspace() and not (comment and line[0] == "*"):
             raise CrosswalkError("Unterminated setup statement")
         pending.append(line)
-        # SPSS joins strings across lines only with +, so none crosses here.
-        if not comment and re.search("[\"']", _STRING.sub("", line)):
-            raise CrosswalkError("Unterminated setup string")
+        if not comment:
+            # SPSS joins strings across lines only with +, so none crosses.
+            code = _STRING.sub("", line)
+            if re.search("[\"']", code):
+                raise CrosswalkError("Unterminated setup string")
+            if "/*" in code:
+                raise CrosswalkError("Comment inside a setup statement")
         if line.rstrip().endswith("."):
             yield "\n".join(pending).strip()[:-1].strip()
             pending = []
@@ -755,26 +946,40 @@ def _setup_statements(text: str) -> Iterator[str]:
 
 
 def _setup_fields(text: str) -> tuple[dict, dict]:
-    """Parse fixed-column declarations and literal labels without gaps."""
+    """Parse fixed-column declarations and literal labels without gaps.
+
+    Other commands can end a program, hold inline data or run text only
+    under a condition. An abbreviated name can relabel a field. So every
+    command outside _COMMANDS refuses, as does one out of order.
+    """
     layout = {}
     labels = {}
+    remaining = list(_COMMANDS)
     for statement in _setup_statements(text):
-        data = _DATA_LIST.match(statement)
-        names = _VARIABLE_LABELS.match(statement)
+        if _COMMENT.match(statement):
+            continue
+        command = _COMMAND.match(statement)
+        if command is None:
+            raise CrosswalkError("Unsupported setup command")
+        name = " ".join(command[0].upper().split())
+        if name not in remaining:
+            raise CrosswalkError("Repeated or misplaced setup command")
+        del remaining[: remaining.index(name) + 1]
+        data = name == "DATA LIST"
         if data:
-            if layout:
-                raise CrosswalkError("Duplicate setup DATA LIST")
-            header = _LAYOUT_HEADER.match(statement, data.end())
+            header = _LAYOUT_HEADER.match(statement, command.end())
             if not header or header.end() == len(statement):
                 raise CrosswalkError("Ambiguous setup layout header")
             pos = header.end()
             pattern, fields = _LAYOUT, layout
-        elif names:
+        elif name == "VARIABLE LABELS":
             if not layout:
                 raise CrosswalkError("Setup labels precede DATA LIST")
-            pos = names.end()
+            pos = command.end()
             pattern, fields = _LABEL, labels
         else:
+            if name == "EXECUTE" and command.end() != len(statement):
+                raise CrosswalkError("Ambiguous setup declaration")
             continue
         while pos < len(statement):
             declaration = pattern.match(statement, pos)
