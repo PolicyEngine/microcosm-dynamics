@@ -270,11 +270,12 @@ class _AdapterStreams:
 def _exact_cohorts(frames: object) -> object:
     """Prepare each cohort's links before schedule.py sorts its rows.
 
-    Pass a value that isn't a mapping, and any cohort that isn't a frame,
-    through unchanged, so schedule.py names what is wrong. Each frame's
-    links are checked here first, so a frame that schedule.py would also
-    refuse, such as one with two person_id columns, can get the link
-    check's refusal instead.
+    Leave a value that isn't a mapping, and any cohort that isn't a frame,
+    unchanged. schedule.py can report them only if every frame's link check
+    completes. Each frame's links are checked here first, so a frame that
+    schedule.py would also refuse, such as one with two person_id columns,
+    can get the link check's refusal instead, even beside a cohort that
+    isn't a frame.
     """
     if not isinstance(frames, Mapping):
         return frames
