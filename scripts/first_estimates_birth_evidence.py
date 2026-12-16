@@ -188,6 +188,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/open_population/acs_reader.py"),
     Path("src/populace_dynamics/open_population/acs_bridge.py"),
     Path("src/populace_dynamics/open_population/schedule.py"),
+    Path("src/populace_dynamics/open_population/inflow_controls.py"),
     Path("src/populace_dynamics/open_population/harness.py"),
     Path("src/populace_dynamics/open_population/gates.py"),
     Path("src/populace_dynamics/open_population/streams.py"),
