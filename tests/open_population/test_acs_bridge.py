@@ -650,6 +650,9 @@ def test_empty_inputs_and_dropping_everyone():
         plain = _family().iloc[:0].astype(dtype)
         assert_frame_equal(household_links(plain), empty)
     assert_frame_equal(restrict_links(empty, []), empty)
+    for dtype in ("int64", "float64"):
+        numeric = empty.astype(dict.fromkeys(["stratum", *_STATUS], dtype))
+        assert_frame_equal(restrict_links(numeric, []), empty)
     assert_frame_equal(
         restrict_links(household_links(_family()), [None] * 7), empty
     )
