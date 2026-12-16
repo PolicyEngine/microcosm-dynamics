@@ -1,7 +1,11 @@
-"""Read a pinned one-year ACS person file for OP3 or OP5.
+"""Read a pinned one-year ACS person file for demography or education.
 
-Implement docs/design/open_population.md:163,165,186,299,302 (§§3–4),
-:362 (§5.4), :446 (§7) and :471 (§8), approved in ruling d1925.
+OP3 uses 2010–2014, including OP5's 2013 start. OP7 and OP8 score
+2019 (docs/design/open_population.md:163,165,167–168,186,299,302,304).
+Follow the scoring, ordering and pinning rules at :362,446,471 (ruling
+d1925). The other years serve the mortality lane's education model.
+Keep 2022 closed until its gate has a name.
+
 Callers declare the year and file kind truthfully, supply the capture's
 SHA-256, concept map and replicate design, and use a frozen scoring lock
 only for scoring. A held-out year opens only for a lock that names one of
@@ -56,9 +60,13 @@ from populace_dynamics.open_population.errors import (
     OpenPopulationError,
 )
 
-ACS_YEARS = (2010, 2011, 2012, 2013, 2014)
+ACS_YEARS = (*range(2007, 2020), 2022)
 ACS_HOLDOUT_GATES: Mapping[int, frozenset[str]] = MappingProxyType(
-    {2014: frozenset({"gate_imm"})}
+    {
+        2014: frozenset({"gate_imm"}),
+        2019: frozenset({"gate_pop", "gate_entrant_earn"}),
+        2022: frozenset(),
+    }
 )
 ACS_HOLDOUT_YEARS = frozenset(ACS_HOLDOUT_GATES)
 REQUIRED_CONCEPTS = (
@@ -89,13 +97,13 @@ class InvalidFileKind(OpenPopulationError):
 
 
 class UnsupportedAcsYear(OpenPopulationError):
-    """Reject years outside OP3's annual files."""
+    """Reject years outside the supported one-year files."""
 
     code = "UNSUPPORTED_ACS_YEAR"
 
 
 class HoldoutReadRefused(OpenPopulationError):
-    """Keep the scoring file closed without a frozen lock."""
+    """Keep each holdout closed without a frozen lock for its own gate."""
 
     code = "HOLDOUT_READ_REFUSED"
 
@@ -129,9 +137,13 @@ def _integer(value: object) -> bool:
 
 
 def _year(year: int) -> int:
-    if not _integer(year) or int(year) not in ACS_YEARS:
-        raise UnsupportedAcsYear("request a supported annual file")
-    return int(year)
+    if _integer(year) and int(year) in ACS_YEARS:
+        return int(year)
+    if _integer(year) and int(year) in (2005, 2006):
+        raise UnsupportedAcsYear(
+            "household numbers repeat across states in 2005 and 2006"
+        )
+    raise UnsupportedAcsYear("request a supported annual file")
 
 
 def _real(value: Real, refusal: type[OpenPopulationError]) -> float:

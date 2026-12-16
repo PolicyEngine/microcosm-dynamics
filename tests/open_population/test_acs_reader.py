@@ -229,7 +229,7 @@ def test_order_of_refusals_on_a_missing_path(guarded_path):
     with pytest.raises(FiveYearFileRefused, match="FIVE_YEAR_FILE_REFUSED"):
         _request(path, b"", file_kind="five_year", year=0, concept_map=None)
     with pytest.raises(UnsupportedAcsYear, match="UNSUPPORTED_ACS_YEAR"):
-        _request(path, b"", year=2015, concept_map=None)
+        _request(path, b"", year=2020, concept_map=None)
     with pytest.raises(HoldoutReadRefused, match="HOLDOUT_READ_REFUSED"):
         _request(path, b"", year=2014, concept_map=None)
     with pytest.raises(InvalidConceptMap, match="year"):
@@ -243,9 +243,13 @@ def test_order_of_refusals_on_a_missing_path(guarded_path):
 def test_locked_scoring_reads_only_the_declared_holdout(
     tmp_path, guarded_path
 ):
-    assert ACS_YEARS == (2010, 2011, 2012, 2013, 2014)
-    assert ACS_HOLDOUT_GATES == {2014: frozenset({"gate_imm"})}
-    assert ACS_HOLDOUT_YEARS == frozenset({2014})
+    assert ACS_YEARS == (*range(2007, 2020), 2022)
+    assert ACS_HOLDOUT_GATES == {
+        2014: frozenset({"gate_imm"}),
+        2019: frozenset({"gate_pop", "gate_entrant_earn"}),
+        2022: frozenset(),
+    }
+    assert ACS_HOLDOUT_YEARS == frozenset({2014, 2019, 2022})
     assert REQUIRED_CONCEPTS == tuple(_COLUMNS)[:8]
     holdout = replace(_MAP, year=2014)
     with pytest.raises(HoldoutReadRefused):
@@ -274,10 +278,20 @@ def test_unrecognized_kind_is_a_named_value_error(guarded_path, kind):
 
 
 @pytest.mark.parametrize(
-    "year", [2009, 2015, 2013.0, "2013", True, pd.NA, 2**53 + 1]
+    "year", [2004, 2020, 2021, 2023, 2013.0, "2013", True, pd.NA, 2**53 + 1]
 )
 def test_invalid_year_before_map_or_file(guarded_path, year):
     with pytest.raises(UnsupportedAcsYear):
+        _request(guarded_path, b"", year=year, lock=_LOCK)
+
+
+@pytest.mark.parametrize("year", [2005, 2006])
+def test_state_local_household_numbers_refuse_before_access(
+    guarded_path, year
+):
+    with pytest.raises(
+        UnsupportedAcsYear, match="household numbers repeat across states"
+    ):
         _request(guarded_path, b"", year=year, lock=_LOCK)
 
 
@@ -1013,20 +1027,31 @@ def test_replicate_sum_can_overflow_before_cancellation(tmp_path, tail):
     assert estimate([large, -large, large, -large]) == (0, tail**2)
 
 
-@_CSV_SETTINGS
-@given(year=st.sampled_from(ACS_YEARS), locked=st.booleans())
+@pytest.mark.parametrize("year", ACS_YEARS)
+@pytest.mark.parametrize(
+    "gate", ["gate_imm", "gate_pop", "gate_entrant_earn", "unknown"]
+)
+@settings(_CSV_SETTINGS, max_examples=2)
+@given(locked=st.booleans())
 def test_file_closures_for_every_year_and_lock(
-    tmp_path, guarded_path, year, locked
+    tmp_path, guarded_path, year, gate, locked
 ):
     """Enforce docs/design/open_population.md:362 (§5.4) before access."""
     params = dict(
         year=year,
         concept_map=replace(_MAP, year=year),
-        lock=_LOCK if locked else None,
+        lock=replace(_LOCK, gate=gate) if locked else None,
     )
     with pytest.raises(FiveYearFileRefused):
         _request(guarded_path, b"", file_kind="five_year", **params)
-    if year == 2014 and not locked:
+    if (
+        year == 2022
+        or (year == 2014 and (not locked or gate != "gate_imm"))
+        or (
+            year == 2019
+            and (not locked or gate not in ("gate_pop", "gate_entrant_earn"))
+        )
+    ):
         with pytest.raises(HoldoutReadRefused):
             _request(guarded_path, b"", **params)
     else:
