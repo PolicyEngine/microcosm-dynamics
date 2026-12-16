@@ -46,6 +46,9 @@ from populace_dynamics.open_population.errors import OpenPopulationError
 
 _SOURCE = ConventionSource("toy calendar", ConventionStatus.INVENTED)
 _RULE = AttainedAgeRule(7, 19, 0.25, 0.125, _SOURCE)
+_ZERO_SHARES = AttainedAgeRule(
+    7, 1, 0, 0, ConventionSource("invented", ConventionStatus.INVENTED)
+)
 _BIG = 2**53
 _MAX = 2**63 - 1
 _TINY = np.nextafter(0.0, 1.0)
@@ -88,6 +91,20 @@ def _family():
             (8, 7, "other_member", "married"),
         ]
     )
+
+
+def _couple_links():
+    people = pd.DataFrame(
+        {
+            "household": ["ab", "ab"],
+            "person_number": ["x", "y"],
+            "relationship": [_HEAD, "spouse"],
+            "marital_status": ["married"] * 2,
+        }
+    )
+    links = household_links(people)
+    assert links.spouse_row.tolist() == [1, 0]
+    return links
 
 
 def _expected(records):
@@ -262,6 +279,22 @@ def test_person_numbers_sort_exactly_with_text_and_unsigned_keys():
         [np.uint64(_BIG + 1), np.int64(_BIG), 0, 0, 1], dtype=object
     )
     assert_frame_equal(household_links(people), text)
+
+
+@settings(max_examples=8, deadline=None, derandomize=True)
+@example(positive=1, negative=-1)
+@given(positive=st.integers(1, _MAX), negative=st.integers(-_MAX - 1, -1))
+def test_negative_parent_number_sorts_before_positive(positive, negative):
+    people = pd.DataFrame(
+        {
+            "household": [1] * 3,
+            "relationship": [_HEAD, "parent", "parent"],
+            "marital_status": ["married"] * 3,
+            "person_number": [0, positive, negative],
+        }
+    )
+    head = household_links(people).iloc[0]
+    assert (head.parent_row, head.second_parent_row) == (2, 1)
 
 
 @pytest.mark.parametrize("kind", ["i8", "u8"])
@@ -482,6 +515,14 @@ def test_mixed_labels_preserve_exact_units(container):
     )
 
 
+@settings(max_examples=8, deadline=None, derandomize=True)
+@example(label=-1)
+@given(label=st.integers(-_MAX - 1, -1))
+def test_integer_unit_labels_do_not_wrap_at_64_bits(label):
+    result = restrict_links(_couple_links(), [label, label + 2**64])
+    assert result.spouse_row.isna().tolist() == [True, True]
+
+
 def test_signed_unsigned_boundary_and_nullable_units():
     links = household_links(_family())
     signed, unsigned = np.int64(_MAX), np.uint64(_MAX + 1)
@@ -629,6 +670,22 @@ def test_neighboring_unit_labels_stay_apart(units):
     assert restrict_links(links, units).spouse_row.isna().all()
 
 
+@settings(max_examples=8, deadline=None, derandomize=True)
+@example(label="x")
+@given(label=st.text(alphabet="abcdefghijklmnopqrstuvwxyz", min_size=1))
+def test_unit_labels_are_case_sensitive(label):
+    result = restrict_links(_couple_links(), [label, label.upper()])
+    assert result.spouse_row.isna().tolist() == [True, True]
+
+
+@settings(max_examples=3, deadline=None, derandomize=True)
+@example(dtype=None)
+@given(dtype=st.sampled_from([np.float16, np.float32, np.float64]))
+def test_all_nan_float_labels_drop_everyone(dtype):
+    labels = np.full(2, np.nan, dtype=dtype)
+    assert restrict_links(_couple_links(), labels).empty
+
+
 @pytest.mark.parametrize("dtype", ["datetime64[ns]", "timedelta64[ns]"])
 def test_missing_temporal_labels_drop_but_values_are_not_integers(dtype):
     links = household_links(_family())
@@ -658,6 +715,25 @@ def test_empty_inputs_and_dropping_everyone():
     )
     ages = attained_ages([], _RULE, year=0, seed=0)
     assert ages.shape == (0,) and ages.dtype == np.int64
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@example(width=1)
+@given(width=st.integers(1, 4))
+def test_attained_ages_refuses_empty_2d_pandas_array(width):
+    empty = pd.array([], dtype="string").reshape(0, width)
+    with pytest.raises(InvalidAttainedAges):
+        attained_ages(empty, _ZERO_SHARES, year=1, seed=1)
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@example(width=1)
+@given(width=st.integers(1, 4))
+def test_restrict_links_refuses_empty_2d_pandas_array(width):
+    links = _couple_links().iloc[:0]
+    empty = pd.array([], dtype="string").reshape(0, width)
+    with pytest.raises(InvalidUnit):
+        restrict_links(links, empty)
 
 
 def _restricted(links, labels):
@@ -1177,6 +1253,17 @@ def test_upper_share_is_compared_exactly_at_its_threshold(seed, step):
     rule = replace(_RULE, younger_share=0, older_share=older)
     reaches = Fraction(draw) + Fraction(older) >= 1
     assert attained_ages([40], rule, year=2011, seed=seed)[0] == 40 + reaches
+
+
+@settings(max_examples=8, deadline=None, derandomize=True)
+@example(ages=[3, 5])
+@given(
+    ages=st.lists(st.integers(0, _MAX), min_size=2, max_size=8, unique=True)
+)
+def test_zero_shares_preserve_series_row_order(ages):
+    series = pd.Series(ages, index=list(reversed(range(len(ages)))))
+    result = attained_ages(series, _ZERO_SHARES, year=1, seed=1)
+    assert result.tolist() == ages
 
 
 @settings(max_examples=45, deadline=None, derandomize=True)
