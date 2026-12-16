@@ -22,6 +22,7 @@ from populace_dynamics.engine.accounting import PopulationEventKind
 from populace_dynamics.engine.entrant_schedule import (
     _OWNED_COLUMNS,
     ENTRY_KIND_IMMIGRANT,
+    EntrantSchedule,
     build_entrant_schedule,
 )
 from populace_dynamics.engine.loop import (
@@ -568,6 +569,78 @@ def test_exact_links_requires_a_frame_with_unique_string_columns():
             exact_links(malformed)
 
 
+@pytest.mark.parametrize("dtype", ["int64", "uint64"])
+@pytest.mark.parametrize("entrance", ["opening", "frames", "builder", "built"])
+def test_sparse_links_stay_exact_when_rows_need_sorting(entrance, dtype):
+    """Pandas can turn a sparse column into floats as it reorders rows."""
+    low = BIG - 1
+    people = _roster(
+        {low: low + 2, BIG: BIG + 2, low + 2: low, BIG + 2: BIG, BIG + 3: None}
+    )
+    plain = people.iloc[::-1].reset_index(drop=True).assign(year=START + 1)
+    stored = plain.assign(spouse_person_id=_sparse(plain[LINK], dtype))
+    original = stored.copy()
+    exits = {low: (START + 2, DEATH), BIG: (START + 2, MOVE)}
+    single = _roster({low - 1: None})
+
+    def project(frame):
+        if entrance == "opening":
+            return _run(frame.assign(year=START), exits)
+        frames = {START + 2: frame}
+
+        def build(allocator):
+            assert set(allocator.allocate(5)) == set(frame["person_id"])
+            if entrance == "builder":
+                return frames
+            return EntrantSchedule(frames, {}, {})
+
+        return run_gate(
+            single,
+            _modules(pd.concat([single, frame[["person_id"]]]), exits),
+            GateRunRequest(START + 3),
+            emigration_hazard=_hazard(exits),
+            **(
+                {"scheduled_entries": frames}
+                if entrance == "frames"
+                else {"schedule_builder": build}
+            ),
+        )
+
+    expected, actual = project(plain), project(stored)
+    assert actual.events == expected.events
+    for left, right in zip(
+        actual.projection.slices, expected.projection.slices, strict=True
+    ):
+        assert _link_values(left) == _link_values(right)
+    held = actual.projection.slices[-1].set_index("person_id")
+    assert _integer(held.at[low + 2, LATE]) == low
+    assert _integer(held.at[BIG + 2, ABROAD]) == BIG
+    assert_frame_equal(stored, original, check_exact=True)
+
+
+@pytest.mark.parametrize("entries", [[], {START + 1: "not a frame"}])
+def test_malformed_schedules_keep_their_own_refusals(entries):
+    frame = _roster({1: 2, 2: 1})
+    for given_as in (
+        {"scheduled_entries": entries},
+        {"schedule_builder": lambda allocator: entries},
+    ):
+        with pytest.raises(TypeError, match="scheduled entries must be"):
+            run_gate(
+                frame,
+                _modules(frame, {}),
+                GateRunRequest(START + 1),
+                **given_as,
+            )
+    with pytest.raises(TypeError, match="scheduled entries must be"):
+        run_gate(
+            frame,
+            _modules(frame, {}),
+            GateRunRequest(START + 1),
+            scheduled_entries=EntrantSchedule({}, {}, {}),
+        )
+
+
 def _neighbors(live=BIG):
     return _roster({1: live, 2: live - 1, 5: 6, 6: 5, live - 1: 2, live: 1})
 
@@ -688,6 +761,7 @@ def _link_values(stock):
     return {
         name: [None if pd.isna(v) else _integer(v) for v in stock[name]]
         for name in ("person_id", "year", *LINK_FIELDS)
+        if name in stock
     }
 
 
@@ -901,9 +975,14 @@ def test_off_and_zero_match_bare_closed_run(deaths, draw):
 
 
 @settings(max_examples=6, deadline=None, derandomize=True)
-@given(order=st.permutations(range(10)), draw=st.integers(0, 100))
-@example(order=list(reversed(range(10))), draw=11)
-def test_same_draw_replays_after_permutation(order, draw):
+@given(
+    order=st.permutations(range(10)),
+    draw=st.integers(0, 100),
+    sparse=st.booleans(),
+)
+@example(order=list(reversed(range(10))), draw=11, sparse=False)
+@example(order=list(reversed(range(10))), draw=11, sparse=True)
+def test_same_draw_replays_after_permutation(order, draw, sparse):
     frame = _couples()
     modules = _modules(frame, {2: (START + 1, DEATH)})
 
@@ -917,7 +996,10 @@ def test_same_draw_replays_after_permutation(order, draw):
 
     first = project(frame)
     _assert_same(first, project(frame))
-    _assert_same(first, project(frame.iloc[list(order)]))
+    moved = frame.iloc[list(order)].reset_index(drop=True)
+    if sparse:
+        moved[LINK] = _sparse(moved[LINK], "int64")
+    _assert_same(first, project(moved))
 
 
 @settings(max_examples=6, deadline=None, derandomize=True)

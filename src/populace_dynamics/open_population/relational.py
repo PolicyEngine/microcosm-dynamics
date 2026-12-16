@@ -7,7 +7,8 @@ test. The loop carries fertility's frame forward (``engine/loop.py:309–322``),
 so give fertility the same update before it reads the roster.
 
 For ExitAwareMaritalStep itself, check marital IDs and years on the opening
-roster and every entrant before the loop joins them (engine/loop.py:281–286).
+roster and every entrant before the harness sorts their rows and the loop
+joins them (engine/loop.py:281–286).
 Check fertility's result in the birth year too. Refuse nonmissing floats
 and other invalid values even without a hazard or any departures. OP1
 already rejects float person_id values (engine/accounting.py:560–606).

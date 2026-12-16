@@ -267,6 +267,31 @@ class _AdapterStreams:
         return bound
 
 
+def _exact_cohorts(frames: object) -> object:
+    """Prepare each cohort's links before schedule.py sorts its rows.
+
+    Pass anything malformed through, so schedule.py names what is wrong.
+    """
+    if not isinstance(frames, Mapping):
+        return frames
+    return {
+        year: exact_links(frame) if isinstance(frame, pd.DataFrame) else frame
+        for year, frame in frames.items()
+    }
+
+
+def _exact_builder(build: Callable) -> Callable:
+    """Prepare the cohorts of either schedule a builder can return."""
+
+    def prepared(allocator):
+        built = build(allocator)
+        return _exact_cohorts(
+            built.frames if isinstance(built, EntrantSchedule) else built
+        )
+
+    return prepared
+
+
 def _project(
     initial_slice: pd.DataFrame,
     modules: PeriodModules,
@@ -292,7 +317,9 @@ def _project(
     """Wrap the sealed loop and reconcile every transition (design §§5.4, 7).
 
     Only ExitAwareMaritalStep itself gets link preparation and binding.
-    A hazard requires that exact class or no_marital_transitions.
+    Prepare links before any sort or join, because pandas can turn a
+    reordered sparse column into floats. A hazard requires that exact class
+    or no_marital_transitions.
 
     ``rng_streams`` picks the class behind every slot's
     ``context.rng_registry``; the projection is identical either way.
@@ -309,6 +336,12 @@ def _project(
     ProjectionEngine._validate_slice(current, "initialized initial_slice")
     if set(current["person_id"]) != set(initial_slice["person_id"]):
         raise AccountingIdentityError("initializer changed the starting IDs")
+    exact = type(modules.marital_core) is ExitAwareMaritalStep
+    if exact:
+        current = exact_links(current)
+        scheduled_entries = _exact_cohorts(scheduled_entries)
+        if schedule_builder is not None:
+            schedule_builder = _exact_builder(schedule_builder)
     # Match engine/loop.py:284–286, which canonicalizes years with entrants.
     current = current.sort_values("person_id", kind="stable").reset_index(
         drop=True
@@ -341,11 +374,7 @@ def _project(
     exit_step = _ExitAdapter(modules.mortality, ledger, emigration_hazard)
     marital_core = modules.marital_core
     fertility = modules.fertility
-    if type(marital_core) is ExitAwareMaritalStep:
-        current = exact_links(current)
-        entries = shared[SCHEDULED_ENTRIES_KEY]
-        for year, cohort in entries.items():
-            entries[year] = exact_links(cohort)
+    if exact:
         marital_core = marital_core.bind(ledger)
         fertility = marital_core.adopting(fertility)
     transitions: list[AnnualTransition] = []
