@@ -370,7 +370,8 @@ The COLAs are the ones paid in the effective month. SSA paid the December
 1999 COLA at 2.4% until July 2001 and at the corrected 2.5% from then
 (RS 00601.122 A), so a recomputation effective from December 1999 through
 June 2001 is tested on 2.4%. The COLA history the caller supplies holds the
-corrected rate, and the eligibility-level PIA carried forward is unchanged.
+corrected rate, so only a December 1999 rate of 2.5% is swapped; an invented
+rate stands as given. The eligibility-level PIA carried forward is unchanged.
 
 An ordinary recomputation takes effect in January after the earnings year.
 Death-year earnings take effect in the death month when death is at or
@@ -552,7 +553,7 @@ Each row has a Hypothesis property test beside the example tests.
 | Refusals retain every row and weight and block a PIA target | `test_refusals_retained_in_weighted_denominator` |
 | Invalid histories are never counted as coverage gaps | `test_input_error_is_never_classified_as_coverage` |
 | Death-month effectiveness excludes later COLAs | `test_death_effective_month_excludes_later_cola` |
-| A recomputation effective December 1999 through June 2001 is tested on the 2.4% December 1999 COLA then paid | `test_december_1999_cola_as_paid_decides_the_dollar_test`, `test_the_1999_cola_as_paid_ends_with_june_2001` |
+| A recomputation effective December 1999 through June 2001 is tested on the 2.4% December 1999 COLA then paid; only a history's corrected 2.5% is swapped | `test_december_1999_cola_as_paid_decides_the_dollar_test`, `test_the_1999_cola_as_paid_ends_with_june_2001`, `test_only_the_corrected_1999_cola_is_swapped` |
 
 Exact ARF comparisons against G have zero tolerance. Published-source
 parameters are reused rather than fit. Deliberate rule mutations and their

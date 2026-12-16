@@ -242,6 +242,35 @@ def test_december_1999_cola_as_paid_decides_the_dollar_test(
 
 
 @pytest.mark.parametrize(
+    "rate, tested, applied",
+    [
+        ("2.4", ("110.50", "111.50"), True),
+        ("2.5", ("110.50", "111.50"), True),
+        ("0", ("108.00", "108.90"), False),
+        ("3", ("111.20", "112.10"), False),
+    ],
+)
+def test_only_the_corrected_1999_cola_is_swapped(rate, tested, applied):
+    """The $8,200 worker above, effective January 2000.
+
+    The corrected 2.5% is tested at the 2.4% then paid, and 2.4% itself
+    gives the same. An invented rate stands as given: 0% leaves 108.00 and
+    108.90, and 3% gives 111.20 and 112.10, each +$0.90 and refused.
+    """
+    original, history = early_worker(1999, 1989, 1997)
+    history.update({1998: 8200, 1999: 420})
+    colas = HISTORICAL_COLAS | {1999: F(rate)}
+    result = r.annual_recomputation(
+        original, history, 1999, F("108.00"), PARAMS, colas
+    )
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == tuple(
+        F(amount) for amount in tested
+    )
+    assert decision.applied is applied
+
+
+@pytest.mark.parametrize(
     "death, tested",
     [
         (YearMonth(2001, 6), ("96.40", "106.30")),

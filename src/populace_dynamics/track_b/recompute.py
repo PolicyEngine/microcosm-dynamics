@@ -21,8 +21,8 @@ Each COLA is dime-floored using G's helper. RS 00605.501A settles the $1
 rule of 415(f)(4): compare the actual PIAs AFTER every COLA through the
 effective month, never whole-dollar benefits or eligibility-year PIAs.
 Those COLAs are the ones paid in the effective month: before July 2001,
-December 1999's is the 2.4% then paid, not the corrected 2.5% the caller's
-history holds (RS 00601.122 A).
+a history that holds December 1999's corrected 2.5% is tested on the 2.4%
+then paid (RS 00601.122 A). Any other rate is taken as given.
 Ordinary effectiveness is January following the earnings year; death-year
 earnings take effect in the month of death (415(f)(2)(D), CFR 404.282).
 The December processing described in Publication 05-10069 is not an
@@ -622,21 +622,25 @@ def _colas(
 # July 2001. RS 00605.501 A takes the $1 test "after considering all
 # applicable COLAs up to the effective date", so a recomputation effective
 # from December 1999 through June 2001 is tested on the 2.4% then paid.
-# ``december_cola_percent`` holds the rates SSA applies from July 2001.
+# ``december_cola_percent`` holds the rates SSA applies from July 2001, so
+# only its corrected 2.5% is swapped; an invented rate stands as given.
 _DECEMBER_1999_COLA_AS_PAID = Fraction(24, 10)
+_DECEMBER_1999_COLA_CORRECTED = Fraction(25, 10)
 _AS_PAID_1999_MONTHS = ((1999, 12), (2001, 6))
 
 
 def _colas_as_paid(
     colas: tuple[Fraction, ...], eligibility_year: int, month: YearMonth
 ) -> tuple[Fraction, ...]:
-    """The COLAs paid in ``month``: 1999's at 2.4% before July 2001."""
+    """The COLAs paid in ``month``: 1999's 2.5% at 2.4% before July 2001."""
     first, last = _AS_PAID_1999_MONTHS
     if eligibility_year > 1999 or not (
         first <= (month.year, month.month) <= last
     ):
         return colas
     index = 1999 - eligibility_year
+    if colas[index] != _DECEMBER_1999_COLA_CORRECTED:
+        return colas
     return colas[:index] + (_DECEMBER_1999_COLA_AS_PAID,) + colas[index + 1 :]
 
 
