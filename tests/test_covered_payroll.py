@@ -750,6 +750,18 @@ def test_annual_missing_parameters_before_computation(monkeypatch):
     compute.assert_not_called()
 
 
+def test_annual_missing_parameters_lists_each_year_once_in_order():
+    wages = [component(2, "covered_wage")]
+    people = [
+        person(wages, person_id="INVENTED first", year=2032),
+        person(wages, person_id="INVENTED second", year=2031),
+        person(wages, person_id="INVENTED third", year=2032),
+    ]
+    with pytest.raises(PayrollInputError) as exc:
+        build_annual_payroll(people, {})
+    assert str(exc.value) == "missing parameters for years [2031, 2032]"
+
+
 def test_annual_self_employment_only():
     # INVENTED: 1/2 * 40000 * 1/10 * 3/2 = 3000 contribution cents.
     source = person(
