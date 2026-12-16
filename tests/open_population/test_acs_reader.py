@@ -23,6 +23,7 @@ from pandas.testing import assert_frame_equal
 
 from populace_dynamics.open_population import acs_reader as reader
 from populace_dynamics.open_population.acs_reader import (
+    ACS_HOLDOUT_GATES,
     ACS_HOLDOUT_YEARS,
     ACS_YEARS,
     REQUIRED_CONCEPTS,
@@ -51,7 +52,7 @@ from populace_dynamics.open_population.errors import ControlSourceUnavailable
 _INVENTED = ConventionSource("toy map", ConventionStatus.INVENTED)
 _FROZEN = ConventionSource("toy lock", ConventionStatus.FROZEN)
 _DESIGN = ReplicateDesign(2, 0.375, _INVENTED)
-_LOCK = ScoringLock("toy gate", "a" * 64, _FROZEN)
+_LOCK = ScoringLock("gate_imm", "a" * 64, _FROZEN)
 _COLUMNS = {
     "household": "nest",
     "person_number": "twig",
@@ -243,6 +244,7 @@ def test_locked_scoring_reads_only_the_declared_holdout(
     tmp_path, guarded_path
 ):
     assert ACS_YEARS == (2010, 2011, 2012, 2013, 2014)
+    assert ACS_HOLDOUT_GATES == {2014: frozenset({"gate_imm"})}
     assert ACS_HOLDOUT_YEARS == frozenset({2014})
     assert REQUIRED_CONCEPTS == tuple(_COLUMNS)[:8]
     holdout = replace(_MAP, year=2014)
@@ -283,6 +285,16 @@ def test_invalid_year_before_map_or_file(guarded_path, year):
 def test_only_a_scoring_lock_opens_the_holdout(guarded_path, lock):
     with pytest.raises(HoldoutReadRefused):
         _request(guarded_path, b"", year=2014, lock=lock)
+
+
+@pytest.mark.parametrize(
+    "gate", ("gate_pop", "gate_im", "gate_imm2", "GATE_IMM", " gate_imm")
+)
+def test_another_gates_lock_cannot_open_the_holdout(guarded_path, gate):
+    lock = replace(_LOCK, gate=gate)
+    holdout = replace(_MAP, year=2014)
+    with pytest.raises(HoldoutReadRefused, match="does not score"):
+        _request(guarded_path, b"", year=2014, concept_map=holdout, lock=lock)
 
 
 def test_empty_lock_cannot_open_the_holdout(guarded_path):

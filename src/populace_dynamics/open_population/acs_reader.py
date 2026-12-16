@@ -4,9 +4,11 @@ Implement docs/design/open_population.md:163,165,186,299,302 (§§3–4),
 :362 (§5.4), :446 (§7) and :471 (§8), approved in ruling d1925.
 Callers declare the year and file kind truthfully, supply the capture's
 SHA-256, concept map and replicate design, and use a frozen scoring lock
-only for scoring. We check these declarations and the bytes. The caller
-owns the registration, lock authenticity and one-shot scoring. This reader
-accepts no callbacks and assumes ordinary, stable inputs and local paths.
+only for scoring. A held-out year opens only for a lock that names one of
+its own gates in ACS_HOLDOUT_GATES. We check these declarations and the
+bytes. The caller owns the registration, lock authenticity and one-shot
+scoring. This reader accepts no callbacks and assumes ordinary, stable
+inputs and local paths.
 
 Use rectangular UTF-8 CSV with unique named columns. Each field, including
 an undeclared one, may contain up to csv.field_size_limit() characters.
@@ -55,7 +57,10 @@ from populace_dynamics.open_population.errors import (
 )
 
 ACS_YEARS = (2010, 2011, 2012, 2013, 2014)
-ACS_HOLDOUT_YEARS = frozenset({2014})
+ACS_HOLDOUT_GATES: Mapping[int, frozenset[str]] = MappingProxyType(
+    {2014: frozenset({"gate_imm"})}
+)
+ACS_HOLDOUT_YEARS = frozenset(ACS_HOLDOUT_GATES)
 REQUIRED_CONCEPTS = (
     "household",
     "person_number",
@@ -487,6 +492,10 @@ def read_acs_year(
             lock._validate()
         except AttributeError as exc:
             raise HoldoutReadRefused("incomplete scoring lock") from exc
+        if year in ACS_HOLDOUT_YEARS and (
+            lock.gate not in ACS_HOLDOUT_GATES[year]
+        ):
+            raise HoldoutReadRefused("this gate does not score the holdout")
     if type(concept_map) is not ConceptMap or concept_map.year != year:
         raise InvalidConceptMap("supply the requested year's map")
     if not set(REQUIRED_CONCEPTS).issubset(concept_map.columns):
