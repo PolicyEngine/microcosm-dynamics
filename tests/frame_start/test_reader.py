@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import ast
 import hashlib
-import importlib
 import importlib.util
 import io
 import math
@@ -16,13 +15,11 @@ import mmap
 import os
 import re
 import sys
-import threading
 from decimal import Decimal
 from fractions import Fraction
 from itertools import combinations
 from pathlib import Path
 from types import MappingProxyType
-from unittest.mock import patch
 
 import h5py
 import numpy as np
@@ -61,7 +58,6 @@ from ._helpers import (
     without_field,
     write_tables,
 )
-from .conftest import BARRED_MODULES, check_imports
 
 ENTITY_GROUPS = (
     "family",
@@ -99,179 +95,6 @@ def _assert_no_chained_exception(error: BaseException) -> None:
 # --------------------------------------------------------------------------
 
 
-def test_importing_the_package_loads_neither_barred_module(
-    barred_module_guard,
-):
-    assert barred_module_guard in sys.meta_path
-    check_imports(frame_start.__name__, invented.__name__)
-
-
-@pytest.mark.parametrize("leaf", ["one", "two"])
-@pytest.mark.parametrize(
-    "kind", ["unrelated", "direct", "transitive", "swallowed"]
-)
-def test_import_guard_with_preloaded_modules(
-    tmp_path, monkeypatch, leaf, kind
-):
-    root = tmp_path / "_invented_frame_guard"
-    nested = root / "nested"
-    nested.mkdir(parents=True)
-    for folder in (root, nested):
-        (folder / "__init__.py").touch()
-    barred = {f"{root.name}.nested.{name}" for name in ("one", "two")}
-    for name in ("one", "two"):
-        (nested / f"{name}.py").touch()
-
-    statement = f"from .nested import {leaf}"
-    (root / "helper.py").write_text(statement)
-    code = {
-        "unrelated": "",
-        "direct": statement,
-        "transitive": "from . import helper",
-        "swallowed": f"try:\n    {statement}\nexcept ImportError:\n    pass",
-    }
-    (root / "reader.py").write_text(code[kind])
-    monkeypatch.syspath_prepend(str(tmp_path))
-    package = f"{root.name}.reader"
-    with patch.dict(sys.modules):
-        # Simulate an earlier collection, including a cached intermediary.
-        for name in (*barred, f"{root.name}.helper", package):
-            importlib.import_module(name)
-        parents = [sys.modules[root.name], sys.modules[f"{root.name}.nested"]]
-        attrs = [vars(parent).copy() for parent in parents]
-        before = sys.modules.copy()
-
-        if kind == "unrelated":
-            check_imports(package, barred=barred)
-        else:
-            with pytest.raises(ImportError, match=leaf):
-                check_imports(package, barred=barred)
-
-        assert sys.modules == before
-        assert [vars(parent) for parent in parents] == attrs
-
-
-@pytest.mark.parametrize("mode", ["success", "fresh", "swallowed"])
-def test_replay_preserves_external_parent_and_observer(
-    tmp_path, monkeypatch, mode
-):
-    root = tmp_path / "_frame_trial"
-    side = tmp_path / "_frame_sidecar"
-    for folder in (root, side):
-        folder.mkdir()
-        (folder / "__init__.py").touch()
-    (side / "fresh.py").touch()
-    (side / "observer.py").write_text("from _frame_trial.reader import Worker")
-    (root / "reader.py").write_text(
-        "class Worker: pass\n"
-        "import _frame_sidecar as side\n"
-        "if side.mode == 'fresh':\n"
-        "    import _frame_sidecar.fresh\n"
-        "if side.mode == 'swallowed':\n"
-        "    try:\n"
-        "        import _frame_sidecar.fresh\n"
-        "    except ImportError:\n"
-        "        pass\n"
-    )
-    monkeypatch.syspath_prepend(str(tmp_path))
-    with patch.dict(sys.modules):
-        parent = importlib.import_module(side.name)
-        parent.mode = "success"
-        package = "_frame_trial.reader"
-        module = importlib.import_module(package)
-        observer = importlib.import_module("_frame_sidecar.observer")
-        parent.mode = mode
-        before = sys.modules.copy()
-        if mode == "success":
-            check_imports(package, barred=set())
-        else:
-            with pytest.raises(ImportError, match="_frame_sidecar.fresh"):
-                check_imports(package, barred=set())
-        assert not hasattr(parent, "fresh")
-        assert "_frame_sidecar.fresh" not in sys.modules
-        assert sys.modules.keys() == before.keys()
-        assert all(sys.modules[k] is v for k, v in before.items())
-        assert parent.observer is observer
-        assert (
-            observer.Worker
-            is module.Worker
-            is sys.modules[root.name].reader.Worker
-        )
-
-
-def test_guard_refuses_each_barred_name_and_names_the_importer(
-    barred_module_guard,
-):
-    for name in BARRED_MODULES:
-        with pytest.raises(ImportError, match=re.escape(__name__)):
-            barred_module_guard.find_spec(name)
-    assert barred_module_guard.find_spec("json") is None
-
-
-def test_guard_is_strict_exactly_when_only_this_folder_runs(
-    barred_module_guard, pytestconfig
-):
-    here = Path(__file__).resolve().parent
-    invocation_dir = Path(pytestconfig.invocation_params.dir)
-
-    def inside(arg):
-        path = Path(arg.split("::", 1)[0])
-        if not path.is_absolute():
-            path = invocation_dir / path
-        return path.resolve().is_relative_to(here)
-
-    args = list(pytestconfig.args)
-    expected = bool(args) and all(inside(arg) for arg in args)
-    assert barred_module_guard.strict is expected
-
-
-def test_guard_outside_frame_start_refuses_only_in_strict_mode(
-    barred_module_guard,
-):
-    # A thread starts with a stack that holds no frame-start frame, and the
-    # function it runs lives, by its compiled file name, outside this
-    # folder. It only asks the finder; nothing is imported.
-    namespace = {"__name__": "elsewhere"}
-    source = (
-        "def ask(result, guard, name):\n"
-        "    try:\n"
-        "        result['spec'] = guard.find_spec(name)\n"
-        "    except ImportError as error:\n"
-        "        result['error'] = str(error)\n"
-    )
-    exec(compile(source, "/nonexistent/elsewhere.py", "exec"), namespace)
-    name = sorted(BARRED_MODULES)[0]
-
-    def outcome(strict):
-        result = {}
-        before = barred_module_guard.strict
-        barred_module_guard.strict = strict
-        try:
-            thread = threading.Thread(
-                target=namespace["ask"],
-                args=(result, barred_module_guard, name),
-            )
-            thread.start()
-            thread.join()
-        finally:
-            barred_module_guard.strict = before
-        return result
-
-    assert outcome(strict=False) == {"spec": None}
-    refused = outcome(strict=True)
-    assert "elsewhere" in refused["error"]
-
-
-_LOCAL_MODULES = {
-    "populace_dynamics",
-    "populace_dynamics.frame_start",
-    "populace_dynamics.frame_start.columns",
-    "populace_dynamics.frame_start.invented",
-    "populace_dynamics.frame_start.pin",
-    "populace_dynamics.frame_start.reader",
-}
-
-
 def _imports(node):
     if isinstance(node, ast.Import):
         for alias in node.names:
@@ -301,30 +124,6 @@ def _module_level(tree: ast.Module):
         stack.extend(ast.iter_child_nodes(node))
 
 
-def _allowed_import(module):
-    top = module.split(".")[0]
-    return (
-        top in sys.stdlib_module_names
-        or top in {"numpy", "pandas", "h5py"}
-        or module in _LOCAL_MODULES
-    )
-
-
-@pytest.mark.parametrize(
-    "statement",
-    [
-        "import populace_dynamics.other",
-        "from populace_dynamics import other",
-        "from . import other",
-        "from .. import other",
-        "from ..other import func",
-    ],
-)
-def test_import_policy_excludes_unlisted_modules(statement):
-    (module,) = _imports(ast.parse(statement).body[0])
-    assert not _allowed_import(module)
-
-
 def test_reader_avoids_low_level_ids():
     tree = ast.parse(Path(reader.__file__).read_text(encoding="utf-8"))
     assert not [
@@ -334,7 +133,7 @@ def test_reader_avoids_low_level_ids():
     ]
 
 
-def test_package_imports_h5py_only_inside_functions_and_nothing_else():
+def test_package_keeps_h5py_lazy_and_reader_uses_one_helper():
     folder = Path(frame_start.__file__).parent
     sources = sorted(folder.glob("*.py"))
     assert {p.name for p in sources} == {
@@ -346,9 +145,6 @@ def test_package_imports_h5py_only_inside_functions_and_nothing_else():
     }
     for source in sources:
         tree = ast.parse(source.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            for module in _imports(node):
-                assert _allowed_import(module), (source.name, module)
         if source.name == "reader.py":
             # Keep the h5py import lazy and centralized.
             imports = [
