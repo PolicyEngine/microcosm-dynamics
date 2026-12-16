@@ -1122,12 +1122,16 @@ masses, then apply §4’s common `W(a) = N_all(a)` to both sides.
   Run the same column-normalized SVD test on each retained NHIS Poisson
   fit and each ordered logit, with these designs.
   - *NHIS Poisson.* One row per single age and category with positive
-    at-risk time, after §4.5 omits event-free ages. Its mass is the
-    survey-weighted person-years in that cell. The columns are the age
-    intercepts and the fit's category indicators (education and race
-    main effects in JR-E). Category support is §4.5's band rule alone.
-    An age where one category has no at-risk time stays in, and its own
-    intercept absorbs it.
+    at-risk time, after §4.5 omits event-free ages. In JR-E a row is a
+    single age, education and race. Its mass is the survey-weighted
+    person-years in that cell. The columns are the age intercepts and
+    every other term in that fit: its category indicators, or JR-E's
+    six education and race main effects. JR-E's 65+ diagnostic adds the
+    nine products to its own columns. If only the diagnostic's design
+    fails, only the diagnostic is lost (§9.3). Category support is
+    §4.5's band rule alone. An age with at-risk time in only one cell
+    stays in, and its own intercept absorbs it. An age that lacks some
+    other cell stays in too, and its remaining cells inform the fit.
   - *Ordered logit.* One row per single age, education, race and cut
     `k` with a positive total weight. Its mass is that weight, summed
     over quintiles. The columns are the age's four cut points `c_k(a)`
@@ -3082,10 +3086,15 @@ percentages in Study 129's text, and the TR 2026 example values in
 `life_table.py`'s docstring. None of those appears in this record
 either.
 
-The table shows 15 source files opened and eight unopened, besides the
-two inventories. The first job's report says 17 opened and eight only
-hashed, plus the two inventories. Its 17 appears to count the
-inventories twice.
+The table's 25 names are exactly the files in `S` that the first job's
+brief let it open: two inventories, 15 files it read in part or in full
+and eight it left unopened. The brief is
+`builds/sm2-freeze-brief-20261101.md` in the lane's evidence folder,
+SHA-256 `9f183311c08d529d7962eab609eac7896ba0f9a8b4b02dbe465adac387716775`.
+The job's report says it opened 17 and only hashed eight, plus the two
+inventories. Nothing explains the other two, so count all 25 as read in
+full. The report says it opened them by exact name, and it names no
+other file in `S`.
 
 ### 13.4 Documents this job fetched
 
@@ -3614,7 +3623,7 @@ did not run other mutations or implement §11.7's prospective suite.
 
 ### 13.10 Lane revision, 15 and 16 December 2026
 
-The lane session (Claude) made two small revisions after round 4.
+The lane session (Claude) made three small revisions after round 4.
 
 - **15 December.** It corrected one page citation in §10. The round 4
   report therefore gives the hash of the file before that change.
@@ -3623,6 +3632,10 @@ The lane session (Claude) made two small revisions after round 4.
   of the comparisons and the controlling merge. §6.3, §10 and §11.1 now
   settle them. A values scan found no carried-over value and asked for
   a complete source inventory, so §§13.3, 13.6 and 13.9 now give one.
+- **16 December, after a second check.** It found that §6.3's rank test
+  left out JR-E's joint rows and its diagnostic's products. It also found
+  that three statements in the inventory lacked evidence. §6.3, §13.3 and
+  the next paragraphs now answer it.
 
 The lane read this record, the two reports, the job reports and the
 bundle's checksum list for this. It also collected the four test modules
@@ -3632,10 +3645,38 @@ suite's shared `conftest.py`. None is under `src/populace_dynamics/bridge/`.
 The list is `builds/sm2-fix-r4-revision/test-imports-31c505c0.txt` in the
 lane's evidence folder, SHA-256
 `bc2f391e531399105789de053d8a98569ab3a4896913d70aaec80eda6d56a2c3`.
-Round 1 ran the same tests at an earlier commit, so its list may differ.
-A script compared the numbers in `life_table.py`'s docstring
-and comments with this record. Only the half-year constant and the rate
-base of 100,000 match.
+
+**What round 1's test run opened.** Round 1 ran the same code. From its
+starting commit, `2a5617e7`, to `31c505c0`, this record is the only file
+that changed. The lane ran the four modules at `31c505c0` and logged each
+file Python opened. All 116 tests passed, and they started no other
+process. Outside its virtual environment, the run opened those 141 files
+and `pyproject.toml` in the repository, and nothing else there. The clone
+was a partial checkout, so the log also names what the run looked for and
+didn't find. Besides pytest's own searches for its settings, that was two
+paths the repository doesn't hold at `31c505c0` either: `odr` and an
+installed package's `entry_points.txt`.
+
+The log can't see a file that a compiled library opens by itself. So the
+lane ran the tests again with the kernel set to kill the run if it read
+any other repository file, and all 116 passed. In four further runs the
+lane took one file off the list, a different one each time, and the
+kernel killed each run. In the same folder:
+
+```text
+58a19374fdea48bbc9ea33e15e60887da7047a2f1e9a53a2ed27e6d3b1197a3f  test-opens-31c505c0.txt
+a8724789782f633efc6c5f29becad5fcfc99a5a490ef9fea1902bd44b327a7b4  trace_opens.py
+031f2c5d9c1832d263aeb6f0159416552524a6569d7edb52e6885789b5173a71  limit_reads.py
+```
+
+**`life_table.py`'s numbers.** `compare_numbers.py` in the same folder
+compares every number in that file with this record, in docstrings,
+comments and code alike. Its SHA-256 is
+`765539491064bd69a60fe01d18cb4a48a97c8341bc2a5780d81677611e78105a`.
+They share only the half-year constant, the rate base of 100,000, the
+year 2026, the 256 in "SHA-256" and whole numbers below 120. None of the
+file's example values is here. Anyone can rerun it: the file is in this
+repository, at the SHA-256 in §13.2.
 
 | §9.7 block | SHA-256 |
 |---|---|
