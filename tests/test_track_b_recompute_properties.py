@@ -512,8 +512,10 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
 
     Invented workers born 2 January of the eligibility year less 62, with
     $4,000 a year for nine years and some pay in one later year. A death in
-    that year makes the death month effective where FRA (age 65, January of
-    the eligibility year plus 3, for these births) has come.
+    that year makes the death month effective. Deaths reach only years at
+    least three after eligibility, so only eligibility years 1996 to 1999
+    (births 1934 to 1937), whose FRA is age 65: January of the eligibility
+    year plus 3.
     """
     year = max(year, eligibility_year)
     if death is not None and year < eligibility_year + 3:
