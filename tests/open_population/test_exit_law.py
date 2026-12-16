@@ -376,6 +376,20 @@ def test_timing_applies_only_to_this_years_immigrants():
     assert not np.array_equal(law(frame, context), full(frame, context))
 
 
+@settings(max_examples=6, deadline=None, derandomize=True)
+@given(years=st.integers(1, 10), share=st.floats(0, 1))
+@example(years=1, share=0.0)
+def test_prior_native_born_immigrants_face_full_exposure(years, share):
+    """Apply entry-year timing only in the year of arrival (design §5.4)."""
+    frame = _roster().iloc[:2].assign(weight=1000.0)
+    frame.loc[1, ["entry_kind", "entry_year"]] = [
+        ENTRY_KIND_IMMIGRANT,
+        YEAR - years,
+    ]
+    law = _law(0, 0.375, share=share)
+    np.testing.assert_array_equal(law(frame, _context()), [0.125, 0.25])
+
+
 def test_fractional_exposure_close_to_the_cap():
     frame = _roster().iloc[[3]]
     law = _law(0, 3.996, share=0.125)
@@ -1165,6 +1179,51 @@ def test_a_series_of_labels_must_keep_the_survivors_index(reverse):
         _refuses_before_draw(given, ruled(other), ExitCategoryInvalid, "index")
 
 
+@pytest.mark.parametrize("column", [None, "family"])
+@settings(max_examples=2, deadline=None, derandomize=True)
+@given(dtype=st.sampled_from([float, object]))
+@example(dtype=bool)
+def test_category_series_requires_integer_positions(column, dtype):
+    frame = (
+        _roster()
+        .iloc[[3, 0]]
+        .assign(person_id=[11, 13], weight=1000.0, family=[1, 2])
+    )
+    law = _law(0, 1, column=column, pooled=False)
+
+    def bad(f, context):
+        if dtype is bool:
+            return f.set_index("foreign_born").sort_index().color
+        return f.color.set_axis(pd.Index([0, 1], dtype=dtype))
+
+    def ruled(callback):
+        return replace(
+            law, categories=replace(law.categories, category_of=callback)
+        )
+
+    for good in (
+        lambda f, c: f.color.to_numpy(),
+        lambda f, c: f.color.set_axis(pd.Index([0, 1], dtype="int32")),
+    ):
+        np.testing.assert_array_equal(ruled(good)(frame, _context()), [1, 0])
+    _refuses_before_draw(frame, ruled(bad), ExitCategoryInvalid, "index")
+
+
+def test_family_categories_refuse_a_reordered_series_before_drawing():
+    frame = (
+        _roster()
+        .iloc[:2]
+        .assign(weight=1000.0, family=[1, 2], color=["red", "blue"])
+    )
+    law = _law(0, 1, column="family", pooled=False)
+    rule = replace(
+        law.categories, category_of=lambda f, c: f.sort_values("color").color
+    )
+    _refuses_before_draw(
+        frame, replace(law, categories=rule), ExitCategoryInvalid, "index"
+    )
+
+
 @pytest.mark.parametrize("last", [0, 1])
 def test_inexact_capacity_weight_refuses_before_drawing(last):
     frame = (
@@ -1308,6 +1367,39 @@ def test_mock_is_a_plain_hazard(mode):
     plain.assert_called_once()
     assert not plain.method_calls
     assert not result.events
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(ages=st.permutations([15, 22, 31, 26]).filter(lambda a: a != sorted(a)))
+@example(ages=[15, 22, 31, 26])
+def test_lead_series_must_follow_survivor_order(ages):
+    """Keep each family together even when both have the same probability."""
+    frame = (
+        _roster().iloc[:4].assign(weight=1000.0, family=[2, 1, 2, 1], age=ages)
+    )
+
+    class Hazard:
+        def __init__(self, kind):
+            self.kind = kind
+
+        def __call__(self, f, context):
+            return np.repeat(0.5, len(f))
+
+        def exit_unit_leads(self, f, context):
+            if self.kind == "sorted":
+                f = f.sort_values("age")
+            leads = f.groupby("family").person_id.transform("min")
+            return leads.to_numpy() if self.kind == "array" else leads
+
+    for kind in ("simple", "array"):
+        result = run_gate(
+            frame,
+            _modules(_unchanged),
+            GateRunRequest(YEAR, 0),
+            emigration_hazard=Hazard(kind),
+        )
+        assert _exits(result, PopulationEventKind.EMIGRATION) == {13, 19}
+    _refuses_before_draw(frame, Hazard("sorted"), ExitLeadInvalid, "index")
 
 
 @pytest.mark.parametrize("mode", ["direct", "registry"])
@@ -1779,6 +1871,27 @@ def test_a_duration_is_not_a_weight_or_a_risk():
         _law()(_roster().iloc[:1].assign(weight=cell), _context())
     with pytest.raises(ExitShapeInvalid, match="binary64"):
         ExitLawShape(_table().iloc[:1].assign(probability=cell), SOURCE)
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(offset=st.integers(0, 1024))
+@example(offset=0)
+def test_age_bound_refuses_an_inexact_finite_integer(offset):
+    table = _table().iloc[:1].assign(age_hi=2**53 + 2 * offset + 1)
+    with pytest.raises(ExitShapeInvalid):
+        ExitLawShape(table, SOURCE)
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(end=st.integers(20, 4096))
+@example(end=2048)
+def test_integer_ages_stay_in_their_original_band(end):
+    frame = _roster().iloc[:2].assign(weight=1000.0, age=[end, 2])
+    table = (
+        _table().iloc[:2].assign(age_lo=[0, end + 1], age_hi=[end, end + 2])
+    )
+    law = replace(_law(0, 0.375), shape=ExitLawShape(table, SOURCE))
+    np.testing.assert_array_equal(law(frame, _context()), [0.1875, 0.1875])
 
 
 def test_refuse_beyond_risk_set_by_category_and_after_timing():

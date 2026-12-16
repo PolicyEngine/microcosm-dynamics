@@ -57,7 +57,7 @@ def _draw_ids(
     context: PeriodContext,
     probabilities: np.ndarray,
 ) -> Sequence[int]:
-    """Accept only a declared lead method and check whole units (§7)."""
+    """Check whole units (§7). A lead Series must keep the survivor index."""
     ids = survivors["person_id"]
     if getattr_static(hazard, "exit_unit_leads", None) is None:
         return ids
@@ -66,6 +66,8 @@ def _draw_ids(
     if not callable(method):
         raise ExitLeadInvalid("declare a callable exit_unit_leads")
     raw = method(survivors.copy(deep=True), context)
+    if isinstance(raw, pd.Series) and not raw.index.identical(survivors.index):
+        raise ExitLeadInvalid("keep the survivors' index in order")
     if np.ma.isMaskedArray(raw):
         raise ExitLeadInvalid("supply an unmasked vector of lead IDs")
     leads = np.asarray(raw, dtype=object)

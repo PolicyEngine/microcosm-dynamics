@@ -313,7 +313,7 @@ class ExitUnitRule:
 class ExitCategoryRule:
     """Map control components to categories and label survivors in ID order.
 
-    A Series of labels must keep the index of the frame it describes.
+    A Series must keep the frame's ordered integer positions as its index.
     """
 
     components_by_category: Mapping[str, tuple[str, ...]]
@@ -695,9 +695,12 @@ class AlignedExitLaw:
             isinstance(raw, Sequence) or getattr(raw, "ndim", None) == 1
         ):
             raise ExitCategoryInvalid("supply one label per survivor")
-        # Read labels by position, so refuse a Series in another order.
-        if isinstance(raw, pd.Series) and not raw.index.equals(frame.index):
-            raise ExitCategoryInvalid("keep the index of the survivors given")
+        # Index.equals alone can equate Boolean keys with positions 0 and 1.
+        if isinstance(raw, pd.Series) and (
+            not pd.api.types.is_integer_dtype(raw.index.dtype)
+            or not raw.index.equals(frame.index)
+        ):
+            raise ExitCategoryInvalid("keep the ordered integer index")
         positions = {label: i for i, label in enumerate(groups)}
         indices = np.fromiter((positions.get(_label(x), -1) for x in raw), int)
         if len(indices) != len(frame) or (indices < 0).any():
