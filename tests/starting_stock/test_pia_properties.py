@@ -12,6 +12,8 @@ import hashlib
 import math
 from bisect import bisect_right
 from collections import Counter
+from dataclasses import replace
+from fractions import Fraction
 from itertools import accumulate
 
 import pytest
@@ -462,6 +464,40 @@ def test_disabled_worker_pia_is_benefit_over_cola_factor(benefit, path):
         path["cola_rates"], path["eligibility_year"], path["payment_year"]
     )
     assert pia == expected
+
+
+# --------------------------------------------------------------------------
+# Differential: retired-worker claim factors
+# --------------------------------------------------------------------------
+claim_rates = st.one_of(
+    st.integers(0, 2),
+    st.floats(min_value=0, max_value=1),
+    st.fractions(min_value=0, max_value=1, max_denominator=1_000_000),
+)
+
+
+@LIGHT
+@given(
+    early=st.tuples(claim_rates, claim_rates),
+    credits=st.tuples(claim_rates, claim_rates),
+    birth=st.integers(1900, 1995),
+    months=st.integers(62 * 12, 70 * 12),
+)
+@example(
+    early=(0, Fraction(29, 1000)), credits=(0, 0.07), birth=1960, months=744
+)
+@example(early=(0.005, 0), credits=(0, Fraction(1, 7)), birth=1960, months=836)
+def test_claim_factor_matches_oracle(
+    invented_ssa_parameters, early, credits, birth, months
+):
+    params = replace(
+        invented_ssa_parameters,
+        early_monthly_rates=early,
+        delayed_credit_by_birth_year=[(1900, credits[0]), (1942, credits[1])],
+    )
+    factor = retired_worker_claim_factor(months, birth, params)
+    assert type(factor) is float
+    assert factor == claiming.benefit_factor(months, birth, params)
 
 
 # --------------------------------------------------------------------------

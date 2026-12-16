@@ -443,6 +443,13 @@ def test_nonfinite_decimal_errors(value):
         )
 
 
+def test_numpy_duration_is_not_an_integer():
+    duration = np.timedelta64(1, "D")
+    assert isinstance(duration, numbers.Integral)
+    with pytest.raises(TypeError):
+        has_two_reasons(1, duration)
+
+
 def test_ingest_returns_plain_scalars():
     assert type(ingest("n", np.int64(1))) is int
     assert type(ingest("f", np.float64(0.7))) is float
@@ -1046,6 +1053,99 @@ def test_retired_worker_claim_factor_worked_example(invented_ssa_parameters):
         ) == claiming.benefit_factor(months, 1960, params)
 
 
+@pytest.fixture
+def claim_schedule(invented_ssa_parameters):
+    return replace(
+        invented_ssa_parameters,
+        fra_months_by_birth_year=[(1900, 792)],
+        early_first_bracket_months=36,
+    )
+
+
+@pytest.mark.parametrize(
+    "months, rate, pia, expected",
+    [
+        (759, Fraction(29, 1000), 1000, 43),
+        (758, Fraction(4503, 1_000_000), Fraction(500_000_000, 423_449), 1000),
+    ],
+)
+def test_fractional_claim_payment(claim_schedule, months, rate, pia, expected):
+    params = replace(claim_schedule, early_monthly_rates=(rate, rate))
+    oracle = claiming.benefit_factor(months, 1960, params)
+    factor = retired_worker_claim_factor(months, 1960, params)
+
+    def paid(claim):
+        return benefit_from_pia(
+            pia, **EMPTY, claim_factor=claim, statutory_rounding=True
+        )
+
+    assert (factor, paid(factor)) == (oracle, paid(oracle))
+    assert paid(oracle) == expected
+
+
+@pytest.mark.parametrize("rate", [_numpy_fraction(29, 1000), Decimal("0.029")])
+def test_exact_claim_rate_equivalence(claim_schedule, rate):
+    exact = Fraction(29, 1000)
+    reference = replace(claim_schedule, early_monthly_rates=(exact, exact))
+    params = replace(claim_schedule, early_monthly_rates=(rate, rate))
+    assert retired_worker_claim_factor(
+        759, 1960, params
+    ) == claiming.benefit_factor(759, 1960, reference)
+
+
+def test_oracle_receives_plain_rates(claim_schedule, monkeypatch):
+    oracle = claiming.benefit_factor
+
+    def check_rates(months, birth, params):
+        first, second = params.early_monthly_rates
+        assert type(first) is int
+        assert type(second) is float
+        credits = [rate for _, rate in params.delayed_credit_by_birth_year]
+        assert credits == [Fraction(1, 7), Fraction(3, 40), Fraction(2)]
+        for rate in credits:
+            assert type(rate) is Fraction
+            assert type(rate.numerator) is type(rate.denominator) is int
+        return oracle(months, birth, params)
+
+    monkeypatch.setattr(claiming, "benefit_factor", check_rates)
+    params = replace(
+        claim_schedule,
+        early_monthly_rates=(0, 0.005),
+        delayed_credit_by_birth_year=[
+            (1900, _numpy_fraction(1, 7)),
+            (1950, Decimal("0.075")),
+            (1970, _OtherRational(2)),
+        ],
+    )
+    retired_worker_claim_factor(836, 1960, params)
+
+
+@pytest.mark.parametrize(
+    "huge", [Decimal("1e309"), 10**309, Fraction(10**309)]
+)
+def test_unused_early_rate_is_harmless(claim_schedule, huge):
+    params = replace(claim_schedule, early_monthly_rates=(0.005, huge))
+    small = replace(claim_schedule, early_monthly_rates=(0.005, 0.001))
+    assert retired_worker_claim_factor(
+        778, 1960, params
+    ) == retired_worker_claim_factor(778, 1960, small)
+
+
+@pytest.mark.parametrize(
+    "rate", [Decimal("1e309"), 10**309, Fraction(10**309), 1e308]
+)
+def test_nonfinite_claim_factor_raises(claim_schedule, rate):
+    params = replace(
+        claim_schedule, delayed_credit_by_birth_year=[(1900, rate)]
+    )
+    with pytest.raises(
+        ValueError, match="^claim factor must be finite$"
+    ) as err:
+        retired_worker_claim_factor(836, 1960, params)
+    assert err.value.__context__ is None
+    assert err.value.__cause__ is None
+
+
 def test_retired_worker_claim_factor_uncovered_birth_year(
     invented_ssa_parameters,
 ):
@@ -1316,6 +1416,20 @@ def test_single_year_age_share_outside_the_band(code, shares):
 def test_single_year_age_bad_shares(shares):
     with pytest.raises(ValueError):
         single_year_age(1, 80, "male", age_shares=lambda c, s: shares, seed=1)
+
+
+def test_decimal_digit_limit_on_draw_keys_and_award_year():
+    limit = sys.get_int_max_str_digits()
+    if not limit:
+        pytest.skip("Python's decimal digit limit is disabled")
+    oversized = 10**limit
+    message = "integer string conversion"
+    with pytest.raises(ValueError, match=message):
+        draw_claim_age(oversized, **_CLAIM, seed=0)
+    with pytest.raises(ValueError, match=message):
+        single_year_age(1, 80, "male", age_shares=_band_shares, seed=oversized)
+    with pytest.raises(ValueError, match=message):
+        claim_age_posterior(62, oversized, "male", award_shares=_flat)
 
 
 def test_single_year_age_bad_seed():

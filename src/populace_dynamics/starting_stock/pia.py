@@ -36,6 +36,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import replace
+from decimal import Decimal
 from fractions import Fraction
 
 from populace_dynamics import claiming
@@ -295,6 +296,12 @@ def rounding_bound(
     return math.nextafter(float(bound), math.inf)
 
 
+def _claim_rate(label: str, rate: Number) -> int | float | Fraction:
+    """Preserve exact rates for the oracle, which mixes rates with floats."""
+    value = ingest(label, rate)
+    return Fraction(value) if isinstance(value, Decimal) else value
+
+
 def retired_worker_claim_factor(
     claim_age_months: int, birth_year: int, params: SSAParameters
 ) -> float:
@@ -302,12 +309,19 @@ def retired_worker_claim_factor(
 
     Age in months and birth year must be integers. Delegate to
     :func:`populace_dynamics.claiming.benefit_factor` (402(q) before
-    full retirement age, 402(w) after, capped at 70).
+    full retirement age, 402(w) after, capped at 70). Pass rational
+    and Decimal rates as exact fractions, leaving ints and floats intact.
+
+    A rate this claim doesn't use never changes the result, however large
+    its value. Each Decimal rate still becomes an exact fraction, used or
+    not, which takes longer as its exponent grows. If the oracle overflows
+    or returns a nonfinite factor, raise ValueError without chaining the
+    original error. Otherwise return the oracle's float unchanged.
     """
     months = ingest("claim_age_months", claim_age_months, "months")
     birth = integer("birth_year", birth_year)
     # Normalize the schedules used by the oracle without modifying the
-    # caller's bundle. Its rate calculations use binary64.
+    # caller's bundle.
     normalized = replace(
         params,
         fra_months_by_birth_year=[
@@ -315,7 +329,7 @@ def retired_worker_claim_factor(
             for year, age in params.fra_months_by_birth_year
         ],
         early_monthly_rates=tuple(
-            float(ingest("early monthly rate", rate))
+            _claim_rate("early monthly rate", rate)
             for rate in params.early_monthly_rates
         ),
         early_first_bracket_months=integer(
@@ -324,7 +338,7 @@ def retired_worker_claim_factor(
         delayed_credit_by_birth_year=[
             (
                 integer("credit birth year", year),
-                float(ingest("credit rate", rate)),
+                _claim_rate("credit rate", rate),
             )
             for year, rate in params.delayed_credit_by_birth_year
         ],
@@ -332,7 +346,14 @@ def retired_worker_claim_factor(
             "max delayed months", params.max_delayed_months
         ),
     )
-    return claiming.benefit_factor(months, birth, normalized)
+    try:
+        factor = claiming.benefit_factor(months, birth, normalized)
+    except OverflowError:
+        pass
+    else:
+        if math.isfinite(factor):
+            return factor
+    raise ValueError("claim factor must be finite")
 
 
 def disabled_worker_claim_factor() -> float:

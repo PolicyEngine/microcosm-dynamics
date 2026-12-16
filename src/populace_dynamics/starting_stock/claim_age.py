@@ -33,6 +33,11 @@ big-endian unsigned integer and divided by 2**64, give a uniform in
 first whose cumulative share exceeds that fraction. Both draws compare
 the integer hash word with the original weights by cross multiplication.
 The displayed float posterior never enters the comparison.
+
+Both draws raise ValueError if the seed or person id exceeds Python's
+digit limit for converting integers to decimal text. The same limit
+applies to the entitlement year (``birth_year + claim_age``) in each
+weight label for the claim-age posterior and draw.
 """
 
 from __future__ import annotations

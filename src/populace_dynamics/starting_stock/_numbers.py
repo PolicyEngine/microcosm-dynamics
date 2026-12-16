@@ -19,7 +19,10 @@ def ingest(
 ) -> Number:
     """Return a built-in scalar, a plain Fraction, or a finite Decimal.
 
-    Integer fields never truncate. A flag accepts only a Python bool.
+    Integer fields never truncate. Integers are non-boolean ints or
+    other numbers.Integral values accepted by operator.index. NumPy
+    durations register as Integral but fail that check. A flag accepts
+    only a Python bool.
     A float must already be a Python float or subclass. In particular,
     widening a float32 here would change its shortest decimal.
     """

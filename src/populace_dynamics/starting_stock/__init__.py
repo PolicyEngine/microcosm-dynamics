@@ -22,8 +22,15 @@ Numeric inputs accept integers (including NumPy integers), Python
 floats (including numpy.float64), rationals and Decimal. Floats and
 decimals must be finite. Convert other float widths deliberately.
 Widening numpy.float32 can change its shortest decimal and the
-resulting payment. Integer fields such as ages, years and draw keys require
-integers. Booleans are never numbers here. Only a Python bool is a flag.
+resulting payment. A Decimal becomes its exact fraction, which takes
+longer as its exponent grows: an exponent of ten million takes seconds.
+For mappings of rates or shares, the package checks every key and only
+the values the calculation uses.
+
+Integer fields such as ages, years and draw keys accept an ``int`` or
+another ``numbers.Integral`` that ``operator.index`` accepts. This excludes
+NumPy durations (``numpy.timedelta64``) despite their registration as
+``Integral``. Booleans are never numbers here. Only a Python bool is a flag.
 
 Invariants, each a Hypothesis test in
 ``tests/starting_stock/test_pia_properties.py``.
