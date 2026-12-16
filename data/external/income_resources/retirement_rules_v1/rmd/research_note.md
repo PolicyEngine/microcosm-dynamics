@@ -2,20 +2,33 @@
 
 This rule covers ordinary owner-held IRA and employer DC balances for
 distribution years from 2003 under the captured law. It excludes inherited
-accounts, DB annuities, special pre-1987 403(b) balances, and QLAC or partial
-annuitization adjustments. It also excludes two kinds of account whose history
-the functions don't take as input:
+accounts, special pre-1987 403(b) balances, DB annuities and QLACs. It also
+excludes four cases that depend on facts the functions don't take as input:
 
+- A plan share that a court split off for a former spouse or other payee in a
+  qualified domestic relations order. Treasury treats it as a separate account
+  that the plan can't combine with the employee's others (26 CFR
+  1.401(a)(9)-8(d)(2)(i)(A); A-6(b)(1) of TD 8987's version).
+- A contract or account whose amount depends on an annuity. This covers a
+  contract that already pays one, an account from which the owner bought one,
+  and an account the owner elects to combine with one, even one bought with
+  other money (26 CFR 1.401(a)(9)-5(a)(5), 1.403(b)-6(e)(2) and
+  1.408-8(e)(1)(ii)). Until a contract pays an annuity, Treasury treats the
+  owner's entire interest in it as an account (1.401(a)(9)-6(m)), and the
+  caller can pass that interest as the balance.
 - An employer-plan account whose vested part fell short of an RMD, this year
   or earlier. Treasury then requires only the vested part for that year and
   adds the shortfall to the next year's amount (26 CFR 1.401(a)(9)-5(g)(1);
   A-8 of TD 8987's version).
-- An account from which a trustee sent money to another plan or IRA after the
-  prior year-end and before the distribution. The owner can't count the
-  transfer as a distribution and must still take the amount figured on the
-  balance before it (26 CFR 1.401(a)(9)-7(c)(1) and 1.408-8(d)(4); A-3 and
-  A-8 of TD 8987's versions). The balance left after the transfer would cap
-  that amount too low.
+- An IRA, 403(b) contract or plan if, after the prior year-end and before the
+  distribution, any of its balance moved to another IRA, 403(b) contract or
+  plan in a way Treasury doesn't count as a distribution. Such moves include
+  transfers in kind, transfers between 403(b) contracts under one plan, and
+  plan mergers, spinoffs and consolidations. The owner must still take the
+  amount figured on the balance before the transfer, including a first amount
+  deferred to April 1 (26 CFR 1.401(a)(9)-7(c)(1) and (e), 1.403(b)-6(e)(2)
+  and 1.408-8(d)(4); A-3, A-5 and A-8 of TD 8987's versions). The function
+  returns too little if the balance left is less than that amount.
 
 The caller supplies the adjusted prior year-end balance and the balance on
 the distribution date. The adjustments include a rollover or transfer that
@@ -69,9 +82,10 @@ the later of the applicable-age year and retirement from the employer
 maintaining that plan. IRC 401(a)(9)(C)(ii) removes that delay for IRAs and
 5-percent owners. The caller must identify current-employer employment
 and the applicable-year owner status; an employer plan can itself require
-the age-based beginning date (26 CFR 1.401(a)(9)-2(b)(4)). Governmental
-and church-plan special owner-status rules are outside this ordinary-plan
-interface.
+the age-based beginning date (26 CFR 1.401(a)(9)-2(b)(4)). Congress exempts
+governmental and church plans from the 5-percent-owner rule (IRC
+401(a)(9)(C)(iv)). The functions take no input that identifies those plans, so
+the caller passes `five_percent_owner=False` for them.
 
 The RMD function returns the amount for one distribution year. An owner who
 waits until the following April 1 to take the first amount still takes it for

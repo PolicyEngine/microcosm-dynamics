@@ -11,21 +11,32 @@ unresolved choices and balances a float can't hold exactly raise.
 
 Coverage: distribution years 2003 onward under the captured law, owner
 ages 0--120, table owner ages 70--120 before 2022 (72--120 thereafter),
-and Joint spouse ages 0--120. These functions take no input for four
-kinds of account, so callers must exclude them:
+and Joint spouse ages 0--120. These functions take no input that would
+reveal the cases below, so callers must exclude them:
 
-* beneficiaries' accounts and special pre-1987 403(b) balances;
-* DB annuities, QLACs, and accounts whose owner used part of the balance
-  to buy an annuity (26 CFR 1.401(a)(9)-5(a)(5) and 1.408-8(e)(1)(ii));
+* beneficiaries' accounts, special pre-1987 403(b) balances, and any
+  plan share a court split off for a former spouse or other payee in a
+  qualified domestic relations order (26 CFR 1.401(a)(9)-8(d)(2); A-6(b)
+  of TD 8987's version);
+* DB annuities, QLACs, and any other contract or account whose amount
+  depends on an annuity: a contract that already pays one, an account
+  from which the owner bought one, and an account the owner elects to
+  combine with one, even one bought with other money (26 CFR
+  1.401(a)(9)-5(a)(5), 1.403(b)-6(e)(2) and 1.408-8(e)(1)(ii));
 * plan accounts whose vested part fell short of an RMD, this year or
   earlier. Treasury limits that year's amount to the vested part and
   adds the shortfall to the next year's (26 CFR 1.401(a)(9)-5(g)(1);
   A-8 of TD 8987's version);
-* accounts from which a trustee sent money to another plan or IRA after
-  the prior year-end and before the distribution. The owner must still
-  take the amount figured on the balance before the transfer (26 CFR
-  1.401(a)(9)-7(c)(1) and 1.408-8(d)(4); A-3 and A-8 of TD 8987's
-  versions), and the cap here would cut it.
+* any IRA, 403(b) contract or plan if, after the prior year-end and
+  before the distribution, any of its balance moved to another IRA,
+  403(b) contract or plan in a way Treasury doesn't count as a
+  distribution. Such moves include transfers in kind, transfers between
+  403(b) contracts under one plan, and plan mergers, spinoffs and
+  consolidations. The owner must still take the amount figured on the
+  balance before the transfer, including a first amount deferred to
+  April 1 (26 CFR 1.401(a)(9)-7(c)(1) and (e), 1.403(b)-6(e)(2) and
+  1.408-8(d)(4); A-3, A-5 and A-8 of TD 8987's versions). The function
+  returns too little if the balance left is less than that amount.
 
 Callers pass one balance per call: one IRA's, one 403(b) contract's, or
 an employee's combined balance under one other plan. Treasury requires a
@@ -92,7 +103,7 @@ def _flag(value: bool, name: str) -> None:
 
 
 def _balance(value: float, name: str) -> Fraction:
-    """Return a plain int or float exactly; refuse every other type."""
+    """Check a plain int or float and return its value as a Fraction."""
     if type(value) is not int and type(value) is not float:
         raise ValueError(f"{name} must be a plain int or float")
     if not 0 <= value < math.inf:
@@ -168,6 +179,8 @@ def required_beginning_date(
     another employer. A private employer plan may require an earlier age
     start; pass plan_requires_age_start=True when it does. The caller
     supplies five-percent-owner status for the statutory applicable year.
+    Congress exempts governmental and church plans from that owner rule
+    (IRC 401(a)(9)(C)(iv)), so pass five_percent_owner=False for them.
     """
     _dob(birth_date)
     for name, value in (
@@ -289,9 +302,9 @@ def required_minimum_distribution(
 ) -> float:
     """Return the float nearest the owner's exact obligation for the year.
 
-    Before calling, exclude the accounts the module docstring lists. This
-    function takes no vesting, annuity or transfer history, so it can't
-    detect them and would return a wrong amount without an error.
+    Before calling, exclude the cases the module docstring lists. This
+    function takes no vesting, annuity, transfer or court-order history,
+    so for those cases it can return a wrong amount without an error.
 
     Treasury never lets the amount exceed the entire account balance on
     the date of the distribution (26 CFR 1.401(a)(9)-5(a)(1); A-1(a) of

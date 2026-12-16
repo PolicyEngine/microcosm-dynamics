@@ -230,8 +230,10 @@ def test_divisor_follows_each_rule_for_every_couple():
     beneficiary (TD 8987, 1.401(a)(9)-5 A-4(b)(1)). From 2025, it uses
     Joint when that spouse is more than ten years younger and Uniform
     otherwise (TD 10001, 1.401(a)(9)-5(c)). The two rules give different
-    divisors only for the ten couples in the last assertion. The two
-    periods tie for ten other couples in the tables from 2022.
+    divisors only in the earlier tables, for the ten age pairs in the last
+    assertion. Among spouses more than ten years younger, the two periods
+    tie for ten age pairs in the tables from 2022, and eight of those are
+    among the earlier ten.
     """
     tables = json.loads(PARAMETERS.read_text())
     disputed = tables["disputed_historical_joint_cell"]
@@ -269,6 +271,8 @@ def test_divisor_follows_each_rule_for_every_couple():
                     == expected
                 ), (year, age, spouse)
     assert len(ties_from_2022) == 10
+    earlier = {(age, spouse) for _, age, spouse in joint_shorter}
+    assert len(ties_from_2022 & earlier) == 8
     assert joint_shorter == {
         ("2003", age, spouse)
         for age in range(117, 121)

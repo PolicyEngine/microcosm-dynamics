@@ -71,7 +71,7 @@ class RetirementFundAssessment:
 
 
 def _nonnegative_amount(value: float, name: str) -> Fraction:
-    """Return a plain int or float exactly; refuse every other type."""
+    """Check a plain int or float and return its value as a Fraction."""
     if type(value) is not int and type(value) is not float:
         raise ValueError(f"{name} must be a plain int or float")
     if not 0 <= value < math.inf:
