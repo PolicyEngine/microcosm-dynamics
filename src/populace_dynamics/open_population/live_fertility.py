@@ -1,42 +1,60 @@
 """Apply maternal fertility to the live roster and carry parity forward.
 
 Follow docs/design/open_population.md:162,361,446–448,453,469–470,481.
-Use engine/marital.py:338–402 for the lookup and event schema. Carry each
-registered seed and prior births forward across years.
+Use engine/marital.py:338–402 for the lookup and event schema.
 
 Roster contract
 ---------------
-Use unique string labels and scalar cells (pandas.api.types.is_scalar).
-Require distinct, nonmissing int64 or Int64 person IDs unless there are no
-rows (engine/accounting.py:565–572). The fertility marker accepts only Python
-or NumPy booleans and missing values. Only True excludes someone.
+Use unique string labels and immutable scalar cells. Reject containers and
+np.void records. Require distinct, nonmissing int64 or Int64 person IDs.
+Keep parity, birth_order and parent_person_id as Int64. Accept int64 or
+object with exact integers or missing cells. Counts must be nonnegative.
+Accept any empty storage (engine/accounting.py:565–572) but hand over and
+return all four empty fields as Int64 when present.
 
-Keep parity, birth_order and parent_person_id as nullable Int64 on every
-return when present. Accept int64 and object storage with exact integers or
-missing cells. Counts must be nonnegative. Refuse floats even if they look
-integral because a previous join may already have rounded them. Columns
-without rows may start with any storage.
-The loop joins scheduled entrants before fertility (engine/loop.py:271–286,
-317–322), so start with nullable columns for the first join. ParitySeed.seed
-supplies nullable parity and leaves omitted people missing.
+The loop joins entrants before fertility (engine/loop.py:271–286,317–322).
+Give the opening roster and every entrant cohort matching nullable integer
+storage for links. On input and return, refuse floats of magnitude 2**53 or
+more in every _id column because they may hide rounding. Keep the stricter
+integer rules above. ParitySeed.seed leaves omitted people missing.
 
 Materializer contract
 ---------------------
-Replacement draws and the materializer see read-only person ordinals and
-share the run allocator. Call the materializer once per year with the updated
-frame, births, context, marital state and generator, even without births.
-The packet leaves the generator untouched. The materializer may
-reorder rows and promote storage. It must return each incumbent once with
-every value unchanged after the parity increment. In each new column an
-incumbent's cell must be missing or a Python or NumPy False. Numeric zero
-fails this test. Only BirthEntryAdapter adds entry_kind and entry_year
-(open_population/births.py:91–104).
+Call the materializer annually with the updated frame, births, context,
+marital state and generator, even without births. Leave the generator
+untouched. The step checks both callables' results and gives each read-only
+ordinals and its own streams, sharing metadata and the allocator.
+It cannot sandbox code that patches modules or rewrites the run's objects.
+Pass through OpenPopulationError from either callable. Wrap ArithmeticError,
+AttributeError, LookupError, TypeError and ValueError in FertilityDrawInvalid
+for draws or AccountingIdentityError for the packet. Other exceptions such
+as RuntimeError stop the run unchanged.
+
+Return each incumbent once in any order with every post-increment value
+unchanged. Outside the four special fields above, keep each dtype or use
+Int64 for signed integers, UInt64 for unsigned integers, boolean for bool,
+and float64, Float64, Int64 or UInt64 for floats. Other columns, including
+categories and sparse columns, may change to Int64, UInt64, boolean, object
+or string storage.
+
+Only add parent_person_id, second_parent_person_id,
+second_parent_unlinked_reason, birth_order, foreign_born, synthetic_entry
+and the five OUT_OF_DOMAIN_COLUMNS. New incumbent cells must be missing or
+a Python or NumPy False, never numeric zero. BirthEntryAdapter adds entry_kind
+and entry_year (births.py:91–104).
 
 Pair ascending child IDs with events in mother-ID order. Check each child's
 mother and birth year, age zero and maternal weight, household and start
 weight where present, and the event order if supplied. Newborn parity must
 be missing or integer zero (docs/design/open_population.md:80,447–448).
-Propagate the materializer's own OpenPopulationError unchanged.
+Fertility markers must be Python or NumPy booleans or missing. Only True
+excludes a person. OP2(a) sets the intended newborn flags.
+
+Compare shorter horizons only with the same opening roster and full schedule
+within both horizons. The loop numbers even later entrants before the first
+year (engine/loop.py:242–266). Removing someone preserves others' draws only
+at fixed ordinals. Raising probabilities preserves births for one year with
+fixed roster and draws. Later parity and rosters can differ.
 """
 
 from __future__ import annotations
@@ -50,7 +68,6 @@ from typing import Protocol
 import numpy as np
 import pandas as pd
 
-from populace_dynamics.engine.entrant_schedule import ENTRY_KIND_COLUMN
 from populace_dynamics.engine.loop import MaritalStepResult, PeriodContext
 from populace_dynamics.engine.rng import ProjectionModule
 from populace_dynamics.models.family_transitions.components.fertility import (
@@ -61,9 +78,12 @@ from populace_dynamics.models.family_transitions.components.fertility import (
 )
 from populace_dynamics.open_population.conventions import (
     BIRTH_ORDER_COLUMN,
+    FOREIGN_BORN_COLUMN,
     LIVE_FERTILITY_STREAM_TAG,
     OUT_OF_DOMAIN_COLUMNS,
     PARITY_COLUMN,
+    SECOND_PARENT_COLUMN,
+    SECOND_PARENT_UNLINKED_COLUMN,
     ConventionSource,
 )
 from populace_dynamics.open_population.errors import (
@@ -117,6 +137,16 @@ def _real(value: object) -> bool:
 
 
 _SIGNED_64 = (np.dtype("int64"), pd.Int64Dtype())
+_NORMALIZED = (PARITY_COLUMN, BIRTH_ORDER_COLUMN, "parent_person_id")
+_NEW_COLUMNS = (
+    "parent_person_id",
+    SECOND_PARENT_COLUMN,
+    SECOND_PARENT_UNLINKED_COLUMN,
+    BIRTH_ORDER_COLUMN,
+    FOREIGN_BORN_COLUMN,
+    "synthetic_entry",
+    *OUT_OF_DOMAIN_COLUMNS.values(),
+)
 _MARKER = OUT_OF_DOMAIN_COLUMNS["fertility"]
 _BOOLEAN = (bool, np.bool_)
 _CALLBACK_ERRORS = (
@@ -145,10 +175,19 @@ def _validate_roster(frame: pd.DataFrame) -> np.ndarray:
     if ids.empty:
         return np.empty(0, dtype=np.int64)
     for name, series in frame.items():
+        identifier = name.endswith("_id")
         for row, value in enumerate(series):
-            if not pd.api.types.is_scalar(value):
+            if isinstance(value, np.void) or not pd.api.types.is_scalar(value):
                 raise FertilityInputInvalid(
                     f"person_id {ids.iat[row]} needs a scalar in {name}"
+                )
+            if (
+                identifier
+                and isinstance(value, (float, np.floating))
+                and abs(value) >= 2**53
+            ):
+                raise IdOrStreamCollision(
+                    f"person_id {ids.iat[row]} has a possibly rounded {name}"
                 )
             if name == _MARKER and not (
                 isinstance(value, _BOOLEAN) or pd.isna(value)
@@ -173,7 +212,7 @@ def _count(value: object) -> bool:
 
 def _normalize_storage(frame: pd.DataFrame, ids: np.ndarray) -> None:
     """Validate exact counts and links before casting to nullable storage."""
-    for name in (PARITY_COLUMN, BIRTH_ORDER_COLUMN, "parent_person_id"):
+    for name in _NORMALIZED:
         if name not in frame:
             continue
         values = frame[name]
@@ -303,6 +342,8 @@ def _result_ids(result: pd.DataFrame, reference: int | str) -> np.ndarray:
     """Report storage errors at the materializer boundary this year."""
     try:
         ids = _validate_roster(result)
+        if not ids.size and result["person_id"].dtype != pd.Int64Dtype():
+            raise IdOrStreamCollision("empty person_id must stay Int64")
         _normalize_storage(result, ids)
         return ids
     except OpenPopulationError as error:
@@ -412,10 +453,35 @@ def _snapshot(
     return columns
 
 
+def _compatible_storage(before: object, after: object) -> bool:
+    """Allow only the packet's storage changes, even for missing cells."""
+    if before == after:
+        return True
+    types = pd.api.types
+    signed, unsigned = pd.Int64Dtype(), pd.UInt64Dtype()
+    if not isinstance(before, (pd.CategoricalDtype, pd.SparseDtype)):
+        if types.is_signed_integer_dtype(before):
+            return after == signed
+        if types.is_unsigned_integer_dtype(before):
+            return after == unsigned
+        if types.is_bool_dtype(before):
+            return after == pd.BooleanDtype()
+        if types.is_float_dtype(before):
+            return after in (
+                signed,
+                unsigned,
+                np.dtype("float64"),
+                pd.Float64Dtype(),
+            )
+    other = (signed, unsigned, pd.BooleanDtype(), np.dtype(object))
+    return after in other or types.is_string_dtype(after)
+
+
 def _check_materialization(
     result: pd.DataFrame,
     incumbents: dict[str, list[object]],
     events: list[_Birth],
+    dtypes: dict[str, object],
 ) -> None:
     """Compare every supplied field by ID, including in birthless years."""
     parents = {
@@ -434,11 +500,18 @@ def _check_materialization(
             raise AccountingIdentityError(
                 f"person_id {reference} lacks {name}"
             )
+        if name in ("person_id", *_NORMALIZED):
+            continue
+        if not _compatible_storage(dtypes[name], result[name].dtype):
+            raise AccountingIdentityError(
+                f"person_id {reference} changed {name} storage "
+                f"from {dtypes[name]} to {result[name].dtype}"
+            )
     for name, series in result.items():
         expected = incumbents.get(name)
-        if expected is None and name in (ENTRY_KIND_COLUMN, "entry_year"):
+        if expected is None and name not in _NEW_COLUMNS:
             raise AccountingIdentityError(
-                f"materializer for person_id {reference} added reserved {name}"
+                f"materializer for person_id {reference} added unexpected {name}"
             )
         actual = series.tolist()
         for person, i in parents.items():
@@ -456,8 +529,11 @@ def _check_materialization(
 
 def _callback_context(context: PeriodContext) -> PeriodContext:
     """Protect the mapping the loop extends each year (engine/loop.py:358–360)."""
+    registry = context.rng_registry
     return replace(
-        context, person_ordinals=MappingProxyType(context.person_ordinals)
+        context,
+        person_ordinals=MappingProxyType(context.person_ordinals),
+        rng_registry=None if registry is None else replace(registry),
     )
 
 
@@ -565,6 +641,8 @@ class LiveRosterFertility:
         if self.draws is not None:
             try:
                 values = self.draws(ids.copy(), _callback_context(context))
+            except OpenPopulationError:
+                raise
             except _CALLBACK_ERRORS as error:
                 raise FertilityDrawInvalid(
                     "invalid replacement draws"
@@ -632,6 +710,8 @@ class LiveRosterFertility:
         """
         ids = _validate_roster(frame)
         updated = frame.copy()
+        if not ids.size:
+            updated["person_id"] = pd.array(ids, dtype="Int64")
         _normalize_storage(updated, ids)
         if "sex" not in frame:
             raise FertilityInputInvalid("fertility needs roster sex")
@@ -731,11 +811,12 @@ class LiveRosterFertility:
             )
         ]
         incumbents = _snapshot(frame, updated, events)
+        dtypes = updated.dtypes.to_dict()
         try:
             result = self.materialize(
                 updated, births, _callback_context(context), marital, rng
             )
-            _check_materialization(result, incumbents, events)
+            _check_materialization(result, incumbents, events, dtypes)
         except OpenPopulationError:
             raise
         except _CALLBACK_ERRORS as error:
