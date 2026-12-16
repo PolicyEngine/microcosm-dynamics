@@ -67,6 +67,8 @@ def test_reducer_input_identity_matches_reviewed_branch():
 def test_post_review_sources_are_outside_historical_reducer_identity():
     assert reducer.POST_REVIEW_SOURCE_EXCLUSIONS == (
         Path("src/populace_dynamics/artifacts.py"),
+        Path("src/populace_dynamics/section86.py"),
+        Path("src/populace_dynamics/tax_on_benefits.py"),
         Path("src/populace_dynamics/data/asec_firm_size.py"),
         Path("src/populace_dynamics/data/sipp_jobs.py"),
         Path("src/populace_dynamics/firms/banding.py"),
@@ -227,6 +229,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("scripts/u2_u1_differential.py"),
         Path("src/populace_dynamics/bridge/__init__.py"),
         Path("src/populace_dynamics/bridge/policyengine_us.py"),
+        Path("src/populace_dynamics/bridge/policyengine_us_named.py"),
         Path("src/populace_dynamics/bridge/depletion_cut.py"),
         Path("src/populace_dynamics/bridge/depletion_cut_population.py"),
         Path("src/populace_dynamics/bridge/depletion_cut_population_child.py"),
@@ -302,6 +305,11 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/income_resources/coverage_rules.py"),
         Path("src/populace_dynamics/data/sipp_income.py"),
         Path("src/populace_dynamics/data/sipp_income_registry.py"),
+        Path("src/populace_dynamics/acola_track/__init__.py"),
+        Path("src/populace_dynamics/acola_track/config.py"),
+        Path("src/populace_dynamics/acola_track/nulls.py"),
+        Path("src/populace_dynamics/acola_track/runner.py"),
+        Path("src/populace_dynamics/acola_track/statistics.py"),
     )
     assert reducer.POST_REVIEW_SHARED_SOURCE_BLOBS == {
         Path(
@@ -757,6 +765,15 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
     assert track_a_modules.isdisjoint(reachable), (
         "the opt-in Track A assembly became reachable from the "
         f"birth-evidence reducer: {sorted(track_a_modules & reachable)}"
+    )
+    acola_modules = {"populace_dynamics.acola_track"} | {
+        f"populace_dynamics.acola_track.{name}"
+        for name in ("config", "nulls", "runner", "statistics")
+    }
+    assert acola_modules.issubset(module_paths)
+    assert acola_modules.isdisjoint(reachable), (
+        "the opt-in Registration 18 assembly became reachable from the "
+        f"birth-evidence reducer: {sorted(acola_modules & reachable)}"
     )
     fra68_modules = {"populace_dynamics.fra68_track"} | {
         f"populace_dynamics.fra68_track.{name}"
