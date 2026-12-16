@@ -402,6 +402,22 @@ def test_parent_reader_uses_the_authoritative_spouse_or_partner_of_any_sex(
     _assert_parent(result, 11, link=44)
 
 
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(spouse=st.integers(0, 10))
+@example(spouse=0)
+def test_packet_links_a_resident_spouse_even_with_id_zero(spouse):
+    """Keep the resident spouse link (open_population.md:361,447)."""
+    frame, state = _frame(), _state()
+    frame.at[3, "person_id"] = spouse
+    state.at[0, "spouse_person_id"] = spouse
+    packet = _append(frame, marital=_marital(state=state))
+    children = _children(packet).set_index("parent_person_id")
+    link = children.at[11, SECOND_PARENT_COLUMN]
+    assert pd.notna(link)
+    assert link == spouse
+    assert pd.isna(children.at[11, SECOND_PARENT_UNLINKED_COLUMN])
+
+
 @pytest.mark.parametrize(
     "kind", ["duplicate", "dated_duplicate", "conflict", "self"]
 )
@@ -960,6 +976,25 @@ def test_only_the_current_year_is_selected_before_parent_checks():
     )
     actual = _append(births=births)
     assert _children(actual)["parent_person_id"].tolist() == [11]
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(previous=st.integers(1, 8), current=st.integers(1, 8))
+@example(previous=7, current=2)
+def test_birth_order_follows_the_current_birth_after_a_prior_birth(
+    previous, current
+):
+    """Take the order from this year's birth (open_population.md:162)."""
+    births = pd.concat(
+        [
+            _births([22], year=YEAR - 1, orders=[previous]),
+            _births([11], orders=[current]),
+        ],
+        ignore_index=True,
+    )
+    children = _children(_append(births=births))
+    assert children["parent_person_id"].tolist() == [11]
+    assert children[BIRTH_ORDER_COLUMN].tolist() == [current]
 
 
 _INTEGER_STORAGE = [
@@ -2236,6 +2271,41 @@ def test_links_exclude_exactly_the_predicted_range(
             range(start, stop)
         )
         assert context.synthetic_id_allocator.next_id == stop
+
+
+def _assert_marital_id_collision(state, start, column):
+    """Refuse ID reuse (open_population.md:470) before engine/loop.py:63."""
+    context = _context(start=start)
+    with pytest.raises(IdOrStreamCollision, match=f"overlap {column}"):
+        _append(context=context, marital=_marital(state=state))
+    assert context.synthetic_id_allocator.next_id == start
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(start=st.integers(100, 2**63 - 3))
+@example(start=100)
+def test_prior_marital_row_blocks_the_middle_of_three_newborn_ids(start):
+    state = pd.DataFrame(
+        {
+            "person_id": pd.array([11, start + 1], dtype="UInt64"),
+            "year": pd.array([YEAR, YEAR - 1], dtype="Int64"),
+        }
+    )
+    _assert_marital_id_collision(state, start, "person_id")
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(start=st.integers(100, 2**63 - 3))
+@example(start=100)
+def test_undated_partner_link_blocks_the_first_newborn_id(start):
+    state = pd.DataFrame(
+        {
+            "person_id": [11, 22],
+            "year": pd.array([YEAR, None], dtype="Int64"),
+            "partner_person_id": pd.array([None, start], dtype="UInt64"),
+        }
+    )
+    _assert_marital_id_collision(state, start, "partner_person_id")
 
 
 @pytest.mark.parametrize("dtype", ["Int64", "UInt64"])
