@@ -11,6 +11,7 @@ import os
 import runpy
 import subprocess
 import sys
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -137,7 +138,7 @@ def test_generated_cases_cover_each_branch_and_named_edges():
     cases = generated_cases()
     assert len(cases) == 251
     assert not any(
-        case.basis == implementation.COLABasis.WAGE
+        case.basis == differential.COLABasis.WAGE
         and case.percentage == 0
         and case.cpi_percentage > 0
         for case in cases
@@ -606,19 +607,34 @@ def test_invented_zero_wage_run(invented_environment, tmp_path):
         )
     assert len(attempted) == 3
     case = differential.zero_wage_case()
-    assert case == differential.InventedCase(
+    reference = differential.InventedCase(
         "INVENTED_zero_wage_positive_cpi",
         "generic",
         Fraction(1200),
         Fraction(0),
-        implementation.COLABasis.WAGE,
+        differential.COLABasis.WAGE,
         Fraction(2),
     )
-    assert case.expected() == 1200
-    assert attempted[2] == generated_test_bytes((case,))
+    assert case == reference
+    assert case.expected() == reference.expected() == 1200
+    assert attempted[2] == generated_test_bytes((reference,))
     assert (
         record["documented_difference_result"]["engine_value_reported"] is True
     )
+
+
+@pytest.mark.parametrize("basis", list(implementation.COLABasis))
+def test_invented_case_refuses_the_installed_basis(basis):
+    """The two classes compare equal, so only their type tells them apart."""
+    own = differential.COLABasis(basis.value)
+    assert own == basis and type(own) is not type(basis)
+    cpi = None if own == differential.COLABasis.CPI else Fraction(2)
+    case = differential.InventedCase(
+        "INVENTED_basis", "generic", Fraction(1200), Fraction(2), own, cpi
+    )
+    assert case.expected() == 1224
+    with pytest.raises(ValueError, match="^INVALID_BASIS: "):
+        replace(case, basis=basis).expected()
 
 
 @pytest.mark.parametrize("invalid", ["positive", "control", "difference"])

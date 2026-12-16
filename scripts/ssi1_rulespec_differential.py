@@ -98,7 +98,11 @@ class DifferentialSetupError(ValueError):
 
 @dataclass(frozen=True)
 class InventedCase:
-    """A valid, invented exact-arithmetic input to one statutory branch."""
+    """A valid, invented exact-arithmetic input to one statutory branch.
+
+    Take ``basis`` from this script's COLABasis. The installed package has
+    its own class, which compares equal, but the compiled step refuses it.
+    """
 
     name: str
     branch: str

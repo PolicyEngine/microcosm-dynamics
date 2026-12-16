@@ -911,7 +911,7 @@ class InventedNegativeDenominator(int):
 @example(value=1200)
 @settings(deadline=None, derandomize=True)
 def test_invented_fraction_components_refuse(component, value):
-    """``Fraction`` itself is exact, and an integer inside it is not."""
+    """Refuse a subclass inside a Fraction, and a denominator below one."""
     invented = Fraction(component(value))
     assert type(invented) is Fraction
     for refuse in (

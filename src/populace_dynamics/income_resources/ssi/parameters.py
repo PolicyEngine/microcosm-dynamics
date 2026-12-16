@@ -33,9 +33,11 @@ Invariants, checked by examples, Hypothesis and captured-source replays:
   tables and cells. The projection accepts an iterable of COLA steps and
   copies it into a tuple. Years and rounded annual dollars are plain
   integers. Other amounts and percentages are plain int, str, Decimal or
-  Fraction values, and a Fraction holds two plain integers. Names, date
-  options and definitions are plain text. A subclass could change a
-  derived value, or equal one number and convert to another.
+  Fraction values, and a Fraction holds two plain integers. Names and
+  codes are nonempty plain text. Each date option pairs a name with a
+  date. Dates and living-arrangement definitions are nonempty plain text,
+  or None where D4 found none. A subclass could change a derived value, or
+  equal one number and convert to another.
 * The SSI0 adapter requires ProjectedParameters with finite monthly rates.
   Its keys equal SSI0's certified OVERRIDABLE_PARAMETERS. FBR and
   income exclusions use monthly dollars, resources use stock dollars, and
