@@ -3,7 +3,7 @@
 - **ID:** `2026-12-16-w1-psid-disclosure`
 - **Adds to:** `gates.gate_w1` in [`gates.yaml`](../../gates.yaml), locked as `2026-07-12-w1-gate-lock` and changed since by amendments [1](gate_w1_amendment_1_family_b_di_bands.md), [2](gate_w1_amendment_2_family_a_concept_cells.md) and [3](gate_w1_amendment_3_hh_size_and_c2_pair.md)
 - **Filed:** 2026-12-16, by the dynamics coordinator
-- **Counterparts:** the addenda of [gate_m6](gate_m6_psid_disclosure_addendum.md), [B2](https://github.com/PolicyEngine/microcosm-dynamics/issues/42) and [gate_m4](gate_m4_psid_disclosure_addendum.md)
+- **Counterparts:** the addenda of [gate_m6](gate_m6_psid_disclosure_addendum.md), [B2](https://github.com/PolicyEngine/microcosm-dynamics/issues/42#issuecomment-7780759592) and [gate_m4](gate_m4_psid_disclosure_addendum.md)
 
 gate_w1 holds out orderings of policy options that we derived from figures in two Urban Institute publications: Gordon Mermin's [report of December 2005](https://www.urban.org/sites/default/files/publication/51966/411260-Distributional-Effects-of-Reforming-Social-Security-through-Benefit-Reductions.PDF#page=15) and Karen Smith's [brief of October 2015](https://www.urban.org/sites/default/files/publication/72196/2015.10.16_How%20to%20make%20SS%20solvent_finalized.pdf#page=3). gate_m6, B2 and gate_m4 hold out data from the Panel Study of Income Dynamics (PSID). Some of that data may have entered the published figures, and we don't know whether it did. We disclose all three overlaps as unresolved, under rule 17 of the [holdout registry](../design/track_b_holdout_registry.json) (entries H005, H001, H002 and H004).
 
