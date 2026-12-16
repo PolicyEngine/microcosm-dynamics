@@ -43,6 +43,7 @@ from populace_dynamics.open_population.conventions import (
 )
 from populace_dynamics.open_population.errors import (
     EmigrationMaritalIncompatibility,
+    IdOrStreamCollision,
 )
 from populace_dynamics.open_population.events import EventLedger
 from populace_dynamics.open_population.exits import no_marital_transitions
@@ -639,6 +640,29 @@ def test_malformed_schedules_keep_their_own_refusals(entries):
             GateRunRequest(START + 1),
             scheduled_entries=EntrantSchedule({}, {}, {}),
         )
+
+
+def test_cohort_frames_get_the_link_check_first():
+    """A frame with two person_id columns stops at the link check."""
+    frame = _roster({1: 2, 2: 1})
+    cohort = _roster({13: None})
+    twice = pd.concat([cohort, cohort[["person_id"]]], axis=1)
+    modules = _modules(frame, {})
+    for core, refusal in (
+        (modules.marital_core.inner, IdOrStreamCollision),
+        (modules.marital_core, InvalidRelationalInput),
+    ):
+        for given_as in (
+            {"scheduled_entries": {START + 1: twice}},
+            {"schedule_builder": lambda allocator: {START + 1: twice}},
+        ):
+            with pytest.raises(refusal):
+                run_gate(
+                    frame,
+                    replace(modules, marital_core=core),
+                    GateRunRequest(START + 1),
+                    **given_as,
+                )
 
 
 def _neighbors(live=BIG):
