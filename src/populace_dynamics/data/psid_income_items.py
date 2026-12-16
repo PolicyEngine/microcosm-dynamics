@@ -9,15 +9,19 @@ Invariants
 * The registry and reader refuse unknown waves and concepts. Before
   consuming records, verify every label and inclusive column against
   the very same bytes as the pinned regular SPSS file.
-* Token width equals end minus start plus one. Every listed code has
-  exactly one disposition. Refuse undocumented values.
+* Every record holds as many bytes as the pinned setup declares, so two
+  joined families or a cut record refuse. Token width equals end minus
+  start plus one. Every listed code has exactly one disposition. Refuse
+  undocumented values.
 * Beside each item's values, a <key>_state column names the meaning of
   every family's answer. The value column holds a number only where the
   answer is that number, a top or bottom code, or a category. It is null
   for a missing answer, for an answer in words such as "Already receiving
-  all benefits", and for a code whose meaning stays open. PSID's wild
-  codes are in the last group, so one of them can't stop a read or pass
-  as an amount. adjudicate still raises on it.
+  all benefits", and for a code whose meaning stays open.
+* Where the codebook says what a wild code should have been, both columns
+  hold that answer. For example, code 0 marked "should be 5, No" reads as
+  5 and no. Any other wild code reads as null and unverified, so it can't
+  stop a read or pass as an amount. adjudicate still raises on it.
 * Each family appears once. A missing, duplicate or nonpositive ID
   raises. Results repeat and permuting records only permutes the rows.
 * Retain reported amounts and their units without annualizing. Reject
@@ -90,14 +94,15 @@ _WITHHELD = MISSING | SPECIAL | {"unverified"}
 def _decode(item: Item, record: bytes) -> tuple[int | Decimal | None, str]:
     """Return the number, if the answer is one, and the answer's meaning."""
 
-    field = record[item.start - 1 : item.end]
-    if len(field) != item.width:
-        raise ItemError(f"Truncated field for {item.variable}")
-    token = field.strip(b" ")
+    token = record[item.start - 1 : item.end].strip(b" ")
     if not re.fullmatch(rb"-?(?:[0-9]+|[0-9]*\.[0-9]+)", token):
         raise ItemError(f"Blank or invalid numeric field for {item.variable}")
     value = Decimal(token.decode("ascii")) if b"." in token else int(token)
-    meaning = _lookup(item, value).meaning
+    answer = _lookup(item, value)
+    if not answer.low <= value <= answer.high:
+        # The codebook corrects this code to another single code.
+        value = answer.low
+    meaning = answer.meaning
     return (None if meaning in _WITHHELD else value), meaning
 
 
@@ -132,7 +137,7 @@ def read_family_items(
         unit = table[key].unit
         if unit in table and unit not in selected:
             selected.append(unit)
-    verify_setup(wave, setup_path)
+    length = verify_setup(wave, setup_path)
     columns = {key: [] for key in selected}
     states = {key: [] for key in selected}
     for record in records:
@@ -140,6 +145,8 @@ def read_family_items(
         line = record.removesuffix(b"\n").removesuffix(b"\r")
         if b"\r" in line or b"\n" in line:
             raise ItemError("Expected one family per record")
+        if len(line) != length:
+            raise ItemError(f"Expected {length} bytes, got {len(line)}")
         for key in selected:
             value, state = _decode(table[key], line)
             columns[key].append(value)

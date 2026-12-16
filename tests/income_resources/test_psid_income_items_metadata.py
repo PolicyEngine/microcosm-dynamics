@@ -1,6 +1,7 @@
 """Read staged SPSS setups only. Every family in this module is invented."""
 
 import os
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -10,7 +11,8 @@ from populace_dynamics.data import psid_income_items as reader
 from populace_dynamics.data import psid_income_items_registry as reg
 
 
-def _verified_path(wave):
+def _verified_setup(wave):
+    """Return a staged setup's path and record length, or skip."""
     root = Path(
         os.environ.get(
             "POPULACE_DYNAMICS_PSID_DIR", "~/PolicyEngine/psid-data"
@@ -19,18 +21,20 @@ def _verified_path(wave):
     path = root / reg.wave_registry(wave).setup
     assert path.suffix.lower() == ".sps"
     try:
-        reg.verify_setup(wave, path)
+        length = reg.verify_setup(wave, path)
     except reg.ItemError as error:
         if isinstance(error.__cause__, FileNotFoundError):
             pytest.skip(f"PSID {wave} setup metadata is not staged")
         raise
-    return path
+    stated = re.findall(rb"LRECL\s*=\s*([0-9]+)", path.read_bytes())
+    assert [int(number) for number in stated] == [length]
+    return path, length
 
 
-def INVENTED_record(source):
+def INVENTED_record(source, length):
     """Use the first code in each field that stands for a number."""
-    record = bytearray(b" " * max(item.end for item in source.items))
-    withheld = reg.MISSING | reg.SPECIAL | {"unverified"}
+    record = bytearray(b" " * length)
+    withheld = reg.MISSING | reg.SPECIAL | {"corrected", "unverified"}
     expected = {}
     for item in source.items:
         for code in item.codes:
@@ -53,8 +57,8 @@ def INVENTED_record(source):
 
 @pytest.mark.parametrize("wave", tuple(reg.REGISTRY))
 def test_all_labels_positions_and_invented_tokens(wave):
-    path = _verified_path(wave)
-    record, expected = INVENTED_record(reg.wave_registry(wave))
+    path, length = _verified_setup(wave)
+    record, expected = INVENTED_record(reg.wave_registry(wave), length)
     result = reader.read_family_items(
         wave, setup_path=path, records=[record], concepts=tuple(expected)
     )

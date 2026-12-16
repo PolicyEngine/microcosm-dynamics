@@ -1,8 +1,11 @@
 """Test item definitions, routing and fixed columns with invented families."""
 
 import hashlib
+import re
+from collections import Counter
 from dataclasses import fields, replace
 from decimal import Decimal
+from itertools import product
 
 import pandas as pd
 import pytest
@@ -171,8 +174,6 @@ def test_units_missing_codes_top_code_and_inclusive_width(INVENTED_path):
     assert frame.attrs["units"]["head_benefit"] == "head_period"
     assert frame["head_period"].tolist() == [2] * 4
     assert reg.adjudicate(INVENTED_ITEMS[1], 997).meaning == "top_code"
-    with pytest.raises(reg.ItemError, match="Truncated"):
-        _read(INVENTED_path, [records[0][:-1]])
 
 
 @settings(deadline=None, derandomize=True)
@@ -204,6 +205,29 @@ def test_preserves_every_family_value_and_period(INVENTED_path, families):
     pd.testing.assert_frame_equal(
         frame.reset_index(drop=True), reverse.iloc[::-1].reset_index(drop=True)
     )
+
+
+@settings(deadline=None, derandomize=True)
+@given(st.integers(0, 40), st.sampled_from((b"", b"\n", b"\r\n")))
+def test_only_a_whole_family_record_reads(INVENTED_path, length, ending):
+    """Refuse a cut record, and two families joined on one line."""
+    families = b"".join(INVENTED_record(number) for number in range(1, 7))
+    record = families[:length] + ending
+    if length == 7:
+        assert _read(INVENTED_path, [record])["interview"].tolist() == [1]
+    else:
+        with pytest.raises(reg.ItemError, match="Expected 7 bytes, got"):
+            _read(INVENTED_path, [record], concepts=("head_benefit",))
+
+
+def test_record_length_comes_from_the_setup(INVENTED_path, monkeypatch):
+    entry = replace(INVENTED_WAVE, items=INVENTED_ITEMS[:2])
+    entry = replace(
+        entry, items=(entry.items[0], replace(entry.items[1], unit="dollars"))
+    )
+    _install(monkeypatch, entry)
+    assert max(item.end for item in entry.items) == 5
+    assert reg.verify_setup(2099, INVENTED_path) == 7
 
 
 def test_duplicate_interview_refuses(INVENTED_path):
@@ -313,6 +337,42 @@ def test_meaning_requires_reviewed_answer_and_question(INVENTED_path):
             _validate_replacement(3, **change)
 
 
+INVENTED_INAP = replace(INVENTED_ITEMS[1].codes[0], text="Inap. Other filter")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"unit": "annual dollars"},
+        {"page": 5},
+        {"label": "benefit"},
+        {"question": "How much did you receive?"},
+        {"codes": (INVENTED_INAP, *INVENTED_ITEMS[1].codes[1:])},
+        {"codes": INVENTED_ITEMS[1].codes[1:]},
+    ],
+)
+def test_digest_alone_refuses_an_item_edit(INVENTED_path, change):
+    with pytest.raises(reg.ItemError, match="text or meaning changed"):
+        _validate_replacement(1, **change)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"setup": "family/2099/INVENTED_other.sps"},
+        {"setup_sha256": "f" * 64},
+        {"codebook": "family/2099/INVENTED_other.pdf"},
+        {"codebook_sha256": "f" * 64},
+        {"absent": ()},
+        {"notes": ()},
+        {"items": INVENTED_ITEMS[:-1]},
+    ],
+)
+def test_digest_alone_refuses_a_wave_edit(INVENTED_path, change):
+    with pytest.raises(reg.ItemError, match="text or meaning changed"):
+        reg.validate(replace(INVENTED_WAVE, **change))
+
+
 def test_only_one_disposition_per_code(INVENTED_path):
     first, *others = INVENTED_ITEMS[1].codes
     overlap = replace(first, high=1)
@@ -351,6 +411,62 @@ def test_unverified_alternatives_stay_open(INVENTED_path):
     assert frame["head_1_type_state"].tolist() == ["unverified", "both"]
     with pytest.raises(reg.ItemError, match="Undocumented code"):
         _read(INVENTED_path, [INVENTED_record(1, plan=5)])
+
+
+INVENTED_ANSWERS = (
+    reg.Code(1, 1, "Yes", "yes"),
+    reg.Code(5, 5, "No", "no"),
+    reg.Code(8, 8, "DK", "dont_know"),
+    reg.Code(9, 9, "NA; refused", "na_or_refused"),
+)
+
+
+def INVENTED_wild(words):
+    return reg.Code(0, 0, f"Wild code (should be {words})", "corrected")
+
+
+@pytest.mark.parametrize(
+    ("words", "right", "value"),
+    [("5, No", 5, 5), ("5", 5, 5), ("8", 8, None), ("NA", 9, None)],
+)
+def test_wild_code_reads_as_the_answer_its_source_names(
+    INVENTED_path, monkeypatch, words, right, value
+):
+    codes = (INVENTED_wild(words), *INVENTED_ANSWERS)
+    item = replace(INVENTED_ITEMS[3], codes=codes)
+    entry = replace(INVENTED_WAVE, items=(*INVENTED_ITEMS[:-1], item))
+    _install(monkeypatch, entry)
+    answer = next(code for code in INVENTED_ANSWERS if code.low == right)
+    assert reg.adjudicate(item, 0) is answer
+    records = [INVENTED_record(1, plan=0), INVENTED_record(2, plan=right)]
+    frame = _read(INVENTED_path, records)
+    assert frame["head_1_type_state"].tolist() == [answer.meaning] * 2
+    for read in frame["head_1_type"]:
+        assert (None if pd.isna(read) else read) == value
+
+
+@pytest.mark.parametrize(
+    ("words", "others"),
+    [
+        ("6, No", INVENTED_ANSWERS),
+        ("5, Yes", INVENTED_ANSWERS),
+        ("1, No", INVENTED_ANSWERS),
+        ("0", INVENTED_ANSWERS),
+        ("NA", INVENTED_ANSWERS[:-1]),
+        ("NA", (*INVENTED_ANSWERS, reg.Code(7, 7, "NA", "not_ascertained"))),
+        ("4", (reg.Code(4, 4, "Wild code", "unverified"),)),
+    ],
+)
+def test_correction_needs_one_settled_answer(INVENTED_path, words, others):
+    with pytest.raises(reg.ItemError, match="Unresolved correction"):
+        _validate_replacement(3, codes=(INVENTED_wild(words), *others))
+
+
+@pytest.mark.parametrize("words", ["1", "12", "996"])
+def test_correction_to_part_of_a_range_refuses(INVENTED_path, words):
+    codes = (INVENTED_wild(words), *INVENTED_ITEMS[1].codes[1:])
+    with pytest.raises(reg.ItemError, match="Unresolved correction"):
+        _validate_replacement(1, codes=codes)
 
 
 def test_schema_has_no_frequency_fields():
@@ -439,7 +555,8 @@ def test_nonregular_setup_refuses(tmp_path, INVENTED_path):
     ],
 )
 def test_comments_do_not_declare_fields(comment):
-    assert reg._setup_fields(comment) == ({}, {})
+    with pytest.raises(reg.ItemError, match="Missing setup command"):
+        reg._setup_fields(comment)
     setup = INVENTED_SETUP.decode()
     expected = reg._setup_fields(setup)
     assert expected[0]["ER2"] == (3, 5)
@@ -487,26 +604,31 @@ INVENTED_COMMANDS = (
 )
 
 
-@settings(deadline=None, derandomize=True)
-@given(st.lists(st.integers(0, 4), min_size=1, max_size=7))
-def test_setup_commands_run_once_and_in_order(picks):
-    text = "\n".join(INVENTED_COMMANDS[pick] for pick in picks)
-    reason = None
-    for at, pick in enumerate(picks):
-        # The parser names the first fault it reaches.
-        if at and pick <= picks[at - 1]:
-            reason = "Repeated or misplaced"
-        elif pick == 4 and 1 not in picks[:at]:
-            reason = "labels precede DATA LIST"
-        if reason:
-            break
-    if reason:
-        with pytest.raises(reg.ItemError, match=reason):
-            reg._setup_fields(text)
-    else:
-        layout, labels = reg._setup_fields(text)
-        assert layout == ({"ER1": (1, 2)} if 1 in picks else {})
-        assert labels == ({"ER1": "Interview"} if 4 in picks else {})
+def test_setup_commands_run_once_and_in_order():
+    """Try every sequence of up to five commands, and a sixth anywhere."""
+    whole = tuple(range(5))
+    sequences = [
+        picks for size in range(6) for picks in product(whole, repeat=size)
+    ]
+    sequences += [
+        (*whole[:at], extra, *whole[at:]) for at in range(6) for extra in whole
+    ]
+    read = []
+    for picks in sequences:
+        text = "\n".join(INVENTED_COMMANDS[pick] for pick in picks)
+        if picks == whole:
+            read.append(picks)
+            assert reg._setup_fields(text) == (
+                {"ER1": (1, 2)},
+                {"ER1": "Interview"},
+            )
+        else:
+            # Only a sequence that stops early gets past every command.
+            early = picks == whole[: len(picks)]
+            fault = "Missing" if early else "Misplaced"
+            with pytest.raises(reg.ItemError, match=f"{fault} setup command"):
+                reg._setup_fields(text)
+    assert read == [whole]
 
 
 # In batch mode SPSS starts a command at text in column one. In
@@ -532,29 +654,31 @@ def test_star_outside_a_comment_refuses():
         reg._setup_fields("FORMATS\n* ER1 (F2).\n")
 
 
+# Each number counts the commands that must come first.
 @pytest.mark.parametrize(
-    ("text", "guard"),
+    ("before", "text", "guard"),
     [
-        ("* note\rVARIABLE LABELS ER1 'x'.", "Stray line break"),
-        ("* note\x0bVARIABLE LABELS ER1 'x'.", "Stray line break"),
-        ("* note\u2028VARIABLE LABELS ER1 'x'.", "Stray line break"),
-        ("* note\n\n   VARIABLE LABELS ER1 'x'.", "Blank line"),
-        ("FORMATS\n   ER1 (F2)", "Unterminated setup statement"),
-        ("FORMATS\n   ER1 (F2)\n", "Unterminated setup statement"),
-        ("FORMATS\n   ER1 (F2)\n\n", "Blank line"),
-        ("FORMATS ER1 (F2) /* note.\n   ER2 (F2).", "Comment inside"),
-        ("FILE HANDLE PSID / NAME = 'x.", "Unterminated setup string"),
-        ("EXECUTE VARIABLE LABELS ER1 'x'.", "Ambiguous setup declaration"),
-        ("DATA LIST FREE / ER1 1-2.", "Ambiguous setup layout header"),
-        ("DATA LIST / ER1 1-2 (2).", "Ambiguous setup declaration"),
-        ("DATA LIST / ER1 1-2 / ER2 1-2.", "Ambiguous setup declaration"),
-        ("DATA LIST / ER1 1-2 ER1 3-4.", "Duplicate setup variable"),
-        ("DATA LIST / ER1 1-2", "Unterminated setup statement"),
+        (0, "* note\rVARIABLE LABELS ER1 'x'.", "Stray line break"),
+        (0, "* note\x0bVARIABLE LABELS ER1 'x'.", "Stray line break"),
+        (0, "* note\u2028VARIABLE LABELS ER1 'x'.", "Stray line break"),
+        (0, "* note\n\n   VARIABLE LABELS ER1 'x'.", "Blank line"),
+        (0, "FORMATS\n   ER1 (F2)", "Unterminated setup statement"),
+        (0, "FORMATS\n   ER1 (F2)\n", "Unterminated setup statement"),
+        (0, "FORMATS\n   ER1 (F2)\n\n", "Blank line"),
+        (0, "FORMATS ER1 (F2) /* note.\n   ER2 (F2).", "Comment inside"),
+        (0, "FILE HANDLE PSID / NAME = 'x.", "Unterminated setup string"),
+        (2, "EXECUTE VARIABLE LABELS ER1 'x'.", "Ambiguous setup declaration"),
+        (1, "DATA LIST FREE / ER1 1-2.", "Ambiguous setup layout header"),
+        (1, "DATA LIST / ER1 1-2 (2).", "Ambiguous setup declaration"),
+        (1, "DATA LIST / ER1 1-2 / ER2 1-2.", "Ambiguous setup declaration"),
+        (1, "DATA LIST / ER1 1-2 ER1 3-4.", "Duplicate setup variable"),
+        (1, "DATA LIST / ER1 1-2", "Unterminated setup statement"),
     ],
 )
-def test_setup_layouts_open_to_two_readings_refuse(text, guard):
+def test_setup_layouts_open_to_two_readings_refuse(before, text, guard):
+    setup = "\n".join((*INVENTED_COMMANDS[:before], text))
     with pytest.raises(reg.ItemError, match=guard):
-        reg._setup_fields(text)
+        reg._setup_fields(setup)
 
 
 def test_differential_rejects_duplicate_comparison_variables():
@@ -638,6 +762,13 @@ WITHHELD = reg.MISSING | reg.SPECIAL | {"unverified"}
 def test_every_listed_code_reads_as_its_meaning():
     """Read both ends of every registered range through the decoder."""
 
+    corrected = {
+        "Wild code (should be 5, No)": (5, "no"),
+        "Wild code (should be 998)": (None, "dont_know"),
+        "Wild code (should be 999)": (None, "na_or_refused"),
+        "Wild code (should be NA)": (None, "na_or_refused"),
+    }
+    fixed = Counter()
     words = set()
     for source in reg.REGISTRY.values():
         for item in source.items:
@@ -650,6 +781,11 @@ def test_every_listed_code_reads_as_its_meaning():
                     )
                     record = token.rjust(item.end).encode("ascii")
                     value, state = reader._decode(item, record)
+                    if code.meaning == "corrected":
+                        assert code.low == code.high
+                        assert (value, state) == corrected[code.text]
+                        fixed[source.wave, code.text] += 1
+                        break
                     assert state == code.meaning
                     if state in WITHHELD:
                         assert value is None
@@ -669,6 +805,43 @@ def test_every_listed_code_reads_as_its_meaning():
         ("first_payment_month", "winter"),
         ("full_age", "no_age_requirement"),
     }
+    assert fixed == {
+        (2001, "Wild code (should be 5, No)"): 5,
+        (2003, "Wild code (should be 5, No)"): 5,
+        (2003, "Wild code (should be NA)"): 1,
+        (2007, "Wild code (should be 998)"): 7,
+        (2007, "Wild code (should be 999)"): 1,
+    }
+
+
+def test_answer_with_two_reasons_claims_neither():
+    item = next(
+        item for item in reg.REGISTRY[1989].items if item.variable == "V17341"
+    )
+    assert reg._answer(item, 7).text.startswith("DK whether")
+    assert "; NA value" in reg._answer(item, 7).text
+    assert reg._answer(item, 7).meaning == "missing"
+
+
+def test_counts_are_never_categories(INVENTED_path):
+    asked = {"plans": set(), "pensions": set()}
+    for wave, source in reg.REGISTRY.items():
+        for item in source.items:
+            if re.search(r"\bhow many\b", item.question, re.IGNORECASE):
+                assert item.unit != "code", (wave, item.variable)
+            if item.unit in asked:
+                asked[item.unit].add((wave, item.key))
+    assert asked["plans"] == {
+        (wave, f"{person}_previous_plans")
+        for wave in range(2013, 2024, 2)
+        for person in ("head", "wife")
+    }
+    assert asked["pensions"] == {
+        (wave, "head_pensions_received") for wave in (1984, 1989, 1994)
+    }
+    codes = (reg.Code(1, 2, "Actual number", "reported"),)
+    with pytest.raises(reg.ItemError, match="filed as a category"):
+        _validate_replacement(2, codes=codes)
 
 
 @pytest.mark.parametrize(
@@ -702,9 +875,12 @@ def test_number_words_name_their_own_number():
     counts = (
         "One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve"
     ).split()
-    own = {month: number for number, month in enumerate(months, 1)}
+    own = {("month", name): number for number, name in enumerate(months, 1)}
     for number, count in enumerate(counts, 1):
-        own[f"{count} month" + "s" * (number > 1)] = number
+        plural = "s" * (number > 1)
+        own["months", f"{count} month{plural}"] = number
+        if number < 8:
+            own["pensions", f"{count} pension{plural}"] = number
     seen = set()
     for source in reg.REGISTRY.values():
         for item in source.items:
@@ -712,9 +888,41 @@ def test_number_words_name_their_own_number():
                 continue
             for code in item.codes:
                 if code.meaning == "reported" and code.low == code.high:
-                    assert code.low == own.get(code.text, 0), code
-                    seen.add(code.text)
+                    words = (item.unit, code.text)
+                    assert code.low == own.get(words, 0), code
+                    seen.add(words)
     assert set(own) <= seen
+    assert {unit for unit, _ in seen - set(own)} == {
+        "annual dollars",
+        "months",
+    }
+
+
+@pytest.mark.parametrize(
+    ("unit", "text", "right", "wrong"),
+    [
+        ("month", "May", 5, 4),
+        ("months", "One month", 1, 11),
+        ("months", "Eleven months", 11, 1),
+        ("months", "None", 0, 10),
+        ("months", 'None; "No" to K23a', 0, 1),
+        ("pensions", "Two pensions", 2, 3),
+        ("annual dollars", "None", 0, 100),
+        ("annual dollars", "No portion of income", 0, 1),
+    ],
+)
+def test_number_words_must_match_the_code_and_unit(
+    INVENTED_path, unit, text, right, wrong
+):
+    """Try each answer at two codes in five units."""
+    own = {"months", "annual dollars"} if text.startswith("None") else {unit}
+    units = ("annual dollars", "month", "months", "pensions", "years")
+    for number, measure in product((right, wrong), units):
+        names_it = number == right and measure in own
+        guard = "meaning changed" if names_it else "Answer in words"
+        codes = (reg.Code(number, number, text, "reported"),)
+        with pytest.raises(reg.ItemError, match=guard):
+            _validate_replacement(1, unit=measure, codes=codes)
 
 
 @pytest.mark.parametrize(
@@ -737,6 +945,13 @@ def test_number_words_name_their_own_number():
         ("not_ascertained", "NA; refused"),
         ("not_ascertained", "NA; DK"),
         ("dk_or_refused", "DK"),
+        ("dont_know", "DK whether received; NA value"),
+        ("not_ascertained", "NA whether received; DK value"),
+        ("not_ascertained", "NA value of plan; refused"),
+        ("dk_or_refused", "Refused or DK value of plan; NA whether held"),
+        ("unverified", "Wild code (should be 5, No)"),
+        ("corrected", "Wild code"),
+        ("corrected", "Wild code (should be 5, No) or not"),
         ("top_code", "Loss of $99,999 or more"),
         ("top_code", "Actual amount"),
         ("bottom_code", "$99,999 or more"),
@@ -749,9 +964,9 @@ def test_every_named_meaning_checks_its_answer(INVENTED_path, meaning, wrong):
         _validate_replacement(1, codes=codes)
 
 
-def test_only_categories_and_open_codes_go_without_a_text_check():
+def test_only_reported_answers_go_without_a_text_check():
     checked = {*reg._ANSWERS_BY_MEANING, *reg._FORMS_BY_MEANING}
-    assert reg.MEANINGS - checked == {"reported", "unverified"}
+    assert reg.MEANINGS - checked == {"reported"}
     assert not set(reg._ANSWERS_BY_MEANING) & set(reg._FORMS_BY_MEANING)
 
 
@@ -779,6 +994,10 @@ def test_registered_intervals_have_one_disposition():
                             reg.ItemError, match="Unverified code"
                         ):
                             reg._answer(item, bound)
+                    elif code.meaning == "corrected":
+                        answer = reg._answer(item, bound)
+                        assert answer is not code
+                        assert answer in item.codes
                     else:
                         assert reg._answer(item, bound) == code
 

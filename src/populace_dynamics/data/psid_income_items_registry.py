@@ -5,7 +5,11 @@ sources for every Item. Page numbers start at one and locate the start of
 the answer table, which can continue onto later pages. Question includes
 the item wording or the codebook definition of an edited field. Code.text
 retains the answer, including the universe for inapplicable responses.
-Only spacing across PDF lines is folded. No frequency belongs here.
+Only spacing across PDF lines is folded, which also rejoins ER3203's 1994
+bound of -.01 after a break at its minus sign. Labels keep the setup
+files' own spacing. Each interview number has one generic question and
+answer, because the codebook's text counts families. No frequency belongs
+here.
 
 Invariants
 ----------
@@ -22,6 +26,8 @@ Invariants
   answer in words never passes as a number in a numeric field. The digest
   in _REVIEW binds each answer to its question, so any edit to either
   refuses until someone recomputes it.
+* Where the codebook says what a wild code should have been, the code
+  takes that answer from the same item. Other wild codes stay unverified.
 * Metadata contains no frequency or share. A wave's printed range of
   interview numbers can end at its count of families, so the interview
   item lists whatever its field can hold. Absences concern only these
@@ -162,11 +168,12 @@ def _setup_fields(text: str) -> tuple[dict, dict]:
 
     Other commands can end a program, hold inline data or run text only
     under a condition. An abbreviated name can relabel a field. So every
-    command outside _COMMANDS refuses, as does one out of order.
+    command outside _COMMANDS refuses, and so does a setup that lacks one
+    of them, repeats one or changes their order.
     """
     layout = {}
     labels = {}
-    remaining = list(_COMMANDS)
+    due = iter(_COMMANDS)
     for statement in _setup_statements(text):
         if _COMMENT.match(statement):
             continue
@@ -174,9 +181,8 @@ def _setup_fields(text: str) -> tuple[dict, dict]:
         if command is None:
             raise ItemError("Unsupported setup command")
         name = " ".join(command[0].upper().split())
-        if name not in remaining:
-            raise ItemError("Repeated or misplaced setup command")
-        del remaining[: remaining.index(name) + 1]
+        if name != next(due, None):
+            raise ItemError("Misplaced setup command")
         data = name == "DATA LIST"
         if data:
             header = _LAYOUT_HEADER.match(statement, command.end())
@@ -185,8 +191,6 @@ def _setup_fields(text: str) -> tuple[dict, dict]:
             pos = header.end()
             pattern, fields = _LAYOUT, layout
         elif name == "VARIABLE LABELS":
-            if not layout:
-                raise ItemError("Setup labels precede DATA LIST")
             pos = command.end()
             pattern, fields = _LABEL, labels
         else:
@@ -208,6 +212,8 @@ def _setup_fields(text: str) -> tuple[dict, dict]:
                     literal[0] * 2, literal[0]
                 )
             pos = declaration.end()
+    if next(due, None) is not None:
+        raise ItemError("Missing setup command")
     return layout, labels
 
 
@@ -314,6 +320,7 @@ MEANINGS = (
         "annuitized",
         "transferred",
         "other",
+        "corrected",
         "unverified",
     }
 )
@@ -397,7 +404,11 @@ _ANSWERS_BY_MEANING = {
     "spring": {"Spring"},
     "summer": {"Summer"},
     "fall": {"Fall", "Fall; Autumn"},
-    "missing": {"NA; DK"},
+    "missing": {
+        "NA; DK",
+        "DK whether invested in private annuities; NA value of private "
+        "annuities and no further information from bracket questions",
+    },
     "na_or_refused": {"NA; refused"},
     "not_calculated": {"Latino sample family"},
     "loss_of_unknown_size": {
@@ -405,24 +416,27 @@ _ANSWERS_BY_MEANING = {
         "Loss, NA/DK/RF how much",
     },
 }
+_CORRECTION = re.compile(r"Wild code \(should be (?:(\d+)(?:, (.+))?|NA)\)")
 # These answers name an amount, a source field or a universe, so match
-# the whole text against its form.
+# the whole text against its form. A semicolon would join a second reason.
 _FORMS_BY_MEANING = {
     "not_applicable": re.compile(r"Inap\b.+", re.DOTALL),
     "dont_know": re.compile(
-        r"DK(?: (?:amount or percent of pay \(V\d+=98\)|whether .+))?"
+        r"DK(?: (?:amount or percent of pay \(V\d+=98\)|whether [^;]+))?"
     ),
     "not_ascertained": re.compile(
-        r"NA(?: (?:amount or percent of pay \(V\d+=99\)|whether .+"
-        r"|value .+))?"
+        r"NA(?: (?:amount or percent of pay \(V\d+=99\)|whether [^;]+"
+        r"|value [^;]+))?"
     ),
-    "dk_or_refused": re.compile(r"Refused or DK value .+"),
+    "dk_or_refused": re.compile(r"Refused or DK value [^;]+"),
     "top_code": re.compile(
         r"(?!Loss|Negative).+ or (?:more|older)(?: of asset income)?"
     ),
     "bottom_code": re.compile(
         r"(?:Loss|Negative asset income) of .+ or more|One year or less"
     ),
+    "corrected": _CORRECTION,
+    "unverified": re.compile(r"(?!.*\bshould be\b).+", re.DOTALL),
 }
 _COUNTS = "One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve"
 _MONTHS = (
@@ -430,12 +444,56 @@ _MONTHS = (
     "November December"
 )
 # A single code in a numeric field stands for its own number only if its
-# answer says so. Anything else is an answer in words.
-_OWN_NUMBER = re.compile(
-    r'None(?:; "No" to \w+)?|No portion of income'
-    rf"|(?:{_COUNTS.replace(' ', '|')}) months?"
-    rf"|{_MONTHS.replace(' ', '|')}"
-)
+# answer names that number in the field's unit. Anything else is an answer
+# in words.
+_NUMBER_WORDS = {
+    "month": {word: n for n, word in enumerate(_MONTHS.split(), 1)},
+    "months": {
+        f"{word} month{'s' * (n > 1)}": n
+        for n, word in enumerate(_COUNTS.split(), 1)
+    },
+    "pensions": {
+        f"{word} pension{'s' * (n > 1)}": n
+        for n, word in enumerate(_COUNTS.split(), 1)
+    },
+}
+_ZERO_WORDS = {
+    "annual dollars": re.compile(
+        r'None(?:; "No" to \w+)?|No portion of income'
+    ),
+    "months": re.compile(r'None(?:; "No" to \w+)?'),
+}
+
+
+def _names_its_number(unit: str, code: Code) -> bool:
+    """Say whether a single answer names its own code in the item's unit."""
+    zero = _ZERO_WORDS.get(unit)
+    if code.low == 0 and zero is not None and zero.fullmatch(code.text):
+        return True
+    return _NUMBER_WORDS.get(unit, {}).get(code.text) == code.low
+
+
+def _correction(item: Item, code: Code) -> Code:
+    """Find the answer that the codebook says a wild code should have been.
+
+    "5, No" names a code and its answer, and "998" names a code. "NA" names
+    neither, so it takes the item's one NA answer, which may cover refusals
+    too. A correction that fits no answer, or more than one, refuses.
+    """
+    number, words = _CORRECTION.fullmatch(code.text).groups()
+    targets = [
+        answer
+        for answer in item.codes
+        if answer.low == answer.high
+        and (
+            answer.meaning in ("not_ascertained", "na_or_refused")
+            if number is None
+            else answer.low == int(number) and words in (None, answer.text)
+        )
+    ]
+    if len(targets) != 1 or targets[0].meaning in ("corrected", "unverified"):
+        raise ItemError("Unresolved correction")
+    return targets[0]
 
 
 def _validate_item(item: Item) -> None:
@@ -491,11 +549,16 @@ def _validate_item(item: Item) -> None:
             form is not None and not form.fullmatch(code.text)
         ):
             raise ItemError("Reviewed text or meaning contradicts answer")
-        if (
+        if code.meaning == "corrected":
+            _correction(item, code)
+        if item.unit == "code":
+            if code.low != code.high:
+                raise ItemError("Range of numbers filed as a category")
+        elif (
             code.meaning == "reported"
             and code.low == code.high
-            and item.unit not in ("code", "identifier")
-            and not _OWN_NUMBER.fullmatch(code.text)
+            and item.unit != "identifier"
+            and not _names_its_number(item.unit, code)
         ):
             raise ItemError("Answer in words filed as a number")
     ordered = sorted(item.codes, key=lambda c: c.low)
@@ -590,8 +653,11 @@ def item_variables(wave: int) -> dict[str, tuple[str, str]]:
     }
 
 
-def verify_setup(wave: int, setup_path: str | Path) -> None:
-    """Verify the bytes once and parse only those bytes."""
+def verify_setup(wave: int, setup_path: str | Path) -> int:
+    """Verify the bytes once and parse only those bytes.
+
+    Return the record length, which is the last column the setup declares.
+    """
 
     source = wave_registry(wave)
     path = Path(setup_path)
@@ -607,10 +673,14 @@ def verify_setup(wave: int, setup_path: str | Path) -> None:
             raise ItemError(f"Setup label mismatch for {item.variable}")
         if layout.get(item.variable) != (item.start, item.end):
             raise ItemError(f"Setup columns mismatch for {item.variable}")
+    return max(end for _, end in layout.values())
 
 
 def _lookup(item: Item, value: int | Decimal) -> Code:
-    """Find a value's one documented code, unverified ones included."""
+    """Find a value's one documented answer, unverified ones included.
+
+    For a wild code that the codebook corrects, return the right answer.
+    """
 
     _number(value)
     for code in item.codes:
@@ -622,7 +692,11 @@ def _lookup(item: Item, value: int | Decimal) -> Code:
                 )
                 if value.as_tuple().exponent < places:
                     raise ItemError("Undocumented code precision")
-            return code
+            return (
+                _correction(item, code)
+                if code.meaning == "corrected"
+                else code
+            )
     raise ItemError(f"Undocumented code for {item.variable}")
 
 
@@ -1531,7 +1605,7 @@ _DEFINITIONS = {
     46: ('head', 0, 'va_pension', 'annual dollars', 'HD 1983 VA PENSION'),
     47: ('head', 0, 'retirement_annuities_months', 'months', 'HD #MO RECD OTR RET 83'),
     48: ('head', 0, 'retirement_annuities', 'annual dollars', 'HD OTHER RETIREMENT 1983'),
-    49: ('head', 0, 'pensions_received', 'code', 'HD # OTR PENS RECD 1983'),
+    49: ('head', 0, 'pensions_received', 'pensions', 'HD # OTR PENS RECD 1983'),
     50: ('ofum', 0, 'asset', 'annual dollars', 'OFUM 1983 ASSET Y'),
     51: ('ofum', 0, 'ssi', 'annual dollars', 'OFUM 1983 SSI'),
     52: ('ofum', 0, 'ss', 'annual dollars', 'OFUM 1983 SOC SECURITY'),
@@ -1660,7 +1734,7 @@ _DEFINITIONS = {
     175: ('head', 0, 'va_pension', 'annual dollars', 'HD 88 VA PENSION'),
     176: ('head', 0, 'retirement_annuities_months', 'months', 'HD #MO RECD OTR RET 88'),
     177: ('head', 0, 'retirement_annuities', 'annual dollars', 'HD OTHER RETIREMENT 88'),
-    178: ('head', 0, 'pensions_received', 'code', 'HD # OTH PENS RCD 88'),
+    178: ('head', 0, 'pensions_received', 'pensions', 'HD # OTH PENS RCD 88'),
     179: ('wife', 0, 'ssi_months', 'months', 'WF # MO RECEIVE SSI 88'),
     180: ('wife', 0, 'ssi', 'annual dollars', 'WF 88 SSI'),
     181: ('wife', 0, 'ss_months', 'months', 'WF #MO RECD SOC SEC 88'),
@@ -1847,7 +1921,7 @@ _DEFINITIONS = {
     362: ('head', 0, 'other_retirement_receipt_oct', 'code', 'OTHER INCOME HEAD OCT'),
     363: ('head', 0, 'other_retirement_receipt_nov', 'code', 'OTHER INCOME HEAD NOV'),
     364: ('head', 0, 'other_retirement_receipt_dec', 'code', 'OTHER INCOME HEAD DEC'),
-    365: ('head', 0, 'pensions_received', 'code', 'NUM OF HEAD NON VA PENSN'),
+    365: ('head', 0, 'pensions_received', 'pensions', 'NUM OF HEAD NON VA PENSN'),
     366: ('wife', 0, 'dividends_receipt', 'code', 'WHETHER WIFE DIVIDENDS'),
     367: ('wife', 0, 'dividends_reported', 'wife_dividends_period', 'DIVIDENDS OF WIFE AMT'),
     368: ('wife', 0, 'dividends_period', 'code', 'DIVIDENDS OF WIFE PER'),
@@ -2584,11 +2658,11 @@ _DEFINITIONS = {
     1099: ('head', 0, 'employer_match_percent', 'percent', 'P18B PCT  EMP % OF EMPLOYEE CONTRIB-HD'),
     1100: ('head', 0, 'second_employer_percent', 'percent', 'P44 PCT EMPLYR CONTRIB OF PAY - HD'),
     1101: ('head', 0, 'second_employer_match_percent', 'percent', 'P44B PCT  EMP % OF EMPLOYEE CONTRIB-HD'),
-    1102: ('head', 0, 'previous_plans', 'code', 'P45A NUMBER OF PNSN W/PREV EMPLYR-HD'),
+    1102: ('head', 0, 'previous_plans', 'plans', 'P45A NUMBER OF PNSN W/PREV EMPLYR-HD'),
     1103: ('wife', 0, 'employer_match_percent', 'percent', 'P18B PCT  EMP % OF EMPLOYEE CONTRIB-WF'),
     1104: ('wife', 0, 'second_employer_percent', 'percent', 'P44 PCT EMPLYR CONTRIB OF PAY - WF'),
     1105: ('wife', 0, 'second_employer_match_percent', 'percent', 'P44B PCT  EMP % OF EMPLOYEE CONTRIB-WF'),
-    1106: ('wife', 0, 'previous_plans', 'code', 'P45A NUMBER OF PNSN W/PREV EMPLYR-WF'),
+    1106: ('wife', 0, 'previous_plans', 'plans', 'P45A NUMBER OF PNSN W/PREV EMPLYR-WF'),
     1107: ('head', 0, 'business_asset', 'annual dollars', 'HD ASSET INCOME FROM BUSINESS-2012'),
     1108: ('head', 0, 'rent', 'annual dollars', 'HEAD RENT INCOME-2012'),
     1109: ('head', 0, 'dividends', 'annual dollars', 'HEAD DIVIDENDS-2012'),
@@ -2681,7 +2755,7 @@ _DEFINITIONS = {
     1196: ('wife', 0, 'second_employer_percent', 'percent', 'P44 PCT EMPLYR CONTRIB OF PAY - SP'),
     1197: ('wife', 0, 'second_employer_match_percent', 'percent', 'P44B PCT EMP % OF EMPLOYEE CONTRIB-SP'),
     1198: ('wife', 0, 'previous_coverage', 'code', 'P45 WTR PNSN W/PREV EMPLYR - SP'),
-    1199: ('wife', 0, 'previous_plans', 'code', 'P45A NUMBER OF PNSN W/PREV EMPLYR-SP'),
+    1199: ('wife', 0, 'previous_plans', 'plans', 'P45A NUMBER OF PNSN W/PREV EMPLYR-SP'),
     1200: ('wife', 1, 'type', 'code', 'P46 TYPE PREV PENSION-#1 - SP'),
     1201: ('wife', 1, 'combo_at_exit', 'dollars', 'P47 ACCT AMT WHEN LEFT PREV EMP-#1 - SP'),
     1202: ('wife', 1, 'combo_disposition', 'code', 'P48 WHAT DID W/PREV PNSN-#1 - SP'),
@@ -2853,7 +2927,7 @@ _DEFINITIONS = {
     1368: ('head', 0, 'second_employer_percent', 'percent', 'P44 PCT EMPLYR CONTRIB OF PAY - RP'),
     1369: ('head', 0, 'second_employer_match_percent', 'percent', 'P44B PCT EMP % OF EMPLOYEE CONTRIB-RP'),
     1370: ('head', 0, 'previous_coverage', 'code', 'P45 WTR PNSN W/PREV EMPLYR - RP'),
-    1371: ('head', 0, 'previous_plans', 'code', 'P45A NUMBER OF PNSN W/PREV EMPLYR-RP'),
+    1371: ('head', 0, 'previous_plans', 'plans', 'P45A NUMBER OF PNSN W/PREV EMPLYR-RP'),
     1372: ('head', 1, 'type', 'code', 'P46 TYPE PREV PENSION-#1 - RP'),
     1373: ('head', 1, 'combo_at_exit', 'dollars', 'P47 ACCT AMT WHEN LEFT PREV EMP-#1 - RP'),
     1374: ('head', 1, 'combo_disposition', 'code', 'P48 WHAT DID W/PREV PNSN-#1 - RP'),
@@ -3104,12 +3178,12 @@ _QUESTIONS = {
     73: "C44. At what age could you first receive retirement benefits that include your employer's contributions? The values for this variable represent the actual age in years (45-96) at which employer contributions could first be received.",
     74: "C45. What is the approximate dollar amount in your account now? The values for this variable in the range 000001-999996 represent the amount in Head's account in whole dollars.",
     75: 'C46. How much could you take out of this account today if you were to leave this employer? The values for this variable in the range 000001-999996 represent the actual dollar amount Head could take out of the account if he/she left.',
-    76: 'C48. What is the formula for determining when you (HEAD) could receive full benefits--is it based on your age, the number of years of service, a combination of age and years of service, or what?',
+    76: "C48. What is the formula for determining when you (HEAD) could receive full benefits--is it based on your age, the number of years of service, a combination of age and years of service, or what? For all three combinations of age and/or years below, V10501 and V10502 contain data values for this benefit formula. In the case of code 5 below, the age and years variables were calculated using the Head's current age and the number of years worked for the current employer to provide this information.",
     77: 'C49. How old must you be? The values for this variable represent the actual age in years (45-96) at which Head may retire with full benefits.',
     78: 'C50. How many years is that? The values for this variable represent the actual number of years (01-96) until Head can retire with full benefits.',
     79: 'C51a. How is that?',
     80: 'C52. Could you (HEAD) retire before (AGE OR YEARS) and receive part but not full retirement benefits from this plan?',
-    81: 'C53. What is the formula for determining the earliest date you (HEAD) could retire and begin drawing at least partial benefits--is it based on your age, the number of years of service, a combination of age and years of service, or what?',
+    81: "C53. What is the formula for determining the earliest date you (HEAD) could retire and begin drawing at least partial benefits--is it based on your age, the number of years of service, a combination of age and years of service, or what? For all three combinations of age and/or years below, V10506 and V10507 contain data values for this benefit formula. In the case of code 5 below, the age and years variables were calculated using the Head's current age and the number of years worked for the current employer to provide this information.",
     82: 'C54. How old must you be? The values for this variable represent the actual age in years (45-96) at which Head can receive at least partial benefits.',
     83: 'C55. How many years is that? The values for this variable represent the actual number of years (01-96) until Head can receive at least partial benefits.',
     84: 'C56a. How is that?',
@@ -3144,12 +3218,12 @@ _QUESTIONS = {
     113: "F41. At what age could she first receive retirement benefits that include her employer's contributions? The values for this variable represent the actual age in years (45-96) at which employer contributions could first be received.",
     114: 'F42. What is the approximate dollar amount in her account now? The values for this variable in the range 000001-999996 represent the amount in Wife\'s/"Wife\'s" account in whole dollars.',
     115: 'F43. How much could she take out of this account today if she were to leave this employer? The values for this variable in the range 000001-999996 represent the actual dollar amount Wife/"Wife" could take out of the account if she left.',
-    116: 'F45. What is the formula for determining when she could receive full benefits--is it based on her age, the number of years of service, a combination of age and years of service, or what?',
+    116: 'F45. What is the formula for determining when she could receive full benefits--is it based on her age, the number of years of service, a combination of age and years of service, or what? For all three combinations of age and/or years below, V10715 and V10716 contain data values for this benefit formula. In the case of code 5 below, the age and years variables were calculated using the Wife\'s/"Wife\'s" current age and the number of years worked for the current employer to provide this information.',
     117: 'F46. How old must she be? The values for this variable represent the actual age in years (45-96) at which Wife/"Wife" may retire with full benefits.',
     118: 'F47. How many years is that? The values for this variable represent the actual number of years (01-96) until Wife/"Wife" can retire with full benefits.',
     119: 'F48a. How is that?',
     120: 'F49. Could your (Wife/friend) retire before (AGE OR YEARS) and receive part but not full retirement benefits from this plan?',
-    121: 'F50. What is the formula for determining the earliest date she could retire and begin drawing at least partial benefits--is it based on her age, the number of years of service, a combination of age and years of service, or what?',
+    121: 'F50. What is the formula for determining the earliest date she could retire and begin drawing at least partial benefits--is it based on her age, the number of years of service, a combination of age and years of service, or what? For all three combinations of age and/or years below, V10720 and V10721 contain data values for this benefit formula. In the case of code 5 below, the age and years variables were calculated using the Wife\'s/"Wife\'s" current age and the number of years worked for the current employer to provide this information.',
     122: 'F51. How old must she be? The values for this variable represent the actual age in years (45-96) at which Wife/"Wife" can receive at least partial benefits.',
     123: 'F52. How many years is that? The values for this variable represent the actual number of years (01-96) until Wife/"Wife" can receive at least partial benefits.',
     124: 'F53a. How is that?',
@@ -7768,7 +7842,7 @@ _ANSWERS = {
     71: (None, Code(1, 996, 'Actual percent', 'reported'), Code(997, 997, '997 percent or more', 'top_code'), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA', 'not_ascertained'), ),
     72: (Code(1, 1, 'Yes', 'yes'), Code(5, 5, 'No', 'no'), Code(8, 8, 'DK', 'dont_know'), Code(9, 9, 'NA', 'not_ascertained'), ),
     73: (None, Code(1, 999999, 'Actual amount', 'reported'), ),
-    74: (None, Code(1, 1, 'Less than $5,000', 'reported'), Code(2, 2, '$5,000 or more but less than $10,000', 'reported'), Code(3, 3, '$10,000 or more but less than $50,000', 'reported'), Code(4, 4, '$50,000 or more', 'reported'), Code(5, 5, 'Less than $10,000 but NA/DK whether $5,000 or more', 'reported'), Code(6, 6, '$10,000 or more but NA/DK whether $50,000 or more', 'reported'), Code(7, 7, 'DK whether invested in private annuities; NA value of private annuities and no further information from bracket questions', 'dont_know'), Code(8, 8, 'NA whether invested in private annuities', 'not_ascertained'), Code(9, 9, 'Refused or DK value of private annuities and no further information from bracket questions', 'dk_or_refused'), ),
+    74: (None, Code(1, 1, 'Less than $5,000', 'reported'), Code(2, 2, '$5,000 or more but less than $10,000', 'reported'), Code(3, 3, '$10,000 or more but less than $50,000', 'reported'), Code(4, 4, '$50,000 or more', 'reported'), Code(5, 5, 'Less than $10,000 but NA/DK whether $5,000 or more', 'reported'), Code(6, 6, '$10,000 or more but NA/DK whether $50,000 or more', 'reported'), Code(7, 7, 'DK whether invested in private annuities; NA value of private annuities and no further information from bracket questions', 'missing'), Code(8, 8, 'NA whether invested in private annuities', 'not_ascertained'), Code(9, 9, 'Refused or DK value of private annuities and no further information from bracket questions', 'dk_or_refused'), ),
     75: (None, Code(1, 9999999, 'Actual amount', 'reported'), ),
     76: (None, Code(1, 1, 'Less than $5,000', 'reported'), Code(2, 2, '$5,000 or more but less than $10,000', 'reported'), Code(3, 3, '$10,000 or more but less than $50,000', 'reported'), Code(4, 4, '$50,000 or more but less than $100,000', 'reported'), Code(5, 5, '$100,000 or more', 'reported'), Code(6, 6, 'Less than $10,000 but NA/DK whether $5,000 or more', 'reported'), Code(7, 7, '$10,000 or more but NA/DK whether $50,000 or more', 'reported'), Code(8, 8, '$50,000 or more but NA/DK whether $100,000 or more', 'reported'), Code(96, 96, 'DK whether cashed in pensions or annuities', 'dont_know'), Code(97, 97, 'NA whether cashed in pensions or annuities', 'not_ascertained'), Code(98, 98, 'Refused or DK value of cashed pensions or annuities and no further information from bracket questions', 'dk_or_refused'), Code(99, 99, 'NA value of cashed pensions or annuities and no further information from bracket questions', 'not_ascertained'), ),
     77: (Code(1, 99999, 'Interview number', 'reported'), ),
@@ -7844,7 +7918,7 @@ _ANSWERS = {
     155: (Code(1, 40, 'Actual number of years', 'reported'), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
     156: (Code(20, 85, 'Actual age', 'reported'), Code(997, 997, "Never, won't stay long enough to receive benefits", 'never_receives'), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
     157: (Code(-999999, -999999, 'Loss of $999,999 or more', 'bottom_code'), Code(-999998, -1, 'Actual loss', 'reported'), Code(1, 9999998, 'Actual amount', 'reported'), Code(9999999, 9999999, '$9,999,999 or more', 'top_code'), None, ),
-    159: (Code(1, 1, 'Yes', 'yes'), Code(5, 5, 'No', 'no'), Code(0, 0, 'Wild code (should be 5, No)', 'unverified', ('as recorded', '5, No')), Code(8, 8, 'DK', 'dont_know'), Code(9, 9, 'NA; refused', 'na_or_refused'), ),
+    159: (Code(1, 1, 'Yes', 'yes'), Code(5, 5, 'No', 'no'), Code(0, 0, 'Wild code (should be 5, No)', 'corrected'), Code(8, 8, 'DK', 'dont_know'), Code(9, 9, 'NA; refused', 'na_or_refused'), ),
     160: (Code(1, 1, 'One year or less', 'bottom_code'), Code(2, 30, 'Actual number of years', 'reported'), Code(40, 40, 'Wild code', 'unverified', ('as recorded', 'invalid response')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
     161: (Code(1, 50, 'Actual number of years', 'reported'), Code(65, 65, 'Wild code', 'unverified', ('as recorded', 'invalid response')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
     162: (Code(25, 80, 'Actual age', 'reported'), Code(1, 23, 'Wild code', 'unverified', ('as recorded', 'invalid response')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
@@ -7870,7 +7944,7 @@ _ANSWERS = {
     183: (Code(1, 1, 'January', 'reported'), Code(2, 2, 'February', 'reported'), Code(3, 3, 'March', 'reported'), Code(4, 4, 'April', 'reported'), Code(5, 5, 'May', 'reported'), Code(6, 6, 'June', 'reported'), Code(7, 7, 'July', 'reported'), Code(8, 8, 'August', 'reported'), Code(9, 9, 'September', 'reported'), Code(10, 10, 'October', 'reported'), Code(11, 11, 'November', 'reported'), Code(12, 12, 'December', 'reported'), Code(21, 21, 'Winter', 'winter'), Code(22, 22, 'Spring', 'spring'), Code(23, 23, 'Summer', 'summer'), Code(24, 24, 'Fall', 'fall'), Code(98, 98, 'DK', 'dont_know'), Code(99, 99, 'NA; refused', 'na_or_refused'), None, ),
     184: (Code(1950, 2003, 'Actual year', 'reported'), Code(9998, 9998, 'DK', 'dont_know'), Code(9999, 9999, 'NA; refused', 'na_or_refused'), None, ),
     185: (Code(1, 40, 'Actual number of years', 'reported'), Code(65, 65, 'Wild code', 'unverified', ('as recorded', 'invalid response')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
-    186: (Code(1, 25, 'Actual percentage', 'reported'), Code(50, 50, 'Wild code (should be NA)', 'unverified', ('as recorded', 'NA')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
+    186: (Code(1, 25, 'Actual percentage', 'reported'), Code(50, 50, 'Wild code (should be NA)', 'corrected'), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
     188: (Code(5, 5, 'Month', 'reported'), Code(6, 6, 'Year', 'reported'), Code(7, 7, 'Other', 'other'), Code(1, 1, 'Wild code', 'unverified', ('as recorded', 'invalid response')), Code(8, 8, 'DK', 'dont_know'), Code(9, 9, 'NA; refused', 'na_or_refused'), None, ),
     189: (Code(1, 1, 'One year or less', 'bottom_code'), Code(2, 50, 'Actual number of years', 'reported'), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
     190: (Code(1, 25, 'Actual percentage', 'reported'), Code(30, 30, 'Wild code', 'unverified', ('as recorded', 'invalid response')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
@@ -7885,20 +7959,20 @@ _ANSWERS = {
     199: (Code(1, 999998, 'Actual amount', 'reported'), Code(999999, 999999, '$999,999 or more', 'top_code'), None, ),
     200: (Code(-99999, -99999, 'Loss of $99,999 or more', 'bottom_code'), Code(-99998, -1, 'Actual amount of asset loss', 'reported'), Code(1, 999998, 'Actual amount of asset income', 'reported'), Code(999999, 999999, '$999,999 or more of asset income', 'top_code'), None, ),
     202: (Code(5, 5, 'Month', 'reported'), Code(6, 6, 'Year', 'reported'), Code(7, 7, 'Other', 'other'), Code(3, 3, 'Wild code', 'unverified', ('as recorded', 'invalid response')), Code(8, 8, 'DK', 'dont_know'), Code(9, 9, 'NA; refused', 'na_or_refused'), None, ),
-    203: (Code(1, 1, 'One year or less', 'bottom_code'), Code(2, 50, 'Actual number of years', 'reported'), Code(98, 98, 'Wild code (should be 998)', 'unverified', ('as recorded', '998')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
-    204: (Code(1, 40, 'Actual number of years', 'reported'), Code(98, 98, 'Wild code (should be 998)', 'unverified', ('as recorded', '998')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
+    203: (Code(1, 1, 'One year or less', 'bottom_code'), Code(2, 50, 'Actual number of years', 'reported'), Code(98, 98, 'Wild code (should be 998)', 'corrected'), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
+    204: (Code(1, 40, 'Actual number of years', 'reported'), Code(98, 98, 'Wild code (should be 998)', 'corrected'), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
     205: (Code(1, 500000, 'Actual amount', 'reported'), Code(9999998, 9999998, 'DK', 'dont_know'), Code(9999999, 9999999, 'NA; refused', 'na_or_refused'), None, ),
     206: (Code(1, 25, 'Actual percentage', 'reported'), Code(30, 30, 'Wild code', 'unverified', ('as recorded', 'invalid response')), Code(40, 40, 'Wild code', 'unverified', ('as recorded', 'invalid response')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
     207: (Code(1, 25, 'Actual percentage', 'reported'), Code(30, 100, 'Wild codes', 'unverified', ('as recorded', 'invalid response')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
     208: (Code(1, 50, 'Actual number of years', 'reported'), Code(55, 90, 'Wild codes', 'unverified', ('as recorded', 'invalid response')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
-    209: (Code(1, 50, 'Actual number of years', 'reported'), Code(98, 98, 'Wild code (should be 998)', 'unverified', ('as recorded', '998')), Code(99, 99, 'Wild code (should be 999)', 'unverified', ('as recorded', '999')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
+    209: (Code(1, 50, 'Actual number of years', 'reported'), Code(98, 98, 'Wild code (should be 998)', 'corrected'), Code(99, 99, 'Wild code (should be 999)', 'corrected'), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
     210: (Code(1, 50, 'Actual years', 'reported'), Code(85, 85, 'Wild code', 'unverified', ('as recorded', 'invalid response')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
     211: (Code(1950, 2007, 'Actual year', 'reported'), Code(9998, 9998, 'DK', 'dont_know'), Code(9999, 9999, 'NA; refused', 'na_or_refused'), None, ),
-    212: (Code(1, 1, 'One year or less', 'bottom_code'), Code(2, 30, 'Actual number of years', 'reported'), Code(98, 98, 'Wild code (should be 998)', 'unverified', ('as recorded', '998')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
+    212: (Code(1, 1, 'One year or less', 'bottom_code'), Code(2, 30, 'Actual number of years', 'reported'), Code(98, 98, 'Wild code (should be 998)', 'corrected'), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
     213: (Code(1, 25, 'Actual percentage', 'reported'), Code(30, 40, 'Wild codes', 'unverified', ('as recorded', 'invalid response')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
     214: (Code(1, 50, 'Actual number of years', 'reported'), Code(55, 55, 'Wild code', 'unverified', ('as recorded', 'invalid response')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
-    215: (Code(1, 50, 'Actual number of years', 'reported'), Code(98, 98, 'Wild code (should be 998)', 'unverified', ('as recorded', '998')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
-    216: (Code(1, 50, 'Actual years', 'reported'), Code(98, 98, 'Wild code (should be 998)', 'unverified', ('as recorded', '998')), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
+    215: (Code(1, 50, 'Actual number of years', 'reported'), Code(98, 98, 'Wild code (should be 998)', 'corrected'), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
+    216: (Code(1, 50, 'Actual years', 'reported'), Code(98, 98, 'Wild code (should be 998)', 'corrected'), Code(998, 998, 'DK', 'dont_know'), Code(999, 999, 'NA; refused', 'na_or_refused'), None, ),
     217: (Code(-99999, -99999, 'Loss of $99,999 or more', 'bottom_code'), Code(-99998, -1, 'Actual amount of loss', 'reported'), Code(1, 999998, 'Actual amount of income', 'reported'), Code(999999, 999999, '$999,999 or more', 'top_code'), None, ),
     219: (Code(1, 1, 'One year or less', 'bottom_code'), Code(2, 10, 'Actual number of years', 'reported'), Code(98, 98, 'DK', 'dont_know'), Code(99, 99, 'NA; refused', 'na_or_refused'), None, ),
     220: (Code(1, 40, 'Actual number of years', 'reported'), Code(98, 98, 'DK', 'dont_know'), Code(99, 99, 'NA; refused', 'na_or_refused'), None, ),
@@ -8611,7 +8685,7 @@ V15090 633 637 83 160 162 2 77 52
             'Absences refer only to the pinned family setup and codebook. Keys head and wife include reference person and spouse or partner respectively.',
             'Head dividends, interest, trusts and royalties share one field. The wife other asset field includes several sources. The business asset portion belongs to the couple. Income and month fields refer to the preceding calendar year.',
             'Private annuity additions and pension or annuity cash-outs cover the period since January 1984. The couple replacement question includes Social Security.',
-            'B108–117 and D108–117 distinguish current coverage and contributions from prior jobs and a second savings plan. Contributions summarize five years. C100 and E100 combine plans. Both adults have separate Social Security and combined retirement income fields.',
+            'B108–112 and D108–112 ask people with a job about that job. B113–117 and D113–117 ask people who work for money but give another employment status, such as retired, about any job in the past five years. Each set covers a pension plan and then a tax-deferred savings plan. Contributions average five years. C100 and E100 combine plans. Both adults have separate Social Security and combined retirement income fields.',
             'V16426 cites V16422–V16425 and V16423–V16424. Keep the wider and narrower scopes open for farm and roomer or boarder income.',
             'SSI has separate adult annual amounts and month totals and an annual other-member total.',
         ),
@@ -14026,32 +14100,32 @@ _REVIEW: dict[int, str] = {
     1981: "e8db6a42605708be389566ec319464c0ef08b849bea18cb808657d30691eee21",
     1982: "0240cde63ceac2a39a2fd7fb1dfc65fe7a13ea6229e4947356ebc4eba2ff5023",
     1983: "303ad4223a12365fcf596e42e68fe3b4376232b86a15d00ef1686305f40e560b",
-    1984: "af6cb597e3bd2da0510061020ceb57468769fb873c9d16a7ebe18b0112f7ff82",
+    1984: "44a85ea723c4123df40894fc48131541369beaecded5232368d0d4dccf99a7fd",
     1985: "a140a581b1751757759d268764ac807797f46f85a5b38cd587d326c492379476",
     1986: "f6bb8249d23be226333de145ee37afca500274e860f1b681fb5951e88d48ad63",
     1987: "c094edcfd421e146b8c1e7a06e188998c44689b1536e4e8a12a0e1d1e71671af",
     1988: "bb5b298cf623b284334bc72d97e3e8588ce646fdd5290e663cc64f3c211fece8",
-    1989: "dde38ebff574fbf7031b7c8e0580b0eb994af6a5dcaf4c9451e8f7f098fc7d18",
+    1989: "da8fbeb4eb4f647de187310b5de68f39bacb492ec9b660d6e0346d49d956b1b8",
     1990: "db13836f6defabe379ad31e333ebb1cdd42c737198fc77215578182449a7dc62",
     1991: "d969946b290f1560e37ce22b4833aaf96ce4a955a2215949255a1c64d1cb1a93",
     1992: "72fda8015e227fcc0447668cdd01cfb767fc17cd995a68b0217e084495c4f34e",
     1993: "79f003a9517fd77df26c9fc4d045852f0ed6788d25796958f66ae80ff2a3cf67",
-    1994: "ede70ace06a53dac71bc615f0237d85275c43887f6fe976087008d52672b0161",
+    1994: "5afef518f702a71b825e25db780241002906dbc10110a99d912514da697c7a70",
     1995: "c40fe44a06788121423b6f072823e4888438fdd5f416f8c3ec1caf4f03facca2",
     1996: "5004dcd344e8543c5c5900604d228357bf94571ee7656cb78c46319ab18047f7",
     1997: "dbe9cbe9a8d2e585925e75ce44b80afa274878317421a0b14d07f33da11001e1",
     1999: "9b3ac87643b3d1e25deb91fdbbfbf0e64d59a980390579cf8688d74c4c12eec2",
-    2001: "28222f36cc1a93f9280b1cbcd5d2aeccd61b6a6d46acbf64121c7714f0c6905f",
-    2003: "a2f922dc8b1e8b057f0f2546ef675a3c259d7b65be46169251f8f1d24934d89f",
+    2001: "efa722535a004004384a2245fb522c495d854512eabf86b053e43090aa5acef0",
+    2003: "e1e02bd6677e65b135a141777fbba02aab7dfb5daa23c744fcc35c5db93f395f",
     2005: "a1b39917a4f20417cc8f808f4ace4494407f541d08da66629d2a2ccedea3bf52",
-    2007: "71a2c5cb1af7165f786881847ed9749d0f3b1eb2fe0a5f303bc0926f4a22f8cf",
+    2007: "a8e4395766a8ac32c42a66ba24876e0b9ea9f9d92b69578f9c2c1192be8b73aa",
     2009: "33c80345bdf47daeca074a46b0d5c17980d63a311c89399ab3cd594ca14ba547",
     2011: "06bd8fd69c0d9b60d79167617d0f9b0cdd0b5d9aae1ef4f4470e5ed49d2232ef",
-    2013: "741d3728124ceace1787fce494dc24e75230d7e8e6b5d67fddd6a8178d202c8c",
-    2015: "b0cf91f170a809ccd5a12ea02a419588655cf67660fe1fa4afecf8fb0bef5468",
-    2017: "2d29b46744f87032bab4513fa88a1921092d196bd13fc343343cdbd83c4f4aed",
-    2019: "0a4b43fd978bb9870e664be6f59668e9ed5f6c29c9693f5c8cccd56a51c2b133",
-    2021: "77bf4b64c83ee90289b41ebae5b9aa655208b9a47c43518d2293ffcd45d4b305",
-    2023: "ce623d20c053607aa102bf4def84a1a4778d6af822b0286ef2018a5a60754541",
+    2013: "3b0801bfd20c95d57ff005e63f6265b5bf0794e491bb9696a6992041e43bc9e4",
+    2015: "af54ce1349ee9af334e80e719d14991dbeba25bd4aebbeda5bd56fbd135c7451",
+    2017: "b064cfc255e21481ad82ce8a002fd26376a23df9ad629bde7dfa3bf392cee0b5",
+    2019: "480e9b465fa30d9bf8baa10b847b61c83f84594fd9139181c211a03ca1925f5c",
+    2021: "646f7cb90f29d95c7645ff306e8f705e06ff0a9021120b5659b5a20f3adf45a0",
+    2023: "b2bd0c3415a48d5b47976da54b2020516cd46eefae7daa6a6dcf68c7df3e821a",
 }
 # fmt: on
