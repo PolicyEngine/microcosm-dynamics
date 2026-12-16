@@ -311,6 +311,10 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/acola_track/nulls.py"),
         Path("src/populace_dynamics/acola_track/runner.py"),
         Path("src/populace_dynamics/acola_track/statistics.py"),
+        Path(
+            "src/populace_dynamics/income_resources/ssi/parameter_evidence.py"
+        ),
+        Path("src/populace_dynamics/income_resources/ssi/parameters.py"),
     )
     assert reducer.POST_REVIEW_SHARED_SOURCE_BLOBS == {
         Path(
@@ -618,6 +622,8 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "populace_dynamics.income_resources.ssi._child",
         "populace_dynamics.income_resources.ssi.contract",
         "populace_dynamics.income_resources.ssi.dataset_worker",
+        "populace_dynamics.income_resources.ssi.parameter_evidence",
+        "populace_dynamics.income_resources.ssi.parameters",
         "populace_dynamics.income_resources.ssi.pinning",
         "populace_dynamics.income_resources.ssi.records",
         "populace_dynamics.income_resources.ssi.runner",
