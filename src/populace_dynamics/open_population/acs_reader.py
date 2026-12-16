@@ -4,14 +4,15 @@ OP3 uses 2010–2014, including OP5's 2013 start. OP7 and OP8 score
 2019 (docs/design/open_population.md:163,165,167–168,186,299,302,304).
 Follow docs/design/open_population.md:362,446,471 for scoring, ordering
 and pinning (ruling d1925). The other years serve the mortality lane's
-education model. Keep 2022 closed until its gate has a name.
+education model. Its test will score 2022, so nobody reads 2022 until
+that test has a named gate, or 2018 until its score is recorded.
 
 Callers declare the year and file kind truthfully, supply the capture's
 SHA-256, concept map and replicate design, and use a frozen scoring lock
 only for scoring. A held-out year opens only for a lock that names one of
 its own gates in ACS_HOLDOUT_GATES. We check these declarations and the
-bytes. The caller owns the registration, lock authenticity and one-shot
-scoring. This reader accepts no callbacks and assumes ordinary, stable
+bytes. The gate's owner checks that the lock's record exists and is
+locked before any read, and that the file is scored once. This reader accepts no callbacks and assumes ordinary, stable
 inputs and seekable local files. Hash the file before parsing, then hash
 the same open file again as we parse. Reject a different second digest.
 Keep the selected person columns and one replicate matrix. The physical
@@ -28,7 +29,8 @@ sorts numerically (signed or unsigned 64-bit). Other IDs sort as nonblank text.
 Supply nonblank text for other concepts and finite binary64 weights.
 Integer arrays and weight tokens matching [+-]?[0-9]+ after any translation
 must convert exactly. Decimal and exponent tokens round to the nearest
-binary64 value. Only replicate weights may be negative because the
+binary64 value. Refuse a weight with a space, an underscore or a digit
+outside ASCII, although Python's float() reads them. Only replicate weights may be negative because the
 Census Bureau subtracts group quarters estimates from population totals
 and lets negative replicate cells stand ("PUMS Accuracy of the Data
 (2013)", pp. 12-13). Census ships the nation's person records in two files,
@@ -49,7 +51,7 @@ import math
 import re
 import sys
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from io import BufferedIOBase, StringIO, TextIOWrapper
 from numbers import Integral, Real
@@ -70,6 +72,7 @@ ACS_YEARS = (*range(2007, 2020), 2022)
 ACS_HOLDOUT_GATES: Mapping[int, frozenset[str]] = MappingProxyType(
     {
         2014: frozenset({"gate_imm"}),
+        2018: frozenset(),
         2019: frozenset({"gate_pop", "gate_entrant_earn"}),
         2022: frozenset(),
     }
@@ -142,6 +145,16 @@ def _integer(value: object) -> bool:
     )
 
 
+def _check_source(source: object, refusal: type[OpenPopulationError]) -> None:
+    """Rerun the source's own checks, in case a caller skipped them."""
+    if type(source) is not ConventionSource:
+        raise refusal("supply a ConventionSource")
+    try:
+        replace(source)
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise refusal("incomplete ConventionSource") from exc
+
+
 def _year(year: int) -> int:
     if _integer(year) and int(year) in ACS_YEARS:
         return int(year)
@@ -183,8 +196,7 @@ class ConceptMap:
     source: ConventionSource
 
     def __post_init__(self) -> None:
-        if type(self.source) is not ConventionSource:
-            raise InvalidConceptMap("supply the map's ConventionSource")
+        _check_source(self.source, InvalidConceptMap)
         if not _integer(self.year):
             raise InvalidConceptMap("supply an integer map year")
         if not isinstance(self.columns, Mapping) or not isinstance(
@@ -233,10 +245,7 @@ class ReplicateDesign:
     source: ConventionSource
 
     def __post_init__(self) -> None:
-        if type(self.source) is not ConventionSource:
-            raise InvalidReplicateDesign(
-                "supply the design's ConventionSource"
-            )
+        _check_source(self.source, InvalidReplicateDesign)
         if not _integer(self.count) or self.count <= 0:
             raise InvalidReplicateDesign("supply a positive integer count")
         factor = _real(self.factor, InvalidReplicateDesign)
@@ -258,8 +267,7 @@ class ScoringLock:
         self._validate()
 
     def _validate(self) -> None:
-        if type(self.source) is not ConventionSource:
-            raise HoldoutReadRefused("supply the lock's ConventionSource")
+        _check_source(self.source, HoldoutReadRefused)
         self.source.require_frozen(HoldoutReadRefused, "scoring")
         if not _named(self.gate) or not (
             type(self.frozen_sha256) is str
@@ -269,8 +277,26 @@ class ScoringLock:
 
 
 def _check_count(design: ReplicateDesign, count: int) -> None:
-    if type(design) is not ReplicateDesign or design.count != count:
+    if type(design) is not ReplicateDesign:
+        raise InvalidReplicateDesign("supply a ReplicateDesign")
+    try:
+        replace(design)  # Rerun the constructor's checks.
+    except AttributeError as exc:
+        raise InvalidReplicateDesign("incomplete design") from exc
+    if design.count != count:
         raise InvalidReplicateDesign("supply a design matching the replicates")
+
+
+def _parse_integer(token: str) -> int:
+    """Read an integer token, however many zeros lead it."""
+    try:
+        return int(token)
+    except ValueError as exc:
+        # Python caps the digits int() reads, and leading zeros count.
+        digits = token.lstrip("+-").lstrip("0") or "0"
+        if len(digits) > 20:
+            raise ControlSourceUnavailable("integer too large") from exc
+        return -int(digits) if token.startswith("-") else int(digits)
 
 
 def _integer_column(values: pd.Series, name: str) -> pd.Series:
@@ -289,10 +315,7 @@ def _integer_column(values: pd.Series, name: str) -> pd.Series:
         elif _integer(value):
             integers.append(int(value))
         elif type(value) is str and _INTEGER.fullmatch(value):
-            try:
-                integers.append(int(value))
-            except ValueError as exc:
-                raise ControlSourceUnavailable("integer too large") from exc
+            integers.append(_parse_integer(value))
         else:
             raise ControlSourceUnavailable(f"invalid {name}")
 
@@ -331,6 +354,12 @@ def _check_integer_weights(
 
 def _parse_weights(text: pd.Series) -> np.ndarray:
     """Convert decimal text and distinguish true zeros from underflow."""
+    # float() also reads padding, underscores and other scripts' digits,
+    # which the exactness check would miss. This costs far less per token
+    # than matching each one.
+    characters = "".join(text).encode()
+    if characters.translate(None, b"0123456789+-.eE"):
+        raise ControlSourceUnavailable("invalid weight text")
     try:
         weights = text.to_numpy(dtype=np.float64)
         zeros = text[weights == 0].unique()

@@ -280,10 +280,11 @@ def test_locked_scoring_reads_only_the_declared_holdout(
     assert ACS_YEARS == (*range(2007, 2020), 2022)
     assert ACS_HOLDOUT_GATES == {
         2014: frozenset({"gate_imm"}),
+        2018: frozenset(),
         2019: frozenset({"gate_pop", "gate_entrant_earn"}),
         2022: frozenset(),
     }
-    assert ACS_HOLDOUT_YEARS == frozenset({2014, 2019, 2022})
+    assert ACS_HOLDOUT_YEARS == frozenset({2014, 2018, 2019, 2022})
     assert REQUIRED_CONCEPTS == tuple(_COLUMNS)[:8]
     holdout = replace(_MAP, year=2014)
     with pytest.raises(HoldoutReadRefused):
@@ -382,6 +383,63 @@ def test_each_convention_requires_its_source(source):
         replace(_DESIGN, source=source)
     with pytest.raises(HoldoutReadRefused):
         replace(_LOCK, source=source)
+
+
+@pytest.mark.parametrize("record", [None, "", " ", False, "missing"])
+def test_a_source_that_skipped_its_checks_opens_nothing(guarded_path, record):
+    source = object.__new__(ConventionSource)
+    object.__setattr__(source, "status", ConventionStatus.FROZEN)
+    if record != "missing":
+        object.__setattr__(source, "record", record)
+    for frozen, refusal in (
+        (_LOCK, HoldoutReadRefused),
+        (_MAP, InvalidConceptMap),
+        (_DESIGN, InvalidReplicateDesign),
+    ):
+        with pytest.raises(refusal, match="incomplete ConventionSource"):
+            replace(frozen, source=source)
+    lock = replace(_LOCK)
+    object.__setattr__(lock, "source", source)
+    with pytest.raises(HoldoutReadRefused, match="incomplete"):
+        _request(
+            guarded_path,
+            b"",
+            year=2014,
+            concept_map=replace(_MAP, year=2014),
+            lock=lock,
+        )
+
+
+def test_a_status_must_be_the_named_kind_to_open_a_holdout():
+    """A plain string equals the status but names no reviewed record."""
+    source = object.__new__(ConventionSource)
+    object.__setattr__(source, "record", "toy lock")
+    object.__setattr__(source, "status", ConventionStatus.FROZEN.value)
+    with pytest.raises(HoldoutReadRefused, match="incomplete"):
+        replace(_LOCK, source=source)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"count": 2, "factor": -1.0, "source": _INVENTED},
+        {"count": 2, "factor": math.nan, "source": _INVENTED},
+        {"count": 2.0, "factor": 1.0, "source": _INVENTED},
+        {"count": 2, "factor": 1.0, "source": None},
+        {"count": 2, "factor": 1.0},
+        {"factor": 1.0, "source": _INVENTED},
+        {},
+    ],
+)
+def test_a_design_that_skipped_its_checks_is_refused(guarded_path, fields):
+    """A negative multiplier would otherwise give a negative variance."""
+    design = object.__new__(ReplicateDesign)
+    for name, value in fields.items():
+        object.__setattr__(design, name, value)
+    with pytest.raises(InvalidReplicateDesign):
+        replicate_variance(0, [1, 2], design)
+    with pytest.raises(InvalidReplicateDesign):
+        _request(guarded_path, b"", design=design)
 
 
 def test_no_default_conventions():
@@ -624,6 +682,62 @@ def test_bad_main_or_replicate_weight(tmp_path, column, value):
         _read(tmp_path, _cell(column, value))
 
 
+@pytest.mark.parametrize("column", ["mass", "chime"])
+@pytest.mark.parametrize(
+    "token",
+    [
+        " 6",
+        "6 ",
+        "\t6",
+        "1_0",
+        "1_0.5",
+        "\uff16",
+        "\u0666",
+        "infinity",
+        f" {2**53 + 1}",
+        f"{2**53 + 1:_}",
+    ],
+)
+def test_weights_refuse_text_only_python_reads(tmp_path, column, token):
+    """The last two once rounded, because they match no integer token."""
+    float(token)
+    with pytest.raises(ControlSourceUnavailable, match="weight text"):
+        _read(tmp_path, _cell(column, token))
+
+
+@pytest.mark.parametrize(
+    "token", ["6", "+6", "0006", "6.", "6.0", ".6e1", "60E-1", "0.06e+2"]
+)
+def test_weights_accept_each_decimal_form(tmp_path, token):
+    acs = _read(tmp_path, _cell("mass", token))
+    assert acs.persons["person_weight"].iat[-1] == 6
+    assert _read(tmp_path, _cell("chime", token)) == _read(tmp_path)
+
+
+@pytest.mark.parametrize("column", ["nest", "twig", "rings", "season"])
+@pytest.mark.parametrize("sign", ["", "+", "-"])
+def test_leading_zeros_never_make_an_integer_too_long(tmp_path, column, sign):
+    """Python stops int() at sys.get_int_max_str_digits() digits."""
+    zeros = "0" * (sys.get_int_max_str_digits() + 1)
+    concept = {v: k for k, v in _COLUMNS.items()}[column]
+    annual = replace(_MAP, codes={"sex": _CODES["sex"]})
+    rows = [[*row[:7], 1801, *row[8:]] for row in _ROWS]
+    index = _HEADER.index(column)
+    for digits in ("", "12"):
+        rows[0][index] = sign + zeros + digits
+        content = _csv(rows=rows)
+        value = int(sign + (digits or "0"))
+        if concept == "age" and value < 0:
+            with pytest.raises(ControlSourceUnavailable, match="negative"):
+                _read(tmp_path, content, concept_map=annual)
+            continue
+        persons = _read(tmp_path, content, concept_map=annual).persons
+        assert value in persons[concept].tolist()
+    rows[0][index] = sign + "1" + zeros
+    with pytest.raises(ControlSourceUnavailable, match="too large"):
+        _read(tmp_path, _csv(rows=rows), concept_map=annual)
+
+
 def test_replicate_weights_may_be_negative_but_person_weights_may_not(
     tmp_path,
 ):
@@ -792,6 +906,19 @@ def test_direct_construction_checks_pairs_and_copies_a_single_permutation(
     ):
         with pytest.raises(ControlSourceUnavailable):
             AcsYear(2013, bad, matrix, _DESIGN)
+
+
+@pytest.mark.parametrize("order", ["C", "F"])
+@pytest.mark.parametrize("dtype", ["int64", "uint64"])
+def test_matrix_layout_never_moves_the_exactness_check(tmp_path, order, dtype):
+    """Compare each integer with its own cell, not its place in memory."""
+    frame = _read(tmp_path).persons
+    weights = np.array([[1, 2**53], [3, 4], [5, 6]], dtype=dtype, order=order)
+    annual = AcsYear(2013, frame, weights, _DESIGN)
+    np.testing.assert_array_equal(annual.replicate_weights, weights)
+    weights[1, 1] = 2**53 + 1
+    with pytest.raises(ControlSourceUnavailable, match="inexact"):
+        AcsYear(2013, frame, weights, _DESIGN)
 
 
 def test_exact_totals_and_replicate_contrasts(tmp_path):
@@ -1080,7 +1207,7 @@ def test_file_closures_for_every_year_and_lock(
     with pytest.raises(FiveYearFileRefused):
         _request(guarded_path, b"", file_kind="five_year", **params)
     if (
-        year == 2022
+        year in (2018, 2022)
         or (year == 2014 and (not locked or gate != "gate_imm"))
         or (
             year == 2019
@@ -1329,7 +1456,8 @@ def test_all_chunks_decide_id_spelling_and_bounds(
 _BAD_CHUNK = (
     ("color", "unknown", "unknown code"),
     ("mass", -1, "person weights"),
-    ("echo", "nan", "finite"),
+    ("echo", "1e500", "finite"),
+    ("echo", "nan", "weight text"),
     ("chime", "1e-500", "underflow"),
     ("echo", 2**53 + 1, "integer weight"),
     ("rings", -1, "negative age"),
