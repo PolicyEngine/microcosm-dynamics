@@ -305,23 +305,32 @@ def test_candidate3_fit_and_projection_are_deterministic(tmp_path):
     assert set(recorded["recorded_threads"]) == {1}
 
 
-def test_state_digest_sees_every_field_but_the_recorded_threads():
-    """The digest changes with any field, except the named exception."""
+def _small_fitted_model():
     from sklearn.ensemble import HistGradientBoostingClassifier
 
     rng = np.random.default_rng(7)
     features = rng.normal(size=(200, 2))
     labels = (features[:, 0] > 0).astype(int)
     model = HistGradientBoostingClassifier(max_iter=5, random_state=0)
-    model.fit(features, labels)
+    return model.fit(features, labels)
+
+
+def test_state_digest_sees_every_field_but_the_recorded_threads():
+    """The digest changes with any field, except the named exception."""
+    model = _small_fitted_model()
     base, skipped = state_digest({"gate": model, "w": np.arange(3.0)})
-    assert skipped and all(isinstance(value, int) for value in skipped)
 
     (field,) = [
         f for f in RECORDED_THREADS[1] if hasattr(model._bin_mapper, f)
     ]
-    setattr(model._bin_mapper, field, skipped[0] + 3)
-    assert state_digest({"gate": model, "w": np.arange(3.0)})[0] == base
+    assert skipped == [getattr(model._bin_mapper, field)]
+    assert isinstance(skipped[0], int)
+    changed = skipped[0] + 3
+    setattr(model._bin_mapper, field, changed)
+    after, recorded = state_digest({"gate": model, "w": np.arange(3.0)})
+    assert after == base
+    assert recorded == [changed]
+    assert type(recorded[0]) is int
 
     model._bin_mapper.n_bins_non_missing_[0] += 1
     assert state_digest({"gate": model, "w": np.arange(3.0)})[0] != base
@@ -331,6 +340,104 @@ def test_state_digest_sees_every_field_but_the_recorded_threads():
     frame = pd.DataFrame({"a": [1.0, 2.0]})
     other = pd.DataFrame({"a": [1.0, 2.5]})
     assert state_digest(frame)[0] != state_digest(other)[0]
+
+
+def test_state_digest_sees_every_other_bin_mapper_field():
+    """Replacing any bin-mapper field but the recorded threads changes it."""
+    model = _small_fitted_model()
+    mapper = model._bin_mapper
+    base, _ = state_digest(model)
+    (threads,) = [f for f in RECORDED_THREADS[1] if f in vars(mapper)]
+    others = sorted(set(vars(mapper)) - {threads})
+    assert "random_state" in others and "bin_thresholds_" in others
+    for field in others:
+        saved = getattr(mapper, field)
+        setattr(mapper, field, "replaced")
+        try:
+            assert state_digest(model)[0] != base, field
+        finally:
+            setattr(mapper, field, saved)
+    assert state_digest(model)[0] == base
+
+    mapper.bin_thresholds_ = [np.array([1.0, 2.0]), np.array([3.0, 4.0])]
+    before = state_digest(model)[0]
+    mapper.bin_thresholds_[0][0] = np.nextafter(1.0, 2.0)
+    assert state_digest(model)[0] != before
+
+
+def test_state_digest_skips_the_thread_names_only_on_the_bin_mapper():
+    """Another class's n_threads and max_n_threads count in the digest."""
+
+    class Other:
+        def __init__(self, threads: int) -> None:
+            self.n_threads = threads
+            self.max_n_threads = threads
+
+        def __getstate__(self):
+            return {}
+
+    base, skipped = state_digest(Other(1))
+    assert skipped == []
+    assert state_digest(Other(2))[0] != base
+    for field in RECORDED_THREADS[1]:
+        other = Other(1)
+        setattr(other, field, 2)
+        assert state_digest(other)[0] != base, field
+
+
+@pytest.mark.parametrize("field", RECORDED_THREADS[1])
+def test_state_digest_keeps_another_class_getstate_threads(field):
+    """A thread name in another class's ``__getstate__`` state counts."""
+    count = 1
+
+    class Other:
+        def __getstate__(self):
+            return {field: count}
+
+    other = Other()
+    base, skipped = state_digest(other)
+    assert skipped == []
+    count = 2
+    after, skipped = state_digest(other)
+    assert skipped == []
+    assert after != base
+
+    other.marker = 0
+    before, skipped = state_digest(other)
+    assert skipped == []
+    count = 3
+    after, skipped = state_digest(other)
+    assert skipped == []
+    assert after != before
+
+    # A count recorded earlier in the same walk exempts no later object.
+    mapper = _small_fitted_model()._bin_mapper
+    (threads,) = [f for f in RECORDED_THREADS[1] if f in vars(mapper)]
+    expected = [getattr(mapper, threads)]
+    before, skipped = state_digest([mapper, other])
+    count = 4
+    after, recorded = state_digest([mapper, other])
+    assert skipped == recorded == expected
+    assert after != before
+
+
+def test_state_digest_records_each_bin_mapper_thread_count():
+    """Two fitted models give two recorded counts, in the order walked.
+
+    The digest stays the same whatever the two counts are.
+    """
+    first, second = _small_fitted_model(), _small_fitted_model()
+    digests = {state_digest([first, second])[0]}
+    for counts in ([2, 5], [5, 2], [5, 5]):
+        for model, count in zip((first, second), counts, strict=True):
+            (field,) = [
+                f for f in RECORDED_THREADS[1] if hasattr(model._bin_mapper, f)
+            ]
+            setattr(model._bin_mapper, field, count)
+        digest, recorded = state_digest([first, second])
+        assert recorded == counts
+        digests.add(digest)
+    assert len(digests) == 1
 
 
 if __name__ == "__main__":
