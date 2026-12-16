@@ -1,5 +1,6 @@
 """Measure caller-supplied fund accounts in exact ratios and cents."""
 
+import operator
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, fields
 from fractions import Fraction
@@ -188,6 +189,10 @@ def _discounts(years, last_year, rates, convention):
         if year > last_year:
             break
         rate = by_year[year]
+        # Match the accounts so fixed-width parts cannot overflow in products.
+        rate = Fraction(
+            operator.index(rate.numerator), operator.index(rate.denominator)
+        )
         growth *= 1 + rate
         if convention == "opening_balance":
             factors[year] = 1 / growth
@@ -253,6 +258,7 @@ def summarize_funds(
         raise SummaryTypeError(
             "supply mappings for opening reserves and targets"
         )
+    interest_convention = accounts._snapshot_name(interest_convention)
     reserves = {key: opening_reserves[key] for key in opening_reserves}
     ending = {key: targets[key] for key in targets}
     try:

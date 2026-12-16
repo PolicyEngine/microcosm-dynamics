@@ -39,6 +39,10 @@ argument is mandatory. The module copies both mappings to plain dictionaries
 before taking a tuple of each iterable once, in any record order. It calls
 `account_funds` once with those copies, shares the rate tuple with the
 discount calculation and takes all account amounts from the result.
+The module copies the interest convention to a plain string for the
+accounts, discounts and row labels. Like the accounts, it converts each
+rate's numerator and denominator to built-in integers before arithmetic
+to prevent fixed-width overflow.
 
 - Supply one frozen `AnnualDenominator(year, amount)` per account year,
   including years beyond the period. Use positive integer cents.
@@ -168,6 +172,8 @@ bounds for ranges and directions of change.
 15. The tests check the error type for missing and invalid inputs and for errors from the accounts. A repeated denominator year raises `DuplicateDenominatorError` whether the amounts agree or conflict. `test_required_inputs`, `test_exact_integer_inputs`, `test_summary_errors`, `test_account_errors_pass_through`
 16. Repetition and independent input permutations preserve results. `test_determinism_and_order`
 17. A forward calculation from raw inputs reproduces every period field. `test_period_reconciliation_and_forward_calculation`, `forward_period`
+18. Rates with 64-bit or 8-bit parts give the same period fields as rates built from plain integers under both conventions. Every returned fraction has built-in integer parts. `test_fixed_width_interest_rates`
+19. A string subclass that always compares unequal still gives the exact opening-balance discounts and a plain string on every row. `test_interest_convention_snapshot`
 
 `test_two_year_period` and `test_year_zero_ends_period_early` check hand
 calculations. `test_kind_labels_only` and `test_reporting_and_immutability`

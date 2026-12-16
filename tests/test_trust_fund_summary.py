@@ -7,6 +7,7 @@ from fractions import Fraction as F
 from math import prod
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 from hypothesis import Phase, given, settings
 from hypothesis import strategies as st
@@ -215,6 +216,41 @@ def test_convention_witnesses():
                 assert values(a, UNADJUSTED) == values(b, UNADJUSTED)
                 assert a.adjusted_income_rate != b.adjusted_income_rate
                 assert a.adjusted_cost_rate != b.adjusted_cost_rate
+
+
+@BOTH
+@pytest.mark.parametrize("integer,years", ((np.int64, 40), (np.int8, 1)))
+def test_fixed_width_interest_rates(convention, integer, years):
+    # INVENTED growth (5/3)**40 exceeds signed 64 bits in both parts.
+    # At factors 3/5 and 4/5, 43 times either numerator exceeds 127.
+    case = invented(
+        [(43, 2, 1, 3, 7, F(2, 3))] * years, opening=(3, 1), targets=(7, 2)
+    )
+    rate = F(integer(2), integer(3))
+    rates = tuple(accounts.AnnualRate(year, rate) for year in range(years))
+    result = run(case, convention, interest_rates=rates)
+    assert result.period == run(case, convention).period
+    for row in result.annual + result.separate_payable + result.period:
+        for field in fields(row):
+            value = getattr(row, field.name)
+            if isinstance(value, F):
+                assert type(value.numerator) is int
+                assert type(value.denominator) is int
+
+
+def test_interest_convention_snapshot():
+    class NeverEqual(str):
+        def __eq__(self, other):
+            return False
+
+    # INVENTED year 0 has growth 2, so both one-cent flows discount to 1/2.
+    case = invented([(1, 0, 0, 0, 1, F(1))])
+    result = run(case, NeverEqual("opening_balance"))
+    oasi = result.period[0]
+    assert oasi.pv_income == oasi.pv_denominator == F(1, 2)
+    assert result == run(case, "opening_balance")
+    for row in result.annual + result.separate_payable + result.period:
+        assert type(row.interest_convention) is str
 
 
 def sample_case():
