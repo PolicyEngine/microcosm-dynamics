@@ -4243,6 +4243,30 @@ def test_scan_reads_a_hint_whose_last_line_continues(end):
             assert [(h.line, h.kind) for h in hits] == expected, describe(hits)
 
 
+def _labelled(label, name, answer):
+    """Return a check whose hint holds a label before the string it reads."""
+    hint = f"tuple[typing.Literal[{label!r}], tuple[{name!r}]]"
+    read = "typing.get_type_hints(g)['v'].__args__[1].__args__[0]"
+    return f"def g(v: {hint}): pass\ndef f(x): return {read}{answer}\n"
+
+
+def test_scan_reads_past_a_hint_string_that_is_no_expression():
+    """Follow the string a check reads when a label comes first."""
+    for name, answer, expected in (
+        ("R", " is type(x)", [(4, "annotation-read")]),
+        (
+            "lambda x: isinstance(x, R)",
+            "(x)",
+            [(3, "annotation-code"), (4, "annotation-read")],
+        ),
+    ):
+        text = _HINT_SETUP + _labelled("a b", name, answer)
+        assert _answers(text) == [True, False]
+        for prune in (True, False):
+            hits = scan_sources([_invented(text)], prune=prune)
+            assert [(h.line, h.kind) for h in hits] == expected
+
+
 _PAD = ("", " ", "\t", "\n", "\r\n", "\r", "\f", "\v", "\xa0", "\\\n", "# c\n")
 
 
@@ -4310,15 +4334,19 @@ def test_scan_reports_a_hint_too_deep_to_parse(monkeypatch, error):
     try:
         parse(deep, mode="eval")
     except (RecursionError, MemoryError):
-        found = [(2, "annotation-code")]
+        found = [(3, "annotation-code")]
     else:
         found = []
-    for hint, expected in (
-        ("int | R", [(2, "annotation-code")]),
-        (repr("int | R"), [(2, "annotation-code")]),
-        (deep, found),
+    for body, expected in (
+        (f"v: {'int | R'!r}\n", [(3, "annotation-code")]),
+        (f"v: {repr('int | R')!r}\n", [(3, "annotation-code")]),
+        (f"v: {deep!r}\n", found),
+        (
+            _labelled("int | R", "R", " is type(x)"),
+            [(3, "annotation-code"), (4, "annotation-read")],
+        ),
     ):
-        source = _invented(f"{_IMPORT} as R\nv: {hint!r}\n")
+        source = _invented(_HINT_SETUP + body)
         for prune in (True, False):
             with monkeypatch.context() as patch:
                 patch.setattr(ast, "parse", fail)
