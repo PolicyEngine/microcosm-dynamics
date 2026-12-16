@@ -14,7 +14,7 @@ from sys import float_info
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from pandas.testing import assert_frame_equal
 
@@ -58,12 +58,12 @@ def _target(total, label="a", tolerance=0):
     return op.Target("births", 17, label, total, tolerance)
 
 
-def _select(frame, *targets):
+def _select(frame, *targets, year=17, draw_index=3):
     return op.select_units(
         frame,
         margin="births",
-        year=17,
-        draw_index=3,
+        year=year,
+        draw_index=draw_index,
         bundle=op.TargetBundle(targets, _SOURCE),
     )
 
@@ -285,19 +285,22 @@ def test_every_prefix_by_fraction_and_whole_unit_accounting(
 
 
 @settings(max_examples=16, deadline=None, derandomize=True)
-@given(case=_examples())
-def test_identity_and_unchecked_cells(case):
+@given(case=_examples(), year=st.integers(1, 17), draw=st.integers(0, 3))
+@example(case=([(1, "s", 1, 3, 0.25, 0.5)], 0, 0), year=1, draw=0)
+def test_identity_and_unchecked_cells(case, year, draw):
     rows, _, base = case
     frame = _units(*rows)
+    label = rows[0][1]
+    maximum = sum(c for _, _, _, c, p, _ in rows if p)
     for targets in [
         (),
-        (_target(base),),
+        (op.Target("births", year, label, base, 0),),
         (
-            op.Target("emigration", 17, "a", 9, 1),
-            op.Target("births", 18, "a", 9, 1),
+            op.Target("emigration", year, label, 9, 1),
+            op.Target("births", year + 1, label, 9, 1),
         ),
     ]:
-        result = _select(frame, *targets)
+        result = _select(frame, *targets, year=year, draw_index=draw)
         actual = result.outcomes
         assert actual.aligned.equals(actual.unaligned)
         assert result.displaced.empty
@@ -313,6 +316,10 @@ def test_identity_and_unchecked_cells(case):
             assert op.check_fidelity(result, _totals()).status.tolist() == [
                 "unchecked"
             ]
+            supplied = _totals(("births", year, label, base))
+            checks = op.check_fidelity(result, supplied)
+            assert checks.status.tolist() == ["unchecked"]
+            assert cell.maximum.tolist() == [maximum]
 
 
 @settings(max_examples=40, deadline=None, derandomize=True)
@@ -541,14 +548,22 @@ def test_digest_pins_hex_amounts_order_unicode_and_absence():
     year=st.integers(-10, _HIGH),
     label=st.text(min_size=1, max_size=6).filter(str.strip),
 )
+@example(year=1, label="x")
+@example(year=1, label="x\0")
 def test_digest_tracks_each_field(year, label):
     t = op.Target("births", year, label, 1.0, 0.0)
     missing = op.Target("emigration", year, label, None, None, "unknown")
     digest = op.TargetBundle([t, missing], _SOURCE).digest
     assert op.TargetBundle([missing, t], _SOURCE).digest == digest
+    longer = replace(t, stratum=label + "\0")
+    numpy_label = replace(t, stratum=np.str_(label + "\0"))
+    assert op.TargetBundle([longer, missing], _SOURCE).digest == (
+        op.TargetBundle([numpy_label, missing], _SOURCE).digest
+    )
     for changed in [
         replace(t, year=year + 1),
         replace(t, stratum=label + "!"),
+        longer,
         replace(t, total=math.nextafter(1.0, 2.0)),
         replace(t, tolerance=_TINY),
     ]:
@@ -561,6 +576,37 @@ def test_digest_tracks_each_field(year, label):
         op.TargetBundle([t], _SOURCE).digest
         != op.TargetBundle([replace(t, margin="emigration")], _SOURCE).digest
     )
+
+
+@pytest.mark.parametrize(
+    "label", ["x\0", np.str_("x\0")], ids=["python", "numpy"]
+)
+def test_trailing_nul_keeps_strata_distinct(label):
+    frame = _units((1, "x", 1, 1, 1, 0), (2, label, 1, 1, 1, 0))
+    with pytest.raises(ControlSourceUnavailable, match="missing target"):
+        _select(frame, _target(0, "x"))
+
+    result = _select(frame, _target(0, "x"), _target(1, label))
+    assert result.outcomes.stratum.tolist() == ["x", "x\0"]
+    assert result.outcomes.aligned.tolist() == [False, True]
+    totals = _totals(("births", 17, "x", 0), ("births", 17, label, 1))
+    checks = op.check_fidelity(result, totals)
+    assert checks.stratum.tolist() == ["x", "x\0"]
+    assert checks.status.tolist() == ["checked", "checked"]
+
+    grid = _grid(
+        ("births", 17, "x", True, None), ("births", 17, label, True, None)
+    )
+    before = op.complete_table(grid, _totals())
+    after = op.complete_table(grid, totals)
+    assert after.stratum.tolist() == ["x", "x\0"]
+    assert after.total.tolist() == [0, 1]
+    # Supply the caller's spelling directly to the complete-table reader too.
+    before.at[1, "stratum"] = label
+    record = op.compare_tables(before, after)["births"]["displacement"]
+    assert record["n_intervened_rows"] == 1
+    with pytest.raises(op.DisplacementGridError, match="different grids"):
+        op.compare_tables(before.iloc[:1], before.iloc[1:])
 
 
 @pytest.mark.parametrize("status", list(ConventionStatus))
@@ -764,7 +810,19 @@ def test_fidelity_is_inclusive_two_sided_and_requires_complete_targets():
         op.check_fidelity(None, _totals())
 
 
-def test_fidelity_never_rounds_the_limit_up_or_overflows():
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(tiny=st.floats(min_value=_TINY, max_value=2**-54))
+@example(tiny=_TINY)
+def test_fidelity_never_rounds_the_limit_up_or_overflows(tiny):
+    # The exact floor is 1 minus tiny. Only the published floor rounds to 1.
+    frame = _units((1, "s", 1, tiny, 1, 0), (2, "s", 1, 3, 1, 0.5))
+    target = op.Target("births", 1, "s", 1, 0)
+    result = _select(frame, target, year=1, draw_index=0)
+    assert result.cells.floor.tolist() == [1]
+    assert result.cells.aligned_total.tolist() == [tiny]
+    with pytest.raises(op.AlignmentFidelityError, match="beyond floor"):
+        op.check_fidelity(result, _totals((*target.key, 0)))
+
     # Both sides of the comparison round to 2**53 + 4 in binary64.
     result = _select(_units((1, "a", 1, 10, 1, 0)), _target(3, tolerance=_BIG))
     with pytest.raises(op.AlignmentFidelityError):
@@ -863,31 +921,33 @@ def test_only_available_cells_reach_the_sealed_reporter(monkeypatch):
 
 @settings(max_examples=12, deadline=None, derandomize=True)
 @given(
-    available=st.lists(st.booleans(), min_size=1, max_size=7),
+    cells=st.dictionaries(
+        st.integers(0, 6).map(str), st.booleans(), min_size=1
+    ),
     amount=st.sampled_from([0.0, _TINY, 2.75, float_info.max]),
     margin=st.sampled_from(["births", "emigration", "immigration", "deaths"]),
+    missing=st.sampled_from([None, pd.NA, np.nan]),
 )
+@example(cells={"s": True}, amount=0, margin="births", missing=np.nan)
 def test_known_zeros_and_unavailable_never_mix_or_alias(
-    available, amount, margin
+    cells, amount, margin, missing
 ):
+    available = list(cells.values())
     grid = _grid(
         *[
-            (margin, 17, str(i), flag, None if flag else "absent")
-            for i, flag in enumerate(available)
+            (margin, 1, label, flag, missing if flag else "absent")
+            for label, flag in cells.items()
         ]
     )
     totals = _totals(
-        *[
-            (margin, 17, str(i), amount)
-            for i, flag in enumerate(available)
-            if flag
-        ]
+        *[(margin, 1, label, amount) for label, flag in cells.items() if flag]
     )
     inputs = [grid, totals]
     saved = [t.copy(deep=True) for t in inputs]
     before = op.complete_table(grid, _totals())
     after = op.complete_table(grid, totals)
     assert before.known_zero.tolist() == available
+    assert before.total.tolist() == [0 if a else pd.NA for a in available]
     assert after.known_zero.tolist() == [a and amount == 0 for a in available]
     assert after.total.isna().tolist() == [not a for a in available]
     assert before.total.isna().tolist() == [not a for a in available]
@@ -895,9 +955,9 @@ def test_known_zeros_and_unavailable_never_mix_or_alias(
     report = op.compare_tables(before, after)[margin]
     expected = amount if any(available) else None
     assert report["displacement"]["maximum_alignment_displacement"] == expected
-    assert report["unavailable"].stratum.tolist() == [
-        str(i) for i, a in enumerate(available) if not a
-    ]
+    assert report["unavailable"].stratum.tolist() == sorted(
+        label for label, flag in cells.items() if not flag
+    )
     assert report["unavailable"].total.isna().all()
     report["unavailable"]["reason"] = "mutated"
     for old, new in zip(saved, inputs, strict=True):

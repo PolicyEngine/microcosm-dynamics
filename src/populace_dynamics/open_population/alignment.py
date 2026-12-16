@@ -10,6 +10,7 @@ Accept ordinary pandas frames with exactly the named string columns in any
 order. Ignore the index. Read cells as supplied, including object columns.
 Use nonblank Unicode strings for labels and reasons, booleans for flags and
 Python or NumPy integers in the signed or unsigned 64-bit range for keys.
+Compare text by its Unicode code points, including trailing NULs.
 Accept finite nonnegative binary64 amounts (also narrower floats and integers
 that convert exactly). In frames, missing reasons and unavailable totals may
 use None, pd.NA or floating NaN. Callers must preserve precision before
@@ -110,10 +111,9 @@ def _flag(value: object) -> bool:
 def _text(value: object) -> str:
     if type(value) in (str, np.str_) and value.strip():
         try:
-            value.encode("utf-8")
+            return value.encode("utf-8").decode("utf-8")
         except UnicodeEncodeError as error:
             raise InvalidAlignmentInput("invalid Unicode text") from error
-        return str(value)
     raise InvalidAlignmentInput("expected nonblank text")
 
 
