@@ -134,6 +134,9 @@ PRODUCTION_SOURCE_PATHS = (
 )
 POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/artifacts.py"),
+    # The opt-in F1 tax calculation is outside the historical projection.
+    Path("src/populace_dynamics/section86.py"),
+    Path("src/populace_dynamics/tax_on_benefits.py"),
     Path("src/populace_dynamics/data/asec_firm_size.py"),
     Path("src/populace_dynamics/data/sipp_jobs.py"),
     Path("src/populace_dynamics/firms/banding.py"),
@@ -378,6 +381,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # it.
     Path("src/populace_dynamics/bridge/__init__.py"),
     Path("src/populace_dynamics/bridge/policyengine_us.py"),
+    Path("src/populace_dynamics/bridge/policyengine_us_named.py"),
     Path("src/populace_dynamics/bridge/depletion_cut.py"),
     Path("src/populace_dynamics/bridge/depletion_cut_population.py"),
     Path("src/populace_dynamics/bridge/depletion_cut_population_child.py"),
@@ -468,6 +472,12 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # imports them.
     Path("src/populace_dynamics/data/sipp_income.py"),
     Path("src/populace_dynamics/data/sipp_income_registry.py"),
+    # Registration 18's opt-in COLA layer is outside the historical reducer.
+    Path("src/populace_dynamics/acola_track/__init__.py"),
+    Path("src/populace_dynamics/acola_track/config.py"),
+    Path("src/populace_dynamics/acola_track/nulls.py"),
+    Path("src/populace_dynamics/acola_track/runner.py"),
+    Path("src/populace_dynamics/acola_track/statistics.py"),
 )
 POST_REVIEW_SHARED_SOURCE_BLOBS = {
     Path(
