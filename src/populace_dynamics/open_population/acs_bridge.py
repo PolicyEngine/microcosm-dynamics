@@ -8,12 +8,14 @@ unsigned 64-bit column. Keep person numbers attached when changing order.
 Pass restrict_links the intact output of either link function. We check
 its schema and position bounds and rely on the caller for graph integrity.
 
-Pass positional lists, tuples, ranges, 1-D unmasked NumPy arrays (memory
-maps included) or pandas vectors. Unit labels are integers or text,
-possibly mixed, with missing scalars for drops. Interview ages are
-nonnegative signed 64-bit integers. Use Python or NumPy integers for
-integer inputs and binary64 or narrower floats or integers for shares.
-Booleans never count as numbers.
+Pass positional lists, tuples, ranges, plain 1-D NumPy arrays (memory
+maps included) or pandas vectors. Refuse any other array class, because
+it can change a cell as it is read. Refuse a pandas vector that pandas
+cannot list, such as categories from a range past int64. Unit labels are
+integers or text, possibly mixed, with missing scalars for drops.
+Interview ages are nonnegative signed 64-bit integers. Use Python or
+NumPy integers for integer inputs and binary64 or narrower floats or
+integers for shares. Booleans never count as numbers.
 
 Callers supply the rule, its provenance and the whole year's reader order
 before any selection. We accept no callbacks and assume ordinary stable
@@ -99,6 +101,10 @@ _STATUSES = ("spouse_link", "partner_link", "parent_link")
 _LINK_COLUMNS = ("stratum", *_ROWS, *_STATUSES)
 _LINK_VALUES = tuple(status.value for status in LinkStatus)
 _INT_MAX = np.iinfo(np.int64).max
+# Reading a character array by position drops its trailing spaces, so its
+# own cells and a converted copy differ. Other subclasses could do worse.
+_ARRAYS = (np.ndarray, np.memmap)
+_PANDAS = (pd.Series, pd.Index, pd.api.extensions.ExtensionArray)
 
 
 def _columns(frame, required, refusal):
@@ -114,23 +120,15 @@ def _columns(frame, required, refusal):
 
 
 def _vector(values, refusal):
-    """Keep native integers and preserve individual types everywhere else."""
-    if isinstance(values, (list, tuple, range, pd.RangeIndex)):
-        return np.fromiter(values, dtype=object, count=len(values))
-    if isinstance(
-        values, (pd.Series, pd.Index, pd.api.extensions.ExtensionArray)
-    ):
+    """Read every cell unchanged, or refuse the container by name."""
+    if isinstance(values, _PANDAS):
         if values.ndim != 1:
             raise refusal("expected a vector")
-        if not isinstance(values.dtype, np.dtype):
-            # Conversion would turn integer categories beside a gap to floats.
-            return np.fromiter(values, dtype=object, count=len(values))
-        values = values.to_numpy()
-    if (
-        isinstance(values, np.ndarray)
-        and not isinstance(values, np.ma.MaskedArray)
-        and values.ndim == 1
-    ):
+        if isinstance(values.dtype, np.dtype) and not isinstance(
+            values, pd.RangeIndex
+        ):
+            values = values.to_numpy()
+    if type(values) in _ARRAYS and values.ndim == 1:
         values = np.asarray(values)
         if values.dtype.kind in "iu":
             # Pandas grouping needs native byte order. Preserve signedness.
@@ -138,10 +136,14 @@ def _vector(values, refusal):
             return values.astype(dtype, copy=False)
         if values.dtype.kind in "OUf":
             return values.astype(object, copy=False)
-        # Casting nanosecond timestamps or durations to object can turn
-        # them into integers. Keep the actual scalar for the cell check.
+    elif not isinstance(values, (list, tuple, range, *_PANDAS)):
+        raise refusal("expected a list, a plain 1-D array or a pandas vector")
+    # List the cells one by one. Converting the vector would turn integer
+    # categories beside a gap into floats, and some timestamps into integers.
+    try:
         return np.fromiter(values, dtype=object, count=len(values))
-    raise refusal("expected a one-dimensional vector of scalars")
+    except (OverflowError, TypeError, ValueError) as error:
+        raise refusal("cannot list this vector's cells") from error
 
 
 def _integer(value):
@@ -182,7 +184,7 @@ def _key(column):
 
 
 def _vocabulary(column, allowed, refusal):
-    values = column.to_numpy(dtype=object)
+    values = _vector(column, refusal).astype(object, copy=False)
     if values.size and (not _text(values) or not column.isin(allowed).all()):
         raise refusal(f"invalid {column.name}")
     return values

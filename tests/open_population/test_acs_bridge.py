@@ -534,31 +534,99 @@ def test_integer_ranges_past_int64_match_python_ranges(start):
             attained_ages(span, _RULE, year=1, seed=1)
 
 
-@pytest.mark.parametrize("dtype", ["i8", "u1", ">i4", "O"])
-def test_array_subclasses_match_base_arrays(tmp_path, dtype):
+@pytest.mark.parametrize("dtype", ["i8", "u1", ">i4"])
+def test_memory_maps_match_plain_arrays(tmp_path, dtype):
     plain = np.array([1, 1, 2, 1, 1, 2, 1], dtype=dtype)
-    if dtype == "O":
-        special = plain.view(np.recarray)
-    else:
-        special = np.memmap(
-            tmp_path / "values.bin", dtype=dtype, mode="w+", shape=plain.shape
-        )
-        special[:] = plain
+    mapped = np.memmap(
+        tmp_path / "values.bin", dtype=dtype, mode="w+", shape=plain.shape
+    )
+    mapped[:] = plain
     links = household_links(_family())
     assert_frame_equal(
-        restrict_links(links, special), _restricted(links, plain.tolist())
+        restrict_links(links, mapped), _restricted(links, plain.tolist())
     )
-    ages = attained_ages(special, _RULE, year=5, seed=6)
+    ages = attained_ages(mapped, _RULE, year=5, seed=6)
     assert type(ages) is np.ndarray
     np.testing.assert_array_equal(
         ages, attained_ages(plain, _RULE, year=5, seed=6)
     )
-    assert special.tolist() == plain.tolist()
-    for bad in (special[:, None], np.ma.array(special)):
-        with pytest.raises(InvalidUnit):
-            restrict_links(links, bad)
-        with pytest.raises(InvalidAttainedAges):
-            attained_ages(bad, _RULE, year=5, seed=6)
+    assert mapped.tolist() == plain.tolist()
+    _refuse_vector(links, mapped[:, None])
+
+
+def _refuse_vector(links, vector):
+    with pytest.raises(InvalidUnit):
+        restrict_links(links, vector)
+    with pytest.raises(InvalidAttainedAges):
+        attained_ages(vector, _RULE, year=5, seed=6)
+
+
+class _Stripped(np.ndarray):
+    """Drop trailing spaces on reading, as NumPy's character arrays do."""
+
+    def __getitem__(self, index):
+        value = super().__getitem__(index)
+        return value.rstrip() if isinstance(value, str) else value
+
+
+def test_other_array_classes_are_refused():
+    links = household_links(_family())
+    text = np.array(["a ", "a", "b", "a", "a", "b", "b"])
+    letters = text.view(_Stripped)
+    assert letters[0] == "a" != text[0]
+    ones = np.ones(7, dtype=np.int64)
+    for vector in (letters, ones.view(np.recarray), np.ma.array(ones)):
+        _refuse_vector(links, vector)
+    for labels in (text, list(letters)):
+        assert_frame_equal(
+            restrict_links(links, labels), _restricted(links, list(labels))
+        )
+
+
+@pytest.mark.parametrize(
+    "box", [pd.Categorical, pd.CategoricalIndex, pd.Series]
+)
+def test_categories_pandas_cannot_list_have_named_refusals(box):
+    """Pandas overflows on these categories, even the ones no row uses."""
+    far = box(
+        pd.Categorical.from_codes(
+            [0] * 7, categories=pd.RangeIndex(_MAX, _MAX + 2)
+        )
+    )
+    with pytest.raises(OverflowError):
+        list(far)
+    persons = _family()
+    links = household_links(persons)
+    _refuse_vector(links, far)
+    for name in ("household", "person_number", "relationship"):
+        with pytest.raises(InvalidHousehold):
+            household_links(persons.assign(**{name: far}))
+    for name in ("stratum", "spouse_link"):
+        with pytest.raises(InvalidLinks):
+            restrict_links(links.assign(**{name: far}), [1] * 7)
+    near = box(pd.Categorical([4] * 7, categories=pd.RangeIndex(3, 5)))
+    assert_frame_equal(restrict_links(links, near), links)
+
+
+def test_unsigned_parents_sort_across_the_sign_bit():
+    persons = _persons(
+        [
+            (8, 0, _HEAD, "married"),
+            (8, _MAX + 1, "parent", "married"),
+            (8, _MAX, "parent", "married"),
+        ]
+    ).astype({"person_number": "uint64"})
+    first = household_links(persons).iloc[0]
+    assert (first.parent_row, first.second_parent_row) == (2, 1)
+
+
+@pytest.mark.parametrize(
+    "units", [np.array([_MAX + 1, _MAX + 2], dtype="uint64"), ["a", "a "]]
+)
+def test_neighboring_unit_labels_stay_apart(units):
+    links = household_links(_family().iloc[[1, 2]])
+    assert links.spouse_row.tolist() == [1, 0]
+    assert restrict_links(links, units).spouse_row.isna().all()
 
 
 @pytest.mark.parametrize("dtype", ["datetime64[ns]", "timedelta64[ns]"])
@@ -578,6 +646,9 @@ def test_empty_inputs_and_dropping_everyone():
     empty = household_links(_family().iloc[:0])
     assert list(empty.columns) == ["stratum", *_ROWS, *_STATUS]
     assert all(empty[name].dtype == "Int64" for name in _ROWS)
+    for dtype in ("int64", "float64", "str", "category"):
+        plain = _family().iloc[:0].astype(dtype)
+        assert_frame_equal(household_links(plain), empty)
     assert_frame_equal(restrict_links(empty, []), empty)
     assert_frame_equal(
         restrict_links(household_links(_family()), [None] * 7), empty
