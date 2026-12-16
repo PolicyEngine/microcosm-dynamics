@@ -437,6 +437,15 @@ def test_subnormal_inputs_refuse_even_if_scaling_would_hide_them(tiny):
             function(_donor([(tiny, 0, 0)]), _controls(), _bridge())
 
 
+@settings(max_examples=6, deadline=None, derandomize=True)
+@given(weights=st.permutations([NORMAL / 2, NORMAL, 0]))
+@example(weights=[NORMAL / 2, NORMAL, 0])
+def test_a_normal_maximum_cannot_hide_a_subnormal_donor_weight(weights):
+    donor = _donor([(w, 0, 0) for w in weights])
+    with pytest.raises(InvalidInflowDonor, match="donor weight"):
+        _builder(donor, _controls(0.0001), _bridge(share=1))
+
+
 def test_exact_normal_boundary_and_zero_are_valid_amounts():
     content = (HEADER + "\n" + ROW.replace("2.5", str(NORMAL))).encode()
     assert (
@@ -964,6 +973,24 @@ def test_small_shares_and_terms_refuse_even_at_full_exposure(x):
     assert _size(extinct, _controls(), bridge) == 1
 
 
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(order=st.permutations(range(4)))
+@example(order=[0, 1, 2, 3])
+def test_survival_uses_the_smallest_normal_share_without_rescaling(order):
+    """Keep the donor proportions from engine/entrant_schedule.py:253–255."""
+    # In the original order the shares sum to just over one. Dividing by
+    # that sum again would push the first share below NORMAL.
+    donor = _donor([(28 * NORMAL, 0, 0), (9, 0.5, 0), (18, 0, 0), (1, 0, 0)])
+    expected = [
+        2.6511518314128356e-308,
+        0.3829787234042553,
+        0.7659574468085106,
+        0.0425531914893617,
+    ]
+    frame = _frame(donor.iloc[order], _controls(0.001), _bridge(share=1))
+    assert frame.weight.tolist() == [expected[i] for i in order]
+
+
 def test_sealed_scaling_cannot_issue_a_subnormal_entrant():
     donor = _donor([(1, 0, 0), (1999, 0, 0)])
     with pytest.raises(InvalidInflowSchedule, match="weight"):
@@ -1289,6 +1316,20 @@ def test_codes_keep_values_on_schedule_and_closing_roster(code, offset):
                     assert actual == expected
 
 
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(code=st.sampled_from(CODES), low=st.integers(-(2**66), -(2**63) - 1))
+@example(code=CODES[1], low=-(2**65))
+def test_donor_codes_below_signed_int64_keep_exact_integers(code, low):
+    values = [low, 1, 2]
+    donor = _donor([(1, 0, 0)] * 3).assign(
+        **{code: np.array(values, dtype=object)}
+    )
+    frame = _frame(donor, _controls(0.0001), _bridge(share=1))
+    actual = frame[f"donor_{code}"]
+    assert all(pd.api.types.is_integer(value) for value in actual)
+    assert actual.tolist() == values
+
+
 def test_only_columns_the_schedule_never_reads_may_hold_missing_cells():
     """A packet column can be missing, such as a man's parity (§3.1, OP3)."""
     donor = _donor()
@@ -1389,6 +1430,20 @@ def test_numpy_cursor_allocates_in_python_integers(start, dtype):
             allocator
         ).frames
         assert allocator.next_id == 2**63
+
+
+@settings(max_examples=4, deadline=None, derandomize=True)
+@given(start=st.integers(-(2**63), -1))
+@example(start=-3)
+@example(start=-(2**63))
+def test_negative_numpy_cursor_issues_consecutive_signed_ids(start):
+    allocator = SyntheticPersonIdAllocator(np.int64(start))
+    donor = _donor([(1, 0, 0)] * 3)
+    schedule = _builder(donor, _controls(0.0001), _bridge(share=1))(allocator)
+    assert schedule.frames[YEAR].person_id.tolist() == list(
+        range(start, start + 3)
+    )
+    assert allocator.next_id == start + 3
 
 
 def test_a_zero_year_needs_no_ids():
