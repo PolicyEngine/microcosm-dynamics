@@ -13,38 +13,30 @@ whitespace are folded, and that its inclusive, one-indexed columns match.
 The function knows nothing about any concept.  Readers of any PSID
 product pass their own variables, which makes it shareable across them.
 
-The module also holds the step every label-verified family-file reader
-shares, equally free of concepts: :func:`family_file_paths` finds a
-wave's ``FAM<wave>ER.sps`` and ``FAM<wave>ER.txt`` in the PSID folder
-(resolved as :mod:`populace_dynamics.data.psid` resolves it), and
-:func:`read_verified_columns` verifies the setup, then reads only the
-named columns with :func:`pandas.read_fwf` and returns their raw integer
-codes.  Its faults raise :class:`PsidReadError`, which names the wave,
-the variable and the kind of fault, and counts rows instead of quoting
-any value.
+A single setup read supplies the hash, unique declarations, unambiguous
+folded labels, verified columns and full width. read_verified_columns
+checks one records snapshot against its optional digest and the byte
+contract below, returning only requested integer columns in file order.
 
-Invariants (tested in ``tests/psid_readers``):
-
-* The verifier refuses any change.  A changed byte fails the hash; a
-  changed label or a shifted column fails its own check even when the
-  caller pins the changed file's hash.
-* Every refusal raises :class:`SetupMismatch`, naming the variable (or
-  none, for the file's hash) and the kind of mismatch, and no label or
-  column value.
-* One row per record: every physical record gives exactly one row, in
-  input order; a blank record or field raises.
-* Only the named columns are read and returned.
-* No error message carries a value from a record.
-* Determinism: the same files and the same expectations give the same
-  outcome.
+Once record bytes or codes are in memory, exceptions leaving
+read_verified_columns, interview_numbers, coded_presence, read_annual_hours
+or read_worker_status expose no record bytes or values except row counts.
+This covers the message, args, repr, instance attributes and notes, and
+both cause and context chains to any depth. Unexpected faults retain only
+the exception type name and innermost file name and line number.
+Traceback frames keep local variables alive, including record bytes.
+Callers must never print or store frame locals.
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
+from collections import Counter
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 
 import pandas as pd
 
@@ -55,6 +47,7 @@ __all__ = [
     "PsidReadError",
     "SetupMismatch",
     "SetupVariable",
+    "VerifiedLayout",
     "coded_presence",
     "family_file_paths",
     "interview_numbers",
@@ -63,7 +56,7 @@ __all__ = [
 ]
 
 # At most 18 digits, so every accepted token fits in int64.
-_INTEGER = re.compile(r"-?[0-9]{1,18}")
+_INTEGER = re.compile(rb"[0-9]{1,18}")
 
 #: The kinds of mismatch :class:`SetupMismatch` reports.
 MISMATCH_KINDS: tuple[str, ...] = (
@@ -71,6 +64,7 @@ MISMATCH_KINDS: tuple[str, ...] = (
     "unparsable",
     "absent",
     "duplicate",
+    "ambiguous label",
     "label",
     "columns",
 )
@@ -129,13 +123,37 @@ def _expected(variable: str, spec: Mapping | tuple) -> tuple[str, int, int]:
     return label, start, end
 
 
+@dataclass(frozen=True)
+class VerifiedLayout:
+    """Inclusive, one-based columns in request order and full record width."""
+
+    columns: Mapping[str, tuple[int, int]]
+    record_width: int
+
+
+def _parse_setup(data: bytes) -> tuple[list[tuple[str, int, int]], list[tuple[str, str]]]:
+    """Use psid's SPSS grammar, retaining repeated declarations for checks."""
+    text = data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    layout = [
+        (name, int(start), int(end))
+        for block in re.findall(r"DATA LIST\b.*?/(.*?)\n\s*\.\s*\n", text, re.DOTALL)
+        for name, start, end in psid._COLSPEC_RE.findall(block)
+    ]
+    labels = [
+        (name, label.strip())
+        for block in re.findall(r"VARIABLE LABELS\s*\n(.*?)\n\s*\.\s*\n", text, re.DOTALL)
+        for name, label in psid._LABEL_RE.findall(block)
+    ]
+    return layout, labels
+
+
 def verify_setup(
     setup_path: str | Path,
     *,
     sha256: str,
     variables: Mapping[str, Mapping | tuple],
-) -> None:
-    """Raise :class:`SetupMismatch` unless the setup file matches.
+) -> VerifiedLayout:
+    """Return verified columns and record width. Raise :class:`SetupMismatch` unless the setup file matches.
 
     Args:
         setup_path: The SPSS setup (``.sps``) file.
@@ -154,27 +172,35 @@ def verify_setup(
         variable: _expected(variable, spec)
         for variable, spec in variables.items()
     }
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if digest != sha256.lower():
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != sha256.lower():
         raise SetupMismatch("sha256")
     try:
-        labels = psid.parse_sps_labels(path)
-        layout = psid.parse_sps_layout(path)
+        layout, declarations = _parse_setup(data)
     except ValueError:
-        raise SetupMismatch("unparsable") from None
-    names = list(layout["name"])
-    starts = dict(zip(names, layout["start"], strict=True))
-    ends = dict(zip(names, layout["end"], strict=True))
+        layout, declarations = [], []
+    if not layout or not declarations:
+        raise SetupMismatch("unparsable")
+    occurrences = Counter(name for name, _, _ in layout)
+    label_counts = Counter(name for name, _ in declarations)
+    folded = Counter(_fold(text) for _, text in declarations)
+    labels = dict(declarations)
+    columns = {name: (start, end) for name, start, end in layout}
+    selected = {}
     for variable, (label, start, end) in expected.items():
-        occurrences = names.count(variable)
-        if occurrences == 0 or variable not in labels:
-            raise SetupMismatch("absent", variable)
-        if occurrences > 1:
+        if occurrences[variable] > 1 or label_counts[variable] > 1:
             raise SetupMismatch("duplicate", variable)
-        if _fold(labels[variable]) != _fold(label):
+        if variable not in columns or variable not in labels:
+            raise SetupMismatch("absent", variable)
+        actual = _fold(labels[variable])
+        if folded[actual] > 1:
+            raise SetupMismatch("ambiguous label", variable)
+        if actual != _fold(label):
             raise SetupMismatch("label", variable)
-        if (int(starts[variable]), int(ends[variable])) != (start, end):
+        if columns[variable] != (start, end):
             raise SetupMismatch("columns", variable)
+        selected[variable] = columns[variable]
+    return VerifiedLayout(MappingProxyType(selected), max(end for _, _, end in layout))
 
 
 class PsidReadError(ValueError):
@@ -192,16 +218,33 @@ class PsidReadError(ValueError):
         kind: str,
         *,
         rows: int | None = None,
+        fault: str | None = None,
     ) -> None:
         self.wave = wave
         self.variable = variable
         self.kind = kind
         self.rows = rows
+        self.fault = fault
         where = "records" if variable is None else variable
         message = f"PSID {wave} family file, {where}: {kind}"
         if rows is not None:
             message += f" in {rows} row(s)"
+        if fault is not None:
+            message += f" ({fault})"
         super().__init__(message)
+
+
+def _read_error(wave: int, exc: Exception, *, reading: bool = False) -> Exception:
+    """Keep deliberate refusals and discard the payload of library errors."""
+    if isinstance(exc, (PsidReadError, SetupMismatch)):
+        return exc
+    kind = "unreadable records" if reading and isinstance(exc, OSError) else "internal error"
+    tb = exc.__traceback__
+    while tb.tb_next is not None:
+        tb = tb.tb_next
+    filename = Path(tb.tb_frame.f_code.co_filename).name
+    fault = f"{type(exc).__name__} at {filename}:{tb.tb_lineno}"
+    return PsidReadError(wave, None, kind, fault=fault)
 
 
 def family_file_paths(
@@ -226,14 +269,46 @@ def family_file_paths(
     return setup, records
 
 
-def _record_count(records: Path) -> int:
-    count = 0
-    last = b"\n"
-    with records.open("rb") as stream:
-        while chunk := stream.read(1 << 20):
-            count += chunk.count(b"\n")
-            last = chunk[-1:]
-    return count + (last != b"\n")
+def _record_starts(data: bytes, width: int, wave: int) -> list[int]:
+    """Index LF-delimited records without copying the unselected bytes."""
+    starts = []
+    start = bad = 0
+    while start < len(data):
+        starts.append(start)
+        lf = data.find(b"\n", start)
+        if lf == -1:
+            end = len(data)
+        else:
+            end = lf - int(lf > start and data[lf - 1] == 13)
+        bad += end - start != width
+        start = len(data) if lf == -1 else lf + 1
+    if not starts:
+        raise PsidReadError(wave, None, "no records")
+    if bad:
+        raise PsidReadError(wave, None, "record width", rows=bad)
+    return starts
+
+
+def _read_codes(data: bytes, layout: VerifiedLayout, wave: int) -> pd.DataFrame:
+    starts = _record_starts(data, layout.record_width, wave)
+    out = {}
+    for name, (first, last) in layout.columns.items():
+        blank = invalid = 0
+        values = []
+        for offset in starts:
+            token = data[offset + first - 1 : offset + last].strip(b" ")
+            if not token:
+                blank += 1
+            elif not _INTEGER.fullmatch(token):
+                invalid += 1
+            else:
+                values.append(int(token))
+        if blank:
+            raise PsidReadError(wave, name, "blank field", rows=blank)
+        if invalid:
+            raise PsidReadError(wave, name, "undocumented code", rows=invalid)
+        out[name] = values
+    return pd.DataFrame(out, index=range(len(starts)), dtype="int64")
 
 
 def read_verified_columns(
@@ -243,65 +318,34 @@ def read_verified_columns(
     wave: int,
     sha256: str,
     variables: Mapping[str, Mapping | tuple],
+    records_sha256: str | None = None,
 ) -> pd.DataFrame:
-    """Verify the setup, then read only ``variables`` as raw integer codes.
+    """Verify the setup and read one int64 column per requested variable.
 
-    Returns one ``int64`` column per variable, in the order given, and
-    one row per physical record, in file order.  Columns come from
-    :func:`psid.parse_sps_layout` once :func:`verify_setup` has passed.
-
-    Raises:
-        SetupMismatch: If the setup file fails :func:`verify_setup`.
-        PsidReadError: If the records cannot be read, if their count
-            differs from the file's physical records, or if a field is
-            blank or not an integer.
+    Read each file once. Check the optional records_sha256 before parsing.
+    LF ends a record and consumes one immediately preceding CR. The final
+    terminator is optional. A final LF adds no record. Require at least one
+    record and exactly the setup's full width in bytes on every record.
+    Inspect only registered fields beyond framing and width. Each field
+    holds one to eighteen ASCII digits padded only with ASCII spaces on
+    either side. Leading zeros are valid. Spaces alone give "blank field"
+    and other invalid tokens give "undocumented code". Preserve request
+    order for columns and file order for rows.
     """
-
-    setup_path = Path(setup_path)
     records_path = Path(records_path)
-    verify_setup(setup_path, sha256=sha256, variables=variables)
-    names = list(variables)
-    layout = psid.parse_sps_layout(setup_path).set_index("name")
-    colspecs = [
-        (int(layout.loc[name, "start"]) - 1, int(layout.loc[name, "end"]))
-        for name in names
-    ]
+    layout = verify_setup(setup_path, sha256=sha256, variables=variables)
+    if not records_path.exists():
+        raise FileNotFoundError(records_path)
+    reading = True
     try:
-        physical = _record_count(records_path)
-        if physical == 0:
-            raise PsidReadError(wave, None, "no records")
-        raw = pd.read_fwf(
-            records_path,
-            colspecs=colspecs,
-            names=names,
-            header=None,
-            dtype=str,
-            keep_default_na=False,
-            na_filter=False,
-            skip_blank_lines=False,
-            encoding="ascii",
-        )
-    except PsidReadError:
-        raise
-    except (ValueError, UnicodeError, OSError, pd.errors.ParserError):
-        raise PsidReadError(wave, None, "unreadable records") from None
-    if len(raw) != physical:
-        raise PsidReadError(wave, None, "record count mismatch")
-    out = {}
-    for name in names:
-        tokens = raw[name].fillna("").astype(str).str.strip()
-        blank = tokens.eq("")
-        if blank.any():
-            raise PsidReadError(
-                wave, name, "blank field", rows=int(blank.sum())
-            )
-        integer = tokens.map(lambda token: bool(_INTEGER.fullmatch(token)))
-        if not integer.all():
-            raise PsidReadError(
-                wave, name, "undocumented code", rows=int((~integer).sum())
-            )
-        out[name] = tokens.astype("int64")
-    return pd.DataFrame(out, columns=names).reset_index(drop=True)
+        data = records_path.read_bytes()
+        reading = False
+        if records_sha256 is not None and hashlib.sha256(data).hexdigest() != records_sha256.lower():
+            raise PsidReadError(wave, None, "records hash")
+        return _read_codes(data, layout, wave)
+    except Exception as exc:
+        error = _read_error(wave, exc, reading=reading)
+    raise error
 
 
 def interview_numbers(codes: pd.Series, item: Mapping, wave: int) -> pd.Series:
@@ -314,30 +358,34 @@ def interview_numbers(codes: pd.Series, item: Mapping, wave: int) -> pd.Series:
     :class:`PsidReadError` with a count of rows.
     """
 
-    variable = item["variable"]
-    nonpositive = codes.le(0)
-    if nonpositive.any():
-        raise PsidReadError(
-            wave,
-            variable,
-            "non-positive interview number",
-            rows=int(nonpositive.sum()),
-        )
-    lower, upper = item["valid_range"]
-    outside = ~codes.between(lower, upper)
-    if outside.any():
-        raise PsidReadError(
-            wave, variable, "undocumented code", rows=int(outside.sum())
-        )
-    duplicated = codes.duplicated(keep=False)
-    if duplicated.any():
-        raise PsidReadError(
-            wave,
-            variable,
-            "duplicate interview number",
-            rows=int(duplicated.sum()),
-        )
-    return codes.astype("int64")
+    try:
+        variable = item["variable"]
+        nonpositive = codes.le(0)
+        if nonpositive.any():
+            raise PsidReadError(
+                wave,
+                variable,
+                "non-positive interview number",
+                rows=int(nonpositive.sum()),
+            )
+        lower, upper = item["valid_range"]
+        outside = ~codes.between(lower, upper)
+        if outside.any():
+            raise PsidReadError(
+                wave, variable, "undocumented code", rows=int(outside.sum())
+            )
+        duplicated = codes.duplicated(keep=False)
+        if duplicated.any():
+            raise PsidReadError(
+                wave,
+                variable,
+                "duplicate interview number",
+                rows=int(duplicated.sum()),
+            )
+        return codes.astype("int64")
+    except Exception as exc:
+        error = _read_error(wave, exc)
+    raise error
 
 
 def coded_presence(codes: pd.Series, item: Mapping, wave: int) -> pd.Series:
@@ -347,14 +395,18 @@ def coded_presence(codes: pd.Series, item: Mapping, wave: int) -> pd.Series:
     ``absent_codes``; any other code raises :class:`PsidReadError`.
     """
 
-    present = codes.isin(item["present_codes"])
-    absent = codes.isin(item["absent_codes"])
-    undocumented = ~(present | absent)
-    if undocumented.any():
-        raise PsidReadError(
-            wave,
-            item["variable"],
-            "undocumented code",
-            rows=int(undocumented.sum()),
-        )
-    return present
+    try:
+        present = codes.isin(item["present_codes"])
+        absent = codes.isin(item["absent_codes"])
+        undocumented = ~(present | absent)
+        if undocumented.any():
+            raise PsidReadError(
+                wave,
+                item["variable"],
+                "undocumented code",
+                rows=int(undocumented.sum()),
+            )
+        return present
+    except Exception as exc:
+        error = _read_error(wave, exc)
+    raise error

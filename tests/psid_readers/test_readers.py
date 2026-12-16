@@ -5,7 +5,10 @@ PSID use follows the project's data-access record.
 
 from __future__ import annotations
 
+import ast
+import hashlib
 import importlib
+from pathlib import Path
 import sys
 from unittest import mock
 
@@ -13,6 +16,7 @@ import pandas as pd
 import pytest
 
 from populace_dynamics.data import (
+    psid_setup_verifier,
     psid_work_hours,
     psid_work_hours_registry,
     psid_worker_status,
@@ -22,6 +26,7 @@ from populace_dynamics.data.psid_setup_verifier import (
     PsidReadError,
     SetupMismatch,
     SetupVariable,
+    coded_presence,
     family_file_paths,
     interview_numbers,
     read_verified_columns,
@@ -63,7 +68,7 @@ def test_guard_is_installed_and_refuses_by_name(barred_modules):
     ]
     assert len(finders) == 1
     for name in sorted(barred_modules):
-        with pytest.raises(ImportError, match="barred import"):
+        with invented.rejects(ImportError, match="barred import"):
             finders[0].find_spec(name)
     assert finders[0].find_spec("populace_dynamics.data.psid") is None
 
@@ -73,7 +78,11 @@ def test_guard_is_installed_and_refuses_by_name(barred_modules):
 
 def test_verify_setup_accepts_matching_file(tmp_path):
     setup, _, sha = invented.write_family(tmp_path, [])
-    verify_setup(setup, sha256=sha, variables=_expected("XID", "XHRA"))
+    layout = verify_setup(setup, sha256=sha, variables=_expected("XID", "XHRA"))
+    assert layout.record_width == invented.WIDTH
+    assert layout.columns == {"XID": (1, 5), "XHRA": (10, 13)}
+    with invented.rejects(TypeError):
+        layout.columns["XID"] = (1, 3)
 
 
 def test_verify_setup_accepts_mappings_and_folds_whitespace(tmp_path):
@@ -94,14 +103,14 @@ def test_verify_setup_accepts_mappings_and_folds_whitespace(tmp_path):
 def test_verify_setup_refuses_hash(tmp_path):
     setup, _, sha = invented.write_family(tmp_path, [])
     wrong = ("0" if sha[0] != "0" else "1") + sha[1:]
-    with pytest.raises(SetupMismatch) as caught:
+    with invented.rejects(SetupMismatch) as caught:
         verify_setup(setup, sha256=wrong, variables=_expected("XID"))
     assert (caught.value.kind, caught.value.variable) == ("sha256", None)
 
 
 def test_verify_setup_refuses_absent_variable(tmp_path):
     setup, _, sha = invented.write_family(tmp_path, [])
-    with pytest.raises(SetupMismatch) as caught:
+    with invented.rejects(SetupMismatch) as caught:
         verify_setup(
             setup,
             sha256=sha,
@@ -113,7 +122,7 @@ def test_verify_setup_refuses_absent_variable(tmp_path):
 
 def test_verify_setup_refuses_label(tmp_path):
     setup, _, sha = invented.write_family(tmp_path, [])
-    with pytest.raises(SetupMismatch) as caught:
+    with invented.rejects(SetupMismatch) as caught:
         verify_setup(
             setup,
             sha256=sha,
@@ -126,7 +135,7 @@ def test_verify_setup_refuses_columns(tmp_path):
     setup, _, sha = invented.write_family(tmp_path, [])
     label = "INVENTED TOTAL HOURS OF FIRST ROLE"
     for start, end in ((11, 13), (10, 14), (9, 12)):
-        with pytest.raises(SetupMismatch) as caught:
+        with invented.rejects(SetupMismatch) as caught:
             verify_setup(
                 setup,
                 sha256=sha,
@@ -139,7 +148,7 @@ def test_verify_setup_refuses_duplicate_layout_name(tmp_path):
     layout = (*invented.LAYOUT, ("XHRA", 22, 25, "INVENTED REPEATED NAME"))
     setup_text = invented.setup_text(layout)
     setup, _, sha = invented.write_family(tmp_path, [], setup=setup_text)
-    with pytest.raises(SetupMismatch) as caught:
+    with invented.rejects(SetupMismatch) as caught:
         verify_setup(setup, sha256=sha, variables=_expected("XHRA"))
     assert (caught.value.kind, caught.value.variable) == (
         "duplicate",
@@ -150,14 +159,14 @@ def test_verify_setup_refuses_duplicate_layout_name(tmp_path):
 def test_verify_setup_refuses_unparsable_file(tmp_path):
     text = "this is not a setup file\n"
     setup, _, sha = invented.write_family(tmp_path, [], setup=text)
-    with pytest.raises(SetupMismatch) as caught:
+    with invented.rejects(SetupMismatch) as caught:
         verify_setup(setup, sha256=sha, variables=_expected("XID"))
     assert caught.value.kind == "unparsable"
 
 
 def test_verify_setup_rejects_non_integer_columns(tmp_path):
     setup, _, sha = invented.write_family(tmp_path, [])
-    with pytest.raises(TypeError):
+    with invented.rejects(TypeError):
         verify_setup(
             setup,
             sha256=sha,
@@ -194,25 +203,25 @@ def test_read_columns_one_row_per_record(tmp_path, newline, trailing):
 
 def test_read_columns_refuses_blank_record(tmp_path):
     records = [invented.full_record(1), "", invented.full_record(2)]
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError) as caught:
         _read_columns(tmp_path, records)
-    assert caught.value.kind == "blank field"
+    assert caught.value.kind == "record width"
     assert caught.value.rows == 1
 
 
 def test_read_columns_refuses_short_record(tmp_path):
     records = [invented.full_record(1), invented.full_record(2)[:15]]
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError) as caught:
         _read_columns(tmp_path, records)
     assert (caught.value.kind, caught.value.variable) == (
-        "blank field",
-        "XWKB",
+        "record width",
+        None,
     )
 
 
 def test_read_columns_refuses_non_integer_field(tmp_path):
     records = [invented.full_record(1, hours=("4x", 30))]
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError, "4x") as caught:
         _read_columns(tmp_path, records)
     assert (caught.value.kind, caught.value.variable, caught.value.rows) == (
         "undocumented code",
@@ -222,31 +231,14 @@ def test_read_columns_refuses_non_integer_field(tmp_path):
 
 
 def test_read_columns_refuses_empty_file(tmp_path):
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError) as caught:
         _read_columns(tmp_path, [])
     assert caught.value.kind == "no records"
 
 
-def test_read_columns_refuses_non_ascii_bytes(tmp_path):
-    setup, path, sha = invented.write_family(
-        tmp_path, [invented.full_record(1)]
-    )
-    path.write_bytes(path.read_bytes().replace(b"777", b"7\xe97"))
-    with pytest.raises(PsidReadError) as caught:
-        read_verified_columns(
-            setup,
-            path,
-            wave=WAVE,
-            sha256=sha,
-            variables=_expected("XID"),
-        )
-    assert caught.value.kind == "unreadable records"
-    assert caught.value.__suppress_context__
-
-
 def test_read_columns_verifies_setup_first(tmp_path):
     setup, path, _ = invented.write_family(tmp_path, [""])
-    with pytest.raises(SetupMismatch):
+    with invented.rejects(SetupMismatch):
         read_verified_columns(
             setup,
             path,
@@ -259,15 +251,16 @@ def test_read_columns_verifies_setup_first(tmp_path):
 def test_family_file_paths(tmp_path):
     setup, path, _ = invented.write_family(tmp_path, [invented.full_record(1)])
     assert family_file_paths(WAVE, tmp_path) == (setup, path)
-    with pytest.raises(FileNotFoundError):
+    with invented.rejects(FileNotFoundError):
         family_file_paths(WAVE + 1, tmp_path)
     path.unlink()
-    with pytest.raises(FileNotFoundError):
+    with invented.rejects(FileNotFoundError):
         family_file_paths(WAVE, tmp_path)
 
 
 def test_read_error_message_shape():
     error = PsidReadError(WAVE, "XHRA", "undocumented code", rows=1)
+    invented.assert_clean(error, "6789")
     assert str(error) == (
         "PSID 1111 family file, XHRA: undocumented code in 1 row(s)"
     )
@@ -327,7 +320,7 @@ def test_hours_refuses_undocumented_code(tmp_path):
         invented.full_record(11),
         invented.full_record(12, hours=(40, 6789)),
     ]
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError, "6789") as caught:
         _hours(tmp_path, records)
     error = caught.value
     assert (error.kind, error.variable, error.rows) == (
@@ -339,14 +332,14 @@ def test_hours_refuses_undocumented_code(tmp_path):
 
 
 def test_hours_refuses_negative_code(tmp_path):
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError, "-5") as caught:
         _hours(tmp_path, [invented.full_record(11, hours=(-5, 30))])
     assert caught.value.kind == "undocumented code"
 
 
 def test_hours_refuses_blank(tmp_path):
     records = [invented.full_record(11, hours=("    ", 30))]
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError, "777") as caught:
         _hours(tmp_path, records)
     assert (caught.value.kind, caught.value.variable) == (
         "blank field",
@@ -355,7 +348,7 @@ def test_hours_refuses_blank(tmp_path):
 
 
 def test_hours_refuses_hours_for_absent_spouse(tmp_path):
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError, 40) as caught:
         _hours(tmp_path, [invented.full_record(11, spouse=5, hours=(1, 40))])
     assert (caught.value.kind, caught.value.variable) == (
         "hours for an absent spouse",
@@ -364,7 +357,7 @@ def test_hours_refuses_hours_for_absent_spouse(tmp_path):
 
 
 def test_hours_refuses_undocumented_presence_code(tmp_path):
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError, 3) as caught:
         _hours(tmp_path, [invented.full_record(11, spouse=3)])
     assert (caught.value.kind, caught.value.variable) == (
         "undocumented code",
@@ -377,18 +370,18 @@ def test_hours_refuses_undocumented_presence_code(tmp_path):
     [
         ((11, 12, 11), "duplicate interview number"),
         ((11, 0), "non-positive interview number"),
-        ((11, -4), "non-positive interview number"),
+        ((11, -4), "undocumented code"),
     ],
 )
 def test_hours_refuses_bad_interview_numbers(tmp_path, ids, kind):
     records = [invented.full_record(i) for i in ids]
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError) as caught:
         _hours(tmp_path, records)
     assert (caught.value.kind, caught.value.variable) == (kind, "XID")
 
 
 def test_hours_refuses_unregistered_wave(tmp_path):
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError) as caught:
         psid_work_hours.read_annual_hours(WAVE, data_dir=tmp_path)
     assert caught.value.kind == "unregistered wave"
 
@@ -399,7 +392,7 @@ def test_hours_refuses_changed_setup(tmp_path):
     entry = invented.hours_entry(sha)
     setup.write_text(setup.read_text().replace("FIRST ROLE", "FIRST ROLES"))
     with mock.patch.dict(psid_work_hours_registry.REGISTRY, {WAVE: entry}):
-        with pytest.raises(SetupMismatch):
+        with invented.rejects(SetupMismatch):
             psid_work_hours.read_annual_hours(WAVE, data_dir=tmp_path)
 
 
@@ -408,7 +401,7 @@ def test_hours_refuses_overlapping_registry_codes(tmp_path):
     entry = invented.hours_entry(sha)
     entry["hours"]["spouse"]["missing_codes"] = (4000,)
     with mock.patch.dict(psid_work_hours_registry.REGISTRY, {WAVE: entry}):
-        with pytest.raises(ValueError, match="overlapping"):
+        with invented.rejects(ValueError, match="overlapping"):
             psid_work_hours.read_annual_hours(WAVE, data_dir=tmp_path)
 
 
@@ -500,7 +493,7 @@ def test_readers_accept_format_bounds(tmp_path):
 def test_interview_refuses_one_above_format_bound():
     item = psid_work_hours_registry.REGISTRY[2023]["interview"]
     upper = item["valid_range"][1]
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError, upper + 1) as caught:
         interview_numbers(pd.Series([upper + 1]), item, 2023)
     error = caught.value
     assert (error.kind, error.variable, error.rows) == (
@@ -514,7 +507,7 @@ def test_interview_refuses_one_above_format_bound():
 def test_hours_refuse_one_above_format_bound(role):
     item = psid_work_hours_registry.REGISTRY[2023]["hours"][role]
     upper = item["reported_range"][1]
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError, upper + 1) as caught:
         psid_work_hours._hours(pd.Series([upper + 1]), item, 2023, None)
     error = caught.value
     assert (error.kind, error.variable, error.rows) == (
@@ -579,7 +572,7 @@ def test_worker_status_each_status(tmp_path):
 @pytest.mark.parametrize("code", [4, 5, 6, 7])
 def test_worker_status_refuses_undocumented_code(tmp_path, code):
     records = [invented.full_record(21, status=(1, code))]
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError, code) as caught:
         _worker(tmp_path, records)
     error = caught.value
     assert (error.kind, error.variable, error.rows) == (
@@ -592,7 +585,7 @@ def test_worker_status_refuses_undocumented_code(tmp_path, code):
 
 def test_worker_status_refuses_undocumented_worked_code(tmp_path):
     records = [invented.full_record(21, status=(1, 1), worked=(7, 0))]
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError, 7) as caught:
         _worker(tmp_path, records)
     assert (caught.value.kind, caught.value.variable) == (
         "undocumented code",
@@ -603,7 +596,7 @@ def test_worker_status_refuses_undocumented_worked_code(tmp_path):
 @pytest.mark.parametrize("worked", [0, 1])
 def test_worker_status_refuses_unresolved_inapplicable(tmp_path, worked):
     records = [invented.full_record(21, status=(0, 1), worked=(worked, 0))]
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError) as caught:
         _worker(tmp_path, records)
     assert (caught.value.kind, caught.value.variable) == (
         "inapplicable code without its condition",
@@ -613,7 +606,7 @@ def test_worker_status_refuses_unresolved_inapplicable(tmp_path, worked):
 
 def test_worker_status_refuses_status_for_absent_spouse(tmp_path):
     records = [invented.full_record(21, spouse=5, status=(1, 2))]
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError, 2) as caught:
         _worker(tmp_path, records)
     assert (caught.value.kind, caught.value.variable) == (
         "worker status for an absent spouse",
@@ -623,7 +616,7 @@ def test_worker_status_refuses_status_for_absent_spouse(tmp_path):
 
 def test_worker_status_refuses_blank(tmp_path):
     records = [invented.full_record(21, status=(" ", 1))]
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError) as caught:
         _worker(tmp_path, records)
     assert (caught.value.kind, caught.value.variable) == (
         "blank field",
@@ -633,13 +626,13 @@ def test_worker_status_refuses_blank(tmp_path):
 
 def test_worker_status_refuses_duplicate_interview(tmp_path):
     records = [invented.full_record(21), invented.full_record(21)]
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError, 21) as caught:
         _worker(tmp_path, records)
     assert caught.value.kind == "duplicate interview number"
 
 
 def test_worker_status_refuses_unregistered_wave(tmp_path):
-    with pytest.raises(PsidReadError) as caught:
+    with invented.rejects(PsidReadError) as caught:
         psid_worker_status.read_worker_status(WAVE, data_dir=tmp_path)
     assert caught.value.kind == "unregistered wave"
 
@@ -649,7 +642,7 @@ def test_worker_status_refuses_registry_codes_off_meanings(tmp_path):
     entry = invented.worker_status_entry(sha)
     entry["worker_status"]["spouse"]["codes"][4] = "Invented extra code"
     with mock.patch.dict(psid_worker_status.REGISTRY, {WAVE: entry}):
-        with pytest.raises(ValueError, match="CODE_MEANINGS"):
+        with invented.rejects(ValueError, match="CODE_MEANINGS"):
             psid_worker_status.read_worker_status(WAVE, data_dir=tmp_path)
 
 
@@ -725,3 +718,274 @@ def test_registries_share_interview_and_presence_items():
         for key in ("setup", "codebook", "interview", "spouse_present"):
             assert hours[wave][key] == worker[wave][key]
             assert hours[wave][key] is not worker[wave][key]
+
+
+@pytest.mark.parametrize("position", ["before", "after", "separate"])
+def test_duplicate_label_declaration(tmp_path, position):
+    text = invented.setup_text()
+    extra = '   XHRA "SHADOW"\n'
+    if position == "before":
+        text = text.replace("VARIABLE LABELS\n", "VARIABLE LABELS\n" + extra)
+    elif position == "after":
+        text = text.replace("   .\n\nEXECUTE", extra + "   .\n\nEXECUTE")
+    else:
+        text += "VARIABLE LABELS\n" + extra + ".\n"
+    setup, _, sha = invented.write_family(tmp_path, [], setup=text)
+    with invented.rejects(SetupMismatch) as caught:
+        verify_setup(setup, sha256=sha, variables=_expected("XHRA"))
+    assert (caught.value.kind, caught.value.variable) == ("duplicate", "XHRA")
+
+
+def test_ambiguous_folded_label(tmp_path):
+    text = invented.setup_text().replace(
+        "INVENTED UNREGISTERED ITEM", "INVENTED  FAMILY\tINTERVIEW NUMBER"
+    )
+    setup, _, sha = invented.write_family(tmp_path, [], setup=text)
+    with invented.rejects(SetupMismatch) as caught:
+        verify_setup(setup, sha256=sha, variables=_expected("XID"))
+    assert (caught.value.kind, caught.value.variable) == ("ambiguous label", "XID")
+
+
+def _swap_after_read(monkeypatch, target, replacement, symlink):
+    first = target.with_suffix(".first")
+    second = target.with_suffix(".second")
+    second.write_bytes(replacement)
+    if symlink:
+        target.rename(first)
+        target.symlink_to(first)
+    original = Path.read_bytes
+
+    def read(path):
+        data = original(path)
+        if path == target and second.exists():
+            if symlink:
+                target.unlink()
+                target.symlink_to(second)
+            else:
+                second.replace(target)
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+
+
+@pytest.mark.parametrize("symlink", [False, True])
+def test_setup_swap(tmp_path, monkeypatch, symlink):
+    setup, records, sha = invented.write_family(tmp_path, [invented.full_record(11)])
+    changed = [(name, 6, 8, label) if name == "XHRA" else (name,start,end,label)
+               for name,start,end,label in invented.LAYOUT]
+    _swap_after_read(monkeypatch, setup, invented.setup_text(changed).encode(), symlink)
+    frame = read_verified_columns(setup, records, wave=WAVE, sha256=sha, variables=_expected("XHRA"))
+    assert frame["XHRA"].tolist() == [40]
+
+
+@pytest.mark.parametrize("operation", ["verify", "columns", "hours", "worker"])
+def test_one_open_per_path(monkeypatch, tmp_path, operation):
+    import io
+    from collections import Counter
+
+    setup, records, sha = invented.write_family(tmp_path, [invented.full_record(11)])
+    monkeypatch.setitem(psid_work_hours_registry.REGISTRY, WAVE, invented.hours_entry(sha))
+    monkeypatch.setitem(psid_worker_status_registry.REGISTRY, WAVE, invented.worker_status_entry(sha))
+    counts = Counter()
+    original = io.open
+
+    def counted(path, *args, **kwargs):
+        if str(path) in (str(setup), str(records)):
+            counts[Path(path)] += 1
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(io, "open", counted)
+    monkeypatch.setattr("builtins.open", counted)
+    if operation == "verify":
+        verify_setup(setup, sha256=sha, variables=_expected("XID"))
+    elif operation == "columns":
+        read_verified_columns(setup, records, wave=WAVE, sha256=sha, variables=_expected("XID"))
+    elif operation == "hours":
+        psid_work_hours.read_annual_hours(WAVE, data_dir=tmp_path)
+    else:
+        psid_worker_status.read_worker_status(WAVE, data_dir=tmp_path)
+    assert counts[setup] == 1
+    assert counts[records] == int(operation != "verify")
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("case", ["partial", "zero", "trailing", "inserted"])
+def test_width_before_fields(tmp_path, newline, case):
+    row = invented.full_record(35678, hours=(1000, 4321))
+    bad = {
+        "partial": row[:15],
+        "zero": row[:13] + "0",
+        "trailing": row + "X",
+        "inserted": row[:13] + "0" + row[13:],
+    }[case]
+    with invented.rejects(PsidReadError, "4321") as caught:
+        _hours(tmp_path, [bad, invented.full_record(22), bad], newline=newline)
+    assert (caught.value.kind, caught.value.variable, caught.value.rows) == ("record width", None, 2)
+
+
+def test_lone_cr_is_content(tmp_path):
+    with invented.rejects(PsidReadError) as caught:
+        _read_columns(tmp_path, [invented.full_record(35678) + "\r"], trailing=False)
+    assert caught.value.kind == "record width"
+
+
+@pytest.mark.parametrize("token", ["-000", "+000", "\x1c000", "\t000", "00 0", "0.00", "000\x00"])
+def test_invalid_zero(tmp_path, token):
+    with invented.rejects(PsidReadError, token) as caught:
+        _hours(tmp_path, [invented.full_record(35678, hours=(token, 0))])
+    assert (caught.value.kind, caught.value.variable) == ("undocumented code", "XHRA")
+
+
+def test_field_size_and_padding(tmp_path):
+    layout = [("X", 1, 21, "FIELD")]
+    setup, path, sha = invented.write_family(tmp_path, ["  000000000000000123 "], setup=invented.setup_text(layout))
+    def read():
+        return read_verified_columns(setup, path, wave=WAVE, sha256=sha, variables={"X": ("FIELD", 1, 21)})
+    assert read()["X"].tolist() == [123]
+    path.write_bytes(b" 0000000000000000123 ")
+    with invented.rejects(PsidReadError, "0000000000000000123") as caught:
+        read()
+    assert caught.value.kind == "undocumented code"
+
+
+def test_filler_bytes_ignored(tmp_path):
+    setup, path, sha = invented.write_family(tmp_path, [invented.full_record(35678)])
+    def read():
+        return read_verified_columns(setup, path, wave=WAVE, sha256=sha, variables=_expected("XID","XHRA"))
+    expected = read()
+    path.write_bytes(path.read_bytes().replace(b"777", b"\x00\xff\t"))
+    pd.testing.assert_frame_equal(read(), expected)
+
+
+def test_invalid_registered_byte(tmp_path):
+    setup, path, sha = invented.write_family(tmp_path, [invented.full_record(35678, filler="QZR")])
+    path.write_bytes(path.read_bytes().replace(b"40", b"4\xff"))
+    with invented.rejects(PsidReadError, b"4\xff") as caught:
+        read_verified_columns(setup, path, wave=WAVE, sha256=sha, variables=_expected("XID", "XHRA"))
+    assert (caught.value.kind, caught.value.variable) == ("undocumented code", "XHRA")
+
+
+@pytest.mark.parametrize("symlink", [False, True])
+def test_records_swap(tmp_path, monkeypatch, symlink):
+    setup, path, sha = invented.write_family(tmp_path, [invented.full_record(35678)])
+    replacement = invented.full_record(22222).encode() + b"\n"
+    _swap_after_read(monkeypatch, path, replacement, symlink)
+    frame = read_verified_columns(setup, path, wave=WAVE, sha256=sha, variables=_expected("XID"))
+    assert frame["XID"].tolist() == [35678]
+    assert path.read_bytes() == replacement
+
+
+@pytest.mark.parametrize("reader", ["columns", "hours", "worker"])
+def test_records_hash_first(tmp_path, monkeypatch, reader):
+    setup, path, sha = invented.write_family(tmp_path, [invented.full_record(35678)], newline="\r\n")
+    monkeypatch.setitem(psid_work_hours_registry.REGISTRY, WAVE, invented.hours_entry(sha))
+    monkeypatch.setitem(psid_worker_status_registry.REGISTRY, WAVE, invented.worker_status_entry(sha))
+
+    def read(**kwargs):
+        if reader == "columns":
+            return read_verified_columns(setup, path, wave=WAVE, sha256=sha, variables=_expected("XID"), **kwargs)
+        func = psid_work_hours.read_annual_hours if reader == "hours" else psid_worker_status.read_worker_status
+        return func(WAVE, data_dir=tmp_path, **kwargs)
+
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    pd.testing.assert_frame_equal(read(), read(records_sha256=digest))
+    path.write_bytes(b"\xff")
+    with invented.rejects(PsidReadError, b"\xff") as caught:
+        read(records_sha256=digest)
+    assert (caught.value.kind, caught.value.variable) == ("records hash", None)
+
+
+@pytest.mark.parametrize("fault", [TypeError, ValueError, pd.errors.ParserError])
+@pytest.mark.parametrize("operation", ["columns", "hours", "worker", "interview", "presence"])
+def test_library_failure(tmp_path, monkeypatch, operation, fault):
+    row = invented.full_record(35678, filler="QZR")
+    setup, path, sha = invented.write_family(tmp_path, [row])
+    entry = invented.hours_entry(sha)
+    series = pd.Series([35678])
+    monkeypatch.setitem(psid_work_hours_registry.REGISTRY, WAVE, entry)
+    monkeypatch.setitem(psid_worker_status_registry.REGISTRY, WAVE, invented.worker_status_entry(sha))
+    target, attribute = {
+        "columns": (pd, "DataFrame"),
+        "hours": (psid_work_hours.np, "select"),
+        "worker": (psid_worker_status.np, "where"),
+        "interview": (pd.Series, "le"),
+        "presence": (pd.Series, "isin"),
+    }[operation]
+    def fail(*args, **kwargs):
+        exc = fault("record 35678", b"QZR")
+        exc.add_note("planted note 35678")
+        raise exc
+
+    monkeypatch.setattr(target, attribute, fail)
+    with invented.rejects(PsidReadError, "planted note") as caught:
+        if operation == "columns":
+            read_verified_columns(setup, path, wave=WAVE, sha256=sha, variables=_expected("XID"))
+        elif operation == "hours":
+            psid_work_hours.read_annual_hours(WAVE, data_dir=tmp_path)
+        elif operation == "worker":
+            psid_worker_status.read_worker_status(WAVE, data_dir=tmp_path)
+        elif operation == "interview":
+            interview_numbers(series, entry["interview"], WAVE)
+        else:
+            coded_presence(series, entry["spouse_present"], WAVE)
+    error = caught.value
+    assert error.kind == "internal error"
+    assert error.fault.startswith(f"{fault.__name__} at test_readers.py:")
+    assert error.fault.rsplit(":", 1)[1].isdigit()
+    assert error.fault in str(error)
+    assert error.__context__ is error.__cause__ is None
+
+
+def test_records_oserror(tmp_path, monkeypatch):
+    setup, path, sha = invented.write_family(tmp_path, [invented.full_record(35678)])
+    read = Path.read_bytes
+    def fail(target):
+        if target == path:
+            raise OSError("failure 35678")
+        return read(target)
+
+    monkeypatch.setattr(Path, "read_bytes", fail)
+    with invented.rejects(PsidReadError) as caught:
+        read_verified_columns(setup, path, wave=WAVE, sha256=sha, variables=_expected("XID"))
+    assert caught.value.kind == "unreadable records"
+    assert "OSError at test_readers.py:" in caught.value.fault
+
+
+def test_pre_read_failures(tmp_path):
+    setup, path, sha = invented.write_family(tmp_path, [])
+    path.unlink()
+    with invented.rejects(FileNotFoundError):
+        read_verified_columns(setup, path, wave=WAVE, sha256=sha, variables=_expected("XID"))
+    for reader in (psid_work_hours.read_annual_hours, psid_worker_status.read_worker_status):
+        with invented.rejects(TypeError):
+            reader("bad", data_dir=tmp_path)
+        with invented.rejects(FileNotFoundError):
+            reader(2023, data_dir=tmp_path)
+
+
+SOURCES = (
+    psid_setup_verifier,
+    psid_work_hours,
+    psid_work_hours_registry,
+    psid_worker_status,
+    psid_worker_status_registry,
+)
+
+
+def test_no_raise_in_handler_or_bare_raise():
+    for module in SOURCES:
+        tree = ast.parse(Path(module.__file__).read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ExceptHandler):
+                assert not any(isinstance(child, ast.Raise) for child in ast.walk(node))
+            if isinstance(node, ast.Raise):
+                assert node.exc is not None
+
+
+def test_no_exception_notes():
+    for module in SOURCES:
+        tree = ast.parse(Path(module.__file__).read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                assert getattr(node.func, "attr", None) != "add_note"
+                assert getattr(node.func, "id", None) != "add_note"

@@ -58,6 +58,7 @@ import pandas as pd
 
 from populace_dynamics.data.psid_setup_verifier import (
     PsidReadError,
+    _read_error,
     coded_presence,
     family_file_paths,
     interview_numbers,
@@ -176,6 +177,7 @@ def _read(
     wave: int,
     setup_path: Path,
     records_path: Path,
+    *, records_sha256: str | None = None,
 ) -> pd.DataFrame:
     items = _items(entry)
     for role in ROLES:
@@ -184,6 +186,7 @@ def _read(
         setup_path,
         records_path,
         wave=wave,
+        records_sha256=records_sha256,
         sha256=entry["setup"]["sha256"],
         variables={
             item["variable"]: (item["label"], item["start"], item["end"])
@@ -191,28 +194,32 @@ def _read(
         },
     )
 
-    def codes(key: str) -> pd.Series:
-        return raw[items[key]["variable"]]
+    try:
+        def codes(key: str) -> pd.Series:
+            return raw[items[key]["variable"]]
 
-    interview = interview_numbers(codes("interview"), items["interview"], wave)
-    present = coded_presence(
-        codes("spouse_present"), items["spouse_present"], wave
-    )
-    out: dict[str, pd.Series] = {"interview": interview}
-    for role in ROLES:
-        hours, status = _hours(
-            codes(f"{role}_hours"),
-            items[f"{role}_hours"],
-            wave,
-            present if role == "spouse" else None,
+        interview = interview_numbers(codes("interview"), items["interview"], wave)
+        present = coded_presence(
+            codes("spouse_present"), items["spouse_present"], wave
         )
-        out[f"{role}_hours"] = hours
-        out[f"{role}_hours_status"] = status
-    return pd.DataFrame(out, columns=list(COLUMNS))
+        out: dict[str, pd.Series] = {"interview": interview}
+        for role in ROLES:
+            hours, status = _hours(
+                codes(f"{role}_hours"),
+                items[f"{role}_hours"],
+                wave,
+                present if role == "spouse" else None,
+            )
+            out[f"{role}_hours"] = hours
+            out[f"{role}_hours_status"] = status
+        return pd.DataFrame(out, columns=list(COLUMNS))
+    except Exception as exc:
+        error = _read_error(wave, exc)
+    raise error
 
 
 def read_annual_hours(
-    wave: int, *, data_dir: str | Path | None = None
+    wave: int, *, data_dir: str | Path | None = None, records_sha256: str | None = None
 ) -> pd.DataFrame:
     """Read one wave's annual hours of work, one row per family interview.
 
@@ -238,4 +245,4 @@ def read_annual_hours(
 
     entry = _entry(wave)
     setup_path, records_path = family_file_paths(wave, data_dir)
-    return _read(entry, wave, setup_path, records_path)
+    return _read(entry, wave, setup_path, records_path, records_sha256=records_sha256)

@@ -61,6 +61,7 @@ import pandas as pd
 
 from populace_dynamics.data.psid_setup_verifier import (
     PsidReadError,
+    _read_error,
     coded_presence,
     family_file_paths,
     interview_numbers,
@@ -236,6 +237,7 @@ def _read(
     wave: int,
     setup_path: Path,
     records_path: Path,
+    *, records_sha256: str | None = None,
 ) -> pd.DataFrame:
     _check_codes(entry)
     items = _items(entry)
@@ -243,6 +245,7 @@ def _read(
         setup_path,
         records_path,
         wave=wave,
+        records_sha256=records_sha256,
         sha256=entry["setup"]["sha256"],
         variables={
             item["variable"]: (item["label"], item["start"], item["end"])
@@ -250,30 +253,34 @@ def _read(
         },
     )
 
-    def codes(key: str) -> pd.Series:
-        return raw[items[key]["variable"]]
+    try:
+        def codes(key: str) -> pd.Series:
+            return raw[items[key]["variable"]]
 
-    interview = interview_numbers(codes("interview"), items["interview"], wave)
-    present = coded_presence(
-        codes("spouse_present"), items["spouse_present"], wave
-    )
-    out: dict[str, pd.Series] = {"interview": interview}
-    for role in ROLES:
-        status_codes = codes(f"{role}_worker_status")
-        out[f"{role}_worker_status"] = _status(
-            status_codes,
-            codes(f"{role}_worked_since"),
-            items[f"{role}_worker_status"],
-            items[f"{role}_worked_since"],
-            wave,
-            present if role == "spouse" else None,
+        interview = interview_numbers(codes("interview"), items["interview"], wave)
+        present = coded_presence(
+            codes("spouse_present"), items["spouse_present"], wave
         )
-        out[f"{role}_worker_status_code"] = status_codes.astype("int64")
-    return pd.DataFrame(out, columns=list(COLUMNS))
+        out: dict[str, pd.Series] = {"interview": interview}
+        for role in ROLES:
+            status_codes = codes(f"{role}_worker_status")
+            out[f"{role}_worker_status"] = _status(
+                status_codes,
+                codes(f"{role}_worked_since"),
+                items[f"{role}_worker_status"],
+                items[f"{role}_worked_since"],
+                wave,
+                present if role == "spouse" else None,
+            )
+            out[f"{role}_worker_status_code"] = status_codes.astype("int64")
+        return pd.DataFrame(out, columns=list(COLUMNS))
+    except Exception as exc:
+        error = _read_error(wave, exc)
+    raise error
 
 
 def read_worker_status(
-    wave: int, *, data_dir: str | Path | None = None
+    wave: int, *, data_dir: str | Path | None = None, records_sha256: str | None = None
 ) -> pd.DataFrame:
     """Read one wave's worker status, one row per family interview.
 
@@ -298,4 +305,4 @@ def read_worker_status(
 
     entry = _entry(wave)
     setup_path, records_path = family_file_paths(wave, data_dir)
-    return _read(entry, wave, setup_path, records_path)
+    return _read(entry, wave, setup_path, records_path, records_sha256=records_sha256)

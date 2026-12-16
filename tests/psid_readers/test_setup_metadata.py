@@ -25,6 +25,7 @@ from populace_dynamics.data import (
     psid_worker_status,
     psid_worker_status_registry,
 )
+from populace_dynamics.data.psid_setup_verifier import _parse_setup
 from populace_dynamics.data.psid_setup_verifier import verify_setup
 
 REGISTRIES = {
@@ -113,3 +114,13 @@ def test_noted_hours_parts_exist(wave):
             assert " ".join(labels[variable].split()) == label, key
         for variable in (*noted["accuracy"], *noted["raw_items"]):
             assert variable in labels
+
+
+@pytest.mark.parametrize("wave", sorted(psid_work_hours_registry.REGISTRY))
+def test_full_setup_parser_agreement(wave):
+    path = _setup_path(wave)
+    layout, labels = _parse_setup(path.read_bytes())
+    same_layout = layout == list(psid.parse_sps_layout(path).iloc[:, :3].itertuples(index=False, name=None))
+    same_labels = labels == list(psid.parse_sps_labels(path).items())
+    assert same_layout
+    assert same_labels

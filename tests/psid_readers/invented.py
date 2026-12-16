@@ -10,9 +10,12 @@ check that an error message carries no digit of a planted value.
 from __future__ import annotations
 
 import hashlib
+from contextlib import contextmanager
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 WAVE = 1111
 
@@ -213,3 +216,31 @@ def full_record(
             "XWKB": worked[1],
         }
     )
+
+
+def assert_clean(error: BaseException, *plants) -> None:
+    """Check the complete exception graph, including hidden contexts."""
+    pending = [error]
+    seen = set()
+    while pending:
+        exc = pending.pop()
+        if id(exc) in seen:
+            continue
+        seen.add(id(exc))
+        pending.extend(e for e in (exc.__cause__, exc.__context__) if e is not None)
+        for value in (exc, *exc.args, *vars(exc).values(), *getattr(exc, "__notes__", ())):
+            for plant in plants:
+                raw = plant if isinstance(plant, bytes) else str(plant).encode()
+                for rendered in (str(value), repr(value)):
+                    assert raw not in rendered.encode()
+                    assert repr(raw)[2:-1] not in rendered
+                if isinstance(value, bytes):
+                    assert raw not in value
+
+
+@contextmanager
+def rejects(expected, *plants, **kwargs):
+    """Assert the error type and check planted text and bytes on every path."""
+    with pytest.raises(expected, **kwargs) as caught:
+        yield caught
+    assert_clean(caught.value, "35678", "QZR", *plants)
