@@ -115,7 +115,7 @@ EARLIER_PATHS = tuple(
 
 
 def _registries(registries: Iterable[dict]) -> tuple[dict, ...]:
-    """Validate private copies, taken after the caller's iterable runs."""
+    """Validate and return private copies of the caller's registries."""
     ordered = [_private_copy(registry) for registry in list(registries)]
     for registry in ordered:
         validate_registry(registry)
@@ -455,7 +455,7 @@ def build_differential(
 ) -> dict:
     """Compare every named overlap and retain each exact unequal field.
 
-    Both iterables run before any check, which reads only private copies.
+    It checks and compares only private copies of both inputs.
     """
     source_list = [_private_copy(source) for source in list(sources)]
     registered = _registries(registries)

@@ -12,10 +12,9 @@ Invariants (the reader module supplies the record-attachment checks):
   meaning or a fact only for a wave, or a row of one, that equals its pin
   in every field. The metadata must be plain JSON, since a subclass, or
   its type, can redefine equality. A function that acts on a caller's
-  metadata runs any path or iterable the caller passed first, then checks
-  and uses only its own copy, since a callback or another thread can
-  change the caller's object after a check. Whoever edits a wave file has
-  to change its pin.
+  metadata checks and uses only its own copy, since a path callback, an
+  iterable or another thread can change the caller's object after a
+  check. Whoever edits a wave file has to change its pin.
 * Every pinned wave also passes the checks below, which run first. They
   match questions, answers, labels and slots against known wording, so
   they catch many wrong edits. They can't catch them all, since a slot and
@@ -1192,8 +1191,7 @@ def _setup_fields(text: str) -> tuple[dict, dict]:
 def verify_setup(registry: dict, setup_path: Path) -> None:
     """Read an SPSS setup only, verifying its bytes, labels and columns.
 
-    Any path callback runs before the checks, which read only this
-    function's own copy of the registry.
+    It checks and uses only its own copy of the registry.
     """
     text_path = os.fspath(setup_path)
     if type(text_path) is not str:
