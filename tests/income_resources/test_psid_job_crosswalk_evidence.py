@@ -183,10 +183,24 @@ class INVENTED_Text(str):
     __hash__ = str.__hash__
 
 
-def test_evidence_refuses_text_that_fakes_equality():
+class INVENTED_LookalikeType(type):
+    """A type that claims to equal str, as no identity does."""
+
+    def __eq__(cls, other):
+        return other is str
+
+    __hash__ = type.__hash__
+
+
+class INVENTED_LookalikeText(str, metaclass=INVENTED_LookalikeType):
+    pass
+
+
+@pytest.mark.parametrize("kind", [INVENTED_Text, INVENTED_LookalikeText])
+def test_evidence_refuses_text_that_fakes_equality(kind):
     candidate = deepcopy(INVENTED_REGISTRY)
     value = candidate["rows"][0]["values"][0]
-    value["meaning"] = INVENTED_Text(value["meaning"])
+    value["meaning"] = kind(value["meaning"])
     for build in (
         evidence.build_fact_evidence,
         evidence.build_frame_capabilities,
@@ -206,27 +220,101 @@ class INVENTED_Table(dict):
         return [dict(row, status="identified") for row in rows]
 
 
-def test_validators_refuse_a_table_that_returns_other_rows():
+class INVENTED_LookalikeTable(
+    INVENTED_Table, metaclass=INVENTED_LookalikeType
+):
+    """Also claim, through its type, to be text."""
+
+
+@pytest.mark.parametrize("kind", [INVENTED_Table, INVENTED_LookalikeTable])
+def test_validators_refuse_a_table_that_returns_other_rows(kind):
     registries = [INVENTED_REGISTRY]
     table = evidence.build_fact_evidence(registries)
-    forged = INVENTED_Table(table)
+    forged = kind(table)
     assert forged == table and json.dumps(forged) == json.dumps(table)
     assert INVENTED_fact(forged, "amount")["status"] == "identified"
     for use in (
         lambda: evidence.fact_evidence_for(forged, 1994, "amount", registries),
         lambda: evidence.validate_fact_evidence(forged, registries),
         lambda: evidence.validate_frame_capabilities(
-            INVENTED_Table(evidence.build_frame_capabilities(registries)),
+            kind(evidence.build_frame_capabilities(registries)),
             registries,
         ),
         lambda: evidence.validate_differential(
-            INVENTED_Table(evidence.build_differential(registries, [])),
+            kind(evidence.build_differential(registries, [])),
             registries,
             [],
         ),
     ):
         with pytest.raises(CrosswalkError, match="plain JSON"):
             use()
+
+
+def test_fact_lookup_reads_its_own_copy_of_the_table():
+    """An edit to the caller's table after the check can't change a row."""
+    registries = [INVENTED_REGISTRY]
+    table = evidence.build_fact_evidence(registries)
+    check = evidence.validate_fact_evidence
+
+    def edit_after_the_check(checked, registries):
+        check(checked, registries)
+        for row in table["rows"]:
+            row["status"] = "identified"
+
+    with patch.object(
+        evidence, "validate_fact_evidence", edit_after_the_check
+    ):
+        row = evidence.fact_evidence_for(table, 1994, "amount", registries)
+    assert row["status"] == "awaiting_ce2"
+
+
+def test_builders_read_their_own_copies_of_registries_and_sources():
+    """An edit to a caller's object just after its check changes nothing."""
+    check_registry = evidence.validate_registry
+    builders = (
+        evidence.build_fact_evidence,
+        evidence.build_frame_capabilities,
+        lambda registries: evidence.build_differential(
+            registries, [deepcopy(INVENTED_SOURCE)]
+        ),
+    )
+    for build in builders:
+        expected = build([INVENTED_REGISTRY])
+        caller = deepcopy(INVENTED_REGISTRY)
+
+        def edit_registry(checked, caller=caller):
+            check_registry(checked)
+            caller["rows"][0].update(
+                row_id="INVENTED_edited", label="INVENTED edited"
+            )
+
+        with patch.object(evidence, "validate_registry", edit_registry):
+            assert build([caller]) == expected
+    check_source = evidence._comparison_source
+    expected = evidence.build_differential(
+        [INVENTED_REGISTRY], [INVENTED_SOURCE]
+    )
+    caller = deepcopy(INVENTED_SOURCE)
+
+    def edit_source(checked):
+        check_source(checked)
+        caller["rows"][0]["label"] = "INVENTED edited"
+
+    with patch.object(evidence, "_comparison_source", edit_source):
+        report = evidence.build_differential([INVENTED_REGISTRY], [caller])
+    assert report == expected
+
+
+def test_a_table_that_holds_itself_refuses():
+    registries = [INVENTED_REGISTRY]
+    table = evidence.build_fact_evidence(registries)
+    table["rows"].append(table)
+    for check in (
+        lambda: evidence.validate_fact_evidence(table, registries),
+        lambda: evidence.fact_evidence_for(table, 1994, "amount", registries),
+    ):
+        with pytest.raises(CrosswalkError, match="Circular or deep"):
+            check()
 
 
 def test_fact_lookup_needs_a_plain_fact_name():

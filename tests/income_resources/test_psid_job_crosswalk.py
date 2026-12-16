@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from hypothesis import example, given, settings
+from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
 from populace_dynamics.data import psid_job_crosswalk_registry as registry
@@ -864,10 +864,36 @@ class INVENTED_Array(list):
     pass
 
 
+class INVENTED_LookalikeType(type):
+    """A type that claims to equal JSON's own types, as no identity does."""
+
+    def __eq__(cls, other):
+        return any(other is kind for kind in (str, int, dict, list))
+
+    __hash__ = type.__hash__
+
+
+class INVENTED_LookalikeText(str, metaclass=INVENTED_LookalikeType):
+    pass
+
+
+class INVENTED_LookalikeNumber(int, metaclass=INVENTED_LookalikeType):
+    pass
+
+
+class INVENTED_LookalikeObject(dict, metaclass=INVENTED_LookalikeType):
+    pass
+
+
+class INVENTED_LookalikeArray(list, metaclass=INVENTED_LookalikeType):
+    pass
+
+
 def INVENTED_forgeries(value):
     """Give an equal value of each type that JSON never loads."""
     if type(value) is dict:
         yield INVENTED_Object(value)
+        yield INVENTED_LookalikeObject(value)
         for key in value:
             yield {
                 INVENTED_Text(name) if name == key else name: held
@@ -875,12 +901,15 @@ def INVENTED_forgeries(value):
             }
     elif type(value) is list:
         yield INVENTED_Array(value)
+        yield INVENTED_LookalikeArray(value)
         yield tuple(value)
     elif type(value) is int:
         yield INVENTED_Number(value)
+        yield INVENTED_LookalikeNumber(value)
         yield float(value)
     elif type(value) is str:
         yield INVENTED_Text(value)
+        yield INVENTED_LookalikeText(value)
     if isinstance(value, (dict, list)):
         for key in value if type(value) is dict else range(len(value)):
             for forged in INVENTED_forgeries(value[key]):
@@ -896,6 +925,108 @@ def test_only_plain_json_types_pass():
     for candidate in INVENTED_forgeries(INVENTED_ROW):
         with pytest.raises(registry.CrosswalkError, match="plain JSON"):
             registry.adjudicate_code(candidate, b"0001")
+
+
+INVENTED_JSON = st.recursive(
+    st.none() | st.integers() | st.text(max_size=5),
+    lambda inner: st.lists(inner, max_size=3)
+    | st.dictionaries(st.text(max_size=5), inner, max_size=3),
+    max_leaves=12,
+)
+
+
+def INVENTED_containers(value):
+    """Yield the identity of every array and object in a plain value."""
+    if isinstance(value, (dict, list)):
+        yield id(value)
+        for part in value.values() if isinstance(value, dict) else value:
+            yield from INVENTED_containers(part)
+
+
+@settings(max_examples=60, deadline=None)
+@given(INVENTED_JSON)
+def test_a_private_copy_equals_its_source_and_shares_no_container(value):
+    copied = registry._private_copy(value)
+    assert copied == value
+    assert json.dumps(copied) == json.dumps(value)
+    assert not set(INVENTED_containers(copied)).intersection(
+        INVENTED_containers(value)
+    )
+
+
+@settings(max_examples=60, deadline=None)
+@given(INVENTED_JSON, st.data())
+def test_any_part_of_another_type_refuses(value, data):
+    forgeries = list(INVENTED_forgeries(value))
+    assume(forgeries)
+    forged = data.draw(st.sampled_from(forgeries))
+    with pytest.raises(registry.CrosswalkError, match="plain JSON"):
+        registry._plain(forged)
+
+
+def test_metadata_that_holds_itself_or_nests_deeply_refuses():
+    looped = deepcopy(INVENTED_ROW)
+    looped["values"].append(looped)
+    wave = deepcopy(INVENTED_REGISTRY)
+    wave["absences"].append(wave["absences"])
+    deep = deepcopy(INVENTED_ROW)
+    nested = []
+    for _ in range(40):
+        nested = [nested]
+    deep["values"][0]["alternatives"] = nested
+    for check in (
+        lambda: registry.validate_row(looped),
+        lambda: registry.adjudicate_code(looped, b"0001"),
+        lambda: registry.validate_registry(wave),
+        lambda: registry.validate_row(deep),
+        lambda: registry.adjudicate_code(deep, b"0001"),
+    ):
+        with pytest.raises(registry.CrosswalkError, match="Circular or deep"):
+            check()
+
+
+def test_adjudication_reads_its_own_copy_of_the_row():
+    """An edit to the caller's row after the checks can't change a meaning."""
+    row = deepcopy(INVENTED_ROW)
+
+    def edit_after_the_checks(checked):
+        row["values"][0].update(meaning="self", source_text="Self-employed")
+
+    with patch.object(registry, "_require_pinned_row", edit_after_the_checks):
+        result = registry.adjudicate_code(row, b"0001")
+    assert result["meaning"] == "employee"
+    assert result["source_text"] == "Employee"
+
+
+def test_setup_check_needs_a_plain_text_path(tmp_path):
+    class INVENTED_Path(str):
+        pass
+
+    setup = tmp_path / "family" / "1994" / "INVENTED.sps"
+    setup.parent.mkdir(parents=True)
+    setup.write_bytes(INVENTED_SETUP)
+    registry.verify_setup(deepcopy(INVENTED_REGISTRY), setup)
+    with pytest.raises(registry.CrosswalkError, match="plain setup path"):
+        registry.verify_setup(
+            deepcopy(INVENTED_REGISTRY), INVENTED_Path(setup)
+        )
+
+
+def test_code_bounds_need_plain_text():
+    class INVENTED_Code(str):
+        def split(self, sep=None, maxsplit=-1):
+            return ["1", "9"]
+
+    assert registry.code_bounds("1") == (1, 1)
+    with pytest.raises(registry.CrosswalkError, match="must be text"):
+        registry.code_bounds(INVENTED_Code("1"))
+
+
+def test_a_slot_names_the_other_worker_after_an_underscore():
+    row = deepcopy(INVENTED_ROW)
+    row.update(role="spouse", slot="universe_head_extra_job_1")
+    with pytest.raises(registry.CrosswalkError, match="another worker"):
+        registry.validate_row(row)
 
 
 def test_no_cannot_mean_both_through_a_forged_equality():

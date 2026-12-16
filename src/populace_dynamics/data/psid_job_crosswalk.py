@@ -314,9 +314,19 @@ def attach_person_ids(
     once to each explicitly supplied person, retaining its source identity.
     Every raw row and every supplied person must contribute. Ambiguous person
     IDs, missing links, surplus family keys and duplicate source rows refuse.
+    The function reads the caller's mappings once, then checks and uses
+    only that copy, since a mapping can answer differently on a later read.
     """
 
     raw = tuple(raw_rows)
+    if not isinstance(person_ids, Mapping):
+        raise CrosswalkError("person mapping has invalid family or roles")
+    copied: dict[Any, dict[Any, Any]] = {}
+    for family, roles in person_ids.items():
+        if not isinstance(roles, Mapping):
+            raise CrosswalkError("person mapping has invalid family or roles")
+        copied[family] = dict(roles.items())
+    person_ids = copied
     for row in raw:
         _check_raw_row(row)
     if len({row.wave for row in raw}) > 1:
@@ -335,7 +345,7 @@ def attach_person_ids(
         if not roles or set(roles).difference({"head", "spouse"}):
             raise CrosswalkError("person mapping needs head/spouse roles")
         for person_id in roles.values():
-            if type(person_id) not in (str, int):
+            if type(person_id) is not str and type(person_id) is not int:
                 raise CrosswalkError("person IDs must be strings or integers")
             if person_id in identities:
                 raise CrosswalkError("person ID has ambiguous family or role")

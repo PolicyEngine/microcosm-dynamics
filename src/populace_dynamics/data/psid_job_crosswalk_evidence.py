@@ -45,6 +45,7 @@ from populace_dynamics.data.psid_job_crosswalk_registry import (
     CrosswalkError,
     _job_attachment,
     _plain,
+    _private_copy,
     _supported_facts,
     validate_registry,
 )
@@ -114,7 +115,8 @@ EARLIER_PATHS = tuple(
 
 
 def _registries(registries: Iterable[dict]) -> tuple[dict, ...]:
-    ordered = list(registries)
+    """Validate private copies, taken after the caller's iterable runs."""
+    ordered = [_private_copy(registry) for registry in list(registries)]
     for registry in ordered:
         validate_registry(registry)
     ordered.sort(key=lambda row: row["wave"])
@@ -291,6 +293,7 @@ def fact_evidence_for(
     table: dict, wave: int, fact: str, registries: Iterable[dict]
 ) -> dict:
     """Return one validated fact row, refusing an unknown wave or fact."""
+    table = _private_copy(table)
     validate_fact_evidence(table, registries)
     if type(wave) is not int or type(fact) is not str:
         raise CrosswalkError("Unknown evidence wave or fact")
@@ -450,9 +453,12 @@ def _comparison_source(source: dict) -> None:
 def build_differential(
     registries: Iterable[dict], sources: Iterable[dict]
 ) -> dict:
-    """Compare every named overlap and retain each exact unequal field."""
+    """Compare every named overlap and retain each exact unequal field.
+
+    Both iterables run before any check, which reads only private copies.
+    """
+    source_list = [_private_copy(source) for source in list(sources)]
     registered = _registries(registries)
-    source_list = list(sources)
     for source in source_list:
         _comparison_source(source)
     source_list.sort(key=lambda source: source["path"])

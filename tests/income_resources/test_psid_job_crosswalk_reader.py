@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import FrozenInstanceError, fields, replace
 from pathlib import Path
 from unittest.mock import patch
@@ -413,6 +414,51 @@ def test_person_mapping_needs_plain_families_and_ids(INVENTED_sources):
     }
     with pytest.raises(CrosswalkError, match="strings or integers"):
         attach_person_ids(rows, {b"0001": twins})
+
+    class INVENTED_LookalikeType(type):
+        def __eq__(cls, other):
+            return other is str
+
+        __hash__ = type.__hash__
+
+    class INVENTED_Lookalike(str, metaclass=INVENTED_LookalikeType):
+        pass
+
+    with pytest.raises(CrosswalkError, match="strings or integers"):
+        attach_person_ids(
+            rows, {b"0001": {"head": INVENTED_Lookalike("A"), "spouse": "B"}}
+        )
+
+
+def test_person_attachment_reads_each_mapping_once(INVENTED_sources):
+    class INVENTED_Shifting(Mapping):
+        """Answer with checked roles once, then with unchecked ones."""
+
+        def __init__(self):
+            self.reads = 0
+
+        def __iter__(self):
+            return iter([b"0001"])
+
+        def __len__(self):
+            return 1
+
+        def __getitem__(self, family):
+            if family != b"0001":
+                raise KeyError(family)
+            self.reads += 1
+            head = "INVENTED_H" if self.reads == 1 else 1.5
+            return {"head": head, "spouse": "INVENTED_S"}
+
+    rows = [
+        row
+        for row in _read(
+            INVENTED_sources, [_invented_record()], items=["government_level"]
+        )
+        if row.slot == "main"
+    ]
+    result = attach_person_ids(rows, INVENTED_Shifting())
+    assert {row.person_id for row in result} == {"INVENTED_H", "INVENTED_S"}
 
 
 @pytest.mark.parametrize("field", ["raw_token", "family_interview_raw_token"])

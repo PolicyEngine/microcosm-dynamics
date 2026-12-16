@@ -5,6 +5,7 @@ Only metadata coordinates and source pins enter these checks. Record tests
 live in the separate invented-data and setup-only modules.
 """
 
+import hashlib
 import json
 from copy import deepcopy
 from functools import cache
@@ -135,7 +136,7 @@ def committed_wave(wave):
     return wave_registry(wave)
 
 
-def refuses_everywhere(wave, changed, tmp_path, reason=""):
+def refuses_everywhere(wave, changed, tmp_path, reason=None):
     """Offer an edited wave to every function that takes metadata."""
     (tmp_path / f"wave{wave}.json").write_text(json.dumps(changed))
     attempts = [
@@ -276,7 +277,69 @@ def test_only_the_pin_catches_an_edited_page_number(tmp_path):
 def test_a_pinned_wave_cannot_stand_in_for_another(tmp_path):
     other = committed_wave(1995)
     swapped = dict(committed_wave(1994), rows=other["rows"])
-    refuses_everywhere(1994, swapped, tmp_path, "")
+    refuses_everywhere(1994, swapped, tmp_path)
     with pytest.raises(CrosswalkError, match="filename"):
         (tmp_path / "wave1994.json").write_text(json.dumps(other))
         wave_registry(1994, tmp_path)
+
+
+def test_a_path_callback_cannot_swap_the_registry_after_its_check(tmp_path):
+    changed = deepcopy(committed_wave(1975))
+    setup = tmp_path / "INVENTED.sps"
+    data = (
+        b"FILE HANDLE FILE1 /NAME='INVENTED'.\n"
+        b"DATA LIST FILE=FILE1 / X1 1-1 X2 2-2.\nEXECUTE.\n"
+        b"FORMATS X2 (F1.0).\n"
+        b"VARIABLE LABELS X1 'INVENTED' X2 'INVENTED other'.\n"
+    )
+    setup.write_bytes(data)
+
+    class INVENTED_Path:
+        def __fspath__(self):
+            changed.update(
+                setup={
+                    "relative_path": setup.name,
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                },
+                interview={
+                    "variable": "X1",
+                    "start": 1,
+                    "end": 1,
+                    "label": "INVENTED",
+                },
+                rows=[],
+                record_width=2,
+            )
+            return str(setup)
+
+    with pytest.raises(CrosswalkError, match="differs from its pin"):
+        registry.verify_setup(changed, INVENTED_Path())
+
+
+def test_a_sources_iterable_cannot_edit_a_registry_after_its_check():
+    changed = deepcopy(committed_wave(1994))
+    row = next(
+        row
+        for row in changed["rows"]
+        if row["variable"] == "ER2723" and row["item"] == "government_level"
+    )
+    named = {key: row[key] for key in ("label", "variable", "start", "end")}
+
+    source = {
+        "path": "INVENTED.json",
+        "sha256": "0" * 64,
+        "kind": "earlier",
+        "rows": [dict(named, wave=1994)],
+    }
+
+    def sources():
+        row["label"] = "INVENTED label"
+        yield deepcopy(source)
+
+    try:
+        report = evidence.build_differential([changed], sources())
+    except CrosswalkError as error:
+        assert "differs from its pin" in str(error)
+    else:
+        genuine = evidence.build_differential([committed_wave(1994)], [source])
+        assert report == genuine

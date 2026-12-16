@@ -10,8 +10,12 @@ Invariants (the reader module supplies the record-attachment checks):
 
 * This module pins each wave file's metadata. A public function returns a
   meaning or a fact only for a wave, or a row of one, that equals its pin
-  in every field. The metadata must be plain JSON, since a subclass can
-  redefine equality. Whoever edits a wave file has to change its pin.
+  in every field. The metadata must be plain JSON, since a subclass, or
+  its type, can redefine equality. A function that acts on a caller's
+  metadata runs any path or iterable the caller passed first, then checks
+  and uses only its own copy, since a callback or another thread can
+  change the caller's object after a check. Whoever edits a wave file has
+  to change its pin.
 * Every pinned wave also passes the checks below, which run first. They
   match questions, answers, labels and slots against known wording, so
   they catch many wrong edits. They can't catch them all, since a slot and
@@ -254,24 +258,43 @@ class CrosswalkError(ValueError):
     """An artifact, source pin or token lacks verified interpretation."""
 
 
-def _plain(value: Any) -> None:
+# Committed artifacts nest at most seven levels.
+_MAX_DEPTH = 32
+
+
+def _plain(value: Any, active: frozenset[int] = frozenset()) -> None:
     """Refuse any type but JSON's own objects, arrays, text, integers, null.
 
-    Equality, hashing and iteration can each be redefined in a subclass, so
-    no later check could trust one.
+    A subclass can redefine equality, hashing, iteration and copying, and
+    its type can redefine how it compares with str, so only identity checks
+    run before a value is known to be plain. A container that holds itself,
+    or nests far deeper than any committed artifact, refuses too.
     """
+    if value is None or type(value) is str or type(value) is int:
+        return
     if type(value) is dict:
         if any(type(key) is not str for key in value):
             raise CrosswalkError("Expected plain JSON metadata")
         parts = list(value.values())
     elif type(value) is list:
-        parts = value
-    elif value is None or type(value) in (str, int):
-        return
+        parts = list(value)
     else:
         raise CrosswalkError("Expected plain JSON metadata")
+    if id(value) in active or len(active) >= _MAX_DEPTH:
+        raise CrosswalkError("Circular or deeply nested JSON metadata")
+    active = active | {id(value)}
     for part in parts:
-        _plain(part)
+        _plain(part, active)
+
+
+def _private_copy(value: Any) -> Any:
+    """Return a plain copy of caller metadata that no caller can reach.
+
+    A callback, a later read or another thread can change a caller's object
+    after a check, so the public functions check and use only this copy.
+    """
+    _plain(value)
+    return json.loads(json.dumps(value))
 
 
 def _keys(value: Any, expected: frozenset[str], context: str) -> None:
@@ -314,7 +337,7 @@ def _context(row: dict) -> tuple[str, str | None, str]:
 
 def code_bounds(code: str) -> tuple[int, int]:
     """Return a listed integer or inclusive integer range's bounds."""
-    if not isinstance(code, str):
+    if type(code) is not str:
         raise CrosswalkError("Value code must be text")
     parts = code.split(":")
     if len(parts) not in (1, 2) or any(
@@ -669,7 +692,8 @@ def _question_note(row: dict) -> str:
 def _check_worker(row: dict) -> None:
     """Refuse a label, slot or question that names the other worker."""
     asked = " ".join(_question_clauses(row))
-    printed = " ".join((row["label"], row["slot"] or "", asked))
+    slot = (row["slot"] or "").replace("_", " ")
+    printed = " ".join((row["label"], slot, asked))
     for role, words in _WORKERS.items():
         if role != row["role"] and words.search(printed):
             raise CrosswalkError("Source text names another worker")
@@ -719,7 +743,10 @@ def _job_attachment(row: dict) -> str:
 def _asks_about_work_performed(row: dict) -> bool:
     """Require every printed clause to be a reviewed work question.
 
-    Nothing printed after the last one may ask or instruct anything else.
+    After the last question mark, occupation and industry text may hold no
+    other question ID except in the two reviewed prompts, and employer text
+    must match a reviewed suffix. Any other added instruction changes the
+    row, so its pin no longer matches.
     """
     clauses = _question_clauses(row)
     note = _question_note(row)
@@ -1163,9 +1190,17 @@ def _setup_fields(text: str) -> tuple[dict, dict]:
 
 
 def verify_setup(registry: dict, setup_path: Path) -> None:
-    """Read an SPSS setup only, verifying its bytes, labels and columns."""
+    """Read an SPSS setup only, verifying its bytes, labels and columns.
+
+    Any path callback runs before the checks, which read only this
+    function's own copy of the registry.
+    """
+    text_path = os.fspath(setup_path)
+    if type(text_path) is not str:
+        raise CrosswalkError("Expected a plain setup path")
+    path = Path(text_path)
+    registry = _private_copy(registry)
     validate_registry(registry)
-    path = Path(setup_path)
     if path.suffix.lower() != ".sps":
         raise CrosswalkError("Expected a pinned SPSS setup file")
     relative_parts = Path(registry["setup"]["relative_path"]).parts
@@ -1201,8 +1236,10 @@ def adjudicate_code(row: dict, token: bytes) -> dict:
 
     Parsing an ASCII numeric projection does not change the returned bytes.
     Blanks, absent codes and any explicitly unverified value always refuse,
-    and so does any row that differs from the pinned metadata.
+    and so does any row that differs from the pinned metadata. It checks
+    and uses only its own copy of the row.
     """
+    row = _private_copy(row)
     validate_row(row)
     _require_pinned_row(row)
     if type(token) is not bytes or len(token) != row["end"] - row["start"] + 1:
