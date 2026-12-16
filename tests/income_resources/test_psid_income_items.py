@@ -1034,29 +1034,36 @@ def _with_meanings(source, variable, dk, refused):
     return replace(source, items=tuple(items))
 
 
-def test_validation_holds_the_2021_merge_item_by_item():
+def _validate_resigned(monkeypatch, source):
+    """Validate an edited wave after someone recomputes its review digest."""
+    monkeypatch.setitem(reg._REVIEW, source.wave, reg._signature(source))
+    reg.validate(source)
+
+
+def test_validation_holds_the_2021_merge_item_by_item(monkeypatch):
     source = reg.wave_registry(2021)
     for variable, dk, refused in (
         ("ER79341", "dont_know", "na_or_refused"),
         ("ER80155", "unanswered", "na_or_refused"),
         ("ER79341", "dont_know", "unanswered"),
     ):
+        edited = _with_meanings(source, variable, dk, refused)
         with pytest.raises(reg.ItemError, match="PSID merges DK"):
-            reg.validate(_with_meanings(source, variable, dk, refused))
+            _validate_resigned(monkeypatch, edited)
     for variable in CORRECTED_2021:
+        edited = _with_meanings(source, variable, "unanswered", "unanswered")
         with pytest.raises(reg.ItemError, match="keeps DK and NA; refused"):
-            reg.validate(
-                _with_meanings(source, variable, "unanswered", "unanswered")
-            )
+            _validate_resigned(monkeypatch, edited)
     earlier = reg.wave_registry(2019)
+    edited = _with_meanings(earlier, "ER74066", "unanswered", "unanswered")
     with pytest.raises(reg.ItemError, match="keeps DK and NA; refused"):
-        reg.validate(
-            _with_meanings(earlier, "ER74066", "unanswered", "unanswered")
-        )
+        _validate_resigned(monkeypatch, edited)
     for variable in CORRECTED_2021:
         dropped = tuple(i for i in source.items if i.variable != variable)
         with pytest.raises(reg.ItemError, match="Unregistered corrected item"):
-            reg.validate(replace(source, items=dropped))
+            _validate_resigned(monkeypatch, replace(source, items=dropped))
+    for wave in (2019, 2021):
+        _validate_resigned(monkeypatch, reg.wave_registry(wave))
 
 
 def test_only_reported_answers_go_without_a_text_check():
