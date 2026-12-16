@@ -1042,6 +1042,7 @@ def _validate_resigned(monkeypatch, source):
 
 def test_validation_holds_the_2021_merge_item_by_item(monkeypatch):
     source = reg.wave_registry(2021)
+    earlier = reg.wave_registry(2019)
     for variable, dk, refused in (
         ("ER79341", "dont_know", "na_or_refused"),
         ("ER80155", "unanswered", "na_or_refused"),
@@ -1054,7 +1055,6 @@ def test_validation_holds_the_2021_merge_item_by_item(monkeypatch):
         edited = _with_meanings(source, variable, "unanswered", "unanswered")
         with pytest.raises(reg.ItemError, match="keeps DK and NA; refused"):
             _validate_resigned(monkeypatch, edited)
-    earlier = reg.wave_registry(2019)
     edited = _with_meanings(earlier, "ER74066", "unanswered", "unanswered")
     with pytest.raises(reg.ItemError, match="keeps DK and NA; refused"):
         _validate_resigned(monkeypatch, edited)
@@ -1062,8 +1062,8 @@ def test_validation_holds_the_2021_merge_item_by_item(monkeypatch):
         dropped = tuple(i for i in source.items if i.variable != variable)
         with pytest.raises(reg.ItemError, match="Unregistered corrected item"):
             _validate_resigned(monkeypatch, replace(source, items=dropped))
-    for wave in (2019, 2021):
-        _validate_resigned(monkeypatch, reg.wave_registry(wave))
+    for unedited in (earlier, source):
+        _validate_resigned(monkeypatch, unedited)
 
 
 def test_only_reported_answers_go_without_a_text_check():
