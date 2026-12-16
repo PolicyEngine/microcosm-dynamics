@@ -94,10 +94,11 @@ def test_manifest_pins_every_capture():
         assert len(data) == entry["bytes"], entry["id"]
         assert hashlib.sha256(data).hexdigest() == entry["sha256"]
         assert entry["url"].startswith("https://")
-        # RS 00601.122 joined on 2026-12-16; every other capture is R3's.
+        # RS 00601.122 and .123 joined on 2026-12-16; every other capture
+        # is R3's.
         day = (
             "2026-12-16"
-            if entry["id"] == "poms_rs_00601_122"
+            if entry["id"] in {"poms_rs_00601_122", "poms_rs_00601_123"}
             else "2026-10-11"
         )
         assert re.fullmatch(
@@ -197,6 +198,14 @@ RULE_QUOTES = {
         "If not for this error SSA's COLA for 12/99 would have been 2.5%.",
         "All payments made before 7/01 were based on the 2.4% increase and are considered to be correct.",
         "The 7/01 COLA affects only those with an eligibility year prior to 2000.",
+    ],
+    "poms_rs_00601_123": [
+        "Special payments were made to make up for any shortfall in benefits for months from 12/99 through 6/01.",
+        "If the award was processed after 6/22/01 and the eligibility year is before 2000 a one-time payment may be due.",
+        "The chart is based on the 11/99 PIA.",
+        "they will receive a fixed rate of $12, $24, $36 or $48 based solely on the PIA amount.",
+        "The amount payable is determined by taking the difference between the MBC for 06/2001 and 07/2001.",
+        "Truncate at the decimal (drop the cents) and multiply by seven.",
     ],
     "poms_rs_00605_501": [
         "If the increase over the PIA of record after considering all applicable COLAs up to the effective date of the recomputation is less than $1.00, a recomputation is not due.",

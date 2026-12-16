@@ -216,6 +216,19 @@
       "title": "RS 00601.122 - July 2001 COLA - 04/20/2004"
     },
     {
+      "id": "poms_rs_00601_123",
+      "citation": "POMS RS 00601.123",
+      "url": "https://secure.ssa.gov/poms.nsf/lnx/0300601123",
+      "retrieved_at_utc": "2026-12-16T15:53:14Z",
+      "capture": "http_body",
+      "file": "poms_rs_00601_123.html",
+      "bytes": 35414,
+      "sha256": "b79eea172e5a08bd5653210f42a17f949647683b4bd126331b70821e30192c64",
+      "poms_transmittal": "TN 16 (10-23)",
+      "page_date": "10/06/2023",
+      "title": "RS 00601.123 - Special One-Time Payment For 12/99 \u2013 6/01 - 10/06/2023"
+    },
+    {
       "id": "poms_rs_00605_005",
       "citation": "POMS RS 00605.005",
       "url": "https://secure.ssa.gov/poms.nsf/lnx/0300605005",
