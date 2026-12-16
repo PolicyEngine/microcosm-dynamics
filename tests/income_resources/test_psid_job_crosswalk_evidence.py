@@ -25,6 +25,20 @@ from populace_dynamics.data.psid_job_crosswalk_registry import (
 )
 
 
+@pytest.fixture(scope="module", autouse=True)
+def INVENTED_metadata_skips_the_pins():
+    """Let invented metadata reach the checks that run before the pins.
+
+    test_psid_job_crosswalk_artifacts.py tests the pins themselves.
+    """
+    with patch.multiple(
+        "populace_dynamics.data.psid_job_crosswalk_registry",
+        _require_pinned=lambda registry: None,
+        _require_pinned_row=lambda row: None,
+    ):
+        yield
+
+
 def INVENTED_value(code, text, meaning, facts=None):
     return {
         "code": str(code),
@@ -160,6 +174,26 @@ def test_fact_table_has_every_fact_and_only_named_conditional_cases():
     assert INVENTED_fact(table, "amount")["status"] == "awaiting_ce2"
     assert "amount" in table["awaiting_part_b"]
     evidence.validate_fact_evidence(table, [INVENTED_REGISTRY])
+
+
+class INVENTED_Text(str):
+    def __ne__(self, other):
+        return False
+
+    __hash__ = str.__hash__
+
+
+def test_evidence_refuses_text_that_fakes_equality():
+    candidate = deepcopy(INVENTED_REGISTRY)
+    value = candidate["rows"][0]["values"][0]
+    value["meaning"] = INVENTED_Text(value["meaning"])
+    for build in (
+        evidence.build_fact_evidence,
+        evidence.build_frame_capabilities,
+        lambda registries: evidence.build_differential(registries, []),
+    ):
+        with pytest.raises(CrosswalkError, match="plain JSON"):
+            build([candidate])
 
 
 def test_candidate_category_does_not_establish_covered_railroad_employer():

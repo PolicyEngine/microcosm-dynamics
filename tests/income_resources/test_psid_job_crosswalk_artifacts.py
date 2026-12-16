@@ -6,16 +6,22 @@ live in the separate invented-data and setup-only modules.
 """
 
 import json
+from copy import deepcopy
+from functools import cache
 from pathlib import Path
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from populace_dynamics.data import psid_job_crosswalk_evidence as evidence
+from populace_dynamics.data import psid_job_crosswalk_registry as registry
 from populace_dynamics.data.psid_covered_earnings_registry import (
     STAGED_INTERVIEW_WAVES,
 )
 from populace_dynamics.data.psid_job_crosswalk_registry import (
-    job_attachment,
+    CrosswalkError,
+    adjudicate_code,
     registered_waves,
     wave_registry,
 )
@@ -68,7 +74,9 @@ def test_conflicting_source_job_references_stay_unresolved(wave, variable):
         if row["variable"] == variable
     ]
     assert rows
-    assert {job_attachment(row) for row in rows} == {"unresolved_source_slot"}
+    assert {registry._job_attachment(row) for row in rows} == {
+        "unresolved_source_slot"
+    }
     identifiers = {row["row_id"] for row in rows}
     facts = json.loads((ARTIFACTS / "fact_evidence.json").read_bytes())
     cases = [
@@ -87,17 +95,17 @@ def test_pins_labels_and_columns_match_committed_dictionary_metadata(
     wave, committed_dictionary_metadata
 ):
     fields, authorities = committed_dictionary_metadata
-    registry = wave_registry(wave)
+    committed = wave_registry(wave)
     for name, role in (
         ("setup", "spss_setup"),
         ("codebook", "family_codebook"),
     ):
         source = authorities[wave, role]
-        assert registry[name] == {
+        assert committed[name] == {
             "relative_path": source["path"],
             "sha256": source["sha256"],
         }
-    for row in [registry["interview"], *registry["rows"]]:
+    for row in [committed["interview"], *committed["rows"]]:
         physical = fields[wave, row["variable"]]
         assert row["label"] == physical["exact_short_label"]
         assert (row["start"], row["end"]) == (
@@ -119,3 +127,156 @@ def test_committed_evidence_and_differential_reproduce_exactly():
         if row["comparison_path"] == evidence.MODERN_PATH
         and row["field"] in ("variable", "label", "start", "end")
     ]
+
+
+@cache
+def committed_wave(wave):
+    """Load a wave once; callers copy it before they edit it."""
+    return wave_registry(wave)
+
+
+def refuses_everywhere(wave, changed, tmp_path, reason=""):
+    """Offer an edited wave to every function that takes metadata."""
+    (tmp_path / f"wave{wave}.json").write_text(json.dumps(changed))
+    attempts = [
+        lambda: wave_registry(wave, tmp_path),
+        lambda: registered_waves(tmp_path),
+        lambda: registry.validate_registry(changed),
+        lambda: registry.verify_setup(changed, tmp_path / "INVENTED.sps"),
+        lambda: evidence.build_fact_evidence([changed]),
+        lambda: evidence.build_frame_capabilities([changed]),
+        lambda: evidence.build_differential([changed], []),
+    ]
+    for attempt in attempts:
+        with pytest.raises(CrosswalkError, match=reason):
+            attempt()
+
+
+# Each edit once let a code establish a service fact for a worker or a job
+# that the questionnaire didn't ask about.
+@pytest.mark.parametrize(
+    "wave,variable,item,token,edit",
+    [
+        (
+            1985,
+            "V11714",
+            "occupation",
+            b"73",
+            {"slot": "unresolved_job_sought_or_held"},
+        ),
+        (
+            1985,
+            "V11714",
+            "occupation",
+            b"73",
+            {"label": "B80 OCC-JOB SOUGHT (HD-E)"},
+        ),
+        (
+            1985,
+            "V11714",
+            "occupation",
+            b"73",
+            {"slot": "universe_e_extra_job_3"},
+        ),
+        (1994, "ER2723", "government_level", b"1", {"role": "head"}),
+        (
+            2003,
+            "ER21399",
+            "government_level",
+            b"1",
+            "\nDE25. Record only the employer she turned down.",
+        ),
+    ],
+)
+def test_a_reviewed_row_gives_nothing_after_an_edit(
+    wave, variable, item, token, edit, tmp_path
+):
+    changed = deepcopy(committed_wave(wave))
+    (row,) = (
+        row
+        for row in changed["rows"]
+        if (row["variable"], row["item"]) == (variable, item)
+    )
+    token = token.rjust(row["end"] - row["start"] + 1)
+    assert "establishes" in adjudicate_code(row, token)["facts"].values()
+    if isinstance(edit, str):
+        edit = {"frame_text": row["frame_text"] + edit}
+    row.update(edit)
+    with pytest.raises(CrosswalkError):
+        adjudicate_code(row, token)
+    refuses_everywhere(wave, changed, tmp_path)
+
+
+def test_every_committed_row_equals_its_pin():
+    assert set(registry._WAVE_PINS) == set(STAGED_INTERVIEW_WAVES)
+    rows = [
+        row
+        for wave in STAGED_INTERVIEW_WAVES
+        for row in committed_wave(wave)["rows"]
+    ]
+    assert len(rows) == 2259
+    for row in rows:
+        registry._require_pinned_row(row)
+        registry._require_pinned_row(dict(reversed(row.items())))
+        edited = dict(row, codebook_page=row["codebook_page"] + 1)
+        with pytest.raises(CrosswalkError, match="differs from every pinned"):
+            registry._require_pinned_row(edited)
+
+
+def places(metadata, path=()):
+    """List the path to every value below the top of some metadata."""
+    keys = (
+        metadata
+        if isinstance(metadata, dict)
+        else range(len(metadata) if isinstance(metadata, list) else 0)
+    )
+    for key in keys:
+        yield (*path, key)
+        yield from places(metadata[key], (*path, key))
+
+
+@given(data=st.data())
+@settings(deadline=None, max_examples=60)
+def test_any_edit_to_a_pinned_wave_refuses(data, tmp_path_factory):
+    wave = data.draw(st.sampled_from(STAGED_INTERVIEW_WAVES))
+    changed = deepcopy(committed_wave(wave))
+    place = data.draw(st.sampled_from(list(places(changed))))
+    holder = changed
+    for key in place[:-1]:
+        holder = holder[key]
+    old = holder[place[-1]]
+    others = st.none() | st.integers() | st.text(max_size=20)
+    if type(old) is str:
+        others |= st.sampled_from([old + " ", old.upper() + "x"])
+    elif type(old) is int:
+        others |= st.sampled_from([old + 1, old - 1])
+    elif type(old) is list and len(old) > 1:
+        others |= st.sampled_from([old[::-1], old[1:], old + old[:1]])
+    new = data.draw(others.filter(lambda new: new != old))
+    holder[place[-1]] = new
+    refuses_everywhere(wave, changed, tmp_path_factory.mktemp("INVENTED"))
+    if place[0] == "rows" and len(place) > 1:
+        before = committed_wave(wave)["rows"][place[1]]
+        token = b"1".rjust(before["end"] - before["start"] + 1)
+        with pytest.raises(CrosswalkError):
+            adjudicate_code(changed["rows"][place[1]], token)
+
+
+def test_only_the_pin_catches_an_edited_page_number(tmp_path):
+    """No other check reads a page number, so each function must use pins."""
+    changed = deepcopy(committed_wave(1994))
+    row = changed["rows"][0]
+    row["codebook_page"] += 1
+    registry.validate_row(row)
+    refuses_everywhere(1994, changed, tmp_path, "differs from its pin")
+    with pytest.raises(CrosswalkError, match="differs from every pinned row"):
+        adjudicate_code(row, b" " * (row["end"] - row["start"] + 1))
+
+
+def test_a_pinned_wave_cannot_stand_in_for_another(tmp_path):
+    other = committed_wave(1995)
+    swapped = dict(committed_wave(1994), rows=other["rows"])
+    refuses_everywhere(1994, swapped, tmp_path, "")
+    with pytest.raises(CrosswalkError, match="filename"):
+        (tmp_path / "wave1994.json").write_text(json.dumps(other))
+        wave_registry(1994, tmp_path)

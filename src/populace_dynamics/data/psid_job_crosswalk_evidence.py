@@ -40,8 +40,8 @@ from populace_dynamics.data.psid_job_crosswalk_registry import (
     DIRECT_MEANINGS,
     FACTS,
     CrosswalkError,
-    job_attachment,
-    supported_facts,
+    _job_attachment,
+    _supported_facts,
     validate_registry,
 )
 
@@ -140,7 +140,7 @@ def _case(row: dict, value: dict) -> dict:
         "meaning": value["meaning"],
         "role": row["role"],
         "slot": row["slot"],
-        "job_attachment": job_attachment(row),
+        "job_attachment": _job_attachment(row),
     }
 
 
@@ -159,7 +159,7 @@ def build_fact_evidence(registries: Iterable[dict]) -> dict:
     rows = []
     for registry in registered:
         codes = [
-            (row, value, supported_facts(row, value))
+            (row, value, _supported_facts(row, value))
             for row in registry["rows"]
             for value in row["values"]
             if value["disposition"] == "substantive"

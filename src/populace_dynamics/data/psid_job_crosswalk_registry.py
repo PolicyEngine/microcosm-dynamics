@@ -8,10 +8,19 @@ supplies an inferred missing-value disposition.
 
 Invariants (the reader module supplies the record-attachment checks):
 
+* This module pins each wave file's metadata. A public function returns a
+  meaning or a fact only for a wave, or a row of one, that equals its pin
+  in every field. The metadata must be plain JSON, since a subclass can
+  redefine equality. Whoever edits a wave file has to change its pin.
+* Every pinned wave also passes the checks below, which run first. They
+  match questions, answers, labels and slots against known wording, so
+  they catch many wrong edits. They can't catch them all, since a slot and
+  a codebook's note about its codes are free text.
 * Verify only regular files opened without following links beneath the
-  setup root. A setup holds only the five commands every staged setup
-  holds, once each and in that order, and they declare each variable's
-  exact label and inclusive columns. Any other command refuses.
+  setup root. A setup holds the five commands every staged setup holds,
+  once each and in that order, and they declare each variable's exact
+  label and inclusive columns. Any other, missing, repeated or misplaced
+  command refuses.
 * Tokens are plain bytes of the inclusive field width. Adjudication
   retains them unchanged. Both signed endpoints must fit that width.
 * Every listed code has exactly one explicit disposition; unverified raises.
@@ -22,7 +31,8 @@ Invariants (the reader module supplies the record-attachment checks):
 * Only supported items and phrases can establish service, and only under a
   reviewed question about work performed. A job sought never does.
 * A slot agrees with its question and label on whether the job was sought
-  and on its number, or says that the source leaves it unresolved.
+  and on its number, or says that the source leaves it unresolved. No
+  label, slot or question names a worker other than the row's role.
 * Repeated reads and adjudications are deterministic and order independent;
   registry coordinates are unique, so a reader cannot duplicate a slot.
 * Unknown waves, items and unpinned setups refuse.
@@ -50,6 +60,7 @@ import re
 import stat
 from collections.abc import Iterator
 from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -112,6 +123,54 @@ DIRECT_MEANINGS = {
     "state_of_residence": {"state"},
     "industry": {"frame_category"},
     "occupation": {"frame_category"},
+}
+
+# SHA-256 of each wave file's JSON with its keys sorted. A change to a
+# wave file refuses until someone changes its pin here too.
+_WAVE_PINS = {
+    1968: "24556235149d9795682f7ea4c2c9f36e260a461417577f85073bb70d7d94097e",
+    1969: "88bf8bb88df1ed9cbc06bb27f8c4d741061de15ccfd8ed6081e8551bc356bdd6",
+    1970: "ff49fce543bfdf76e6a27de2c3cd9f18fb92ca5f59fac2b29c538fe9eb10facd",
+    1971: "406cb64115ab1e990346e2dcb7d55d1bc347999726d35134efe583ac8af8fb36",
+    1972: "ba700ec7fcc441eb33a2998c94c6a1939c80249dba623594afa51b363f127f24",
+    1973: "308227f4157f99f39fa378d02b298b9570e0b4bb36aebee2b2e5a5d735d6db08",
+    1974: "c0fc54ba38c55f7e2d511918fed6bd8ec525a6f9d56c8270206e9ad39e89a481",
+    1975: "f2f8f7c2271f785021ecb72f756c17874c969d9bc6fd835df3614754cc0df8ec",
+    1976: "4e3efaefe86471ed30ee255cf431b1e6b1bd3dae93013ba5b4df5301e379c47e",
+    1977: "1ece9811a9191f53424bd9487946bd0e7f1f506fd75d8b1e6fae19a3c5c9b08e",
+    1978: "b6257c81854a675235fa113c0a4d18aaa2144c2112f4adc580ecd13f9e21acd3",
+    1979: "16e739b2c2338ee96c03f0bdca337b60492e3eba684508b8a746b90ca2b469bf",
+    1980: "655d6dbc243826e865a8691f0a54113b0fb96abe378cbf88b0d12be3d8ca2529",
+    1981: "2908c7b780fb8ae94b38982d6335be7cc675a69a479991858fe1dcb5dc17fa63",
+    1982: "b3174df63299b1befb7bc177f5b7a18948a3ecb4ef96ffbee1acee51b7c91586",
+    1983: "438f4102306f6d612a9a3ed68396deee9ae59e0773f7db17640452f1c96dcfbb",
+    1984: "d045cf973dc39cc1f64f8a95eb4092530434e140d703fa12507c11df88da4288",
+    1985: "73dcb42b0e66425f600e985185c11e7629f572615ada2fa3ed8d24ae87897c30",
+    1986: "06ecf28ea219b4b8efe14eb88495668d4e41338fcffd1c11f406a2f719fa388e",
+    1987: "b1c176a1454cdd8e3622b8a9b261ef4207918810e1921d36633f7e783654f4ec",
+    1988: "8c8dbccd2ece6cb82fc0bd661cdd3edec4be0898a6b3043f92f29fab1d159b95",
+    1989: "b5ba43cda3c3ca7a2dc494f446b4f1eee8a28c7356dbbc335407b7187a385251",
+    1990: "70a3fa98b6fc98d77cbe20d57b2b28968bce4bea201b6cd4095bd4b1cd3fca08",
+    1991: "06bb2824652853ebf17a9fb23a7e800e2973096efa2d488cb9f10f403aea67d9",
+    1992: "615697ca9218ae74a55598e9d177c9d6c8453889ccc0c8167adefd2666832f66",
+    1993: "79c1c4943fe537088a2c0abc81f0921936b3d0aa8e442a9464f3955167f2b92c",
+    1994: "1bef4ad7a3db219e03df622c8368a6f64b48dc5e119f88f613bd1c5a8bf9061d",
+    1995: "dd1d61c0713dde984a7f64251a9291f0e8dbbb0a71e2304b5f5dd6f2f3ec7744",
+    1996: "f0e0c241f744d8567fecc5e89cb3f1e46100269c90fba857a6bf17bf485f8f10",
+    1997: "d93bc1ca45b32e1555cab2aa49aca4449f63a9c90c9e4aeca2eb92cebb6c1664",
+    1999: "231b1ff9959e50a0247dd29fb2cfb82348ff4d3fa07d66335a725a101c405829",
+    2001: "19c594a13ac7fbce95f153682be66c16bd75d9d06cf191b8a8ebd8a490dbdb54",
+    2003: "80a5e6b64b812d09bd6a602114d2e01373324f98a280bb38288e9c0f79b7e61d",
+    2005: "352eb14072fc4557beb81f512d30de0936c8b10384a38d77634266f90f544829",
+    2007: "6a438574e2db4016e61f9ee3c674b4281c80e00f238ffd89315361de082b923f",
+    2009: "7400dc5ba8edfd6e921f495b0e201dae6f9020f273af5bd9c98493e858675b78",
+    2011: "604442866ea4808e359630ed81f87854aba567e5f1b76a8931eb9e5058fa529b",
+    2013: "be3c186c835417f2548ce75a4b7effa3b6a45b88d62c8f6f060191cce8b488d3",
+    2015: "d046a7a0770c40ea092d256ca2b6a9d147c67a9a3c167964442cf6b8a92edb6a",
+    2017: "fbb70ae448f05d44cae6e6295f3c8717f021dd8a436a066b20de11b31583427c",
+    2019: "0bf31a3235a2b37e14f9bbee9d4c15f5f814d887c15acdbbab727956fda4ec5d",
+    2021: "1c574b749c6ecc684025c395b8cc9ca066a44003998ffb8be823133f6f8e9f0d",
+    2023: "463eb49bc0d333de3f2d6e1864841f979f57c5e8d4301f4372118c9c4647c9db",
 }
 
 _WAVE_KEYS = frozenset(
@@ -193,6 +252,26 @@ _LABEL = re.compile(rf"\s*([A-Za-z][A-Za-z0-9_]*)\s+({_QUOTED})(?=\s|$)")
 
 class CrosswalkError(ValueError):
     """An artifact, source pin or token lacks verified interpretation."""
+
+
+def _plain(value: Any) -> None:
+    """Refuse any type but JSON's own objects, arrays, text, integers, null.
+
+    Equality, hashing and iteration can each be redefined in a subclass, so
+    no later check could trust one.
+    """
+    if type(value) is dict:
+        if any(type(key) is not str for key in value):
+            raise CrosswalkError("Expected plain JSON metadata")
+        parts = list(value.values())
+    elif type(value) is list:
+        parts = value
+    elif value is None or type(value) in (str, int):
+        return
+    else:
+        raise CrosswalkError("Expected plain JSON metadata")
+    for part in parts:
+        _plain(part)
 
 
 def _keys(value: Any, expected: frozenset[str], context: str) -> None:
@@ -392,11 +471,37 @@ _SOUGHT_QUESTION = re.compile(
     r"|is (?:she|your \(wife/friend\))) looking for"
 )
 _JOB_NUMBER = re.compile(
-    r"(?:\b|x)j(?:o)?b[ _]?([1-4])(?![0-9])"
+    r"(?:\b|_|x)j(?:o)?b[ _]?([1-4])(?![0-9])"
     r"|\b(first|second|third|fourth) extra job\b",
     re.IGNORECASE,
 )
 _ORDINALS = {"first": "1", "second": "2", "third": "3", "fourth": "4"}
+_SOUGHT = re.compile("sought|seek|looking", re.IGNORECASE)
+_WORKERS = {
+    "head": re.compile(
+        r"\bhead|reference person|\b(?:hd?|hu|rp)\b", re.IGNORECASE
+    ),
+    "spouse": re.compile(
+        r"wife|spouse|partner|friend|\b(?:wf?|wu|sp)\b", re.IGNORECASE
+    ),
+}
+# After a government, employment or incorporation question a codebook
+# prints nothing but a job or business, a year or an unresolved slot.
+_ANSWER_NOTE = re.compile(
+    r"(?:-{1,2}(?:current or most recent main job|job [2-4]"
+    r"|(?:first|second|third|fourth) extra job"
+    r"|(?:first|second|third|fourth|fifth) business))?"
+    r"(?: slot remains unresolved between named source alternatives: "
+    r"[a-z0-9_]+ versus [a-z0-9_]+\. the source label and its "
+    r"inapplicable universe are preserved\.)?"
+    r"| ?\(19[0-9]{2}(?: question)?\)"
+)
+# Six occupation fields end with one of these work questions, printed
+# without a question mark.
+_UNMARKED_QUESTION = re.compile(
+    r"[a-z][0-9]+\. (?:tell me a little more about what (?:you do|she does)\."
+    r"|what were her most important activities or duties(?=-))"
+)
 
 # Question IDs repeat across waves. Match the wording in frame_text, not
 # an ID alone. Job suffixes follow the question mark in these choice items.
@@ -547,12 +652,30 @@ _EMPLOYMENT_QUESTIONS = {
 def _question_clauses(row: dict) -> list[str]:
     """Split a row's printed question at its question marks.
 
-    Drop each clause's question ID. Text after the last question mark is
-    the codebook's note about its codes.
+    Drop each clause's question ID. _question_note returns the text after
+    the last question mark.
     """
     text = " ".join(row["frame_text"].split()).casefold()
     text = _YEAR.sub("YEAR", _QUESTION_ID.sub("", text))
     return [clause.lstrip(" )-") for clause in text.split("?")[:-1]]
+
+
+def _question_note(row: dict) -> str:
+    """Return what the codebook prints after its last question mark."""
+    text = " ".join(row["frame_text"].split()).casefold()
+    return text.rpartition("?")[2]
+
+
+def _check_worker(row: dict) -> None:
+    """Refuse a label, slot or question that names the other worker."""
+    asked = " ".join(_question_clauses(row))
+    printed = " ".join((row["label"], row["slot"] or "", asked))
+    for role, words in _WORKERS.items():
+        if role != row["role"] and words.search(printed):
+            raise CrosswalkError("Source text names another worker")
+    pronouns = set(re.findall(r"\b(?:you|your|he|his|she|her)\b", asked))
+    if pronouns and pronouns <= {"she", "her"} and row["role"] != "spouse":
+        raise CrosswalkError("Source text names another worker")
 
 
 def _job_numbers(text: str) -> set[str]:
@@ -562,13 +685,14 @@ def _job_numbers(text: str) -> set[str]:
     }
 
 
-def job_attachment(row: dict) -> str:
+def _job_attachment(row: dict) -> str:
     """Name the job context that a row's question, label and slot share.
 
     The slot is free text, so it can't settle the context by itself. A
-    question about a job sought needs a slot that says so. A question that
-    also covers work performed, or a label and question that give different
-    job numbers, needs a slot marked unresolved. Any other pairing refuses.
+    question about a job sought needs a slot that says so, and a slot or
+    label that says so needs that question. A question that also covers work
+    performed, or a label and question that give different job numbers, needs
+    a slot marked unresolved. Any other pairing refuses.
     """
     slot = row["slot"] or ""
     clauses = _question_clauses(row)
@@ -578,29 +702,36 @@ def job_attachment(row: dict) -> str:
         raise CrosswalkError("Unreviewed question about a job sought")
     if "unresolved_" in slot:
         return "unresolved_source_slot"
-    if bool(sought) != ("job_sought" in slot) or 0 < len(sought) < len(
-        clauses
+    if (
+        bool(sought) != bool(_SOUGHT.search(slot))
+        or (_SOUGHT.search(row["label"]) and not sought)
+        or 0 < len(sought) < len(clauses)
     ):
-        raise CrosswalkError("Slot and question disagree on the job sought")
-    numbers = [
-        found
-        for found in map(_job_numbers, (row["label"], row["frame_text"], slot))
-        if found
-    ]
-    if any(found != numbers[0] for found in numbers):
+        raise CrosswalkError(
+            "Slot, label and question disagree on the job sought"
+        )
+    numbers = map(_job_numbers, (row["label"], row["frame_text"], slot))
+    if len(set().union(*numbers)) > 1:
         raise CrosswalkError("Slot, label and question number other jobs")
     return "prospective_job_sought" if sought else "source_context"
 
 
 def _asks_about_work_performed(row: dict) -> bool:
-    """Require every printed clause to be a reviewed work question."""
+    """Require every printed clause to be a reviewed work question.
+
+    Nothing printed after the last one may ask or instruct anything else.
+    """
     clauses = _question_clauses(row)
-    if row["item"] == "occupation":
-        forms = (_WORK_QUESTION,)
-    elif row["item"] == "industry":
-        forms = (_INDUSTRY_QUESTION,)
+    note = _question_note(row)
+    if row["item"] in ("occupation", "industry"):
+        occupation = row["item"] == "occupation"
+        forms = (_WORK_QUESTION if occupation else _INDUSTRY_QUESTION,)
+        if _QUESTION_ID.search(_UNMARKED_QUESTION.sub("", note)):
+            return False
     else:
         forms = (_GOVERNMENT_QUESTION, _GOVERNMENT_PROBE)
+        if not _ANSWER_NOTE.fullmatch(note):
+            return False
     return bool(clauses) and all(
         any(form.fullmatch(clause) for form in forms) for clause in clauses
     )
@@ -637,8 +768,8 @@ def _question_meaning(row: dict, text: str) -> str | None:
     question = frame[len(prefix) :].casefold()
     if item == "incorporation" and question in _BINARY_INCORPORATION:
         return {"yes": "incorporated", "no": "not_incorporated"}.get(text)
-    body, mark, _ = question.partition("?")
-    if not mark:
+    body, mark, note = question.partition("?")
+    if not mark or not _ANSWER_NOTE.fullmatch(note):
         return None
     if item == "incorporation":
         if _INCORPORATION_QUESTION.fullmatch(body):
@@ -650,14 +781,15 @@ def _question_meaning(row: dict, text: str) -> str | None:
     return None
 
 
-def supported_facts(row: dict, value: dict) -> set[str]:
+def _supported_facts(row: dict, value: dict) -> set[str]:
     """Check a declared meaning and return the facts this context supports.
 
     A service claim requires the reviewed item, the complete source phrase
     and a reviewed question about work performed. Without that question the
-    claim stays a candidate, as it does for a job sought.
+    claim stays a candidate, as it does if the slot or label names a job
+    sought, even among unresolved alternatives.
     """
-    attachment = job_attachment(row)
+    _job_attachment(row)  # Refuses a slot its question or label contradicts.
     if value["disposition"] != "substantive":
         return set()
     item, meaning = row["item"], value["meaning"]
@@ -679,10 +811,8 @@ def supported_facts(row: dict, value: dict) -> set[str]:
         if postal is None or value["alternatives"] != [postal]:
             raise CrosswalkError("State lacks a source-backed postal mapping")
 
-    performed = (
-        attachment != "prospective_job_sought"
-        and _asks_about_work_performed(row)
-    )
+    named = f"{row['label']} {row['slot']}"
+    performed = not _SOUGHT.search(named) and _asks_about_work_performed(row)
     supported = {item} if direct else set()
     for fact, claim in value["facts"].items():
         if claim != "establishes":
@@ -735,17 +865,22 @@ def _value(value: dict, row: dict) -> tuple[int, int]:
         raise CrosswalkError("Non-substantive value cannot carry facts")
     if meaning == "ambiguous" and "establishes" in facts.values():
         raise CrosswalkError("Ambiguous value cannot establish a fact")
-    supported_facts(row, value)
+    _supported_facts(row, value)
     return bounds
 
 
 def validate_row(row: dict) -> None:
-    """Reject undeclared fields, overlapping codes and unsupported meanings."""
+    """Reject undeclared fields, overlapping codes and unsupported meanings.
+
+    A row that passes isn't pinned yet, so adjudicate_code still refuses it.
+    """
+    _plain(row)
     _keys(row, _ROW_KEYS, "row")
     _context(row)
     _field(row, row=True)
     for key in ("row_id", "frame", "frame_text", "universe"):
         _text(row[key], key)
+    _check_worker(row)
     _positive_integer(row["codebook_page"], "codebook page")
     if row["question"] is not None:
         _text(row["question"], "question")
@@ -779,8 +914,35 @@ def _pin(pin: dict, *, suffix: str) -> None:
         raise CrosswalkError("Invalid source SHA-256")
 
 
+def _digest(metadata: dict) -> str:
+    """Hash plain metadata as JSON, whatever order its keys come in."""
+    text = json.dumps(metadata, sort_keys=True)
+    return hashlib.sha256(text.encode("ascii")).hexdigest()
+
+
+def _require_pinned(registry: dict) -> None:
+    if _digest(registry) != _WAVE_PINS.get(registry["wave"]):
+        raise CrosswalkError("Wave metadata differs from its pin")
+
+
+@lru_cache(maxsize=1)
+def _pinned_rows() -> frozenset[str]:
+    """Hash every row of every pinned wave."""
+    return frozenset(
+        _digest(row)
+        for wave in _WAVE_PINS
+        for row in wave_registry(wave)["rows"]
+    )
+
+
+def _require_pinned_row(row: dict) -> None:
+    if _digest(row) not in _pinned_rows():
+        raise CrosswalkError("Row differs from every pinned row")
+
+
 def validate_registry(registry: dict) -> None:
-    """Validate the closed metadata schema without opening any source."""
+    """Validate the closed metadata schema, then compare it with its pin."""
+    _plain(registry)
     _keys(registry, _WAVE_KEYS, "wave")
     if registry["schema_version"] != SCHEMA_VERSION:
         raise CrosswalkError("Unknown schema version")
@@ -818,6 +980,7 @@ def validate_registry(registry: dict) -> None:
             raise CrosswalkError("Field exceeds registered record width")
     if not contexts:
         raise CrosswalkError("Wave has no covered items or absences")
+    _require_pinned(registry)
 
 
 def _directory(directory: Path | None) -> Path:
@@ -841,7 +1004,7 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict:
 
 
 def wave_registry(wave: int, directory: Path | None = None) -> dict:
-    """Load one registered wave as a fresh, validated JSON object."""
+    """Load one registered wave as a fresh, validated, pinned object."""
     if type(wave) is not int:
         raise CrosswalkError("Wave must be an integer")
     path = _directory(directory) / f"wave{wave:04d}.json"
@@ -950,11 +1113,12 @@ def _setup_fields(text: str) -> tuple[dict, dict]:
 
     Other commands can end a program, hold inline data or run text only
     under a condition. An abbreviated name can relabel a field. So every
-    command outside _COMMANDS refuses, as does one out of order.
+    command outside _COMMANDS refuses, and so does a setup that lacks one
+    of them, repeats one or changes their order.
     """
     layout = {}
     labels = {}
-    remaining = list(_COMMANDS)
+    due = iter(_COMMANDS)
     for statement in _setup_statements(text):
         if _COMMENT.match(statement):
             continue
@@ -962,9 +1126,8 @@ def _setup_fields(text: str) -> tuple[dict, dict]:
         if command is None:
             raise CrosswalkError("Unsupported setup command")
         name = " ".join(command[0].upper().split())
-        if name not in remaining:
-            raise CrosswalkError("Repeated or misplaced setup command")
-        del remaining[: remaining.index(name) + 1]
+        if name != next(due, None):
+            raise CrosswalkError("Misplaced setup command")
         data = name == "DATA LIST"
         if data:
             header = _LAYOUT_HEADER.match(statement, command.end())
@@ -973,8 +1136,6 @@ def _setup_fields(text: str) -> tuple[dict, dict]:
             pos = header.end()
             pattern, fields = _LAYOUT, layout
         elif name == "VARIABLE LABELS":
-            if not layout:
-                raise CrosswalkError("Setup labels precede DATA LIST")
             pos = command.end()
             pattern, fields = _LABEL, labels
         else:
@@ -996,6 +1157,8 @@ def _setup_fields(text: str) -> tuple[dict, dict]:
                     literal[0] * 2, literal[0]
                 )
             pos = declaration.end()
+    if next(due, None) is not None:
+        raise CrosswalkError("Missing setup command")
     return layout, labels
 
 
@@ -1037,9 +1200,11 @@ def adjudicate_code(row: dict, token: bytes) -> dict:
     """Keep an exact token beside its explicit, single source disposition.
 
     Parsing an ASCII numeric projection does not change the returned bytes.
-    Blanks, absent codes and any explicitly unverified value always refuse.
+    Blanks, absent codes and any explicitly unverified value always refuse,
+    and so does any row that differs from the pinned metadata.
     """
     validate_row(row)
+    _require_pinned_row(row)
     if type(token) is not bytes or len(token) != row["end"] - row["start"] + 1:
         raise CrosswalkError("Raw token width/type differs from registry")
     if not _TOKEN.fullmatch(token):
@@ -1057,7 +1222,7 @@ def adjudicate_code(row: dict, token: bytes) -> dict:
     value = matches[0]
     if value["disposition"] == "unverified":
         raise CrosswalkError("Unverified value code refuses adjudication")
-    supported = supported_facts(row, value)
+    supported = _supported_facts(row, value)
     result = {
         "row_id": row["row_id"],
         "raw_token": token,

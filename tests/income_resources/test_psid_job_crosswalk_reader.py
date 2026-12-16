@@ -12,6 +12,7 @@ import hashlib
 import json
 from dataclasses import FrozenInstanceError, fields, replace
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from hypothesis import HealthCheck, example, given, settings
@@ -27,13 +28,18 @@ from populace_dynamics.data.psid_job_crosswalk_registry import CrosswalkError
 
 INVENTED_WAVE = 1994
 INVENTED_RECORD_WIDTH = 16
-INVENTED_SETUP = b"""DATA LIST FILE = INVENTED /
+INVENTED_SETUP = b"""FILE HANDLE INVENTED / NAME = 'INVENTED' .
+DATA LIST FILE = INVENTED /
    I_ID 1 - 4
    I_HEAD 5 - 6
    I_SPOUSE 7 - 8
    I_SECOND 9 - 10
    I_STATE 11 - 12
    I_END 13 - 16
+   .
+EXECUTE .
+FORMATS
+   I_ID (F4.0)
    .
 VARIABLE LABELS
    I_ID "INVENTED family interview"
@@ -104,6 +110,20 @@ INVENTED_PROPERTY_SETTINGS = settings(
     max_examples=40,
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
+
+
+@pytest.fixture(scope="module", autouse=True)
+def INVENTED_metadata_skips_the_pins():
+    """Let invented metadata reach the checks that run before the pins.
+
+    test_psid_job_crosswalk_artifacts.py tests the pins themselves.
+    """
+    with patch.multiple(
+        "populace_dynamics.data.psid_job_crosswalk_registry",
+        _require_pinned=lambda registry: None,
+        _require_pinned_row=lambda row: None,
+    ):
+        yield
 
 
 @pytest.fixture()
@@ -599,10 +619,15 @@ def test_setup_comments_cannot_supply_columns_or_labels(
     """
 
     def declarations(prefix, first, text):
-        return f"""{prefix}DATA LIST FILE = INVENTED /
+        return f"""{prefix}FILE HANDLE INVENTED / NAME = 'INVENTED' .
+{prefix}DATA LIST FILE = INVENTED /
    I_ID 1-4
    WORK {first}-{first + 3}
    I_END 13-16
+   .
+{prefix}EXECUTE .
+{prefix}FORMATS
+   I_ID (F4.0)
    .
 {prefix}VARIABLE LABELS
    I_ID "INVENTED family interview"

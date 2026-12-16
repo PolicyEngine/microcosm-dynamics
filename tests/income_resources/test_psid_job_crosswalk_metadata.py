@@ -44,8 +44,8 @@ def _staged_setup(wave: int) -> tuple[dict, Path]:
 def _invented_record(registry: dict, family: int, seed: bytes) -> bytes:
     """Create an entirely invented record at registered column positions.
 
-    Bytes outside the registered fields also vary by position, so a slice
-    from any neighbouring column gives different bytes.
+    We vary the bytes by position and check each slice against the
+    registry's coordinates.
     """
 
     record = bytearray(
