@@ -38,15 +38,19 @@ reported year. Age must be nonnegative. An ID column of decimal integers
 sorts numerically (signed or unsigned 64-bit). Other IDs sort as nonblank
 text. Supply nonblank text for other concepts.
 
-Supply finite binary64 weights. Integer arrays and weight tokens matching
-[+-]?[0-9]+ after any translation must convert exactly. Decimal and
-exponent tokens round to the nearest binary64 value. Refuse a weight with
-a space, an underscore or a digit outside ASCII, although Python's float()
-reads them. Only replicate weights may be negative, because the Census
-Bureau subtracts group quarters estimates from population totals and lets
-negative replicate cells stand ("PUMS Accuracy of the Data (2013)",
-pp. 12-13). Census ships the nation's person records in two files, so the
-capture joins them under one header and pins the result.
+Supply finite binary64 weights. The checks below read the person weight
+after the map's codes translate it, and replicate weights as written.
+Integer arrays and tokens matching [+-]?[0-9]+ must convert exactly.
+Decimal and exponent tokens round to the nearest binary64 value, except
+that a zero written with an exponent of 10**18 or more, which Decimal
+can't hold, is refused as invalid weight text. Refuse a weight with a
+space, an underscore or a digit outside ASCII, although Python's float()
+reads them; padding left after translation gets the same refusal. Only
+replicate weights may be negative, because the Census Bureau subtracts
+group quarters estimates from population totals and lets negative
+replicate cells stand ("PUMS Accuracy of the Data (2013)", pp. 12-13).
+Census ships the nation's person records in two files, so the capture
+joins them under one header and pins the result.
 
 Pass masks and replicate estimates as lists, tuples, 1-D arrays
 or Series. Use positional booleans in canonical order for masks, with a
