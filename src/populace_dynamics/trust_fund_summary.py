@@ -253,8 +253,8 @@ def summarize_funds(
         raise SummaryTypeError(
             "supply mappings for opening reserves and targets"
         )
-    reserves = dict(opening_reserves)
-    ending = dict(targets)
+    reserves = {key: opening_reserves[key] for key in opening_reserves}
+    ending = {key: targets[key] for key in targets}
     try:
         flow_rows = tuple(flows)
         rates = tuple(interest_rates)

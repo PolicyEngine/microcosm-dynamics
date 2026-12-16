@@ -1,5 +1,6 @@
 """Check summary arithmetic on INVENTED inputs only."""
 
+from collections.abc import Mapping
 from dataclasses import FrozenInstanceError, fields, replace
 from decimal import Decimal
 from fractions import Fraction as F
@@ -246,20 +247,49 @@ def test_generators_and_single_call(convention):
 
 
 @BOTH
+@pytest.mark.parametrize(
+    "mapping,opening,target,difference",
+    (("opening_reserves", 2, 0, 2), ("targets", 0, 2, -2)),
+)
+def test_mapping_lookups(convention, mapping, opening, target, difference):
+    class Scaled(dict):
+        def __getitem__(self, key):
+            return 2 * super().__getitem__(key)
+
+        items = Mapping.items
+        values = Mapping.values
+        get = Mapping.get
+
+    # INVENTED year 0 has no flows or interest. The OASI lookup doubles 1 to 2.
+    case = invented([(0, 0, 0, 0, 1, F(0))])
+    case[mapping] = Scaled(OASI=1, DI=0)
+    oasi, di, pool = run(case, convention).period
+    for row in (oasi, pool):
+        assert row.adjusted_difference == F(difference)
+        assert row.opening_reserves == F(opening)
+        assert row.target == row.pv_target == F(target)
+    assert di.opening_reserves == di.target == di.adjusted_difference == F(0)
+
+
+@BOTH
 @pytest.mark.parametrize("stream", ("flows", "interest_rates", "denominators"))
 @pytest.mark.parametrize("mapping", ("opening_reserves", "targets"))
+@pytest.mark.parametrize("fund", FUNDS[:2])
 @pytest.mark.parametrize("replacement", (-8, F(7), 99))
-def test_snapshot_before_iteration(convention, stream, mapping, replacement):
+def test_snapshot_before_iteration(
+    convention, stream, mapping, fund, replacement
+):
     case = sample_case()
+    case["targets"]["OASI"] = 6  # Keep every replacement distinct, even F(7).
     expected = run(case, convention)
 
     def changing():
         yield case[stream][0]
-        case[mapping]["DI"] = replacement
+        case[mapping][fund] = replacement
         yield from case[stream][1:]
 
     assert run(case, convention, **{stream: changing()}) == expected
-    assert case[mapping]["DI"] == replacement
+    assert case[mapping][fund] == replacement
 
 
 @BOTH
@@ -360,6 +390,16 @@ def test_exact_integer_inputs(convention, value, field):
             dict(
                 denominators=[
                     summary.AnnualDenominator(i, 1) for i in (0, 1, 0)
+                ]
+            ),
+            summary.DuplicateDenominatorError,
+        ),
+        (
+            dict(
+                denominators=[
+                    summary.AnnualDenominator(0, 1),
+                    summary.AnnualDenominator(1, 1),
+                    summary.AnnualDenominator(0, 2),
                 ]
             ),
             summary.DuplicateDenominatorError,
@@ -699,7 +739,7 @@ def test_monotonicity(convention, case, choices, fund, step):
     year = choices.draw(
         st.integers(case["denominators"][0].year, case["last_year"])
     )
-    original = run(case, convention).period
+    original = run(case, convention)
     changes = (
         dict(flows=raise_flow(case, year, fund, "noninterest_income", step)),
         dict(flows=raise_flow(case, year, fund, "scheduled_cost", step)),
@@ -710,9 +750,17 @@ def test_monotonicity(convention, case, choices, fund, step):
         dict(targets=case["targets"] | {fund: case["targets"][fund] + step}),
         dict(denominators=raise_denominator(case, year, step)),
     )
-    trials = [run(case, convention, **change).period for change in changes]
+    trials = [run(case, convention, **change) for change in changes]
+    _, _, higher_opening, higher_target, _ = trials
+    assert higher_target.annual == original.annual
+    assert higher_target.separate_payable == original.separate_payable
+    assert higher_target.depletion_years == original.depletion_years
+    for before, after in zip(
+        original.annual, higher_opening.annual, strict=True
+    ):
+        assert values(after, ANNUAL) == values(before, ANNUAL)
     for old, income, cost, opening, target, denom in zip(
-        original, *trials, strict=True
+        original.period, *(trial.period for trial in trials), strict=True
     ):
         if old.fund in (fund, "OASDI_combined"):
             assert income.summarized_income_rate > old.summarized_income_rate
@@ -735,8 +783,15 @@ def test_monotonicity(convention, case, choices, fund, step):
         assert income.adjusted_cost_rate == old.adjusted_cost_rate
         assert cost.summarized_income_rate == old.summarized_income_rate
         assert cost.adjusted_income_rate == old.adjusted_income_rate
-        assert values(opening, UNADJUSTED) == values(old, UNADJUSTED)
-        assert opening.adjusted_cost_rate == old.adjusted_cost_rate
+        assert (
+            replace(
+                opening,
+                opening_reserves=old.opening_reserves,
+                adjusted_income_rate=old.adjusted_income_rate,
+                adjusted_difference=old.adjusted_difference,
+            )
+            == old
+        )
         assert (
             replace(
                 target,

@@ -142,24 +142,30 @@ PV gives the adjusted difference, with the sign of Bₙ − T.
 
 `tests/test_trust_fund_summary.py` uses INVENTED examples and bounded
 Hypothesis cases for both conventions and all three funds. The tests
-include periods that end before the account range does. The following
-checks use exact equality throughout.
+include periods that end before the account range does. The tests compare
+exact fractions, using equality for identities and unchanged values, and
+bounds for ranges and directions of change.
 
 1. Opening reserves plus income PV less cost PV, times end growth, equals scheduled closing reserves. `test_period_reconciliation_and_forward_calculation`
 2. Adjusted difference times denominator PV and end growth equals closing reserves less target, with all three signs. `test_period_reconciliation_and_forward_calculation`, `test_target_sign`
 3. Both differences subtract like cost rates from income rates. Their gap equals (opening reserves − target PV) / denominator PV. `test_period_reconciliation_and_forward_calculation`
 4. Annual balance subtracts cost rate from income rate, rebuilding both from account rows. `test_annual_measures_and_paths`
 5. Fund amounts, rates, balances and differences add. Denominator PV stays common. Ratios need not add. `test_additivity`, `test_shortfall_and_pooling`
-6. Each unadjusted rate lies within its annual range. Constant income shares persist. `test_period_reconciliation_and_forward_calculation`, `test_constant_shares`
-7. More income or cost raises its own rates only and moves both differences up or down respectively. More opening reserves raise adjusted income and difference. Higher targets raise adjusted cost and lower adjusted difference. Larger denominators cannot raise rates or move differences away from zero or reverse signs. More income cannot lower later ratios. `test_monotonicity`, `test_later_ratios`
+6. Each unadjusted summarized rate lies between the lowest and highest corresponding annual rates in the period. When income is a constant share of the denominator, the summarized income rate equals that share. `test_period_reconciliation_and_forward_calculation`, `test_constant_shares`
+7. `test_monotonicity` raises one input at a time. A change to one fund affects its period measures and the pooled measures. The other fund's period row stays the same.
+   - More income raises both summarized income rates and both differences, leaving both cost rates unchanged. More cost raises both cost rates and lowers both differences, leaving both income rates unchanged.
+   - Higher opening reserves raise the adjusted income rate and adjusted difference. All other period fields except opening reserves stay the same, including the income, cost and denominator present values and all unadjusted measures. Annual income rates, cost rates and balances stay the same. Reserve ratios and depletion years may change.
+   - A higher target raises the adjusted cost rate and lowers the adjusted difference. Apart from those two measures, the target and its present value, every output stays the same, including annual rows, separate payable rows and depletion years.
+   - A larger denominator in one period year raises its present value for all three funds. None of the four summarized rates increases. Neither difference moves farther from zero, and each keeps its sign, including zero.
+   - `test_later_ratios` raises income in one year. Ratios through that year stay the same. Later ratios on both paths and the separate payable ratio cannot fall where defined. Undefined ratios stay undefined.
 8. Later income, cost and denominator changes leave period measures intact. `test_after_period`
-9. Zero rates give plain sums and agreement. Constant positive rates preserve unadjusted measures across conventions but adjusted rates can differ. Varying rates can change unadjusted rates. `test_constant_rates`, `test_convention_witnesses`
+9. Zero interest gives plain sums and agreement apart from convention labels. At a constant positive interest rate, the unadjusted summarized rates and their difference agree across conventions, but adjusted rates can differ. Varying rates can change unadjusted rates. `test_constant_rates`, `test_convention_witnesses`
 10. Common scaling preserves rates, balances, differences and ratios. Scaling only denominators divides rates, balances and differences by that factor and preserves ratios. `test_scale`
 11. With zero income and interest and positive cost, paid cost equals scheduled cost times min(1, payable ratio). `test_reserves_alone`
-12. Payable ratios cover scheduled ratios, agree before first shortfall and equal zero or None immediately after any shortfall. Separate payable covers pooled scheduled where defined. `test_annual_measures_and_paths`, `test_shortfall_and_pooling`
+12. Where defined, the payable ratio is at least the scheduled ratio and equals it through the first shortfall year. In the year after a shortfall the payable ratio is zero, or `None` at zero cost. The separate payable ratio is at least the pooled scheduled ratio where defined. `test_annual_measures_and_paths`, `test_shortfall_and_pooling`
 13. Every defined measure has exact Fraction type. Only zero costs yield undefined ratios. `test_period_reconciliation_and_forward_calculation`, `test_annual_measures_and_paths`
-14. One accounts call accepts generators. Neither mapping changes the result when any iterable mutates it. `test_generators_and_single_call`, `test_snapshot_before_iteration`
-15. The module rejects missing and invalid inputs by name and propagates all accounts errors. `test_required_inputs`, `test_exact_integer_inputs`, `test_summary_errors`, `test_account_errors_pass_through`
+14. Generator inputs give the same result in one accounts call. The summary uses each mapping's public lookups. Changing either fund's opening reserves or target during any input stream leaves the result unchanged. `test_generators_and_single_call`, `test_mapping_lookups`, `test_snapshot_before_iteration`
+15. The tests check the error type for missing and invalid inputs and for errors from the accounts. A repeated denominator year raises `DuplicateDenominatorError` whether the amounts agree or conflict. `test_required_inputs`, `test_exact_integer_inputs`, `test_summary_errors`, `test_account_errors_pass_through`
 16. Repetition and independent input permutations preserve results. `test_determinism_and_order`
 17. A forward calculation from raw inputs reproduces every period field. `test_period_reconciliation_and_forward_calculation`, `forward_period`
 
