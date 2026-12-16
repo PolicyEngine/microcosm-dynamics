@@ -661,6 +661,8 @@ SERVICE_FACTS = [fact for fact in registry.FACTS if fact != "federal_service"]
         "Q1. What is your father's main occupation?",
         "Q1. What kind of business did you turn down?",
         "Q1. INVENTED statement without a question mark",
+        # With no question ID either, only the missing question stops this.
+        "INVENTED statement without a question mark",
         "Q1. What is your main occupation? Q2. Which job did you refuse?",
         "Q1. What kind of business is that in? Q2. Did you take it?",
     ],
