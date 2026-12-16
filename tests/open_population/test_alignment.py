@@ -371,6 +371,25 @@ def test_order_company_and_independent_storage(case, data):
         assert_frame_equal(getattr(result, name), expected)
 
 
+def test_zero_contribution_units_never_switch():
+    frame = _units(
+        (1, "a", 5, 3, 1, 0),
+        (2, "a", 5, 0, 0.5, 0.4),
+        (3, "a", 5, 0, 0.9, 0.95),
+        (4, "a", 5, 3, 0.5, 0.9),
+    )
+    for total, switched in [(0, 1), (6, 4)]:
+        displaced = _select(frame, _target(total)).displaced
+        assert displaced.unit_id.tolist() == [switched]
+
+
+def test_cells_follow_label_order_not_target_or_unit_order():
+    frame = _units((1, "b", 5, 3, 1, 0), (2, "a", 5, 3, 1, 0))
+    for targets in [(), (_target(3, "b"), _target(3, "a"))]:
+        cells = _select(frame, *targets).cells
+        assert cells.stratum.tolist() == ["a", "b"]
+
+
 def test_midpoint_prefers_the_unaligned_prefix_and_never_searches_subsets():
     # The second unit alone hits the target but ranks below the first.
     for p, u, expected in [(1, 0, [True, False]), (0.5, 0.5, [False, False])]:
