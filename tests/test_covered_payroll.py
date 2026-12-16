@@ -732,6 +732,24 @@ def test_annual_cap_by_year():
     assert [row.weighted_taxable_payroll for row in annual] == [1, 2]
 
 
+def test_annual_missing_parameters_empty_mapping():
+    source = person([component(2, "covered_wage")], year=2030)
+    with pytest.raises(PayrollInputError, match=r"\b2030\b"):
+        build_annual_payroll([source], {})
+
+
+def test_annual_missing_parameters_before_computation(monkeypatch):
+    first = person([component(2, "covered_wage")], year=2030)
+    people = [first, replace(first, year=2031)]
+    compute = Mock(wraps=compute_person_year)
+    monkeypatch.setattr(
+        "populace_dynamics.covered_payroll.compute_person_year", compute
+    )
+    with pytest.raises(PayrollInputError, match=r"\b2031\b"):
+        build_annual_payroll(people, {2030: invented_parameters()})
+    compute.assert_not_called()
+
+
 def test_annual_self_employment_only():
     # INVENTED: 1/2 * 40000 * 1/10 * 3/2 = 3000 contribution cents.
     source = person(

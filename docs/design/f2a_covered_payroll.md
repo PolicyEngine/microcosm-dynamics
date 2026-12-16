@@ -40,7 +40,9 @@ The standard-library module `populace_dynamics.covered_payroll` exposes:
   carry flag. `compute_person_year(person, parameters)` returns `PersonPayroll`.
 - `build_annual_payroll(people, parameters_by_year)`: returns an immutable tuple
   of `AnnualPayroll` rows sorted by year, rejects duplicate person-years and
-  requires a parameter entry for every observed year. It emits no missing year.
+  requires a parameter entry for every observed year. If any entries are
+  missing, it raises `PayrollInputError` before computing any row and lists
+  the missing years in ascending order. It emits no missing year.
 - `report_payroll(row)`: the sole float boundary; returns a flat dictionary
   with money in dollars, rational counts/weights/probabilities as binary64,
   and unchanged identifiers, years, booleans and integer person-year counts.
@@ -51,6 +53,8 @@ refuses any covered-self-employment probability on negative church income,
 because that unit represents gross church employee income without deductions.
 The module rebuilds each fraction from plain integers and refuses substitutes
 for its input types.
+It accepts `str` subclasses such as NumPy strings and `StrEnum` members and
+stores each text input as a plain `str`.
 
 ## Channels and units
 
@@ -96,9 +100,10 @@ The supplied statute texts establish these rules:
 1. 26 U.S.C. 1402(a) aggregates covered ordinary self-employment gains and
    losses. They never offset covered wages. Classification and any special
    elective or deemed earnings concepts must already be resolved upstream.
-2. Section 1402(a)(12) deducts half the sum of the basic 1401(a) and (b)(1)
-   rates from each unit's aggregate. Section 1402(b)(2) excludes the resulting
-   net earnings only when they are strictly below the supplied threshold.
+2. Under section 1402(a)(12), the deduction equals each unit's aggregate
+   multiplied by half the sum of the basic 1401(a) and (b)(1) rates.
+   Section 1402(b)(2) excludes the resulting net earnings only when they are
+   strictly below the supplied threshold.
 3. Section 1402(j)(1) keeps church employee gross income apart from other net
    earnings. Paragraph (2) applies its own threshold; paragraph (3) still
    allows the (a)(12) deduction. The module applies that deduction before the
