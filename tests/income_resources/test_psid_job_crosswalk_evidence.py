@@ -305,6 +305,89 @@ def test_builders_read_their_own_copies_of_registries_and_sources():
     assert report == expected
 
 
+class INVENTED_EqualText(str):
+    """Compare equal to anything."""
+
+    def __eq__(self, other):
+        return True
+
+    __hash__ = str.__hash__
+
+
+def INVENTED_equal_text(table):
+    table["schema_version"] = INVENTED_EqualText("INVENTED")
+
+
+def INVENTED_float_wave(table):
+    source = table["registry_sources"][0]
+    source["wave"] = float(source["wave"])
+
+
+def INVENTED_object_wave(table):
+    table["registry_sources"][0]["wave"] = object()
+
+
+def INVENTED_looped_wave(table):
+    loop = []
+    loop.append(loop)
+    table["registry_sources"][0]["wave"] = loop
+
+
+def INVENTED_deep_wave(table):
+    deep = []
+    for _ in range(200_000):
+        deep = [deep]
+    table["registry_sources"][0]["wave"] = deep
+
+
+@pytest.mark.parametrize(
+    ("swap", "message"),
+    [
+        (INVENTED_equal_text, "differ"),
+        (INVENTED_float_wave, "plain JSON"),
+        (INVENTED_object_wave, "plain JSON"),
+        (INVENTED_looped_wave, "plain JSON"),
+        (INVENTED_deep_wave, "plain JSON"),
+    ],
+)
+def test_validators_compare_only_plain_copies(swap, message):
+    """A value swapped in after the type check can't pass as equal."""
+    registries = [INVENTED_REGISTRY]
+    check = evidence._plain
+    cases = (
+        (
+            evidence.validate_fact_evidence,
+            evidence.build_fact_evidence(registries),
+        ),
+        (
+            evidence.validate_frame_capabilities,
+            evidence.build_frame_capabilities(registries),
+        ),
+        (
+            lambda table, registries: evidence.validate_differential(
+                table, registries, []
+            ),
+            evidence.build_differential(registries, []),
+        ),
+    )
+    for validate, table in cases:
+
+        def swap_after_the_check(value, *args, table=table):
+            check(value, *args)
+            if value is table:
+                swap(table)
+
+        with (
+            patch.object(evidence, "_plain", swap_after_the_check),
+            patch(
+                "populace_dynamics.data.psid_job_crosswalk_registry._plain",
+                swap_after_the_check,
+            ),
+        ):
+            with pytest.raises(CrosswalkError, match=message):
+                validate(table, registries)
+
+
 def test_a_table_that_holds_itself_refuses():
     registries = [INVENTED_REGISTRY]
     table = evidence.build_fact_evidence(registries)

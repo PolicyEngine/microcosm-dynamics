@@ -998,6 +998,31 @@ def test_adjudication_reads_its_own_copy_of_the_row():
     assert result["source_text"] == "Employee"
 
 
+def test_validators_check_their_own_copies():
+    """An edit to the caller's object after the copy can't change a check."""
+    keys = registry._keys
+    cases = (
+        (registry.validate_row, deepcopy(INVENTED_ROW), "codebook_page", 0),
+        (
+            registry.validate_registry,
+            deepcopy(INVENTED_REGISTRY),
+            "schema_version",
+            "INVENTED",
+        ),
+    )
+    for validate, caller, field, edited in cases:
+
+        def edit_after_the_copy(
+            value, *args, caller=caller, field=field, edited=edited
+        ):
+            caller[field] = edited
+            keys(value, *args)
+
+        with patch.object(registry, "_keys", edit_after_the_copy):
+            validate(caller)
+        assert caller[field] == edited
+
+
 def test_setup_check_needs_a_plain_text_path(tmp_path):
     class INVENTED_Path(str):
         pass

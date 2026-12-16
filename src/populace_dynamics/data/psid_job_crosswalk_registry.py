@@ -291,9 +291,16 @@ def _private_copy(value: Any) -> Any:
 
     A callback, a later read or another thread can change a caller's object
     after a check, so the public functions check and use only this copy.
+    Another thread can also change the object between the first check and
+    the copy, so the copy is checked again.
     """
     _plain(value)
-    return json.loads(json.dumps(value))
+    try:
+        copy = json.loads(json.dumps(value))
+    except (TypeError, ValueError, RecursionError) as error:
+        raise CrosswalkError("Expected plain JSON metadata") from error
+    _plain(copy)
+    return copy
 
 
 def _keys(value: Any, expected: frozenset[str], context: str) -> None:
@@ -900,7 +907,7 @@ def validate_row(row: dict) -> None:
 
     A row that passes isn't pinned yet, so adjudicate_code still refuses it.
     """
-    _plain(row)
+    row = _private_copy(row)
     _keys(row, _ROW_KEYS, "row")
     _context(row)
     _field(row, row=True)
@@ -968,7 +975,7 @@ def _require_pinned_row(row: dict) -> None:
 
 def validate_registry(registry: dict) -> None:
     """Validate the closed metadata schema, then compare it with its pin."""
-    _plain(registry)
+    registry = _private_copy(registry)
     _keys(registry, _WAVE_KEYS, "wave")
     if registry["schema_version"] != SCHEMA_VERSION:
         raise CrosswalkError("Unknown schema version")

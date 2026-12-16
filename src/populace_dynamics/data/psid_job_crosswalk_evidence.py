@@ -151,9 +151,8 @@ def _case(row: dict, value: dict) -> dict:
 
 
 def _same(actual: dict, expected: dict) -> bool:
-    """Compare a caller's table with a rebuilt one, if it's plain JSON."""
-    _plain(actual)
-    return actual == expected
+    """Compare a private copy of a caller's table with a rebuilt one."""
+    return _private_copy(actual) == expected
 
 
 def build_fact_evidence(registries: Iterable[dict]) -> dict:
