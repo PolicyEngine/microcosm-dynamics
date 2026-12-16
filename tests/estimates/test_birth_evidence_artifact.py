@@ -67,6 +67,8 @@ def test_reducer_input_identity_matches_reviewed_branch():
 def test_post_review_sources_are_outside_historical_reducer_identity():
     assert reducer.POST_REVIEW_SOURCE_EXCLUSIONS == (
         Path("src/populace_dynamics/artifacts.py"),
+        Path("src/populace_dynamics/section86.py"),
+        Path("src/populace_dynamics/tax_on_benefits.py"),
         Path("src/populace_dynamics/data/asec_firm_size.py"),
         Path("src/populace_dynamics/data/sipp_jobs.py"),
         Path("src/populace_dynamics/firms/banding.py"),
@@ -105,6 +107,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/open_population/events.py"),
         Path("src/populace_dynamics/open_population/exits.py"),
         Path("src/populace_dynamics/open_population/births.py"),
+        Path("src/populace_dynamics/open_population/acs_reader.py"),
         Path("src/populace_dynamics/open_population/schedule.py"),
         Path("src/populace_dynamics/open_population/harness.py"),
         Path("src/populace_dynamics/open_population/gates.py"),
@@ -153,6 +156,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/uniform_cut_track_u/runner.py"),
         Path("src/populace_dynamics/ss/statutory_aime.py"),
         Path("src/populace_dynamics/ss/statutory_delayed_credit.py"),
+        Path("src/populace_dynamics/trust_fund_accounts.py"),
         Path("src/populace_dynamics/min_benefit_track_m/__init__.py"),
         Path("src/populace_dynamics/min_benefit_track_m/coverage.py"),
         Path("src/populace_dynamics/min_benefit_track_m/policy.py"),
@@ -227,6 +231,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("scripts/u2_u1_differential.py"),
         Path("src/populace_dynamics/bridge/__init__.py"),
         Path("src/populace_dynamics/bridge/policyengine_us.py"),
+        Path("src/populace_dynamics/bridge/policyengine_us_named.py"),
         Path("src/populace_dynamics/bridge/depletion_cut.py"),
         Path("src/populace_dynamics/bridge/depletion_cut_population.py"),
         Path("src/populace_dynamics/bridge/depletion_cut_population_child.py"),
@@ -302,6 +307,15 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/income_resources/coverage_rules.py"),
         Path("src/populace_dynamics/data/sipp_income.py"),
         Path("src/populace_dynamics/data/sipp_income_registry.py"),
+        Path("src/populace_dynamics/acola_track/__init__.py"),
+        Path("src/populace_dynamics/acola_track/config.py"),
+        Path("src/populace_dynamics/acola_track/nulls.py"),
+        Path("src/populace_dynamics/acola_track/runner.py"),
+        Path("src/populace_dynamics/acola_track/statistics.py"),
+        Path(
+            "src/populace_dynamics/income_resources/ssi/parameter_evidence.py"
+        ),
+        Path("src/populace_dynamics/income_resources/ssi/parameters.py"),
         Path("src/populace_dynamics/income_resources/contribution_limits.py"),
         Path("src/populace_dynamics/income_resources/early_distribution.py"),
         Path("src/populace_dynamics/income_resources/pension_cola.py"),
@@ -614,6 +628,8 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "populace_dynamics.income_resources.ssi._child",
         "populace_dynamics.income_resources.ssi.contract",
         "populace_dynamics.income_resources.ssi.dataset_worker",
+        "populace_dynamics.income_resources.ssi.parameter_evidence",
+        "populace_dynamics.income_resources.ssi.parameters",
         "populace_dynamics.income_resources.ssi.pinning",
         "populace_dynamics.income_resources.ssi.records",
         "populace_dynamics.income_resources.ssi.runner",
@@ -777,6 +793,15 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "the opt-in Track A assembly became reachable from the "
         f"birth-evidence reducer: {sorted(track_a_modules & reachable)}"
     )
+    acola_modules = {"populace_dynamics.acola_track"} | {
+        f"populace_dynamics.acola_track.{name}"
+        for name in ("config", "nulls", "runner", "statistics")
+    }
+    assert acola_modules.issubset(module_paths)
+    assert acola_modules.isdisjoint(reachable), (
+        "the opt-in Registration 18 assembly became reachable from the "
+        f"birth-evidence reducer: {sorted(acola_modules & reachable)}"
+    )
     fra68_modules = {"populace_dynamics.fra68_track"} | {
         f"populace_dynamics.fra68_track.{name}"
         for name in ("benefits", "config", "reform", "runner")
@@ -802,6 +827,11 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
     assert track_u_modules.isdisjoint(reachable), (
         "the opt-in Track U layer became reachable from the "
         f"birth-evidence reducer: {sorted(track_u_modules & reachable)}"
+    )
+    assert "populace_dynamics.trust_fund_accounts" in module_paths
+    assert "populace_dynamics.trust_fund_accounts" not in reachable, (
+        "the opt-in F4 trust-fund-accounts module became reachable "
+        "from the birth-evidence reducer"
     )
     statutory_ss_modules = {
         "populace_dynamics.ss.statutory_aime",
