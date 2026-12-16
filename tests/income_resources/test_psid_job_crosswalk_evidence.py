@@ -366,6 +366,27 @@ def test_sought_occupation_does_not_establish_service_performed(role):
     assert sought["job_attachment"] == "prospective_job_sought"
 
 
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is your main occupation, or the one you want?",
+        "If you could choose, what do you do when you work?",
+        "What is your main occupation? What kind of work did you do for fun?",
+    ],
+)
+def test_service_needs_every_question_to_be_a_whole_work_question(question):
+    candidate = deepcopy(INVENTED_REGISTRY)
+    occupation = candidate["rows"][1]
+    service = {"domestic_service": "establishes"}
+    assert adjudicate_code(occupation, b"001")["facts"] == service
+    occupation["frame_text"] = "Q1. " + question
+    service = {"domestic_service": "candidate_only"}
+    assert adjudicate_code(occupation, b"001")["facts"] == service
+    table = evidence.build_fact_evidence([candidate])
+    result = INVENTED_fact(table, "domestic_service")
+    assert result["status"] == "awaiting_ce2" and result["candidates"]
+
+
 def test_merged_question_gives_every_code_an_unresolved_attachment():
     """One 1969 field covers a main job, a job sought and a last job."""
     candidate = deepcopy(INVENTED_REGISTRY)

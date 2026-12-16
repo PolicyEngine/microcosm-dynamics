@@ -1006,6 +1006,14 @@ def test_ambiguous_layout_refuses(tmp_path, extra):
         INVENTED_verify_source(tmp_path, source)
 
 
+def test_label_declared_twice_in_one_command_refuses(tmp_path):
+    source = INVENTED_SETUP.removesuffix(b"  .\n")
+    INVENTED_verify_source(tmp_path, source + b"  .\n")
+    source += b"  WORK 'INVENTED changed'\n  .\n"
+    with pytest.raises(registry.CrosswalkError, match="Duplicate setup"):
+        INVENTED_verify_source(tmp_path, source)
+
+
 @pytest.mark.parametrize(
     "suffix,reason",
     [
