@@ -5,11 +5,12 @@
 The engine rolls caller-supplied annual flows forward. It reads no files,
 projects no flows and imports only the standard library. All fixtures are
 INVENTED. The engine makes no population, national-total, calibration or
-projection claim and describes no actual fund or year. This implements the
-accounting-conformance scope in the supplied design extract, line 375.
-Lines 930–932 limit publication to invented-flow tests and a later arithmetic
-replication; this change publishes only invented-flow tests. It publishes no
-long-horizon financing estimate and makes no admission claim.
+projection claim and describes no actual fund or year. It implements the
+accounting-conformance scope that the [design](mortality_groups_financing.md)
+sets for F4 in section 3.2. Until F5 is admitted, rule F of the design's kill
+criteria (section 8) lets F4's accounts publish only invented-flow tests and an
+arithmetic replication. This change publishes only invented-flow tests. It
+publishes no long-horizon financing estimate and makes no admission claim.
 
 Summarized rates, trust-fund ratios, the actuarial balance and any definition
 “as the Trustees Report defines” remain out of scope. A later change needs a
@@ -131,7 +132,7 @@ years. A later source-based definition may replace this choice.
 
 ## Statutory context and choices
 
-The supplied plain text of 42 U.S.C. 401 provides the legal context:
+The text of 42 U.S.C. 401 provides the legal context:
 
 - Subsection (a) creates the OASI trust fund and specifies amounts credited
   to it. The caller supplies its income; the engine derives no tax flow.
@@ -144,8 +145,9 @@ The supplied plain text of 42 U.S.C. 401 provides the legal context:
   this note claims neither as a Trustees method and models no securities.
 - Subsection (f) credits interest and redemption or sale proceeds to the
   fund holding the obligations, respectively. The separate paths credit
-  interest to each originating account. The engine models no securities transactions; callers must avoid treating
-  redemption of existing principal as new income.
+  interest to each originating account. The engine models no securities
+  transactions; callers must avoid treating redemption of existing principal as
+  new income.
 - Subsection (h) directs specified disability benefits to DI and the other
   covered benefits to OASI. The separate payable accounts respect fund
   separation. `OASDI_combined` is an analytical pooling scenario, not an
