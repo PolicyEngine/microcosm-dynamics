@@ -1356,6 +1356,31 @@ def test_birthless_year_must_preserve_known_parity(initial):
         )
 
 
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        ("drop", "missing incumbent person_id 4"),
+        ("add", "unexpected child person_id 900"),
+    ],
+)
+def test_birthless_year_names_a_dropped_or_added_person(edit, message):
+    """Name the person a birthless year's materializer drops or adds."""
+    frame = _roster((4, 17))
+    frame["sex"] = "male"
+
+    def change(updated, births, *args):
+        assert births.empty
+        if edit == "drop":
+            return updated[updated.person_id != 4]
+        added = updated.iloc[[1]].assign(person_id=900)
+        return pd.concat([updated, added], ignore_index=True)
+
+    with pytest.raises(AccountingIdentityError, match=message):
+        _step(draws=_unexpected, materialize=change)(
+            frame, _context(frame), _marital(), None
+        )
+
+
 @settings(max_examples=12, deadline=None, derandomize=True)
 @given(parity=st.integers(4, 30))
 def test_parity_keeps_counting_above_the_probability_cap(parity):
@@ -2368,6 +2393,27 @@ def test_empty_gate_accepts_any_id_count_and_link_storage(mode, dtype):
         assert set(roster[counts].dtypes.astype(str)) == {"Int64"}
     for period in run.accounting.periods:
         assert period.weight_residual == period.count_residual == 0
+
+
+@pytest.mark.parametrize("mode", ["direct", "registry"])
+@pytest.mark.parametrize("dtype", ["float64", "boolean", "string", "uint64"])
+def test_empty_roster_may_come_back_with_any_count_and_link_storage(
+    mode, dtype
+):
+    """Convert, not refuse, empty counts and links the materializer recasts."""
+    counts = [PARITY_COLUMN, "birth_order", "parent_person_id"]
+    frame = _roster(())
+    frame[counts] = None
+    frame = frame.astype(dict.fromkeys(counts, "Int64"))
+
+    def recast(roster, *args):
+        return roster.astype(dict.fromkeys(counts, dtype))
+
+    run = _gate(frame, mode, years=2, draws=_unexpected, materialize=recast)
+    assert not run.events
+    for roster in run.projection.slices[1:]:
+        assert roster.empty and roster.person_id.dtype == pd.Int64Dtype()
+        assert set(roster[counts].dtypes.astype(str)) == {"Int64"}
 
 
 @example(name=SECOND_PARENT_COLUMN, row=1, value=0, born=True)
