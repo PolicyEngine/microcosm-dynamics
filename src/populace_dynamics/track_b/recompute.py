@@ -622,11 +622,12 @@ def _colas(
     return tuple(values)
 
 
-# RS 00601.122 A: SSA set the December 1999 COLA at 2.4%, paid every
-# benefit before July 2001 on it, and raised it to the corrected 2.5% from
-# July 2001. RS 00605.501 A takes the $1 test "after considering all
-# applicable COLAs up to the effective date", so a recomputation effective
-# from December 1999 through June 2001 is tested on the 2.4% then paid.
+# RS 00601.122 A, B: SSA set the December 1999 COLA at 2.4% and paid it at
+# that rate through June 2001. From July 2001 it paid the corrected 2.5% on
+# benefits with an eligibility year before 2000. RS 00605.501 A takes the
+# $1 test "after considering all applicable COLAs up to the effective
+# date", so a recomputation effective from December 1999 through June 2001
+# is tested on the 2.4% then paid.
 # ``december_cola_percent`` holds the rates SSA applies from July 2001, so
 # only its corrected 2.5% is swapped; an invented rate stands as given.
 _DECEMBER_1999_COLA_AS_PAID = Fraction(24, 10)
