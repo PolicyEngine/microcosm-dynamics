@@ -19,15 +19,10 @@ import pytest
 from tests.track_b_gross_benefit_support import source_text
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = (
-    "gross_benefits.py",
-    "ret_ledger.py",
-    "ret_grace.py",
-    "arf.py",
-    # These two hold no marker yet. One added there needs its id below.
-    "recompute.py",
-    "ret_params.py",
-)
+MODULES = ("gross_benefits.py", "ret_ledger.py", "ret_grace.py", "arf.py")
+#: Payment modules that hold no marker. Logging a reading in one of them
+#: means moving it to ``MODULES``.
+UNMARKED = ("recompute.py", "ret_params.py")
 NOTES = {
     "G": "track_b_g_gross_benefits.md",
     "R2": "track_b_r2_ret_ledger.md",
@@ -67,22 +62,23 @@ READINGS = {
     },
 }
 ID = r"us:oasdi-[a-z0-9]+(?:-[a-z0-9]+)*"
-MARKER = re.compile(rf"# Source conflict ({ID})(?![\w-])")
-#: What a marker holds once each, in any case, spacing or line wrapping:
-#: the words "source conflict", and a reading's id. The modules may hold
-#: neither outside a marker, so a misspelled marker fails even where a
-#: second marker names the same reading.
-WORDS = re.compile(r"sources?[\s#_-]*conflict", re.IGNORECASE)
-ANY_ID = re.compile(r"us[\s:_-]{0,3}oasdi|oasdi-", re.IGNORECASE)
-WHOLE_ID = re.compile(rf"(?<![\w-]){ID}(?![\w-])")
-#: "Needs Max's judgment" at the start of a paragraph, or of a line that
-#: starts with markup or a number. A wrapped line of prose can start with
-#: the phrase without opening an item.
-OPEN_ITEM = re.compile(
-    r"(?:\A|\n[ \t]*\n|\n(?=[ \t]*[^\sA-Za-z]))"
-    r"[\W\d_]*needs max\Ws judge?ment",
+#: A marker's id ends at a colon, whitespace or the end of the file.
+MARKER = re.compile(rf"# Source conflict ({ID})(?=:|\s|$)")
+#: What no module may hold outside a marker, in any case, spacing or line
+#: wrapping: the words "source conflict", or a reading's id, with or
+#: without its "us:". So a misspelled marker fails even where a second
+#: marker names the same reading.
+STRAY = re.compile(
+    r"(?<![A-Za-z])sources?[\s#_-]*conflict"
+    r"|(?<![A-Za-z0-9])us[\s:_-]{0,3}oasdi"
+    r"|(?<![A-Za-z0-9])oasdi(?:-[A-Za-z0-9]+){2}",
     re.IGNORECASE,
 )
+WHOLE_ID = re.compile(rf"(?<![A-Za-z0-9_-]){ID}(?![A-Za-z0-9_-])")
+#: A line of prose: it starts with a letter and holds no table cell.
+PROSE = re.compile(r"\s*[A-Za-z][^|]*")
+#: The phrase that opens a judgment item, after any markup or number.
+PHRASE = re.compile(r"[\W\d_]*needs\W+max\Ws\W+judge?ment", re.IGNORECASE)
 
 
 def _note(name):
@@ -90,15 +86,31 @@ def _note(name):
     return path.read_text(encoding="utf-8")
 
 
+def _open_items(text):
+    """The lines of a note that open an item with the ``PHRASE``.
+
+    A line of prose right below another continues it, so it opens nothing.
+    Every other line can open an item. The phrase can wrap, so it can take
+    three lines.
+    """
+    lines = text.splitlines()
+    return [
+        line
+        for k, line in enumerate(lines)
+        if PHRASE.match("\n".join(lines[k : k + 3]))
+        and not (k and PROSE.fullmatch(lines[k - 1]) and PROSE.fullmatch(line))
+    ]
+
+
 def test_the_markers_are_the_logged_readings():
     marked = set()
-    for name in MODULES:
+    for name in MODULES + UNMARKED:
         path = ROOT / "src" / "populace_dynamics" / "track_b" / name
         text = path.read_text(encoding="utf-8")
-        found = MARKER.findall(text)
-        assert len(WORDS.findall(text)) == len(found), name
-        assert len(ANY_ID.findall(text)) == len(found), name
-        marked.update(found)
+        assert not STRAY.search(MARKER.sub("", text)), name
+        found = set(MARKER.findall(text))
+        assert not (found and name in UNMARKED), name
+        marked |= found
     assert marked == set().union(*READINGS.values())
 
 
@@ -106,15 +118,34 @@ def test_the_markers_are_the_logged_readings():
 def test_each_note_names_its_readings_and_leaves_none_open(name):
     text = _note(name)
     assert READINGS[name] <= set(WHOLE_ID.findall(text))
-    assert not OPEN_ITEM.search(text)
+    assert not _open_items(text)
 
 
-def test_an_open_item_is_a_block_that_starts_with_the_phrase():
-    for opening in ("## ", "- ", "3. ", "| ", "> ", "**", ""):
-        text = f"Some text.\n\n{opening}Needs Max's judgment: a rate.\n"
-        assert OPEN_ITEM.search(text), opening
-    assert OPEN_ITEM.search("Some text.\n- Needs Max\u2019s judgement\n")
-    assert not OPEN_ITEM.search("The earlier\nNeeds Max's judgment items.\n")
+def test_an_open_item_starts_a_block_with_the_phrase():
+    phrase = "Needs Max's judgment"
+    for markup in ("## ", "- ", "3. ", "| ", "> ", "**"):
+        for above in ("Some text.\n\n", "Some text.\n"):
+            assert _open_items(f"{above}{markup}{phrase}: a rate."), markup
+    for text in (
+        f"{phrase}: a rate.",
+        f"Some text.\n\n{phrase}: a rate.",
+        f"## Rate\n{phrase}: a rate.",
+        f"Rate | Decision\n{phrase} | open",
+        "- Needs Max's\n  judgment: a rate.",
+        "Some text.\n\nNeeds Max\u2019s judgement: a rate.",
+    ):
+        assert _open_items(text), text
+    assert not _open_items(f"The earlier\n{phrase} items stay.")
+    assert not _open_items(f"The earlier {phrase} items stay.")
+
+
+def test_a_comment_can_use_a_marker_word_without_a_marker():
+    for text in (
+        "# No resource conflicts.",
+        "# OASDI-covered earnings.",
+        "# Insured status: OASDI",
+    ):
+        assert not STRAY.search(text), text
 
 
 STATUTE_QUOTES = (
@@ -137,7 +168,7 @@ STATUTE_QUOTES = (
     "(D) the month in which such child dies, or marries,",
     "but subject to subsection (s), not be terminated by reason of such "
     "marriage.",
-    # 402(e)(1): a widow(er) entitled before 60 ends at the termination month.
+    # 402(e)(1): the termination month of a widow(er) entitled before 60.
     "if she became entitled to such benefits before she attained age 60",
     "the termination month for any individual shall be the third month "
     "following the month in which her disability ceases;",
