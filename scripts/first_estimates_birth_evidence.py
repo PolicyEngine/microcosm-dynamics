@@ -268,6 +268,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # PIA behind a benefit in payment; nothing in the historical projection
     # imports it.
     Path("src/populace_dynamics/starting_stock/__init__.py"),
+    Path("src/populace_dynamics/starting_stock/_numbers.py"),
     Path("src/populace_dynamics/starting_stock/claim_age.py"),
     Path("src/populace_dynamics/starting_stock/limits.py"),
     Path("src/populace_dynamics/starting_stock/pia.py"),
