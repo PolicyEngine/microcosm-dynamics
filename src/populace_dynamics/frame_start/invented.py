@@ -26,8 +26,9 @@ Two options, both off by default:
 - ``optional_columns`` adds any of the reader's optional person columns
   (``cps_employment_income_last_year``, ``cps_educational_attainment``,
   ``A_HGA``).
-- ``link_noise`` is the chance that a drawn household gets one spouse-link
-  flaw: a one-sided or dangling ``A_SPOUSE``, a pointer to one's own line, a
+- ``link_noise`` is the chance that a drawn household with a couple or
+  at least two adults gets one spouse-link flaw. The flaw can be a
+  one-sided or dangling ``A_SPOUSE``, a pointer to one's own line, a
   repeated ``A_LINENO``, a couple split across marital units, or two
   unmarried adults sharing one. Clones copy their source's flaw.
 

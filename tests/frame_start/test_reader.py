@@ -133,6 +133,16 @@ def test_reader_avoids_low_level_ids():
     ]
 
 
+def test_reader_avoids_dataset_method_names():
+    tree = ast.parse(Path(reader.__file__).read_text(encoding="utf-8"))
+    methods = {"__getitem__", "__array__", "read_direct"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            assert node.attr not in methods, node.lineno
+        elif isinstance(node, ast.Constant):
+            assert node.value not in methods, node.lineno
+
+
 def test_package_keeps_h5py_lazy_and_reader_uses_one_helper():
     folder = Path(frame_start.__file__).parent
     sources = sorted(folder.glob("*.py"))
@@ -613,6 +623,51 @@ def test_structure_skips_unrelated_indirect_tables(tmp_path):
     assert frame_structure(path).entities == ("household", "person")
 
 
+def _create_raw_table(group, dtype):
+    # These HDF5 types cannot be constructed through NumPy.
+    space = h5py.h5s.create_simple((1,))
+    h5py.h5d.create(group.id, b"table", dtype, space).close()
+
+
+def test_structure_skips_unrelated_time_table(invented_path):
+    expected = frame_structure(invented_path)
+    with h5py.File(invented_path, "r+") as handle:
+        group = handle.create_group("additional")
+        _create_raw_table(group, h5py.h5t.UNIX_D32LE)
+    assert frame_structure(invented_path) == expected
+
+
+def test_structure_skips_undecodable_member_name(invented_path):
+    expected = frame_structure(invented_path)
+    with h5py.File(invented_path, "r+") as handle:
+        dtype = h5py.h5t.create(h5py.h5t.COMPOUND, 4)
+        dtype.insert(b"\xfe", 0, h5py.h5t.STD_I32LE)
+        _create_raw_table(handle.create_group("additional"), dtype)
+    assert frame_structure(invented_path) == expected
+
+
+@pytest.mark.parametrize("entity", ["person", "household"])
+def test_structure_rejects_required_time_table(invented_path, entity):
+    with h5py.File(invented_path, "r+") as handle:
+        del handle[entity]["table"]
+        _create_raw_table(handle[entity], h5py.h5t.UNIX_D32LE)
+    with pytest.raises(FrameReadError):
+        frame_structure(invented_path)
+
+
+def test_structure_propagates_group_open_error(invented_path, monkeypatch):
+    get = h5py.Group.get
+
+    def fail_open(group, name, *args, **kwargs):
+        if name == "family" and not kwargs.get("getlink"):
+            raise OSError("cannot open group")
+        return get(group, name, *args, **kwargs)
+
+    monkeypatch.setattr(h5py.Group, "get", fail_open)
+    with pytest.raises(FrameReadError, match="could not be read as an HDF5"):
+        frame_structure(invented_path)
+
+
 def test_structure_rejects_a_person_soft_link(tmp_path):
     path = write_tables(tmp_path / "frame.h5", person_table([{}]))
     with h5py.File(path, "r+") as handle:
@@ -702,6 +757,38 @@ def test_frame_structure_reports_the_layout(invented_path):
     assert household.field_names == ("index",) + HOUSEHOLD_FIELDS
     with h5py.File(invented_path, "r") as handle:
         assert person.rows == handle["person/table"].shape[0]
+
+
+def test_structure_preserves_array_field(invented_path):
+    dtype = np.dtype([("vector", "<i4", (3,))])
+    with h5py.File(invented_path, "r+") as handle:
+        handle.create_group("additional").create_dataset(
+            "table", shape=(2, 4), dtype=dtype
+        )
+    table = frame_structure(invented_path).tables["additional"]
+    assert table.rows == 2
+    assert table.dtypes["vector"] == "(3,)<i4"
+    assert np.dtype(table.dtypes["vector"]) == dtype["vector"]
+
+
+def test_structure_counts_single_record(invented_path):
+    with h5py.File(invented_path, "r+") as handle:
+        handle.create_group("additional").create_dataset(
+            "table", shape=(), dtype=[("value", "<i4")]
+        )
+    assert frame_structure(invented_path).tables["additional"].rows == 1
+
+
+def test_structure_matches_invented_tables(tmp_path):
+    tables = invented.draw_invented_frame(n_households=5, seed=71)
+    path = tmp_path / "frame.h5"
+    invented.write_frame_tables(path, tables)
+    structure = frame_structure(path)
+    assert structure.tables.keys() == tables.keys()
+    for name, records in tables.items():
+        table = structure.tables[name]
+        assert table.rows == len(records)
+        assert table.fields == tuple(records.dtype.descr)
 
 
 def test_frame_structure_reads_no_dataset_value(invented_path, monkeypatch):
@@ -1047,6 +1134,43 @@ def test_unsigned_integer_amount_above_limit_raises(tmp_path):
     with pytest.raises(FrameValueError) as caught:
         read_frame(write_tables(tmp_path / "frame.h5", person))
     assert caught.value.count == 1
+
+
+@pytest.mark.parametrize("hours", [0, 1, -1])
+def test_unsigned_weeks_must_fit_int64(tmp_path, hours):
+    person = with_dtype(
+        person_table([{"HRSWK": hours}]), "WKSWORK", "<u8", [2**63]
+    )
+    with pytest.raises(FrameValueError, match="WKSWORK") as caught:
+        read_frame(write_tables(tmp_path / "frame.h5", person))
+    assert caught.value.column == "WKSWORK"
+    assert caught.value.count == 1
+
+
+def test_unsigned_weeks_at_int64_limit(tmp_path):
+    weeks = 2**63 - 1
+    hours = [0, 1, -1]
+    person = with_dtype(
+        person_table([{"HRSWK": h} for h in hours]), "WKSWORK", "<u8", weeks
+    )
+    frame = read_frame(write_tables(tmp_path / "frame.h5", person))
+    assert frame.persons["cps_weeks_worked"].dtype == np.dtype("int64")
+    assert frame.persons["cps_weeks_worked"].tolist() == [weeks] * 3
+    assert frame.persons["cps_usual_weekly_hours"].tolist() == hours
+    assert frame.persons["annual_hours"].tolist() == [0, weeks, -weeks]
+
+
+def test_unsigned_weeks_checked_before_products(tmp_path):
+    person = with_dtype(
+        person_table([{"HRSWK": h} for h in (0, -1, 2, -3)]),
+        "WKSWORK",
+        "<u8",
+        [2**63, 2**63, 2**62, 2**62],
+    )
+    with pytest.raises(FrameValueError, match="WKSWORK") as caught:
+        read_frame(write_tables(tmp_path / "frame.h5", person))
+    assert caught.value.column == "WKSWORK"
+    assert caught.value.count == 2
 
 
 def test_annual_hours_accept_both_signed_limits(tmp_path):

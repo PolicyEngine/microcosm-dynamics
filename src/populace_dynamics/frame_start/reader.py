@@ -231,7 +231,13 @@ _BUILTIN_ERRORS = {
 
 
 def _sanitize(function):
-    """Discard internal tracebacks and raise outside the library handler."""
+    """Discard internal tracebacks and raise outside the library handler.
+
+    The guarantee against exposing cell values covers errors the package
+    raises itself and ordinary errors from h5py, NumPy and pandas. A
+    :class:`FrameError` raised by code outside the package passes through
+    with its text.
+    """
 
     @wraps(function)
     def checked(*args, **kwargs):
@@ -273,7 +279,11 @@ def _open_nonblocking(path, flags):
 
 
 def _frame_bytes(path: str) -> bytes:
-    """Use size only as an allocation hint. Read up to one byte past the cap."""
+    """Return at most ``MAX_FRAME_BYTES`` bytes.
+
+    Refuse a longer file before hashing or parsing anything. Python's
+    buffering may fetch a little more from the file than it returns.
+    """
     remaining = MAX_FRAME_BYTES + 1
     with open(path, "rb", opener=_open_nonblocking) as file:
         info = os.fstat(file.fileno())
@@ -320,12 +330,16 @@ def _attempt(action, *args):
         return False, None
 
 
-def _table_structure(name: str, table) -> TableStructure:
-    dtype = table.dtype
-    fields = tuple(
-        (field, dtype.fields[field][0].str) for field in dtype.names
-    )
-    rows = int(table.shape[0]) if table.shape else 0
+def _field_type(dtype: np.dtype) -> str:
+    if dtype.subdtype is None:
+        return dtype.str
+    element, shape = dtype.subdtype
+    return f"{shape}{element.str}"
+
+
+def _table_structure(name: str, table, dtype: np.dtype) -> TableStructure:
+    fields = tuple((field, _field_type(dtype[field])) for field in dtype.names)
+    rows = int(table.shape[0]) if table.shape else 1
     return TableStructure(name=name, rows=rows, fields=fields)
 
 
@@ -334,14 +348,22 @@ def _read_structure(path: str, h5py) -> dict[str, TableStructure]:
     # A fresh fileobj driver isolates this view from existing HDF5 mounts.
     with open(path, "rb") as file, h5py.File(file, "r") as handle:
         for name in sorted(n for n in handle if isinstance(n, str)):
+            required = name in ("person", "household")
             try:
                 table = _find_table(handle, name, h5py)
             except FrameReadError:
-                if name in ("person", "household"):
+                if required:
                     raise
                 continue
-            if isinstance(table, h5py.Dataset) and table.dtype.names:
-                tables[name] = _table_structure(name, table)
+            if not isinstance(table, h5py.Dataset):
+                continue
+            ok, dtype = _attempt(getattr, table, "dtype")
+            if not ok:
+                if required:
+                    raise FrameReadError(name, None, "unreadable table type")
+                continue
+            if dtype.names:
+                tables[name] = _table_structure(name, table, dtype)
     return tables
 
 
@@ -351,10 +373,12 @@ def frame_structure(path: str | os.PathLike) -> FrameStructure:
 
     This describes the file as HDF5 read it during this call. It reads
     metadata only, without hashing, loading values or requiring a token.
-    For person and household, indirect links, virtual datasets and external
-    storage raise an error. Other names are listed only for local compound
-    tables reached by hard links. Unrelated soft and external links are
-    skipped without following them.
+    Only tables whose types h5py can describe are listed. They must be
+    local compound datasets reached by hard links. For person and household,
+    indirect links, virtual datasets, external storage and types h5py
+    cannot describe raise an error. Unrelated soft and external links are
+    skipped without following them. For each table, ``rows`` is the length
+    of its first dimension, or 1 if the table has no dimensions.
     """
     path = os.fspath(path)
     h5py = _import_h5py()
@@ -784,9 +808,11 @@ def read_frame(
     has a different digest and is outside the refusal.
 
     Integer amounts must be within ±2**53 for exact conversion to float64.
-    For ``annual_hours``, the exact product of WKSWORK and HRSWK as stored
-    must fit in a signed 64-bit integer or :class:`FrameValueError` is
-    raised. A negative code times a positive value gives a negative product.
+    Each code must fit in a signed 64-bit integer because the reader
+    returns code columns in that format. The exact product of ``WKSWORK``
+    and ``HRSWK``, returned as ``annual_hours``, must also fit.
+    Either violation raises :class:`FrameValueError`.
+    A negative code times a positive value gives a negative product.
     Handle CPS missing codes before interpreting the result as hours worked.
 
     A spouse request needs a unique holder of the line in the household,

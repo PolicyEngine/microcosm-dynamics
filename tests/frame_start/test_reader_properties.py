@@ -384,11 +384,15 @@ def _track_reads(patch, requests):
 @LIGHT
 @given(frame_options)
 def test_only_named_fields_are_requested_from_hdf5(options):
-    """Check every high-level Dataset value request against provenance.
+    """Check recorded high-level Dataset requests against provenance.
 
     This check covers frame_start, excluding outside code and low-level
     reads through an ID obtained some other way. A separate source check
-    rejects direct .id access in reader.py.
+    rejects direct .id access in reader.py. The recorder misses calls to
+    methods saved before patching. test_reader_avoids_dataset_method_names
+    rejects the three method names as attributes or strings in reader.py.
+    Neither check catches a method looked up by a name built at run time
+    and saved before patching.
     """
     _check_requests(options)
 

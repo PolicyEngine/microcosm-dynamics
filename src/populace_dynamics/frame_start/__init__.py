@@ -17,7 +17,9 @@ these with Hypothesis, over invented frames.
 
 1. **Round trip.** ``read_frame`` returns one row per person written, with
    unique ``person_id``, and each column equal to what the writer drew.
-   The exact annual hours product must fit in a signed 64-bit integer.
+   Each code must fit in a signed 64-bit integer because the reader
+   returns code columns in that format. The exact product of ``WKSWORK``
+   and ``HRSWK``, returned as ``annual_hours``, must also fit.
 2. **Weights.** Every ``person_weight`` equals the weight of the person's
    household, and the person weights sum to the sum over households of
    weight times size.
@@ -41,9 +43,12 @@ these with Hypothesis, over invented frames.
    ``previous_year_income_available`` is true. Other rows are missing.
 7. **Determinism.** Repeating a read of an unchanged file with the same
    arguments gives exactly equal tables and provenance.
-8. **Errors carry no cell value.** An exception raised for a value of the
-   wrong dtype or an unknown code names the column without quoting the
-   value. A row count can share digits with a value. Library failures leave
+8. **Errors carry no cell value.** This guarantee covers errors the package
+   raises itself and ordinary errors from h5py, NumPy and pandas. A
+   :class:`FrameError` raised by code outside the package passes through
+   with its text. An exception raised for a value of the wrong dtype or an
+   unknown code names the column without quoting the value. A row count
+   can share digits with a value. Library failures leave
    neither cell text nor the original exception in the error chain.
    Reader errors discard internal tracebacks that could retain file bytes
    or table values.
