@@ -1335,6 +1335,47 @@ def _check_settled_family_facts(record: RecordYear) -> None:
                 raise InvalidFamilyInput("G context does not match RET rates")
 
 
+@g._check_insured_completion
+def _check_family_baseline(
+    state: g.RecordState,
+    record: RecordYear,
+    month: int,
+    context: RETFamilyMonth,
+) -> None:
+    """Compare RET's monthly declarations with G's full allocation."""
+    baseline = g._family_benefits_validated(
+        state,
+        context.beneficiaries,
+        payment_month=_construct_declared(g.YearMonth, record.year, month),
+        params=context.params,
+        standalone=context.standalone,
+    )
+    baseline_rows = {b.beneficiary_id: b for b in baseline.beneficiaries}
+    if baseline.family_maximum_binding != (
+        month in record.family_maximum_binding_months
+    ):
+        raise InvalidFamilyInput("G and RET binding maximum facts differ")
+    for beneficiary in record.beneficiaries:
+        key = beneficiary.beneficiary_id
+        if month not in beneficiary.entitled_months:
+            continue
+        if key == record.nh_id:
+            gross = baseline.worker_benefit
+            original = baseline.pia
+        else:
+            if not baseline_rows[key].entitled:
+                raise InvalidFamilyInput(
+                    "G and RET auxiliary entitlement facts differ"
+                )
+            gross = baseline_rows[key].auxiliary_payable
+            original = baseline_rows[key].original_benefit
+        if (
+            gross != beneficiary.gross_rates[month - 1]
+            or original != beneficiary.original_rates[month - 1]
+        ):
+            raise InvalidFamilyInput("G context does not match RET rates")
+
+
 @_validated_entry
 def apply_ret_year(
     record: RecordYear,
@@ -1367,42 +1408,9 @@ def apply_ret_year(
     held_family_refusals = []
     for month, context in sorted(record.family_months.items()):
         try:
-            baseline = g._family_benefits_validated(
-                context.state,
-                context.beneficiaries,
-                payment_month=_construct_declared(
-                    g.YearMonth, record.year, month
-                ),
-                params=context.params,
-                standalone=context.standalone,
-            )
+            _check_family_baseline(context.state, record, month, context)
         except FamilyConfigurationUnsupported as error:
             held_family_refusals.append(error)
-            continue
-        baseline_rows = {b.beneficiary_id: b for b in baseline.beneficiaries}
-        if baseline.family_maximum_binding != (
-            month in record.family_maximum_binding_months
-        ):
-            raise InvalidFamilyInput("G and RET binding maximum facts differ")
-        for beneficiary in record.beneficiaries:
-            key = beneficiary.beneficiary_id
-            if month not in beneficiary.entitled_months:
-                continue
-            if key == record.nh_id:
-                gross = baseline.worker_benefit
-                original = baseline.pia
-            else:
-                if not baseline_rows[key].entitled:
-                    raise InvalidFamilyInput(
-                        "G and RET auxiliary entitlement facts differ"
-                    )
-                gross = baseline_rows[key].auxiliary_payable
-                original = baseline_rows[key].original_benefit
-            if (
-                gross != beneficiary.gross_rates[month - 1]
-                or original != beneficiary.original_rates[month - 1]
-            ):
-                raise InvalidFamilyInput("G context does not match RET rates")
     # R1 availability is an input requirement, so a held G coverage
     # refusal cannot turn a missing supported year into a denominator row.
     year = None

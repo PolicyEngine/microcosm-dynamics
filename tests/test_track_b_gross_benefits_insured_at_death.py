@@ -2,12 +2,14 @@
 
 import html
 import re
+from dataclasses import replace
 from fractions import Fraction as F
 from pathlib import Path
 
 import pytest
 
 from populace_dynamics.track_b import gross_benefits as g
+from populace_dynamics.track_b import ret_ledger as r
 from tests.track_b_gross_benefit_support import source_text, ssa_params
 
 PARAMS = ssa_params()
@@ -351,6 +353,318 @@ def test_status_values_and_sealed_refusal():
     object.__setattr__(outcome.unsupported, "detail", "altered")
     with pytest.raises(g.InvalidFamilyInput):
         g.count_family_outcomes([outcome])
+
+
+def _ret_person(key, kind, gross, original, *, month=1, fra_month=None):
+    def rates(amount):
+        return tuple(amount if m == month else 0 for m in range(1, 13))
+
+    return r.RETBeneficiary(
+        key,
+        (kind,) * 12,
+        frozenset({month}),
+        rates(gross),
+        rates(original),
+        fra_month=fra_month,
+    )
+
+
+def _context(state, members):
+    return r.RETFamilyMonth(
+        state, tuple(members), PARAMS, {b.beneficiary_id: "h" for b in members}
+    )
+
+
+def _ret(people, contexts, *, binding=False):
+    def compute():
+        year = r.RecordYear(
+            2026,
+            "dead",
+            r.RecordKind.DECEASED,
+            tuple(people),
+            family_months=contexts,
+            family_maximum_binding_months=(
+                frozenset({1}) if binding else frozenset()
+            ),
+        )
+        return r.apply_ret_year(year)
+
+    return r.evaluate_ret("year", WEIGHT, compute)
+
+
+@pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
+@pytest.mark.parametrize("status", [FULLY, None, CURRENTLY_ONLY])
+def test_ret_widow_declaration(built, status):
+    context = _context(
+        _state(status, built), [g.Beneficiary("w", g.Role.WIDOW)]
+    )
+    people = [_ret_person("w", r.BenefitType.WIDOW, 1000, 1000)]
+    if status is CURRENTLY_ONLY:
+        with pytest.raises(g.InvalidFamilyInput, match="widow.*fully insured"):
+            _ret(people, {1: context})
+        return
+    outcome = _ret(people, {1: context})
+    if status is FULLY:
+        assert outcome.ledger.months[0].payment == 1000
+    else:
+        assert outcome.unsupported.reason is MISSING
+        assert outcome.unsupported.beneficiary_id == "w"
+        assert r.count_ret_outcomes([outcome]).unsupported_weight == WEIGHT
+
+
+@pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
+@pytest.mark.parametrize("status", [FULLY, None])
+@pytest.mark.parametrize(
+    "gross,original,binding,error",
+    [
+        (1000, 999, False, "RET rates"),
+        (999, 1000, False, "RET rates"),
+        (1000, 1000, True, "binding maximum"),
+    ],
+)
+def test_ret_baseline_contradiction(
+    built, status, gross, original, binding, error
+):
+    context = _context(
+        _state(status, built), [g.Beneficiary("w", g.Role.WIDOW)]
+    )
+    with pytest.raises(g.InvalidFamilyInput, match=error):
+        _ret(
+            [_ret_person("w", r.BenefitType.WIDOW, gross, original)],
+            {1: context},
+            binding=binding,
+        )
+
+
+@pytest.mark.parametrize("route", [*ROUTES[:4], "ret"])
+@pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
+@pytest.mark.parametrize(
+    "case", ["valid", "invalid", "record", "deferred", "beneficiary"]
+)
+def test_undeclared_matches_only_lawful_completion(route, built, case):
+    def run(status):
+        conditions = (
+            {g.RecordCondition.ADMINISTRATIVE_FINALITY}
+            if case == "record"
+            else set()
+        )
+        state = _state(status, built, conditions=conditions)
+        if case == "deferred":
+            state = replace(
+                state,
+                deferred_refusal=(
+                    g.UnsupportedReason.ADMINISTRATIVE_FINALITY,
+                    "held",
+                ),
+            )
+        members = [
+            g.Beneficiary(
+                "claimant",
+                g.Role.WIDOW,
+                original_benefit_basis=999 if case == "invalid" else None,
+                conditions=(
+                    {g.BeneficiaryCondition.LEGAL_SPOUSE_WITH_DEEMED_SPOUSE}
+                    if case == "beneficiary"
+                    else set()
+                ),
+            )
+        ]
+        if route == "ret":
+            return _ret(
+                [_ret_person("claimant", r.BenefitType.WIDOW, 1000, 1000)],
+                {1: _context(state, members)},
+            )
+        return _outcome(route, state, members)
+
+    try:
+        full = run(FULLY)
+    except g.InvalidFamilyInput as error:
+        assert case == "invalid"
+        with pytest.raises(g.InvalidFamilyInput) as missing:
+            run(None)
+        assert str(missing.value) == str(error)
+        return
+    undeclared = run(None).unsupported
+    if case in ("record", "deferred"):
+        assert (
+            full.unsupported.reason
+            is g.UnsupportedReason.ADMINISTRATIVE_FINALITY
+        )
+        assert undeclared.reason is full.unsupported.reason
+        assert undeclared.detail == full.unsupported.detail
+    else:
+        if case == "beneficiary":
+            assert full.unsupported.reason is g.UnsupportedReason.DEEMED_SPOUSE
+        else:
+            assert full.supported
+        assert undeclared.reason is MISSING
+        assert undeclared.beneficiary_id == "claimant"
+
+
+@pytest.mark.parametrize("route", ["household", "household_after_deductions"])
+@pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
+def test_household_refusal_precedes_status(route, built):
+    def run(status):
+        records = {
+            key: g.HouseholdRecord(
+                key, _state(status, built), [g.Beneficiary("w", g.Role.WIDOW)]
+            )
+            for key in ("a", "b")
+        }
+        with pytest.raises(g.FamilyConfigurationUnsupported) as caught:
+            if route == "household":
+                g.household_benefits(
+                    records, payment_month=MONTH, params=PARAMS
+                )
+            else:
+                g.household_benefits_after_deductions(
+                    records,
+                    payment_month=MONTH,
+                    params=PARAMS,
+                    deductions={},
+                    households={},
+                )
+        return caught.value
+
+    full, missing = run(FULLY), run(None)
+    assert full.reason is g.UnsupportedReason.MULTIPLE_AUXILIARY_RECORDS
+    assert missing.reason is full.reason
+    assert missing.beneficiary_id == full.beneficiary_id == "w"
+
+
+def _deduction_case(case, status, built):
+    state = _state(status, built)
+    if case == "children":
+        # The formula maximum differs. Keep the review's $1,200 snapshot
+        # on both records so each child gets exactly $600.
+        state = replace(state, family_maximum=1200)
+        members = [
+            g.Beneficiary("a", g.Role.CHILD),
+            g.Beneficiary("b", g.Role.CHILD),
+            g.Beneficiary(
+                "w", g.Role.SURVIVING_DIVORCED_SPOUSE, child_in_care=False
+            ),
+        ]
+        return state, members, "a", 600
+    if case == "widow":
+        widow = g.Beneficiary(
+            "w",
+            g.Role.WIDOW,
+            reduction_months=84,
+            reduction_period_months=84,
+            birth_year=1966,
+        )
+        return state, [widow], "w", 715
+    assert case == "parent"
+    parent = g.Beneficiary(
+        "p",
+        g.Role.PARENT,
+        own_benefit=g.OwnBenefit(
+            g.OwnBenefitKind.OLD_AGE, 1000, birth_year=1940
+        ),
+    )
+    return state, [parent], "p", 0
+
+
+@pytest.mark.parametrize(
+    "household", [False, True], ids=["family", "household"]
+)
+@pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
+@pytest.mark.parametrize("status", [FULLY, None])
+@pytest.mark.parametrize("case", ["children", "widow", "parent"])
+def test_invalid_deduction_survives_missing_status(
+    household, built, status, case
+):
+    state, members, key, payable = _deduction_case(case, status, built)
+    options = dict(
+        payment_month=MONTH,
+        params=PARAMS,
+        households={},
+        deductions={
+            key: g.BenefitDeduction(
+                g.DeductionReason.OWN_EARNINGS_TEST, payable
+            )
+        },
+    )
+    error = (
+        "entitled beneficiary"
+        if case == "parent"
+        else "withhold a positive amount"
+    )
+    with pytest.raises(g.InvalidFamilyInput, match=error):
+        if household:
+            g.household_benefits_after_deductions(
+                {"r": g.HouseholdRecord("dead", state, members)}, **options
+            )
+        else:
+            g.family_benefits_after_deductions(
+                state, members, standalone=True, **options
+            )
+
+
+@pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
+@pytest.mark.parametrize("status", [FULLY, None])
+@pytest.mark.parametrize("case", ["children", "widow", "parent"])
+def test_ret_deduction_family_inputs(built, status, case):
+    state, members, key, payable = _deduction_case(case, status, built)
+    context = _context(state, members)
+    if case == "parent":
+        # RET has no parent benefit type. It rejects a parent in the
+        # roster even if the caller supplies a zero gross.
+        with pytest.raises(g.InvalidFamilyInput, match="benefit types differ"):
+            _ret(
+                [
+                    _ret_person(
+                        key, r.BenefitType.MOTHER_FATHER, 0, 825, fra_month=0
+                    )
+                ],
+                {1: context},
+            )
+        return
+    # RET generates only positive deductions. A $1 charge leaving the
+    # review's payable would require an overstated gross.
+    if case == "children":
+        people = [
+            _ret_person(key, r.BenefitType.CHILD, payable + 1, 750),
+            _ret_person("b", r.BenefitType.CHILD, 600, 750),
+            _ret_person("w", r.BenefitType.WIDOW, 1000, 1000),
+        ]
+    else:
+        people = [_ret_person(key, r.BenefitType.WIDOW, payable + 1, 1000)]
+    exempt = r.load_ret_parameters().for_year(2026).lower_exempt_amount.value
+    people[0] = replace(
+        people[0], earnings=r.WorkEarnings(wages=(exempt + 2,) + (0,) * 11)
+    )
+    with pytest.raises(g.InvalidFamilyInput, match="RET rates"):
+        _ret(people, {1: context}, binding=case == "children")
+
+
+@pytest.mark.parametrize("invalid_first", [False, True])
+def test_two_missing_records_still_check_deductions(invalid_first):
+    state, members, key, payable = _deduction_case("widow", None, True)
+    invalid = g.HouseholdRecord("dead1", state, members)
+    valid = g.HouseholdRecord(
+        "dead2", _state(None, False), [g.Beneficiary("other", g.Role.WIDOW)]
+    )
+    records = (
+        {"a": invalid, "b": valid}
+        if invalid_first
+        else {"a": valid, "b": invalid}
+    )
+    with pytest.raises(
+        g.InvalidFamilyInput, match="withhold a positive amount"
+    ):
+        g.household_benefits_after_deductions(
+            records,
+            payment_month=MONTH,
+            params=PARAMS,
+            households={},
+            deductions={
+                key: g.BenefitDeduction(
+                    g.DeductionReason.OWN_EARNINGS_TEST, payable
+                )
+            },
+        )
 
 
 def test_poms_deceased_worker_rows():

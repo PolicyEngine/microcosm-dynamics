@@ -4792,7 +4792,38 @@ def family_benefits_after_deductions(
     )
 
 
+def _check_insured_completion(compute):
+    """Run remaining checks when missing insured status stops computation.
+
+    For a family that requires full insurance, FULLY is the only declaration
+    under which the family can be valid. An input invalid under FULLY is
+    therefore an input error whatever the record declares. Keep the original
+    refusal if the completed computation succeeds or refuses.
+    """
+
+    def checked(state, *args):
+        try:
+            return compute(state, *args)
+        except FamilyConfigurationUnsupported as error:
+            if (
+                error.reason
+                is not UnsupportedReason.INSURED_STATUS_AT_DEATH_UNDECLARED
+            ):
+                raise
+            completed = _replace_declared(
+                state, insured_at_death=InsuredAtDeath.FULLY
+            )
+            try:
+                compute(completed, *args)
+            except FamilyConfigurationUnsupported:
+                pass
+            raise
+
+    return checked
+
+
 @_care_scope
+@_check_insured_completion
 def _after_deductions(
     state,
     beneficiaries,
