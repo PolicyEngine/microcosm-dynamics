@@ -4,9 +4,13 @@ from fractions import Fraction as F
 from pathlib import Path
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from populace_dynamics.track_b import cpi_1999_payment as cpi
 from populace_dynamics.track_b import gross_benefits as g
+from populace_dynamics.track_b import recompute as r
+from tests.test_track_b_recompute import HISTORICAL_COLAS as HISTORY
 from tests.track_b_arf_recompute_support import source_text
 from tests.track_b_gross_benefit_support import source_text as g_source_text
 from tests.track_b_gross_benefit_support import ssa_params
@@ -255,11 +259,107 @@ def test_later_eligibility_ignores_both_windows():
     assert result.payment_month == g.YearMonth(2001, 7)
 
 
+R98, PAID, DUE, R00 = map(F, ("1.3", "2.4", "2.5", "3.5"))
+
+
+@pytest.mark.parametrize(
+    "year,month,due,paid",
+    [
+        (1998, (1999, 11), (R98,), (R98,)),
+        (1998, (1999, 12), (R98, DUE), (R98, PAID)),
+        (1998, (2001, 6), (R98, DUE, R00), (R98, PAID, R00)),
+        (1998, (2001, 7), (R98, DUE, R00), (R98, DUE, R00)),
+        (1999, (1999, 11), (), ()),
+        (1999, (1999, 12), (DUE,), (PAID,)),
+        (1999, (2001, 6), (DUE, R00), (PAID, R00)),
+        (1999, (2001, 7), (DUE, R00), (DUE, R00)),
+        (2000, (2000, 1), (), ()),
+        (2000, (2001, 6), (DUE,), (DUE,)),  # synthetic 2.5% for December 2000
+    ],
+)
+def test_paid_boundaries(year, month, due, paid):
+    assert g.cola_percents_as_paid(due, year, g.YearMonth(*month)) == paid
+
+
+@settings(deadline=None)
+@given(
+    eligibility=st.integers(1983, 1999),
+    year=st.integers(1999, 2002),
+    month=st.integers(1, 12),
+)
+def test_paid_and_due_agree_except_for_december_1999(eligibility, year, month):
+    when = g.YearMonth(year, month)
+    due = g.applicable_cola_percents(eligibility, when, HISTORY)
+    paid = g.cola_percents_as_paid(due, eligibility, when)
+    changes = [
+        (december, before, after)
+        for december, (before, after) in enumerate(
+            zip(due, paid, strict=True), eligibility
+        )
+        if before != after
+    ]
+    if (1999, 12) <= (year, month) <= (2001, 6):
+        assert changes == [(1999, DUE, PAID)]
+    else:
+        assert changes == []
+
+
+@pytest.mark.parametrize("rate", [F(0), PAID, F("2.49"), DUE, F("2.51")])
+def test_only_corrected_december_1999_changes(rate):
+    assert g.cola_percents_as_paid(
+        (DUE, rate, DUE), 1998, g.YearMonth(2001, 6)
+    ) == (DUE, PAID if rate == DUE else rate, DUE)
+
+
+@pytest.mark.parametrize("rates", [(), (DUE, R00)])
+def test_misaligned_colas(rates):
+    with pytest.raises(g.InvalidFamilyInput):
+        g.cola_percents_as_paid(rates, 1999, g.YearMonth(2000, 1))
+
+
+def test_negative_cola():
+    with pytest.raises(g.InvalidFamilyInput):
+        g.cola_percents_as_paid((-1,), 1999, g.YearMonth(2000, 1))
+
+
+def test_eligibility_before_1983():
+    with pytest.raises(g.FamilyConfigurationUnsupported) as error:
+        g.cola_percents_as_paid((), 1982, g.YearMonth(1982, 11))
+    assert error.value.reason is g.UnsupportedReason.ELIGIBILITY_BEFORE_1983
+
+
+def test_deconversion_for_every_november_dime():
+    """RS 00601.122 B.1-2, in integer dimes up to $6,000."""
+    june = g.YearMonth(2001, 6)
+    due = g.applicable_cola_percents(1999, june, HISTORY)
+    paid = g.cola_percents_as_paid(due, 1999, june)
+
+    def increase(dimes, rates):
+        for factor in rates:
+            dimes = dimes * factor // 1000
+        return dimes
+
+    paid_factors = [int(1000 + 10 * rate) for rate in paid]
+    due_factors = [int(1000 + 10 * rate) for rate in due]
+    for november in range(1, 60_001):
+        old = increase(november, paid_factors)
+        # Undo both increases, rounding up to the dime after each division.
+        december = (old * 1000 + 1034) // 1035
+        recovered = (december * 1000 + 1023) // 1024
+        assert recovered == november
+        corrected = increase(november, due_factors)
+        assert corrected == recovered * 1025 // 1000 * 1035 // 1000
+        if november < 8120:
+            assert corrected - old < 10
+        elif november == 8120:
+            assert corrected - old == 10
+
+
 def test_retired_worker_family():
     """The most common payment in SSA's Q&A, through 215(g) in G."""
     params = ssa_params()
     june, july = g.YearMonth(2001, 6), g.YearMonth(2001, 7)
-    due = (F("2.5"), F("3.5"))
+    due = g.applicable_cola_percents(1999, july, HISTORY)
     paid = g.cola_percents_as_paid(due, 1999, june)
 
     def family(month, rates):
@@ -291,3 +391,71 @@ def test_retired_worker_family():
         **mbcs(*amounts),
     )
     assert (result.part_2000, result.part_2001, result.total) == (12, 7, 19)
+
+
+def test_recompute_1334_witness():
+    """Invented male born July 2, 1929, entitled from July 1999.
+
+    ANYPIA printed PIAs of $612.20 in July 1999, $627.80 in January
+    2000 and $649.70 in December 2000. It printed no AIME. We compute
+    the AIME, bases, dollar test and corrected series here. ANYPIA did
+    not run for June or July 2001.
+    """
+    params = ssa_params(
+        wage_base={1951: 1_000_000, 1990: 51_300, 1991: 1_000_000}
+    )
+    basis = r.RecomputationBasis(
+        eligibility_year=1991,
+        indexing_year=1989,
+        computation_years=35,
+        bend_points=r.eligibility_bend_points(1991, params),
+        first_base_year=1951,
+        entitlement_month=g.YearMonth(1999, 7),
+    )
+    earnings = dict.fromkeys(range(1951, 2000), 0)
+    earnings.update(
+        {
+            1986: 20_887,
+            1987: 3_085,
+            1988: 20_909,
+            1989: 1_407,
+            1990: 61_231,  # annual_recomputation caps this at $51,300.
+            1991: 5_683,
+            1992: 37_302,
+            1993: 19_755,
+            1994: 5_746,
+            1995: 42_405,
+            1996: 44_195,
+            1997: 63_710,
+            1998: 51_622,
+            1999: 500,
+        }
+    )
+    old = F("498.10")
+    result = r.annual_recomputation(
+        basis, earnings, 1999, old, params, HISTORY
+    )
+    assert result.aime == 888
+    assert result.effective_month == g.YearMonth(2000, 1)
+    assert result.candidate_eligibility_pia == F("498.70")
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == (
+        F("626.80"),
+        F("627.80"),
+    )
+    assert decision.increase == 1
+    assert decision.applied
+    new = result.eligibility_pia_in_force
+    assert new == F("498.70")
+    for year, month, base, paid_pia, due_pia in (
+        (1999, 7, old, "612.20", "612.20"),
+        (2000, 1, new, "627.80", "628.40"),
+        (2000, 12, new, "649.70", "650.30"),
+        (2001, 6, new, "649.70", "650.30"),
+        (2001, 7, new, "650.30", "650.30"),
+    ):
+        when = g.YearMonth(year, month)
+        due = g.applicable_cola_percents(1991, when, HISTORY)
+        paid = g.cola_percents_as_paid(due, 1991, when)
+        assert g.increase_by_colas(base, paid) == F(paid_pia)
+        assert g.increase_by_colas(base, due) == F(due_pia)

@@ -394,7 +394,10 @@ def _argument_errors(function, argument):
     if argument == "key":
         return TEXT
     if argument in ("percents", "cola_percents"):
-        return (None, True, "2.8", (True,), (F(-1),), (float("inf"),))
+        rates = (F(-1),)
+        if argument == "cola_percents":
+            rates += (F(0),) * len(range(2003, 2024))
+        return (None, True, "2.8", (True,), rates, (float("inf"),))
     if argument == "december_cola_percent":
         return (
             None,
