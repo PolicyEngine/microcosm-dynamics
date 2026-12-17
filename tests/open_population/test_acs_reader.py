@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import ast
+import builtins
 import csv
 import hashlib
 import io
 import math
+import os
 import sys
 from dataclasses import replace
 from inspect import Parameter, signature
@@ -21,6 +23,7 @@ from pandas.testing import assert_frame_equal
 
 from populace_dynamics.open_population import acs_reader as reader
 from populace_dynamics.open_population.acs_reader import (
+    ACS_HOLDOUT_GATES,
     ACS_HOLDOUT_YEARS,
     ACS_YEARS,
     REQUIRED_CONCEPTS,
@@ -49,7 +52,7 @@ from populace_dynamics.open_population.errors import ControlSourceUnavailable
 _INVENTED = ConventionSource("toy map", ConventionStatus.INVENTED)
 _FROZEN = ConventionSource("toy lock", ConventionStatus.FROZEN)
 _DESIGN = ReplicateDesign(2, 0.375, _INVENTED)
-_LOCK = ScoringLock("toy gate", "a" * 64, _FROZEN)
+_LOCK = ScoringLock("gate_imm", "a" * 64, _FROZEN)
 _COLUMNS = {
     "household": "nest",
     "person_number": "twig",
@@ -112,31 +115,65 @@ def _cell(name, value):
     return _csv(rows=rows)
 
 
+class _TwoPassFile(io.BytesIO):
+    """Serve two deterministic byte sequences through one handle."""
+
+    def __init__(self, first, second):
+        super().__init__(first)
+        self.second = second
+        self.passes = [bytearray()]
+
+    def read(self, size=-1):
+        assert size > 0
+        block = super().read(min(size, 37))
+        self.passes[-1].extend(block)
+        return block
+
+    def seek(self, offset, whence=0):
+        assert (offset, whence) == (0, 0)
+        self.passes.append(bytearray())
+        super().__init__(self.second)
+        return super().seek(0)
+
+
+def _serve(monkeypatch, path, first, second):
+    stream = _TwoPassFile(first, second)
+    original = Path.open
+    opens = []
+
+    def open_once(target, *args, **kwargs):
+        if target != path:
+            return original(target, *args, **kwargs)
+        opens.append(target)
+        assert opens == [path]
+        return stream
+
+    monkeypatch.setattr(Path, "open", open_once)
+    return stream
+
+
 def test_reads_declared_text_once_and_aligns_people_and_replicates(
     tmp_path, monkeypatch
 ):
-    """Pin §§3.1 and 7 at docs/design/open_population.md:163,165,446."""
+    """Check docs/design/open_population.md §3.1 (OP3, OP5) and §7 order."""
     content = _csv()
-    reads = []
-    parses = []
-    read_bytes = Path.read_bytes
+    path = tmp_path / "invented.csv"
+    stream = _serve(monkeypatch, path, content, content)
     read_csv = pd.read_csv
+    parsed = []
 
-    def snapshot(path):
-        reads.append(path)
-        return read_bytes(path)
-
-    def parse(stream, **kwargs):
-        parses.append(stream.getvalue())
+    def parse(source, **kwargs):
         assert set(kwargs["usecols"]) == set(_HEADER) - {"decoy"}
         assert kwargs["dtype"] is str
-        return read_csv(stream, **kwargs)
+        parsed.append(source.getvalue().encode())
+        return read_csv(source, **kwargs)
 
-    monkeypatch.setattr(Path, "read_bytes", snapshot)
     monkeypatch.setattr(pd, "read_csv", parse)
-    acs = _read(tmp_path, content)
-    assert reads == [tmp_path / "invented.csv"]
-    assert parses == [content]
+    monkeypatch.setattr(reader, "_CHUNK_ROWS", 2)
+    acs = _request(path, content)
+    assert stream.closed
+    assert stream.passes == [content, content]
+    assert parsed == [_csv(rows=_ROWS[:2]), _csv(rows=_ROWS[2:])]
     assert acs.year == 2013 and acs.design == _DESIGN
     expected = pd.DataFrame(
         {
@@ -179,23 +216,56 @@ def test_no_engine_import_even_inside_a_function():
 
 @pytest.fixture(params=[Path, str])
 def guarded_path(tmp_path, monkeypatch, request):
-    """Fail on metadata or file access to this request's path alone."""
+    """Fail on metadata or file access to this request's path alone.
+
+    The path counts however it is named: as text, bytes or a path object.
+    """
     path = tmp_path / "absent.csv"
     assert not path.exists()
 
-    def guard(method):
-        def checked(self, *args, **kwargs):
-            if self == path:
-                pytest.fail(
-                    f"ineligible request called Path.{method.__name__}"
-                )
-            return method(self, *args, **kwargs)
+    def guard(name, call):
+        def checked(target, *args, **kwargs):
+            if isinstance(target, (str, bytes, os.PathLike)) and (
+                Path(os.fsdecode(target)) == path
+            ):
+                pytest.fail(f"ineligible request called {name}")
+            return call(target, *args, **kwargs)
 
         return checked
 
-    for method in ("stat", "open", "read_bytes"):
-        monkeypatch.setattr(Path, method, guard(getattr(Path, method)))
+    # Path.exists reaches os.stat without Path.stat, so guard what they share.
+    for owner, name in (
+        (os, "access"),
+        (os, "stat"),
+        (os, "lstat"),
+        (os, "open"),
+        (io, "open"),
+        (builtins, "open"),
+    ):
+        call = guard(f"{owner.__name__}.{name}", getattr(owner, name))
+        monkeypatch.setattr(owner, name, call)
     return request.param(path)
+
+
+@pytest.mark.parametrize(
+    "probe",
+    (
+        lambda path: Path(path).exists(),
+        lambda path: Path(path).stat(),
+        lambda path: Path(path).is_symlink(),
+        lambda path: Path(path).read_bytes(),
+        lambda path: os.access(path, os.R_OK),
+        lambda path: os.access(os.fsencode(path), os.R_OK),
+        lambda path: os.stat(os.fsencode(path)),
+        lambda path: os.path.getsize(path),
+        lambda path: open(path, "rb"),
+        lambda path: open(os.fsencode(path), "rb"),
+        lambda path: os.open(path, os.O_RDONLY),
+    ),
+)
+def test_path_guard_sees_every_kind_of_access(guarded_path, probe):
+    with pytest.raises(pytest.fail.Exception, match="ineligible request"):
+        probe(guarded_path)
 
 
 def test_order_of_refusals_on_a_missing_path(guarded_path):
@@ -203,7 +273,7 @@ def test_order_of_refusals_on_a_missing_path(guarded_path):
     with pytest.raises(FiveYearFileRefused, match="FIVE_YEAR_FILE_REFUSED"):
         _request(path, b"", file_kind="five_year", year=0, concept_map=None)
     with pytest.raises(UnsupportedAcsYear, match="UNSUPPORTED_ACS_YEAR"):
-        _request(path, b"", year=2015, concept_map=None)
+        _request(path, b"", year=2020, concept_map=None)
     with pytest.raises(HoldoutReadRefused, match="HOLDOUT_READ_REFUSED"):
         _request(path, b"", year=2014, concept_map=None)
     with pytest.raises(InvalidConceptMap, match="year"):
@@ -217,8 +287,14 @@ def test_order_of_refusals_on_a_missing_path(guarded_path):
 def test_locked_scoring_reads_only_the_declared_holdout(
     tmp_path, guarded_path
 ):
-    assert ACS_YEARS == (2010, 2011, 2012, 2013, 2014)
-    assert ACS_HOLDOUT_YEARS == frozenset({2014})
+    assert ACS_YEARS == (*range(2007, 2020), 2022)
+    assert ACS_HOLDOUT_GATES == {
+        2014: frozenset({"gate_imm"}),
+        2018: frozenset(),
+        2019: frozenset({"gate_pop", "gate_entrant_earn"}),
+        2022: frozenset(),
+    }
+    assert ACS_HOLDOUT_YEARS == frozenset({2014, 2018, 2019, 2022})
     assert REQUIRED_CONCEPTS == tuple(_COLUMNS)[:8]
     holdout = replace(_MAP, year=2014)
     with pytest.raises(HoldoutReadRefused):
@@ -247,10 +323,20 @@ def test_unrecognized_kind_is_a_named_value_error(guarded_path, kind):
 
 
 @pytest.mark.parametrize(
-    "year", [2009, 2015, 2013.0, "2013", True, pd.NA, 2**53 + 1]
+    "year", [2004, 2020, 2021, 2023, 2013.0, "2013", True, pd.NA, 2**53 + 1]
 )
 def test_invalid_year_before_map_or_file(guarded_path, year):
     with pytest.raises(UnsupportedAcsYear):
+        _request(guarded_path, b"", year=year, lock=_LOCK)
+
+
+@pytest.mark.parametrize("year", [2005, 2006])
+def test_state_local_household_numbers_refuse_before_access(
+    guarded_path, year
+):
+    with pytest.raises(
+        UnsupportedAcsYear, match="household numbers repeat across states"
+    ):
         _request(guarded_path, b"", year=year, lock=_LOCK)
 
 
@@ -258,6 +344,16 @@ def test_invalid_year_before_map_or_file(guarded_path, year):
 def test_only_a_scoring_lock_opens_the_holdout(guarded_path, lock):
     with pytest.raises(HoldoutReadRefused):
         _request(guarded_path, b"", year=2014, lock=lock)
+
+
+@pytest.mark.parametrize(
+    "gate", ("gate_pop", "gate_im", "gate_imm2", "GATE_IMM", " gate_imm")
+)
+def test_another_gates_lock_cannot_open_the_holdout(guarded_path, gate):
+    lock = replace(_LOCK, gate=gate)
+    holdout = replace(_MAP, year=2014)
+    with pytest.raises(HoldoutReadRefused, match="does not score"):
+        _request(guarded_path, b"", year=2014, concept_map=holdout, lock=lock)
 
 
 def test_empty_lock_cannot_open_the_holdout(guarded_path):
@@ -297,6 +393,125 @@ def test_each_convention_requires_its_source(source):
         replace(_DESIGN, source=source)
     with pytest.raises(HoldoutReadRefused):
         replace(_LOCK, source=source)
+
+
+@pytest.mark.parametrize("record", [None, "", " ", False, "missing"])
+def test_a_source_that_skipped_its_checks_opens_nothing(guarded_path, record):
+    source = object.__new__(ConventionSource)
+    object.__setattr__(source, "status", ConventionStatus.FROZEN)
+    if record != "missing":
+        object.__setattr__(source, "record", record)
+    for frozen, refusal in (
+        (_LOCK, HoldoutReadRefused),
+        (_MAP, InvalidConceptMap),
+        (_DESIGN, InvalidReplicateDesign),
+    ):
+        with pytest.raises(refusal, match="incomplete ConventionSource"):
+            replace(frozen, source=source)
+    lock = replace(_LOCK)
+    object.__setattr__(lock, "source", source)
+    with pytest.raises(HoldoutReadRefused, match="incomplete"):
+        _request(
+            guarded_path,
+            b"",
+            year=2014,
+            concept_map=replace(_MAP, year=2014),
+            lock=lock,
+        )
+
+
+def test_a_status_must_be_the_named_kind_to_open_a_holdout():
+    """A plain string equals the status but names no reviewed record."""
+    source = object.__new__(ConventionSource)
+    object.__setattr__(source, "record", "toy lock")
+    object.__setattr__(source, "status", ConventionStatus.FROZEN.value)
+    with pytest.raises(HoldoutReadRefused, match="incomplete"):
+        replace(_LOCK, source=source)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"count": 2, "factor": -1.0, "source": _INVENTED},
+        {"count": 2, "factor": math.nan, "source": _INVENTED},
+        {"count": 2.0, "factor": 1.0, "source": _INVENTED},
+        {"count": 2, "factor": 1.0, "source": None},
+        {"count": 2, "factor": 1.0},
+        {"factor": 1.0, "source": _INVENTED},
+        {},
+    ],
+)
+def test_a_design_that_skipped_its_checks_is_refused(guarded_path, fields):
+    """A negative multiplier would otherwise give a negative variance."""
+    design = object.__new__(ReplicateDesign)
+    for name, value in fields.items():
+        object.__setattr__(design, name, value)
+    with pytest.raises(InvalidReplicateDesign):
+        replicate_variance(0, [1, 2], design)
+    with pytest.raises(InvalidReplicateDesign):
+        _request(guarded_path, b"", design=design)
+
+
+def test_empty_map_refuses_before_access(guarded_path):
+    with pytest.raises(InvalidConceptMap, match="INVALID_CONCEPT_MAP"):
+        _request(guarded_path, b"", concept_map=object.__new__(ConceptMap))
+
+
+@pytest.mark.parametrize(
+    "record, refusal",
+    [
+        (ConceptMap, InvalidConceptMap),
+        (ReplicateDesign, InvalidReplicateDesign),
+    ],
+)
+def test_rebuild_type_errors_are_named_before_access(
+    guarded_path, monkeypatch, record, refusal
+):
+    def rebuild(value):
+        if type(value) is record:
+            raise TypeError("wrong field type")
+        return replace(value)
+
+    monkeypatch.setattr(reader, "replace", rebuild)
+    with pytest.raises(refusal, match=refusal.code):
+        _request(guarded_path, b"")
+
+
+def test_each_call_uses_one_snapshot_per_input(tmp_path, monkeypatch):
+    annual = replace(_MAP)
+    design = replace(_DESIGN)
+    rebuilt = []
+
+    def rebuild(value):
+        snapshot = replace(value)
+        if type(value) in (ConceptMap, ReplicateDesign):
+            rebuilt.append(type(value))
+        if value is annual:
+            object.__setattr__(annual, "replicate_weight_columns", _REPS[::-1])
+        if value is design:
+            object.__setattr__(design, "factor", 1.0)
+        return snapshot
+
+    monkeypatch.setattr(reader, "replace", rebuild)
+    acs = _read(tmp_path, concept_map=annual, design=design)
+    assert rebuilt == [ConceptMap, ReplicateDesign]
+    assert acs.design == _DESIGN
+    assert acs.design.source is not design.source
+    np.testing.assert_array_equal(
+        acs.replicate_weights, [[9, 4], [8, 0], [2, 6]]
+    )
+    rebuilt.clear()
+    direct = AcsYear(acs.year, acs.persons, acs.replicate_weights, acs.design)
+    assert direct.design is not acs.design
+    assert direct.design.source is not acs.design.source
+    assert direct == acs
+    assert rebuilt == [ReplicateDesign]
+    rebuilt.clear()
+    assert weighted_total_with_variance(acs, [True] * 3) == (15, 15.375)
+    assert rebuilt == [ReplicateDesign]
+    rebuilt.clear()
+    assert replicate_variance(15, [19, 10], acs.design) == 15.375
+    assert rebuilt == [ReplicateDesign]
 
 
 def test_no_default_conventions():
@@ -539,6 +754,77 @@ def test_bad_main_or_replicate_weight(tmp_path, column, value):
         _read(tmp_path, _cell(column, value))
 
 
+@pytest.mark.parametrize("column", ["mass", "chime"])
+@pytest.mark.parametrize(
+    "token",
+    [
+        " 6",
+        "6 ",
+        "\t6",
+        "1_0",
+        "1_0.5",
+        "\uff16",
+        "\u0666",
+        "infinity",
+        f" {2**53 + 1}",
+        f"{2**53 + 1:_}",
+    ],
+)
+def test_weights_refuse_text_only_python_reads(tmp_path, column, token):
+    """The last two once rounded, because they match no integer token."""
+    float(token)
+    with pytest.raises(ControlSourceUnavailable, match="weight text"):
+        _read(tmp_path, _cell(column, token))
+
+
+@pytest.mark.parametrize(
+    "token", ["6", "+6", "0006", "6.", "6.0", ".6e1", "60E-1", "0.06e+2"]
+)
+def test_weights_accept_each_decimal_form(tmp_path, token):
+    acs = _read(tmp_path, _cell("mass", token))
+    assert acs.persons["person_weight"].iat[-1] == 6
+    assert _read(tmp_path, _cell("chime", token)) == _read(tmp_path)
+
+
+@pytest.mark.parametrize("column", ["nest", "twig", "rings", "season"])
+@pytest.mark.parametrize("sign", ["", "+", "-"])
+def test_leading_zeros_never_make_an_integer_too_long(tmp_path, column, sign):
+    """Keep magnitude checks independent of Python's optional digit limit."""
+    concept = {v: k for k, v in _COLUMNS.items()}[column]
+    annual = replace(_MAP, codes={"sex": _CODES["sex"]})
+    rows = [[*row[:7], 1801, *row[8:]] for row in _ROWS]
+    index = _HEADER.index(column)
+    limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
+    width = 20
+    if 0 < limit < csv.field_size_limit() - len(sign):
+        width = limit + 1
+    for magnitude in (0, 12):
+        rows[0][index] = sign + str(magnitude).zfill(width)
+        content = _csv(rows=rows)
+        value = -magnitude if sign == "-" else magnitude
+        if concept == "age" and value < 0:
+            with pytest.raises(ControlSourceUnavailable, match="negative"):
+                _read(tmp_path, content, concept_map=annual)
+            continue
+        persons = _read(tmp_path, content, concept_map=annual).persons
+        assert value in persons[concept].tolist()
+    rows[0][index] = sign + str(2**64)
+    with pytest.raises(
+        ControlSourceUnavailable, match="CONTROL_SOURCE_UNAVAILABLE"
+    ):
+        _read(tmp_path, _csv(rows=rows), concept_map=annual)
+
+
+def test_too_many_significant_digits_get_a_named_refusal(tmp_path):
+    limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
+    if not 0 < limit < csv.field_size_limit():
+        return
+    with pytest.raises(
+        ControlSourceUnavailable, match="CONTROL_SOURCE_UNAVAILABLE: integer"
+    ):
+        _read(tmp_path, _cell("nest", "9" * (limit + 1)))
+
+
 def test_replicate_weights_may_be_negative_but_person_weights_may_not(
     tmp_path,
 ):
@@ -655,17 +941,37 @@ def test_deeply_owned_map_and_year(tmp_path):
     with pytest.raises(TypeError):
         annual.codes["sex"] = {}
     original = _read(tmp_path, concept_map=annual)
-    frame, matrix = original.persons, original.replicate_weights
+    frame, matrix = original.persons, original.replicate_weights.copy()
     owned = AcsYear(2013, frame, matrix, _DESIGN)
     frame.loc[0, "age"] = 555
     matrix.fill(99)
     returned = owned.persons
     returned.loc[1, "person_weight"] = 100
     assert returned.loc[1, "person_weight"] == 100
-    owned.replicate_weights.fill(0)
+    with pytest.raises(ValueError):
+        owned.replicate_weights[0, 0] = 0
     assert owned == original == _read(tmp_path)
     assert weighted_total(owned, [False, True, False]) == 5
     assert not np.shares_memory(owned.replicate_weights, matrix)
+
+
+@pytest.mark.parametrize(
+    "build",
+    (
+        lambda source: ConceptMap(2013, _COLUMNS, _CODES, _REPS, source),
+        lambda source: ReplicateDesign(2, 0.375, source),
+    ),
+    ids=("map", "design"),
+)
+def test_a_map_or_design_keeps_its_own_source(build):
+    """Editing the caller's source afterwards leaves the stored record."""
+    source = replace(_INVENTED)
+    built = build(source)
+    assert built.source == source
+    assert built.source is not source
+    object.__setattr__(source, "record", "edited")
+    assert built.source.record == _INVENTED.record
+    assert built == build(_INVENTED)
 
 
 def test_direct_construction_checks_pairs_and_copies_a_single_permutation(
@@ -706,6 +1012,19 @@ def test_direct_construction_checks_pairs_and_copies_a_single_permutation(
     ):
         with pytest.raises(ControlSourceUnavailable):
             AcsYear(2013, bad, matrix, _DESIGN)
+
+
+@pytest.mark.parametrize("order", ["C", "F"])
+@pytest.mark.parametrize("dtype", ["int64", "uint64"])
+def test_matrix_layout_never_moves_the_exactness_check(tmp_path, order, dtype):
+    """Compare each integer with its own cell, not its place in memory."""
+    frame = _read(tmp_path).persons
+    weights = np.array([[1, 2**53], [3, 4], [5, 6]], dtype=dtype, order=order)
+    annual = AcsYear(2013, frame, weights, _DESIGN)
+    np.testing.assert_array_equal(annual.replicate_weights, weights)
+    weights[1, 1] = 2**53 + 1
+    with pytest.raises(ControlSourceUnavailable, match="inexact"):
+        AcsYear(2013, frame, weights, _DESIGN)
 
 
 def test_exact_totals_and_replicate_contrasts(tmp_path):
@@ -836,6 +1155,73 @@ _CSV_SETTINGS = settings(
     derandomize=True,
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
+
+
+@settings(_CSV_SETTINGS, max_examples=5)
+@given(value=st.integers(0, 2**64 - 1), zeros=st.integers(1, 5000))
+@example(value=2**64 - 1, zeros=5000)
+@example(value=12, zeros=18)
+def test_padded_unsigned_id_keeps_every_digit(tmp_path, value, zeros):
+    row = ("0" * zeros + str(value), *_ROWS[0][1:])
+    annual = _read(tmp_path, _csv(rows=[row]))
+    assert annual.persons["household"].tolist() == [value]
+
+
+_BAD_MAP_FIELDS = {
+    "source": None,
+    "year": 2013.0,
+    "columns": _COLUMNS | {"age": "nest"},
+    "codes": {"age": None},
+    "replicate_weight_columns": ("echo", "echo"),
+}
+
+
+@settings(_CSV_SETTINGS, max_examples=10)
+@given(field=st.sampled_from(tuple(_BAD_MAP_FIELDS)), missing=st.booleans())
+@example(field="replicate_weight_columns", missing=False)
+@example(field="source", missing=True)
+def test_recheck_each_map_field_before_access(guarded_path, field, missing):
+    annual = replace(_MAP)
+    if missing:
+        object.__delattr__(annual, field)
+    else:
+        object.__setattr__(annual, field, _BAD_MAP_FIELDS[field])
+    with pytest.raises(InvalidConceptMap, match="INVALID_CONCEPT_MAP"):
+        _request(guarded_path, b"", concept_map=annual)
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+@settings(_CSV_SETTINGS, max_examples=3)
+@given(numerator=st.integers(1, 16))
+@example(numerator=3)
+def test_variance_uses_the_normalized_factor(tmp_path, dtype, numerator):
+    factor = dtype(numerator / 8)
+    design = object.__new__(ReplicateDesign)
+    object.__setattr__(design, "count", 2)
+    object.__setattr__(design, "factor", factor)
+    object.__setattr__(design, "source", _INVENTED)
+    canonical = ReplicateDesign(2, factor, _INVENTED)
+    estimates = [0.1, -1.7]
+    expected = replicate_variance(1, estimates, canonical)
+    assert float(replicate_variance(1, estimates, design)) == expected
+
+    row = (1, 1, 1, *_ROWS[0][3:-2], *estimates)
+    acs = _read(tmp_path, _csv(rows=[row]), design=design)
+    direct = AcsYear(acs.year, acs.persons, acs.replicate_weights, design)
+    for result in (acs, direct):
+        assert result.design is not design
+        assert type(result.design.factor) is float
+        assert result.design == canonical
+    # Exercise the public total even if a caller bypassed storage checks.
+    object.__setattr__(acs, "design", design)
+    total, variance = weighted_total_with_variance(acs, [True])
+    assert total == 1
+    assert float(variance) == expected
+    object.__delattr__(design, "source")
+    with pytest.raises(
+        InvalidReplicateDesign, match="INVALID_REPLICATE_DESIGN"
+    ):
+        weighted_total_with_variance(acs, [True])
 
 
 @settings(_CSV_SETTINGS, max_examples=30)
@@ -976,20 +1362,31 @@ def test_replicate_sum_can_overflow_before_cancellation(tmp_path, tail):
     assert estimate([large, -large, large, -large]) == (0, tail**2)
 
 
-@_CSV_SETTINGS
-@given(year=st.sampled_from(ACS_YEARS), locked=st.booleans())
+@pytest.mark.parametrize("year", ACS_YEARS)
+@pytest.mark.parametrize(
+    "gate", ["gate_imm", "gate_pop", "gate_entrant_earn", "unknown"]
+)
+@settings(_CSV_SETTINGS, max_examples=2)
+@given(locked=st.booleans())
 def test_file_closures_for_every_year_and_lock(
-    tmp_path, guarded_path, year, locked
+    tmp_path, guarded_path, year, gate, locked
 ):
-    """Enforce docs/design/open_population.md:362 (§5.4) before access."""
+    """Enforce docs/design/open_population.md §5.4 (OP3) before access."""
     params = dict(
         year=year,
         concept_map=replace(_MAP, year=year),
-        lock=_LOCK if locked else None,
+        lock=replace(_LOCK, gate=gate) if locked else None,
     )
     with pytest.raises(FiveYearFileRefused):
         _request(guarded_path, b"", file_kind="five_year", **params)
-    if year == 2014 and not locked:
+    if (
+        year in (2018, 2022)
+        or (year == 2014 and (not locked or gate != "gate_imm"))
+        or (
+            year == 2019
+            and (not locked or gate not in ("gate_pop", "gate_entrant_earn"))
+        )
+    ):
         with pytest.raises(HoldoutReadRefused):
             _request(guarded_path, b"", **params)
     else:
@@ -1112,3 +1509,407 @@ def test_arbitrary_design_counts_and_multipliers(center, estimates, factor):
     assert replicate_variance(center, estimates, design) == expected
     with pytest.raises(InvalidReplicateDesign):
         replicate_variance(center, estimates[:-1], design)
+
+
+@settings(_CSV_SETTINGS, max_examples=5)
+@given(cut=st.integers(0, 12))
+@example(cut=0)
+@example(cut=4)
+def test_restoring_bytes_after_eof_cannot_complete_the_parse(
+    tmp_path, monkeypatch, cut
+):
+    """Restore the pinned file between parsing and verification."""
+    path = tmp_path / "invented.csv"
+    content = _csv(rows=_ROWS[:2])
+    prefix = _csv(rows=_ROWS[:1])
+    parse = reader._parse_year
+
+    def shortened(*args):
+        path.write_bytes(content[: len(prefix) + cut])
+        try:
+            return parse(*args)
+        finally:
+            path.write_bytes(content)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reader, "_parse_year", shortened)
+        with pytest.raises(
+            ControlSourceUnavailable,
+            match="CONTROL_SOURCE_UNAVAILABLE: .*changed",
+        ):
+            _read(tmp_path, content)
+    stable = _request(path, content)
+    assert stable.persons["household"].tolist() == [2, 10]
+    assert weighted_total(stable, [True, True]) == 8
+
+
+@pytest.mark.parametrize("unread", [0, 1])
+def test_success_requires_observed_eof_even_if_the_digest_matches(
+    tmp_path, monkeypatch, unread
+):
+    content = _csv()
+    control = _read(tmp_path, content)
+
+    def stop_early(text, capacity, concept_map):
+        size = len(content) - unread
+        assert text.buffer.read1(size) == content[:size]
+        return control.persons, control.replicate_weights
+
+    monkeypatch.setattr(reader, "_parse_year", stop_early)
+    with pytest.raises(ControlSourceUnavailable, match="changed"):
+        _read(tmp_path, content)
+
+
+def test_first_eof_ends_reads_and_hashing():
+    stream = io.BytesIO(b"first")
+    tracked = reader._HashedInput(stream)
+    assert tracked.read1(0) == b""
+    assert tracked.read1() == b"first"
+    assert tracked.read1() == b""
+    stream.write(b"later")
+    stream.seek(len(b"first"))
+    assert tracked.read1() == b""
+    assert stream.tell() == len(b"first")
+    assert tracked.digest.hexdigest() == _digest(b"first")
+
+
+@settings(_CSV_SETTINGS, max_examples=4)
+@given(split=st.integers(1, 16))
+@example(split=1)
+def test_hashes_the_entire_second_pass_even_on_errors(
+    tmp_path, monkeypatch, split
+):
+    path = tmp_path / "only.csv"
+    content = _cell("decoy", "x" * 10000)
+    for changed in (
+        content.replace(b"hill", b"lake", 1),
+        content.replace(b"x" * split + b",2,6", b"y" * split + b",2,6"),
+        content[:-1],
+        b"\xff" + content[1:],
+        content + _csv(rows=[_ROWS[0]]),
+    ):
+        assert changed != content
+        with monkeypatch.context() as patch:
+            patch.setattr(reader, "_CHUNK_ROWS", 1)
+            stream = _serve(patch, path, content, changed)
+            with pytest.raises(ControlSourceUnavailable, match="changed"):
+                _request(path, content)
+            assert stream.closed
+            assert stream.passes == [content, changed]
+
+
+@settings(_CSV_SETTINGS, max_examples=6)
+@given(rows=st.permutations(_ROWS))
+def test_both_constructors_freeze_the_matrix_and_return_views(tmp_path, rows):
+    original = _read(tmp_path, _csv(rows=rows))
+    source = original.replicate_weights.copy()
+    direct = AcsYear(2013, original.persons, source, _DESIGN)
+    source[:] = 888
+    for annual in (original, direct):
+        view = annual.replicate_weights
+        assert not view.flags.writeable
+        assert view is not annual.replicate_weights
+        assert np.shares_memory(view, annual.replicate_weights)
+        assert not np.shares_memory(view, source)
+        with pytest.raises(ValueError):
+            view[0, 0] = 123
+        with pytest.raises(ValueError):
+            view.flags.writeable = True
+        assert annual.replicate_weights[0, 0] == 9
+
+
+def _chunk_rows():
+    return [
+        [index, 1, index + 1, *_ROWS[index % 3][3:-2], index, -index]
+        for index in range(7)
+    ]
+
+
+@settings(_CSV_SETTINGS, max_examples=5)
+@given(order=st.permutations(range(7)), count=st.integers(3, 6))
+@example(order=[4, 1, 6, 0, 3, 5, 2], count=3)
+def test_every_replicate_follows_its_person_across_chunks(
+    tmp_path, monkeypatch, order, count
+):
+    names = tuple(f"echo{i}" for i in range(count))
+    rows = _chunk_rows()
+    for i, row in enumerate(rows):
+        row[-2:] = [i * count + j for j in reversed(range(count))]
+    content = _csv((*_HEADER[:-2], *reversed(names)), [rows[i] for i in order])
+    empty = np.empty
+
+    def allocate(*args, **kwargs):
+        result = empty(*args, **kwargs)
+        if result.shape == (len(rows), count) and result.dtype == float:
+            # Make a missed write observable regardless of allocator reuse.
+            result.fill(np.nan)
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reader, "_CHUNK_ROWS", 2)
+        patch.setattr(np, "empty", allocate)
+        annual = _read(
+            tmp_path,
+            content,
+            concept_map=replace(_MAP, replicate_weight_columns=names),
+            design=replace(_DESIGN, count=count),
+        )
+    assert annual.persons["household"].tolist() == list(range(len(rows)))
+    expected = np.arange(len(rows) * count).reshape(len(rows), count)
+    np.testing.assert_array_equal(annual.replicate_weights, expected)
+
+
+@settings(_CSV_SETTINGS, max_examples=4)
+@given(limit=st.integers(46, 60))
+@example(limit=50)
+def test_chunk_character_limit_accumulates_complete_rows(
+    tmp_path, monkeypatch, limit
+):
+    rows = _chunk_rows()[:6]
+    content = _csv(rows=rows)
+    lengths = []
+    select = reader._selected_columns
+
+    def record(text, columns, count):
+        frame = select(text, columns, count)
+        lengths.append(len(frame))
+        return frame
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reader, "_CHUNK_CHARS", limit)
+        patch.setattr(reader, "_selected_columns", record)
+        _read(tmp_path, content)
+    assert lengths == [2, 2, 2]
+
+
+@settings(_CSV_SETTINGS, max_examples=3)
+@given(ending=st.sampled_from(["\n", "\r", "\r\n"]))
+@example(ending="\r\n")
+def test_every_chunk_replays_the_complete_quoted_header(
+    tmp_path, monkeypatch, ending
+):
+    label = "two" + ending + "lines"
+    columns = _COLUMNS | {"extra": label}
+    header = (*columns.values(), "decoy", *_REPS)
+    rows = _chunk_rows()
+    monkeypatch.setattr(reader, "_CHUNK_ROWS", 2)
+    assert _read(
+        tmp_path,
+        _csv(header, rows),
+        concept_map=replace(_MAP, columns=columns),
+    ) == _read(tmp_path, _csv(rows=rows))
+
+
+@settings(_CSV_SETTINGS, max_examples=6)
+@given(order=st.permutations(range(7)), token=_TOKEN)
+@example(order=list(reversed(range(7))), token='a,"')
+def test_chunk_size_preserves_sorted_people_and_weights(
+    tmp_path, monkeypatch, order, token
+):
+    rows = _chunk_rows()
+    for i, row in enumerate(rows):
+        row[_HEADER.index("petal")] = f'{i},"{token}\r\nnext\nend\r'
+        row[_HEADER.index("decoy")] = token + "\n\n"
+    expected = _read(tmp_path, _csv(rows=rows))
+    content = _csv(rows=[rows[i] for i in order])
+    for size in (1, 2, 3, len(rows), len(rows) + 1):
+        with monkeypatch.context() as patch:
+            patch.setattr(reader, "_CHUNK_ROWS", size)
+            actual = _read(tmp_path, content)
+        assert actual == expected
+        assert actual.persons["extra"].tolist() == [row[9] for row in rows]
+        np.testing.assert_array_equal(
+            actual.replicate_weights, [[i, -i] for i in range(len(rows))]
+        )
+
+
+@pytest.mark.parametrize("position", [0, 3, 6])
+@settings(_CSV_SETTINGS, max_examples=2)
+@given(key=st.sampled_from(["household", "person_number"]))
+def test_all_chunks_decide_id_spelling_and_bounds(
+    tmp_path, monkeypatch, position, key
+):
+    monkeypatch.setattr(reader, "_CHUNK_ROWS", 2)
+    index = list(_COLUMNS).index(key)
+    rows = _chunk_rows()
+    for i, row in enumerate(rows):
+        row[:2] = [1, 1]
+        row[index] = str(2**53 + i)
+    rows[1][index] = "007"
+    rows[2][index] = "7"
+    rows[position][index] = "west"
+    rows[4][index] = str(2**64)
+    rows[5][index] = "-1"
+    text = _read(tmp_path, _csv(rows=rows)).persons[key]
+    assert text.dtype == object
+    assert text.tolist() == sorted(row[index] for row in rows)
+
+    rows[2][index] = "8"
+    rows[4][index] = str(2**53 + 1)
+    rows[5][index] = "9"
+    rows[position][index] = str(2**64 - 1)
+    unsigned = _read(tmp_path, _csv(rows=rows)).persons[key]
+    assert unsigned.dtype == np.dtype("uint64")
+    assert unsigned.tolist() == sorted(int(row[index]) for row in rows)
+    rows[5][index] = "-1"
+    with pytest.raises(ControlSourceUnavailable, match="outside integer"):
+        _read(tmp_path, _csv(rows=rows))
+    rows[position][index] = str(-(2**63))
+    signed = _read(tmp_path, _csv(rows=rows)).persons[key]
+    assert signed.dtype == np.dtype("int64")
+    assert signed.tolist() == sorted(int(row[index]) for row in rows)
+    rows[position][index] = str(2**64)
+    with pytest.raises(ControlSourceUnavailable, match="outside integer"):
+        _read(tmp_path, _csv(rows=rows))
+
+
+_BAD_CHUNK = (
+    ("color", "unknown", "unknown code"),
+    ("mass", -1, "person weights"),
+    ("echo", "1e500", "finite"),
+    ("echo", "nan", "weight text"),
+    ("chime", "1e-500", "underflow"),
+    ("echo", 2**53 + 1, "integer weight"),
+    ("rings", -1, "negative age"),
+    ("garden", " ", "nontext"),
+    ("decoy", "a\0b", "NUL"),
+    ("width", None, "row width"),
+    ("blank", None, "row width"),
+    ("duplicate", None, "duplicate household"),
+)
+
+
+@pytest.mark.parametrize("column,token,message", _BAD_CHUNK)
+@settings(_CSV_SETTINGS, max_examples=3)
+@given(position=st.sampled_from([0, 3, 6]))
+def test_refuses_an_error_in_any_chunk(
+    tmp_path, monkeypatch, column, token, message, position
+):
+    monkeypatch.setattr(reader, "_CHUNK_ROWS", 2)
+    rows = _chunk_rows()
+    if column == "width":
+        rows[position].append("undeclared")
+    elif column == "blank":
+        rows[position] = []
+    elif column == "duplicate":
+        other = 6 if position == 0 else 0
+        rows[position][0] = f"{other:03d}"
+    else:
+        rows[position][_HEADER.index(column)] = token
+    with pytest.raises(ControlSourceUnavailable, match=message):
+        _read(tmp_path, _csv(rows=rows))
+
+
+@pytest.mark.parametrize("ending", [b"\r", b"\n", b"\r\n"])
+@settings(_CSV_SETTINGS, max_examples=2)
+@given(terminated=st.booleans())
+def test_counts_lines_across_blocks_and_respects_character_limit(
+    tmp_path, monkeypatch, ending, terminated
+):
+    content = _csv().replace(b"\r\n", ending)
+    if not terminated:
+        content = content[: -len(ending)]
+    expected = _read(tmp_path)
+    monkeypatch.setattr(reader, "_BLOCK_BYTES", 1)
+    monkeypatch.setattr(reader, "_CHUNK_CHARS", 1)
+    assert _read(tmp_path, content) == expected
+
+
+@settings(_CSV_SETTINGS, max_examples=6)
+@given(order=st.permutations(range(3)))
+def test_fsum_keeps_small_weights_in_any_file_order(
+    tmp_path, monkeypatch, order
+):
+    monkeypatch.setattr(reader, "_CHUNK_ROWS", 1)
+    rows = [
+        [i, 1, w, *_ROWS[0][3:-2], w, w] for i, w in enumerate((2**53, 1, 1))
+    ]
+    annual = _read(tmp_path, _csv(rows=[rows[i] for i in order]))
+    assert weighted_total_with_variance(annual, [True] * 3) == (2**53 + 2, 0)
+
+
+@pytest.mark.parametrize("limit", ["rows", "characters"])
+@settings(_CSV_SETTINGS, max_examples=4)
+@given(order=st.permutations(range(7)), size=st.integers(1, 3))
+@example(order=list(reversed(range(7))), size=1)
+def test_sort_reuses_one_matrix_and_parses_bounded_chunks(
+    tmp_path, monkeypatch, order, size, limit
+):
+    rows = _chunk_rows()
+    content = _csv(rows=[rows[i] for i in order])
+    matrices = []
+    lengths = []
+    empty = np.empty
+    read_csv = pd.read_csv
+
+    def allocate(*args, **kwargs):
+        result = empty(*args, **kwargs)
+        if result.shape == (len(rows), len(_REPS)) and result.dtype == float:
+            matrices.append(result)
+        return result
+
+    def record(*args, **kwargs):
+        frame = read_csv(*args, **kwargs)
+        lengths.append(len(frame))
+        return frame
+
+    with monkeypatch.context() as patch:
+        if limit == "rows":
+            patch.setattr(reader, "_CHUNK_ROWS", size)
+        else:
+            patch.setattr(reader, "_CHUNK_CHARS", 1)
+            size = 1
+        patch.setattr(reader, "_BLOCK_BYTES", 1)
+        patch.setattr(np, "empty", allocate)
+        patch.setattr(pd, "read_csv", record)
+        annual = _read(tmp_path, content)
+    assert lengths == [
+        min(size, len(rows) - i) for i in range(0, len(rows), size)
+    ]
+    assert len(matrices) == 1
+    assert not matrices[0].flags.writeable
+    assert np.shares_memory(annual.replicate_weights, matrices[0])
+    np.testing.assert_array_equal(
+        annual.replicate_weights, [[i, -i] for i in range(len(rows))]
+    )
+
+
+def test_parsers_must_agree_on_chunk_row_count(tmp_path, monkeypatch):
+    read_csv = pd.read_csv
+
+    def drop_row(*args, **kwargs):
+        return read_csv(*args, **kwargs).iloc[:-1]
+
+    monkeypatch.setattr(pd, "read_csv", drop_row)
+    with pytest.raises(ControlSourceUnavailable, match="row count"):
+        _read(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "column", ["age", "household", "tie", "person_weight"]
+)
+@settings(_CSV_SETTINGS, max_examples=3)
+@given(position=st.integers(0, 2))
+def test_direct_construction_checks_scalar_cells(tmp_path, column, position):
+    original = _read(tmp_path)
+    for bad in (True, pd.NA, np.array([1])):
+        frame = original.persons
+        values = frame[column].to_numpy(dtype=object, copy=True)
+        values[position] = bad
+        frame[column] = pd.Series(values, dtype=object)
+        with pytest.raises(ControlSourceUnavailable):
+            AcsYear(2013, frame, original.replicate_weights, _DESIGN)
+
+
+@settings(_CSV_SETTINGS, max_examples=12)
+@given(column=st.sampled_from([*_COLUMNS.values(), *_REPS]))
+def test_checks_the_entire_header_before_column_selection(tmp_path, column):
+    for header in (
+        [name for name in _HEADER if name != column],
+        [*_HEADER, " "],
+        [*_HEADER, "decoy"],
+    ):
+        with pytest.raises(
+            ControlSourceUnavailable, match="missing or duplicate column"
+        ):
+            _read(tmp_path, _csv(header, []))
