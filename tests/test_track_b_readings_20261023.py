@@ -595,13 +595,14 @@ def test_each_note_names_its_readings_and_opens_no_judgment_item(note):
         ("Intro <h2>Needs Max</h3>'s judgment</h2>", True),
         ("Intro <h2>Needs Max</H2>'s judgment", False),
         # A reading drops an angle-bracketed name as a tag. A straight
-        # apostrophe inside it opens a quoted value that never closes, so
-        # the reading that ends tags outside quotes keeps the name.
+        # apostrophe inside it opens a quoted value, and with no later
+        # apostrophe and ">" in the opening to close it, the reading that
+        # ends tags outside quotes keeps the name.
         ("## <b>Needs <Max\u2019s> judgment</b>", False),
         ("## <b>Needs <Max's> judgment</b>", True),
         # A ">" in a quoted attribute ends the tag early in one reading,
-        # which keeps "x"; an apostrophe in a comment opens a quoted value
-        # in the other, which drops the rest of the line.
+        # which keeps "x". In the other, the apostrophes in "don't" and
+        # "Max's" pair as quotes, so a tag runs on to the ">" of "</b>".
         (
             "Intro <h2><b title='>x'>Needs <!-- don't -->Max's judgment"
             "</b></h2>",
@@ -628,6 +629,23 @@ def test_a_long_decimal_reference_follows_the_digit_limit():
         pytest.skip("this Python sets no digit limit")
     with pytest.raises(ValueError):
         _open_judgment_items(f"## &#{_zeros()}78;eeds Max's judgment\n")
+
+
+def test_the_decimal_test_runs_under_a_set_digit_limit():
+    # Under a limit other than the default, _zeros follows it and the
+    # decimal test runs rather than skipping. The limit is restored after.
+    if not hasattr(sys, "set_int_max_str_digits"):
+        pytest.skip("this Python sets no digit limit")
+    before = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(5000)
+    try:
+        assert _zeros() == "0" * 5000
+        try:
+            test_a_long_decimal_reference_follows_the_digit_limit()
+        except pytest.skip.Exception:
+            pytest.fail("the decimal test skipped under a set limit")
+    finally:
+        sys.set_int_max_str_digits(before)
 
 
 def test_a_long_hexadecimal_reference_opens_a_judgment_item():
@@ -884,33 +902,44 @@ def test_an_id_in_an_html_comment_counts_as_documented():
 
 
 def _ids_in_a_comment(monkeypatch, comment):
-    """Serve each note with its ids moved into one HTML comment, or dropped.
+    """Serve an invented note in each note's place, its ids in a comment.
 
-    A stand-in for ``read_text`` under ``_path_guard`` takes every id out
-    of a note's text and, if ``comment``, appends them in a comment at the
-    end. It reads every other file as written.
+    A stand-in for ``read_text`` under ``_path_guard`` takes the ids from a
+    note and serves a heading and one neutral sentence in its place, with
+    those ids inside one HTML comment if ``comment``. It reads every other
+    file as written. It returns the invented notes it serves, by file name.
     """
     guarded = Path.read_text
+    served = {}
 
-    def moved(path, *args, **kwargs):
+    def invented(path, *args, **kwargs):
         text = guarded(path, *args, **kwargs)
         if not path.name.endswith(".md"):
             return text
         ids = " ".join(sorted(set(DOCUMENTED.findall(text))))
-        text = DOCUMENTED.sub("", text)
-        return f"{text}\n<!-- {ids} -->\n" if comment else text
+        note = "# An invented note\n\nThis note documents readings.\n"
+        if comment:
+            note += f"\n<!-- {ids} -->\n"
+        served[path.name] = note
+        return note
 
-    for name, method in _path_guard([], read_text=moved).items():
+    for name, method in _path_guard([], read_text=invented).items():
         monkeypatch.setattr(Path, name, method)
+    return served
 
 
 def test_both_note_checks_read_ids_inside_html_comments(monkeypatch):
     # Each note check reads ids that only a comment holds, so a note reader
     # that drops comments fails here.
-    _ids_in_a_comment(monkeypatch, comment=True)
+    served = _ids_in_a_comment(monkeypatch, comment=True)
     test_every_marker_names_a_reading_documented_in_a_design_note()
     for note in sorted(NOTES):
         test_each_note_names_its_readings_and_opens_no_judgment_item(note)
+    for name, text in served.items():
+        bare = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+        assert not DOCUMENTED.findall(bare), name
+    for path in NOTES.values():
+        assert DOCUMENTED.findall(served[path.name]), path.name
 
 
 @pytest.mark.parametrize("note", [None, *sorted(NOTES)])
@@ -1042,8 +1071,8 @@ def _replay(log, markers=None, documented=None, note=None, quote=None):
     """Run each check again and require the files it reads.
 
     The expected reads come from the trusted folders and fixed names, not
-    from ``NOTES`` or from resolving the notes, so a note that a link or a
-    changed constant replaces fails here. Each argument that isn't None
+    from ``NOTES``, ``STATUTE_CAPTURE`` or from resolving the notes, so a
+    note that a link or a changed constant replaces fails here. Each argument that isn't None
     replaces one check, so a test can give the replay wrong reads.
     """
     package, design, captures = _trusted(Path(__file__).resolve().parents[1])
@@ -1073,7 +1102,7 @@ def _replay(log, markers=None, documented=None, note=None, quote=None):
         read = _replayed(log, quote, text, methods=True)
         assert read == {
             ("read_text", captures / "manifest.json"),
-            ("read_bytes", captures / STATUTE_CAPTURE),
+            ("read_bytes", captures / "lii_usc_402_415_excerpts.txt"),
         }, f"quote reads {sorted(read)}"
 
 
@@ -1165,12 +1194,16 @@ def test_the_checks_list_and_open_only_track_b_paths(track_b_reads_only):
         ("a capture read missing", "^quote reads"),
         ("a capture read as text", "^quote reads"),
         ("no marker read", "^markers"),
-        ("a note left out of the documentation check", "^documented"),
+        ("another file read for the markers", "^markers"),
+        ("G left out of the documentation check", "^documented"),
+        ("R2 left out of the documentation check", "^documented"),
+        ("R3 left out of the documentation check", "^documented"),
         ("no note read", "^note G"),
         ("a second note read", "^note G"),
         ("no manifest read", "^quote reads"),
         ("a manifest read as bytes", "^quote reads"),
         ("the last quote's capture unread", "^quote reads"),
+        ("a further read in a quote check", "^quote reads"),
     ],
 )
 def test_the_replay_refuses_wrong_reads(
@@ -1209,9 +1242,14 @@ def test_the_replay_refuses_wrong_reads(
         checks["quote"] = as_text
     elif fault == "no marker read":
         checks["markers"] = lambda: None
-    elif fault == "a note left out of the documentation check":
+    elif fault == "another file read for the markers":
+        checks["markers"] = lambda: (package / "arf.py").read_text(
+            encoding="utf-8"
+        )
+    elif fault.endswith("left out of the documentation check"):
+        left_out = fault.split()[0]
         checks["documented"] = lambda: [
-            _note_text(NOTES[name]) for name in ("G", "R2")
+            _note_text(NOTES[name]) for name in NOTES if name != left_out
         ]
     elif fault == "no note read":
         checks["note"] = lambda note: None
@@ -1233,6 +1271,13 @@ def test_the_replay_refuses_wrong_reads(
             (captures / STATUTE_CAPTURE).read_bytes()
 
         checks["quote"] = as_bytes
+    elif fault == "a further read in a quote check":
+
+        def further(quote):
+            test_new_statutory_excerpts_are_quoted_verbatim(quote)
+            (captures / "manifest.json").read_bytes()
+
+        checks["quote"] = further
     else:
 
         def all_but_last(quote):
@@ -1250,13 +1295,13 @@ class _FalseCheck:
     """A check whose truth value is false, which the replay must still run."""
 
     def __init__(self, check):
-        self.check, self.calls = check, 0
+        self.check, self.arguments = check, []
 
     def __len__(self):
         return 0
 
     def __call__(self, *arguments):
-        self.calls += 1
+        self.arguments.append(arguments)
         return self.check(*arguments)
 
 
@@ -1274,11 +1319,11 @@ def test_the_replay_runs_a_check_whose_truth_value_is_false(
     checks = {name: _FalseCheck(check) for name, check in checks.items()}
     assert not any(checks.values())
     _replay(track_b_reads_only, **checks)
-    assert {name: check.calls for name, check in checks.items()} == {
-        "markers": 1,
-        "documented": 1,
-        "note": len(NOTES),
-        "quote": len(STATUTE_QUOTES),
+    assert {name: check.arguments for name, check in checks.items()} == {
+        "markers": [()],
+        "documented": [()],
+        "note": [("G",), ("R2",), ("R3",)],
+        "quote": [(text,) for text in STATUTE_QUOTES],
     }
 
 

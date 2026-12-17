@@ -3316,9 +3316,9 @@ matched the pinned 402 SHA-256 byte for byte.
   these survive in it. Wordings with none of them, such as "conflicting
   sources" with no id, pass. The test counts a marker inside a string
   and allows repeated markers. It counts a whole id in an HTML comment
-  as documentation: a further test serves each note with its ids only in a
-  comment and requires both note checks to pass, and to fail once the ids
-  are gone.
+  as documentation: a further test serves, in each note's place, an
+  invented note whose ids sit only in a comment, and requires both note
+  checks to pass, and to fail once the comment is gone.
 - **Ids.** The marker ids must be exactly this pass's ids plus the ids other
   rounds register in that test, each in the G, R2, R3 or grace module. Each
   must appear in a Track B design note as a whole token, with no letter A to
@@ -3382,14 +3382,17 @@ matched the pinned 402 SHA-256 byte for byte.
   can markup that the test removes only in part, leaving letters ahead of
   the phrase. For example, a target can hold a nested or escaped `)`, as
   in `[Needs](a(b)c) Max's judgment`, and a comment ahead of the phrase
-  can hold a `>`, as in `<!-- a > b -->`. A tag can end early in one
-  reading and swallow the phrase in the other, as in `<b title='>x'>Needs
-  <!-- don't -->Max's judgment`. A straight apostrophe inside an
-  angle-bracketed name opens a quoted value that never closes, so
-  `<Max's>` stays in one reading and the line is flagged, while
-  `<Max’s>`, with U+2019, drops from both. The test also stops a heading's
-  text at a closing tag inside quotes or a comment, as in `<h2><span
-  title="</h2>">`. A letter A to Z that the test keeps can hide it too,
+  can hold a `>`, as in `<!-- a > b -->`. In `Intro <h2><b title='>x'>Needs
+  <!-- don't -->Max's judgment</b></h2>`, a tag ends early in one reading,
+  which keeps the "x", and in the other the apostrophes in `don't` and
+  `Max's` pair as quotes, so a tag runs on to the `>` of `</b>`. A straight
+  apostrophe inside an angle-bracketed name opens a quoted value. With no
+  later apostrophe and `>` in the opening to close it, as in `## <b>Needs
+  <Max's> judgment</b>`, the name stays in one reading and the line is
+  flagged, while `<Max’s>`, with U+2019, drops from both. The test also
+  stops a heading's text at a closing tag inside quotes or a comment, as
+  in `<h2><span title="</h2>">`. A letter A to Z that the test keeps can
+  hide it too,
   including one that an entity such as `&#65;` decodes to or a character
   such as U+2122 (the trademark sign) decomposes to. So can a letter that
   the test drops because it has no decomposition to the letters A to Z.
@@ -3437,20 +3440,19 @@ matched the pinned 402 SHA-256 byte for byte.
   for the marker check, all three notes for the documentation check, the
   named note alone for each individual check, and for each quote
   a successful `read_text` of the manifest and `read_bytes` of the statute
-  capture. The replay counts only completed `read_text` and `read_bytes`
-  calls, for every check, fails at any other logged event, and requires at least one for each path a check
-  opens, so opening a file alone does not count. The fixture logs no read
-  that fails, so the replay misses a check that catches a failed read of a
-  path it also read successfully. A further test gives the replay wrong
-  reads and requires it to refuse each: swapped notes, an extra open, a
-  note that the module's `NOTES` moves, no marker read, two notes missing
-  from the documentation check, no note read, a second note read, a quote
-  check that skips the capture, the manifest unread or read as bytes, the
-  capture read as text, and the capture left unread for the last quote
-  alone. Another passes checks whose truth value is false and requires
-  the replay to run each of them. Other tests run the fixture's installer
-  with each trusted folder missing, moved by a link or replaced by a file,
-  and run a read that a metadata error stops resolving.
+  capture. The replay accepts only `open`, `read_text` and `read_bytes`
+  events, counts only the last two as completed reads, and requires at
+  least one for each path a check opens, so opening a file alone does not
+  count. The fixture logs no read that fails, so the replay misses a check
+  that catches a failed read of a path it also read successfully. A
+  further test gives the replay wrong reads, which its parameters name,
+  and requires it to refuse each. Another passes checks whose truth value
+  is false and requires the replay to call each with the arguments it
+  expects: none for the marker and documentation checks, G, R2 and R3 in
+  turn for the note check, and each quote in turn for the quote check.
+  Other tests run the fixture's installer with each trusted folder
+  missing, moved by a link or replaced by a file, and run a read that a
+  metadata error stops resolving.
   The fixture expects a stable checkout. When `Path.open` returns a
   file, the fixture compares its device and inode with those it checked
   before the open. It closes a different file before the caller can read
