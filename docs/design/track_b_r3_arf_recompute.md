@@ -366,6 +366,18 @@ flooring each increase to a dime (415(i); existing G capture). A complete
 COLA history must report zero increases explicitly. The $1 rule compares
 actual dime PIAs after those COLAs; whole-dollar check amounts and
 eligibility-level differences cannot substitute (415(f)(4); RS 00605.501).
+The COLAs are the ones paid in the effective month. SSA paid the December
+1999 COLA at 2.4% until July 2001 and at the corrected 2.5% from then
+(RS 00601.122 A), so the function tests a recomputation effective from
+December 1999 through June 2001 on 2.4%. The COLA history the caller
+supplies holds the corrected rate, so the function replaces only a December
+1999 rate of exactly 2.5%, found by its year; an invented rate stands as
+given, and so does a 2.5% for any other December. The swap reaches only
+eligibility years of 1999 or earlier, since the July 2001 increase "affects
+only those with an eligibility year prior to 2000" (RS 00601.122 B). The
+swap can change the decision, and so the amount carried: the function
+carries the candidate PIA before COLAs if the increase reaches $1 and the
+worker had earnings, and otherwise keeps the previous base.
 
 An ordinary recomputation takes effect in January after the earnings year.
 Death-year earnings take effect in the death month when death is at or
@@ -547,6 +559,7 @@ Each row has a Hypothesis property test beside the example tests.
 | Refusals retain every row and weight and block a PIA target | `test_refusals_retained_in_weighted_denominator` |
 | Invalid histories are never counted as coverage gaps | `test_input_error_is_never_classified_as_coverage` |
 | Death-month effectiveness excludes later COLAs | `test_death_effective_month_excludes_later_cola` |
+| The $1 test applies the COLAs paid in the effective month: for an eligibility year of 1999 or earlier and an effective month from December 1999 through June 2001, December 1999's corrected 2.5% at the 2.4% then paid; every other rate as given. The property checks each decision against an independent month-by-month reading of RS 00601.122 | `test_the_dollar_test_takes_the_colas_paid_in_the_effective_month` |
 
 Exact ARF comparisons against G have zero tolerance. Published-source
 parameters are reused rather than fit. Deliberate rule mutations and their
@@ -608,6 +621,51 @@ $100.80/$101.80, so the $0.90 eligibility increase meets the actual $1 rule.
 Other invented cases write every intermediate figure in their test
 docstrings, including preserved 2020 bend points $960/$5,785 versus later
 2021 points $996/$6,002 (AIME 1000: $876.80 versus $897.60).
+
+Twelve tests pin the December 1999 COLA as paid (RS 00601.122) on invented
+workers. Their docstrings give the inputs and the PIAs the function
+compares. Two workers born 2 January 1937, eligible in 1999, differ only in
+1998 pay, $7,780 or $8,200. For January 2000 the function tests on 2.4%,
+refusing $109.60 to $110.50 and applying $110.50 to $111.50; in July 2001
+SSA applies 2.5% and then 3.5% to the base in force, giving $113.50 and
+$115.50
+(`test_december_1999_cola_as_paid_decides_the_dollar_test`). For the $8,200
+worker a 1999 rate of 2.4% or 2.5% gives the same decision, and invented
+rates of 0%, 2.45%, 2.51% and 3% stand
+(`test_only_the_corrected_1999_cola_is_swapped`). For a 1936 birth
+eligible in 1998 with an invented 2.5% for December 1998, the function
+replaces December 1999's rate, found by its year, and accepts $112.30 to
+$113.30; if it replaced December 1998's rate, it would compare $112.30
+with $113.20 and refuse the increase
+(`test_the_swap_finds_december_1999_by_its_year`). The same $7,780 worker
+entitled in January 2000 keeps eligibility year 1999, so the function
+uses 2.4% for January 2001 whatever the entitlement month
+(`test_the_swap_follows_eligibility_not_entitlement`). Three tests check
+the history the function needs: it refuses a recomputation effective
+January 2000 for a worker eligible in 1999 when the history lacks
+December 1999 or marks it unavailable, and needs no December 1999 rate
+for a worker eligible in 2000 or for a recomputation effective November
+1999 (`test_a_missing_december_1999_rate_is_an_input_error`,
+`test_eligibility_in_2000_needs_no_december_1999_rate`,
+`test_a_november_1999_death_needs_no_december_1999_rate`).
+For a 1935 birth who dies in June 2001 the function uses 2.4% ($96.40 to
+$106.30), and for one who dies in July 2001 it uses 2.5% ($96.50 to
+$106.50) (`test_the_1999_cola_as_paid_ends_with_june_2001`). For a 1934
+birth who dies in December 1999 it uses 2.4% and refuses $109.60 to
+$110.50 where 2.5% would apply; for one who dies in November 1999 it
+applies no December 1999 COLA ($107.10 to $108.00)
+(`test_the_1999_cola_as_paid_starts_with_december_1999`). With $420 in
+2000 instead and a December 2000 death, December 1999's rate is the second
+to last of five; the function uses 2.4% and refuses $113.40 to $114.30
+where 2.5% would apply $113.50 to $114.50
+(`test_the_1999_cola_as_paid_holds_in_december_2000`). For a worker
+eligible in 2000 an invented 2.5% December 2000 rate stands, and the
+function applies $109.70 to $110.70
+(`test_the_1999_cola_as_paid_skips_eligibility_in_2000`). For the $7,780
+worker with $1 of pay in 2000 and in 2001, the function refuses in January
+2000 and January 2001 and applies in January 2002, at the corrected rate,
+$116.40 to $117.40; the carried base stays $107.10 until then and becomes
+$108.00 (`test_the_1999_cola_as_paid_follows_each_year_of_a_sequence`).
 
 CFR 404.284's 1979 example uses historical upward dime rounding. AIME 911
 has raw PIA $395.92, rounded to $396.00; successive historical COLAs
