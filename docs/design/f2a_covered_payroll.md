@@ -40,9 +40,10 @@ The standard-library module `populace_dynamics.covered_payroll` exposes:
   carry flag. `compute_person_year(person, parameters)` returns `PersonPayroll`.
 - `build_annual_payroll(people, parameters_by_year)`: returns an immutable tuple
   of `AnnualPayroll` rows sorted by year, rejects duplicate person-years and
-  requires a parameter entry for every observed year. If any entries are
-  missing, it raises `PayrollInputError` before computing any row and lists
-  the missing years in ascending order. It emits no missing year.
+  requires a parameter entry for every observed year. After checking each
+  item's type and rejecting duplicate person-years, it raises
+  `PayrollInputError` if any entries are missing, listing the missing years
+  in ascending order before computing any row. It emits no missing year.
 - `report_payroll(row)`: the sole float boundary; returns a flat dictionary
   with money in dollars, rational counts/weights/probabilities as binary64,
   and unchanged identifiers, years, booleans and integer person-year counts.
