@@ -67,6 +67,10 @@ from populace_dynamics.open_population.exits import (
     _ExitAdapter,
     require_emigration_compatible,
 )
+from populace_dynamics.open_population.relational import (
+    ExitAwareMaritalStep,
+    exact_links,
+)
 from populace_dynamics.open_population.schedule import (
     prepare_scheduled_entries,
 )
@@ -263,6 +267,36 @@ class _AdapterStreams:
         return bound
 
 
+def _exact_cohorts(frames: object) -> object:
+    """Prepare each cohort's links before schedule.py sorts its rows.
+
+    Leave a value that isn't a mapping, and any cohort that isn't a frame,
+    unchanged. schedule.py can report them only if every frame's link check
+    completes. Each frame's links are checked here first, so a frame that
+    schedule.py would also refuse, such as one with two person_id columns,
+    can get the link check's refusal instead, even beside a cohort that
+    isn't a frame.
+    """
+    if not isinstance(frames, Mapping):
+        return frames
+    return {
+        year: exact_links(frame) if isinstance(frame, pd.DataFrame) else frame
+        for year, frame in frames.items()
+    }
+
+
+def _exact_builder(build: Callable) -> Callable:
+    """Prepare the cohorts of either schedule a builder can return."""
+
+    def prepared(allocator):
+        built = build(allocator)
+        return _exact_cohorts(
+            built.frames if isinstance(built, EntrantSchedule) else built
+        )
+
+    return prepared
+
+
 def _project(
     initial_slice: pd.DataFrame,
     modules: PeriodModules,
@@ -287,6 +321,11 @@ def _project(
 ) -> OpenPopulationResult:
     """Wrap the sealed loop and reconcile every transition (design §§5.4, 7).
 
+    Only ExitAwareMaritalStep itself gets link preparation and binding.
+    Prepare links before any sort or join, because pandas can turn a
+    reordered sparse column into floats. A hazard requires that exact class
+    or no_marital_transitions.
+
     ``rng_streams`` picks the class behind every slot's
     ``context.rng_registry``; the projection is identical either way.
     Composing ``observe_mortality`` needs ``rng_streams="registry"``.
@@ -302,6 +341,12 @@ def _project(
     ProjectionEngine._validate_slice(current, "initialized initial_slice")
     if set(current["person_id"]) != set(initial_slice["person_id"]):
         raise AccountingIdentityError("initializer changed the starting IDs")
+    exact = type(modules.marital_core) is ExitAwareMaritalStep
+    if exact:
+        current = exact_links(current)
+        scheduled_entries = _exact_cohorts(scheduled_entries)
+        if schedule_builder is not None:
+            schedule_builder = _exact_builder(schedule_builder)
     # Match engine/loop.py:284–286, which canonicalizes years with entrants.
     current = current.sort_values("person_id", kind="stable").reset_index(
         drop=True
@@ -332,6 +377,11 @@ def _project(
     )
     ledger = EventLedger()
     exit_step = _ExitAdapter(modules.mortality, ledger, emigration_hazard)
+    marital_core = modules.marital_core
+    fertility = modules.fertility
+    if exact:
+        marital_core = marital_core.bind(ledger)
+        fertility = marital_core.adopting(fertility)
     transitions: list[AnnualTransition] = []
     # The accountants read only these columns (accounting.py:690–703;
     # accounting_history.py:152–159). Retain only their stock snapshots.
@@ -396,10 +446,8 @@ def _project(
         initialize=None,
         mortality=streamed(mortality),
         aging=streamed(_fixed_stock(modules.aging)),
-        marital_core=streamed(
-            _fixed_stock(modules.marital_core, marital=True)
-        ),
-        fertility=streamed(BirthEntryAdapter(modules.fertility, ledger)),
+        marital_core=streamed(_fixed_stock(marital_core, marital=True)),
+        fertility=streamed(BirthEntryAdapter(fertility, ledger)),
         disability=streamed(_fixed_stock(modules.disability)),
         earnings=streamed(_fixed_stock(modules.earnings)),
         claiming=streamed(_fixed_stock(modules.claiming)),

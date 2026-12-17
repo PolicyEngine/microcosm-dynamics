@@ -279,20 +279,22 @@ def test_entry_year_probability_reads_a_constant_hazard():
     assert 1 - (1 - once) ** 2 == pytest.approx(0.36)
 
 
-def _decimal_entry_year_probability(annual, share):
-    """Return ``1 - (1 - annual) ** share`` from 200-digit arithmetic.
+def _decimal_entry_year_probability(annual, share, digits=200):
+    """Return ``1 - (1 - annual) ** share`` from ``digits``-digit arithmetic.
 
     Both floats convert to decimals exactly, so the only rounding of note is
-    the final conversion back to a float, which Python rounds correctly.
+    the final conversion back to a float, which Python rounds correctly, as
+    long as ``digits`` leaves enough significant digits in both ``1 - annual``
+    and ``1 - exp(hazard)``. Either subtraction can cancel.
     """
     with localcontext() as context:
-        context.prec = 200
+        context.prec = digits
         hazard = (1 - Decimal(annual)).ln() * Decimal(share)
         return float(1 - hazard.exp())
 
 
 def test_a_tiny_annual_risk_keeps_its_exact_share():
-    """Half of a tiny annual risk is exactly half, with no cancellation."""
+    """Half of a tiny risk rounds exactly to half, with no cancellation."""
     half = ExitTimingConvention(0.5, INVENTED)
     with np.errstate(all="raise"):
         result = half.entry_year_probability([2.0**-100])[0]
@@ -307,6 +309,107 @@ def test_a_tiny_share_keeps_the_hazard_formula_accurate():
     expected = _decimal_entry_year_probability(0.36, 2.0**-100)
     assert 0 < expected < 2.0**-100
     assert abs(result - expected) <= math.ulp(expected)
+
+
+# The host's worst error over this grid is two units of rounding. Eight leaves
+# room for another platform's ``log1p`` and ``expm1``. An approximation that
+# drops the curvature for small risks, or the cancellation near one, misses by
+# a million units or more.
+_GRID_ULPS = 8
+_GRID_ANNUAL = tuple(
+    sorted(
+        {2.0**-k for k in range(1, 61)}
+        | {1 - 2.0**-k for k in range(1, 54)}
+        | {0.01, 0.1, 0.2, 0.36, 0.75, 0.9, 0.99}
+    )
+)
+_GRID_SHARES = tuple(
+    sorted(
+        {2.0**-k for k in (100, 80, 60, 40, 30, 20, 10, 5, 3, 2, 1)}
+        | {1 - 2.0**-k for k in (2, 5, 10, 20, 30, 40, 53)}
+        | {0.01, 0.1, 0.36, 0.75}
+    )
+)
+
+
+@pytest.mark.parametrize("share", _GRID_SHARES, ids=float.hex)
+def test_entry_year_probability_tracks_the_formula_across_a_grid(share):
+    """Every invented pair on the grid stays within a few units of rounding."""
+    convention = ExitTimingConvention(share, INVENTED)
+    results = convention.entry_year_probability(_GRID_ANNUAL)
+    misses = []
+    for annual, result in zip(_GRID_ANNUAL, results, strict=True):
+        expected = _decimal_entry_year_probability(annual, share)
+        error = abs(float(result) - expected) / math.ulp(expected)
+        # A NaN error fails ``<=``, so a NaN result counts as a miss.
+        if not error <= _GRID_ULPS:
+            misses.append((annual.hex(), float(result).hex(), expected.hex()))
+    assert misses == []
+
+
+# Each pair sits where a shortcut for one region would escape the grid and the
+# checks above. Two shares lie between the grid's two nearest to one, the
+# second only 3 * 2**-51 short of one. Two annual risks lie below the grid's
+# smallest, one of them subnormal, and two shares below its smallest. The
+# grid's small values are powers of two, which survive a cast to float32, so
+# one risk and one share sit a part in 2**28 off a power of two. Resolving
+# ``1 - 2**-1000``, or ``1 - exp(hazard)`` at a share of 2**-1000, takes over
+# 300 digits, so the oracle uses 1,100. The last five, from review shared-r5,
+# catch shortcuts in combinations the others miss: an ordinary share between
+# 1/8 and 1/4, a band with no grid share; a subnormal share; a normal risk
+# whose result is subnormal; a risk and a share both far below the grid's
+# smallest; and a high risk with a tiny share.
+@pytest.mark.parametrize(
+    "annual, share",
+    (
+        (2.0**-30, 1 - 2.0**-48),
+        (2.0**-30, 1 - 3 * 2.0**-51),
+        (2.0**-1000, 0.5),
+        (2.0**-1023, 0.5),
+        (0.36, 2.0**-150),
+        (0.5, 2.0**-1000),
+        (0.36, 2.0**-70 * (1 + 2.0**-28)),
+        (2.0**-30 * (1 + 2.0**-28), 0.5),
+        (0.36, 0.2),
+        (0.5, 2.0**-1023),
+        (2.0**-1022, 0.5),
+        (2.0**-100, 2.0**-150),
+        (0.75, 2.0**-150),
+    ),
+    ids=(
+        "share-near-one",
+        "share-nearer-one",
+        "annual-below-grid",
+        "annual-subnormal",
+        "share-below-grid",
+        "share-far-below-grid",
+        "share-off-a-power-of-two",
+        "annual-off-a-power-of-two",
+        "share-ordinary-band",
+        "share-subnormal",
+        "result-subnormal",
+        "both-far-below-grid",
+        "high-risk-tiny-share",
+    ),
+)
+def test_entry_year_probability_holds_off_the_grid(annual, share):
+    """Off-grid regions keep the formula's accuracy, not a shortcut's."""
+    convention = ExitTimingConvention(share, INVENTED)
+    result = float(convention.entry_year_probability([annual])[0])
+    expected = _decimal_entry_year_probability(annual, share, digits=1100)
+    assert expected > 0
+    assert abs(result - expected) <= _GRID_ULPS * math.ulp(expected)
+
+
+@pytest.mark.parametrize("annual", (2.0**-30, 1 - 2.0**-53), ids=float.hex)
+def test_half_share_matches_the_square_root(annual):
+    """At share one-half the formula is ``1 - sqrt(1 - annual)``."""
+    half = ExitTimingConvention(0.5, INVENTED)
+    result = half.entry_year_probability([annual])[0]
+    with localcontext() as context:
+        context.prec = 200
+        expected = float(1 - (1 - Decimal(annual)).sqrt())
+    assert abs(float(result) - expected) <= _GRID_ULPS * math.ulp(expected)
 
 
 def test_shared_columns_are_distinct():
