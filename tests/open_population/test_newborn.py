@@ -69,6 +69,7 @@ from populace_dynamics.open_population.newborn import (
     append_newborn_packet,
     read_second_parents,
 )
+from populace_dynamics.open_population.schedule import ScheduleIntegerLoss
 from populace_dynamics.open_population.streams import DirectRNGStreams
 
 YEAR = 2026
@@ -2748,14 +2749,23 @@ def test_gate_refuses_a_plain_household_column_floated_by_an_entrant(
         initial.iloc[[0]].drop(columns="household_id").assign(person_id=66)
     )
     seen = []
-    with pytest.raises(NewbornPacketRefused, match="household_id.*float64"):
+    if int(float(household)) == household:
+        refusal, message = NewbornPacketRefused, "household_id.*float64"
+        cursors = [67]
+    else:  # The schedule refuses a join that would round before any draw.
+        refusal, message = (
+            ScheduleIntegerLoss,
+            "household_id changes person 11",
+        )
+        cursors = []
+    with pytest.raises(refusal, match=message):
         _gate_with_births(
             initial,
             _gate_modules([]).marital_core,
             seen,
             scheduled_entries={YEAR: entrant},
         )
-    assert [allocator.next_id for allocator in seen] == [67]
+    assert [allocator.next_id for allocator in seen] == cursors
 
 
 def test_rewind_after_exit_cannot_reissue_an_ordinal_at_the_gate():
