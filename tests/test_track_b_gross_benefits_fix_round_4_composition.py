@@ -40,6 +40,7 @@ def state_and_members(
         ),
         pia,
         maximum,
+        insured_at_death=g.InsuredAtDeath.FULLY if survivor else None,
         worker=(
             None
             if survivor or disability

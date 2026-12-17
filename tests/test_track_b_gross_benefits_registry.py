@@ -67,6 +67,8 @@ def _members(raw):
 def _state(raw):
     raw = dict(raw)
     raw["kind"] = g.FamilyKind(raw["kind"])
+    if raw["kind"] is g.FamilyKind.SURVIVOR:
+        raw["insured_at_death"] = g.InsuredAtDeath.FULLY
     raw["pia"] = F(raw["pia"])
     raw["family_maximum"] = F(raw["family_maximum"])
     if "worker" in raw:
@@ -82,6 +84,8 @@ def _state(raw):
 def _worker_record(raw):
     raw = dict(raw)
     raw["kind"] = g.FamilyKind(raw["kind"])
+    if raw["kind"] is g.FamilyKind.SURVIVOR:
+        raw["insured_at_death"] = g.InsuredAtDeath.FULLY
     raw["eligibility_pia"] = F(raw["eligibility_pia"])
     if "first_dib_entitlement" in raw:
         raw["first_dib_entitlement"] = g.YearMonth(

@@ -97,6 +97,7 @@ def _published_widow_drc(flag, child_original, *, scale=100, child_gross=None):
         g.FamilyKind.SURVIVOR,
         pia,
         maximum,
+        insured_at_death=g.InsuredAtDeath.FULLY,
         eligibility_year=1999,
         widow_drc_savings_clause=flag,
     )
@@ -446,6 +447,7 @@ def test_the_carryover_reaches_only_an_old_age_benefit(kind, settled):
         g.FamilyKind.SURVIVOR,
         F(4),
         F(8),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         eligibility_year=1989,
         widow_drc_savings_clause=False,
         deferred_refusal=(UR.DUAL_ENTITLEMENT_SEQUENCE, "invented history"),
