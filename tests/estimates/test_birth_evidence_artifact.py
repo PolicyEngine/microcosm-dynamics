@@ -275,6 +275,11 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         # nothing in the historical projection imports them.
         Path("src/populace_dynamics/data/psid_income_wealth.py"),
         Path("src/populace_dynamics/data/psid_income_wealth_registry.py"),
+        Path("src/populace_dynamics/data/psid_setup_verifier.py"),
+        Path("src/populace_dynamics/data/psid_work_hours.py"),
+        Path("src/populace_dynamics/data/psid_work_hours_registry.py"),
+        Path("src/populace_dynamics/data/psid_worker_status.py"),
+        Path("src/populace_dynamics/data/psid_worker_status_registry.py"),
         # The income-and-resources aggregate-table readers (D4) are opt-in
         # source readers; nothing in the historical projection imports them.
         Path("src/populace_dynamics/income_resources/__init__.py"),
@@ -588,6 +593,19 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "the opt-in PSID income and wealth readers became reachable from "
         "the birth-evidence reducer: "
         f"{sorted(income_wealth_modules & reachable)}"
+    )
+    hours_worker_status_modules = {
+        "populace_dynamics.data.psid_setup_verifier",
+        "populace_dynamics.data.psid_work_hours",
+        "populace_dynamics.data.psid_work_hours_registry",
+        "populace_dynamics.data.psid_worker_status",
+        "populace_dynamics.data.psid_worker_status_registry",
+    }
+    assert hours_worker_status_modules.issubset(module_paths)
+    assert hours_worker_status_modules.isdisjoint(reachable), (
+        "the opt-in PSID hours and worker-status readers became "
+        "reachable from the birth-evidence reducer: "
+        f"{sorted(hours_worker_status_modules & reachable)}"
     )
     aggregate_table_modules = {
         "populace_dynamics.income_resources",
