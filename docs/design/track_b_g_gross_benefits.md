@@ -299,17 +299,27 @@ declaration against every beneficiary's role.
 | `WIDOW`, `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW`, `PARENT` | Fully insured | 42 U.S.C. 402(e)(1), (f)(1), (h)(1); 20 CFR 404.335, 404.336, 404.370; POMS RS 00301.101 |
 | `CHILD`, `MOTHER_FATHER` | Fully or currently insured | 42 U.S.C. 402(d)(1), (g)(1); 20 CFR 404.339, 404.340, and 404.350 with 404.101(a); POMS RS 00301.101 |
 
-20 CFR 404.350 asks only for "an insured person"; 404.101(a) says that a
-worker neither fully nor currently insured pays no benefits. The tests
-quote each authority from its capture.
+20 CFR 404.350 sets the insured-status condition for a child's benefit
+on the earnings record of "an insured person". Under 20 CFR 404.101(a),
+if the worker was neither fully nor currently insured, SSA pays no
+benefits on that record. The tests quote the captured rules.
 
 If any role requires full insurance, G applies the following rule.
 
 | Declaration | What G does |
 |---|---|
-| `FULLY` | G computes benefits as usual. |
+| `FULLY` | G computes benefits if no other refusal applies. |
 | `CURRENTLY_ONLY` | G raises `InvalidFamilyInput` and names the role and its requirement. |
-| `None` | G refuses the family with `INSURED_STATUS_AT_DEATH_UNDECLARED`, names the role and keeps the row and weight. |
+| `None` | For an otherwise valid family, G refuses with `INSURED_STATUS_AT_DEATH_UNDECLARED`, names the role and keeps the row and weight. |
+
+For these roles, `FULLY` is the only declaration under which the family
+can be valid. An input invalid under `FULLY` is therefore an input error
+whatever the record declares. When missing status would stop a deduction
+check or RET's comparison with G, G repeats the computation with `FULLY`
+to check the inputs. If that computation succeeds or refuses coverage,
+G keeps the original missing-status refusal. RET requires all declared
+statuses for one deceased worker to agree within a record year. It leaves
+a month with no declaration unspecified.
 
 A family with only `CHILD` or `MOTHER_FATHER` claims needs no declaration.
 Either status gives the same amounts. A widow(er) who qualifies through
@@ -701,7 +711,7 @@ no beneficiary is reduced for age. "Operational saving clause, October 23,
 | --- | --- |
 | Retirement (living worker on RIB, with any reduction or credits) | Aged spouse, spouse with child in care, divorced spouse with settled current care or aged history, child |
 | Disability (worker on DIB, entitled after June 1980) | The same |
-| Survivor | Aged widow(er), disabled widow(er) from January 1984, surviving divorced spouse, mother or father, child, one or two parents |
+| Survivor | Mother or father and child under either status. With `FULLY`, also aged widow(er), disabled widow(er) from January 1984, surviving divorced spouse and one or two parents |
 | Retirement, eligible living worker not entitled (from January 1985) | Independently entitled divorced spouses only; no worker payment |
 
 These role families are supported when inputs are valid and none of the
@@ -713,6 +723,7 @@ G never falls back to a single-worker computation.
 | Reason | Trigger |
 | --- | --- |
 | `eligibility_before_1983` | Pre-June-1982 maximums rounded up (RS 00615.736B.3); pre-1979 table maximums |
+| `insured_status_at_death_undeclared` | A survivor record with no `insured_at_death` declaration and a `WIDOW`, `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW` or `PARENT` claim |
 | `payment_month_before_1983` | Months outside the post-May-1982 rounding rules |
 | `di_entitlement_before_july_1980` | The pre-1980 disability maximum |
 | `combined_family_maximum` | A child entitled on another record (403(a)(3)(A)), declared or found by the household check |
