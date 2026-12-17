@@ -16,9 +16,13 @@ person IDs as Int64 and require the materializer to return them that way.
 
 The loop joins entrants before fertility (engine/loop.py:271–286,317–322).
 Give the opening roster and every entrant cohort matching nullable integer
-storage for links. On input and return, refuse floats of magnitude 2**53 or
-more in every _id column because they may hide rounding. Keep the stricter
-integer rules above. ParitySeed.seed leaves omitted people missing.
+storage for links. Store an opening second_parent_person_id as Int64, int64
+or object, or leave it out. The step returns that link as Int64, and the
+panel joins the opening slice with later ones (engine/loop.py:152,218), so
+UInt64 or float storage there becomes Float64 and rounds IDs of 2**53 or
+more. On input and return, refuse floats of magnitude 2**53 or more in
+every _id column because they may hide rounding. Keep the stricter integer
+rules above. ParitySeed.seed leaves omitted people missing.
 
 Materializer contract
 ---------------------
