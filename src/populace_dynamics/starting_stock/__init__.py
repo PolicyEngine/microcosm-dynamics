@@ -22,8 +22,10 @@ Numeric inputs accept integers (including NumPy integers), Python
 floats (including numpy.float64), rationals and Decimal. Floats and
 decimals must be finite. Convert other float widths deliberately.
 Widening numpy.float32 can change its shortest decimal and the
-resulting payment. A Decimal becomes its exact fraction, which takes
-longer as its exponent grows: an exponent of ten million takes seconds.
+resulting payment. Claiming rates, shares, statutory rounding and its
+bound use a Decimal's exact fraction, which takes longer as its exponent
+grows: an exponent of ten million takes seconds. The unrounded
+calculations convert it to a float. The limits compare it directly.
 For mappings of rates or shares, the package checks every key and only
 the values the calculation uses.
 

@@ -956,6 +956,19 @@ def test_nonfinite_claim_factor_raises(claim_schedule, rate):
     assert err.value.__cause__ is None
 
 
+def test_nan_claim_factor_raises(claim_schedule):
+    # The first bracket overflows to infinity and the second to minus
+    # infinity, so their sum is NaN.
+    params = replace(claim_schedule, early_monthly_rates=(1e308, -1e308))
+    assert math.isnan(claiming.benefit_factor(744, 1960, params))
+    with pytest.raises(
+        ValueError, match="^claim factor must be finite$"
+    ) as err:
+        retired_worker_claim_factor(744, 1960, params)
+    assert err.value.__context__ is None
+    assert err.value.__cause__ is None
+
+
 def test_retired_worker_claim_factor_uncovered_birth_year(
     invented_ssa_parameters,
 ):
