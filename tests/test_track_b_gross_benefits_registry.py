@@ -64,11 +64,18 @@ def _members(raw):
     return result
 
 
-def _state(raw):
+def _record_fields(raw):
     raw = dict(raw)
     raw["kind"] = g.FamilyKind(raw["kind"])
     if raw["kind"] is g.FamilyKind.SURVIVOR:
-        raw["insured_at_death"] = g.InsuredAtDeath.FULLY
+        raw.setdefault("insured_at_death", g.InsuredAtDeath.FULLY)
+    if raw.get("insured_at_death") is not None:
+        raw["insured_at_death"] = g.InsuredAtDeath(raw["insured_at_death"])
+    return raw
+
+
+def _state(raw):
+    raw = _record_fields(raw)
     raw["pia"] = F(raw["pia"])
     raw["family_maximum"] = F(raw["family_maximum"])
     if "worker" in raw:
@@ -82,16 +89,57 @@ def _state(raw):
 
 
 def _worker_record(raw):
-    raw = dict(raw)
-    raw["kind"] = g.FamilyKind(raw["kind"])
-    if raw["kind"] is g.FamilyKind.SURVIVOR:
-        raw["insured_at_death"] = g.InsuredAtDeath.FULLY
+    raw = _record_fields(raw)
     raw["eligibility_pia"] = F(raw["eligibility_pia"])
     if "first_dib_entitlement" in raw:
         raw["first_dib_entitlement"] = g.YearMonth(
             *raw["first_dib_entitlement"]
         )
     return g.record_state(g.WorkerRecord(**raw), PARAMS)
+
+
+@pytest.mark.parametrize(
+    "field,amounts",
+    [
+        ("state", {"pia": 1000, "family_maximum": 1750}),
+        ("worker_record", {"eligibility_pia": 1000}),
+    ],
+)
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        {},
+        {"insured_at_death": "fully_insured"},
+        {"insured_at_death": "currently_insured_only"},
+        {"insured_at_death": None},
+    ],
+    ids=["absent", "fully", "currently", "null"],
+)
+def test_registry_preserves_insured_at_death(field, amounts, declaration):
+    raw = {
+        "operation": "family",
+        "members": [{"beneficiary_id": "w", "role": "widow"}],
+        field: {
+            "kind": "survivor",
+            "eligibility_year": 2020,
+            **amounts,
+            **declaration,
+        },
+    }
+    status = declaration.get("insured_at_death", "fully_insured")
+    if status == "currently_insured_only":
+        with pytest.raises(g.InvalidFamilyInput, match="widow.*fully insured"):
+            _scenario(raw)
+    elif status is None:
+        with pytest.raises(g.FamilyConfigurationUnsupported) as caught:
+            _scenario(raw)
+        assert caught.value.reason is (
+            g.UnsupportedReason.INSURED_STATUS_AT_DEATH_UNDECLARED
+        )
+    else:
+        result = _scenario(raw)
+        assert result["state"].insured_at_death is g.InsuredAtDeath.FULLY
+        assert result["result"].record_total == 1000
 
 
 def _family_output(state, members, month, *, deductions=None, households=None):
