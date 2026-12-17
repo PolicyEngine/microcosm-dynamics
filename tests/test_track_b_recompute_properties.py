@@ -496,7 +496,7 @@ def _colas_paid_in(eligibility_year, month, colas):
     st.integers(0, 3_000),
     st.integers(900, 1_200),
     st.sampled_from(["1.3", "2.5"]),
-    st.sampled_from(["0", "2.4", "2.5", "2.51", "3"]),
+    st.sampled_from(["0", "2.4", "2.45", "2.5", "2.51", "3"]),
     st.sampled_from(["2.5", "3.5"]),
     st.one_of(st.none(), st.integers(1, 12)),
 )
@@ -510,6 +510,8 @@ def _colas_paid_in(eligibility_year, month, colas):
 @example(1997, 2001, 4200, 882, "1.3", "2.5", "3.5", 6)
 @example(1997, 2001, 4200, 882, "1.3", "2.5", "3.5", 7)
 @example(2000, 2000, 420, 1071, "1.3", "2.5", "2.5", None)
+@example(1996, 2000, 420, 1008, "1.3", "2.5", "3.5", 12)
+@example(1999, 1999, 420, 1080, "1.3", "2.45", "3.5", None)
 def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
     eligibility_year,
     year,
@@ -523,16 +525,18 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
     """The $1 test applies the COLAs paid in the effective month.
 
     Invented workers born 2 January of the eligibility year less 62, with
-    $4,000 a year for nine years and pay of $0 to $3,000 in one later
-    year. The property sets a death month in that year, which makes it
-    effective, only when the year falls at least three after eligibility.
-    So only eligibility years 1996 to 1999 (births 1934 to 1937) die, and
-    their FRA is age 65: January of the eligibility year plus 3.
+    $4,000 a year for nine years and pay in one later year: $0 to $3,000
+    when generated, and $4,200 in the two June and July 2001 examples. The
+    property sets a death month in that year, which makes it effective,
+    only when the year falls at least three after eligibility. So it sets
+    death months only for workers eligible in 1996 to 1999 (births 1934 to
+    1937), whose FRA is age 65: January of the eligibility year plus 3.
 
     December 1998's rate is the historical 1.3% or an invented 2.5%, and
     December 2000's 3.5% or an invented 2.5%, so the function must find
     December 1999's rate by its year, not by its value. December 1999's
-    rate includes 0%, which the function keeps.
+    rate includes 0%, which the function keeps, and 2.45%, which rounds to
+    2.5% at one decimal but stands.
     """
     year = max(year, eligibility_year)
     if death is not None and year < eligibility_year + 3:

@@ -622,7 +622,7 @@ Other invented cases write every intermediate figure in their test
 docstrings, including preserved 2020 bend points $960/$5,785 versus later
 2021 points $996/$6,002 (AIME 1000: $876.80 versus $897.60).
 
-Ten tests pin the December 1999 COLA as paid (RS 00601.122) on invented
+Twelve tests pin the December 1999 COLA as paid (RS 00601.122) on invented
 workers. Their docstrings give the inputs and the PIAs the function
 compares. Two workers born 2 January 1937, eligible in 1999, differ only in
 1998 pay, $7,780 or $8,200. For January 2000 the function tests on 2.4%,
@@ -631,7 +631,7 @@ SSA applies 2.5% and then 3.5% to the base in force, giving $113.50 and
 $115.50
 (`test_december_1999_cola_as_paid_decides_the_dollar_test`). For the $8,200
 worker a 1999 rate of 2.4% or 2.5% gives the same decision, and invented
-rates of 0%, 2.51% and 3% stand
+rates of 0%, 2.45%, 2.51% and 3% stand
 (`test_only_the_corrected_1999_cola_is_swapped`). For a 1936 birth
 eligible in 1998 with an invented 2.5% for December 1998, the function
 replaces December 1999's rate, found by its year, and accepts $112.30 to
@@ -640,19 +640,25 @@ with $113.20 and refuse the increase
 (`test_the_swap_finds_december_1999_by_its_year`). The same $7,780 worker
 entitled in January 2000 keeps eligibility year 1999, so the function
 uses 2.4% for January 2001 whatever the entitlement month
-(`test_the_swap_follows_eligibility_not_entitlement`). Two tests check
+(`test_the_swap_follows_eligibility_not_entitlement`). Three tests check
 the history the function needs: it refuses a recomputation effective
 January 2000 for a worker eligible in 1999 when the history lacks
-December 1999, and needs no December 1999 rate for a worker eligible in
-2000 (`test_a_missing_december_1999_rate_is_an_input_error`,
-`test_eligibility_in_2000_needs_no_december_1999_rate`).
+December 1999 or marks it unavailable, and needs no December 1999 rate
+for a worker eligible in 2000 or for a recomputation effective November
+1999 (`test_a_missing_december_1999_rate_is_an_input_error`,
+`test_eligibility_in_2000_needs_no_december_1999_rate`,
+`test_a_november_1999_death_needs_no_december_1999_rate`).
 For a 1935 birth who dies in June 2001 the function uses 2.4% ($96.40 to
 $106.30), and for one who dies in July 2001 it uses 2.5% ($96.50 to
 $106.50) (`test_the_1999_cola_as_paid_ends_with_june_2001`). For a 1934
 birth who dies in December 1999 it uses 2.4% and refuses $109.60 to
 $110.50 where 2.5% would apply; for one who dies in November 1999 it
 applies no December 1999 COLA ($107.10 to $108.00)
-(`test_the_1999_cola_as_paid_starts_with_december_1999`). For a worker
+(`test_the_1999_cola_as_paid_starts_with_december_1999`). With $420 in
+2000 instead and a December 2000 death, December 1999's rate is the second
+to last of five; the function uses 2.4% and refuses $113.40 to $114.30
+where 2.5% would apply $113.50 to $114.50
+(`test_the_1999_cola_as_paid_holds_in_december_2000`). For a worker
 eligible in 2000 an invented 2.5% December 2000 rate stands, and the
 function applies $109.70 to $110.70
 (`test_the_1999_cola_as_paid_skips_eligibility_in_2000`). For the $7,780
