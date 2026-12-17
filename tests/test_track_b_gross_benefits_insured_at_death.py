@@ -667,6 +667,52 @@ def test_two_missing_records_still_check_deductions(invalid_first):
         )
 
 
+@pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
+@pytest.mark.parametrize(
+    "january,february",
+    [
+        (CURRENTLY_ONLY, FULLY),
+        (FULLY, CURRENTLY_ONLY),
+        (FULLY, FULLY),
+        (CURRENTLY_ONLY, CURRENTLY_ONLY),
+        (CURRENTLY_ONLY, None),
+        (None, CURRENTLY_ONLY),
+    ],
+)
+def test_ret_status_across_months(built, january, february):
+    people = [
+        _ret_person("c", r.BenefitType.CHILD, 750, 750),
+        _ret_person("w", r.BenefitType.WIDOW, 1000, 1000, month=2),
+    ]
+    contexts = {
+        1: _context(
+            _state(january, built), [g.Beneficiary("c", g.Role.CHILD)]
+        ),
+        2: _context(
+            _state(february, built), [g.Beneficiary("w", g.Role.WIDOW)]
+        ),
+    }
+    if {january, february} == {CURRENTLY_ONLY, FULLY}:
+        with pytest.raises(
+            g.InvalidFamilyInput, match="insured_at_death differs"
+        ):
+            _ret(people, contexts)
+    elif february is CURRENTLY_ONLY:
+        with pytest.raises(g.InvalidFamilyInput, match="widow.*fully insured"):
+            _ret(people, contexts)
+    elif february is None:
+        outcome = _ret(people, contexts)
+        assert outcome.unsupported.reason is MISSING
+        assert r.count_ret_outcomes([outcome]).unsupported_weight == WEIGHT
+    else:
+        result = _ret(people, contexts)
+        assert [
+            (m.beneficiary_id, m.month, m.payment)
+            for m in result.ledger.months
+            if m.payment
+        ] == [("c", 1, 750), ("w", 2, 1000)]
+
+
 def test_poms_deceased_worker_rows():
     capture = (
         Path(__file__).parent

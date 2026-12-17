@@ -597,9 +597,20 @@ class RecordYear:
                 )
             cohorts[person] = cohort
 
+        insured_at_death = None
         for month, context in self.family_months.items():
             if context.state.kind is not expected_kind:
                 raise InvalidFamilyInput("G and RET record kinds differ")
+            status = context.state.insured_at_death
+            if status is not None:
+                if (
+                    insured_at_death is not None
+                    and status is not insured_at_death
+                ):
+                    raise InvalidFamilyInput(
+                        "insured_at_death differs across monthly contexts"
+                    )
+                insured_at_death = status
             auxiliary_ids = {
                 b.beneficiary_id
                 for b in beneficiaries
