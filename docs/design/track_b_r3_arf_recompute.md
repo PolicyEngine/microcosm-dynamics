@@ -367,17 +367,18 @@ COLA history must report zero increases explicitly. The $1 rule compares
 actual dime PIAs after those COLAs; whole-dollar check amounts and
 eligibility-level differences cannot substitute (415(f)(4); RS 00605.501).
 The COLAs are the ones paid in the effective month. SSA paid the December
-1999 COLA at 2.4% until July 2001 and at the corrected 2.5% from then
-(RS 00601.122 A), so the function tests a recomputation effective from
-December 1999 through June 2001 on 2.4%. The COLA history the caller
-supplies holds the corrected rate, so the function replaces only a December
-1999 rate of exactly 2.5%, found by its year; an invented rate stands as
-given, and so does a 2.5% for any other December. The swap reaches only
-eligibility years of 1999 or earlier, since the July 2001 increase "affects
-only those with an eligibility year prior to 2000" (RS 00601.122 B). The
-swap can change the decision, and so the amount carried: the function
-carries the candidate PIA before COLAs if the increase reaches $1 and the
-worker had earnings, and otherwise keeps the previous base.
+1999 COLA at 2.4% until July 2001 and at the corrected 2.5% from then (RS
+00601.122 A), so the function tests a recomputation effective from December
+1999 through June 2001 on 2.4%. The COLA history the caller supplies holds
+the corrected rate, so G's `cola_percents_as_paid`, which the function
+calls, replaces only a December 1999 rate of exactly 2.5%, found by its
+year; an invented rate stands as given, and so does a 2.5% for any other
+December. The swap reaches only eligibility years of 1999 or earlier, since
+the July 2001 increase "affects only those with an eligibility year prior
+to 2000" (RS 00601.122 B). The swap can change the decision, and so the
+amount carried: the function carries the candidate PIA before COLAs if the
+increase reaches $1 and the worker had earnings, and otherwise keeps the
+previous base.
 
 An ordinary recomputation takes effect in January after the earnings year.
 Death-year earnings take effect in the death month when death is at or
@@ -388,6 +389,80 @@ A sequence carries only accepted eligibility-level PIAs forward. A sub-$1
 candidate remains pending; later positive earnings can produce an increase
 against the PIA then in force. A year with zero earnings cannot trigger
 reconsideration solely because additional COLAs have accrued (RS 00605.501).
+
+## Amounts paid for December 1999 to June 2001
+
+R1's `december_cola_percent` gives the corrected history. For amounts due,
+use `gross_benefits.applicable_cola_percents` to select each December from
+the eligibility year through the benefit month. For amounts paid, pass that
+tuple to `gross_benefits.cola_percents_as_paid`. Supply the chosen series
+in `WorkerRecord.cola_percents`. The $1 recomputation test also calls
+`cola_percents_as_paid`.
+
+For eligibility in 1999 or earlier and benefit months from December 1999
+through June 2001, G replaces December 1999's 2.5% with 2.4%. G keeps any
+other rate the caller supplies. December 2000 stays at 3.5%. The series
+agree again from July 2001, the benefit month SSA paid in August
+(66 FR 28589). `test_paid_and_due_agree_except_for_december_1999` checks
+the two series inside and outside the window.
+
+SSA scheduled a separate one-time payment for July 2001 (July 12 release).
+The caller must limit each beneficiary to one payment across records
+(RS 00601.123 B, NOTE). For eligibility after 1999, `cpi_1999_payment`
+returns zero. For earlier eligibility, it adds two parts under section C.
+One month due or paid in either window qualifies the beneficiary for that
+window's calculation, regardless of how many months qualify.
+
+**2000 part.** For December 1999 through November 2000, use the November
+1999 primary insurance amount (PIA) and the beneficiary's chart row.
+The PIA advances in dimes. Each upper limit includes the printed dollar
+amount. The chart starts at $1.
+
+| Row | Beneficiary | $12 | $24 | $36 | $48 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Disabled worker, retired worker or widow(er) without delayed retirement credits (DRCs) | $1–1,000.00 | $1,000.10–2,000 | Over $2,000 | None |
+| 2 | Retired worker or widow(er) with DRCs | $1–800.00 | $800.10–1,600.00 | $1,600.10–2,400 | Over $2,400 |
+| 3 | Surviving child or spouse (75% OB) | $1–1,333.00 | $1,333.10–2,667 | Over $2,667 | None |
+| 4 | Child or aged spouse (50% OB) | $1–2,000 | Over $2,000 | N/A | None |
+
+| G role | Record | Row |
+| --- | --- | --- |
+| Worker (`None`) | `RETIREMENT` | 1 without DRCs, 2 with |
+| Worker (`None`) | `DISABILITY` | 1 |
+| `WIDOW` | `SURVIVOR` | 1 without DRCs, 2 with |
+| `CHILD` | `SURVIVOR` | 3 |
+| `MOTHER_FATHER` | `SURVIVOR` | 3 |
+| `CHILD`, `SPOUSE` | `RETIREMENT` or `DISABILITY` | 4 |
+| `SPOUSE_CHILD_IN_CARE`, `DIVORCED_SPOUSE` | `RETIREMENT` or `DISABILITY` | Refuse |
+| `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW`, `PARENT` | `SURVIVOR` | Refuse |
+
+G's record and role restrictions apply. A survivor record has no worker
+benefit. Only a retired worker or a widow(er) can claim DRCs here.
+
+**2001 part.** For December 2000 through June 2001, subtract June's
+monthly benefit credited (MBC) from July's. An increase below $1 gives
+zero. Otherwise drop the cents from the difference and multiply by seven.
+
+The model takes four readings.
+
+- `us:oasdi-cpi-1999-automated-run-chart` applies section C's chart to
+  everyone. RRB RCM 6.8.65 describes SSA's PIA ranges and the July increase.
+  Neither that account nor SSA's 2001 Q&A gives the automated run's exact
+  breakpoints.
+- `us:oasdi-cpi-1999-mbc-difference` takes both months as section C.3
+  specifies. Any other change between June and July enters the difference.
+  SSA's Q&A suggests comparing one month under the two rates.
+- `us:oasdi-cpi-1999-chart-75-percent-spouse` reads row 3 as the mother or
+  father caring for a child. That survivor's original benefit (OB) equals
+  75% of the PIA. No spouse benefit has that share.
+- `us:oasdi-cpi-1999-chart-unnamed-roles` refuses the five roles in the
+  last two lines of the role table because the chart names none of them.
+
+Pub. L. 106-554 sec. 308(d) excludes the payment from income for SSI and
+other applicable federal means-tested programs. The model keeps it out of
+monthly amounts. No source found says whether the payment counts
+against the family maximum or the earnings test, or whether SSA reports it
+on Form SSA-1099. The model excludes it from all three.
 
 ## Supported and refused configurations
 

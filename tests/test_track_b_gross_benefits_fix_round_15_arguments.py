@@ -70,6 +70,8 @@ def _layer(module_name):
     name = module_name.rsplit(".", 1)[-1]
     return {
         "gross_benefits": "g",
+        # The standalone CPI calculation shares G's input boundary.
+        "cpi_1999_payment": "g",
         "ret_ledger": "ret",
         "ret_grace": "ret",
     }.get(name, name)
