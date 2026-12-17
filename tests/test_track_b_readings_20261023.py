@@ -5,8 +5,10 @@ captured sources only. No population, behavioral or forecast claim.
 
 A comment ``# Source conflict <id>`` marks the code that applies a logged
 reading, and a design note gives the reading's basis. These tests open
-only the four modules and three notes named below and, through
-``source_text``, the statute capture and its manifest.
+only the six modules and three notes named below and, through
+``source_text``, the statute capture and its manifest. The insured-status
+modules keep their own register, which
+``test_track_b_insured_status_readings.py`` checks.
 """
 
 import re
@@ -22,6 +24,9 @@ MODULES = (
     "ret_ledger.py",
     "ret_grace.py",
     "arf.py",
+    # These two hold no marker yet. One added there needs its id below.
+    "recompute.py",
+    "ret_params.py",
 )
 NOTES = {
     "G": "track_b_g_gross_benefits.md",
@@ -63,6 +68,12 @@ READINGS = {
 }
 ID = r"us:oasdi-[a-z0-9]+(?:-[a-z0-9]+)*"
 MARKER = re.compile(rf"# Source conflict ({ID})(?![\w-])")
+#: What a marker holds once each, in any case, spacing or line wrapping:
+#: the words "source conflict", and a reading's id. The modules may hold
+#: neither outside a marker, so a misspelled marker fails even where a
+#: second marker names the same reading.
+WORDS = re.compile(r"sources?[\s#_-]*conflict", re.IGNORECASE)
+ANY_ID = re.compile(r"us[\s:_-]{0,3}oasdi|oasdi-", re.IGNORECASE)
 WHOLE_ID = re.compile(rf"(?<![\w-]){ID}(?![\w-])")
 #: "Needs Max's judgment" at the start of a paragraph, or of a line that
 #: starts with markup or a number. A wrapped line of prose can start with
@@ -85,8 +96,8 @@ def test_the_markers_are_the_logged_readings():
         path = ROOT / "src" / "populace_dynamics" / "track_b" / name
         text = path.read_text(encoding="utf-8")
         found = MARKER.findall(text)
-        mentions = re.findall(r"sources? conflict", text, re.IGNORECASE)
-        assert len(found) == len(mentions), name
+        assert len(WORDS.findall(text)) == len(found), name
+        assert len(ANY_ID.findall(text)) == len(found), name
         marked.update(found)
     assert marked == set().union(*READINGS.values())
 

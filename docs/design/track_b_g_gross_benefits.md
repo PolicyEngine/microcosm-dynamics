@@ -3278,8 +3278,10 @@ matched the pinned 402 SHA-256 byte for byte.
 `tests/test_track_b_readings_20261023.py` checks the bookkeeping:
 
 - The `# Source conflict <id>` markers in `gross_benefits.py`,
-  `ret_ledger.py`, `ret_grace.py` and `arf.py` are exactly the readings the
-  test lists by note.
+  `ret_ledger.py`, `ret_grace.py`, `arf.py`, `recompute.py` and
+  `ret_params.py` are exactly the readings the test lists by note. Those
+  modules hold the words "source conflict" and a reading's id only in a
+  marker.
 - This note and the R2 and R3 notes each name their own readings, and none
   opens a heading, paragraph, list item or table row with "Needs Max's
   judgment".
