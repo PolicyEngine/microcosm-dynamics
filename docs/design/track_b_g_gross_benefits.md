@@ -3286,8 +3286,10 @@ matched the pinned 402 SHA-256 byte for byte.
   `Path.suffix`, which Python 3.14 reads differently for a name such as
   `..py`. It walks the package with `Path.iterdir` and `Path.lstat`, which
   raise when they can't list a folder or read a path's metadata, so it fails
-  instead of skipping files. It also fails at a link or any other special
-  file in the package, an editor's lock link among them. It fails if a
+  instead of skipping files. It also fails at a symbolic link or any other
+  special file in the package, an editor's lock link among them. It reads a
+  regular file whatever its link count; the one-link rule under **Reads** is
+  for notes. It fails if a
   listed entry disappears before a required check or read. It can miss
   the loss of a cache file after its last check. It reads the files and the
   design notes as UTF-8, so it fails on a file that doesn't decode. If it
@@ -3391,9 +3393,9 @@ matched the pinned 402 SHA-256 byte for byte.
   capture verbatim, once each run of whitespace in the capture reads as one
   space. Before that, the capture helper reads zero-width spaces (U+200B)
   and non-breaking spaces as spaces, and U+2019 as a straight apostrophe.
-- **Reads.** So that a blind role can run this module without reaching a
-  restricted file, a fixture runs every test in it with `Path`'s methods
-  replaced. It is a tripwire for the reads that this module and the capture
+- **Reads.** A fixture replaces `Path`'s methods for every test in this
+  module, so that a blind role can run it without reaching a restricted
+  file. It is a tripwire for the reads that this module and the capture
   helper make, which go through `Path.open`, `read_text`, `read_bytes`, the
   notes' `glob` and the package's `iterdir`. The fixture builds its paths
   from the test file's own location. It first checks that the package, notes
@@ -3405,7 +3407,8 @@ matched the pinned 402 SHA-256 byte for byte.
   refuses a path it can't resolve. `open`, `read_text` and `read_bytes` may
   reach only a path that resolves into the Track B package or the captures
   under `tests/data/track_b/gross_benefit_sources/`, or a note: a regular
-  file, not a link, directly in `docs/design` and named `track_b_*.md` in
+  file with one link, so neither a symbolic nor a hard link, directly in
+  `docs/design` and named `track_b_*.md` in
   that exact case. `iterdir` may list only the package and its folders, and
   each path it returns must resolve into the package. `glob` may list only
   the notes, and each path it returns must be a note. The metadata methods,
@@ -3423,9 +3426,16 @@ matched the pinned 402 SHA-256 byte for byte.
   the marker check, all three notes for the documentation check, the
   named note alone for each individual check, and for each quote
   a successful `read_text` of the manifest and `read_bytes` of the statute
-  capture. Opening a file alone does not count. Other tests run the
-  fixture's installer with each trusted folder missing, moved by a link or
-  replaced by a file, and run a read that a metadata error stops resolving.
+  capture. The replay counts only completed `read_text` and `read_bytes`
+  calls, for every check, and requires at least one for each path a check
+  opens, so opening a file alone does not count. The fixture logs no read
+  that fails, so the replay misses a check that catches a failed read of a
+  path it also read successfully. A further test gives the replay wrong reads (swapped
+  notes, an extra open, a note that the module's `NOTES` moves, a quote
+  check that skips the capture and a capture read with the wrong method)
+  and requires it to refuse each. Other tests run the fixture's installer
+  with each trusted folder missing, moved by a link or replaced by a file,
+  and run a read that a metadata error stops resolving.
   The fixture expects a stable checkout. When `Path.open` returns a
   file, the fixture compares its device and inode with those it checked
   before the open. It closes a different file before the caller can read
