@@ -184,9 +184,12 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/open_population/errors.py"),
     Path("src/populace_dynamics/open_population/events.py"),
     Path("src/populace_dynamics/open_population/exits.py"),
+    Path("src/populace_dynamics/open_population/exit_law.py"),
     Path("src/populace_dynamics/open_population/births.py"),
     Path("src/populace_dynamics/open_population/acs_reader.py"),
+    Path("src/populace_dynamics/open_population/acs_bridge.py"),
     Path("src/populace_dynamics/open_population/schedule.py"),
+    Path("src/populace_dynamics/open_population/inflow_controls.py"),
     Path("src/populace_dynamics/open_population/harness.py"),
     Path("src/populace_dynamics/open_population/gates.py"),
     Path("src/populace_dynamics/open_population/streams.py"),
@@ -275,6 +278,9 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # The opt-in F4 trust-fund-accounts module is outside the
     # historical projection; nothing historical imports it.
     Path("src/populace_dynamics/trust_fund_accounts.py"),
+    # The opt-in F4 trust-fund-summary module measures those accounts;
+    # nothing historical imports it.
+    Path("src/populace_dynamics/trust_fund_summary.py"),
     # The opt-in Track M layer (DynaSim exercise 4, the minimum benefit)
     # calls the oracle but is never imported by the historical reducer;
     # the transitive reachability test guards it.
