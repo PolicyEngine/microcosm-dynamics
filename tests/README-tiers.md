@@ -39,9 +39,9 @@ pytest --collect-only -q -m oracle_policyengine | tail -1
 
 | Tier | Tests at HEAD |
 |---|---:|
-| `unit` | 27,989 |
-| `artifact` | 7,274 |
+| `unit` | 29,081 |
+| `artifact` | 7,557 |
 | `integration_psid` | 1,471 |
 | `reproduction_legacy` | 520 |
 | `oracle_policyengine` | 354 |
-| **Total** | **37,608** |
+| **Total** | **38,983** |
