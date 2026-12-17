@@ -489,6 +489,73 @@ def _colas_paid_in(eligibility_year, month, colas):
     return paid
 
 
+# Eligibility years 1983, the first R3 supports, through 2001, with every
+# month of 1998 through 2002.
+_COHORT_MONTHS = [
+    (eligibility_year, YearMonth(year, month))
+    for eligibility_year in range(1983, 2002)
+    for year in range(1998, 2003)
+    for month in range(1, 13)
+]
+
+
+@pytest.mark.parametrize("other_rate", ["1.3", "2.5"])
+def test_every_cohort_and_month_takes_the_colas_ssa_paid(other_rate):
+    """Every cohort and month, against the month-by-month reading above.
+
+    Each other December has the same invented rate, 1.3% or 2.5%. December
+    1999's rates include two that differ from 2.5% by 10**-17, which a
+    float, a tolerance or rounding would take for 2.5%.
+    """
+    for rate_1999 in (
+        "0",
+        "2.4",
+        "2.45",
+        "2.49999999999999999",
+        "2.5",
+        "2.50000000000000001",
+        "2.51",
+        "3",
+    ):
+        colas = dict.fromkeys(range(1983, 2003), F(other_rate))
+        colas[1999] = F(rate_1999)
+        for cohort, month in _COHORT_MONTHS:
+            carried = r._colas(colas, cohort, month)
+            paid = r._colas_as_paid(carried, cohort, month)
+            expected = tuple(_colas_paid_in(cohort, month, colas))
+            assert paid == expected, (rate_1999, cohort, month)
+
+
+def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
+    """Every cohort and month, each December's rate missing in turn.
+
+    A payment carries the December COLAs from the eligibility year to the
+    last December on or before its month. If one of those rates is absent
+    or marked unavailable, December 1999's included, the function reports
+    an input error that names it. Any other December's rate may be absent
+    or marked unavailable. The function returns the rates it needs in
+    calendar order, whatever order the history lists them in. Each
+    December has its own invented rate, so a wrong order shows.
+    """
+    colas = {year: F(year - 1980, 10) for year in range(1983, 2003)}
+    backwards = dict(reversed(colas.items()))
+    for cohort, month in _COHORT_MONTHS:
+        last = month.year - (month.month != 12)
+        needed = tuple(colas[year] for year in range(cohort, last + 1))
+        assert r._colas(colas, cohort, month) == needed
+        assert r._colas(backwards, cohort, month) == needed
+        for missing in colas:
+            absent = {year: colas[year] for year in colas if year != missing}
+            for history in (absent, absent | {missing: r.UNAVAILABLE}):
+                if not cohort <= missing <= last:
+                    assert r._colas(history, cohort, month) == needed
+                    continue
+                with pytest.raises(
+                    InvalidFamilyInput, match=f"December {missing}$"
+                ):
+                    r._colas(history, cohort, month)
+
+
 @settings(deadline=None)
 @given(
     st.integers(1996, 2001),
@@ -534,9 +601,14 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
 
     December 1998's rate is the historical 1.3% or an invented 2.5%, and
     December 2000's 3.5% or an invented 2.5%, so the function must find
-    December 1999's rate by its year, not by its value. December 1999's
-    rate includes 0%, which the function keeps, and 2.45%, which rounds to
-    2.5% at one decimal but stands.
+    December 1999's rate by its year, not by its value. The function keeps
+    a December 1999 rate of 0%, and one of 2.45%, which rounding up to one
+    decimal would turn into 2.5%.
+
+    The property then leaves out, or marks unavailable, the rate of one
+    December at a time, from the year before eligibility through 2003. The
+    function reports an input error for a December the payment carries, and
+    returns the same result for any other and for a reversed history.
     """
     year = max(year, eligibility_year)
     if death is not None and year < eligibility_year + 3:
@@ -559,9 +631,13 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
             "fra_month": YearMonth(eligibility_year + 3, 1),
         }
     )
-    result = r.annual_recomputation(
-        original, history, year, old, PARAMS, colas, **death_kwargs
-    )
+
+    def recompute(rates):
+        return r.annual_recomputation(
+            original, history, year, old, PARAMS, rates, **death_kwargs
+        )
+
+    result = recompute(colas)
     month = YearMonth(year, death) if death else YearMonth(year + 1, 1)
     assert result.effective_month == month
     paid = _colas_paid_in(eligibility_year, month, colas)
@@ -575,3 +651,15 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
     assert result.eligibility_pia_in_force == (
         result.candidate_eligibility_pia if decision.applied else old
     )
+    assert recompute(dict(reversed(colas.items()))) == result
+    last = month.year - (month.month != 12)
+    for missing in range(eligibility_year - 1, 2004):
+        absent = {key: colas[key] for key in colas if key != missing}
+        for rates in (absent, absent | {missing: r.UNAVAILABLE}):
+            if not eligibility_year <= missing <= last:
+                assert recompute(rates) == result
+                continue
+            with pytest.raises(
+                InvalidFamilyInput, match=f"December {missing}$"
+            ):
+                recompute(rates)

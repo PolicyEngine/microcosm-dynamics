@@ -249,6 +249,8 @@ def test_december_1999_cola_as_paid_decides_the_dollar_test(
         ("2.5", ("110.50", "111.50"), True),
         ("0", ("108.00", "108.90"), False),
         ("2.45", ("110.60", "111.50"), False),
+        ("2.49999999999999999", ("110.60", "111.60"), True),
+        ("2.50000000000000001", ("110.70", "111.60"), False),
         ("2.51", ("110.70", "111.60"), False),
         ("3", ("111.20", "112.10"), False),
     ],
@@ -258,9 +260,11 @@ def test_only_the_corrected_1999_cola_is_swapped(rate, tested, applied):
 
     The function tests the corrected 2.5% at the 2.4% then paid, and
     compares the same amounts for 2.4% itself. It uses an invented rate as
-    given, even one that rounds to 2.5%, and refuses each: 108.00 and
-    108.90 at 0%, 110.60 and 111.50 at 2.45%, 110.70 and 111.60 at 2.51%,
-    and 111.20 and 112.10 at 3%, each +$0.90.
+    given, however close to 2.5%. It refuses 108.00 to 108.90 at 0%,
+    110.60 to 111.50 at 2.45%, 110.70 to 111.60 at 2.51%, and 111.20 to
+    112.10 at 3%, each +$0.90. A rate 10**-17 above 2.5% gives the same
+    amounts as 2.51%. One 10**-17 below gives 110.60 to 111.60, +$1.00,
+    which the function applies.
     """
     original, history = early_worker(1999, 1989, 1997)
     history.update({1998: 8200, 1999: 420})

@@ -521,9 +521,10 @@ changes do not alter any supported amount or coverage reason.
 
 ## Executed invariants
 
-Each row has a Hypothesis property test beside the example tests.
+Each row's test is a Hypothesis property, except the last two, which check
+every eligibility year and month they name. Example tests sit beside them.
 
-| Invariant | Property test |
+| Invariant | Test |
 | --- | --- |
 | ARF is idempotent, deterministic and retains the original claim | `test_arf_is_idempotent_deterministic_and_preserves_original_claim` |
 | Repeated evaluation of any supported or refused built-in collection ARF claim preserves results, reasons and denominator weights; result credits remain immutable on repeated inspection; immutable-set and list inputs agree exactly | `test_collection_claim_evaluation_preserves_results_and_refusals` |
@@ -559,7 +560,9 @@ Each row has a Hypothesis property test beside the example tests.
 | Refusals retain every row and weight and block a PIA target | `test_refusals_retained_in_weighted_denominator` |
 | Invalid histories are never counted as coverage gaps | `test_input_error_is_never_classified_as_coverage` |
 | Death-month effectiveness excludes later COLAs | `test_death_effective_month_excludes_later_cola` |
-| The $1 test applies the COLAs paid in the effective month: for an eligibility year of 1999 or earlier and an effective month from December 1999 through June 2001, December 1999's corrected 2.5% at the 2.4% then paid; every other rate as given. The property checks each decision against an independent month-by-month reading of RS 00601.122 | `test_the_dollar_test_takes_the_colas_paid_in_the_effective_month` |
+| The $1 test applies the COLAs paid in the effective month: for an eligibility year of 1999 or earlier and an effective month from December 1999 through June 2001, December 1999's corrected 2.5% at the 2.4% then paid; every other rate as given. The property checks each decision against an independent month-by-month reading of RS 00601.122, and that the decision needs the rate of each December the payment carries and of no other | `test_the_dollar_test_takes_the_colas_paid_in_the_effective_month` |
+| For every eligibility year from 1983 through 2001 and every month from 1998 through 2002, the COLAs the function takes equal that reading. December 1999's rate runs from 0% to 3%, with two rates 10^-17 from 2.5%; every other December's is 1.3% or 2.5% | `test_every_cohort_and_month_takes_the_colas_ssa_paid` |
+| Over the same eligibility years and months, a payment needs the rate of each December it carries and of no other: an absent or unavailable rate it needs is an input error that names the December. The history's order doesn't matter | `test_a_payment_needs_the_rates_of_the_decembers_it_carries` |
 
 Exact ARF comparisons against G have zero tolerance. Published-source
 parameters are reused rather than fit. Deliberate rule mutations and their
@@ -631,7 +634,8 @@ SSA applies 2.5% and then 3.5% to the base in force, giving $113.50 and
 $115.50
 (`test_december_1999_cola_as_paid_decides_the_dollar_test`). For the $8,200
 worker a 1999 rate of 2.4% or 2.5% gives the same decision, and invented
-rates of 0%, 2.45%, 2.51% and 3% stand
+rates of 0%, 2.45%, 2.51% and 3%, and rates 10^-17 below and above 2.5%,
+stand
 (`test_only_the_corrected_1999_cola_is_swapped`). For a 1936 birth
 eligible in 1998 with an invented 2.5% for December 1998, the function
 replaces December 1999's rate, found by its year, and accepts $112.30 to
