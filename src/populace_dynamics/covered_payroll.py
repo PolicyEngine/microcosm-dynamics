@@ -404,7 +404,7 @@ def build_annual_payroll(
     parameters_by_year: Mapping[int, PayrollParameters],
 ) -> tuple[AnnualPayroll, ...]:
     """Weight person-year expectations and return rows in ascending year order."""
-    by_year: dict[int, list[PersonPayroll]] = {}
+    by_year: dict[int, list[PersonYear]] = {}
     seen = set()
     for person in people:
         _require_type(person, PersonYear)
@@ -412,10 +412,16 @@ def build_annual_payroll(
         if key in seen:
             raise PayrollInputError("duplicate person-year")
         seen.add(key)
-        row = compute_person_year(person, parameters_by_year[person.year])
-        by_year.setdefault(person.year, []).append(row)
+        by_year.setdefault(person.year, []).append(person)
+    missing_years = sorted(by_year.keys() - parameters_by_year.keys())
+    if missing_years:
+        raise PayrollInputError(
+            f"missing parameters for years {missing_years}"
+        )
     annual = []
-    for year, rows in sorted(by_year.items()):
+    for year, group in sorted(by_year.items()):
+        parameters = parameters_by_year[year]
+        rows = [compute_person_year(person, parameters) for person in group]
         amounts = {
             name: sum(
                 (getattr(row, name) * row.weight for row in rows), Fraction()
