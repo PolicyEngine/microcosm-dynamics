@@ -370,13 +370,13 @@ The COLAs are the ones paid in the effective month. SSA paid the December
 1999 COLA at 2.4% until July 2001 and at the corrected 2.5% from then
 (RS 00601.122 A), so a recomputation effective from December 1999 through
 June 2001 is tested on 2.4%. The COLA history the caller supplies holds the
-corrected rate, so only a December 1999 rate of 2.5% is swapped; an invented
-rate stands as given. The swap reaches only eligibility years of 1999 or
-earlier, since the July 2001 increase "affects only those with an
-eligibility year prior to 2000" (RS 00601.122 B). It changes which COLAs
-the $1 test applies, not the amount carried: the function carries the
-eligibility-level PIA before COLAs, the candidate if the test applies it
-and the previous one if it refuses it.
+corrected rate, so the function replaces only a December 1999 rate of
+exactly 2.5%; an invented rate stands as given. The swap reaches only
+eligibility years of 1999 or earlier, since the July 2001 increase "affects
+only those with an eligibility year prior to 2000" (RS 00601.122 B). The
+swap can change the decision, and so the amount carried: the function
+carries the candidate PIA before COLAs if the increase reaches $1 and the
+worker had earnings, and otherwise keeps the previous base.
 
 An ordinary recomputation takes effect in January after the earnings year.
 Death-year earnings take effect in the death month when death is at or
@@ -622,26 +622,29 @@ docstrings, including preserved 2020 bend points $960/$5,785 versus later
 2021 points $996/$6,002 (AIME 1000: $876.80 versus $897.60).
 
 Six tests pin the December 1999 COLA as paid (RS 00601.122) on invented
-workers, and their docstrings carry every intermediate figure. Two workers
-born 2 January 1937, eligible in 1999, differ only in 1998 pay, $7,780 or
-$8,200. In January 2000 the $1 test takes 2.4% and refuses $109.60 to
-$110.50 but applies $110.50 to $111.50; July 2001 gives $113.50 and $115.50
+workers. Their docstrings give the inputs and the PIAs the function
+compares. Two workers born 2 January 1937, eligible in 1999, differ only in
+1998 pay, $7,780 or $8,200. In January 2000 the $1 test takes 2.4%; the
+function refuses $109.60 to $110.50 and applies $110.50 to $111.50, and
+July 2001 gives $113.50 and $115.50
 (`test_december_1999_cola_as_paid_decides_the_dollar_test`). For the $8,200
 worker a 1999 rate of 2.4% or 2.5% gives the same decision, and invented
-rates of 0% and 3% stand (`test_only_the_corrected_1999_cola_is_swapped`).
-A 1935 birth who dies in June 2001 takes 2.4% ($96.40 to $106.30), and one
-who dies in July 2001 takes 2.5% ($96.50 to $106.50)
-(`test_the_1999_cola_as_paid_ends_with_june_2001`). A 1934 birth who dies
-in December 1999 takes 2.4% and is refused at $109.60 to $110.50, where
-2.5% would apply; one who dies in November 1999 takes no December 1999
-COLA ($107.10 to $108.00)
-(`test_the_1999_cola_as_paid_starts_with_december_1999`). A worker
-eligible in 2000 keeps an invented 2.5% December 2000 rate and is applied
-at $109.70 to $110.70 (`test_the_1999_cola_as_paid_skips_eligibility_in_2000`).
-The $7,780 worker with $1 of pay in 2000 and in 2001 is refused in January
-2000 and January 2001 and applied in January 2002, at the corrected rate,
-at $116.40 to $117.40; the carried base stays $107.10 until then and
-becomes $108.00 (`test_the_1999_cola_as_paid_follows_each_year_of_a_sequence`).
+rates of 0%, 2.51% and 3% stand
+(`test_only_the_corrected_1999_cola_is_swapped`).
+For a 1935 birth who dies in June 2001 the test takes 2.4% ($96.40 to
+$106.30), and for one who dies in July 2001 it takes 2.5% ($96.50 to
+$106.50) (`test_the_1999_cola_as_paid_ends_with_june_2001`). For a 1934
+birth who dies in December 1999 it takes 2.4%, and the function refuses
+$109.60 to $110.50 where 2.5% would apply; for one who dies in November
+1999 it takes no December 1999 COLA ($107.10 to $108.00)
+(`test_the_1999_cola_as_paid_starts_with_december_1999`). For a worker
+eligible in 2000 an invented 2.5% December 2000 rate stands, and the
+function applies $109.70 to $110.70
+(`test_the_1999_cola_as_paid_skips_eligibility_in_2000`). For the $7,780
+worker with $1 of pay in 2000 and in 2001, the function refuses in January
+2000 and January 2001 and applies in January 2002, at the corrected rate,
+$116.40 to $117.40; the carried base stays $107.10 until then and becomes
+$108.00 (`test_the_1999_cola_as_paid_follows_each_year_of_a_sequence`).
 
 CFR 404.284's 1979 example uses historical upward dime rounding. AIME 911
 has raw PIA $395.92, rounded to $396.00; successive historical COLAs

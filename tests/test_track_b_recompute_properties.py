@@ -495,13 +495,14 @@ def _colas_paid_in(eligibility_year, month, colas):
     st.integers(1996, 2002),
     st.integers(0, 3_000),
     st.integers(900, 1_200),
-    st.sampled_from(["2.4", "2.5", "3"]),
+    st.sampled_from(["2.4", "2.5", "2.51", "3"]),
     st.sampled_from(["2.5", "3.5"]),
     st.one_of(st.none(), st.integers(1, 12)),
 )
 @example(1996, 1999, 420, 1008, "2.5", "3.5", 12)
 @example(1996, 1999, 420, 1008, "2.5", "3.5", 11)
 @example(1999, 2000, 1, 1071, "2.5", "3.5", None)
+@example(1999, 2000, 1, 1071, "2.51", "3.5", None)
 @example(1997, 2001, 4200, 882, "2.5", "3.5", 6)
 @example(1997, 2001, 4200, 882, "2.5", "3.5", 7)
 @example(2000, 2000, 420, 1071, "2.5", "2.5", None)
