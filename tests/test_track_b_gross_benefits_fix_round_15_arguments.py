@@ -10,6 +10,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from populace_dynamics.track_b import cpi_1999_payment as cpi
 from populace_dynamics.track_b import gross_benefits as g
 from populace_dynamics.track_b import insured_status as insured
 from tests.test_track_b_gross_benefits_fix_round_12_contract import (
@@ -132,3 +133,20 @@ def test_every_declaration_field_rejects_genuine_refusal_hooks(
     arguments = {item.name: getattr(sample, item.name) for item in fields(cls)}
     arguments[name] = Foreign(refusal, calls, lie=lie)
     _reject_without_row(layer, calls, lambda: cls(**arguments))
+
+
+def test_concurrent_july_change_counts_only_for_valid_inputs(public_world):
+    arguments = _arguments(cpi, "one_time_payment", public_world)
+    arguments["mbc_july_2001_before_correction"] = 1058
+
+    def compute():
+        return cpi.one_time_payment(**arguments)
+
+    row = g.evaluate_family("july", 1, compute)
+    reason = cpi.OneTimePaymentUnsupportedReason.CONCURRENT_JULY_CHANGE
+    assert g.count_family_outcomes([row]).unsupported_by_reason == {
+        reason: (1, 1)
+    }
+    arguments["mbc_july_2001_before_correction"] = -1
+    with pytest.raises(g.InvalidFamilyInput):
+        g.evaluate_family("invalid july", 1, compute)

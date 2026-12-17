@@ -178,6 +178,7 @@ def test_cross_layer_public_names_and_members_have_explicit_audit_coverage():
             "DeductionReason",
         }
     )
+    assert sorted(cpi.__all__) == sorted(PUBLIC_NAMES[cpi])
     for module, names in PUBLIC_NAMES.items():
         assert _public_definitions(module) == names
         assert all(
@@ -519,6 +520,7 @@ def _sealed_samples():
         due_december_1999_to_november_2000=True,
         due_december_2000_to_june_2001=True,
         mbc_june_2001=1059,
+        mbc_july_2001_before_correction=1059,
         mbc_july_2001=1060,
     )
     with pytest.raises(cpi.OneTimePaymentUnsupported) as error:

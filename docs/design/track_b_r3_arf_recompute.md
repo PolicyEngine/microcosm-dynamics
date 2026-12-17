@@ -406,7 +406,9 @@ agree again from July 2001, the benefit month SSA paid in August
 (66 FR 28589). `test_paid_and_due_agree_except_for_december_1999` checks
 the two series inside and outside the window.
 
-SSA scheduled a separate one-time payment for July 2001 (July 12 release).
+SSA's July 12, 2001 release scheduled delivery of the one-time payment for
+July 16. The model computes the amount and the scheduled month, July 2001.
+It does not model holds for certain LAF statuses (RS 00601.123 C.4-5).
 The caller must limit each beneficiary to one payment across records
 (RS 00601.123 B, NOTE). For eligibility after 1999, `cpi_1999_payment`
 returns zero. For earlier eligibility, it adds two parts under section C.
@@ -429,38 +431,70 @@ amount. The chart starts at $1.
 | --- | --- | --- |
 | Worker (`None`) | `RETIREMENT` | 1 without DRCs, 2 with |
 | Worker (`None`) | `DISABILITY` | 1 |
-| `WIDOW` | `SURVIVOR` | 1 without DRCs, 2 with |
+| `WIDOW`, `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW` | `SURVIVOR` | 1 without DRCs, 2 with |
 | `CHILD` | `SURVIVOR` | 3 |
 | `MOTHER_FATHER` | `SURVIVOR` | 3 |
-| `CHILD`, `SPOUSE` | `RETIREMENT` or `DISABILITY` | 4 |
-| `SPOUSE_CHILD_IN_CARE`, `DIVORCED_SPOUSE` | `RETIREMENT` or `DISABILITY` | Refuse |
-| `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW`, `PARENT` | `SURVIVOR` | Refuse |
+| `CHILD`, `SPOUSE`, `DIVORCED_SPOUSE` | `RETIREMENT` or `DISABILITY` | 4 |
+| `SPOUSE_CHILD_IN_CARE` | `RETIREMENT` or `DISABILITY` | Refuse |
+| `PARENT` | `SURVIVOR` | Refuse |
 
 G's record and role restrictions apply. A survivor record has no worker
 benefit. Only a retired worker or a widow(er) can claim DRCs here.
 
-**2001 part.** For December 2000 through June 2001, subtract June's
-monthly benefit credited (MBC) from July's. An increase below $1 gives
-zero. Otherwise drop the cents from the difference and multiply by seven.
+RS 00615.010 includes divorced spouses (B6/BR) among aged spouses.
+RS 00615.301 A covers all D and W widow(er)s, and A.3 includes the
+deceased worker's DRCs. RS 00615.682 identifies divorced spouses (B6/BR),
+surviving divorced spouses (D6/DC) and disabled surviving divorced
+spouses (W6/WR).
 
-The model takes four readings.
+**2001 part.** For December 2000 through June 2001, supply three
+whole-dollar amounts for the monthly benefit credited (MBC) after
+section 215(g). Use G's `whole_dollar_worker` or `whole_dollar_auxiliary`.
+
+- `mbc_june_2001` gives June as SSA paid it.
+- `mbc_july_2001_before_correction` uses July's circumstances with the
+  2.4% rate for December 1999.
+- `mbc_july_2001` uses the same circumstances with the corrected 2.5%.
+
+Subtract the two July amounts to measure the COLA's own increase. If it
+adds less than $1, pay zero, even if another change raised July's benefit.
+Otherwise subtract June from corrected July. If that difference equals
+the COLA increase, multiply it by seven. If it differs, refuse with
+`CONCURRENT_JULY_CHANGE`.
+
+Check the eligibility year and the amounts for both qualifying windows
+before any refusal. If both parts would refuse, report the 2000 refusal.
+After checking types, ignore amounts for a window with no month due or
+paid and all amounts for eligibility after 1999.
+
+The model takes five readings.
 
 - `us:oasdi-cpi-1999-automated-run-chart` applies section C's chart to
-  everyone. RRB RCM 6.8.65 describes SSA's PIA ranges and the July increase.
-  Neither that account nor SSA's 2001 Q&A gives the automated run's exact
-  breakpoints.
-- `us:oasdi-cpi-1999-mbc-difference` takes both months as section C.3
-  specifies. Any other change between June and July enters the difference.
-  SSA's Q&A suggests comparing one month under the two rates.
+  everyone. Neither RRB RCM 6.8.65 nor SSA's 2001 Q&A gives the automated
+  run's exact breakpoints.
+- `us:oasdi-cpi-1999-mbc-whole-dollars` reads MBC as the amount after
+  whole-dollar rounding. C.3 tells us to drop cents but does not define
+  MBC. RS 00605.407 B distinguishes the monthly benefit amount from the
+  MBC and attributes an MBC decrease to rounding. SSA's Q&A links equal
+  checks to whole-dollar rounding and calls $19 the most common payment.
+  At a November PIA of $800 an unreduced worker goes from $847.80 to
+  $848.70. The checks differ by $1, so $12 plus $7 gives $19. Before
+  whole-dollar rounding, no such PIA below $812 gives a $1 increase.
+- `us:oasdi-cpi-1999-mbc-difference` refuses a concurrent change when
+  the COLA passes the $1 test. C.3 tests the COLA alone but uses the
+  June-to-July difference for the amount. It gives no rule for resolving
+  a difference between the two increases.
 - `us:oasdi-cpi-1999-chart-75-percent-spouse` reads row 3 as the mother or
   father caring for a child. That survivor's original benefit (OB) equals
   75% of the PIA. No spouse benefit has that share.
-- `us:oasdi-cpi-1999-chart-unnamed-roles` refuses the five roles in the
-  last two lines of the role table because the chart names none of them.
+- `us:oasdi-cpi-1999-chart-unnamed-roles` refuses spouses with a child
+  in care and parents. RS 00615.010 lists B2/BY separately from aged
+  spouses. The chart gives parents no row.
 
-Pub. L. 106-554 sec. 308(d) excludes the payment from income for SSI and
-other applicable federal means-tested programs. The model keeps it out of
-monthly amounts. No source found says whether the payment counts
+Pub. L. 106-554 sec. 308(d) disregards the payment when determining income
+under title VIII of the Social Security Act or any applicable federal
+means-tested benefit program. The model keeps it separate from monthly
+benefits. The sources we checked do not say whether the payment counts
 against the family maximum or the earnings test, or whether SSA reports it
 on Form SSA-1099. The model excludes it from all three.
 

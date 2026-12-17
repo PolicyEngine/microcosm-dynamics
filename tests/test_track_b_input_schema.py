@@ -506,8 +506,9 @@ def public_world():
             "pia_november_1999": F(1000),
             "due_december_1999_to_november_2000": True,
             "due_december_2000_to_june_2001": True,
-            "mbc_june_2001": F(1059),
-            "mbc_july_2001": F(1060),
+            "mbc_june_2001": 1059,
+            "mbc_july_2001_before_correction": 1059,
+            "mbc_july_2001": 1060,
         },
         grace: {
             "year": 2026,

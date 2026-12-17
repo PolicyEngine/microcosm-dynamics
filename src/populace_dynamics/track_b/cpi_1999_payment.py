@@ -1,10 +1,12 @@
-"""The July 2001 one-time payment for the December 1999 CPI error.
+"""The one-time payment for the December 1999 CPI error.
 
-RS 00601.123 C adds a fixed 2000 payment to seven whole-dollar monthly
-increases for 2001. The caller enforces the limit of one payment per
-beneficiary across all records (RS 00601.123 B, NOTE). Keep this lump sum
-separate from monthly benefits and means-tested income (Pub. L. 106-554
-sec. 308(d)).
+Compute the amount and scheduled month. SSA's July 12, 2001 release set
+delivery for July 16. We do not model holds for certain LAF statuses
+(RS 00601.123 C.4-5). The caller limits each beneficiary to one payment
+across records (section B, NOTE) and keeps it separate from monthly
+benefits. Pub. L. 106-554 sec. 308(d) disregards it when determining
+income under title VIII of the Social Security Act or any applicable
+federal means-tested benefit program.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from ._provenance import (
     _validated_entry,
 )
 from .gross_benefits import (
+    _WIDOW_ROLES,
     FamilyConfigurationUnsupported,
     FamilyKind,
     InvalidFamilyInput,
@@ -57,11 +60,12 @@ class ChartRow(Enum):
 class OneTimePaymentUnsupportedReason(Enum):
     UNNAMED_ROLE = "cpi_1999_unnamed_role"
     PIA_BELOW_CHART = "cpi_1999_pia_below_chart"
+    CONCURRENT_JULY_CHANGE = "cpi_1999_concurrent_july_change"
 
 
 @_sealed_refusal(OneTimePaymentUnsupportedReason)
 class OneTimePaymentUnsupported(FamilyConfigurationUnsupported):
-    """The chart supplies no payment for this role or PIA."""
+    """Section C leaves the payment amount unresolved."""
 
 
 @_validated_entry
@@ -71,33 +75,40 @@ def chart_row(
     *,
     has_delayed_retirement_credits: bool,
 ) -> ChartRow:
-    """Select the 2000 chart row. Use None for the worker's own benefit."""
+    """Select the 2000 chart row. Use None for the worker's own benefit.
+
+    RS 00615.010 includes divorced spouses (B6/BR) among aged spouses.
+    RS 00615.301 A includes all D and W widow(er)s and A.3 counts the
+    deceased worker's DRCs. RS 00615.682 identifies B6/BR, D6/DC and W6/WR.
+    """
     if role is None:
         if kind is FamilyKind.SURVIVOR:
             raise InvalidFamilyInput("A survivor record has no worker benefit")
     else:
         _check_role_arguments(role, kind=kind)
     if has_delayed_retirement_credits:
-        if role is Role.WIDOW or (
+        if role in _WIDOW_ROLES or (
             role is None and kind is FamilyKind.RETIREMENT
         ):
             return ChartRow.WORKER_OR_WIDOW_WITH_DRCS
         raise InvalidFamilyInput(
             "Only retired workers and widow(er)s can claim DRCs"
         )
-    if role is None or role is Role.WIDOW:
+    if role is None or role in _WIDOW_ROLES:
         return ChartRow.WORKER_OR_WIDOW
     if role is Role.CHILD:
         if kind is FamilyKind.SURVIVOR:
             return ChartRow.THREE_QUARTERS
         return ChartRow.HALF
-    if role is Role.SPOUSE:
+    if role in (Role.SPOUSE, Role.DIVORCED_SPOUSE):
         return ChartRow.HALF
     # Source conflict us:oasdi-cpi-1999-chart-75-percent-spouse
     # A surviving mother or father caring for a child has a 75% OB.
     if role is Role.MOTHER_FATHER:
         return ChartRow.THREE_QUARTERS
     # Source conflict us:oasdi-cpi-1999-chart-unnamed-roles
+    # RS 00615.010 separates B2/BY spouses with a child in care from
+    # aged spouses. The chart names neither B2/BY spouses nor parents.
     raise _computed(
         OneTimePaymentUnsupported,
         OneTimePaymentUnsupportedReason.UNNAMED_ROLE,
@@ -117,9 +128,17 @@ _PIA_LIMITS = {
 @_validated_entry
 def payment_for_2000(row: ChartRow, pia_november_1999: Fraction) -> int:
     """Pay the fixed amount for any month due or paid in 12/99–11/00."""
+    return _chart_payment(row, _november_pia(pia_november_1999))
+
+
+def _november_pia(pia_november_1999: Fraction) -> Fraction:
     pia = _dimes(pia_november_1999, "November 1999 PIA")
     if pia == 0:
         raise InvalidFamilyInput("November 1999 PIA must be positive")
+    return pia
+
+
+def _chart_payment(row: ChartRow, pia: Fraction) -> int:
     if pia < 1:
         raise _computed(
             OneTimePaymentUnsupported,
@@ -127,26 +146,64 @@ def payment_for_2000(row: ChartRow, pia_november_1999: Fraction) -> int:
             "RS 00601.123 C.2 starts at a November 1999 PIA of $1",
         )
     # Source conflict us:oasdi-cpi-1999-automated-run-chart
-    # Use section C for everyone. SSA did not publish the run's breakpoints.
+    # Use section C for everyone. Neither SSA's 2001 Q&A nor RRB RCM
+    # 6.8.65 gives the automated run's breakpoints.
     band = bisect_left(_PIA_LIMITS[row], pia)
     return 12 * (band + 1)
 
 
 @_validated_entry
-def payment_for_2001(mbc_june_2001: Fraction, mbc_july_2001: Fraction) -> int:
-    """Pay seven times the whole-dollar MBC increase, zero below $1."""
-    if mbc_june_2001 < 0 or mbc_july_2001 < 0:
+def payment_for_2001(
+    *,
+    mbc_june_2001: int,
+    mbc_july_2001_before_correction: int,
+    mbc_july_2001: int,
+) -> int:
+    """Pay seven times the difference if the COLA alone adds at least $1.
+
+    Supply whole-dollar MBCs after section 215(g). mbc_june_2001 is June
+    as paid. mbc_july_2001_before_correction uses July's circumstances
+    with December 1999's 2.4% rate. mbc_july_2001 uses July's corrected
+    2.5% series. Refuse if the COLA passes but another change affects
+    the difference between months.
+    """
+    changes = _mbc_changes(
+        mbc_june_2001, mbc_july_2001_before_correction, mbc_july_2001
+    )
+    return _mbc_payment(*changes)
+
+
+def _mbc_changes(june: int, july_before: int, july: int) -> tuple[int, int]:
+    # Source conflict us:oasdi-cpi-1999-mbc-whole-dollars
+    # C.3 drops cents but does not define MBC. SSA's 2001 Q&A and
+    # RS 00605.407 B point to whole dollars after 215(g) rounding.
+    if min(june, july_before, july) < 0:
         raise InvalidFamilyInput("Monthly benefits must be nonnegative")
-    # Source conflict us:oasdi-cpi-1999-mbc-difference
-    # Section C.3 takes both months as computed, including other changes.
-    increase = mbc_july_2001 - mbc_june_2001
-    return 7 * int(increase) if increase >= 1 else 0
+    return july - july_before, july - june
+
+
+def _mbc_payment(cola_increase: int, difference: int) -> int:
+    if cola_increase < 1:
+        return 0
+    if difference != cola_increase:
+        # Source conflict us:oasdi-cpi-1999-mbc-difference
+        raise _computed(
+            OneTimePaymentUnsupported,
+            OneTimePaymentUnsupportedReason.CONCURRENT_JULY_CHANGE,
+            "RS 00601.123 C.3 tests the COLA alone but does not say how "
+            "another July change affects the June-to-July payment amount.",
+        )
+    return 7 * difference
 
 
 @_sealed_result
 @dataclass(frozen=True)
 class OneTimePayment(_SealedResult):
-    """Whole dollars by part and in total, with the scheduled payment month."""
+    """Whole-dollar parts, total and the month SSA scheduled for payment.
+
+    SSA scheduled delivery for July 16, 2001. We do not model LAF holds
+    under RS 00601.123 C.4-5.
+    """
 
     part_2000: int
     part_2001: int
@@ -162,25 +219,39 @@ def one_time_payment(
     pia_november_1999: Fraction,
     due_december_1999_to_november_2000: bool,
     due_december_2000_to_june_2001: bool,
-    mbc_june_2001: Fraction,
-    mbc_july_2001: Fraction,
+    mbc_june_2001: int,
+    mbc_july_2001_before_correction: int,
+    mbc_july_2001: int,
 ) -> OneTimePayment:
     """Add the two parts for eligibility before 2000 (RS 00601.123 C).
 
+    Supply whole-dollar MBCs after section 215(g). mbc_june_2001 is June
+    as paid. mbc_july_2001_before_correction uses July's circumstances
+    with December 1999's 2.4% rate. mbc_july_2001 uses the corrected 2.5%.
+
     Each flag means SSA owed or paid a benefit for at least one month in
-    that window. The caller enforces one payment per beneficiary across
-    records (section B, NOTE). July 2001 is the scheduled month even when
-    the total is zero.
+    that window. After the public type checks, the calculation reads no
+    amounts for a window with no month due or paid, and none at all for
+    eligibility after 1999. Input errors precede refusals. When both parts
+    would refuse, the 2000 refusal comes first.
+
+    The caller enforces one payment per beneficiary across records (B, NOTE).
+    July 2001 is the scheduled month even when the total is zero.
     """
     _input_year(eligibility_year, "eligibility_year")
     part_2000 = part_2001 = 0
     if eligibility_year <= 1999:
+        pia = changes = None
         if due_december_1999_to_november_2000:
-            part_2000 = _payment_for_2000_validated(row, pia_november_1999)
+            pia = _november_pia(pia_november_1999)
         if due_december_2000_to_june_2001:
-            part_2001 = _payment_for_2001_validated(
-                mbc_june_2001, mbc_july_2001
+            changes = _mbc_changes(
+                mbc_june_2001, mbc_july_2001_before_correction, mbc_july_2001
             )
+        if pia is not None:
+            part_2000 = _chart_payment(row, pia)
+        if changes is not None:
+            part_2001 = _mbc_payment(*changes)
     return _computed(
         OneTimePayment,
         part_2000,
@@ -188,7 +259,3 @@ def one_time_payment(
         part_2000 + part_2001,
         _construct_declared(YearMonth, 2001, 7),
     )
-
-
-_payment_for_2000_validated = payment_for_2000.__wrapped__
-_payment_for_2001_validated = payment_for_2001.__wrapped__
