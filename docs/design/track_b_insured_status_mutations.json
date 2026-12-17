@@ -17778,5 +17778,35 @@
   "b1_placement_note": "The audit of ecbee31e found that _prior_basis returned None for a pre-1956 prior that only some annual placement begins. The first five mutations each undo one part of the fix in _pre1956_counts_on_every_placement or its call. Round 1's review found that the fix also made an impossible current period refuse where it had raised an input error, so the support checks before that error ask for some placement that begins each prior; the next two mutations make them ask for every placement. Round 2's review found two priors that each found their own placement where no one placement begins both, so _refuse_incoherent_priors asks for one placement that begins every listed prior; seven mutations skip it before the input error or before the UNKNOWN refusal, accept a placement that begins any one prior, name its refusal UNKNOWN earnings, pass where any completion has such a placement, drop its refusal where only some do, or drop its cap on fillings. The other two make the UNKNOWN branch's prior check ask for some placement, or drop \"may\" from that refusal's detail. Round 3's hunt found that the joint search left a QC after a B.1 start to the window-filling assignment, so it now fixes each year from 1951 through 1960 and runs the completions through 1960; three mutations leave the years after the start, after 1956 or 1960 itself unfixed, and one runs the completions only through the last start. It also found an UNKNOWN refusal of one prior's support masking a conflict on every completion; two mutations let the joint refusal replace every such refusal, or none. Round 3's review found that no test pinned two things the joint search does, fixing years with two flexible QCs and checking every listed prior. Two mutations fix only years with one flexible QC or check only the first two priors. Round 4's review found that trying lower credits first, which that round added, could raise an input error that a completion's own record doesn't; that the search fixed years no prior's test reads; and that a mutation that fixes no year only the first prior reads survived. The rule no longer tries lower credits first, and the seven mutations of that step are gone. Four more omit the first prior's years, fix years past the horizon, try lower credits first, or give each completion a cap of its own. Round 5's review and hunt found that a flagged prior's check read years after its start; that a disputed reading of B.1 counted as a failing placement and could raise the input error; that the search took the bounds of a year whose credits the rule cannot convert as independent declarations; and that with the current period's establishment UNKNOWN, upper credits could hide a prior the lower record needs B.1 for. Ten mutations follow: one lets the flagged check read every prior-sensitive year; four make a disputed reading fail, suffice, refuse without naming disability_before_1956_unsupported, or count as definite in the joint search; two take the deferred bounds apart or stop passing them to the search; two skip the lower-credit check under UNKNOWN establishment or end it before 1955; and one lowers the filling cap by one. Each ran against this source and failed a named test in tests/test_track_b_insured_status_b1_placement.py, with no restricted open and no subprocess.",
   "b1_placement_test_sha256": "063bbdb53146289b490dd628011f4a709fb51374f36b6f91b854dc5b6e601448",
   "b1_placement_replay": "Write round_24_runner_source to scratch/review/run_round24_named.py. For each b1_placement_mutations record, write name/source_sha256/changes to its spec_path, then execute its exact command under bash at the final source. Each command's python names an interpreter with the repository's dev dependencies; these runs used the repository's .venv. Mutations apply only in memory.",
-  "b1_placement_final_source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402"
+  "b1_placement_final_source_sha256": "a9e50f1459f28b07700f608ef2eeeaec557d68f17e128af62d9827323f563402",
+  "round_25_mutations": [
+    {
+      "changes": [
+        {
+          "before": "                window, required = elapsed, max(6, len(elapsed) // 2)\n            return len(set(window) & assigned) >= required\n",
+          "after": "                window, required = elapsed[-40:], max(6, min(40, len(elapsed)) // 2)\n            return len(set(window) & assigned) >= required\n"
+        }
+      ],
+      "command": "env POPULACE_DYNAMICS_PSID_DIR=/nonexistent/trackb-round24 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/trackb-round24 OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE POLARS_MAX_THREADS=1 PYTHONPATH=$PWD/src:$PWD PYTHONDONTWRITEBYTECODE=1 TRACKB_ROUND24_MUTATION=scratch/review/round25-mutation-proof_keeps_last_40.json HYPOTHESIS_STORAGE_DIRECTORY=scratch/review/hyp25/proof_keeps_last_40 python scratch/review/run_round24_named.py -p no:xdist -p no:cacheprovider -q -x --tb=line -rf tests/test_track_b_insured_status_fix_round_17.py::test_unknown_prior_history_keeps_its_row_on_the_whole_period",
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_fix_round_17.py::test_unknown_prior_history_keeps_its_row_on_the_whole_period"
+      ],
+      "log": "scratch/review/round25-mutation-proof_keeps_last_40.log",
+      "name": "proof_keeps_last_40",
+      "open_audit": {
+        "os.system": 0,
+        "restricted_opens": 0,
+        "subprocess.Popen": 0
+      },
+      "source_sha256": "7d2d202b02bfcc14ee4d988cb35bef8706bf28de7af494fd6bad2f674ca80c89",
+      "spec_path": "scratch/review/round25-mutation-proof_keeps_last_40.json"
+    }
+  ],
+  "round_25_note": "With the July onset, the named test fails under proof_keeps_last_40. We left that mutation out of the lists for rounds 18 to 24. We'll run round 26 with round 24's 135 mutations and every round 17 and 18 mutation that still has code to target, proof_keeps_last_40 among them.",
+  "round_25_test_sha256": {
+    "tests/test_track_b_insured_status_fix_round_17.py": "9717bc4044a8c84e4a776913407d0106e520badab44fd20c8edea9032bf82ebd"
+  },
+  "round_25_replay": "Write round_24_runner_source to scratch/review/run_round24_named.py. Write the round_25_mutations record's name/source_sha256/changes to its spec_path, then execute its exact command. Mutations apply only in memory.",
+  "round_25_final_source_sha256": "7d2d202b02bfcc14ee4d988cb35bef8706bf28de7af494fd6bad2f674ca80c89"
 }
