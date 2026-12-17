@@ -495,19 +495,30 @@ def _colas_paid_in(eligibility_year, month, colas):
     st.integers(1996, 2002),
     st.integers(0, 3_000),
     st.integers(900, 1_200),
-    st.sampled_from(["2.4", "2.5", "2.51", "3"]),
+    st.sampled_from(["1.3", "2.5"]),
+    st.sampled_from(["0", "2.4", "2.5", "2.51", "3"]),
     st.sampled_from(["2.5", "3.5"]),
     st.one_of(st.none(), st.integers(1, 12)),
 )
-@example(1996, 1999, 420, 1008, "2.5", "3.5", 12)
-@example(1996, 1999, 420, 1008, "2.5", "3.5", 11)
-@example(1999, 2000, 1, 1071, "2.5", "3.5", None)
-@example(1999, 2000, 1, 1071, "2.51", "3.5", None)
-@example(1997, 2001, 4200, 882, "2.5", "3.5", 6)
-@example(1997, 2001, 4200, 882, "2.5", "3.5", 7)
-@example(2000, 2000, 420, 1071, "2.5", "2.5", None)
+@example(1996, 1999, 420, 1008, "1.3", "2.5", "3.5", 12)
+@example(1996, 1999, 420, 1008, "1.3", "2.5", "3.5", 11)
+@example(1999, 2000, 1, 1071, "1.3", "2.5", "3.5", None)
+@example(1999, 2000, 1, 1071, "1.3", "2.51", "3.5", None)
+@example(1999, 2000, 1, 1071, "1.3", "2.5", "2.5", None)
+@example(1999, 2000, 1, 1071, "1.3", "0", "3.5", None)
+@example(1996, 1999, 1, 914, "2.5", "2.5", "3.5", None)
+@example(1997, 2001, 4200, 882, "1.3", "2.5", "3.5", 6)
+@example(1997, 2001, 4200, 882, "1.3", "2.5", "3.5", 7)
+@example(2000, 2000, 420, 1071, "1.3", "2.5", "2.5", None)
 def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
-    eligibility_year, year, earnings, old_dimes, rate_1999, rate_2000, death
+    eligibility_year,
+    year,
+    earnings,
+    old_dimes,
+    rate_1998,
+    rate_1999,
+    rate_2000,
+    death,
 ):
     """The $1 test applies the COLAs paid in the effective month.
 
@@ -517,6 +528,11 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
     least three after eligibility, so only eligibility years 1996 to 1999
     (births 1934 to 1937), whose FRA is age 65: January of the eligibility
     year plus 3.
+
+    December 1998's rate is the historical 1.3% or an invented 2.5%, so
+    the swap must find December 1999 by its year, not by its rate;
+    December 2000's may also be 2.5%, which stands. December 1999's
+    includes 0%, which stands too.
     """
     year = max(year, eligibility_year)
     if death is not None and year < eligibility_year + 3:
@@ -525,7 +541,11 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
         eligibility_year, eligibility_year - 10, eligibility_year - 2
     )
     history.update({2002: 0, year: earnings})
-    colas = HISTORICAL_COLAS | {1999: F(rate_1999), 2000: F(rate_2000)}
+    colas = HISTORICAL_COLAS | {
+        1998: F(rate_1998),
+        1999: F(rate_1999),
+        2000: F(rate_2000),
+    }
     old = F(old_dimes, 10)
     death_kwargs = (
         {}

@@ -212,11 +212,12 @@ def test_december_1999_cola_as_paid_decides_the_dollar_test(
     indexed to 1997, plus 1998's $7,780 or $8,200 comes to about
     $50,302.53 or $50,722.53; over 420 months, AIME 119 or 120 and PIA
     107.10 or 108.00. 1999's $420 adds $1 of AIME and $0.90 of PIA,
-    effective January 2000. The $1 test takes the December 1999 COLA as
-    paid then, 2.4%: 109.60 to 110.50 (+$0.90, refused) and 110.50 to
-    111.50 (+$1.00, applied). The corrected 2.5% would reverse both:
-    109.70 to 110.70 and 110.70 to 111.60. July 2001 applies 2.5% and
-    3.5% to the base in force (RS 00601.122 B.2): 113.50 and 115.50.
+    effective January 2000. The function tests the $1 rule on the
+    December 1999 COLA as paid then, 2.4%, refusing 109.60 to 110.50
+    (+$0.90) and applying 110.50 to 111.50 (+$1.00). The corrected 2.5%
+    would reverse both: 109.70 to 110.70 and 110.70 to 111.60. In July
+    2001 SSA applies 2.5% and then 3.5% to the base in force (RS 00601.122
+    B.2): 113.50 and 115.50.
     """
     original, history = early_worker(1999, 1989, 1997)
     history.update({1998: earnings_1998, 1999: 420})
@@ -254,10 +255,11 @@ def test_december_1999_cola_as_paid_decides_the_dollar_test(
 def test_only_the_corrected_1999_cola_is_swapped(rate, tested, applied):
     """The $8,200 worker above, effective January 2000.
 
-    The corrected 2.5% is tested at the 2.4% then paid, and 2.4% itself
-    gives the same. An invented rate stands as given, even one that rounds
-    to 2.5%: 0% leaves 108.00 and 108.90, 2.51% gives 110.70 and 111.60,
-    and 3% gives 111.20 and 112.10, each +$0.90 and refused.
+    The function tests the corrected 2.5% at the 2.4% then paid, and
+    compares the same amounts for 2.4% itself. It uses an invented rate as
+    given, even one that rounds to 2.5%, and refuses each: 108.00 and
+    108.90 at 0%, 110.70 and 111.60 at 2.51%, and 111.20 and 112.10 at 3%,
+    each +$0.90.
     """
     original, history = early_worker(1999, 1989, 1997)
     history.update({1998: 8200, 1999: 420})
@@ -273,6 +275,46 @@ def test_only_the_corrected_1999_cola_is_swapped(rate, tested, applied):
 
 
 @pytest.mark.parametrize(
+    "rate_1998, tested",
+    [
+        ("1.3", ("111.00", "112.00")),
+        ("2.5", ("112.30", "113.30")),
+    ],
+)
+def test_the_swap_finds_december_1999_by_its_year(rate_1998, tested):
+    """An invented 1936 birth: eligibility 1998, effective January 2000.
+
+    $24,990 in each of 1996 and 1997, unindexed from the indexing year
+    1996 on: $49,980 over 420 months, AIME 119 and PIA 107.10 (bend points
+    $477/$2,875). $420 in 1999: AIME 120, PIA 108.00. The function swaps
+    the December 1999 COLA by its year, whatever December 1998's rate. With
+    the historical 1.3% for 1998 it compares 111.00 with 112.00. With an
+    invented 2.5% for 1998 it applies 2.5% and then 2.4% and compares
+    112.30 with 113.30. Each rises $1.00 and is applied. Swapping the first
+    2.5% instead, December 1998's, would apply 2.4% and then 2.5% and
+    compare 112.30 with 113.20, a $0.90 rise, refused.
+    """
+    original, history = early_worker(1998, 1996, 1997)
+    history.update({1996: 24990, 1997: 24990, 1999: 420})
+    colas = HISTORICAL_COLAS | {1998: F(rate_1998)}
+    result = r.annual_recomputation(
+        original, history, 1999, F("107.10"), PARAMS, colas
+    )
+    assert (HISTORICAL_COLAS[1998], HISTORICAL_COLAS[1999]) == (
+        F("1.3"),
+        F("2.5"),
+    )
+    assert original.bend_points == (477, 2875)
+    assert result.effective_month == YearMonth(2000, 1)
+    assert (result.aime, result.candidate_eligibility_pia) == (120, F(108))
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == tuple(
+        F(amount) for amount in tested
+    )
+    assert decision.applied
+
+
+@pytest.mark.parametrize(
     "death, tested",
     [
         (YearMonth(2001, 6), ("96.40", "106.30")),
@@ -285,8 +327,9 @@ def test_the_1999_cola_as_paid_ends_with_june_2001(death, tested):
     $4,000 a year 1987-1995, indexed to 1995: AIME 98, PIA 88.20 (bend
     points $455/$2,741). $4,200 in 2001, the death year: AIME 108, PIA
     97.20, effective the death month. COLAs 2.1%, 1.3%, 1999's, 3.5%.
-    A June 2001 death takes 1999's as paid, 2.4%: 96.40 and 106.30. A
-    July 2001 death takes the corrected 2.5%: 96.50 and 106.50.
+    For a June 2001 death the function uses 1999's rate as paid, 2.4%,
+    and compares 96.40 with 106.30. For a July 2001 death it uses the
+    corrected 2.5% and compares 96.50 with 106.50.
     """
     original, history = early_worker(1997, 1987, 1995)
     history[2001] = 4200
@@ -322,10 +365,11 @@ def test_the_1999_cola_as_paid_starts_with_december_1999(death, tested):
     $4,000 a year 1986-1994 and $5,680 in 1995, indexed to 1994: AIME 112,
     PIA 100.80 (bend points $437/$2,635). $420 in 1999, the death year:
     AIME 113, PIA 101.70, effective the death month. COLAs 2.9%, 2.1%,
-    1.3%, then 1999's. A December 1999 death takes 1999's as paid, 2.4%:
-    109.60 and 110.50, +$0.90, refused; the corrected 2.5% would give
-    109.70 and 110.70, applied. A November 1999 death takes no December
-    1999 COLA: 107.10 and 108.00, +$0.90, refused.
+    1.3%, then 1999's. For a December 1999 death the function uses 1999's
+    rate as paid, 2.4%, and refuses 109.60 to 110.50 (+$0.90); the
+    corrected 2.5% would give 109.70 and 110.70, applied. For a November
+    1999 death it applies no December 1999 COLA and refuses 107.10 to
+    108.00 (+$0.90).
     """
     original, history = early_worker(1996, 1986, 1994)
     history.update({1995: 5680, 1999: 420})
@@ -388,10 +432,11 @@ def test_the_1999_cola_as_paid_follows_each_year_of_a_sequence():
     """The $7,780 worker above, with $1 of pay in 2000 and in 2001.
 
     AIME stays 120 and the candidate 108.00 against the 107.10 of record.
-    January 2000 takes 2.4%: 109.60 and 110.50, refused. January 2001 also
-    takes 2.4%, then 3.5%: 113.40 and 114.30, refused. January 2002 takes
-    the corrected 2.5%, 3.5% and 2.6%: 116.40 and 117.40, +$1.00,
-    applied. The carried base stays 107.10 until then and becomes 108.00.
+    For January 2000 the function uses 2.4% and refuses 109.60 to 110.50.
+    For January 2001 it uses 2.4% and then 3.5% and refuses 113.40 to
+    114.30. For January 2002 it uses the corrected 2.5%, 3.5% and 2.6% and
+    applies 116.40 to 117.40 (+$1.00). It carries 107.10 until then and
+    108.00 from then.
     """
     original, history = early_worker(1999, 1989, 1997)
     history.update({1998: 7780, 1999: 420, 2000: 1, 2001: 1})
