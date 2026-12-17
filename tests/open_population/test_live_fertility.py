@@ -71,6 +71,7 @@ from populace_dynamics.open_population.live_fertility import (
     ParitySeed,
     ParitySeedMissing,
 )
+from populace_dynamics.open_population.schedule import ScheduleIntegerLoss
 from populace_dynamics.open_population.streams import DirectRNGStreams
 
 START = 2025
@@ -2716,6 +2717,21 @@ def test_scheduled_arrival_after_birthless_year(column, dtype):
     entrant[FERTILITY_MARKER] = True
     table = _table(0.0)
     table[(26, 0, 2000)] = 1.0
+    if dtype == "int64" and value:
+        # The schedule refuses a join that would round before any draw.
+        with pytest.raises(
+            ScheduleIntegerLoss, match=f"{column} changes person 4"
+        ):
+            _gate(
+                frame,
+                "direct",
+                years=2,
+                scheduled={START + 2: entrant},
+                table=table,
+                draws=_unexpected,
+                materialize=_unexpected,
+            )
+        return
     run = _gate(
         frame, "direct", years=2, scheduled={START + 2: entrant}, table=table
     )
@@ -2905,9 +2921,15 @@ def test_gate_checks_links_in_year_of_scheduled_join(
         )
 
     if link >= 2**53:
-        with pytest.raises(IdOrStreamCollision, match=f"{person}.*{column}"):
+        if household:  # The schedule refuses this join before any draw.
+            refusal, years = ScheduleIntegerLoss, []
+            message = f"{column} changes person {person}"
+        else:
+            refusal, years = IdOrStreamCollision, [START + 1]
+            message = f"{person}.*{column}"
+        with pytest.raises(refusal, match=message):
             run()
-        assert drawn == [START + 1]
+        assert drawn == years
         return
     first, last = run().projection.slices[1:]
     for roster in (first, last):
