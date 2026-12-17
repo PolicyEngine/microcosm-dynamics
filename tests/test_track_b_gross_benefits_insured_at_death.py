@@ -255,6 +255,85 @@ def test_deduction_error_precedes_missing_status(household):
             )
 
 
+@pytest.mark.parametrize(
+    "kind,status",
+    [
+        (g.FamilyKind.SURVIVOR, FULLY),
+        (g.FamilyKind.SURVIVOR, CURRENTLY_ONLY),
+        (g.FamilyKind.SURVIVOR, None),
+        (g.FamilyKind.RETIREMENT, None),
+        (g.FamilyKind.DISABILITY, None),
+    ],
+)
+def test_missing_status_cannot_be_deferred(kind, status):
+    worker = (
+        g.OwnBenefit(g.OwnBenefitKind.OLD_AGE, 1000)
+        if kind is g.FamilyKind.RETIREMENT
+        else None
+    )
+    with pytest.raises(g.InvalidFamilyInput, match="deferred_refusal"):
+        g.RecordState(
+            kind,
+            1000,
+            1750,
+            worker=worker,
+            insured_at_death=status,
+            deferred_refusal=(MISSING, "invented"),
+        )
+
+
+def test_missing_status_unsettles_no_preflight_fact():
+    assert g._PREFLIGHT_FACT_UNSETTLERS[MISSING] == frozenset()
+
+
+@pytest.mark.parametrize(
+    "role,month,deferred,full_reason",
+    [
+        (
+            g.Role.WIDOW,
+            g.YearMonth(1982, 12),
+            None,
+            g.UnsupportedReason.PAYMENT_MONTH_BEFORE_1983,
+        ),
+        (
+            g.Role.WIDOW,
+            MONTH,
+            (g.UnsupportedReason.ADMINISTRATIVE_FINALITY, "held"),
+            g.UnsupportedReason.ADMINISTRATIVE_FINALITY,
+        ),
+        (
+            g.Role.DISABLED_WIDOW,
+            g.YearMonth(1983, 12),
+            None,
+            g.UnsupportedReason.DISABLED_WIDOW_UNDER_60,
+        ),
+    ],
+)
+def test_status_between_deferred_and_month_or_member_refusals(
+    role, month, deferred, full_reason
+):
+    for status in (None, FULLY):
+        state = g.RecordState(
+            g.FamilyKind.SURVIVOR,
+            1000,
+            1750,
+            insured_at_death=status,
+            deferred_refusal=deferred,
+        )
+        with pytest.raises(g.FamilyConfigurationUnsupported) as caught:
+            g.family_benefits(
+                state,
+                [g.Beneficiary("w", role)],
+                payment_month=month,
+                params=PARAMS,
+                standalone=True,
+            )
+        expected = full_reason if status is FULLY or deferred else MISSING
+        assert caught.value.reason is expected
+        if deferred:
+            assert caught.value.detail == "held"
+
+
 def test_status_values_and_sealed_refusal():
     assert FULLY.value == "fully_insured"
     assert CURRENTLY_ONLY.value == "currently_insured_only"

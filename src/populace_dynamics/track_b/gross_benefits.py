@@ -790,6 +790,14 @@ def _validate_input_fields(value) -> None:
                 _input_type(
                     reason, UnsupportedReason, "deferred_refusal reason"
                 )
+                if (
+                    reason
+                    is UnsupportedReason.INSURED_STATUS_AT_DEATH_UNDECLARED
+                ):
+                    raise InvalidFamilyInput(
+                        "deferred_refusal cannot declare missing insured "
+                        "status at death"
+                    )
                 _input_text(detail, "deferred_refusal detail")
         return
     if kind is HouseholdRecord:
@@ -1793,7 +1801,7 @@ _PREFLIGHT_FACT_UNSETTLERS = {
     UnsupportedReason.DI_ENTITLEMENT_BEFORE_JULY_1980: frozenset(),
     UnsupportedReason.COMBINED_FAMILY_MAXIMUM: frozenset(),
     UnsupportedReason.DEEMED_SPOUSE: frozenset(),
-    # Settles who is entitled, not any amount, as WIDOW_CHILD_IN_CARE_UNKNOWN.
+    # Completeness only. No preflight hold can carry this family refusal.
     UnsupportedReason.INSURED_STATUS_AT_DEATH_UNDECLARED: frozenset(),
     UnsupportedReason.PARENT_BENEFIT: frozenset({"F4", "F6"}),
     UnsupportedReason.DISABLED_WIDOW_UNDER_60: frozenset(),
