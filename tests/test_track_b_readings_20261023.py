@@ -4,10 +4,13 @@ Verification class: statutory conformance and documentation integrity on
 captured sources only. No population, behavioral or forecast claim.
 
 A comment ``# Source conflict <id>`` marks the code that applies a logged
-reading, and a design note gives the reading's basis. These tests open
-only the six modules and three notes named below and, through
-``source_text``, the statute capture and its manifest. The insured-status
-modules keep their own register, which
+reading, and a design note gives the reading's basis. A note may mention
+"Needs Max's judgment" only in passages listed below, so a new judgment
+item, or a new mention in prose, fails until someone lists it.
+
+These tests open only the six modules and three notes named below and,
+through ``source_text``, the statute capture and its manifest. The
+insured-status modules keep their own register, which
 ``test_track_b_insured_status_readings.py`` checks.
 """
 
@@ -64,21 +67,48 @@ READINGS = {
 ID = r"us:oasdi-[a-z0-9]+(?:-[a-z0-9]+)*"
 #: A marker's id ends at a colon, whitespace or the end of the file.
 MARKER = re.compile(rf"# Source conflict ({ID})(?=:|\s|$)")
-#: What no module may hold outside a marker, in any case, spacing or line
-#: wrapping: the words "source conflict", or a reading's id, with or
-#: without its "us:". So a misspelled marker fails even where a second
-#: marker names the same reading.
+#: What no module may hold outside a marker, in any case, as in the old
+#: test: "source" or "sources", then "conflict", with nothing but
+#: whitespace, "#", "-" or "_" between; "us", then "oasdi", with at most
+#: three colons, whitespace characters, hyphens or underscores between;
+#: and "oasdi", then two words of ASCII letters and digits, each after a
+#: hyphen, an id without its "us:". An ASCII letter just before "source",
+#: or an ASCII letter or digit just before "us" or "oasdi", stops a match.
+#: So a misspelled marker fails, even where a second marker names the same
+#: reading, and so do the words "source conflict" wrapped across comment
+#: lines. An id wrapped across comment lines passes.
 STRAY = re.compile(
-    r"(?<![A-Za-z])sources?[\s#_-]*conflict"
-    r"|(?<![A-Za-z0-9])us[\s:_-]{0,3}oasdi"
-    r"|(?<![A-Za-z0-9])oasdi(?:-[A-Za-z0-9]+){2}",
+    r"(?<!(?-i:[A-Za-z]))sources?[\s#_-]*conflict"
+    r"|(?<!(?-i:[A-Za-z0-9]))us[\s:_-]{0,3}oasdi"
+    r"|(?<!(?-i:[A-Za-z0-9]))oasdi(?:-(?-i:[A-Za-z0-9])+){2}",
     re.IGNORECASE,
 )
 WHOLE_ID = re.compile(rf"(?<![A-Za-z0-9_-]){ID}(?![A-Za-z0-9_-])")
-#: A line of prose: it starts with a letter and holds no table cell.
-PROSE = re.compile(r"\s*[A-Za-z][^|]*")
-#: The phrase that opens a judgment item, after any markup or number.
-PHRASE = re.compile(r"[\W\d_]*needs\W+max\Ws\W+judge?ment", re.IGNORECASE)
+#: "Needs Max's judgment", in any case and with "judgement" too, with
+#: nothing but whitespace, "*" or "_" between its words.
+PHRASE = re.compile(
+    r"needs[\s*_]+max['\u2019]s[\s*_]+judge?ment", re.IGNORECASE
+)
+#: The passages of each note that may mention the ``PHRASE``, each with its
+#: whitespace runs as single spaces. Each uses the phrase in prose and
+#: opens no item.
+MENTIONS = {
+    "G": (
+        "the prior Needs Max's judgment items remain.",
+        "The existing Needs Max's judgment items and rulings d1418 and d1338 "
+        "remain unchanged.",
+        "The earlier Needs Max's judgment items and rulings d1418 and d1338 "
+        "remain unchanged.",
+        'already listed under "Needs Max\'s judgment" and changes no amount.',
+        "Earlier Needs Max's judgment items and rulings d1418 and d1338 "
+        "remain unchanged.",
+        "No new statutory interpretation needs Max's judgment.",
+        'It allows the words "Needs Max\'s judgment" only in the passages it '
+        "lists,",
+    ),
+    "R2": (),
+    "R3": (),
+}
 
 
 def _note(name):
@@ -86,20 +116,23 @@ def _note(name):
     return path.read_text(encoding="utf-8")
 
 
-def _open_items(text):
-    """The lines of a note that open an item with the ``PHRASE``.
+def _blocks(text):
+    """The text between blank lines, each whitespace run a single space."""
+    return [" ".join(block.split()) for block in re.split(r"\n\s*\n", text)]
 
-    A line of prose right below another continues it, so it opens nothing.
-    Every other line can open an item. The phrase can wrap, so it can take
-    three lines.
+
+def _unlisted(text, listed):
+    """The mentions of the ``PHRASE`` in ``text`` outside ``listed``.
+
+    A passage counts only within one block, so a blank line inside it
+    leaves its mention unlisted.
     """
-    lines = text.splitlines()
-    return [
-        line
-        for k, line in enumerate(lines)
-        if PHRASE.match("\n".join(lines[k : k + 3]))
-        and not (k and PROSE.fullmatch(lines[k - 1]) and PROSE.fullmatch(line))
-    ]
+    found = []
+    for block in _blocks(text):
+        for passage in listed:
+            block = block.replace(passage, "\0")
+        found += PHRASE.findall(block)
+    return found
 
 
 def test_the_markers_are_the_logged_readings():
@@ -115,28 +148,40 @@ def test_the_markers_are_the_logged_readings():
 
 
 @pytest.mark.parametrize("name", sorted(NOTES))
-def test_each_note_names_its_readings_and_leaves_none_open(name):
+def test_each_note_names_its_readings_and_lists_its_judgment_mentions(name):
     text = _note(name)
     assert READINGS[name] <= set(WHOLE_ID.findall(text))
-    assert not _open_items(text)
+    blocks = _blocks(text)
+    for passage in MENTIONS[name]:
+        assert any(passage in block for block in blocks), passage
+    assert not _unlisted(text, MENTIONS[name])
 
 
-def test_an_open_item_starts_a_block_with_the_phrase():
+def test_only_a_listed_passage_may_mention_the_phrase():
     phrase = "Needs Max's judgment"
-    for markup in ("## ", "- ", "3. ", "| ", "> ", "**"):
-        for above in ("Some text.\n\n", "Some text.\n"):
-            assert _open_items(f"{above}{markup}{phrase}: a rate."), markup
+    listed = ("The earlier Needs Max's judgment items stay.",)
+    for markup in ("", "## ", "- ", "3. ", "| ", "> ", "**"):
+        for above in ("", "Some text.\n\n", "Some text.\n"):
+            text = f"{above}{markup}{phrase}: a rate."
+            assert _unlisted(text, listed), text
     for text in (
-        f"{phrase}: a rate.",
-        f"Some text.\n\n{phrase}: a rate.",
         f"## Rate\n{phrase}: a rate.",
         f"Rate | Decision\n{phrase} | open",
         "- Needs Max's\n  judgment: a rate.",
-        "Some text.\n\nNeeds Max\u2019s judgement: a rate.",
+        "Needs Max\u2019s judgement: a rate.",
+        "## Needs _Max's_ judgment: a rate.",
+        f"The rate is > 0.\n{phrase}: open.",
+        f"The earlier\n{phrase} items go.",
+        f"The earlier\n\n{phrase} items stay.",
     ):
-        assert _open_items(text), text
-    assert not _open_items(f"The earlier\n{phrase} items stay.")
-    assert not _open_items(f"The earlier {phrase} items stay.")
+        assert _unlisted(text, listed), text
+    for text in (
+        f"The earlier\n  {phrase} items stay.",
+        f"- The earlier {phrase}\n  items stay.",
+        "## Needs\n\nMax's judgment settled the rate.",
+        "| Needs | Max's judgment |\n| --- | --- |\n| Age cutoff | Settled |",
+    ):
+        assert not _unlisted(text, listed), text
 
 
 def test_a_comment_can_use_a_marker_word_without_a_marker():
@@ -158,7 +203,8 @@ STATUTE_QUOTES = (
     # 402(k)(4): an elected RIB month is entitlement to RIB alone.
     "if such individual so elects, he shall instead be entitled to only the "
     "smaller of such benefits for such month.",
-    # 402(s)(2)-(3): marriage and the 203(f)(1)(C) exemption need disability.
+    # 402(s)(2)-(3): a child's marriage exception and own-work exemption
+    # depend on disability.
     "shall not apply in the case of any child unless such child, at the "
     "time of the marriage referred to therein, was under a disability",
     "subsection (f)(1)(C) of section 403 of this title",

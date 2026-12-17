@@ -3282,9 +3282,9 @@ matched the pinned 402 SHA-256 byte for byte.
   readings. It allows no marker in `recompute.py` or `ret_params.py`. In
   all six, it allows a reading's id and the words "source conflict" only
   inside a marker.
-- It requires this note and the R2 and R3 notes to name their own readings,
-  and to open no heading, paragraph, list item or table row with "Needs
-  Max's judgment".
+- It requires this note and the R2 and R3 notes to name their own readings.
+  It allows the words "Needs Max's judgment" only in the passages it lists,
+  all in this note, so a new mention fails until someone lists it.
 - It looks for ten statutory excerpts in the capture, after `source_text`
   normalizes whitespace and apostrophes.
 
