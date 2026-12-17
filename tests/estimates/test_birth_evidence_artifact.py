@@ -116,6 +116,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/open_population/alignment.py"),
         Path("src/populace_dynamics/open_population/gates.py"),
         Path("src/populace_dynamics/open_population/streams.py"),
+        Path("src/populace_dynamics/open_population/relational.py"),
         Path("src/populace_dynamics/open_population/conventions.py"),
         Path("src/populace_dynamics/engine/accounting_history.py"),
         Path("src/populace_dynamics/person_identity.py"),
