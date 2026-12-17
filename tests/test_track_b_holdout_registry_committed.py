@@ -46,16 +46,42 @@ EXPECTED_SEED_KEYS = {
         "mermin_smith_anchors:undated",
     ],
 }
-#: Every disclosed pair: four shared units and two unresolved relations
-#: between EPUF and the 2023 DI report and Supplement tables.
+#: Every disclosed pair between seeded entries.
 EXPECTED_DISCLOSURES = {
     ("H001", "H002"),
     ("H001", "H004"),
+    ("H001", "H005"),
     ("H002", "H004"),
+    ("H002", "H005"),
     ("H003", "H004"),
     ("H003", "H005"),
     ("H004", "H005"),
 }
+#: The disclosed pairs that share no unit under rule 4. H003 with H004
+#: and H003 with H005 relate EPUF to the 2023 DI report and Supplement
+#: tables. H001 with H005 and H002 with H005 relate the PSID waves that
+#: gate_m6 and B2 held out to the published anchors that gate_w1 held
+#: out (rule 17). Those four relations were unresolved when they were
+#: disclosed. A pair stays in this set if a later rule settles its
+#: relation: the disclosure stays (rule 8) and unit keys never change.
+DISCLOSURES_WITHOUT_SHARED_UNITS = {
+    ("H001", "H005"),
+    ("H002", "H005"),
+    ("H003", "H004"),
+    ("H003", "H005"),
+}
+#: How rules 11 to 17 begin, in order. Rules only append, so a later
+#: rule never moves these.
+FIRST_PINNED_RULE = 11
+EXPECTED_RULE_OPENINGS = (
+    "Source families",
+    "Ruling on J's sources",
+    "The same ruling, on two sources J may share",
+    "Ruling on extending an earlier entry",
+    "Link between psid and census_acs_pums",
+    "Link between psid and census_cps_tables",
+    "Links from mermin_smith_anchors to psid, census_acs_pums and nchs_natality",
+)
 EXPECTED_FAMILIES = {
     "psid": "psid",
     "ssa_epuf": "ssa_administrative",
@@ -64,6 +90,9 @@ EXPECTED_FAMILIES = {
     "census_cps_tables": "us_cross_section",
     "populace_us_frame": "us_cross_section",
     "mermin_smith_anchors": "literature",
+    "census_acs_pums": "us_cross_section",
+    "census_decennial_counts": "us_cross_section",
+    "nchs_natality": "us_cross_section",
 }
 EXPECTED_OUTSIDE_GATES_YAML = {"B2": ("B2", "6252388925")}
 #: Every listed scored run and its gate, specified here independently.
@@ -171,15 +200,31 @@ def test_the_seeded_unit_keys_are_as_specified():
 
 
 def test_the_seeded_disclosures_are_as_specified():
+    seeded = set(EXPECTED_SEED_KEYS)
     pairs = {
         tuple(sorted((entry["id"], other)))
         for entry in committed()["entries"]
         for other in entry["disclosed_overlaps"]
+        if entry["id"] in seeded and other in seeded
     }
     assert pairs == EXPECTED_DISCLOSURES
     entries = by_id(committed())
-    for a, b in EXPECTED_DISCLOSURES - {("H003", "H004"), ("H003", "H005")}:
+    assert DISCLOSURES_WITHOUT_SHARED_UNITS < EXPECTED_DISCLOSURES
+    for a, b in EXPECTED_DISCLOSURES - DISCLOSURES_WITHOUT_SHARED_UNITS:
         assert registry.entries_overlap(entries[a], entries[b])
+    for a, b in DISCLOSURES_WITHOUT_SHARED_UNITS:
+        assert not registry.entries_overlap(entries[a], entries[b])
+
+
+def test_the_source_and_ruling_rules_are_present_in_order():
+    rules = committed()["rules"]
+    start = FIRST_PINNED_RULE - 1
+    stop = start + len(EXPECTED_RULE_OPENINGS)
+    assert len(rules) >= stop
+    for rule, opening in zip(
+        rules[start:stop], EXPECTED_RULE_OPENINGS, strict=True
+    ):
+        assert rule.startswith(opening)
 
 
 def test_the_vocabulary_and_registrations_are_as_specified():
