@@ -313,6 +313,41 @@ def test_guard_installation(tree, tmp_path, monkeypatch, change):
 
 
 @pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param("del importlib._bootstrap._find_spec", id="lookup"),
+        pytest.param("del importlib._bootstrap.ModuleSpec", id="spec"),
+        pytest.param(
+            "import importlib.util\n"
+            "importlib._bootstrap._find_spec = importlib.util._find_spec = "
+            "object()",
+            id="not-function",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "preload",
+    [
+        pytest.param("", id="early"),
+        pytest.param(
+            "import importlib.machinery, importlib.util, types\n"
+            "import json, os\n",
+            id="late",
+        ),
+    ],
+)
+def test_bootstrap_unavailable(tree, tmp_path, monkeypatch, change, preload):
+    marker = tree(
+        {"toy_client.py": f"open({str(tmp_path / 'ran')!r}, 'w').close()"}
+    )
+    prefix = "import importlib._bootstrap\n" + preload + change + "\n"
+    monkeypatch.setattr(guard, "_CHILD", prefix + guard._CHILD)
+    with pytest.raises(RuntimeError, match="guard couldn't be installed"):
+        barred_attempts(["toy_client"], BARRED)
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize(
     "hook",
     [
         "_bootstrap._find_spec",
@@ -356,6 +391,44 @@ except ImportError as exc:
     assert not marker.exists()
 
 
+@pytest.mark.parametrize(
+    "request_source",
+    [
+        pytest.param("importlib.import_module(key)", id="import"),
+        pytest.param("importlib.util.find_spec(key)", id="find"),
+        pytest.param("ModuleSpec(key, None)", id="spec"),
+    ],
+)
+def test_non_string_importer(tree, tmp_path, request_source):
+    source = f"""
+from importlib.machinery import ModuleSpec
+__name__ = 34
+try:
+    {request_source}
+except Exception:
+    pass
+"""
+    marker = _redirect(tree, tmp_path, source)
+    assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
+    assert not marker.exists()
+
+
+def test_attribution_failure(tree):
+    source = """
+class BadGlobals(dict):
+    def get(self, key, default=None):
+        raise ValueError
+
+try:
+    exec("import toy_hidden", BadGlobals())
+except Exception:
+    pass
+"""
+    marker = tree({"toy_client.py": source})
+    assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
+    assert not marker.exists()
+
+
 def test_attempt_survives_removed_hook(tree):
     source = """
 import importlib.util
@@ -376,6 +449,19 @@ sys.modules['toy_hidden'] = types.ModuleType('toy_hidden')
 
 def test_name_left_in_cache(tree):
     tree({"toy_client.py": _CACHE_NAME})
+    assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
+
+
+def test_cache_key_raising_equality(tree, tmp_path):
+    source = """
+class BadEquality(str):
+    __hash__ = str.__hash__
+    def __eq__(self, other):
+        raise ValueError("comparison invoked")
+
+sys.modules[BadEquality(key)] = types.ModuleType(key)
+"""
+    _redirect(tree, tmp_path, source)
     assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
 
 
@@ -443,6 +529,29 @@ def test_name_not_str(tree, source):
         {"toy_client.py": "import importlib.machinery, sys, types\n" + source}
     )
     assert barred_attempts(["toy_client"], BARRED) == [guard.NOT_STR]
+
+
+def test_literal_not_str_import(tree, tmp_path):
+    marker = tree(
+        {
+            "toy_client.py": (
+                f"import importlib\nimportlib.import_module({guard.NOT_STR!r})"
+            ),
+            guard.NOT_STR
+            + ".py": (f"open({str(tmp_path / 'ran')!r}, 'w').close()"),
+        }
+    )
+    assert barred_attempts(["toy_client"], set()) == []
+    assert marker.exists()
+
+
+def test_literal_not_str_cache(tree):
+    source = (
+        "import sys, types\n"
+        f"sys.modules[{guard.NOT_STR!r}] = types.ModuleType('toy_named')"
+    )
+    tree({"toy_client.py": source})
+    assert barred_attempts(["toy_client"], set()) == []
 
 
 @pytest.mark.parametrize(
@@ -736,6 +845,29 @@ def test_finder_refuses(tree, module, importer):
     assert "toy_hidden" in str(caught.value)
     assert importer in str(caught.value)
     assert finder.attempts == [("toy_hidden", importer)]
+    assert not marker.exists()
+
+
+def test_finder_skips_non_string_importer(tree):
+    marker = tree(
+        {
+            "toy_reader.py": (
+                "import toy_helper\n"
+                "def ask(finder):\n"
+                "    toy_helper.ask(finder)"
+            ),
+            "toy_helper.py": (
+                "__name__ = 34\n"
+                "def ask(finder):\n"
+                "    finder.find_spec('toy_hidden')"
+            ),
+        }
+    )
+    finder = BarredModuleFinder(["toy_reader"], BARRED)
+    reader = import_module("toy_reader")
+    with pytest.raises(ImportError, match="toy_hidden is barred .*toy_reader"):
+        reader.ask(finder)
+    assert finder.attempts == [("toy_hidden", "toy_reader")]
     assert not marker.exists()
 
 

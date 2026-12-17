@@ -28,7 +28,8 @@ class BarredModuleFinder:
     """Refuse a barred lookup while a scope or descendant is on the stack.
 
     Record (name, first importer outside the import machinery) in attempts
-    and raise ImportError naming both. Leave all other lookups alone.
+    and raise ImportError naming both. Skip frames whose __name__ isn't a
+    str when finding the importer and scope. Leave all other lookups alone.
     Imports satisfied by sys.modules never reach a finder. A finder
     inserted ahead of this one can also handle a lookup first. Use
     barred_attempts as the check of record.
@@ -47,12 +48,15 @@ class BarredModuleFinder:
         frame = sys._getframe(1)
         while frame:
             name = frame.f_globals.get("__name__", "")
+            frame = frame.f_back
+            if not issubclass(type(name), str):
+                continue
+            name = str.__str__(name)
             if not importer and name.partition(".")[0] not in _MACHINERY:
                 importer = name
             if name in self.scopes or name.startswith(self._prefixes):
                 self.attempts.append((fullname, importer))
                 raise ImportError(f"{fullname} is barred (from {importer})")
-            frame = frame.f_back
         return None
 
 
@@ -64,19 +68,13 @@ def install(*scopes):
 
 
 _CHILD = """
-import importlib.machinery, importlib.util, json, os, sys, types
-
-search_path, modules, barred, machinery, not_str = json.load(sys.stdin)
-output, sys.stdout = sys.stdout, sys.stderr
-parts = {name: name.split(".") for name in barred}
-watched = {*parts, not_str}
-attempts = {}
+_NON_STR = object()
 
 def exact(name):
     # Compare an exact str copy, so a str subclass can't hide a barred
     # name behind its own hash or equality. Any other type is watched.
     if not issubclass(type(name), str):
-        return not_str
+        return _NON_STR
     return str.__str__(name)
 
 def report(error):
@@ -88,14 +86,22 @@ class Refused(ImportError):
     pass
 
 def refuse(fullname):
-    frame = sys._getframe(1).f_back
+    if fullname is _NON_STR:
+        fullname = not_str
     importer = None
-    while frame:
-        name = frame.f_globals.get("__name__", "")
-        if name and name.partition(".")[0] not in machinery:
-            importer = name
-            break
-        frame = frame.f_back
+    try:
+        frame = sys._getframe(1).f_back
+        while frame:
+            name = exact(frame.f_globals.get("__name__", ""))
+            frame = frame.f_back
+            if name is _NON_STR:
+                continue
+            if name and name.partition(".")[0] not in machinery:
+                importer = name
+                break
+    except BaseException:
+        # A failed frame lookup must not hide a refusal.
+        pass
     attempts.setdefault(fullname, importer)
     raise Refused(f"{fullname} is barred (from {importer})", name=fullname)
 
@@ -121,21 +127,6 @@ def audit(event, args):
         if path[-len(suffix):] == suffix:
             refuse(fullname)
 
-# importlib.util keeps its own reference to the bootstrap lookup.
-bootstrap = getattr(importlib, "_bootstrap", None)
-lookup = getattr(bootstrap, "_find_spec", None)
-spec_class = getattr(bootstrap, "ModuleSpec", None)
-if (
-    type(lookup) is not types.FunctionType
-    or getattr(importlib.util, "_find_spec", None) is not lookup
-    or spec_class is None
-    or getattr(importlib.machinery, "ModuleSpec", None) is not spec_class
-):
-    report("guard couldn't be installed")
-    sys.exit(0)
-
-init = spec_class.__init__
-
 def find_spec(name, *args, **kwargs):
     if exact(name) in watched:
         refuse(exact(name))
@@ -147,11 +138,38 @@ def init_spec(self, *args, **kwargs):
         refuse(exact(name))
     return init(self, *args, **kwargs)
 
-bootstrap._find_spec = find_spec
-importlib.util._find_spec = find_spec
-spec_class.__init__ = init_spec
-sys.meta_path.insert(0, Finder())
-sys.addaudithook(audit)
+try:
+    import importlib.machinery, importlib.util, json, os, sys, types
+
+    search_path, modules, barred, machinery, not_str = json.load(sys.stdin)
+    parts = {name: name.split(".") for name in barred}
+    watched = {*parts, _NON_STR}
+    attempts = {}
+
+    # importlib.util keeps its own reference to the bootstrap lookup.
+    bootstrap = getattr(importlib, "_bootstrap", None)
+    lookup = getattr(bootstrap, "_find_spec", None)
+    spec_class = getattr(bootstrap, "ModuleSpec", None)
+    if (
+        type(lookup) is not types.FunctionType
+        or getattr(importlib.util, "_find_spec", None) is not lookup
+        or spec_class is None
+        or getattr(importlib.machinery, "ModuleSpec", None) is not spec_class
+    ):
+        raise RuntimeError
+
+    init = spec_class.__init__
+    bootstrap._find_spec = find_spec
+    importlib.util._find_spec = find_spec
+    spec_class.__init__ = init_spec
+    sys.meta_path.insert(0, Finder())
+    sys.addaudithook(audit)
+except BaseException:
+    # Even json or sys might be unavailable.
+    print('''[[], "guard couldn't be installed"]''', flush=True)
+    raise SystemExit(0)
+
+output, sys.stdout = sys.stdout, sys.stderr
 sys.path[:] = search_path
 error = None
 for module in modules:
@@ -162,12 +180,10 @@ for module in modules:
     except BaseException as exc:
         error = f"{module}: {type(exc).__name__}"
         break
-for name in barred:
-    if name in sys.modules:
-        attempts.setdefault(name, None)
 for key in list(sys.modules):
-    if exact(key) in watched:
-        attempts.setdefault(exact(key), None)
+    name = exact(key)
+    if name in watched:
+        attempts.setdefault(not_str if name is _NON_STR else name, None)
 if (
     getattr(bootstrap, "_find_spec", None) is not find_spec
     or getattr(importlib.util, "_find_spec", None) is not find_spec
@@ -191,7 +207,8 @@ def barred_attempts(modules, barred=BARRED_MODULES):
     sys.modules at the end. Each check compares an exact str copy of the
     name, so a str subclass can't hide a barred name behind its own hash
     or equality. A module name that isn't a str is refused or counted,
-    and reported as NOT_STR.
+    and reported as NOT_STR. The string stored in NOT_STR is an ordinary
+    module name. A refusal is recorded even if importer attribution fails.
 
     Code can run under a barred name without an importlib lookup or a
     ModuleSpec built for that name. Examples include a hand-built module
@@ -202,9 +219,10 @@ def barred_attempts(modules, barred=BARRED_MODULES):
     the list is open. Code that edits the child's own functions, records
     or builtins can defeat any of these checks.
 
-    The hooks use CPython internals. If the required aliases or lookup
-    function are unavailable, the child fails closed before importing
-    the requested modules. It checks the hooks again at the end, so a
+    The hooks use CPython internals. If required internals are missing
+    before or after the child's own imports, the child fails closed before
+    importing any requested module. Installation failures raise RuntimeError
+    in the caller. The child checks the hooks again at the end, so a
     replacement escapes that check only if restored before then.
     Return recorded attempts even after import failure or hook removal.
     With no attempts, either raises RuntimeError. Import failures name
