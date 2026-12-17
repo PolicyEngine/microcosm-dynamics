@@ -309,7 +309,8 @@ def _clear_capture_caches():
             reader.cache_clear()
 
 
-#: The package, notes and captures folders, under the repository root.
+#: The package, notes and captures folders, under the repository root:
+#: the folder policy of ``_path_guard``.
 TRUSTED = (
     "src/populace_dynamics/track_b",
     "docs/design",
@@ -378,9 +379,11 @@ def _path_methods():
 def _path_guard(opened, **originals):
     """The ``Path`` methods that ``track_b_reads_only`` installs.
 
-    Its paths come from this file's location, not from the constants
-    above, so a change to those constants fails it, and ``_trusted``
-    refuses a folder reached through a link. It resolves each path
+    It takes the repository root from this file's location and its
+    folders from ``TRUSTED``, and ``_trusted`` refuses a folder reached
+    through a link. It refuses a read outside those folders but doesn't
+    check which note a check reads: ``_replay`` checks each check's note
+    names, independently of ``NOTES``. It resolves each path
     strictly, so a link stays a link even when a metadata error stops the
     resolution, and it refuses a path it can't resolve. ``open``,
     ``read_text`` and ``read_bytes`` may reach only a path that resolves
@@ -591,38 +594,67 @@ def test_each_note_names_its_readings_and_opens_no_judgment_item(note):
         ("Intro <H2>Needs Max's judgment</H2>", True),
         ("Intro <h2>Needs Max</h3>'s judgment</h2>", True),
         ("Intro <h2>Needs Max</H2>'s judgment", False),
-        # A reading drops an angle-bracketed name as a tag.
+        # A reading drops an angle-bracketed name as a tag. A straight
+        # apostrophe inside it opens a quoted value that never closes, so
+        # the reading that ends tags outside quotes keeps the name.
         ("## <b>Needs <Max\u2019s> judgment</b>", False),
+        ("## <b>Needs <Max's> judgment</b>", True),
+        # A ">" in a quoted attribute ends the tag early in one reading,
+        # which keeps "x"; an apostrophe in a comment opens a quoted value
+        # in the other, which drops the rest of the line.
+        (
+            "Intro <h2><b title='>x'>Needs <!-- don't -->Max's judgment"
+            "</b></h2>",
+            False,
+        ),
     ],
 )
 def test_openings_follow_the_stated_rules(line, opens):
     assert bool(_open_judgment_items(f"Some text.\n\n{line}\n")) is opens
 
 
-def _long_references():
-    """Check long references and return the hexadecimal one's openings.
+def _zeros():
+    """As many zeros as Python's digit limit, or 4,300 without one.
 
     html.unescape converts a decimal reference with int(), which refuses
-    more digits than sys.get_int_max_str_digits() allows. A hexadecimal
-    reference has no such limit, so the test decodes it. The caller checks
-    the returned openings, so a check that stops early fails.
+    more digits than sys.get_int_max_str_digits() allows. Python's default
+    limit is 4,300 digits.
     """
-    limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
-    zeros = "0" * (limit or 4300)
-    if limit:
-        with pytest.raises(ValueError):
-            _open_judgment_items(f"## &#{zeros}78;eeds Max's judgment\n")
-    return _open_judgment_items(f"## &#x{zeros}4e;eeds Max's judgment\n")
+    return "0" * (getattr(sys, "get_int_max_str_digits", lambda: 0)() or 4300)
 
 
-def test_long_character_references_follow_python_limits():
-    assert _long_references()
+def test_a_long_decimal_reference_follows_the_digit_limit():
+    if not getattr(sys, "get_int_max_str_digits", lambda: 0)():
+        pytest.skip("this Python sets no digit limit")
+    with pytest.raises(ValueError):
+        _open_judgment_items(f"## &#{_zeros()}78;eeds Max's judgment\n")
+
+
+def test_a_long_hexadecimal_reference_opens_a_judgment_item():
+    # A hexadecimal reference has no digit limit, so the test decodes it.
+    line = f"## &#x{_zeros()}4e;eeds Max's judgment"
+    assert _open_judgment_items(f"Some text.\n\n{line}\n") == [line]
 
 
 def test_character_references_without_the_limit_api(monkeypatch):
+    # Without the limit getter, the decimal test skips and the hexadecimal
+    # test runs with 4,300 zeros.
     monkeypatch.delattr(sys, "get_int_max_str_digits", raising=False)
     assert not hasattr(sys, "get_int_max_str_digits")
-    assert _long_references()
+    assert _zeros() == "0" * 4300
+    with pytest.raises(pytest.skip.Exception):
+        test_a_long_decimal_reference_follows_the_digit_limit()
+    seen, real = [], _open_judgment_items
+
+    def recording(text):
+        seen.append(text)
+        return real(text)
+
+    monkeypatch.setitem(globals(), "_open_judgment_items", recording)
+    test_a_long_hexadecimal_reference_opens_a_judgment_item()
+    assert seen == [
+        f"Some text.\n\n## &#x{'0' * 4300}4e;eeds Max's judgment\n"
+    ]
 
 
 def _failing_at(method, reached):
@@ -851,6 +883,48 @@ def test_an_id_in_an_html_comment_counts_as_documented():
     assert DOCUMENTED.findall("<!-- us:oasdi-a-b -->") == ["us:oasdi-a-b"]
 
 
+def _ids_in_a_comment(monkeypatch, comment):
+    """Serve each note with its ids moved into one HTML comment, or dropped.
+
+    A stand-in for ``read_text`` under ``_path_guard`` takes every id out
+    of a note's text and, if ``comment``, appends them in a comment at the
+    end. It reads every other file as written.
+    """
+    guarded = Path.read_text
+
+    def moved(path, *args, **kwargs):
+        text = guarded(path, *args, **kwargs)
+        if not path.name.endswith(".md"):
+            return text
+        ids = " ".join(sorted(set(DOCUMENTED.findall(text))))
+        text = DOCUMENTED.sub("", text)
+        return f"{text}\n<!-- {ids} -->\n" if comment else text
+
+    for name, method in _path_guard([], read_text=moved).items():
+        monkeypatch.setattr(Path, name, method)
+
+
+def test_both_note_checks_read_ids_inside_html_comments(monkeypatch):
+    # Each note check reads ids that only a comment holds, so a note reader
+    # that drops comments fails here.
+    _ids_in_a_comment(monkeypatch, comment=True)
+    test_every_marker_names_a_reading_documented_in_a_design_note()
+    for note in sorted(NOTES):
+        test_each_note_names_its_readings_and_opens_no_judgment_item(note)
+
+
+@pytest.mark.parametrize("note", [None, *sorted(NOTES)])
+def test_the_note_checks_fail_without_the_ids(monkeypatch, note):
+    # The control: with the ids dropped, the check that the previous test
+    # passed fails, so that test read them from the comment.
+    _ids_in_a_comment(monkeypatch, comment=False)
+    with pytest.raises(AssertionError):
+        if note is None:
+            test_every_marker_names_a_reading_documented_in_a_design_note()
+        else:
+            test_each_note_names_its_readings_and_opens_no_judgment_item(note)
+
+
 def test_the_guard_reads_nothing_it_cannot_resolve(monkeypatch):
     # A metadata error while resolving leaves a lenient resolution with the
     # path as written, link or not, so the guard resolves strictly.
@@ -941,16 +1015,23 @@ def test_new_statutory_excerpts_are_quoted_verbatim(quote):
     assert quote in " ".join(source_text("lii_usc_402_415").split())
 
 
+#: The logged events that complete a read.
+COMPLETED = frozenset({"read_text", "read_bytes"})
+
+
 def _replayed(log, check, *arguments, methods=False):
     """The completed reads of one check, with its methods if asked.
 
-    Every path the check opens must have a completed ``read_text`` or
-    ``read_bytes``, so an open alone fails here.
+    Only ``COMPLETED`` events count as reads, and an event other than
+    those and ``open`` fails here. Every path the check opens must have a
+    completed read, so an open alone fails here too.
     """
     _clear_capture_caches()
     log.clear()
     check(*arguments)
-    completed = {(op, p) for op, p in log if op != "open"}
+    unknown = {op for op, _ in log} - COMPLETED - {"open"}
+    assert not unknown, f"unknown events: {sorted(unknown)}"
+    completed = {(op, p) for op, p in log if op in COMPLETED}
     paths = {p for _, p in completed}
     unread = {p for _, p in log} - paths
     assert not unread, f"open without a read: {sorted(unread)}"
@@ -962,19 +1043,20 @@ def _replay(log, markers=None, documented=None, note=None, quote=None):
 
     The expected reads come from the trusted folders and fixed names, not
     from ``NOTES`` or from resolving the notes, so a note that a link or a
-    changed constant replaces fails here. Each argument replaces one check,
-    so a test can give the replay wrong reads.
+    changed constant replaces fails here. Each argument that isn't None
+    replaces one check, so a test can give the replay wrong reads.
     """
     package, design, captures = _trusted(Path(__file__).resolve().parents[1])
-    markers = (
-        markers or test_markers_and_logged_readings_match_in_both_directions
-    )
-    documented = (
-        documented
-        or test_every_marker_names_a_reading_documented_in_a_design_note
-    )
-    note = note or test_each_note_names_its_readings_and_opens_no_judgment_item
-    quote = quote or test_new_statutory_excerpts_are_quoted_verbatim
+    if markers is None:
+        markers = test_markers_and_logged_readings_match_in_both_directions
+    if documented is None:
+        documented = (
+            test_every_marker_names_a_reading_documented_in_a_design_note
+        )
+    if note is None:
+        note = test_each_note_names_its_readings_and_opens_no_judgment_item
+    if quote is None:
+        quote = test_new_statutory_excerpts_are_quoted_verbatim
     notes = {
         "G": design / "track_b_g_gross_benefits.md",
         "R2": design / "track_b_r2_ret_ledger.md",
@@ -1082,6 +1164,13 @@ def test_the_checks_list_and_open_only_track_b_paths(track_b_reads_only):
         ("a note moved in NOTES", "^note R3"),
         ("a capture read missing", "^quote reads"),
         ("a capture read as text", "^quote reads"),
+        ("no marker read", "^markers"),
+        ("a note left out of the documentation check", "^documented"),
+        ("no note read", "^note G"),
+        ("a second note read", "^note G"),
+        ("no manifest read", "^quote reads"),
+        ("a manifest read as bytes", "^quote reads"),
+        ("the last quote's capture unread", "^quote reads"),
     ],
 )
 def test_the_replay_refuses_wrong_reads(
@@ -1111,12 +1200,96 @@ def test_the_replay_refuses_wrong_reads(
                 (captures / "manifest.json").read_text(encoding="utf-8")
 
         checks["quote"] = first_only
-    else:
+    elif fault == "a capture read as text":
 
         def as_text(quote):
             (captures / "manifest.json").read_text(encoding="utf-8")
             (captures / STATUTE_CAPTURE).read_text(encoding="utf-8")
 
         checks["quote"] = as_text
+    elif fault == "no marker read":
+        checks["markers"] = lambda: None
+    elif fault == "a note left out of the documentation check":
+        checks["documented"] = lambda: [
+            _note_text(NOTES[name]) for name in ("G", "R2")
+        ]
+    elif fault == "no note read":
+        checks["note"] = lambda note: None
+    elif fault == "a second note read":
+
+        def two(note):
+            _note_text(NOTES[note])
+            _note_text(NOTES["R2" if note == "G" else "G"])
+
+        checks["note"] = two
+    elif fault == "no manifest read":
+        checks["quote"] = lambda quote: (
+            captures / STATUTE_CAPTURE
+        ).read_bytes()
+    elif fault == "a manifest read as bytes":
+
+        def as_bytes(quote):
+            (captures / "manifest.json").read_bytes()
+            (captures / STATUTE_CAPTURE).read_bytes()
+
+        checks["quote"] = as_bytes
+    else:
+
+        def all_but_last(quote):
+            if quote == STATUTE_QUOTES[-1]:
+                (captures / "manifest.json").read_text(encoding="utf-8")
+            else:
+                test_new_statutory_excerpts_are_quoted_verbatim(quote)
+
+        checks["quote"] = all_but_last
     with pytest.raises(AssertionError, match=refusal):
         _replay(track_b_reads_only, **checks)
+
+
+class _FalseCheck:
+    """A check whose truth value is false, which the replay must still run."""
+
+    def __init__(self, check):
+        self.check, self.calls = check, 0
+
+    def __len__(self):
+        return 0
+
+    def __call__(self, *arguments):
+        self.calls += 1
+        return self.check(*arguments)
+
+
+def test_the_replay_runs_a_check_whose_truth_value_is_false(
+    track_b_reads_only,
+):
+    checks = {
+        "markers": test_markers_and_logged_readings_match_in_both_directions,
+        "documented": (
+            test_every_marker_names_a_reading_documented_in_a_design_note
+        ),
+        "note": test_each_note_names_its_readings_and_opens_no_judgment_item,
+        "quote": test_new_statutory_excerpts_are_quoted_verbatim,
+    }
+    checks = {name: _FalseCheck(check) for name, check in checks.items()}
+    assert not any(checks.values())
+    _replay(track_b_reads_only, **checks)
+    assert {name: check.calls for name, check in checks.items()} == {
+        "markers": 1,
+        "documented": 1,
+        "note": len(NOTES),
+        "quote": len(STATUTE_QUOTES),
+    }
+
+
+def test_the_replay_counts_only_reads_as_completed(track_b_reads_only):
+    # An event the guard doesn't log fails, so it can't stand for a read.
+    package = _trusted(Path(__file__).resolve().parents[1])[0]
+    module = package / "gross_benefits.py"
+
+    def opened_then_stat():
+        module.open(encoding="utf-8").close()
+        track_b_reads_only.append(("stat", module))
+
+    with pytest.raises(AssertionError, match="^unknown events"):
+        _replayed(track_b_reads_only, opened_then_stat)

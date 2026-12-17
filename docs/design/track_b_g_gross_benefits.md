@@ -3316,7 +3316,9 @@ matched the pinned 402 SHA-256 byte for byte.
   these survive in it. Wordings with none of them, such as "conflicting
   sources" with no id, pass. The test counts a marker inside a string
   and allows repeated markers. It counts a whole id in an HTML comment
-  as documentation.
+  as documentation: a further test serves each note with its ids only in a
+  comment and requires both note checks to pass, and to fail once the ids
+  are gone.
 - **Ids.** The marker ids must be exactly this pass's ids plus the ids other
   rounds register in that test, each in the G, R2, R3 or grace module. Each
   must appear in a Track B design note as a whole token, with no letter A to
@@ -3367,9 +3369,11 @@ matched the pinned 402 SHA-256 byte for byte.
   converts a decimal character reference with `int()`. On Python versions
   with `sys.set_int_max_str_digits`, the default limit is 4,300 digits.
   A longer decimal reference raises an error unless a caller raises or
-  disables the limit. `test_long_character_references_follow_python_limits`
-  checks that error when a limit applies. It always checks a long
-  hexadecimal reference, which has no such limit.
+  disables the limit. `test_a_long_decimal_reference_follows_the_digit_limit`
+  checks that error when a limit applies.
+  `test_a_long_hexadecimal_reference_opens_a_judgment_item` checks a long
+  hexadecimal reference, which has no such limit, against the opening it
+  must return.
 
   In each reading the test drops every character that doesn't decompose to
   a letter A to Z, so it still finds the phrase through punctuation,
@@ -3378,7 +3382,12 @@ matched the pinned 402 SHA-256 byte for byte.
   can markup that the test removes only in part, leaving letters ahead of
   the phrase. For example, a target can hold a nested or escaped `)`, as
   in `[Needs](a(b)c) Max's judgment`, and a comment ahead of the phrase
-  can hold a `>`, as in `<!-- a > b -->`. The test also stops a heading's
+  can hold a `>`, as in `<!-- a > b -->`. A tag can end early in one
+  reading and swallow the phrase in the other, as in `<b title='>x'>Needs
+  <!-- don't -->Max's judgment`. A straight apostrophe inside an
+  angle-bracketed name opens a quoted value that never closes, so
+  `<Max's>` stays in one reading and the line is flagged, while
+  `<Max’s>`, with U+2019, drops from both. The test also stops a heading's
   text at a closing tag inside quotes or a comment, as in `<h2><span
   title="</h2>">`. A letter A to Z that the test keeps can hide it too,
   including one that an entity such as `&#65;` decodes to or a character
@@ -3397,8 +3406,10 @@ matched the pinned 402 SHA-256 byte for byte.
   module, so that a blind role can run it without reaching a restricted
   file. It is a tripwire for the reads that this module and the capture
   helper make, which go through `Path.open`, `read_text`, `read_bytes`, the
-  notes' `glob` and the package's `iterdir`. The fixture builds its paths
-  from the test file's own location. It first checks that the package, notes
+  notes' `glob` and the package's `iterdir`. The fixture takes the
+  repository root from the test file's own location and its folders from
+  the module's `TRUSTED`, its folder policy. It doesn't check which note a
+  check reads; the replay below does. It first checks that the package, notes
   and captures folders each exist, are folders and resolve to themselves, so
   it trusts no folder reached through a link, and it empties the capture
   helper's caches, so the helper reads its files under the replacements too.
@@ -3422,18 +3433,22 @@ matched the pinned 402 SHA-256 byte for byte.
   `copy`, `copy_into`, `walk` and `rglob` among them, and requires the
   fixture to refuse each one the interpreter has, whatever the module lists
   as metadata. It also runs each check again and requires the files it
-  reads, by names it builds from the trusted folders: a package module for
-  the marker check, all three notes for the documentation check, the
+  reads, by names it builds from the trusted folders: `gross_benefits.py`
+  for the marker check, all three notes for the documentation check, the
   named note alone for each individual check, and for each quote
   a successful `read_text` of the manifest and `read_bytes` of the statute
   capture. The replay counts only completed `read_text` and `read_bytes`
-  calls, for every check, and requires at least one for each path a check
+  calls, for every check, fails at any other logged event, and requires at least one for each path a check
   opens, so opening a file alone does not count. The fixture logs no read
   that fails, so the replay misses a check that catches a failed read of a
-  path it also read successfully. A further test gives the replay wrong reads (swapped
-  notes, an extra open, a note that the module's `NOTES` moves, a quote
-  check that skips the capture and a capture read with the wrong method)
-  and requires it to refuse each. Other tests run the fixture's installer
+  path it also read successfully. A further test gives the replay wrong
+  reads and requires it to refuse each: swapped notes, an extra open, a
+  note that the module's `NOTES` moves, no marker read, two notes missing
+  from the documentation check, no note read, a second note read, a quote
+  check that skips the capture, the manifest unread or read as bytes, the
+  capture read as text, and the capture left unread for the last quote
+  alone. Another passes checks whose truth value is false and requires
+  the replay to run each of them. Other tests run the fixture's installer
   with each trusted folder missing, moved by a link or replaced by a file,
   and run a read that a metadata error stops resolving.
   The fixture expects a stable checkout. When `Path.open` returns a
