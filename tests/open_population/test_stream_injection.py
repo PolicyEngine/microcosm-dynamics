@@ -12,9 +12,10 @@ The AST scan is a heuristic beside them. It reads ``src/populace_dynamics/``
 outside ``open_population/`` for code that could tell the classes apart other
 than by behaviour, and tracks both classes, since a check against either
 tells them apart.
-Specific checks name each type check they find, and each read of a place
-the catch-all trusts: export lists, docstrings, annotations, namespaces and
-source text. Under them a catch-all reports every other use of either
+Specific checks flag code in annotations. They also name each type check
+they find and each read of a place the catch-all trusts, including export
+lists, docstrings, annotations, namespaces and source text.
+Under these checks a catch-all reports every other use of either
 class, of an instance built from one, of a module object that can reach
 one, and of their names as text once literal expressions are folded. It
 trusts imports, string statements, literal ``__all__`` listings,
@@ -417,12 +418,26 @@ _BINDING_NODES = (
 )
 # Re-exports are followed at most this many steps, so a cycle ends.
 _RESOLVE_STEPS = 16
-# A hint's nested strings are parsed into at most this many parts.
+# Both readers of a hint's strings stop here. ``_holds_code`` stops at the
+# part itself; ``_hint_parts`` first finishes the part it is walking.
 _HINT_PARTS = 64
+# ast.walk visits the operator itself, so only ``|`` passes.
+_PLAIN_HINT_NODES = (
+    ast.Name,
+    ast.Attribute,
+    ast.Subscript,
+    ast.Constant,
+    ast.Tuple,
+    ast.List,
+    ast.BinOp,
+    ast.BitOr,
+    ast.Load,
+)
 # Every kind of hit. A specific check names what the code does; the
 # catch-all names any other use of a tracked class, module or instance.
 SPECIFIC_KINDS = frozenset(
     {
+        "annotation-code",
         "isinstance",
         "issubclass",
         "type-compare",
@@ -1186,14 +1201,66 @@ def _relocate(tree: ast.AST, origin: ast.AST) -> None:
 
 def _annotation_nodes(tree: ast.AST) -> set[int]:
     """Return the ids of every node inside an annotation."""
-    hints = []
+    return {id(item) for hint in _annotations(tree) for item in ast.walk(hint)}
+
+
+def _annotations(tree: ast.AST) -> Iterable[ast.expr]:
+    """Yield every annotation in ``tree``, including unread hints."""
     for node in ast.walk(tree):
         if isinstance(node, ast.arg | ast.AnnAssign) and node.annotation:
-            hints.append(node.annotation)
+            yield node.annotation
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             if node.returns is not None:
-                hints.append(node.returns)
-    return {id(item) for hint in hints for item in ast.walk(hint)}
+                yield node.returns
+
+
+def _spelled(text: str) -> ast.expr | None:
+    """Parse the expression a hint's string spells, if it spells one.
+
+    Stripping a string also drops the newlines that a final backslash
+    continues onto, so this puts two back. It then reads every string that
+    Python reads as an expression. It can raise ``RecursionError`` or
+    ``MemoryError`` on a deep one.
+    """
+    try:
+        return ast.parse(text.strip() + "\n\n", mode="eval").body
+    except (SyntaxError, ValueError):
+        return None
+
+
+def _holds_code(hint: ast.expr) -> bool:
+    """Return whether an annotation holds more than a plain type.
+
+    Check syntax alone, including expressions inside strings that
+    ``typing.get_type_hints`` can evaluate. Each string is shorter than the
+    literal that held it, so the rule needs no budget. Count the hint
+    itself as part one and flag the 64th part, since ``_hint_parts`` can
+    stop following strings there.
+    """
+    parts = [hint]
+    for part in parts:
+        for node in ast.walk(part):
+            if not isinstance(node, _PLAIN_HINT_NODES):
+                return True
+            if isinstance(node, ast.Subscript) and not isinstance(
+                node.value, ast.Name | ast.Attribute | ast.Subscript
+            ):
+                return True
+            if not _is_name_literal(node):
+                continue
+            if node.value.lstrip().startswith("*"):
+                # typing reads a leading star as an unpacking.
+                return True
+            try:
+                spelled = _spelled(node.value)
+            except (RecursionError, MemoryError):
+                return True
+            if spelled is None:
+                continue
+            parts.append(spelled)
+            if len(parts) >= _HINT_PARTS:
+                return True
+    return False
 
 
 def _embedded(
@@ -1203,10 +1270,12 @@ def _embedded(
 
     A literal passed to ``eval``, ``exec``, ``compile`` or ``ForwardRef``
     is code the module runs, so the scan checks it as part of the module;
-    each parsed tree takes its call's location. Inside an annotation the
-    hint checks parse such literals instead, so they are skipped here.
-    Code nested more than ``_EMBED_DEPTH`` deep is not parsed: its call
-    goes in ``unexpanded``, and the scan reports it as dynamic code.
+    each parsed tree takes its call's location. The literal must parse as
+    a suite as written, so ``eval(" x")``, which Python strips, is missed.
+    Inside an annotation the hint checks parse such literals instead, so
+    they are skipped here. Past ``_EMBED_DEPTH`` levels the parsed tree is
+    thrown away: its call goes in ``unexpanded``, and the scan reports it
+    as dynamic code.
     """
     found = []
     hinted = _annotation_nodes(tree)
@@ -1325,32 +1394,41 @@ class _ModuleBindings:
         return path
 
     def module_path(self, node: ast.expr) -> str | None:
-        """Return the dotted path a name, attribute or import denotes."""
+        """Return the dotted path a name, attribute or import denotes.
+
+        Unwind attributes and literal ``sys.modules`` reads together, then
+        follow them from the base without recursing.
+        """
+        links: list[str | ast.expr] = []
+        while True:
+            if isinstance(node, ast.Attribute):
+                links.append(node.attr)
+                node = node.value
+            elif (
+                isinstance(node, ast.Subscript)
+                and isinstance(node.value, ast.Attribute)
+                and node.value.attr == "modules"
+            ):
+                links.append(node.slice)
+                node = node.value.value
+            else:
+                break
+        path = None
         if isinstance(node, ast.Name):
             path = self.modules.get(node.id)
-            return None if path is None else self._resolve(path)
-        if isinstance(node, ast.Attribute):
-            # Unwound in a loop, so a long chain cannot exhaust recursion.
-            attributes = []
-            while isinstance(node, ast.Attribute):
-                attributes.append(node.attr)
-                node = node.value
-            path = self.module_path(node)
-            for attribute in reversed(attributes):
+            path = None if path is None else self._resolve(path)
+        elif isinstance(node, ast.Call):
+            path = self._imported(node)
+        for link in reversed(links):
+            if isinstance(link, str):
                 if not path:
                     return None
-                path = self._resolve(f"{path}.{attribute}")
-            return path
-        if isinstance(node, ast.Call):
-            return self._imported(node)
-        if (
-            isinstance(node, ast.Subscript)
-            and isinstance(node.value, ast.Attribute)
-            and node.value.attr == "modules"
-            and self.module_path(node.value.value) == "sys"
-        ):
-            return self.text(node.slice)
-        return None
+                path = self._resolve(f"{path}.{link}")
+            elif path != "sys":
+                return None
+            else:
+                path = self.text(link)
+        return path
 
     def _imported(self, node: ast.Call) -> str | None:
         """Name the module a literal ``import_module`` or ``__import__`` gives."""
@@ -1857,7 +1935,10 @@ class _ModuleBindings:
 
         Python evaluates a string hint as the expression it spells, and a
         string inside that again, so ``"'R'"`` and ``ForwardRef("R")`` both
-        name ``R``. Each parsed part takes the hint's location.
+        name ``R``. Each parsed part takes the hint's location. The walk
+        finishes the part it is on, so it can return more than
+        ``_HINT_PARTS``. It skips a string too deep to parse, and
+        ``_holds_code`` reports that hint.
         """
         cached = self.hint_cache.get(id(hint))
         if cached is not None and cached[0] is hint:
@@ -1870,8 +1951,10 @@ class _ModuleBindings:
                 if text is None:
                     continue
                 try:
-                    parsed = ast.parse(text.strip(), mode="eval").body
-                except (SyntaxError, ValueError):
+                    parsed = _spelled(text)
+                except (RecursionError, MemoryError):
+                    continue
+                if parsed is None:
                     continue
                 _relocate(parsed, hint)
                 for item in ast.walk(parsed):
@@ -2486,6 +2569,7 @@ def scan_sources(
     module evaluates is parsed and checked with it. Re-exports of the
     classes and of instances are followed to a fixed point across modules;
     modules re-exported by import statements are followed too.
+    Report code in annotations independently of the other checks.
     """
     sources = tuple(sources)
     trees = {}
@@ -2565,6 +2649,11 @@ def scan_sources(
         scope.introspected = introspected
         for root in (trees[path], *embedded[path]):
             hits |= scope.hits(root)
+            hits |= {
+                ScanHit(path, hint.lineno, "annotation-code")
+                for hint in _annotations(root)
+                if _holds_code(hint)
+            }
     return tuple(sorted(hits))
 
 
@@ -2734,8 +2823,14 @@ def _dispatch(hint, imports=_IMPORT):
 # Each invented module marks the line of its check with "# check". A line
 # that binds the class or class info to a name ends "# alias" and adds a
 # class-reference hit; a line that holds the class's name as text ends
-# "# label" and adds a class-name-string hit.
-MARKERS = {"# alias": "class-reference", "# label": "class-name-string"}
+# "# label" and adds a class-name-string hit. "# code" marks an
+# annotation that also gives an annotation-code hit.
+MARKERS = {
+    "# alias": "class-reference",
+    "# label": "class-name-string",
+    "# code": "annotation-code",
+}
+_SUITE = "global f\ndef f(x): return isinstance(x, R)"
 SPELLINGS = {
     "isinstance": (
         _check("isinstance(x, ProjectionRNGRegistry)"),
@@ -3082,10 +3177,11 @@ SPELLINGS = {
         "dispatch-annotation",
     ),
     "single-dispatch annotation through ForwardRef": (
-        _dispatch(
-            'ForwardRef("R")',
-            f"{_IMPORT} as R\nfrom typing import ForwardRef",
-        ),
+        f"{_IMPORT} as R\nfrom typing import ForwardRef\n"
+        "from functools import singledispatch\n"
+        "@singledispatch\ndef f(x): return 0\n"
+        "@f.register\ndef _(  # check\n    x: ForwardRef('R')  # code\n"
+        "): return 1\n",
         "dispatch-annotation",
     ),
     "register bound to a name": (
@@ -3419,11 +3515,16 @@ SPELLINGS = {
         """),
         "docstring-read",
     ),
+    "statement suite in an annotation": (
+        f"{_IMPORT} as R\ndef g(v: exec({_SUITE!r})): pass  # check\n"
+        "g.__annotations__\n",
+        "annotation-code",
+    ),
     "annotation evaluated as a check": (
         textwrap.dedent("""
             from populace_dynamics.engine.rng import ProjectionRNGRegistry
             check = lambda c: lambda y: isinstance(y, c)
-            def inner(x: check(ProjectionRNGRegistry)):
+            def inner(x: check(ProjectionRNGRegistry)):  # code
                 pass
             def f(x):
                 return inner.__annotations__["x"](x)  # check
@@ -3587,7 +3688,7 @@ def test_scan_catches_every_spelling_of_a_registry_type_check(spelling):
     """Each spelling gives exactly the hits its markers ask for.
 
     That is one hit of its kind on its check line, plus one on each line
-    that binds the class or holds its name.
+    that binds the class, holds its name or marks code in an annotation.
     """
     text, kind = SPELLINGS[spelling]
     assert sum(line.endswith("# check") for line in text.splitlines()) == 1
@@ -3903,6 +4004,500 @@ def test_scan_parses_five_levels_of_literal_code_and_flags_deeper(depth):
     )
 
 
+def _exec_hint(depth):
+    code = _SUITE
+    for _ in range(depth):
+        code = f"exec({code!r})"
+    return code
+
+
+_HINT_SETUP = f"import typing\n{_IMPORT} as R\n"
+_DEFAULT_F = "def f(x): return False\n"
+_SET_CHECK = "setattr(f, '__code__', (lambda x: isinstance(x, R)).__code__)"
+_COMPILED = f"global f, R\n{_IMPORT} as R\ndef f(x): return isinstance(x,R)"
+_INNER = "*[setattr(f,'__code__',(lambda x: same(x,R(0,2))).__code__)], 0"
+_OUTER = f"*[exec({_INNER!r})], 0"
+_CHECK_HINTS = {
+    **{f"exec {n}": _exec_hint(n) for n in (1, 5, 6, 7)},
+    "positional": f"exec(compile({_COMPILED!r}, 'demo', 'exec'))",
+    "keyword": (
+        f"exec(compile(source={_COMPILED!r}, filename='demo', mode='exec'))"
+    ),
+    "nested stars": f"exec({_OUTER!r})",
+    "rebound str": repr(f"str({_SET_CHECK!r})"),
+}
+# The last review's two inputs that stopped the old scan.
+_FOLDED_SUITE = "*[exec(%r)], 0" % ("x='x'*4096*16\n" * 8)
+_WIDE_STAR = "*(int," + ",".join(["'x'*4096*16"] * 16) + ")"
+_TUPLE_START = "typing.Tuple[" + "'int'," * 62
+_NON_TYPES = (
+    "int()",
+    "int is str",
+    "int if x else str",
+    "lambda: int",
+    "f'x'",
+    "tuple[*Ts]",
+    "int[:]",
+    "{}",
+    "{int}",
+    "(n := int)",
+    "-1",
+    "x + y",
+    "x and y",
+    "('R', 'b')[0]",
+    "[x for x in y]",
+    "{x for x in y}",
+    "{x:x for x in y}",
+    "(x for x in y)",
+    "await x",
+    "(yield x)",
+    "(yield from x)",
+    "Literal[-1]",
+    "Literal['year-end']",
+    # Python 3.14 added template strings.
+    *(("t'x'",) if sys.version_info >= (3, 14) else ()),
+)
+_CODE_HINTS = {
+    **_CHECK_HINTS,
+    "folded suite": f"exec({_FOLDED_SUITE!r} + '')",
+    "wide star": repr(_WIDE_STAR),
+    "forward reference": "typing.ForwardRef('R')",
+    "star": "'*Ts'",
+    "space then star": "' *Ts'",
+    "space then call": "' int()'",
+    "twice quoted": repr(repr("int()")),
+    "63 strings": _TUPLE_START + "'R']",
+    **{hint: hint for hint in _NON_TYPES},
+}
+
+
+@pytest.mark.parametrize("case", tuple(_CODE_HINTS))
+def test_scan_reports_code_in_every_annotation_position(case):
+    """Mark each hint on its own line, even in a suite or a local."""
+    hint = _CODE_HINTS[case]
+    setup = _HINT_SETUP + _DEFAULT_F
+    if case == "nested stars":
+        setup += "from operator import eq as same\n"
+    elif case == "rebound str":
+        setup += "str = eval\n"
+    read = "typing.get_type_hints(g)"
+    if case in _CHECK_HINTS and case != "rebound str":
+        read = "g.__annotations__"
+    elif case == "wide star":
+        setup, read = "import typing\n", f"assert {read}['v'] is int"
+    elif case == "folded suite":
+        setup, read = "", "g.__annotations__"
+    first = f"{setup}def g(v: {hint}): pass  # code\n{read}\n"
+    field = f"class C:\n    v: {hint}  # code\n"
+    if case in _CHECK_HINTS:
+        assert _answers(first) == [True, False]
+    if case in {"positional", "keyword"}:
+        field = (
+            f"import dataclasses\n{_DEFAULT_F}@dataclasses.dataclass\n{field}"
+        )
+        assert _answers(field) == [True, False]
+    else:
+        field = f"{setup}import typing\n{field}typing.get_type_hints(C)\n"
+    if case in {"folded suite", "wide star"}:
+        exec(compile(first, "case", "exec", dont_inherit=True), {})
+    suite = f"def h(v: {hint}): pass\ntyping.get_type_hints(h)"
+    others = setup + f"""\
+import sys, typing
+def p(
+    x: {hint}, /,  # code
+    *a: {hint},  # code
+    y: {hint},  # code
+    **k: {hint}  # code
+) -> (
+    {hint}  # code
+):
+    local: {hint}  # code
+typing.get_type_hints(p)
+async def a(v: {hint}) -> (  # code
+    {hint}  # code
+): pass
+typing.get_type_hints(a)
+v: {hint}  # code
+w: {hint} = None  # code
+typing.get_type_hints(sys.modules[__name__])
+exec({suite!r})  # code
+"""
+    for text, prune in product((first, field, others), (True, False)):
+        hits = scan_sources([_invented(text)], prune=prune)
+        found = [(h.line, h.kind) for h in hits if h.kind == "annotation-code"]
+        assert found == _expected(text, "annotation-code"), describe(hits)
+
+
+@pytest.mark.parametrize(
+    "hint",
+    (
+        "int | None",
+        "tuple[int, ...]",
+        "'R'",
+        'Literal["two words"]',
+        'Literal[b"*x"]',
+        repr(repr("typing.List['R']")),
+        _TUPLE_START + "]",
+    ),
+)
+def test_plain_annotations_stay_silent(hint):
+    source = _invented(_HINT_SETUP + f"v: {hint}")
+    for prune in (True, False):
+        assert scan_sources([source], prune=prune) == ()
+
+
+def _plain_type(node):
+    """Recognize the grammar recursively on small generated hints."""
+    match node:
+        case ast.Constant(value=str() as text):
+            if text.lstrip().startswith("*"):
+                return False
+            try:
+                return _plain_type(ast.parse(text.lstrip(), mode="eval").body)
+            except (SyntaxError, ValueError):
+                return True
+        case ast.Name() | ast.Constant():
+            return True
+        case ast.Attribute(value=value):
+            return _plain_type(value)
+        case ast.Subscript(value=value, slice=index):
+            return (
+                isinstance(value, ast.Name | ast.Attribute | ast.Subscript)
+                and _plain_type(value)
+                and _plain_type(index)
+            )
+        case ast.Tuple(elts=items) | ast.List(elts=items):
+            return all(map(_plain_type, items))
+        case ast.BinOp(left=x, op=ast.BitOr(), right=y):
+            return _plain_type(x) and _plain_type(y)
+    return False
+
+
+_HINT_LAYERS = (
+    "{}",
+    "list[{}]",
+    "t.X[Y][{}]",
+    "[int, {}]",
+    "({}, 'T')",
+    "{} | int",
+    "str | {}",
+    "({}).T",
+)
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    plain=st.sampled_from(
+        ("int", "m.T", "None", "...", "b'*'", "'two words'")
+    ),
+    code=st.sampled_from(_NON_TYPES),
+    layers=st.lists(
+        st.tuples(st.sampled_from(_HINT_LAYERS), st.booleans()), max_size=3
+    ),
+)
+def test_annotation_rule_agrees_with_recursive_grammar(plain, code, layers):
+    """Replace one leaf inside or outside quotes with non-type syntax."""
+    code = f"({code})"
+    for pattern, quote in layers:
+        plain, code = (
+            pattern.format(repr(x) if quote else x) for x in (plain, code)
+        )
+    for source, expected in ((plain, True), (code, False)):
+        node = ast.parse(source, mode="eval").body
+        assert _plain_type(node) is expected
+        assert _holds_code(node) is not expected
+
+
+_CONTINUED = ("\\\n\n", "\\\r\n\r\n", "\\\n\\\n\n")
+
+
+@pytest.mark.parametrize("end", _CONTINUED)
+def test_scan_reads_a_hint_whose_last_line_continues(end):
+    """Read a hint string that ends in a backslash and its newlines.
+
+    Each module is a working check: code in a hint, a hint the module reads
+    back, and a dispatch on a hint. Python needs the newlines to parse it.
+    """
+    code = f"lambda x: isinstance(x, R){end}"
+    name = f"R{end}"
+    read = "def f(x): return typing.get_type_hints(g)['v']"
+    cases = {
+        f"def g(v: {code!r}): pass\n{read}(x)\n": [
+            (3, "annotation-code"),
+            (4, "annotation-read"),
+        ],
+        f"def g(v: {name!r}): pass\n{read} is type(x)\n": [
+            (4, "annotation-read")
+        ],
+        "import functools\n"
+        "f = functools.singledispatch(lambda x: False)\n"
+        f"@f.register\ndef _(x: {name!r}): return True\n": [
+            (6, "dispatch-annotation")
+        ],
+    }
+    for body, expected in cases.items():
+        text = _HINT_SETUP + body
+        assert _answers(text) == [True, False]
+        for prune in (True, False):
+            hits = scan_sources([_invented(text)], prune=prune)
+            assert [(h.line, h.kind) for h in hits] == expected, describe(hits)
+
+
+def _labelled(label, name, answer):
+    """Return a check whose hint holds a label before the string it reads."""
+    hint = f"tuple[typing.Literal[{label!r}], tuple[{name!r}]]"
+    read = "typing.get_type_hints(g)['v'].__args__[1].__args__[0]"
+    return f"def g(v: {hint}): pass\ndef f(x): return {read}{answer}\n"
+
+
+def test_scan_reads_past_a_hint_string_that_is_no_expression():
+    """Follow the string a check reads when a label comes first."""
+    for name, answer, expected in (
+        ("R", " is type(x)", [(4, "annotation-read")]),
+        (
+            "lambda x: isinstance(x, R)",
+            "(x)",
+            [(3, "annotation-code"), (4, "annotation-read")],
+        ),
+    ):
+        text = _HINT_SETUP + _labelled("a b", name, answer)
+        assert _answers(text) == [True, False]
+        for prune in (True, False):
+            hits = scan_sources([_invented(text)], prune=prune)
+            assert [(h.line, h.kind) for h in hits] == expected
+
+
+_PAD = ("", " ", "\t", "\n", "\r\n", "\r", "\f", "\v", "\xa0", "\\\n", "# c\n")
+
+
+def test_hint_strings_spell_whatever_python_compiles():
+    """Compare with Python's compiler on every padding of two expressions.
+
+    ``typing`` compiles a hint's string as it stands, and ``eval`` drops its
+    leading spaces and tabs first. The scan once stripped both ends, so the
+    third text keeps what it read then.
+    """
+    read = 0
+    for before, *after in product(_PAD, repeat=4):
+        for body in ("int", "int()"):
+            text = before + body + "".join(after)
+            for source in (text, text.lstrip(" \t"), text.strip()):
+                try:
+                    tree = compile(
+                        source, "<hint>", "eval", ast.PyCF_ONLY_AST
+                    ).body
+                except SyntaxError:
+                    continue
+                read += 1
+                assert ast.dump(_spelled(text)) == ast.dump(tree)
+                assert _holds_code(ast.Constant(text)) is (body == "int()")
+    assert read
+
+
+def test_annotation_strings_shrink_at_every_parse(monkeypatch):
+    """Count parses of a long union and the deepest quotes that fit."""
+    quoted = ["int"]
+    while len(repr(quoted[-1])) <= 65536:
+        quoted.append(repr(quoted[-1]))
+    # Python 3.12 and 3.13 stop parsing near 10,000 nested operators.
+    union = " | ".join(["int"] * _CHAIN)
+    parse = ast.parse
+    seen = []
+
+    def counted(text, mode):
+        seen.append(text.strip())
+        return parse(text, mode=mode)
+
+    for chain in ([repr(union), union], quoted[::-1]):
+        node = parse(chain[0], mode="eval").body
+        seen.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(ast, "parse", counted)
+            assert not _holds_code(node)
+        assert seen == chain[1:]
+        assert all(
+            len(a) > len(b) for a, b in zip(chain[:-1], seen, strict=True)
+        )
+
+
+@pytest.mark.parametrize("error", (RecursionError, MemoryError))
+def test_scan_reports_a_hint_too_deep_to_parse(monkeypatch, error):
+    """Fail the parse of one inner string, then try a real deep union."""
+    parse = ast.parse
+
+    def fail(text, *args, **kwargs):
+        if text.strip() == "int | R":
+            raise error
+        return parse(text, *args, **kwargs)
+
+    deep = "|".join(["int"] * 60_000)
+    try:
+        parse(deep, mode="eval")
+    except (RecursionError, MemoryError):
+        found = [(3, "annotation-code")]
+    else:
+        found = []
+    for body, expected in (
+        (f"v: {'int | R'!r}\n", [(3, "annotation-code")]),
+        (f"v: {repr('int | R')!r}\n", [(3, "annotation-code")]),
+        (f"v: {deep!r}\n", found),
+        (
+            _labelled("int | R", "R", " is type(x)"),
+            [(3, "annotation-code"), (4, "annotation-read")],
+        ),
+    ):
+        source = _invented(_HINT_SETUP + body)
+        for prune in (True, False):
+            with monkeypatch.context() as patch:
+                patch.setattr(ast, "parse", fail)
+                hits = scan_sources([source], prune=prune)
+            assert [(h.line, h.kind) for h in hits] == expected
+
+
+def test_scan_misses_five_working_checks():
+    """Pin five limits of the heuristic that section 6 describes."""
+    bodies = [
+        f"S = {_SET_CHECK!r}\n{_DEFAULT_F}def g(v: S): pass\n"
+        "typing.get_type_hints(g)",
+        "exec(\"def g(v: 'R'): pass\")\n"
+        "def f(x): return typing.get_type_hints(g)['v'] is type(x)",
+        r"def f(x): return eval(b'\xef\xbb\xbfisinstance(x, R)')",
+        "def f(x): return eval(' isinstance(x, R)')",
+    ]
+    if sys.version_info >= (3, 14):
+        # Earlier versions refuse this reference when they build it.
+        bodies.append(
+            "def f(x): return typing.ForwardRef(' *(R,)', owner=f).evaluate()"
+            " is type(x)"
+        )
+    for body in bodies:
+        text = _HINT_SETUP + body
+        assert _answers(text) == [True, False]
+        for prune in (True, False):
+            assert scan_sources([_invented(text)], prune=prune) == ()
+
+
+def _recursive_module_path(scope, node):
+    """Follow a chain by recursion, which only a short chain survives."""
+    if isinstance(node, ast.Name):
+        path = scope.modules.get(node.id)
+        return None if path is None else scope._resolve(path)
+    if isinstance(node, ast.Attribute):
+        path = _recursive_module_path(scope, node.value)
+        return scope._resolve(f"{path}.{node.attr}") if path else None
+    if isinstance(node, ast.Call):
+        return scope._imported(node)
+    if (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.value, ast.Attribute)
+        and node.value.attr == "modules"
+        and _recursive_module_path(scope, node.value.value) == "sys"
+    ):
+        return scope.text(node.slice)
+    return None
+
+
+_PATH_BASES = (
+    "sys",
+    "os",
+    "engine",
+    "rng",
+    "exporter",
+    "unbound",
+    "__import__('sys')",
+    "__import__('')",
+    "importlib.import_module('sys')",
+    "(lambda: sys)()",
+    "values[0]",
+)
+_PATH_LINKS = (
+    ".modules['sys']",
+    ".modules['os']",
+    ".modules['']",
+    ".modules[key]",
+    ".modules['populace_dynamics.engine.rng']",
+    ".modules",
+    ".path",
+    ".rng",
+    ".alias",
+    ".ProjectionRNGRegistry",
+    "['sys']",
+    ".other['sys']",
+    "()",
+)
+
+
+def _path_scope():
+    """Bind an invented module, with re-exports for ``_resolve`` to follow."""
+    source = _invented(
+        "import importlib\nimport os\nimport sys\n"
+        "import populace_dynamics.engine as engine\n"
+        "from populace_dynamics.engine import rng\n"
+        "import invented_pkg.exporter as exporter\n"
+    )
+    exports = {
+        ("populace_dynamics.engine", "rng"): "sys",
+        ("invented_pkg.exporter", "alias"): "sys",
+    }
+    scope = _ModuleBindings(
+        source, set(), set(), exports, _FoldMemo(source.path)
+    )
+    scope.bind(
+        [
+            node
+            for node in ast.walk(_parse(source))
+            if isinstance(node, _BINDING_NODES)
+        ]
+    )
+    return scope
+
+
+def _module_paths(scope, base, links):
+    """Compare both walks with one fresh memo for this chain."""
+    chain = ast.parse(base + "".join(links), mode="eval").body
+    scope.memo = _FoldMemo(scope.source.path)
+    return scope.module_path(chain), _recursive_module_path(scope, chain)
+
+
+def test_module_path_agrees_with_a_recursive_walk_on_short_chains():
+    """Unwinding changes no path on any chain of up to three links."""
+    scope = _path_scope()
+    for size in range(4):
+        for links in product(_PATH_LINKS, repeat=size):
+            for base in _PATH_BASES:
+                unwound, recursive = _module_paths(scope, base, links)
+                assert unwound == recursive, (base, links)
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    base=st.sampled_from(_PATH_BASES),
+    links=st.lists(st.sampled_from(_PATH_LINKS), min_size=4, max_size=8),
+)
+def test_module_path_agrees_with_a_recursive_walk(base, links):
+    """Unwinding changes no path on a longer chain either."""
+    unwound, recursive = _module_paths(_path_scope(), base, links)
+    assert unwound == recursive
+
+
+@pytest.mark.parametrize(
+    "consumer",
+    (
+        "import invented_pkg.exporter as e\nTARGET = e.alias",
+        "from invented_pkg.exporter import alias\nTARGET = alias",
+    ),
+)
+def test_scan_reads_sys_modules_through_a_re_exported_sys(consumer):
+    """Read a re-exported ``sys`` by name and by attribute."""
+    exporter = _invented("import sys as alias\n", "invented_pkg.exporter")
+    text = f"{consumer}.modules[{REGISTRY_MODULE!r}]\n"
+    for prune in (True, False):
+        hits = scan_sources([exporter, _invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == [
+            (2, "module-reference")
+        ], describe(hits)
+
+
 _CHAIN = 3000
 _RUN_ANY = "isinstance(x, ProjectionRNGRegistry) if x else x"
 # Checks inside, or next to, chains 3000 links long. The recursive walks
@@ -3953,6 +4548,22 @@ LONG_CHAINS = {
         + "isinstance(x, ProjectionRNGRegistry)  # check\n",
         "isinstance",
     ),
+    # Each sys.modules read adds two nodes to the chain.
+    "a chain of sys.modules reads": (
+        f"{_IMPORT}\nimport sys\nSAME = sys"
+        + ".modules['sys']" * (_CHAIN // 2)
+        + "\ndef f(x):\n"
+        "    return isinstance(x, ProjectionRNGRegistry)  # check\n",
+        "isinstance",
+    ),
+    "a chain of sys.modules reads to the module": (
+        "import sys\nimport populace_dynamics.engine.rng\n"
+        "def f(x):\n    return isinstance(x, getattr(sys"
+        + ".modules['sys']" * (_CHAIN // 2)
+        + ".modules['populace_dynamics.engine.rng'], "
+        "'Projection' + 'RNGRegistry'))  # check\n",
+        "isinstance",
+    ),
 }
 
 
@@ -3961,10 +4572,11 @@ def test_scan_reads_long_chains_without_exhausting_recursion(shape):
     """Each chain is a working check, and the scan finds it."""
     text, kind = LONG_CHAINS[shape]
     assert _answers(text) == [True, False]
-    hits = scan_sources([_invented(text)])
-    assert [(hit.line, hit.kind) for hit in hits] == _expected(
-        text, kind
-    ), describe(hits)
+    for prune in (True, False):
+        hits = scan_sources([_invented(text)], prune=prune)
+        assert [(hit.line, hit.kind) for hit in hits] == _expected(
+            text, kind
+        ), describe(hits)
 
 
 # Inert-literal pruning must not change any result. The leaves include the
@@ -4082,8 +4694,12 @@ def test_scan_messages_never_show_source_text():
 
 
 def test_every_kind_has_a_spelling():
-    """Each kind of hit is pinned by at least one invented spelling."""
-    kinds = {kind for _, kind in SPELLINGS.values()} | set(MARKERS.values())
+    """At least one invented spelling requests each kind of hit."""
+    kinds = {
+        hit
+        for text, kind in SPELLINGS.values()
+        for _, hit in _expected(text, kind)
+    }
     assert not SPECIFIC_KINDS & CATCH_ALL_KINDS
     assert kinds == SPECIFIC_KINDS | CATCH_ALL_KINDS
 
