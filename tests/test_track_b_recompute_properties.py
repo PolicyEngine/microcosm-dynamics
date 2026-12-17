@@ -504,7 +504,7 @@ def _colas_paid_in(eligibility_year, month, colas):
 @example(1996, 1999, 420, 1008, "1.3", "2.5", "3.5", 11)
 @example(1999, 2000, 1, 1071, "1.3", "2.5", "3.5", None)
 @example(1999, 2000, 1, 1071, "1.3", "2.51", "3.5", None)
-@example(1999, 2000, 1, 1071, "1.3", "2.5", "2.5", None)
+@example(1999, 2000, 420, 909, "1.3", "2.5", "2.5", None)
 @example(1999, 2000, 1, 1071, "1.3", "0", "3.5", None)
 @example(1996, 1999, 1, 914, "2.5", "2.5", "3.5", None)
 @example(1997, 2001, 4200, 882, "1.3", "2.5", "3.5", 6)
@@ -523,16 +523,16 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
     """The $1 test applies the COLAs paid in the effective month.
 
     Invented workers born 2 January of the eligibility year less 62, with
-    $4,000 a year for nine years and some pay in one later year. A death in
-    that year makes the death month effective. Deaths reach only years at
-    least three after eligibility, so only eligibility years 1996 to 1999
-    (births 1934 to 1937), whose FRA is age 65: January of the eligibility
-    year plus 3.
+    $4,000 a year for nine years and pay of $0 to $3,000 in one later
+    year. The property sets a death month in that year, which makes it
+    effective, only when the year falls at least three after eligibility.
+    So only eligibility years 1996 to 1999 (births 1934 to 1937) die, and
+    their FRA is age 65: January of the eligibility year plus 3.
 
-    December 1998's rate is the historical 1.3% or an invented 2.5%, so
-    the swap must find December 1999 by its year, not by its rate;
-    December 2000's may also be 2.5%, which stands. December 1999's
-    includes 0%, which stands too.
+    December 1998's rate is the historical 1.3% or an invented 2.5%, and
+    December 2000's 3.5% or an invented 2.5%, so the function must find
+    December 1999's rate by its year, not by its value. December 1999's
+    rate includes 0%, which the function keeps.
     """
     year = max(year, eligibility_year)
     if death is not None and year < eligibility_year + 3:

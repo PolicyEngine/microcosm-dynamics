@@ -290,9 +290,9 @@ def test_the_swap_finds_december_1999_by_its_year(rate_1998, tested):
     the December 1999 COLA by its year, whatever December 1998's rate. With
     the historical 1.3% for 1998 it compares 111.00 with 112.00. With an
     invented 2.5% for 1998 it applies 2.5% and then 2.4% and compares
-    112.30 with 113.30. Each rises $1.00 and is applied. Swapping the first
-    2.5% instead, December 1998's, would apply 2.4% and then 2.5% and
-    compare 112.30 with 113.20, a $0.90 rise, refused.
+    112.30 with 113.30. Each rises $1.00 and is applied. If the function
+    replaced December 1998's rate instead, it would apply 2.4% and then
+    2.5%, compare 112.30 with 113.20 and refuse the $0.90 rise.
     """
     original, history = early_worker(1998, 1996, 1997)
     history.update({1996: 24990, 1997: 24990, 1999: 420})
@@ -312,6 +312,69 @@ def test_the_swap_finds_december_1999_by_its_year(rate_1998, tested):
         F(amount) for amount in tested
     )
     assert decision.applied
+
+
+@pytest.mark.parametrize("entitled", [1999, 2000])
+def test_the_swap_follows_eligibility_not_entitlement(entitled):
+    """The $7,780 worker above, entitled in January 1999 or January 2000.
+
+    $420 in 2000 rather than 1999 makes the recomputation effective
+    January 2001. RS 00601.122 B limits the July 2001 increase by
+    eligibility year, and this worker's is 1999 either way, the year of
+    turning 62 (RS 00605.005 A). So for both entitlement months the
+    function applies 2.4% and then 3.5% and refuses 113.40 to 114.30
+    (+$0.90). If it took the entitlement year of 2000 as the eligibility
+    year, it would apply 2.5% and then 3.5% and accept 113.50 to 114.50.
+    """
+    original, history = early_worker(1999, 1989, 1997)
+    original = replace(original, entitlement_month=YearMonth(entitled, 1))
+    history.update({1998: 7780, 2000: 420})
+    result = r.annual_recomputation(
+        original, history, 2000, F("107.10"), PARAMS, HISTORICAL_COLAS
+    )
+    assert result.effective_month == YearMonth(2001, 1)
+    assert result.candidate_eligibility_pia == F(108)
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == (
+        F("113.40"),
+        F("114.30"),
+    )
+    assert not decision.applied
+    assert result.eligibility_pia_in_force == F("107.10")
+
+
+def test_a_missing_december_1999_rate_is_an_input_error():
+    """The $7,780 worker above, effective January 2000, with no COLA rates.
+
+    The function needs December 1999's rate for this recomputation, so it
+    refuses the input rather than assume the corrected 2.5%.
+    """
+    original, history = early_worker(1999, 1989, 1997)
+    history.update({1998: 7780, 1999: 420})
+    with pytest.raises(InvalidFamilyInput, match="December 1999"):
+        r.annual_recomputation(
+            original, history, 1999, F("107.10"), PARAMS, {}
+        )
+
+
+def test_eligibility_in_2000_needs_no_december_1999_rate():
+    """The worker eligible in 2000 above, with December 2000's 3.5% alone.
+
+    The function needs no December 1999 rate for this worker. It applies
+    3.5% and refuses 110.80 to 111.70 (+$0.90), effective January 2001.
+    """
+    original, history = early_worker(2000, 1990, 1998)
+    history.update({1999: 7360, 2000: 420})
+    result = r.annual_recomputation(
+        original, history, 2000, F("107.10"), PARAMS, {2000: F("3.5")}
+    )
+    assert result.effective_month == YearMonth(2001, 1)
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == (
+        F("110.80"),
+        F("111.70"),
+    )
+    assert not decision.applied
 
 
 @pytest.mark.parametrize(

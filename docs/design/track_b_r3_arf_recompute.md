@@ -622,7 +622,7 @@ Other invented cases write every intermediate figure in their test
 docstrings, including preserved 2020 bend points $960/$5,785 versus later
 2021 points $996/$6,002 (AIME 1000: $876.80 versus $897.60).
 
-Seven tests pin the December 1999 COLA as paid (RS 00601.122) on invented
+Ten tests pin the December 1999 COLA as paid (RS 00601.122) on invented
 workers. Their docstrings give the inputs and the PIAs the function
 compares. Two workers born 2 January 1937, eligible in 1999, differ only in
 1998 pay, $7,780 or $8,200. For January 2000 the function tests on 2.4%,
@@ -634,9 +634,18 @@ worker a 1999 rate of 2.4% or 2.5% gives the same decision, and invented
 rates of 0%, 2.51% and 3% stand
 (`test_only_the_corrected_1999_cola_is_swapped`). For a 1936 birth
 eligible in 1998 with an invented 2.5% for December 1998, the function
-swaps December 1999's rate by its year and applies $112.30 to $113.30,
-where swapping the first 2.5% would refuse $112.30 to $113.20
-(`test_the_swap_finds_december_1999_by_its_year`).
+replaces December 1999's rate, found by its year, and accepts $112.30 to
+$113.30; if it replaced December 1998's rate, it would compare $112.30
+with $113.20 and refuse the increase
+(`test_the_swap_finds_december_1999_by_its_year`). The same $7,780 worker
+entitled in January 2000 keeps eligibility year 1999, so the function
+uses 2.4% for January 2001 whatever the entitlement month
+(`test_the_swap_follows_eligibility_not_entitlement`). Two tests check
+the history the function needs: it refuses a recomputation effective
+January 2000 for a worker eligible in 1999 when the history lacks
+December 1999, and needs no December 1999 rate for a worker eligible in
+2000 (`test_a_missing_december_1999_rate_is_an_input_error`,
+`test_eligibility_in_2000_needs_no_december_1999_rate`).
 For a 1935 birth who dies in June 2001 the function uses 2.4% ($96.40 to
 $106.30), and for one who dies in July 2001 it uses 2.5% ($96.50 to
 $106.50) (`test_the_1999_cola_as_paid_ends_with_june_2001`). For a 1934
