@@ -106,9 +106,12 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/open_population/errors.py"),
         Path("src/populace_dynamics/open_population/events.py"),
         Path("src/populace_dynamics/open_population/exits.py"),
+        Path("src/populace_dynamics/open_population/exit_law.py"),
         Path("src/populace_dynamics/open_population/births.py"),
         Path("src/populace_dynamics/open_population/acs_reader.py"),
+        Path("src/populace_dynamics/open_population/acs_bridge.py"),
         Path("src/populace_dynamics/open_population/schedule.py"),
+        Path("src/populace_dynamics/open_population/inflow_controls.py"),
         Path("src/populace_dynamics/open_population/harness.py"),
         Path("src/populace_dynamics/open_population/gates.py"),
         Path("src/populace_dynamics/open_population/streams.py"),
@@ -129,6 +132,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/engine/di_entitlement.py"),
         Path("src/populace_dynamics/engine/di_entitlement_rates.py"),
         Path("src/populace_dynamics/scenario_benefits.py"),
+        Path("src/populace_dynamics/covered_payroll.py"),
         Path("src/populace_dynamics/estimates/cola_age_profile.py"),
         Path("src/populace_dynamics/cola_track_a/__init__.py"),
         Path("src/populace_dynamics/cola_track_a/adapters.py"),
@@ -810,6 +814,11 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
     assert fra68_modules.isdisjoint(reachable), (
         "the opt-in exercise-3 (FRA to 68) assembly became reachable from "
         f"the birth-evidence reducer: {sorted(fra68_modules & reachable)}"
+    )
+    assert "populace_dynamics.covered_payroll" in module_paths
+    assert "populace_dynamics.covered_payroll" not in reachable, (
+        "the opt-in F2a covered-payroll arithmetic became reachable "
+        "from the birth-evidence reducer"
     )
     track_u_modules = {
         "populace_dynamics.data.family_income",
