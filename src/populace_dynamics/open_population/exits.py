@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from inspect import getattr_static
+from numbers import Integral
 
 import numpy as np
 import pandas as pd
@@ -32,6 +34,7 @@ from populace_dynamics.open_population.errors import (
     AccountingIdentityError,
     EmigrationMaritalIncompatibility,
     IdOrStreamCollision,
+    OpenPopulationError,
 )
 from populace_dynamics.open_population.events import EventLedger
 from populace_dynamics.open_population.relational import ExitAwareMaritalStep
@@ -41,6 +44,59 @@ EmigrationHazard = Callable[
     [pd.DataFrame, PeriodContext], Sequence[float] | np.ndarray
 ]
 EMIGRATION_STREAM_TAG = 0x4F5045
+
+
+class ExitLeadInvalid(OpenPopulationError):
+    """Refuse a declaration that could split an exit unit."""
+
+    code = "EXIT_LEAD_INVALID"
+
+
+def _draw_ids(
+    hazard: EmigrationHazard,
+    survivors: pd.DataFrame,
+    context: PeriodContext,
+    probabilities: np.ndarray,
+) -> Sequence[int]:
+    """Check whole units (§7). A lead Series must keep the survivor index."""
+    ids = survivors["person_id"]
+    if getattr_static(hazard, "exit_unit_leads", None) is None:
+        return ids
+
+    method = hazard.exit_unit_leads
+    if not callable(method):
+        raise ExitLeadInvalid("declare a callable exit_unit_leads")
+    raw = method(survivors.copy(deep=True), context)
+    # A lead Series keeps the survivors' labels, in order, in their dtype.
+    if isinstance(raw, pd.Series) and (
+        raw.index.dtype != survivors.index.dtype
+        or not raw.index.equals(survivors.index)
+    ):
+        raise ExitLeadInvalid("keep the survivors' index in order")
+    if np.ma.isMaskedArray(raw):
+        raise ExitLeadInvalid("supply an unmasked vector of lead IDs")
+    leads = np.asarray(raw, dtype=object)
+    if leads.shape != probabilities.shape:
+        raise ExitLeadInvalid("supply one lead per surviving row")
+    if any(
+        not isinstance(lead, Integral) or isinstance(lead, bool)
+        for lead in leads
+    ):
+        raise ExitLeadInvalid("supply integral lead IDs")
+    by_id = {
+        person: (lead, probability)
+        for person, lead, probability in zip(
+            ids, leads, probabilities, strict=True
+        )
+    }
+    for lead, probability in by_id.values():
+        if lead not in by_id:
+            raise IdOrStreamCollision("exit lead is not a surviving member")
+        if by_id[lead] != (lead, probability):
+            raise ExitLeadInvalid(
+                "each lead must lead itself and share its unit's probability"
+            )
+    return leads
 
 
 def no_marital_transitions(
@@ -132,7 +188,14 @@ class _ExitAdapter:
         self.ledger.record(
             deaths, year=context.year, kind=PopulationEventKind.DEATH
         )
-        if self.hazard is None or survivors.empty:
+        if self.hazard is None:
+            return survivors
+        if survivors.empty:
+            if (
+                getattr_static(self.hazard, "validate_empty_risk_set", None)
+                is not None
+            ):
+                self.hazard.validate_empty_risk_set(context)
             return survivors
 
         probabilities = np.asarray(
@@ -156,22 +219,28 @@ class _ExitAdapter:
             context.rng_registry.n_periods,
         )
         try:
-            uniforms = np.asarray(
-                [
-                    streams.tagged_child_generator(
-                        context.period_index,
-                        ProjectionModule.MORTALITY,
-                        EMIGRATION_STREAM_TAG,
-                        context.person_ordinals[person_id],
-                    ).random()
-                    for person_id in survivors["person_id"]
-                ],
-                dtype=np.float64,
+            draw_ids = _draw_ids(
+                self.hazard, survivors, context, probabilities
             )
+            ordinals = [
+                context.person_ordinals[person_id] for person_id in draw_ids
+            ]
         except KeyError as error:
             raise IdOrStreamCollision(
                 "emigration survivor has no projection RNG ordinal"
             ) from error
+        uniforms = np.asarray(
+            [
+                streams.tagged_child_generator(
+                    context.period_index,
+                    ProjectionModule.MORTALITY,
+                    EMIGRATION_STREAM_TAG,
+                    ordinal,
+                ).random()
+                for ordinal in ordinals
+            ],
+            dtype=np.float64,
+        )
         emigration = uniforms < probabilities
         self.ledger.record(
             survivors.loc[emigration],
