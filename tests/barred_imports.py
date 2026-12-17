@@ -18,6 +18,8 @@ BARRED_MODULES = frozenset(
     }
 )
 """Fully qualified module names refused by default."""
+NOT_STR = "<module name that isn't a str>"
+"""Reported in place of a module name that isn't a str."""
 _RESERVED = {"__import__", "import_module", "exec", "eval"}
 _MACHINERY = {"importlib", "_frozen_importlib", "_frozen_importlib_external"}
 
@@ -64,10 +66,18 @@ def install(*scopes):
 _CHILD = """
 import importlib.machinery, importlib.util, json, os, sys, types
 
-search_path, modules, barred, machinery = json.load(sys.stdin)
+search_path, modules, barred, machinery, not_str = json.load(sys.stdin)
 output, sys.stdout = sys.stdout, sys.stderr
 parts = {name: name.split(".") for name in barred}
+watched = {*parts, not_str}
 attempts = {}
+
+def exact(name):
+    # Compare an exact str copy, so a str subclass can't hide a barred
+    # name behind its own hash or equality. Any other type is watched.
+    if not issubclass(type(name), str):
+        return not_str
+    return str.__str__(name)
 
 def report(error):
     # sys.stdout now points to stderr. Flush the saved stream explicitly.
@@ -91,12 +101,12 @@ def refuse(fullname):
 
 class Finder:
     def find_spec(self, fullname, path=None, target=None):
-        if fullname in parts:
-            refuse(fullname)
+        if exact(fullname) in watched:
+            refuse(exact(fullname))
 
 def audit(event, args):
-    if event == "import" and args[0] in parts:
-        refuse(args[0])
+    if event == "import" and exact(args[0]) in watched:
+        refuse(exact(args[0]))
     if event != "open" or isinstance(args[0], int):
         return
     path = os.path.abspath(os.fsdecode(args[0])).split(os.sep)
@@ -127,14 +137,14 @@ if (
 init = spec_class.__init__
 
 def find_spec(name, *args, **kwargs):
-    if name in parts:
-        refuse(name)
+    if exact(name) in watched:
+        refuse(exact(name))
     return lookup(name, *args, **kwargs)
 
 def init_spec(self, *args, **kwargs):
     name = args[0] if args else kwargs.get("name")
-    if name in parts:
-        refuse(name)
+    if exact(name) in watched:
+        refuse(exact(name))
     return init(self, *args, **kwargs)
 
 bootstrap._find_spec = find_spec
@@ -155,6 +165,9 @@ for module in modules:
 for name in barred:
     if name in sys.modules:
         attempts.setdefault(name, None)
+for key in list(sys.modules):
+    if exact(key) in watched:
+        attempts.setdefault(exact(key), None)
 if (
     getattr(bootstrap, "_find_spec", None) is not find_spec
     or getattr(importlib.util, "_find_spec", None) is not find_spec
@@ -175,7 +188,10 @@ def barred_attempts(modules, barred=BARRED_MODULES):
     Its audit hook also refuses opens of a barred file under any name.
     A matching path suffix under any root counts, including package
     initializers and bytecode. The child counts barred names left in
-    sys.modules at the end.
+    sys.modules at the end. Each check compares an exact str copy of the
+    name, so a str subclass can't hide a barred name behind its own hash
+    or equality. A module name that isn't a str is refused or counted,
+    and reported as NOT_STR.
 
     Code can run under a barred name without an importlib lookup or a
     ModuleSpec built for that name. Examples include a hand-built module
@@ -183,7 +199,8 @@ def barred_attempts(modules, barred=BARRED_MODULES):
     and a spec-like object passed to module_from_spec and exec_module.
     A hand-written sys.modules entry removed before the end also escapes
     the final check. These examples leave the barred file unopened and
-    the list is open.
+    the list is open. Code that edits the child's own functions, records
+    or builtins can defeat any of these checks.
 
     The hooks use CPython internals. If the required aliases or lookup
     function are unavailable, the child fails closed before importing
@@ -197,7 +214,7 @@ def barred_attempts(modules, barred=BARRED_MODULES):
     result = subprocess.check_output(
         [sys.executable, "-I", "-B", "-c", _CHILD],
         input=json.dumps(
-            [sys.path, list(modules), list(barred), list(_MACHINERY)]
+            [sys.path, list(modules), list(barred), list(_MACHINERY), NOT_STR]
         ).encode(),
         stderr=subprocess.PIPE,
     )

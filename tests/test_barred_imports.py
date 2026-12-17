@@ -384,6 +384,67 @@ def test_limit_temporary_cache_entry(tree):
     assert barred_attempts(["toy_client"], BARRED) == []
 
 
+# Equal to the barred name, but hashed differently, so a plain lookup in a
+# dict of barred names misses it.
+_LYING = """
+class Lying(str):
+    def __hash__(self):
+        return 12345
+
+"""
+
+
+@pytest.mark.parametrize("duck", [False, True], ids=["spec", "duck"])
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param("runpy.run_module(key)", id="runpy"),
+        pytest.param("importlib.util.find_spec(key)", id="find"),
+        pytest.param("__import__(key)", id="dunder"),
+        pytest.param(
+            "spec = importlib.util.spec_from_file_location(key, other)"
+            + _EXEC_SPEC,
+            id="spec-file",
+        ),
+    ],
+)
+def test_lying_name(tree, tmp_path, source, duck):
+    source = _LYING + "key = Lying(key)\n" + source
+    marker = _redirect(tree, tmp_path, source, duck=duck)
+    assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
+    assert not (tmp_path / "asked").exists()
+    assert not marker.exists()
+
+
+def test_lying_name_left_in_cache(tree):
+    source = (
+        "import sys, types\n"
+        + _LYING
+        + "sys.modules[Lying('toy_hidden')] = types.ModuleType('toy_hidden')"
+    )
+    tree({"toy_client.py": source})
+    assert barred_attempts(["toy_client"], BARRED) == ["toy_hidden"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "importlib._bootstrap._find_spec(object(), None)", id="lookup"
+        ),
+        pytest.param(
+            "importlib.machinery.ModuleSpec(object(), None)", id="spec"
+        ),
+        pytest.param("sys.modules[1] = types.ModuleType('toy')", id="cache"),
+    ],
+)
+def test_name_not_str(tree, source):
+    tree(
+        {"toy_client.py": "import importlib.machinery, sys, types\n" + source}
+    )
+    assert barred_attempts(["toy_client"], BARRED) == [guard.NOT_STR]
+
+
 @pytest.mark.parametrize(
     "source",
     [
