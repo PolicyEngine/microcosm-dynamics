@@ -473,8 +473,8 @@ The model takes five readings.
   everyone. Neither RRB RCM 6.8.65 nor SSA's 2001 Q&A gives the automated
   run's exact breakpoints.
 - `us:oasdi-cpi-1999-mbc-whole-dollars` reads MBC as the amount after
-  whole-dollar rounding. C.3 tells us to drop cents but does not define
-  MBC. RS 00605.407 B distinguishes the monthly benefit amount from the
+  whole-dollar rounding. C.3 drops cents but does not define MBC.
+  RS 00605.407 B distinguishes the monthly benefit amount from the
   MBC and attributes an MBC decrease to rounding. SSA's Q&A links equal
   checks to whole-dollar rounding and calls $19 the most common payment.
   At a November PIA of $800 an unreduced worker goes from $847.80 to
@@ -494,7 +494,7 @@ The model takes five readings.
 Pub. L. 106-554 sec. 308(d) disregards the payment when determining income
 under title VIII of the Social Security Act or any applicable federal
 means-tested benefit program. The model keeps it separate from monthly
-benefits. The sources we checked do not say whether the payment counts
+benefits. None of the captured sources says whether the payment counts
 against the family maximum or the earnings test, or whether SSA reports it
 on Form SSA-1099. The model excludes it from all three.
 

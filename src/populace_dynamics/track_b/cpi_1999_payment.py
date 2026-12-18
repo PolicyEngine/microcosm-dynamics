@@ -1,8 +1,8 @@
 """The one-time payment for the December 1999 CPI error.
 
 Compute the amount and scheduled month. SSA's July 12, 2001 release set
-delivery for July 16. We do not model holds for certain LAF statuses
-(RS 00601.123 C.4-5). The caller limits each beneficiary to one payment
+delivery for July 16. The module does not model holds for certain LAF
+statuses (RS 00601.123 C.4-5). The caller limits each beneficiary to one payment
 across records (section B, NOTE) and keeps it separate from monthly
 benefits. Pub. L. 106-554 sec. 308(d) disregards it when determining
 income under title VIII of the Social Security Act or any applicable
@@ -201,8 +201,8 @@ def _mbc_payment(cola_increase: int, difference: int) -> int:
 class OneTimePayment(_SealedResult):
     """Whole-dollar parts, total and the month SSA scheduled for payment.
 
-    SSA scheduled delivery for July 16, 2001. We do not model LAF holds
-    under RS 00601.123 C.4-5.
+    SSA scheduled delivery for July 16, 2001. The module does not model
+    LAF holds under RS 00601.123 C.4-5.
     """
 
     part_2000: int

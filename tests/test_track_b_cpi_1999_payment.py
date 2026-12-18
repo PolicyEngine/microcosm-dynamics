@@ -124,6 +124,36 @@ def test_chart_row(kind, role, credits):
             cpi.chart_row(kind, role, has_delayed_retirement_credits=credits)
         if expected is UNNAMED:
             assert error.value.reason is Reason.UNNAMED_ROLE
+            assert role.name in error.value.detail
+
+
+@pytest.mark.parametrize("credits", [0, 1, None])
+def test_credits_flag_must_be_boolean(credits):
+    with pytest.raises(g.InvalidFamilyInput):
+        cpi.chart_row(
+            g.FamilyKind.RETIREMENT,
+            None,
+            has_delayed_retirement_credits=credits,
+        )
+
+
+def test_chart_text():
+    # Match the whole table so each cell stays in its row and column.
+    assert (
+        "Beneficiary $12 if PIA is $24 if PIA is $36 if PIA is "
+        "Disabled Worker, or Retired Worker (no DRCs), or Widow(er) (no DRCs) "
+        "$1-1,000.00 $1,000.10-2,000 over $2000 "
+        "Retired Worker with DRCs, or Widow(er) with DRCs "
+        "$1-800.00 $800.10-1,600.00 $1,600.10-2,400 ($48 if over $2400) "
+        "Surviving Child, or Spouse (75% OB) "
+        "$1-1,333.00 $1,333.10-2,667 over $2,667 "
+        "Child, or Aged Spouse (50% OB) $1-2,000 Over $2,000 N/A"
+    ) in source_text("poms_rs_00601_123")
+
+
+def test_half_row_has_no_third_amount():
+    # Row 4's $36 column reads N/A, so any PIA over $2,000 pays $24.
+    assert cpi.payment_for_2000(cpi.ChartRow.HALF, 6000) == 24
 
 
 @pytest.mark.parametrize(
@@ -281,6 +311,13 @@ def test_paid_boundaries(year, month, due, paid):
     assert g.cola_percents_as_paid(due, year, g.YearMonth(*month)) == paid
 
 
+@pytest.mark.parametrize("month", [1, 11, 12])
+def test_payment_year_before_eligibility(month):
+    # G rejects it even for an empty series.
+    with pytest.raises(g.InvalidFamilyInput):
+        g.cola_percents_as_paid((), 2000, g.YearMonth(1999, month))
+
+
 @settings(deadline=None)
 @given(
     eligibility=st.integers(1983, 1999),
@@ -330,6 +367,16 @@ def test_eligibility_before_1983():
 
 def test_deconversion_for_every_november_dime():
     """RS 00601.122 B.1-2, in integer dimes up to $6,000."""
+    text = source_text("poms_rs_00601_122")
+    assert (
+        "Divide the 06/01 PIA or maximum by 1.035 b. Round up to dime "
+        "c. Divide the answer by 1.024 d. Round up to dime"
+    ) in text
+    assert (
+        "Multiply the deconverted 11/99 PIA or maximum by 1.025 "
+        "b. Round down to dime c. Multiply the answer by 1.035 "
+        "d. Round down to dime"
+    ) in text
     june = g.YearMonth(2001, 6)
     due = g.applicable_cola_percents(1999, june, HISTORY)
     paid = g.cola_percents_as_paid(due, 1999, june)
@@ -349,6 +396,10 @@ def test_deconversion_for_every_november_dime():
         assert recovered == november
         corrected = increase(november, due_factors)
         assert corrected == recovered * 1025 // 1000 * 1035 // 1000
+        # G's own COLA arithmetic gives the same dimes both ways.
+        pia = F(november, 10)
+        assert g.increase_by_colas(pia, paid) == F(old, 10)
+        assert g.increase_by_colas(pia, due) == F(corrected, 10)
         if november < 8120:
             assert corrected - old < 10
         elif november == 8120:
@@ -397,8 +448,8 @@ def test_recompute_1334_witness():
     """Invented male born July 2, 1929, entitled from July 1999.
 
     ANYPIA printed PIAs of $612.20 in July 1999, $627.80 in January
-    2000 and $649.70 in December 2000. It printed no AIME. We compute
-    the AIME, bases, dollar test and corrected series here. ANYPIA did
+    2000 and $649.70 in December 2000. It printed no AIME. The test computes
+    the AIME, bases, dollar test and corrected series. ANYPIA did
     not run for June or July 2001.
     """
     params = ssa_params(
