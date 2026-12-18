@@ -68,8 +68,8 @@ READINGS = {
 ID = r"us:oasdi-[a-z0-9]+(?:-[a-z0-9]+)*"
 #: A marker's id ends at a colon, whitespace or the end of the file.
 MARKER = re.compile(rf"# Source conflict ({ID})(?=:|\s|$)")
-#: What no module may hold outside a marker, in any case, as in the old
-#: test: "source" or "sources", then "conflict", with nothing but
+#: What no module may hold outside a marker, in any case: "source" or
+#: "sources", then "conflict", with nothing but
 #: whitespace, "#", "-" or "_" between; "us", then "oasdi", with at most
 #: three colons, whitespace characters, hyphens or underscores between;
 #: and "oasdi", then two words of ASCII letters and digits, each after a
@@ -131,15 +131,27 @@ def _blocks(text):
 def _unlisted(text, listed):
     """The mentions of the ``PHRASE`` in ``text`` outside ``listed``.
 
-    A passage counts only within one block. A blank line inside a listed
-    passage breaks it, and a whole phrase left in either block still needs
-    its own listing.
+    A mention counts as listed only if it lies wholly inside a listed
+    passage within one block. A blank line inside a listed passage breaks
+    it, and a whole phrase left in either block still needs its own
+    listing. The mentions are found in the block as written, so a letter
+    that starts a listed passage still ends a word before it.
     """
     found = []
     for block in _blocks(text):
-        for passage in listed:
-            block = block.replace(passage, "\0")
-        found += PHRASE.findall(block)
+        spans = [
+            (start.start(), start.start() + len(passage))
+            for passage in listed
+            for start in re.finditer(f"(?={re.escape(passage)})", block)
+        ]
+        found += [
+            mention.group()
+            for mention in PHRASE.finditer(block)
+            if not any(
+                begin <= mention.start() and mention.end() <= end
+                for begin, end in spans
+            )
+        ]
     return found
 
 
@@ -160,14 +172,24 @@ def test_each_note_names_its_readings_and_lists_its_judgment_mentions(name):
     """A listing allows its passage but doesn't require it.
 
     So the note also passes with its first mention of the ``PHRASE``, or
-    every one, reworded.
+    every one, reworded within the blocks the check reads.
     """
     text = _note(name)
-    for changed in (
-        text,
-        PHRASE.sub("requires a decision", text, count=1),
-        PHRASE.sub("requires a decision", text),
+    blocks = _blocks(text)
+    mentions = sum(len(PHRASE.findall(block)) for block in blocks)
+    first = list(blocks)
+    for index, block in enumerate(blocks):
+        if PHRASE.search(block):
+            first[index] = PHRASE.sub("requires a decision", block, count=1)
+            break
+    every = [PHRASE.sub("requires a decision", block) for block in blocks]
+    for changed, left in (
+        (text, mentions),
+        ("\n\n".join(first), max(mentions - 1, 0)),
+        ("\n\n".join(every), 0),
     ):
+        found = sum(len(PHRASE.findall(b)) for b in _blocks(changed))
+        assert found == left
         assert READINGS[name] <= set(WHOLE_ID.findall(changed))
         assert not _unlisted(changed, MENTIONS[name])
 
@@ -210,6 +232,17 @@ def test_only_a_listed_passage_may_mention_the_phrase():
         "## Needs Max's judgment\u00bd: a rate.",
     ):
         assert not _unlisted(text, listed), text
+    # A mention run into the first word of a listed passage isn't one; the
+    # same mention with a space before the passage is.
+    for passage in MENTIONS["G"]:
+        for form in ("judgment", "judgments"):
+            joined = f"This needs Max's {form}{passage}"
+            assert not _unlisted(joined, MENTIONS["G"]), joined
+            spaced = f"This needs Max's {form} {passage}"
+            assert _unlisted(spaced, MENTIONS["G"]), spaced
+    # A mention that starts inside a listed passage but runs past it isn't
+    # wholly inside it.
+    assert _unlisted("The rate needs Max's judgment.", ("The rate needs",))
 
 
 def test_a_comment_can_use_a_marker_word_without_a_marker():
