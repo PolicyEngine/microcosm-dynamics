@@ -314,13 +314,24 @@ If any role requires full insurance, G applies the following rule.
 
 For these roles, `FULLY` is the only declaration under which the family
 can be valid. An input invalid under `FULLY` is therefore an input error
-whatever the record declares. When missing status would stop G's
-deduction check, G repeats that computation with `FULLY` to check the
-inputs, and RET does the same for its comparison with G's rates. If the
-repeated computation succeeds or refuses coverage, the original
-missing-status refusal stands. Within a record year, RET requires every
-declared status for one deceased worker to agree; a month with no
-declaration doesn't count as disagreeing.
+whatever the record declares. Three checks follow this rule: G's checks
+of the family's inputs, which run before any refusal; G's deduction
+check; and RET's comparison with G's rates. When missing status would
+stop the deduction check or the rate comparison, G or RET repeats that
+computation with `FULLY` to check the inputs. If the repeated
+computation succeeds or refuses coverage, the original missing-status
+refusal stands. The savings-clause guard's checks of a callback's PIA
+and month are outside the rule: the guard can make them only when the
+callback returns benefits, so a missing-status refusal leaves them
+unmade. A caller that needs them checks the record and month before
+calling the guard.
+
+Within a record year, RET requires every declared status for one
+deceased worker to agree; a month with no declaration doesn't count as
+disagreeing. If any month declares `CURRENTLY_ONLY`, RET also raises
+`InvalidFamilyInput` for a widow(er)'s or disabled widow(er)'s benefit
+in an entitled month that has no G context. Otherwise, a month with no
+G context takes RET's rates as given.
 
 A family with only `CHILD` or `MOTHER_FATHER` claims needs no declaration.
 Either status gives the same amounts. A widow(er) who qualifies through
