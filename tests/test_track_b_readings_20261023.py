@@ -75,11 +75,12 @@ MARKER = re.compile(rf"# Source conflict ({ID})(?=:|\s|$)")
 #: and "oasdi", then two words of ASCII letters and digits, each after a
 #: hyphen, an id without its "us:". An ASCII letter just before "source",
 #: or an ASCII letter or digit just before "us" or "oasdi", stops a match.
-#: So a misspelled marker fails, even where a second marker names the same
-#: reading, and so do the words "source conflict" wrapped across comment
-#: lines. An id wrapped across comment lines passes only if neither piece
-#: matches: "# oasdi-ret-" then "# negative-nese-proration" passes, but a
-#: first piece "# us:oasdi-ret-" or "# oasdi-ret-negative-" fails.
+#: So a misspelled marker fails while some part of it still matches, even
+#: where a second marker names the same reading, and so do the words
+#: "source conflict" wrapped across comment lines. An id wrapped across
+#: comment lines passes only if neither piece matches: "# oasdi-ret-" then
+#: "# negative-nese-proration" passes, but a first piece "# us:oasdi-ret-"
+#: or "# oasdi-ret-negative-" fails.
 STRAY = re.compile(
     r"(?<!(?-i:[A-Za-z]))sources?[\s#_-]*conflict"
     r"|(?<!(?-i:[A-Za-z0-9]))us[\s:_-]{0,3}oasdi"
@@ -88,8 +89,9 @@ STRAY = re.compile(
 )
 WHOLE_ID = re.compile(rf"(?<![A-Za-z0-9_-]){ID}(?![A-Za-z0-9_-])")
 #: "Needs Max's judgment", in any case, with "judgement" or the plural too,
-#: with nothing but whitespace, "*" or "_" between its words, and no letter
-#: or digit just before or after it, so "judgmental" doesn't count.
+#: with nothing but whitespace, "*" or "_" between its words. No character
+#: that ``str.isalnum`` accepts may come just before or after it: a letter,
+#: or a number such as 2 or ½. So "judgmental" doesn't count.
 PHRASE = re.compile(
     r"(?<![^\W_])needs[\s*_]+max['\u2019]s[\s*_]+judge?ments?(?![^\W_])",
     re.IGNORECASE,
@@ -155,12 +157,19 @@ def test_the_markers_are_the_logged_readings():
 
 @pytest.mark.parametrize("name", sorted(NOTES))
 def test_each_note_names_its_readings_and_lists_its_judgment_mentions(name):
+    """A listing allows its passage but doesn't require it.
+
+    So the note also passes with its first mention of the ``PHRASE``, or
+    every one, reworded.
+    """
     text = _note(name)
-    assert READINGS[name] <= set(WHOLE_ID.findall(text))
-    blocks = _blocks(text)
-    for passage in MENTIONS[name]:
-        assert any(passage in block for block in blocks), passage
-    assert not _unlisted(text, MENTIONS[name])
+    for changed in (
+        text,
+        PHRASE.sub("requires a decision", text, count=1),
+        PHRASE.sub("requires a decision", text),
+    ):
+        assert READINGS[name] <= set(WHOLE_ID.findall(changed))
+        assert not _unlisted(changed, MENTIONS[name])
 
 
 def test_only_a_listed_passage_may_mention_the_phrase():
@@ -183,6 +192,8 @@ def test_only_a_listed_passage_may_mention_the_phrase():
         "The rate nEeDs MAX\u2019S JUDGEMENT.",
         "The team needs Max\u2019s judgments on both cases.",
         "## Needs Max's judgements: two rates.",
+        "_Needs Max's judgment_: a rate.",
+        "__Needs Max's judgments__: two rates.",
     ):
         assert _unlisted(text, listed), text
     for text in (
@@ -192,6 +203,11 @@ def test_only_a_listed_passage_may_mention_the_phrase():
         "| Needs | Max's judgment |\n| --- | --- |\n| Age cutoff | Settled |",
         "This estimate needs Max's judgmental adjustment.",
         "## Needs Max's judgmentally chosen rate",
+        "The rate overneeds Max's judgment.",
+        "The rate 2needs Max's judgment.",
+        "## Needs Max's judgment2: a rate.",
+        "## Needs Max's judgments2: two rates.",
+        "## Needs Max's judgment\u00bd: a rate.",
     ):
         assert not _unlisted(text, listed), text
 
