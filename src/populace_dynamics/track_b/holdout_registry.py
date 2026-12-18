@@ -158,6 +158,43 @@ SOURCES: Mapping[str, Mapping[str, str]] = MappingProxyType(
             ),
             "key_year": "undated",
         },
+        "census_acs_pums": {
+            "family": "us_cross_section",
+            "title": (
+                "American Community Survey Public Use Microdata Sample files"
+            ),
+            "catalog": (
+                "U.S. Census Bureau: American Community Survey Public Use "
+                "Microdata Sample"
+            ),
+            "key_year": (
+                "the file's data years: one year for a 1-year file, the "
+                "inclusive range for a multiyear file"
+            ),
+        },
+        "census_decennial_counts": {
+            "family": "us_cross_section",
+            "title": (
+                "Decennial Census of Population and Housing published counts"
+            ),
+            "catalog": (
+                "U.S. Census Bureau: Decennial Census of Population and "
+                "Housing data products: published counts"
+            ),
+            "key_year": "census year",
+        },
+        "nchs_natality": {
+            "family": "us_cross_section",
+            "title": (
+                "National Vital Statistics System natality files and the "
+                "tables and query extracts produced from them"
+            ),
+            "catalog": (
+                "National Center for Health Statistics: National Vital "
+                "Statistics System natality data"
+            ),
+            "key_year": "data year: the calendar year of the births",
+        },
     }
 )
 #: Gates registered outside ``gates.yaml`` (Track B's #42 registrations),
