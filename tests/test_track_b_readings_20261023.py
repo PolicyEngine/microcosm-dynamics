@@ -4,9 +4,10 @@ Verification class: statutory conformance and documentation integrity on
 captured sources only. No population, behavioral or forecast claim.
 
 A comment ``# Source conflict <id>`` marks the code that applies a logged
-reading, and a design note gives the reading's basis. A note may mention
-"Needs Max's judgment" only in passages listed below, so a new judgment
-item, or a new mention in prose, fails until someone lists it.
+reading, and a design note gives the reading's basis. A note may use the
+words "Needs Max's judgment" only in the passages listed below, so any
+other use of them, in prose too, fails until someone lists it. A judgment
+item worded without them isn't checked.
 
 These tests open only the six modules and three notes named below and,
 through ``source_text``, the statute capture and its manifest. The
@@ -76,7 +77,9 @@ MARKER = re.compile(rf"# Source conflict ({ID})(?=:|\s|$)")
 #: or an ASCII letter or digit just before "us" or "oasdi", stops a match.
 #: So a misspelled marker fails, even where a second marker names the same
 #: reading, and so do the words "source conflict" wrapped across comment
-#: lines. An id wrapped across comment lines passes.
+#: lines. An id wrapped across comment lines passes only if neither piece
+#: matches: "# oasdi-ret-" then "# negative-nese-proration" passes, but a
+#: first piece "# us:oasdi-ret-" or "# oasdi-ret-negative-" fails.
 STRAY = re.compile(
     r"(?<!(?-i:[A-Za-z]))sources?[\s#_-]*conflict"
     r"|(?<!(?-i:[A-Za-z0-9]))us[\s:_-]{0,3}oasdi"
@@ -84,10 +87,12 @@ STRAY = re.compile(
     re.IGNORECASE,
 )
 WHOLE_ID = re.compile(rf"(?<![A-Za-z0-9_-]){ID}(?![A-Za-z0-9_-])")
-#: "Needs Max's judgment", in any case and with "judgement" too, with
-#: nothing but whitespace, "*" or "_" between its words.
+#: "Needs Max's judgment", in any case, with "judgement" or the plural too,
+#: with nothing but whitespace, "*" or "_" between its words, and no letter
+#: or digit just before or after it, so "judgmental" doesn't count.
 PHRASE = re.compile(
-    r"needs[\s*_]+max['\u2019]s[\s*_]+judge?ment", re.IGNORECASE
+    r"(?<![^\W_])needs[\s*_]+max['\u2019]s[\s*_]+judge?ments?(?![^\W_])",
+    re.IGNORECASE,
 )
 #: The passages of each note that may mention the ``PHRASE``, each with its
 #: whitespace runs as single spaces. Each uses the phrase in prose and
@@ -124,8 +129,9 @@ def _blocks(text):
 def _unlisted(text, listed):
     """The mentions of the ``PHRASE`` in ``text`` outside ``listed``.
 
-    A passage counts only within one block, so a blank line inside it
-    leaves its mention unlisted.
+    A passage counts only within one block. A blank line inside a listed
+    passage breaks it, and a whole phrase left in either block still needs
+    its own listing.
     """
     found = []
     for block in _blocks(text):
@@ -173,6 +179,10 @@ def test_only_a_listed_passage_may_mention_the_phrase():
         f"The rate is > 0.\n{phrase}: open.",
         f"The earlier\n{phrase} items go.",
         f"The earlier\n\n{phrase} items stay.",
+        "That issue needs Max's judgment.",
+        "The rate nEeDs MAX\u2019S JUDGEMENT.",
+        "The team needs Max\u2019s judgments on both cases.",
+        "## Needs Max's judgements: two rates.",
     ):
         assert _unlisted(text, listed), text
     for text in (
@@ -180,6 +190,8 @@ def test_only_a_listed_passage_may_mention_the_phrase():
         f"- The earlier {phrase}\n  items stay.",
         "## Needs\n\nMax's judgment settled the rate.",
         "| Needs | Max's judgment |\n| --- | --- |\n| Age cutoff | Settled |",
+        "This estimate needs Max's judgmental adjustment.",
+        "## Needs Max's judgmentally chosen rate",
     ):
         assert not _unlisted(text, listed), text
 

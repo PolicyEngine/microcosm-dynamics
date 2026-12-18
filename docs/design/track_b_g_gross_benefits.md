@@ -3284,7 +3284,7 @@ matched the pinned 402 SHA-256 byte for byte.
   inside a marker.
 - It requires this note and the R2 and R3 notes to name their own readings.
   It allows the words "Needs Max's judgment" only in the passages it lists,
-  all in this note, so a new mention fails until someone lists it.
+  all in this note, so any other use of them fails until someone lists it.
 - It looks for ten statutory excerpts in the capture, after `source_text`
   normalizes whitespace and apostrophes.
 
