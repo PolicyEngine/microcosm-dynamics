@@ -490,7 +490,8 @@ def _colas_paid_in(eligibility_year, month, colas):
 
 
 # Eligibility years 1983, the first R3 supports, through 2001, with every
-# month of 1998 through 2002.
+# month of 1998 through 2002. A payment month in a year before the
+# eligibility year is an input error; a recomputation never makes one.
 _COHORT_MONTHS = [
     (eligibility_year, YearMonth(year, month))
     for eligibility_year in range(1983, 2002)
@@ -521,6 +522,10 @@ def test_every_cohort_and_month_takes_the_colas_ssa_paid(other_rate):
         colas[1999] = F(rate_1999)
         for cohort, month in _COHORT_MONTHS:
             carried = r._colas(colas, cohort, month)
+            if cohort > month.year:
+                with pytest.raises(InvalidFamilyInput, match="is after"):
+                    r._colas_as_paid(carried, cohort, month)
+                continue
             paid = r._colas_as_paid(carried, cohort, month)
             expected = tuple(_colas_paid_in(cohort, month, colas))
             assert paid == expected, (rate_1999, cohort, month)
