@@ -627,7 +627,14 @@ def _colas(
 def _colas_as_paid(
     colas: tuple[Fraction, ...], eligibility_year: int, month: YearMonth
 ) -> tuple[Fraction, ...]:
-    """Use G's paid series for the RS 00605.501 A dollar test."""
+    """Use G's paid series for the RS 00605.501 A dollar test.
+
+    A month in a year before eligibility carries no COLA, so the empty
+    series passes through as R3 gave it before G took the swap. G's public
+    function still refuses that month as an input error.
+    """
+    if month.year < eligibility_year:
+        return colas
     return _cola_percents_as_paid_validated(colas, eligibility_year, month)
 
 
