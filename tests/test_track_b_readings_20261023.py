@@ -135,7 +135,8 @@ def _unlisted(text, listed):
     passage within one block. A blank line inside a listed passage breaks
     it, and a whole phrase left in either block still needs its own
     listing. The mentions are found in the block as written, so a letter
-    that starts a listed passage still ends a word before it.
+    that starts a listed passage still continues the word just before it,
+    and a mention run into that word doesn't count.
     """
     found = []
     for block in _blocks(text):
