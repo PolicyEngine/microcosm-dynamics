@@ -531,6 +531,20 @@ def _even_years_first(history):
     return dict(sorted(history.items(), key=lambda item: item[0] % 2))
 
 
+def _with_1997_to_1999_backwards(history):
+    """The same history in calendar order, but 1997 to 1999 backwards.
+
+    It still starts with its earliest year, so an order check that looks
+    only at the first year takes it for calendar order.
+    """
+
+    def place(item):
+        year = item[0]
+        return 1997 + 1999 - year if 1997 <= year <= 1999 else year
+
+    return dict(sorted(history.items(), key=place))
+
+
 def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
     """Every cohort and month, each December's rate missing in turn.
 
@@ -540,18 +554,20 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
     an input error that names it. Any other December's rate may be absent
     or marked unavailable. The function returns the rates it needs in
     calendar order, whatever order the history lists them in: reversed,
-    or the even years first. Each December has its own invented rate, so a
-    wrong order shows.
+    the even years first, or calendar order with 1997 to 1999 backwards.
+    Each December has its own invented rate, so a wrong order shows.
     """
     colas = {year: F(year - 1980, 10) for year in range(1983, 2003)}
     backwards = dict(reversed(colas.items()))
     interleaved = _even_years_first(colas)
+    late_backwards = _with_1997_to_1999_backwards(colas)
     for cohort, month in _COHORT_MONTHS:
         last = month.year - (month.month != 12)
         needed = tuple(colas[year] for year in range(cohort, last + 1))
         assert r._colas(colas, cohort, month) == needed
         assert r._colas(backwards, cohort, month) == needed
         assert r._colas(interleaved, cohort, month) == needed
+        assert r._colas(late_backwards, cohort, month) == needed
         for missing in colas:
             absent = {year: colas[year] for year in colas if year != missing}
             for history in (absent, absent | {missing: r.UNAVAILABLE}):
@@ -617,7 +633,8 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
     December at a time, from the year before eligibility through 2003. The
     function reports an input error for a December the payment carries, and
     returns the same result for any other. It returns the same result for
-    the history reversed, and with its even years first.
+    the history reversed, with its even years first, and in calendar order
+    with 1997 to 1999 backwards.
     """
     year = max(year, eligibility_year)
     if death is not None and year < eligibility_year + 3:
@@ -662,6 +679,7 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
     )
     assert recompute(dict(reversed(colas.items()))) == result
     assert recompute(_even_years_first(colas)) == result
+    assert recompute(_with_1997_to_1999_backwards(colas)) == result
     last = month.year - (month.month != 12)
     for missing in range(eligibility_year - 1, 2004):
         absent = {key: colas[key] for key in colas if key != missing}

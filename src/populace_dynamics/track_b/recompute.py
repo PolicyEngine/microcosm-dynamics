@@ -626,8 +626,9 @@ def _colas(
 # that rate through June 2001. From July 2001 it paid the corrected 2.5% on
 # benefits with an eligibility year before 2000. RS 00605.501 A takes the
 # $1 test "after considering all applicable COLAs up to the effective
-# date", so a recomputation effective from December 1999 through June 2001
-# is tested on the 2.4% then paid.
+# date", so for an eligibility year before 2000 the module tests a
+# recomputation effective from December 1999 through June 2001 on the 2.4%
+# then paid.
 # ``december_cola_percent`` holds the rates SSA applies from July 2001, so
 # only its corrected 2.5% is swapped; an invented rate stands as given.
 _DECEMBER_1999_COLA_AS_PAID = Fraction(24, 10)
