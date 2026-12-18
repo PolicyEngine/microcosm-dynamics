@@ -330,8 +330,9 @@ Within a record year, RET requires every declared status for one
 deceased worker to agree; a month with no declaration doesn't count as
 disagreeing. If any month declares `CURRENTLY_ONLY`, RET also raises
 `InvalidFamilyInput` for a widow(er)'s or disabled widow(er)'s benefit
-in an entitled month that has no G context. Otherwise, a month with no
-G context takes RET's rates as given.
+in an entitled month that has no G context. Otherwise, RET takes the
+supplied rates of a month with no G context as its baseline. It can
+still require a G context to readjust benefits after a deduction.
 
 A family with only `CHILD` or `MOTHER_FATHER` claims needs no declaration.
 Either status gives the same amounts. A widow(er) who qualifies through
