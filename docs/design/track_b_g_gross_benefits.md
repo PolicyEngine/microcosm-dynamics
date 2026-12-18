@@ -314,12 +314,13 @@ If any role requires full insurance, G applies the following rule.
 
 For these roles, `FULLY` is the only declaration under which the family
 can be valid. An input invalid under `FULLY` is therefore an input error
-whatever the record declares. When missing status would stop a deduction
-check or RET's comparison with G, G repeats the computation with `FULLY`
-to check the inputs. If that computation succeeds or refuses coverage,
-G keeps the original missing-status refusal. RET requires all declared
-statuses for one deceased worker to agree within a record year. It leaves
-a month with no declaration unspecified.
+whatever the record declares. When missing status would stop G's
+deduction check, G repeats that computation with `FULLY` to check the
+inputs, and RET does the same for its comparison with G's rates. If the
+repeated computation succeeds or refuses coverage, the original
+missing-status refusal stands. Within a record year, RET requires every
+declared status for one deceased worker to agree; a month with no
+declaration doesn't count as disagreeing.
 
 A family with only `CHILD` or `MOTHER_FATHER` claims needs no declaration.
 Either status gives the same amounts. A widow(er) who qualifies through
