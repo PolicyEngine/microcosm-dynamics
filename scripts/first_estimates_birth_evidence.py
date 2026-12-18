@@ -461,6 +461,14 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # nothing in the historical projection imports them.
     Path("src/populace_dynamics/data/psid_income_wealth.py"),
     Path("src/populace_dynamics/data/psid_income_wealth_registry.py"),
+    # The PSID hours and worker-status readers (T3) and their setup
+    # verifier are opt-in source readers; nothing in the historical
+    # projection imports them.
+    Path("src/populace_dynamics/data/psid_setup_verifier.py"),
+    Path("src/populace_dynamics/data/psid_work_hours.py"),
+    Path("src/populace_dynamics/data/psid_work_hours_registry.py"),
+    Path("src/populace_dynamics/data/psid_worker_status.py"),
+    Path("src/populace_dynamics/data/psid_worker_status_registry.py"),
     # The income-and-resources aggregate-table readers (D4) are opt-in
     # source readers; nothing in the historical projection imports them.
     Path("src/populace_dynamics/income_resources/__init__.py"),
