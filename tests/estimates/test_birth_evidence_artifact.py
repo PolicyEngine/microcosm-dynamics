@@ -345,6 +345,9 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/income_resources/pension_cola.py"),
         Path("src/populace_dynamics/income_resources/retirement_resources.py"),
         Path("src/populace_dynamics/income_resources/retirement_rules.py"),
+        Path("src/populace_dynamics/data/psid_job_crosswalk.py"),
+        Path("src/populace_dynamics/data/psid_job_crosswalk_evidence.py"),
+        Path("src/populace_dynamics/data/psid_job_crosswalk_registry.py"),
     )
     assert reducer.POST_REVIEW_SHARED_SOURCE_BLOBS == {
         Path(
@@ -466,6 +469,9 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "populace_dynamics.data.psid_covered_earnings_registry",
         "populace_dynamics.data.psid_job_context",
         "populace_dynamics.data.psid_job_context_registry",
+        "populace_dynamics.data.psid_job_crosswalk",
+        "populace_dynamics.data.psid_job_crosswalk_evidence",
+        "populace_dynamics.data.psid_job_crosswalk_registry",
         "populace_dynamics.data.psid_missing_reason_authority",
         "populace_dynamics.data.psid_questionnaire_inventory",
     }
