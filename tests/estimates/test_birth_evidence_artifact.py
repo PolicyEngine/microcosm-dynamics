@@ -252,6 +252,11 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/bridge/invented_population.py"),
         Path("src/populace_dynamics/bridge/population.py"),
         Path("src/populace_dynamics/bridge/population_summary.py"),
+        Path("src/populace_dynamics/frame_start/__init__.py"),
+        Path("src/populace_dynamics/frame_start/columns.py"),
+        Path("src/populace_dynamics/frame_start/invented.py"),
+        Path("src/populace_dynamics/frame_start/pin.py"),
+        Path("src/populace_dynamics/frame_start/reader.py"),
         Path("src/populace_dynamics/data/epuf.py"),
         Path("src/populace_dynamics/harness/epuf_operator.py"),
         Path("src/populace_dynamics/harness/epuf_cells.py"),
@@ -601,6 +606,18 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
     assert bridge_modules.isdisjoint(reachable), (
         "the opt-in PolicyEngine-US bridge became reachable from the "
         f"birth-evidence reducer: {sorted(bridge_modules & reachable)}"
+    )
+    frame_start_modules = {
+        "populace_dynamics.frame_start",
+        "populace_dynamics.frame_start.columns",
+        "populace_dynamics.frame_start.invented",
+        "populace_dynamics.frame_start.pin",
+        "populace_dynamics.frame_start.reader",
+    }
+    assert frame_start_modules.issubset(module_paths)
+    assert frame_start_modules.isdisjoint(reachable), (
+        "the opt-in frame reader became reachable from the birth-evidence "
+        f"reducer: {sorted(frame_start_modules & reachable)}"
     )
     epuf_modules = {
         "populace_dynamics.data.epuf",
