@@ -590,10 +590,9 @@ def test_july_arf_and_cola(pia, november, benefits, amounts, expected):
 def test_recompute_1334_witness():
     """Invented male born July 2, 1929, entitled from July 1999.
 
-    ANYPIA printed PIAs of $612.20 in July 1999, $627.80 in January
-    2000 and $649.70 in December 2000. It printed no AIME. The test computes
-    the AIME, bases, dollar test and corrected series. ANYPIA did
-    not run for June or July 2001.
+    We compare only the three PIAs ANYPIA printed, for July 1999,
+    January 2000 and December 2000. ANYPIA printed no AIME. We have
+    no calculator run for June or July 2001.
     """
     params = ssa_params(
         wage_base={1951: 1_000_000, 1990: 51_300, 1991: 1_000_000}
@@ -625,7 +624,10 @@ def test_recompute_1334_witness():
             1999: 500,
         }
     )
-    old = F("498.10")
+    aime = r.earnings_aime(earnings, basis, 1998, params)
+    assert aime == 886
+    old = r.exact_pia(aime, basis.bend_points)
+    assert old == F("498.10")
     result = r.annual_recomputation(
         basis, earnings, 1999, old, params, HISTORY
     )
@@ -641,6 +643,17 @@ def test_recompute_1334_witness():
     assert decision.applied
     new = result.eligibility_pia_in_force
     assert new == F("498.70")
+
+    output = (
+        Path(__file__).with_name("data") / "track_b/anypia_1334_output.txt"
+    )
+    printed = {}
+    for line in output.read_text().splitlines():
+        if line and not line.startswith("#"):
+            when, _, _, pia, *_ = line.split()
+            printed[date.fromisoformat(when.removesuffix(":"))] = F(pia)
+
+    calculated = {}
     for year, month, base, paid_pia, due_pia in (
         (1999, 7, old, "612.20", "612.20"),
         (2000, 1, new, "627.80", "628.40"),
@@ -651,5 +664,24 @@ def test_recompute_1334_witness():
         when = g.YearMonth(year, month)
         due = g.applicable_cola_percents(1991, when, HISTORY)
         paid = g.cola_percents_as_paid(due, 1991, when)
-        assert g.increase_by_colas(base, paid) == F(paid_pia)
+        as_paid = g.increase_by_colas(base, paid)
+        assert as_paid == F(paid_pia)
         assert g.increase_by_colas(base, due) == F(due_pia)
+        if year < 2001:
+            calculated[date(year, month, 1)] = as_paid
+    assert calculated == printed
+
+    higher = earnings | {1998: 51_722}
+    higher_aime = r.earnings_aime(higher, basis, 1998, params)
+    assert higher_aime == 887
+    higher_base = r.exact_pia(higher_aime, basis.bend_points)
+    assert higher_base == F("498.40")
+    revised = r.annual_recomputation(
+        basis, higher, 1999, higher_base, params, HISTORY
+    )
+    assert revised.aime == 888
+    assert revised.decision.pia_of_record == F("627.30")
+    assert revised.decision.candidate_pia == F("627.80")
+    assert revised.decision.increase == F("0.50")
+    assert not revised.decision.applied
+    assert revised.eligibility_pia_in_force == higher_base
