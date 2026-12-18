@@ -2,6 +2,7 @@
 
 import itertools
 import math
+import random
 from dataclasses import replace
 from fractions import Fraction as F
 from unittest.mock import patch
@@ -560,9 +561,22 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
     or marked unavailable. The function returns the rates it needs in
     calendar order, whatever order the history lists them in: reversed,
     the even years first, or calendar order with 1996 to 1999 in each of
-    their 24 orders. A history of 1996 to 2000 alone gives the same rates
-    in each of its 120 orders. Each December has its own invented rate, so
-    a wrong order shows.
+    their 24 orders.
+
+    For eligibility from 1996 and a last December no later than 2000, a
+    history of 1996 to 2000 alone gives the same rates in each of its 120
+    orders. So does each of the 720 orders of that history with one
+    December added that the payment doesn't carry: 2002's rate, which
+    leaves 2001 out; 2001's marked unavailable; or 2002's marked
+    unavailable.
+
+    It also draws 5,000 histories from a random generator seeded at 634.
+    Each takes a cohort and month from those above, the Decembers that
+    payment carries and a random set of the other Decembers from 1983 to
+    2002, marks up to two of the others unavailable, and lists them all in
+    a random order. Each gives the rates in calendar order.
+
+    Each December has its own invented rate, so a wrong order shows.
     """
     colas = {year: F(year - 1980, 10) for year in range(1983, 2003)}
     backwards = dict(reversed(colas.items()))
@@ -587,14 +601,36 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
                 ):
                     r._colas(history, cohort, month)
     short = {year: colas[year] for year in range(1996, 2001)}
-    for order in itertools.permutations(short):
-        listed = {year: short[year] for year in order}
-        for cohort, month in _COHORT_MONTHS:
-            last = month.year - (month.month != 12)
-            if cohort < 1996 or last > 2000:
-                continue
+    cases = []
+    for cohort, month in _COHORT_MONTHS:
+        last = month.year - (month.month != 12)
+        if cohort >= 1996 and last <= 2000:
             needed = tuple(short[year] for year in range(cohort, last + 1))
-            assert r._colas(listed, cohort, month) == needed, order
+            cases.append((cohort, month, needed))
+    for history in (
+        short,
+        short | {2002: colas[2002]},
+        short | {2001: r.UNAVAILABLE},
+        short | {2002: r.UNAVAILABLE},
+    ):
+        for order in itertools.permutations(history):
+            listed = {year: history[year] for year in order}
+            for cohort, month, needed in cases:
+                assert r._colas(listed, cohort, month) == needed, order
+    draw = random.Random(634)
+    for _ in range(5_000):
+        cohort, month = draw.choice(_COHORT_MONTHS)
+        carried = range(cohort, month.year - (month.month != 12) + 1)
+        others = [year for year in colas if year not in carried]
+        kept = draw.sample(others, draw.randint(0, len(others)))
+        history = {year: colas[year] for year in [*carried, *kept]}
+        for year in draw.sample(kept, min(len(kept), draw.randint(0, 2))):
+            history[year] = r.UNAVAILABLE
+        order = list(history)
+        draw.shuffle(order)
+        listed = {year: history[year] for year in order}
+        needed = tuple(colas[year] for year in carried)
+        assert r._colas(listed, cohort, month) == needed, order
 
 
 @settings(deadline=None)
@@ -651,7 +687,10 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
     function reports an input error for a December the payment carries, and
     returns the same result for any other. It returns the same result for
     the history reversed, with its even years first, and in calendar order
-    with 1996 to 1999 in each of their 24 orders.
+    with 1996 to 1999 in each of their 24 orders. It returns it too for a
+    history that leaves out December 1990's rate and marks December 1985's
+    unavailable, Decembers before any eligibility year here, in each of
+    those 24 orders and each of them reversed.
     """
     year = max(year, eligibility_year)
     if death is not None and year < eligibility_year + 3:
@@ -698,6 +737,11 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
     assert recompute(_even_years_first(colas)) == result
     for listed in _with_1996_to_1999_in_every_order(colas):
         assert recompute(listed) == result
+    gapped = {key: colas[key] for key in colas if key != 1990}
+    gapped[1985] = r.UNAVAILABLE
+    for listed in _with_1996_to_1999_in_every_order(gapped):
+        assert recompute(listed) == result
+        assert recompute(dict(reversed(listed.items()))) == result
     last = month.year - (month.month != 12)
     for missing in range(eligibility_year - 1, 2004):
         absent = {key: colas[key] for key in colas if key != missing}
