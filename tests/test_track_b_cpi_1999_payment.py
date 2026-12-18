@@ -590,9 +590,9 @@ def test_july_arf_and_cola(pia, november, benefits, amounts, expected):
 def test_recompute_1334_witness():
     """Invented male born July 2, 1929, entitled from July 1999.
 
-    We compare only the three PIAs ANYPIA printed, for July 1999,
-    January 2000 and December 2000. ANYPIA printed no AIME. We have
-    no calculator run for June or July 2001.
+    ANYPIA printed three PIAs, for July 1999, January 2000 and
+    December 2000, and the test compares only those. It printed no
+    AIME, and no ANYPIA run covers June or July 2001.
     """
     params = ssa_params(
         wage_base={1951: 1_000_000, 1990: 51_300, 1991: 1_000_000}
