@@ -134,6 +134,9 @@ PRODUCTION_SOURCE_PATHS = (
 )
 POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/artifacts.py"),
+    # The opt-in F1 tax calculation is outside the historical projection.
+    Path("src/populace_dynamics/section86.py"),
+    Path("src/populace_dynamics/tax_on_benefits.py"),
     Path("src/populace_dynamics/data/asec_firm_size.py"),
     Path("src/populace_dynamics/data/sipp_jobs.py"),
     Path("src/populace_dynamics/firms/banding.py"),
@@ -178,14 +181,23 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/engine/entrant_domains.py"),
     # OP1 wraps the sealed loop through an explicit opt-in package.
     Path("src/populace_dynamics/open_population/__init__.py"),
+    Path("src/populace_dynamics/open_population/newborn.py"),
     Path("src/populace_dynamics/open_population/errors.py"),
+    Path("src/populace_dynamics/open_population/live_fertility.py"),
     Path("src/populace_dynamics/open_population/events.py"),
     Path("src/populace_dynamics/open_population/exits.py"),
+    Path("src/populace_dynamics/open_population/exit_law.py"),
     Path("src/populace_dynamics/open_population/births.py"),
+    Path("src/populace_dynamics/open_population/acs_reader.py"),
+    Path("src/populace_dynamics/open_population/acs_bridge.py"),
     Path("src/populace_dynamics/open_population/schedule.py"),
+    Path("src/populace_dynamics/open_population/inflow_controls.py"),
     Path("src/populace_dynamics/open_population/harness.py"),
+    Path("src/populace_dynamics/open_population/alignment.py"),
     Path("src/populace_dynamics/open_population/gates.py"),
     Path("src/populace_dynamics/open_population/streams.py"),
+    Path("src/populace_dynamics/open_population/relational.py"),
+    Path("src/populace_dynamics/open_population/conventions.py"),
     # The opt-in accounting-history validator is likewise unreachable.
     Path("src/populace_dynamics/engine/accounting_history.py"),
     # The opt-in identity transport is not imported by the historical reducer.
@@ -218,6 +230,9 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # The opt-in scenario COLA benefit paths (plan A6) generalize the sealed
     # ledger path without editing it; nothing historical imports them.
     Path("src/populace_dynamics/scenario_benefits.py"),
+    # The opt-in F2a covered-payroll arithmetic is outside the
+    # historical projection; nothing historical imports it.
+    Path("src/populace_dynamics/covered_payroll.py"),
     # The standalone exercise-1 COLA age-profile tabulation is post-compute
     # and unreachable from the historical projection.
     Path("src/populace_dynamics/estimates/cola_age_profile.py"),
@@ -272,6 +287,12 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/starting_stock/claim_age.py"),
     Path("src/populace_dynamics/starting_stock/limits.py"),
     Path("src/populace_dynamics/starting_stock/pia.py"),
+    # The opt-in F4 trust-fund-accounts module is outside the
+    # historical projection; nothing historical imports it.
+    Path("src/populace_dynamics/trust_fund_accounts.py"),
+    # The opt-in F4 trust-fund-summary module measures those accounts;
+    # nothing historical imports it.
+    Path("src/populace_dynamics/trust_fund_summary.py"),
     # The opt-in Track M layer (DynaSim exercise 4, the minimum benefit)
     # calls the oracle but is never imported by the historical reducer;
     # the transitive reachability test guards it.
@@ -384,6 +405,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # it.
     Path("src/populace_dynamics/bridge/__init__.py"),
     Path("src/populace_dynamics/bridge/policyengine_us.py"),
+    Path("src/populace_dynamics/bridge/policyengine_us_named.py"),
     Path("src/populace_dynamics/bridge/depletion_cut.py"),
     Path("src/populace_dynamics/bridge/depletion_cut_population.py"),
     Path("src/populace_dynamics/bridge/depletion_cut_population_child.py"),
@@ -447,6 +469,14 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # nothing in the historical projection imports them.
     Path("src/populace_dynamics/data/psid_income_wealth.py"),
     Path("src/populace_dynamics/data/psid_income_wealth_registry.py"),
+    # The PSID hours and worker-status readers (T3) and their setup
+    # verifier are opt-in source readers; nothing in the historical
+    # projection imports them.
+    Path("src/populace_dynamics/data/psid_setup_verifier.py"),
+    Path("src/populace_dynamics/data/psid_work_hours.py"),
+    Path("src/populace_dynamics/data/psid_work_hours_registry.py"),
+    Path("src/populace_dynamics/data/psid_worker_status.py"),
+    Path("src/populace_dynamics/data/psid_worker_status_registry.py"),
     # The income-and-resources aggregate-table readers (D4) are opt-in
     # source readers; nothing in the historical projection imports them.
     Path("src/populace_dynamics/income_resources/__init__.py"),
@@ -474,6 +504,24 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # imports them.
     Path("src/populace_dynamics/data/sipp_income.py"),
     Path("src/populace_dynamics/data/sipp_income_registry.py"),
+    # Registration 18's opt-in COLA layer is outside the historical reducer.
+    Path("src/populace_dynamics/acola_track/__init__.py"),
+    Path("src/populace_dynamics/acola_track/config.py"),
+    Path("src/populace_dynamics/acola_track/nulls.py"),
+    Path("src/populace_dynamics/acola_track/runner.py"),
+    Path("src/populace_dynamics/acola_track/statistics.py"),
+    # The opt-in SSI parameter projection (SSI1) and the reader of its
+    # captures; nothing in the historical projection imports them.
+    Path("src/populace_dynamics/income_resources/ssi/parameter_evidence.py"),
+    Path("src/populace_dynamics/income_resources/ssi/parameters.py"),
+    # The income-and-resources retirement-plan rules (WP2) are opt-in
+    # statutory references; nothing in the historical projection imports
+    # them.
+    Path("src/populace_dynamics/income_resources/contribution_limits.py"),
+    Path("src/populace_dynamics/income_resources/early_distribution.py"),
+    Path("src/populace_dynamics/income_resources/pension_cola.py"),
+    Path("src/populace_dynamics/income_resources/retirement_resources.py"),
+    Path("src/populace_dynamics/income_resources/retirement_rules.py"),
 )
 POST_REVIEW_SHARED_SOURCE_BLOBS = {
     Path(

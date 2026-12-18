@@ -48,6 +48,16 @@ jobs:
       - name: Install package
         run: pip install -e ".[dev]" pytest-split
 
+      # A commit in a temporary clone can leave Git maintenance writing
+      # a commit-graph during cleanup. This could explain the "Directory
+      # not empty" errors in tests/test_validate_amendment13_execution_law.py
+      # in runs 43613599605 and 44375310930. Its Git helpers discard
+      # inherited GIT_* variables but keep HOME, so use global config.
+      - name: Turn off Git's background maintenance
+        run: |
+          git config --global maintenance.auto false
+          git config --global gc.auto 0
+
       # pytest-split reads the committed .test_durations to choose this
       # shard. When the session ends it overwrites the file in this checkout
       # (--store-durations --clean-durations) with only the durations it
