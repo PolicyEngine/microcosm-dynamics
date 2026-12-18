@@ -668,6 +668,23 @@ class RecordYear:
                     month - 1
                 ] not in role_types.get(auxiliary.role, ()):
                     raise InvalidFamilyInput("G and RET benefit types differ")
+        if insured_at_death is g.InsuredAtDeath.CURRENTLY_ONLY:
+            # G checks each role against the status in its own months. In
+            # an entitled month with no G context, RET checks the declared
+            # benefit against the year's status: a widow(er)'s benefit
+            # needs a fully insured worker (402(e)(1), (f)(1)).
+            needs_fully = {
+                BenefitType.WIDOW: "widow",
+                BenefitType.DWB: "disabled_widow",
+            }
+            for beneficiary in beneficiaries:
+                for month in sorted(beneficiary.entitled_months):
+                    kind = beneficiary.benefit_types[month - 1]
+                    if month not in self.family_months and kind in needs_fully:
+                        raise InvalidFamilyInput(
+                            f"{needs_fully[kind]} requires a fully insured "
+                            "worker at death (POMS RS 00301.101)"
+                        )
         for beneficiary in beneficiaries:
             key = beneficiary.beneficiary_id
             if (

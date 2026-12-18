@@ -677,6 +677,7 @@ def test_two_missing_records_still_check_deductions(invalid_first):
         (CURRENTLY_ONLY, CURRENTLY_ONLY),
         (CURRENTLY_ONLY, None),
         (None, CURRENTLY_ONLY),
+        (None, FULLY),
     ],
 )
 def test_ret_status_across_months(built, january, february):
@@ -711,6 +712,92 @@ def test_ret_status_across_months(built, january, february):
             for m in result.ledger.months
             if m.payment
         ] == [("c", 1, 750), ("w", 2, 1000)]
+
+
+def _paid(result):
+    return sorted(
+        (m.month, m.beneficiary_id, m.payment)
+        for m in result.ledger.months
+        if m.payment
+    )
+
+
+@pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
+@pytest.mark.parametrize("child,widow", [(1, 2), (2, 1)])
+@pytest.mark.parametrize(
+    "kind,rate",
+    [(r.BenefitType.WIDOW, 1000), (r.BenefitType.DWB, 715)],
+    ids=["widow", "dwb"],
+)
+@pytest.mark.parametrize("status", [CURRENTLY_ONLY, FULLY, None])
+def test_ret_known_status_covers_a_month_without_context(
+    built, child, widow, kind, rate, status
+):
+    """Only the child's month has a G context."""
+    people = [
+        _ret_person("c", r.BenefitType.CHILD, 750, 750, month=child),
+        _ret_person("w", kind, rate, 1000, month=widow),
+    ]
+    contexts = {
+        child: _context(
+            _state(status, built), [g.Beneficiary("c", g.Role.CHILD)]
+        )
+    }
+    if status is CURRENTLY_ONLY:
+        with pytest.raises(
+            g.InvalidFamilyInput, match="widow requires a fully insured"
+        ):
+            _ret(people, contexts)
+        return
+    # A month with no G context takes RET's rates as given, and an
+    # omitted status says nothing about the worker.
+    assert _paid(_ret(people, contexts)) == sorted(
+        [(child, "c", 750), (widow, "w", rate)]
+    )
+
+
+@pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
+@pytest.mark.parametrize(
+    "first,last", [(CURRENTLY_ONLY, FULLY), (FULLY, CURRENTLY_ONLY)]
+)
+def test_ret_status_conflict_across_an_omitted_month(built, first, last):
+    rates = (750, 750, 750, *(0,) * 9)
+    child = r.RETBeneficiary(
+        "c",
+        (r.BenefitType.CHILD,) * 12,
+        frozenset({1, 2, 3}),
+        rates,
+        rates,
+    )
+    contexts = {
+        month: _context(
+            _state(status, built), [g.Beneficiary("c", g.Role.CHILD)]
+        )
+        for month, status in ((1, first), (2, None), (3, last))
+    }
+    with pytest.raises(g.InvalidFamilyInput, match="insured_at_death differs"):
+        _ret([child], contexts)
+
+
+@pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
+def test_ret_rate_error_after_a_missing_status_refusal(built):
+    """January's refusal is held while February's rates are checked."""
+    people = [
+        _ret_person("a", r.BenefitType.WIDOW, 1000, 1000, month=1),
+        _ret_person("b", r.BenefitType.WIDOW, 950, 1000, month=2),
+    ]
+    contexts = {
+        month: _context(
+            _state(None, built), [g.Beneficiary(key, g.Role.WIDOW)]
+        )
+        for month, key in ((1, "a"), (2, "b"))
+    }
+    with pytest.raises(g.InvalidFamilyInput, match="RET rates"):
+        _ret(people, contexts)
+    del contexts[2]
+    outcome = _ret(people[:1], contexts)
+    assert outcome.unsupported.reason is MISSING
+    assert r.count_ret_outcomes([outcome]).unsupported_weight == WEIGHT
 
 
 def test_poms_deceased_worker_rows():
