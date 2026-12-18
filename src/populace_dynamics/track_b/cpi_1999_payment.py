@@ -7,6 +7,14 @@ across records (section B, NOTE) and keeps it separate from monthly
 benefits. Pub. L. 106-554 sec. 308(d) disregards it when determining
 income under title VIII of the Social Security Act or any applicable
 federal means-tested benefit program.
+
+For each monthly benefit credited (MBC), apply the deductions under
+sections 203(b) and 1840(a)(1) before rounding down under 215(g). G's
+ordinary whole-dollar fields suffice only without deductions. For an
+auxiliary, use whole_dollar_auxiliary from family_benefits_after_deductions
+if G accounts for all deductions. Otherwise subtract any remaining
+deductions from auxiliary_payable or worker_benefit and call whole_dollars.
+G leaves the worker's own benefit gross even after auxiliary deductions.
 """
 
 from __future__ import annotations
@@ -60,7 +68,9 @@ class ChartRow(Enum):
 class OneTimePaymentUnsupportedReason(Enum):
     UNNAMED_ROLE = "cpi_1999_unnamed_role"
     PIA_BELOW_CHART = "cpi_1999_pia_below_chart"
-    CONCURRENT_JULY_CHANGE = "cpi_1999_concurrent_july_change"
+    MBC_DIFFERENCE_OUTSIDE_STATED_AMOUNTS = (
+        "cpi_1999_mbc_difference_outside_stated_amounts"
+    )
 
 
 @_sealed_refusal(OneTimePaymentUnsupportedReason)
@@ -159,13 +169,20 @@ def payment_for_2001(
     mbc_july_2001_before_correction: int,
     mbc_july_2001: int,
 ) -> int:
-    """Pay seven times the difference if the COLA alone adds at least $1.
+    """Test the COLA alone, then use the full June-to-July difference.
 
-    Supply whole-dollar MBCs after section 215(g). mbc_june_2001 is June
-    as paid. mbc_july_2001_before_correction uses July's circumstances
-    with December 1999's 2.4% rate. mbc_july_2001 uses July's corrected
-    2.5% series. Refuse if the COLA passes but another change affects
-    the difference between months.
+    Supply June as paid (mbc_june_2001) and July twice, once with the
+    2.4% December 1999 rate (mbc_july_2001_before_correction) and once
+    with the corrected 2.5% (mbc_july_2001). For all three MBCs, round
+    down to whole dollars after the deductions in section 215(g). Use
+    G's ordinary whole-dollar fields only without deductions. Use
+    whole_dollar_auxiliary from family_benefits_after_deductions if it
+    covers all deductions. Otherwise deduct any remaining amounts from
+    worker_benefit or auxiliary_payable before rounding down.
+
+    If the correction adds less than $1 in July, pay zero. Otherwise
+    subtract June from corrected July and multiply by seven. Pay $7,
+    $14 or $21 and refuse other results.
     """
     changes = _mbc_changes(
         mbc_june_2001, mbc_july_2001_before_correction, mbc_july_2001
@@ -185,13 +202,14 @@ def _mbc_changes(june: int, july_before: int, july: int) -> tuple[int, int]:
 def _mbc_payment(cola_increase: int, difference: int) -> int:
     if cola_increase < 1:
         return 0
-    if difference != cola_increase:
-        # Source conflict us:oasdi-cpi-1999-mbc-difference
+    # Source conflict us:oasdi-cpi-1999-mbc-difference
+    # C.3 tests the COLA alone but uses the full change from June to July.
+    # Refuse when seven times that change falls outside the stated amounts.
+    if not 1 <= difference <= 3:
         raise _computed(
             OneTimePaymentUnsupported,
-            OneTimePaymentUnsupportedReason.CONCURRENT_JULY_CHANGE,
-            "RS 00601.123 C.3 tests the COLA alone but does not say how "
-            "another July change affects the June-to-July payment amount.",
+            OneTimePaymentUnsupportedReason.MBC_DIFFERENCE_OUTSIDE_STATED_AMOUNTS,
+            "RS 00601.123 C.3 states payments of $7, $14 or $21 only.",
         )
     return 7 * difference
 
@@ -225,9 +243,18 @@ def one_time_payment(
 ) -> OneTimePayment:
     """Add the two parts for eligibility before 2000 (RS 00601.123 C).
 
-    Supply whole-dollar MBCs after section 215(g). mbc_june_2001 is June
-    as paid. mbc_july_2001_before_correction uses July's circumstances
-    with December 1999's 2.4% rate. mbc_july_2001 uses the corrected 2.5%.
+    Supply June as paid (mbc_june_2001) and July twice, once with the
+    2.4% December 1999 rate (mbc_july_2001_before_correction) and once
+    with the corrected 2.5% (mbc_july_2001). For all three MBCs, round
+    down to whole dollars after the deductions in section 215(g). Use
+    G's ordinary whole-dollar fields only without deductions. Use
+    whole_dollar_auxiliary from family_benefits_after_deductions if it
+    covers all deductions. Otherwise deduct any remaining amounts from
+    worker_benefit or auxiliary_payable before rounding down.
+
+    For the 2001 part, test whether the COLA alone adds at least $1 in
+    July. If so, multiply the full June-to-July difference by seven and
+    refuse results other than $7, $14 or $21. Otherwise pay zero for 2001.
 
     Each flag means SSA owed or paid a benefit for at least one month in
     that window. After the public type checks, the calculation reads no

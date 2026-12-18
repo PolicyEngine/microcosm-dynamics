@@ -448,19 +448,28 @@ surviving divorced spouses (D6/DC) and disabled surviving divorced
 spouses (W6/WR).
 
 **2001 part.** For December 2000 through June 2001, supply three
-whole-dollar amounts for the monthly benefit credited (MBC) after
-section 215(g). Use G's `whole_dollar_worker` or `whole_dollar_auxiliary`.
+whole-dollar amounts for the monthly benefit credited (MBC).
 
 - `mbc_june_2001` gives June as SSA paid it.
 - `mbc_july_2001_before_correction` uses July's circumstances with the
   2.4% rate for December 1999.
 - `mbc_july_2001` uses the same circumstances with the corrected 2.5%.
 
+For each MBC, round down to whole dollars after the reductions and
+deductions in section 215(g), including earnings-test deductions under
+203(b) and Medicare premiums under 1840(a)(1). Use G's ordinary
+`whole_dollar_worker` or `whole_dollar_auxiliary` only for a month with
+no such deduction. G's `family_benefits_after_deductions` and
+`household_benefits_after_deductions` give `whole_dollar_auxiliary` when
+they account for all deductions. They leave the worker's own benefit
+gross. Subtract any remaining deductions from `worker_benefit` or
+`auxiliary_payable` and call `whole_dollars`.
+
 Subtract the two July amounts to measure the COLA's own increase. If it
 adds less than $1, pay zero, even if another change raised July's benefit.
-Otherwise subtract June from corrected July. If that difference equals
-the COLA increase, multiply it by seven. If it differs, refuse with
-`CONCURRENT_JULY_CHANGE`.
+Otherwise subtract June from corrected July and multiply by seven.
+The model pays $7, $14 or $21 and refuses any other result with
+`MBC_DIFFERENCE_OUTSIDE_STATED_AMOUNTS`.
 
 Check the eligibility year and the amounts for both qualifying windows
 before any refusal. If both parts would refuse, report the 2000 refusal.
@@ -477,13 +486,17 @@ The model takes five readings.
   RS 00605.407 B distinguishes the monthly benefit amount from the
   MBC and attributes an MBC decrease to rounding. SSA's Q&A links equal
   checks to whole-dollar rounding and calls $19 the most common payment.
-  At a November PIA of $800 an unreduced worker goes from $847.80 to
-  $848.70. The checks differ by $1, so $12 plus $7 gives $19. Before
-  whole-dollar rounding, no such PIA below $812 gives a $1 increase.
-- `us:oasdi-cpi-1999-mbc-difference` refuses a concurrent change when
-  the COLA passes the $1 test. C.3 tests the COLA alone but uses the
-  June-to-July difference for the amount. It gives no rule for resolving
-  a difference between the two increases.
+  For example, at a November PIA of $800 an unreduced worker goes from
+  $847.80 to $848.70. Without deductions the three MBCs are $847, $847
+  and $848, so $12 plus $7 gives $19. With an invented $50.80 deduction
+  in both months, all three MBCs round down to $797 and the worker gets
+  $12 in all. Before whole-dollar rounding, no such PIA below $812 gives
+  a $1 increase.
+- `us:oasdi-cpi-1999-mbc-difference` distinguishes the $1 test from the
+  amount. In C.3 SSA tests the COLA alone, then uses June and July as
+  they stand, including other changes. The model follows that arithmetic
+  when it gives one of the three amounts SSA lists. It refuses differences
+  of $0 or less or more than $3.
 - `us:oasdi-cpi-1999-chart-75-percent-spouse` reads row 3 as the mother or
   father caring for a child. That survivor's original benefit (OB) equals
   75% of the PIA. No spouse benefit has that share.

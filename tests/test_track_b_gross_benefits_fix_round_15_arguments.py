@@ -135,18 +135,25 @@ def test_every_declaration_field_rejects_genuine_refusal_hooks(
     _reject_without_row(layer, calls, lambda: cls(**arguments))
 
 
-def test_concurrent_july_change_counts_only_for_valid_inputs(public_world):
+def test_mbc_difference_refusal_counts_only_for_valid_inputs(public_world):
     arguments = _arguments(cpi, "one_time_payment", public_world)
-    arguments["mbc_july_2001_before_correction"] = 1058
 
     def compute():
-        return cpi.one_time_payment(**arguments)
+        cpi.one_time_payment(**arguments)
+        return COMPUTE["g"]()
 
+    arguments["mbc_july_2001_before_correction"] = 1059
+    assert g.evaluate_family("valid july", 1, compute).supported
+    arguments["mbc_june_2001"] = 1056  # July's $1 COLA, $4 monthly change.
     row = g.evaluate_family("july", 1, compute)
-    reason = cpi.OneTimePaymentUnsupportedReason.CONCURRENT_JULY_CHANGE
+    reason = (
+        cpi.OneTimePaymentUnsupportedReason.MBC_DIFFERENCE_OUTSIDE_STATED_AMOUNTS
+    )
     assert g.count_family_outcomes([row]).unsupported_by_reason == {
         reason: (1, 1)
     }
     arguments["mbc_july_2001_before_correction"] = -1
-    with pytest.raises(g.InvalidFamilyInput):
+    with pytest.raises(
+        g.InvalidFamilyInput, match="Monthly benefits must be nonnegative"
+    ):
         g.evaluate_family("invalid july", 1, compute)

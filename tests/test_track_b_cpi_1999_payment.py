@@ -1,5 +1,7 @@
 """Invented cases for the December 1999 CPI correction and July 2001 payment."""
 
+import inspect
+from datetime import date
 from fractions import Fraction as F
 from pathlib import Path
 
@@ -7,6 +9,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from populace_dynamics.track_b import arf
 from populace_dynamics.track_b import cpi_1999_payment as cpi
 from populace_dynamics.track_b import gross_benefits as g
 from populace_dynamics.track_b import recompute as r
@@ -41,6 +44,11 @@ def test_mbc_sources():
         "Does the 07/01 COLA increase the beneficiary's Monthly Benefit "
         "Credited (MBC) by at least $1"
     ) in section
+    assert (
+        "The amount payable is determined by taking the difference between "
+        "the MBC for 06/2001 and 07/2001. Truncate at the decimal "
+        "(drop the cents) and multiply by seven."
+    ) in section
     assert "This will result in payments of $7, $14, or $21." in section
     rounding = source_text("poms_rs_00605_407")
     assert "The MBA increases and the MBC stays the same" in rounding
@@ -54,21 +62,39 @@ def test_mbc_sources():
     assert "The most common amount will be $19" in answers
 
 
-def test_source_conflict_markers():
+@pytest.mark.parametrize(
+    "function,decision,suffix",
+    [
+        (
+            cpi._chart_payment,
+            "band = bisect_left(_PIA_LIMITS[row], pia)",
+            "automated-run-chart",
+        ),
+        (
+            cpi._mbc_changes,
+            "if min(june, july_before, july) < 0:",
+            "mbc-whole-dollars",
+        ),
+        (cpi._mbc_payment, "raise _computed(", "mbc-difference"),
+        (
+            cpi.chart_row,
+            "if role is Role.MOTHER_FATHER:",
+            "chart-75-percent-spouse",
+        ),
+        (cpi.chart_row, "raise _computed(", "chart-unnamed-roles"),
+    ],
+)
+def test_source_conflict_markers(function, decision, suffix):
     code = Path(cpi.__file__).read_text()
     note = (
         Path(__file__).parents[1] / "docs/design/track_b_r3_arf_recompute.md"
     ).read_text()
-    for suffix in (
-        "automated-run-chart",
-        "chart-75-percent-spouse",
-        "chart-unnamed-roles",
-        "mbc-difference",
-        "mbc-whole-dollars",
-    ):
-        marker = "us:oasdi-cpi-1999-" + suffix
-        assert code.count("Source conflict " + marker) == 1
-        assert note.count(marker) == 1
+    marker = "us:oasdi-cpi-1999-" + suffix
+    assert code.count("Source conflict " + marker) == 1
+    assert note.count(marker) == 1
+    lines = [line.strip() for line in inspect.getsource(function).splitlines()]
+    index = lines.index(decision)
+    assert f"# Source conflict {marker}" in lines[max(0, index - 4) : index]
 
 
 # Each pair gives the result without and with DRCs. The columns are
@@ -217,12 +243,21 @@ def payment(**overrides):
     "june,before,july,part",
     [
         (1000, 1000, 1001, 7),
+        (1000, 1000, 1002, 14),
         (1000, 1000, 1003, 21),
+        (406, 408, 409, 21),
+        (1000, 1002, 1003, 21),
+        (1000, 999, 1001, 7),
+        (1000, 1001, 1003, 21),
+        (0, 0, 1, 7),
+        (0, 0, 0, 0),
         (1000, 1000, 1000, 0),
         (405, 408, 408, 0),
         (1000, 1000, 999, 0),
-        (1000, 1002, 1003, None),
+        (1000, 998, 999, None),
         (1000, 999, 1000, None),
+        (1000, 1000, 1004, None),
+        (4239, 4239, 4243, None),
     ],
 )
 def test_payment_for_2001(june, before, july, part):
@@ -231,10 +266,18 @@ def test_payment_for_2001(june, before, july, part):
         for compute in (cpi.payment_for_2001, payment):
             with pytest.raises(cpi.OneTimePaymentUnsupported) as error:
                 compute(**amounts)
-            assert error.value.reason is Reason.CONCURRENT_JULY_CHANGE
+            assert (
+                error.value.reason
+                is Reason.MBC_DIFFERENCE_OUTSIDE_STATED_AMOUNTS
+            )
     else:
         assert cpi.payment_for_2001(**amounts) == part
-        assert payment(**amounts).part_2001 == part
+        result = payment(**amounts)
+        assert (result.part_2000, result.part_2001, result.total) == (
+            12,
+            part,
+            12 + part,
+        )
 
 
 @pytest.mark.parametrize("field", list(mbcs(0, 0, 0)))
@@ -258,10 +301,46 @@ def test_invalid_july_precedes_below_chart_refusal():
         payment(pia_november_1999=F("0.90"), **mbcs(100, 100, -1))
 
 
-def test_below_chart_precedes_concurrent_change():
+def test_below_chart_precedes_mbc_difference_refusal():
     with pytest.raises(cpi.OneTimePaymentUnsupported) as error:
-        payment(pia_november_1999=F("0.90"), **mbcs(1000, 1002, 1003))
+        payment(pia_november_1999=F("0.90"), **mbcs(1000, 1000, 1004))
     assert error.value.reason is Reason.PIA_BELOW_CHART
+
+
+@pytest.mark.parametrize(
+    "pia,amounts,expected",
+    [
+        (2500, (2000, 2000, 2003), (48, 21, 69)),
+        (900, (847, 847, 848), (24, 7, 31)),
+    ],
+)
+def test_combined_payment_uses_drc_row(pia, amounts, expected):
+    result = payment(
+        row=cpi.ChartRow.WORKER_OR_WIDOW_WITH_DRCS,
+        pia_november_1999=pia,
+        **mbcs(*amounts),
+    )
+    assert (result.part_2000, result.part_2001, result.total) == expected
+
+
+@pytest.mark.parametrize(
+    "year,first,second,expected",
+    [
+        (1998, True, False, (12, 0, 12)),
+        (1998, False, True, (0, 7, 7)),
+        (2000, True, True, (0, 0, 0)),
+    ],
+)
+def test_inactive_windows_ignore_positive_amounts(
+    year, first, second, expected
+):
+    result = payment(
+        eligibility_year=year,
+        due_december_1999_to_november_2000=first,
+        due_december_2000_to_june_2001=second,
+    )
+    assert (result.part_2000, result.part_2001, result.total) == expected
+    assert result.payment_month == g.YearMonth(2001, 7)
 
 
 @pytest.mark.parametrize(
@@ -406,8 +485,19 @@ def test_deconversion_for_every_november_dime():
             assert corrected - old == 10
 
 
-def test_retired_worker_family():
-    """The most common payment in SSA's Q&A, through 215(g) in G."""
+@pytest.mark.parametrize(
+    "deduction,mbc,expected",
+    [
+        (0, (847, 847, 848), (12, 7, 19)),
+        (F("50.80"), (797, 797, 797), (12, 0, 12)),
+    ],
+)
+def test_retired_worker_family(deduction, mbc, expected):
+    """Subtract the worker's deduction here before G rounds under 215(g).
+
+    G's after-deductions functions adjust auxiliary payments and leave
+    the worker's own benefit gross.
+    """
     params = ssa_params()
     june, july = g.YearMonth(2001, 6), g.YearMonth(2001, 7)
     due = g.applicable_cola_percents(1999, july, HISTORY)
@@ -431,8 +521,13 @@ def test_retired_worker_family():
         F("847.80"),
         F("848.70"),
     ]
-    amounts = tuple(b.whole_dollar_worker for b in benefits)
-    assert amounts == (847, 847, 848)
+    if deduction:
+        amounts = tuple(
+            g.whole_dollars(b.worker_benefit - deduction) for b in benefits
+        )
+    else:
+        amounts = tuple(b.whole_dollar_worker for b in benefits)
+    assert amounts == mbc
     result = payment(
         eligibility_year=1999,
         row=cpi.chart_row(
@@ -441,7 +536,55 @@ def test_retired_worker_family():
         pia_november_1999=800,
         **mbcs(*amounts),
     )
-    assert (result.part_2000, result.part_2001, result.total) == (12, 7, 19)
+    assert (result.part_2000, result.part_2001, result.total) == expected
+
+
+@pytest.mark.parametrize(
+    "pia,november,benefits,amounts,expected",
+    [
+        (
+            "405.00",
+            "410.20",
+            ("405.70", "408.10", "408.50"),
+            (405, 408, 408),
+            (12, 0, 12),
+        ),
+        (
+            "405.60",
+            "410.80",
+            ("406.20", "408.60", "409.00"),
+            (406, 408, 409),
+            (12, 21, 33),
+        ),
+    ],
+)
+def test_july_arf_and_cola(pia, november, benefits, amounts, expected):
+    """SSA withheld September 2000 in full and adjusted the RF in July."""
+    params = ssa_params()
+    june, july = g.YearMonth(2001, 6), g.YearMonth(2001, 7)
+    rates = g.applicable_cola_percents(1998, g.YearMonth(1999, 11), HISTORY)
+    november_pia = g.increase_by_colas(F(pia), rates)
+    assert november_pia == F(november)
+    due = g.applicable_cola_percents(1998, july, HISTORY)
+    paid = g.cola_percents_as_paid(due, 1998, june)
+
+    def adjusted(month, colas):
+        claim = arf.ARFClaim(
+            arf.ARFBenefitKind.RIB,
+            date(1936, 7, 2),
+            (2000, 7),
+            g.increase_by_colas(F(pia), colas),
+            full_work_deduction_months=((2000, 9),),
+        )
+        return arf.apply_arf(claim, payment_month=month, params=params)
+
+    rows = adjusted(june, paid), adjusted(july, paid), adjusted(july, due)
+    assert [row.adjusted_reduction_months for row in rows] == [12, 11, 11]
+    assert tuple(row.benefit for row in rows) == tuple(map(F, benefits))
+    credited = tuple(row.whole_dollar_benefit for row in rows)
+    assert credited == amounts
+    result = payment(pia_november_1999=november_pia, **mbcs(*credited))
+    assert (result.part_2000, result.part_2001, result.total) == expected
 
 
 def test_recompute_1334_witness():
