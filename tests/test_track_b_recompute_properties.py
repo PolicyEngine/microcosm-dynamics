@@ -3,8 +3,11 @@
 import itertools
 import math
 import random
+from collections import OrderedDict
 from dataclasses import replace
+from decimal import Decimal
 from fractions import Fraction as F
+from types import MappingProxyType
 from unittest.mock import patch
 
 import pytest
@@ -551,6 +554,52 @@ def _with_1996_to_1999_in_every_order(history):
         yield {year: history[year] for year in listed}
 
 
+_DRAWN_RATES = [F(hundredths, 100) for hundredths in range(1501)]
+
+
+def _written(rate, draw):
+    """``rate`` written as one of the exact types the function takes."""
+    if rate is r.UNAVAILABLE:
+        return rate
+    decimal = Decimal(rate.numerator) / Decimal(rate.denominator)
+    forms = [rate, decimal, str(decimal)]
+    if rate.denominator == 1:
+        forms.append(rate.numerator)
+    return draw.choice(forms)
+
+
+def _drawn_history(draw):
+    """A random history in two listings, its cohort and month, the rates.
+
+    The docstring of the test below says what it draws.
+    """
+    cohort = draw.randint(1983, 2030)
+    month = YearMonth(draw.randint(cohort - 2, 2036), draw.randint(1, 12))
+    carried = range(cohort, month.year - (month.month != 12) + 1)
+    pool = draw.sample(_DRAWN_RATES, draw.randint(1, 8))
+    needed = [draw.choice(pool) for _ in carried]
+    span = range(1975, 2037)
+    kept = draw.sample(
+        [year for year in span if year not in carried],
+        draw.randint(0, len(span) - len(carried)),
+    )
+    far = {draw.randint(1, 9999) for _ in range(draw.randint(0, 3))}
+    kept += sorted(far.difference(span))
+    history = dict(zip(carried, needed, strict=True))
+    for year in kept:
+        history[year] = draw.choice(
+            (F(0), draw.choice(needed or pool), draw.choice(_DRAWN_RATES))
+        )
+    for year in draw.sample(kept, draw.randint(0, len(kept))):
+        history[year] = r.UNAVAILABLE
+    order = list(history)
+    draw.shuffle(order)
+    listed = {year: _written(history[year], draw) for year in order}
+    kind = draw.choice((dict, OrderedDict, MappingProxyType))
+    backwards = dict(reversed(listed.items()))
+    return kind(listed), kind(backwards), cohort, month, tuple(needed)
+
+
 def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
     """Every cohort and month, each December's rate missing in turn.
 
@@ -570,13 +619,27 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
     leaves 2001 out; 2001's marked unavailable; or 2002's marked
     unavailable.
 
-    It also draws 5,000 histories from a random generator seeded at 634.
-    Each takes a cohort and month from those above, the Decembers that
-    payment carries and a random set of the other Decembers from 1983 to
-    2002, marks up to two of the others unavailable, and lists them all in
-    a random order. Each gives the rates in calendar order.
+    The test also draws 10,000 histories from a random generator seeded
+    at 634. For each, it picks an eligibility year from 1983 to 2030 and a
+    payment month from two years before it to December 2036, so a payment
+    carries from no December to 54 of them. It picks one to eight rates
+    from 0% to 15% in steps of 0.01%, a range that takes in the 14.3% of
+    20 CFR 404.284's first example, and draws each carried December's
+    rate from those, so carried rates often repeat, as December 1983's,
+    1984's and 2000's 3.5% do. It keeps a random number of the other
+    Decembers from 1975 to 2036, and up to three years from 1 to 9999
+    outside that span, so the gaps vary in number and size. It gives each
+    a rate of 0%, one of the carried rates (one of the picked rates if it
+    carries none), or any rate in that range, and marks a random number
+    of them unavailable, from none to all. It
+    lists the history in a random order and reversed, as a dict, an
+    OrderedDict or a read-only mapping, and writes each rate as a
+    Fraction, a Decimal, a string or, for a whole percentage, an int. Both
+    listings must give the carried rates in calendar order, and none for
+    a month whose payment carries no December.
 
-    Each December has its own invented rate, so a wrong order shows.
+    Outside the random draws each December has its own invented rate, so a
+    wrong order shows.
     """
     colas = {year: F(year - 1980, 10) for year in range(1983, 2003)}
     backwards = dict(reversed(colas.items()))
@@ -618,19 +681,10 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
             for cohort, month, needed in cases:
                 assert r._colas(listed, cohort, month) == needed, order
     draw = random.Random(634)
-    for _ in range(5_000):
-        cohort, month = draw.choice(_COHORT_MONTHS)
-        carried = range(cohort, month.year - (month.month != 12) + 1)
-        others = [year for year in colas if year not in carried]
-        kept = draw.sample(others, draw.randint(0, len(others)))
-        history = {year: colas[year] for year in [*carried, *kept]}
-        for year in draw.sample(kept, min(len(kept), draw.randint(0, 2))):
-            history[year] = r.UNAVAILABLE
-        order = list(history)
-        draw.shuffle(order)
-        listed = {year: history[year] for year in order}
-        needed = tuple(colas[year] for year in carried)
-        assert r._colas(listed, cohort, month) == needed, order
+    for _ in range(10_000):
+        listed, backwards, cohort, month, needed = _drawn_history(draw)
+        for each in (listed, backwards):
+            assert r._colas(each, cohort, month) == needed, tuple(each)
 
 
 @settings(deadline=None)
