@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "counts": {
-    "unit": 26670,
-    "artifact": 7141,
-    "integration_psid": 1471,
+    "unit": 31346,
+    "artifact": 7557,
+    "integration_psid": 1491,
     "reproduction_legacy": 520,
-    "oracle_policyengine": 337
+    "oracle_policyengine": 354
   }
 }
