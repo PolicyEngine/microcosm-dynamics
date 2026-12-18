@@ -53,6 +53,14 @@ RIB_UNSETTLING_REASONS = frozenset(
         UR.ADMINISTRATIVE_FINALITY,
     }
 )
+# A record can't defer missing insured status at death: G refuses it as
+# an input error (test_missing_status_cannot_be_deferred). The tests that
+# take every reason take every other one.
+DEFERRABLE_REASONS = tuple(
+    reason
+    for reason in UR
+    if reason is not UR.INSURED_STATUS_AT_DEATH_UNDECLARED
+)
 
 
 def _outcome(case):
@@ -590,7 +598,9 @@ def test_pre_1978_history_reaches_only_cohorts_old_enough_for_it(
         _assert_refusal(case, reason)
 
 
-@pytest.mark.parametrize("reason", list(UR), ids=lambda reason: reason.value)
+@pytest.mark.parametrize(
+    "reason", DEFERRABLE_REASONS, ids=lambda reason: reason.value
+)
 def test_each_reason_classifies_a_lower_dib(reason):
     pia = F(400)
     case = _dib_record(pia, pia - F(1), reason=reason)
@@ -600,7 +610,9 @@ def test_each_reason_classifies_a_lower_dib(reason):
         _assert_invalid(case)
 
 
-@pytest.mark.parametrize("reason", list(UR), ids=lambda reason: reason.value)
+@pytest.mark.parametrize(
+    "reason", DEFERRABLE_REASONS, ids=lambda reason: reason.value
+)
 def test_each_reason_classifies_a_lower_rib(reason):
     pia = F(400)
     case = _rib_record(pia, _ordinary_rib(pia) - F(1), reason=reason)
@@ -610,7 +622,9 @@ def test_each_reason_classifies_a_lower_rib(reason):
         _assert_invalid(case)
 
 
-@pytest.mark.parametrize("reason", list(UR), ids=lambda reason: reason.value)
+@pytest.mark.parametrize(
+    "reason", DEFERRABLE_REASONS, ids=lambda reason: reason.value
+)
 @pytest.mark.parametrize("kind", ["dib", "rib"])
 def test_only_finality_lifts_an_nh_rate_cap_outside_money_history_scope(
     reason, kind
