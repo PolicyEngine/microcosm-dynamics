@@ -1,5 +1,6 @@
 """The eleven assembly invariants on INVENTED frames."""
 
+import traceback
 from dataclasses import replace
 from unittest.mock import patch
 
@@ -152,10 +153,16 @@ def test_links(invented_ssa_parameters, seed, size):
 
 
 @LIGHT
-@given(seed=SEEDS, size=SIZES)
-def test_counts(invented_ssa_parameters, seed, size):
+@given(
+    seed=SEEDS,
+    size=SIZES,
+    payment_year=st.integers(PAYMENT_YEAR - 1, PAYMENT_YEAR + 1),
+)
+def test_counts(invented_ssa_parameters, seed, size, payment_year):
     people = cases(seed, size)
-    stock = assemble(people, invented_ssa_parameters)
+    stock = assemble(
+        people, invented_ssa_parameters, payment_year=payment_year
+    )
     rows = stock.persons
     retirement, disability, survivor, dependent = [
         people[name] > 0 for name in ANNUAL
@@ -189,7 +196,7 @@ def test_counts(invented_ssa_parameters, seed, size):
         "two_worker_amounts": types["two_worker_amounts"],
         "retirement_before_62": types["retirement_before_62"],
         "income_year_differs": receiving
-        & (people.source_year != PAYMENT_YEAR),
+        & (people.source_year != payment_year),
         "dependent_without_linked_worker": dependent & ~matched,
         "survivor_without_worker": survivor,
     }
@@ -266,11 +273,17 @@ def test_no_cell_values(invented_ssa_parameters, seed, marker):
     people["person_weight"] = marker + 0.875
 
     def check(table, message, params=invented_ssa_parameters, **options):
-        with pytest.raises(StockAssemblyError) as caught:
-            assemble(table, params, **options)
-        assert caught.value.args == (message,)
-        assert str(marker) not in str(caught.value)
-        assert caught.value.__cause__ is caught.value.__context__ is None
+        try:
+            raise KeyError(marker)
+        except KeyError:
+            with pytest.raises(StockAssemblyError) as caught:
+                assemble(table, params, **options)
+        error = caught.value
+        assert error.args == (message,)
+        assert error.__cause__ is error.__context__ is None
+        printed = "".join(traceback.format_exception(error))
+        assert message in printed
+        assert str(marker) not in printed
 
     def fail(*args):
         raise RuntimeError(f"lookup for {marker}")

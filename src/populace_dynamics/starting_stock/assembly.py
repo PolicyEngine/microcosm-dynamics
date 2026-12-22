@@ -11,8 +11,11 @@ Invariants tested on invented frames in test_assembly_properties.py:
 1. Keep one row per person in order. Monthly amounts times twelve
    reproduce annual amounts to floating-point precision.
 2. At that precision, the payment-year PIA times the claim factor
-   recovers the worker benefit, as does the unrounded forward rule
-   from a retired worker's eligibility PIA.
+   recovers the worker benefit. The unrounded forward rule recovers it
+   from a retired worker's eligibility PIA wherever the rule's
+   intermediate and returned amounts stay in the domain documented in
+   :mod:`~populace_dynamics.starting_stock.pia`. The assembly does not
+   run that rule, so it accepts a row on which the rule would raise.
 3. Only retired and disabled workers have a payment-year PIA. Only
    retirees have a claim age, eligibility year and eligibility PIA.
    All inferred PIAs are nonnegative.
@@ -28,7 +31,8 @@ Invariants tested on invented frames in test_assembly_properties.py:
    unchanged.
 9. Exact ages stand. Drawn ages fall inside their recorded bands.
 10. Errors report steps and row counts without cell values or chained
-    exceptions. Counts can coincide with values.
+    exceptions, even when the caller is handling an exception. Counts
+    can coincide with values.
 11. Leave the input unchanged.
 """
 
@@ -162,7 +166,9 @@ class StartingStock:
 
     person_id, single_year_age and birth_year are int64.
     claim_age, eligibility_year, spouse_person_id and linked_worker_person_id
-    are nullable Int64. worker_type is str. limit_two_reasons,
+    are nullable Int64. worker_type holds Python strings in the installed
+    pandas' default string dtype, as the reader's text columns do: str on
+    pandas 3 and object on pandas 2. limit_two_reasons,
     limit_all_four_components, limit_top_coded_age and limit_needs_linked_pia
     are bool. monthly_retirement, monthly_disability, monthly_survivors,
     monthly_dependents, claim_factor, pia_at_eligibility, pia_in_payment_year
@@ -202,6 +208,13 @@ def _whole(value) -> int:
     return result
 
 
+def _int64(value: int) -> int:
+    """Refuse an integer that an int64 column cannot hold."""
+    if not -(2**63) <= value < 2**63:
+        raise ValueError
+    return value
+
+
 def _worker_type(retirement, disability, age):
     if retirement > 0:
         if disability > 0:
@@ -227,18 +240,20 @@ class _Inference:
         initial = None
         if kind == "retired_worker":
             amount = monthly[0]
-            claim_age = draw_claim_age(
-                person_id,
-                age,
-                birth_year,
-                sex,
-                award_shares=self.award_shares,
-                seed=self.seed,
+            claim_age = _int64(
+                draw_claim_age(
+                    person_id,
+                    age,
+                    birth_year,
+                    sex,
+                    award_shares=self.award_shares,
+                    seed=self.seed,
+                )
             )
             factor = retired_worker_claim_factor(
                 12 * claim_age, birth_year, self.params
             )
-            eligibility = birth_year + EARLIEST_CLAIM_AGE
+            eligibility = _int64(birth_year + EARLIEST_CLAIM_AGE)
             initial = infer_pia(
                 amount,
                 cola_rates=self.cola_rates,
@@ -277,10 +292,10 @@ def _person_rows(
     for row in persons.loc[:, _REQUIRED].itertuples(index=False):
         try:
             step = "person_id"
-            person_id = _whole(row.person_id)
+            person_id = _int64(_whole(row.person_id))
             step = "spouse_person_id"
             spouse = row.spouse_person_id
-            spouse = pd.NA if pd.isna(spouse) else _whole(spouse)
+            spouse = pd.NA if pd.isna(spouse) else _int64(_whole(spouse))
             step = "source_year"
             _whole(row.source_year)
             step = "age"
@@ -296,7 +311,8 @@ def _person_rows(
                     age_shares=rules.age_shares,
                     seed=rules.seed,
                 )
-            birth_year = rules.payment_year - age
+            age = _int64(age)
+            birth_year = _int64(rules.payment_year - age)
 
             annual = []
             monthly = []
@@ -398,6 +414,7 @@ def assemble_starting_stock(
     """Assemble the reader's person table without opening a file.
 
     All four monthly components must be within the PIA amount domain.
+    payment_year and every integer in the result must fit in int64.
     Share lookups are cached only for this call. Row failures count the
     first failed step on each row. A table operation that fails as a
     whole reports the number of input rows.
@@ -407,7 +424,7 @@ def assemble_starting_stock(
     try:
         size = len(persons)
         step = "payment_year"
-        payment_year = integer(step, payment_year)
+        payment_year = _int64(integer(step, payment_year))
         step = "seed"
         seed = integer(step, seed)
         rules = _Inference(
@@ -441,4 +458,10 @@ def assemble_starting_stock(
             return StartingStock(stock, counts, provenance)
     except Exception:
         error = _failure(f"{step} failed", size)
-    raise StockAssemblyError(error)
+    try:
+        raise StockAssemblyError(error)
+    except StockAssemblyError as clean:
+        # Raising chains whatever the caller is handling. A bare raise
+        # does not chain it again.
+        clean.__cause__ = clean.__context__ = None
+        raise
