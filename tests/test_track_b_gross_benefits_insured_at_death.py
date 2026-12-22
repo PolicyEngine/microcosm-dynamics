@@ -356,6 +356,13 @@ def test_status_values_and_sealed_refusal():
 
 
 def _ret_person(key, kind, gross, original, *, month=1, fra_month=None):
+    """Entitle one person in one month.
+
+    ``fra_month=0`` puts old-age full retirement age before 2026. Survivor
+    full retirement age never comes later (POMS RS 00615.003), so a
+    widow(er) can then receive the full rate.
+    """
+
     def rates(amount):
         return tuple(amount if m == month else 0 for m in range(1, 13))
 
@@ -398,7 +405,7 @@ def test_ret_widow_declaration(built, status):
     context = _context(
         _state(status, built), [g.Beneficiary("w", g.Role.WIDOW)]
     )
-    people = [_ret_person("w", r.BenefitType.WIDOW, 1000, 1000)]
+    people = [_ret_person("w", r.BenefitType.WIDOW, 1000, 1000, fra_month=0)]
     if status is CURRENTLY_ONLY:
         with pytest.raises(g.InvalidFamilyInput, match="widow.*fully insured"):
             _ret(people, {1: context})
@@ -430,7 +437,11 @@ def test_ret_baseline_contradiction(
     )
     with pytest.raises(g.InvalidFamilyInput, match=error):
         _ret(
-            [_ret_person("w", r.BenefitType.WIDOW, gross, original)],
+            [
+                _ret_person(
+                    "w", r.BenefitType.WIDOW, gross, original, fra_month=0
+                )
+            ],
             {1: context},
             binding=binding,
         )
@@ -471,7 +482,15 @@ def test_undeclared_matches_only_lawful_completion(route, built, case):
         ]
         if route == "ret":
             return _ret(
-                [_ret_person("claimant", r.BenefitType.WIDOW, 1000, 1000)],
+                [
+                    _ret_person(
+                        "claimant",
+                        r.BenefitType.WIDOW,
+                        1000,
+                        1000,
+                        fra_month=0,
+                    )
+                ],
                 {1: _context(state, members)},
             )
         return _outcome(route, state, members)
@@ -627,7 +646,7 @@ def test_ret_deduction_family_inputs(built, status, case):
         people = [
             _ret_person(key, r.BenefitType.CHILD, payable + 1, 750),
             _ret_person("b", r.BenefitType.CHILD, 600, 750),
-            _ret_person("w", r.BenefitType.WIDOW, 1000, 1000),
+            _ret_person("w", r.BenefitType.WIDOW, 1000, 1000, fra_month=0),
         ]
     else:
         people = [_ret_person(key, r.BenefitType.WIDOW, payable + 1, 1000)]
@@ -683,7 +702,9 @@ def test_two_missing_records_still_check_deductions(invalid_first):
 def test_ret_status_across_months(built, january, february):
     people = [
         _ret_person("c", r.BenefitType.CHILD, 750, 750),
-        _ret_person("w", r.BenefitType.WIDOW, 1000, 1000, month=2),
+        _ret_person(
+            "w", r.BenefitType.WIDOW, 1000, 1000, month=2, fra_month=0
+        ),
     ]
     contexts = {
         1: _context(
@@ -723,10 +744,10 @@ def _paid(result):
 
 
 @pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
-@pytest.mark.parametrize("child,widow", [(1, 2), (2, 1)])
+@pytest.mark.parametrize("child,widow", [(1, 2), (2, 1), (1, 12)])
 @pytest.mark.parametrize(
-    "kind,rate",
-    [(r.BenefitType.WIDOW, 1000), (r.BenefitType.DWB, 715)],
+    "kind,rate,fra_month",
+    [(r.BenefitType.WIDOW, 1000, 0), (r.BenefitType.DWB, 715, None)],
     ids=["widow", "dwb"],
 )
 @pytest.mark.parametrize("status", [CURRENTLY_ONLY, FULLY, None])
@@ -734,12 +755,12 @@ def _paid(result):
     "widow_listed_first", [False, True], ids=["child_first", "widow_first"]
 )
 def test_ret_known_status_covers_a_month_without_context(
-    built, child, widow, kind, rate, status, widow_listed_first
+    built, child, widow, kind, rate, fra_month, status, widow_listed_first
 ):
     """Only the child's month has a G context."""
     people = [
         _ret_person("c", r.BenefitType.CHILD, 750, 750, month=child),
-        _ret_person("w", kind, rate, 1000, month=widow),
+        _ret_person("w", kind, rate, 1000, month=widow, fra_month=fra_month),
     ]
     if widow_listed_first:
         people.reverse()
@@ -766,7 +787,7 @@ def test_ret_known_status_covers_a_month_without_context(
     "first,last", [(CURRENTLY_ONLY, FULLY), (FULLY, CURRENTLY_ONLY)]
 )
 def test_ret_status_conflict_across_an_omitted_status(built, first, last):
-    """All three months have a G context; February omits its status."""
+    """The caller supplies all three G contexts and omits February's status."""
     rates = (750, 750, 750, *(0,) * 9)
     child = r.RETBeneficiary(
         "c",
@@ -797,7 +818,10 @@ def test_ret_reads_each_month_benefit_without_context(
 ):
     """January's caregiver claims ``kind`` in February, which has no G
     context. Only a widow(er)'s benefit needs a fully insured worker; a
-    caregiver and child keep $750 each under either status.
+    caregiver and child keep $750 each under either status. The caregiver
+    is a surviving divorced parent, born on August 15, 1959, who reaches
+    survivor full retirement age in February 2026 and old-age full
+    retirement age in June (POMS RS 00615.003).
     """
     child_rates = (750, 750, *(0,) * 10)
     caregiver_rates = (750, rate, *(0,) * 10)
@@ -808,6 +832,7 @@ def test_ret_reads_each_month_benefit_without_context(
             frozenset({1, 2}),
             caregiver_rates,
             caregiver_rates,
+            fra_month=6,
         ),
         r.RETBeneficiary(
             "c",
@@ -837,11 +862,87 @@ def test_ret_reads_each_month_benefit_without_context(
 
 
 @pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
+@pytest.mark.parametrize("status", [CURRENTLY_ONLY, FULLY])
+def test_ret_checks_every_month_without_context(built, status):
+    """Only January has a G context. The child's benefit ends after
+    February, and the caregiver claims a disabled widow(er)'s benefit in
+    March.
+    """
+    child_rates = (750, 750, *(0,) * 10)
+    people = [
+        r.RETBeneficiary(
+            "m",
+            (
+                *(r.BenefitType.MOTHER_FATHER,) * 2,
+                *(r.BenefitType.DWB,) * 10,
+            ),
+            frozenset({1, 2, 3}),
+            (750, 750, 715, *(0,) * 9),
+            (750, 750, 1000, *(0,) * 9),
+        ),
+        r.RETBeneficiary(
+            "c",
+            (r.BenefitType.CHILD,) * 12,
+            frozenset({1, 2}),
+            child_rates,
+            child_rates,
+        ),
+    ]
+    members = [
+        g.Beneficiary("m", g.Role.MOTHER_FATHER),
+        g.Beneficiary("c", g.Role.CHILD),
+    ]
+    contexts = {1: _context(_state(status, built), members)}
+    if status is CURRENTLY_ONLY:
+        with pytest.raises(
+            g.InvalidFamilyInput,
+            match="disabled_widow requires a fully insured",
+        ):
+            _ret(people, contexts)
+        return
+    assert _paid(_ret(people, contexts)) == [
+        (1, "c", 750),
+        (1, "m", 750),
+        (2, "c", 750),
+        (2, "m", 750),
+        (3, "m", 715),
+    ]
+
+
+@pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
+@pytest.mark.parametrize("status", [CURRENTLY_ONLY, FULLY])
+@pytest.mark.parametrize("context_month", [1, 2])
+def test_ret_pays_a_disabled_child_without_context(
+    built, status, context_month
+):
+    """Only ``context_month`` has a G context. A child may claim on a worker
+    who died fully or currently insured (42 U.S.C. 402(d)(1)), and RET pays
+    the disabled child $750 in both months.
+    """
+    rates = (750, 750, *(0,) * 10)
+    child = r.RETBeneficiary(
+        "c",
+        (r.BenefitType.CDB,) * 12,
+        frozenset({1, 2}),
+        rates,
+        rates,
+    )
+    contexts = {
+        context_month: _context(
+            _state(status, built), [g.Beneficiary("c", g.Role.CHILD)]
+        )
+    }
+    assert _paid(_ret([child], contexts)) == [(1, "c", 750), (2, "c", 750)]
+
+
+@pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
 def test_ret_rate_error_after_a_missing_status_refusal(built):
     """RET holds January's refusal while it checks February's rates."""
     people = [
-        _ret_person("a", r.BenefitType.WIDOW, 1000, 1000, month=1),
-        _ret_person("b", r.BenefitType.WIDOW, 950, 1000, month=2),
+        _ret_person(
+            "a", r.BenefitType.WIDOW, 1000, 1000, month=1, fra_month=0
+        ),
+        _ret_person("b", r.BenefitType.WIDOW, 950, 1000, month=2, fra_month=0),
     ]
     contexts = {
         month: _context(
