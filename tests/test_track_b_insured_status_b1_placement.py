@@ -1581,8 +1581,9 @@ def test_a_later_agricultural_year_is_fixed_in_the_joint_search(variant):
     if variant == "plain":
         assert errs == {(3, 1), (3, 2), (3, 3)}
     assert errs
-    # Three pairs err and ten miss a prior. The remaining three dispute
-    # B.1, so the annual record keeps that refusal.
+    # Three pairs err and twelve miss a prior, two of which also dispute
+    # B.1. The last pair only disputes B.1. The annual record keeps that
+    # refusal.
     assert _outcome(person, years, options) == BEFORE_1956.value
 
 
@@ -1617,8 +1618,9 @@ def test_each_year_through_1960_is_fixed_in_the_joint_search(late):
         (3, 2),
         (3, 3),
     }
-    # Three pairs err and ten miss a prior. The remaining three dispute
-    # B.1, so the annual record keeps that refusal.
+    # Three pairs err and twelve miss a prior, two of which also dispute
+    # B.1. The last pair only disputes B.1. The annual record keeps that
+    # refusal.
     assert _outcome(person, years, options) == BEFORE_1956.value
 
 
