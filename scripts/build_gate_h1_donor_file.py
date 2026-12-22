@@ -64,14 +64,23 @@ Before it opens an input, it writes, syncs, renames and removes a small file in
 the new folder. So a disk that refuses one of these stops the run while it can
 still be repeated.
 
-The run is done when the record has its name, which it gets last. A run that
-stops on an error or an interrupt before that removes what it made, and says
-which rule failed, whether any row had been read, and what it couldn't remove.
-One that fails later leaves the three files, and says that they are complete.
+The three files get their final names last, the record's after the others'. A
+run that fails before the first of these renames starts removes what it made,
+and says which rule failed, whether any row had been read, and what it couldn't
+remove. One that fails later, if only to print its result, removes nothing and
+looks nothing up. It says that the files had begun to get their final names,
+and that they count only if the record is there and every hash in it matches.
+
+A failure says that rows had been read once the script has asked a file for its
+first line after the header, so at times when no row had come yet. The script
+takes that back only if the file ends without a row and no file before it had
+one. The sentence goes to standard error, or else to standard output.
+
 The first interrupt stops the run, and any later one is ignored. So is any that
-comes once the run has failed or has its result to print. One that comes before
-the run starts ends in Python's own message. A run that the system kills can
-leave files behind.
+comes once the run has failed or has its result to print. One that comes while
+Python is cleaning up an object can be lost. The run then goes on, and ignores
+the later ones too. One that comes before the run starts ends in Python's own
+message. A run that the system kills can leave files behind.
 
     python scripts/build_gate_h1_donor_file.py --epuf-dir DIR --out-dir DIR
 
@@ -199,6 +208,8 @@ class Progress:
 
     ending = NOT_OPENED
     out_dir: Path | None = None
+    #: Whether a file may have its final name, so that a failure removes none.
+    names_begun = False
     #: Whether the run has failed or is done, so that no interrupt counts.
     over = False
 
@@ -466,17 +477,20 @@ def read_rows(
     unreadable = f"{name} could not be read."
     with file_errors_say(unreadable), open(path, "rb") as lines:
         _, line_number = read_header(lines, digest, name)
+        # From here on a failure can come with a row in hand.
+        before, progress.ending = progress.ending, ROWS_READ
         for line in lines:
             line_number += 1
             digest.update(line)
             if is_blank(line):
                 continue
-            progress.ending = ROWS_READ
             row_count += 1
             fields = line.rstrip(b"\r\n").split(b",")
             if len(fields) not in ROW_FIELDS[name]:
                 refuse("A row has a wrong number of fields", name, line_number)
             yield line_number, fields
+        if not row_count:
+            progress.ending = before
     if digest.hexdigest() != pinned_sha256:
         raise Refusal(f"{name} changed while the script read it.")
     if row_count != pinned_rows:
@@ -635,6 +649,7 @@ def publish(
     versions: Mapping[str, DonorVersion],
     input_sha256: Mapping[str, str],
     commit: str,
+    progress: Progress,
 ) -> list[str]:
     """Write all three files, then give them their names, the record last.
 
@@ -656,6 +671,7 @@ def publish(
     }
     text = json.dumps(record, indent=2, sort_keys=True) + "\n"
     write_partial(out_dir, RECORD, text.encode("ascii"))
+    progress.names_begun = True
     for name in (*versions, RECORD):
         os.replace(out_dir / (name + PARTIAL), out_dir / name)
     return [
@@ -755,7 +771,7 @@ def build(
         FULL_VERSION: full,
     }
     with file_errors_say("The output could not be written."):
-        return publish(out_dir, versions, input_sha256, commit)
+        return publish(out_dir, versions, input_sha256, commit, progress)
 
 
 def what_failed(error: BaseException) -> str:
@@ -779,23 +795,27 @@ def what_failed(error: BaseException) -> str:
 def end_failed_run(sentence: str, progress: Progress) -> str:
     """Remove what a failed run made, and return what to print.
 
-    Once the record has its name the run is done, and its files stay.
+    Once a file may have its final name, nothing is removed or looked up.
     """
-    out_dir, left = progress.out_dir, ""
-    if out_dir is not None and os.path.lexists(out_dir / RECORD):
-        sentence = "The three files are complete, but the run then failed."
-    elif out_dir is not None:
-        left = remove_output(out_dir)
+    left = ""
+    if progress.names_begun:
+        sentence = (
+            "The files had begun to get their final names, and they count "
+            "only if the record is there and every hash in it matches."
+        )
+    elif progress.out_dir is not None:
+        left = remove_output(progress.out_dir)
     return f"{sentence} {progress.ending}\n{left}".rstrip()
 
 
 def print_failure(text: str) -> None:
-    """Print a text on standard error, if it can be printed at all."""
-    with contextlib.suppress(Exception):
-        sys.stderr.write(text + "\n")
+    """Print a text on standard error, or on standard output if that fails."""
     for stream in (sys.stderr, sys.stdout):
         try:
+            if text:
+                stream.write(text + "\n")
             stream.flush()
+            text = ""
         except (Exception, KeyboardInterrupt):
             # Python would flush it again as it exits, unless it is closed.
             with contextlib.suppress(Exception, KeyboardInterrupt):

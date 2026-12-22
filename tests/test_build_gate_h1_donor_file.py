@@ -83,8 +83,11 @@ ODD_LAYOUT = "has a quote or a line end in a place the script doesn't read."
 INTERRUPTED = "The run was interrupted."
 NO_MEMORY = "The run ran out of memory."
 NOT_WRITTEN = "The output could not be written."
-#: What it says once the record has its name.
-COMPLETE = "The three files are complete, but the run then failed."
+#: What it says of any failure once the files begin to get their final names.
+NAMES_BEGUN = (
+    "The files had begun to get their final names, and they count only if the "
+    "record is there and every hash in it matches."
+)
 
 
 # --------------------------------------------------------------------------
@@ -1671,6 +1674,34 @@ def test_input_that_cannot_be_read(
     )
 
 
+class NoHeader(Spy):
+    """A file handle whose first line can't be read."""
+
+    def readline(self, *limit: int) -> bytes:
+        raise OSError(errno.EIO, "an invented disk error")
+
+
+@pytest.mark.parametrize(
+    "name, ending", [(DEMOGRAPHIC, NO_ROW), (ANNUAL, ROWS_READ)]
+)
+def test_header_that_cannot_be_read_again(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, name: str, ending: str
+) -> None:
+    """The script hasn't asked this file for a row yet."""
+    inputs = bench.write(make_town())
+    patch_open(
+        monkeypatch,
+        lambda path, mode, times: (
+            (lambda handle: NoHeader(handle, []))
+            if Path(path).name == name and times == 2
+            else None
+        ),
+    )
+    bench.assert_refused(
+        bench.run(inputs), f"{name} could not be read. {ending}"
+    )
+
+
 class FullDisk(Spy):
     """A file handle that writes half of what it gets, then fails."""
 
@@ -1747,33 +1778,17 @@ class Stopped(Spy):
         raise error
 
 
-@pytest.mark.parametrize(
-    "error, sentence",
-    [
-        (KeyboardInterrupt(), "The run was interrupted."),
-        (OSError("12345678"), "{} could not be read."),
-    ],
-)
-@pytest.mark.parametrize(
-    "name, lines, ending",
-    [
-        (DEMOGRAPHIC, [], NO_ROW),
-        (DEMOGRAPHIC, [b"\n", b" \t\r\n"], NO_ROW),
-        (DEMOGRAPHIC, [b"\n", b"7,1950,1,39,8,4\n"], ROWS_READ),
-        (ANNUAL, [], ROWS_READ),
-        (ANNUAL, None, ROWS_READ),
-    ],
-)
-def test_failure_after_so_many_lines(
+def stop_after(
     bench: Bench,
     monkeypatch: pytest.MonkeyPatch,
     name: str,
     lines: list[bytes] | None,
-    ending: str,
     error: BaseException,
-    sentence: str,
-) -> None:
-    """Right after the header, among blank lines, or once a row is there."""
+) -> Outcome:
+    """Run with an error after these lines of a file, or after 29 of its own.
+
+    The lines come after the file's header.
+    """
     inputs = bench.write(make_town())
     if lines is None:
         content = (inputs.folder / name).read_bytes()
@@ -1786,53 +1801,214 @@ def test_failure_after_so_many_lines(
             else None
         ),
     )
+    return bench.run(inputs)
+
+
+#: An error as the script reads a line, and what it says of it.
+LINE_ERRORS = [
+    (KeyboardInterrupt(), INTERRUPTED),
+    (MemoryError(), NO_MEMORY),
+    (OSError("12345678"), "{} could not be read."),
+]
+
+
+@pytest.mark.parametrize("error, sentence", LINE_ERRORS)
+@pytest.mark.parametrize(
+    "name, lines",
+    [
+        (DEMOGRAPHIC, [b"\n", b"7,1950,1,39,8,4\n"]),
+        (ANNUAL, []),
+        (ANNUAL, None),
+    ],
+)
+def test_failure_after_so_many_lines(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    lines: list[bytes] | None,
+    error: BaseException,
+    sentence: str,
+) -> None:
+    """A row was there, of this file or of the one before it."""
     bench.assert_refused(
-        bench.run(inputs), f"{sentence.format(name)} {ending}"
+        stop_after(bench, monkeypatch, name, lines, error),
+        f"{sentence.format(name)} {ROWS_READ}",
     )
 
 
-def test_a_header_and_blank_lines_alone(bench: Bench) -> None:
+@pytest.mark.parametrize("error, sentence", LINE_ERRORS)
+@pytest.mark.parametrize("lines", [[], [b"\n", b" \t\r\n"]])
+def test_failure_as_the_first_row_is_awaited(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    lines: list[bytes],
+    error: BaseException,
+    sentence: str,
+) -> None:
+    """The error can come with the row in hand, so the script assumes it."""
+    bench.assert_refused(
+        stop_after(bench, monkeypatch, DEMOGRAPHIC, lines, error),
+        f"{sentence.format(DEMOGRAPHIC)} {ROWS_READ}",
+    )
+
+
+@pytest.mark.parametrize("error, sentence", LINE_ERRORS[:2])
+@pytest.mark.parametrize("name", [DEMOGRAPHIC, ANNUAL])
+def test_failure_with_the_first_row_just_in_hand(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    error: BaseException,
+    sentence: str,
+) -> None:
+    """It comes before the script has looked at the line at all.
+
+    The annual file's first row is the first of the run here, because the
+    demographic file has none.
+    """
+    town = make_town()
+    if name == ANNUAL:
+        town = town._replace(demographic=[])
+    inputs = bench.write(town)
+    is_blank, seen = donor.is_blank, []
+
+    def failing(line: bytes) -> bool:
+        if line[:1].isdigit():
+            seen.append(line)
+            raise error
+        return is_blank(line)
+
+    monkeypatch.setattr(donor, "is_blank", failing)
+    outcome = bench.run(inputs)
+    assert seen == [
+        (inputs.folder / name).read_bytes().split(b"\n")[1] + b"\n"
+    ]
+    bench.assert_refused(outcome, f"{sentence} {ROWS_READ}")
+
+
+@pytest.mark.parametrize("rows", [b"", b"\n \t\r\n  "])
+@pytest.mark.parametrize(
+    "name, ending", [(DEMOGRAPHIC, NO_ROW), (ANNUAL, ROWS_READ)]
+)
+def test_a_header_and_blank_lines_alone(
+    bench: Bench, name: str, ending: str, rows: bytes
+) -> None:
+    """No row of the file was read. The file before it can have had some."""
     inputs = write_one_changed(
-        bench,
-        DEMOGRAPHIC,
-        lambda content: with_rows(content, lambda rows: b"\n \t\r\n  "),
+        bench, name, lambda content: with_rows(content, lambda _: rows)
     )
     bench.assert_refused(
         bench.run(inputs),
-        f"{DEMOGRAPHIC} does not have the pinned number of rows. {NO_ROW}",
+        f"{name} does not have the pinned number of rows. {ending}",
     )
 
 
-@pytest.mark.parametrize(
-    "error, sentence",
-    [
-        (KeyboardInterrupt(), "The run was interrupted."),
-        (MemoryError(), "The run ran out of memory."),
-        (OSError("12345678"), "The output could not be written."),
-        (KeyError("12345678"), "The run met an error that no rule names."),
-    ],
-)
+ANY_ERRORS = [
+    (KeyboardInterrupt(), INTERRUPTED),
+    (MemoryError(), NO_MEMORY),
+    (OSError("12345678"), NOT_WRITTEN),
+    (KeyError("12345678"), "The run met an error that no rule names."),
+]
+
+
+@pytest.mark.parametrize("error, sentence", ANY_ERRORS)
+def test_failure_before_the_files_get_their_names(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    error: BaseException,
+    sentence: str,
+) -> None:
+    """The three files are whole, and none has its final name yet."""
+    inputs = bench.write(make_town())
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", failing_sync(error))
+        outcome = bench.run(inputs)
+    bench.assert_refused(outcome, f"{sentence} {ROWS_READ}")
+
+
+@pytest.mark.parametrize("error", [error for error, _ in ANY_ERRORS])
 @pytest.mark.parametrize("renames", [0, 1, 2, 3])
 def test_failure_while_the_files_get_their_names(
     bench: Bench,
     monkeypatch: pytest.MonkeyPatch,
     renames: int,
     error: BaseException,
-    sentence: str,
 ) -> None:
-    """It comes before the first rename, or right after one of the three."""
+    """It comes at the first rename, or right after one of the three.
+
+    No file can be looked up from then on. The script neither tries that nor
+    calls anything that removes a file or a folder.
+    """
     inputs = bench.write(make_town())
+    touched = []
     with monkeypatch.context() as patch:
-        patch.setattr(os, "replace", failing_replace(renames, error))
+        patch.setattr(
+            os,
+            "replace",
+            failing_replace(
+                renames, error, lambda: note_each_touch(patch, touched)
+            ),
+        )
         outcome = bench.run(inputs)
-    if renames == 3:
-        assert_complete(bench, outcome, inputs)
-    else:
-        bench.assert_refused(outcome, f"{sentence} {ROWS_READ}")
+    assert touched == []
+    assert_kept(bench, outcome, inputs, renames)
+
+
+def note_each_touch(patch: pytest.MonkeyPatch, touched: list[str]) -> None:
+    """Note each look-up and each removal. The look-ups fail."""
+
+    def failing(name: str) -> Callable:
+        def look_up(*_, **__) -> None:
+            touched.append(name)
+            raise OSError(errno.EIO, "an invented disk error")
+
+        return look_up
+
+    def noted(name: str, remove: Callable) -> Callable:
+        def removal(*arguments, **options) -> None:
+            touched.append(name)
+            remove(*arguments, **options)
+
+        return removal
+
+    # ``os.path`` and ``Path`` look files up through these.
+    for name in ("stat", "lstat", "listdir", "scandir"):
+        patch.setattr(os, name, failing(name))
+    for place, names in (
+        (os, ("remove", "unlink", "rmdir", "removedirs")),
+        (Path, ("unlink", "rmdir")),
+        (shutil, ("rmtree",)),
+    ):
+        for name in names:
+            patch.setattr(place, name, noted(name, getattr(place, name)))
+
+
+def failing_sync(
+    error: BaseException | None = None,
+    prepare: Callable[[], object] = lambda: None,
+) -> Callable:
+    """An ``os.fsync`` that fails once the third file is on the disk.
+
+    That is the last step before the first file gets its final name. The first
+    sync is that of the small file that tries the folder.
+    """
+    synced = []
+    sync = os.fsync
+
+    def failing(descriptor):
+        sync(descriptor)
+        synced.append(descriptor)
+        if len(synced) == 4:
+            prepare()
+            raise error or MemoryError
+
+    return failing
 
 
 def failing_replace(
-    renames: int = 2, error: BaseException | None = None
+    renames: int = 2,
+    error: BaseException | None = None,
+    prepare: Callable[[], object] = lambda: None,
 ) -> Callable:
     """An ``os.replace`` that fails once so many files have final names."""
     renamed = []
@@ -1846,22 +2022,32 @@ def failing_replace(
             replace(source, target)
             renamed.append(target)
         if len(renamed) == renames:
+            prepare()
             raise error or MemoryError
 
     return failing
 
 
-def assert_complete(bench: Bench, outcome: Outcome, inputs: Inputs) -> None:
-    """The run failed once it was done, and the three files are right."""
-    assert outcome == Outcome(1, "", f"{COMPLETE} {ROWS_READ}\n")
-    assert_equals_the_repositorys(bench.out_dir, inputs)
-    record = json.loads((bench.out_dir / RECORD).read_text())
-    assert {path.name for path in bench.out_dir.iterdir()} == {
-        *record["versions"],
-        RECORD,
-    }
-    for name, version in record["versions"].items():
-        assert version["sha256"] == sha256_of(bench, name)
+def names_after(renames: int) -> list[str]:
+    """What is in the output folder once so many files have final names."""
+    names = [EARLY, FULL, RECORD]
+    partial = [f"{name}.partial" for name in names[renames:]]
+    return sorted([*names[:renames], *partial])
+
+
+def assert_kept(
+    bench: Bench, outcome: Outcome, inputs: Inputs, renames: int
+) -> None:
+    """The run failed after so many renames, and all its files are there."""
+    assert outcome == Outcome(1, "", f"{NAMES_BEGUN} {ROWS_READ}\n")
+    assert sorted(os.listdir(bench.out_dir)) == names_after(renames)
+    # They are the files of a run that nothing stops.
+    good = bench.folder / "good"
+    assert bench.run(inputs, good).code == 0
+    assert_equals_the_repositorys(good, inputs)
+    for path in bench.out_dir.iterdir():
+        whole = good / path.name.removesuffix(".partial")
+        assert path.read_bytes() == whole.read_bytes()
 
 
 class BadStream(io.StringIO):
@@ -1879,7 +2065,7 @@ class BadStream(io.StringIO):
             raise self.failing[1]
 
 
-@pytest.mark.parametrize("renames", [2, 3])
+@pytest.mark.parametrize("renames", [None, 2, 3])
 @pytest.mark.parametrize(
     "error", [BrokenPipeError(), KeyboardInterrupt(), ValueError("12345678")]
 )
@@ -1889,21 +2075,23 @@ def test_result_that_cannot_be_printed(
     monkeypatch: pytest.MonkeyPatch,
     failing: str,
     error: BaseException,
-    renames: int,
+    renames: int | None,
 ) -> None:
-    """The files stay, unless the run failed before the third rename too."""
+    """The run gets that far, or fails before the renames or after two."""
     inputs = bench.write(make_town())
     stream = BadStream()
     stream.failing = failing, error
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", stream)
-        if renames == 2:
+        if renames is None:
+            patch.setattr(os, "fsync", failing_sync())
+        elif renames == 2:
             patch.setattr(os, "replace", failing_replace())
         outcome = bench.run(inputs)
-    if renames == 3:
-        assert_complete(bench, outcome, inputs)
-    else:
+    if renames is None:
         bench.assert_refused(outcome, f"{NO_MEMORY} {ROWS_READ}")
+    else:
+        assert_kept(bench, outcome, inputs, renames)
     # Python flushes an open stream again as it exits.
     assert stream.closed == (failing == "flush")
 
@@ -1946,25 +2134,26 @@ def run_as_a_command(
     )
 
 
-def run_and_stop(renames: int, **options) -> int:
-    """In a child: interrupt the script after so many renames, if not 3."""
-    if renames != 3:
+def run_and_stop(renames: int | None, **options) -> int:
+    """In a child: interrupt the script after so many renames, if not 3.
+
+    None stands for the last step before the first of them.
+    """
+    if renames is None:
+        os.fsync = failing_sync(KeyboardInterrupt())
+    elif renames != 3:
         os.replace = failing_replace(renames, KeyboardInterrupt())
     return run_as_a_command(**options)
 
 
-@pytest.mark.parametrize("renames", [2, 3])
-@pytest.mark.parametrize(
-    "closed", ["1>&-", "1>&3", "1>&- 2>&-", "1>&3 2>&3", "1>&3 2>&-"]
-)
-def test_closed_output_of_a_real_command(
-    bench: Bench, closed: str, renames: int
-) -> None:
-    """Descriptor 3 is a pipe that nobody reads.
+def run_with_closed_output(
+    bench: Bench, inputs: Inputs, closed: str, renames: int | None
+) -> Outcome:
+    """Stop a real command whose output is closed as the shell is told.
 
-    Bash reads a descriptor number of two digits; some other shells don't.
+    Descriptor 3 is a pipe that nobody reads. Bash reads a descriptor number
+    of two digits; some other shells don't.
     """
-    inputs = bench.write(make_town())
     reader, writer = os.pipe()
     os.close(reader)
     command = [
@@ -1977,19 +2166,42 @@ def test_closed_output_of_a_real_command(
         )
     finally:
         os.close(writer)
-    outcome = Outcome(child.returncode, child.stdout, child.stderr)
-    if "2>" in closed:
-        assert outcome == Outcome(1, "", "")
-    if renames == 3:
-        said = f"{COMPLETE} {ROWS_READ}\n"
-        if "2>" not in closed:
-            assert outcome.err == said
-        assert_complete(bench, outcome._replace(err=said), inputs)
-    else:
-        if "2>" not in closed:
-            said = f"{INTERRUPTED} {ROWS_READ}\n"
-            assert outcome == Outcome(1, "", said)
+    return Outcome(child.returncode, child.stdout, child.stderr)
+
+
+@pytest.mark.parametrize("renames", [None, 2, 3])
+@pytest.mark.parametrize(
+    "closed", ["1>&-", "1>&3", "1>&- 2>&-", "1>&3 2>&3", "1>&3 2>&-"]
+)
+def test_closed_output_of_a_real_command(
+    bench: Bench, closed: str, renames: int | None
+) -> None:
+    inputs = bench.write(make_town())
+    outcome = run_with_closed_output(bench, inputs, closed, renames)
+    sentence = INTERRUPTED if renames is None else NAMES_BEGUN
+    said = f"{sentence} {ROWS_READ}\n"
+    assert outcome == Outcome(1, "", "" if "2>" in closed else said)
+    if renames is None:
         assert not bench.out_dir.exists()
+    else:
+        assert_kept(bench, outcome._replace(err=said), inputs, renames)
+
+
+@pytest.mark.parametrize("renames", [None, 2])
+@pytest.mark.parametrize("closed", ["2>&-", "2>&3"])
+def test_closed_standard_error_alone(
+    bench: Bench, closed: str, renames: int | None
+) -> None:
+    """The sentence is on standard output instead, and once."""
+    inputs = bench.write(make_town())
+    outcome = run_with_closed_output(bench, inputs, closed, renames)
+    sentence = INTERRUPTED if renames is None else NAMES_BEGUN
+    said = f"{sentence} {ROWS_READ}\n"
+    assert outcome == Outcome(1, said, "")
+    if renames is None:
+        assert not bench.out_dir.exists()
+    else:
+        assert_kept(bench, Outcome(1, "", said), inputs, renames)
 
 
 # --------------------------------------------------------------------------
@@ -2000,23 +2212,24 @@ def interrupt(*_: object) -> None:
     signal.raise_signal(signal.SIGINT)
 
 
-def stopped_run(first: str, place: int, **options) -> tuple[list, bool]:
-    """In a child: fail at a rename, then interrupt at each later line.
+def stopped_run(
+    first: str, renames: int | None, place: int, **options
+) -> tuple[list, bool]:
+    """In a child: fail at one step, then interrupt at each later line.
 
-    The first interrupt comes so many of the script's lines after the failure.
-    Returns the exit code or None, what was printed and whether the folder is
-    left, and then whether the run got as far as the first interrupt.
+    The step is the one that :func:`run_and_stop` takes for ``renames``. The
+    first interrupt comes so many of the script's lines after the failure.
+    Returns the exit code or None, what was printed and the names in the
+    folder, or None if it is gone, and then whether the run got as far as the
+    first interrupt.
     """
     failed, lines = [], []
-    replace, said = os.replace, io.StringIO()
+    sync, replace, said = os.fsync, os.replace, io.StringIO()
 
-    def failing(source, target):
-        if str(target).endswith(".partial"):
-            return replace(source, target)
-        failed.append(target)
+    def fail() -> None:
+        failed.append(first)
         if first == "interrupt":
             interrupt()
-        raise MemoryError
 
     def trace(frame, event, _):
         if frame.f_code.co_filename != donor.__file__:
@@ -2029,7 +2242,10 @@ def stopped_run(first: str, place: int, **options) -> tuple[list, bool]:
 
     code = None
     signal.signal(signal.SIGINT, signal.default_int_handler)
-    os.replace = failing
+    if renames is None:
+        os.fsync = failing_sync(prepare=fail)
+    else:
+        os.replace = failing_replace(renames, prepare=fail)
     sys.settrace(trace)
     try:
         with contextlib.redirect_stderr(said):
@@ -2038,18 +2254,21 @@ def stopped_run(first: str, place: int, **options) -> tuple[list, bool]:
         pass
     finally:
         sys.settrace(None)
-        os.replace = replace
-    left = os.path.lexists(options["out_dir"])
-    return [code, said.getvalue(), left], len(lines) > place
+        os.fsync, os.replace = sync, replace
+    left = Path(options["out_dir"])
+    names = sorted(os.listdir(left)) if left.exists() else None
+    return [code, said.getvalue(), names], len(lines) > place
 
 
-def stop_at_every_line(first: str, out_dir: str, **options) -> None:
+def stop_at_every_line(
+    first: str, renames: int | None, out_dir: str, **options
+) -> None:
     """In a child: do that for every place. Print each different ending."""
     donor.clean_commit = lambda repository: "0" * 40
     endings = []
     for place in range(1_000):
         ending, reached = stopped_run(
-            first, place, out_dir=f"{out_dir} {place}", **options
+            first, renames, place, out_dir=f"{out_dir} {place}", **options
         )
         if not reached:
             break
@@ -2066,17 +2285,23 @@ def stop_at_every_line(first: str, out_dir: str, **options) -> None:
         ("memory", [INTERRUPTED, NO_MEMORY]),
     ],
 )
+@pytest.mark.parametrize("renames", [None, 1])
 def test_interrupts_at_every_line_after_a_failure(
-    bench: Bench, first: str, sentences: list[str]
+    bench: Bench, renames: int | None, first: str, sentences: list[str]
 ) -> None:
     inputs = bench.write(make_town())
-    command = child_command("stop_at_every_line", bench, inputs, first=first)
+    command = child_command(
+        "stop_at_every_line", bench, inputs, first=first, renames=renames
+    )
     child = subprocess.run(command, capture_output=True, text=True)
     assert (child.returncode, child.stderr) == (0, "")
     places, endings = json.loads(child.stdout)
     assert places > 20
+    left = None
+    if renames is not None:
+        sentences, left = [NAMES_BEGUN], names_after(renames)
     assert endings == [
-        [1, f"{sentence} {ROWS_READ}\n", False] for sentence in sentences
+        [1, f"{sentence} {ROWS_READ}\n", left] for sentence in sentences
     ]
 
 
@@ -2210,11 +2435,11 @@ def test_failure_right_after_a_member_of_an_archive_is_opened(
 @pytest.mark.parametrize(
     "stuck, there",
     [
-        ([EARLY], f"still holds {EARLY}."),
+        ([f"{EARLY}.partial"], f"still holds {EARLY}.partial."),
         ([f"{RECORD}.partial"], f"still holds {RECORD}.partial."),
         (
-            [f"{RECORD}.partial", FULL, EARLY],
-            f"still holds {EARLY}, {FULL}, {RECORD}.partial.",
+            [f"{name}.partial" for name in (RECORD, FULL, EARLY)],
+            f"still holds {EARLY}.partial, {FULL}.partial, {RECORD}.partial.",
         ),
         (["out"], "is still there."),
     ],
@@ -2227,7 +2452,6 @@ def test_output_that_cannot_be_removed(
 ) -> None:
     inputs = bench.write(make_town())
     with monkeypatch.context() as patch:
-        patch.setattr(os, "replace", failing_replace())
         refuse_removal(patch, stuck, PermissionError(), 10**6)
         outcome = bench.run(inputs)
     said = f"{NO_MEMORY} {ROWS_READ}\nThe output folder {there}\n"
@@ -2242,7 +2466,10 @@ def refuse_removal(
     error: BaseException,
     times: int,
 ) -> None:
-    """The first tries to remove each of these files or folders fail."""
+    """Fail a run that cleans up, and its first tries to remove each of these.
+
+    The small file that tries the folder can still be removed.
+    """
     tries = []
 
     def failing(remove: Callable) -> Callable:
@@ -2254,18 +2481,23 @@ def refuse_removal(
 
         return method
 
-    patch.setattr(Path, "unlink", failing(Path.unlink))
-    patch.setattr(Path, "rmdir", failing(Path.rmdir))
+    def prepare() -> None:
+        patch.setattr(Path, "unlink", failing(Path.unlink))
+        patch.setattr(Path, "rmdir", failing(Path.rmdir))
+
+    patch.setattr(os, "fsync", failing_sync(prepare=prepare))
 
 
-@pytest.mark.parametrize("name", [EARLY, FULL, f"{RECORD}.partial", "out"])
+@pytest.mark.parametrize(
+    "name",
+    [*(f"{name}.partial" for name in (EARLY, FULL, RECORD)), "out"],
+)
 def test_interrupt_of_a_removal(
     bench: Bench, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     """It comes from a caller's own handler, which the script leaves be."""
     inputs = bench.write(make_town())
     with monkeypatch.context() as patch:
-        patch.setattr(os, "replace", failing_replace())
         refuse_removal(patch, [name], KeyboardInterrupt(), 1)
         outcome = bench.run(inputs)
     bench.assert_refused(outcome, f"{NO_MEMORY} {ROWS_READ}")
@@ -2286,7 +2518,7 @@ def test_interrupt_between_the_steps_of_a_failure(
         return step(*arguments)
 
     monkeypatch.setattr(donor, name, interrupted_once)
-    monkeypatch.setattr(os, "replace", failing_replace())
+    monkeypatch.setattr(os, "fsync", failing_sync())
     outcome = bench.run(inputs)
     assert len(calls) == 2
     bench.assert_refused(outcome, f"{NO_MEMORY} {ROWS_READ}")
@@ -2867,6 +3099,44 @@ def test_how_many_rows_pandas_reads_at_a_time(columns: int) -> None:
         values = pd.read_csv(file)["a"]
     texts = [isinstance(value, str) for value in values]
     assert texts == [True] * PIECE + [False]
+
+
+@pytest.mark.parametrize("name", [DEMOGRAPHIC, ANNUAL])
+@pytest.mark.parametrize("step", [-2, -1, 0, 1])
+def test_a_field_too_many_where_pandas_starts_a_new_piece(
+    bench: Bench, name: str, step: int
+) -> None:
+    """Some versions of pandas drop it from a piece's first row.
+
+    The script refuses it there too, as it does on the rows round that one.
+    """
+    place, count = PIECE + step, PIECE + 10
+    people = range(1, 1 + (count if name == DEMOGRAPHIC else count // 56 + 1))
+    demographic = [[str(who), "1950", "1", "39", "8", "4"] for who in people]
+    pairs = product(people, range(1951, 2007))
+    annual = [
+        [str(who), str(year), "7", "4"]
+        for who, year in islice(pairs, 56 if name == DEMOGRAPHIC else count)
+    ]
+    town = Town(demographic, annual, [], [])
+    plain = bench.write(town, "plain")
+    rows = demographic if name == DEMOGRAPHIC else annual
+    assert len(rows) == count
+    rows[place].append("4")
+    inputs = bench.write(town)
+    bench.assert_refused(
+        bench.run(inputs),
+        f"A row has a wrong number of fields ({name}, line {place + 2}). "
+        f"{ROWS_READ}",
+    )
+    try:
+        theirs = repository_arrays(inputs)
+    except ValueError:
+        # The repository's reader refuses the file as well.
+        return
+    assert step == 0
+    for field, values in repository_arrays(plain).items():
+        np.testing.assert_array_equal(theirs[field], values, field)
 
 
 def test_spellings_in_two_pieces_of_a_file(bench: Bench) -> None:
