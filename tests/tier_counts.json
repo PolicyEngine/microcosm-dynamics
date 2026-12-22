@@ -250,7 +250,7 @@
     "tests/ss/test_cross_engine.py": {"oracle_policyengine": 11},
     "tests/ss/test_delayed_credit_statute.py": {"unit": 536},
     "tests/ss/test_statutory_aime.py": {"unit": 40},
-    "tests/starting_stock/test_assembly.py": {"unit": 103},
+    "tests/starting_stock/test_assembly.py": {"unit": 108},
     "tests/starting_stock/test_assembly_properties.py": {"unit": 11},
     "tests/starting_stock/test_import_guard.py": {"unit": 3},
     "tests/starting_stock/test_pia.py": {"unit": 183},

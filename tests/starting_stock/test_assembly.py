@@ -291,14 +291,12 @@ def _check_clean(error):
     assert "876543" not in "".join(traceback.format_exception(error))
 
 
-def _check_error(people, params, step, count=1, **options):
+def _check_error(people, params, message, **options):
     with pytest.raises(StockAssemblyError) as caught:
         assemble(people, params, **options)
     error = caught.value
-    assert step in str(error)
-    assert str(error).endswith(
-        f"for {count} rows" if count != 1 else "for 1 row"
-    )
+    # The whole message, so that it can name no other step or column.
+    assert str(error) == message
     assert "876543" not in str(error)
     _check_clean(error)
 
@@ -320,19 +318,23 @@ def _check_error(people, params, step, count=1, **options):
 )
 def test_missing_column(people, invented_ssa_parameters, column):
     _check_error(
-        people.drop(columns=column), invented_ssa_parameters, column, 6
+        people.drop(columns=column),
+        invented_ssa_parameters,
+        f"missing {column} for 6 rows",
     )
 
 
 def test_duplicate_id(people, invented_ssa_parameters):
     people.loc[[1, 4], "person_id"] = 876543
-    _check_error(people, invented_ssa_parameters, "duplicate person_id", 2)
+    _check_error(
+        people, invented_ssa_parameters, "duplicate person_id for 2 rows"
+    )
 
 
 @pytest.mark.parametrize("value", [34.876543, np.inf, np.nan])
 def test_bad_age(people, invented_ssa_parameters, value):
     people.loc[[0, 1, 2], "age"] = value
-    _check_error(people, invented_ssa_parameters, "age", 3)
+    _check_error(people, invented_ssa_parameters, "age failed for 3 rows")
 
 
 @pytest.mark.parametrize("column", ANNUAL)
@@ -341,7 +343,7 @@ def test_bad_age(people, invented_ssa_parameters, value):
 )
 def test_bad_amount(people, invented_ssa_parameters, column, value):
     people.loc[1, column] = value
-    _check_error(people, invented_ssa_parameters, column)
+    _check_error(people, invented_ssa_parameters, f"{column} failed for 1 row")
 
 
 def test_inferred_pia_out_of_domain(people, invented_ssa_parameters):
@@ -349,18 +351,23 @@ def test_inferred_pia_out_of_domain(people, invented_ssa_parameters):
     _check_error(
         people,
         invented_ssa_parameters,
-        "worker PIA",
+        "worker PIA failed for 1 row",
         award_shares=_claim_at(64),
     )
 
 
 def test_missing_cola(people, invented_ssa_parameters):
-    _check_error(people, invented_ssa_parameters, "worker PIA", cola_rates={})
+    _check_error(
+        people,
+        invented_ssa_parameters,
+        "worker PIA failed for 1 row",
+        cola_rates={},
+    )
 
 
 def test_schedule_failure(people, invented_ssa_parameters):
     params = replace(invented_ssa_parameters, fra_months_by_birth_year=[])
-    _check_error(people, params, "worker PIA")
+    _check_error(people, params, "worker PIA failed for 1 row")
 
 
 def test_award_lookup_failure(people, invented_ssa_parameters):
@@ -369,7 +376,10 @@ def test_award_lookup_failure(people, invented_ssa_parameters):
     people.loc[:1, "is_female"] = True
     people.loc[:1, ANNUAL[0]] = 876543
     _check_error(
-        people, invented_ssa_parameters, "worker PIA", 2, award_shares=awards
+        people,
+        invented_ssa_parameters,
+        "worker PIA failed for 2 rows",
+        award_shares=awards,
     )
     assert awards.call_count == 1
 
@@ -377,13 +387,18 @@ def test_award_lookup_failure(people, invented_ssa_parameters):
 def test_age_lookup_failure(people, invented_ssa_parameters):
     ages = Mock(side_effect=RuntimeError("876543"))
     _check_error(
-        people, invented_ssa_parameters, "single_year_age", age_shares=ages
+        people,
+        invented_ssa_parameters,
+        "single_year_age failed for 1 row",
+        age_shares=ages,
     )
 
 
 def test_bad_reason(people, invented_ssa_parameters):
     people["cps_ss_reason_2"] = [None, 1, 3, 5, 6, 7]
-    _check_error(people, invented_ssa_parameters, "limit flags")
+    _check_error(
+        people, invented_ssa_parameters, "limit flags failed for 1 row"
+    )
 
 
 def test_pandas_failure(people, invented_ssa_parameters, monkeypatch):
@@ -391,7 +406,9 @@ def test_pandas_failure(people, invented_ssa_parameters, monkeypatch):
         raise KeyError("876543")
 
     monkeypatch.setattr(pd.Series, "isin", fail)
-    _check_error(people, invented_ssa_parameters, "linked worker", 6)
+    _check_error(
+        people, invented_ssa_parameters, "linked worker failed for 6 rows"
+    )
 
 
 def test_numpy_failure(people, invented_ssa_parameters):
@@ -400,7 +417,10 @@ def test_numpy_failure(people, invented_ssa_parameters):
             np.divide(876543.0, 0.0)
 
     _check_error(
-        people, invented_ssa_parameters, "worker PIA", award_shares=fail
+        people,
+        invented_ssa_parameters,
+        "worker PIA failed for 1 row",
+        award_shares=fail,
     )
 
 
@@ -410,19 +430,24 @@ def test_numpy_failure(people, invented_ssa_parameters):
 def test_fractional_integer_field(people, invented_ssa_parameters, column):
     people[column] = people[column].astype("float64")
     people.loc[0, column] = 876543.25
-    _check_error(people, invented_ssa_parameters, column)
+    _check_error(people, invented_ssa_parameters, f"{column} failed for 1 row")
 
 
 @pytest.mark.parametrize("argument", ["payment_year", "seed"])
 def test_fractional_argument(people, invented_ssa_parameters, argument):
     _check_error(
-        people, invented_ssa_parameters, argument, 6, **{argument: 876543.25}
+        people,
+        invented_ssa_parameters,
+        f"{argument} failed for 6 rows",
+        **{argument: 876543.25},
     )
 
 
 def test_weight_conversion_failure(people, invented_ssa_parameters):
     people["person_weight"] = "invalid 876543"
-    _check_error(people, invented_ssa_parameters, "person_weight", 6)
+    _check_error(
+        people, invented_ssa_parameters, "person_weight failed for 6 rows"
+    )
 
 
 @pytest.mark.parametrize(
@@ -493,7 +518,9 @@ def test_rows_failing_at_different_steps(people, invented_ssa_parameters):
 
 def test_weight_sum_overflow(people, invented_ssa_parameters):
     people["person_weight"] = 1e308
-    _check_error(people, invented_ssa_parameters, "limit counts failed", 6)
+    _check_error(
+        people, invented_ssa_parameters, "limit counts failed for 6 rows"
+    )
 
 
 @pytest.mark.parametrize(
@@ -555,6 +582,35 @@ def test_ends_of_amount_domain(
         forward()
 
 
+def test_negative_colas(people, invented_ssa_parameters):
+    """INVENTED COLAs below zero put the older PIA above the newer one."""
+    table = people.iloc[[0]].copy()
+    table[ANNUAL[0]] = 12_000
+    cola_rates = {year: -0.0749 for year in range(2019, 2024)}
+    row = assemble(
+        table,
+        invented_ssa_parameters,
+        award_shares=_claim_at(62),
+        cola_rates=cola_rates,
+    ).persons.iloc[0]
+    # Claiming 42 months early takes 30 * 0.6% and 12 * 0.4% off.
+    assert row.claim_factor == pytest.approx(0.772)
+    assert row.pia_in_payment_year == pytest.approx(1_000 / 0.772)
+    assert row.pia_at_eligibility > row.pia_in_payment_year
+    assert row.pia_at_eligibility == pytest.approx(
+        row.pia_in_payment_year / 0.9251**5
+    )
+    paid = benefit_from_pia(
+        row.pia_at_eligibility,
+        cola_rates=cola_rates,
+        eligibility_year=row.eligibility_year,
+        payment_year=PAYMENT_YEAR,
+        claim_factor=row.claim_factor,
+        statutory_rounding=False,
+    )
+    assert paid == pytest.approx(1_000)
+
+
 def _one_aged(people, age):
     """One INVENTED disabled worker, with the share callable for the age.
 
@@ -579,20 +635,23 @@ def _one_aged(people, age):
         # The ends of the range for the birth year.
         (90, 90 - 2**63),
         (0, 2**63 - 1),
+        # The first payment year in the range.
+        (0, -(2**63)),
     ],
 )
 def test_ages_and_years_within_int64(
     people, invented_ssa_parameters, age, payment_year
 ):
     table, shares = _one_aged(people, age)
-    rows = assemble(
+    stock = assemble(
         table,
         invented_ssa_parameters,
         payment_year=payment_year,
         age_shares=shares,
-    ).persons
-    assert rows.single_year_age.tolist() == [age]
-    assert rows.birth_year.tolist() == [payment_year - age]
+    )
+    assert stock.persons.single_year_age.tolist() == [age]
+    assert stock.persons.birth_year.tolist() == [payment_year - age]
+    assert stock.provenance["payment_year"] == payment_year
 
 
 def test_eligibility_year_within_int64(people, invented_ssa_parameters):
@@ -626,7 +685,7 @@ def test_ages_and_years_outside_int64(
     _check_error(
         table,
         invented_ssa_parameters,
-        "single_year_age failed",
+        "single_year_age failed for 1 row",
         payment_year=payment_year,
         age_shares=shares,
     )
@@ -643,11 +702,36 @@ def test_payment_year_outside_int64(
     _check_error(
         table,
         invented_ssa_parameters,
-        "payment_year failed",
+        "payment_year failed for 1 row",
         payment_year=payment_year,
         age_shares=shares,
     )
     shares.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "seed, age, claim_age",
+    [
+        (2**63, 83, 63),
+        (-(2**63) - 1, 82, 70),
+        (np.uint64(2**63), 83, 63),
+    ],
+)
+def test_seed_outside_int64(
+    people, invented_ssa_parameters, seed, age, claim_age
+):
+    """Both draws of an INVENTED retired worker aged 80 to 84.
+
+    Clipping the seed to int64, or wrapping it, changes each draw.
+    """
+    table = people.iloc[[3]].copy()
+    table["person_id"] = 2
+    table[ANNUAL[1]] = 0
+    stock = assemble(table, invented_ssa_parameters, seed=seed)
+    row = stock.persons.iloc[0]
+    assert row.single_year_age == age
+    assert row.claim_age == claim_age
+    assert stock.provenance["seed"] == int(seed)
 
 
 def test_ids_within_int64(people, invented_ssa_parameters):
@@ -665,7 +749,7 @@ def test_ids_within_int64(people, invented_ssa_parameters):
 def test_ids_outside_int64(people, invented_ssa_parameters, column, value):
     people[column] = people[column].astype(object)
     people.loc[0, column] = value
-    _check_error(people, invented_ssa_parameters, f"{column} failed")
+    _check_error(people, invented_ssa_parameters, f"{column} failed for 1 row")
 
 
 def test_claim_age_outside_int64(people, invented_ssa_parameters, monkeypatch):
@@ -673,4 +757,6 @@ def test_claim_age_outside_int64(people, invented_ssa_parameters, monkeypatch):
         "populace_dynamics.starting_stock.assembly.draw_claim_age",
         lambda *args, **kwargs: 2**63,
     )
-    _check_error(people, invented_ssa_parameters, "worker PIA failed")
+    _check_error(
+        people, invented_ssa_parameters, "worker PIA failed for 1 row"
+    )
