@@ -3,17 +3,24 @@
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-from math import inf, isfinite
-from numbers import Real
+from math import isnan
 from typing import Any
 
 import numpy as np
 import pandas as pd
-from pandas.api.types import is_hashable, is_scalar
 
 from populace_dynamics.estimates import group_breakdown as gb
 
 _LABOR = "boomers_labor_force"
+_INTS = tuple(np.dtype(c).type for c in np.typecodes["AllInteger"])
+_FLOATS = (float, np.float16, np.float32, np.float64)
+if np.dtype(np.longdouble).itemsize <= 8:
+    _FLOATS += (np.longdouble,)
+_NULLABLE = (pd.Float32Dtype, pd.Float64Dtype) + tuple(
+    getattr(pd, f"{kind}{bits}Dtype")
+    for kind in ("Int", "UInt")
+    for bits in (8, 16, 32, 64)
+)
 
 
 class SourceGroupError(ValueError):
@@ -64,18 +71,51 @@ def _options(register, name, groups, choices):
     return options
 
 
-def _missing(x):
-    return is_scalar(x) and (
-        pd.isna(x) or (isinstance(x, str) and not x.strip())
-    )
+def _scalar(x):
+    if type(x) in _INTS:
+        return int(x)
+    if type(x) in _FLOATS:
+        return None if isnan(x) else float(x)
+    return None if x is pd.NA else x
 
 
-def _columns(frame, names, *, nonnull=False):
-    for c in names:
-        _require(c in frame and frame.columns.is_unique, f"Check column {c}")
-        if nonnull:
-            valid = all(is_hashable(x) and not _missing(x) for x in frame[c])
-            _require(valid, f"Missing or invalid {c}")
+def _number(x, error):
+    if x is None or (type(x) in (str, np.str_) and not x.strip()):
+        return np.nan
+    _require(type(x) in (int, float) and -(2**51) <= x <= 2**51, error)
+    return x
+
+
+def _column(frame, name, kind):
+    data = frame.get(name) if frame.columns.nlevels == 1 else None
+    _require(isinstance(data, pd.Series), f"Check column {name}")
+    dtype, error = data.dtype, f"Invalid {name}"
+    native = isinstance(dtype, np.dtype)
+    numeric = native and dtype.kind in "iuf" and dtype.itemsize <= 8
+    if numeric or type(dtype) in _NULLABLE:
+        if kind == "number":
+            return data.to_numpy(dtype=float, na_value=np.nan)
+        if kind == "id" and dtype.kind in "iu" and not data.hasnans:
+            return data.to_numpy(dtype=dtype.kind + "8").tolist()
+    elif type(dtype) is pd.CategoricalDtype:
+        levels = data.cat.categories
+        data = (levels[i] if i >= 0 else None for i in data.cat.codes)
+    else:
+        text = type(dtype) is pd.StringDtype
+        _require(text or (native and dtype.kind == "O"), error)
+    values = map(_scalar, data)
+    if kind == "number":
+        return np.fromiter((_number(x, error) for x in values), float)
+    return _identifiers(list(values), name) if kind == "id" else values
+
+
+def _identifiers(values, column):
+    if values and type(values[0]) is str:
+        valid = all(type(x) is str and x.strip() for x in values)
+    else:
+        valid = all(type(x) is int and -(2**63) <= x < 2**64 for x in values)
+    _require(valid, f"Missing or invalid {column}")
+    return values
 
 
 def _keys(frame, key, name):
@@ -84,45 +124,58 @@ def _keys(frame, key, name):
     for c in key:
         _require(isinstance(c, str) and c.strip(), f"{name} invalid key")
     _require(len(set(key)) == len(key), f"{name} needs distinct keys")
-    _columns(frame, key, nonnull=True)
-    _require(not frame.duplicated(list(key)).any(), f"{name} repeats a key")
+    columns = {c: _column(frame, c, "id") for c in key}
+    rows = zip(*columns.values(), strict=True)
+    positions = {k: i for i, k in enumerate(rows)}
+    _require(len(positions) == len(frame), f"{name} repeats a key")
+    return columns, positions
 
 
-def _real(x):
-    # NumPy registers a timedelta64 as a whole number.
-    if not isinstance(x, Real) or isinstance(x, (bool, np.timedelta64)):
-        return False
-    try:
-        return isfinite(x)
-    except OverflowError:
-        return False
-
-
-def _whole(x):
-    return _real(x) and x >= 0 and x % 1 == 0
-
-
-def _numbers(frame, column, *, whole=False, minimum=-inf, maximum=inf):
-    _columns(frame, [column])
-    values = []
-    for x in frame[column]:
-        if _missing(x):
-            values.append(None)
-            continue
-        _require(_whole(x) if whole else _real(x), f"Invalid {column}")
-        _require(minimum <= x <= maximum, f"Invalid {column}")
-        values.append(int(x) if whole else x)
+def _numbers(frame, column, *, whole=False, minimum=-(2**51), maximum=2**51):
+    values = _column(frame, column, "number")
+    error = f"Invalid {column}"
+    present = values[~np.isnan(values)]
+    if whole:
+        minimum = max(minimum, 0)
+        _require((present == np.floor(present)).all(), error)
+    _require(((minimum <= present) & (present <= maximum)).all(), error)
     return values
 
 
+def _codes(frame, column, spec):
+    valid = {None, *spec.unclassified}
+    valid.update(code for row in spec.rows for code in row.codes)
+    clean = []
+    for x in _column(frame, column, "code"):
+        if x is not None:
+            _require(issubclass(type(x), str), f"Invalid {column}")
+            x = str.__str__(x)
+        clean.append(x)
+    _require(valid.issuperset(clean), f"Invalid {column}")
+    return clean
+
+
 def _window(rule, choices):
+    def whole(x, low, high):
+        x = _scalar(x)
+        return type(x) in (int, float) and low <= x <= high and x == int(x)
+
     _require(isinstance(rule, YearsRule), f"{_LABOR} needs a YearsRule")
     a, b, p = rule.first_age, rule.last_age, rule.min_observed_percent
-    _require(_whole(a) and _whole(b) and a <= b, f"{_LABOR} invalid ages")
+    ages = whole(a, 0, 120) and whole(b, int(a), 120)
+    _require(ages, f"{_LABOR} invalid ages")
     share = choices["missing_years"] == "OBSERVED_SHARE"
-    valid = (_whole(p) and 1 <= p <= 100) if share else p is None
+    valid = whole(p, 1, 100) if share else p is None
     _require(valid, f"{_LABOR} invalid min_observed_percent")
     return int(a), int(b), int(p) if share else None
+
+
+def _call(name, function, *args, **kwargs):
+    try:
+        return function(*args, **kwargs)
+    except gb.GroupBreakdownError:
+        pass
+    raise SourceGroupError(f"Invalid inputs for {name}")
 
 
 def build_labor_force_years(
@@ -134,31 +187,35 @@ def build_labor_force_years(
     _options(register, group, [group], choices)
     first, last, percent = _window(rule, choices)
     width = last - first + 1
-    _keys(people, key, group)
-    _columns(people, ["person_id"], nonnull=True)
+    ids, _ = _keys(people, key, group)
+    pids = ids.get("person_id") or _column(people, "person_id", "id")
     births = _numbers(people, "birth_year", whole=True)
     ends = _numbers(people, "last_year", whole=True)
-    _columns(history, ["person_id", "year"], nonnull=True)
+    workers = _column(history, "person_id", "id")
+    if workers:
+        _require(type(pids[0]) is type(workers[0]), "Incompatible person_id")
     years = _numbers(history, "year", whole=True)
-    repeated = history.duplicated(["person_id", "year"])
-    _require(not repeated.any(), "Repeated person_id and year")
+    _require(not np.isnan(years).any(), "Missing or invalid year")
     amount = choices["labor_force_year"].removeprefix("LFE_POSITIVE_").lower()
     amounts = _numbers(history, amount, minimum=0)
     for other in {"total_earnings", "covered_earnings"} - {amount}:
         if other in history:
             _numbers(history, other, minimum=0)
 
-    observed = {pid: [] for pid in people.person_id}
-    records = zip(history.person_id, years, amounts, strict=True)
-    for pid, year, value in records:
-        if pid in observed and value is not None:
-            observed[pid].append((year, value > 0))
+    observed = defaultdict(dict)
+    flags = np.where(np.isnan(amounts), -1, amounts > 0).tolist()
+    for pid, year, flag in zip(workers, years.tolist(), flags, strict=True):
+        observed[pid][year] = flag
+    distinct = sum(map(len, observed.values()))
+    _require(distinct == len(years), "Repeated person_id and year")
 
     def bounds(pid, birth, end):
-        if birth is None or end is None or end < birth + last:
+        if isnan(birth) or isnan(end) or end < birth + last:
             return None, None
-        flags = [w for y, w in observed[pid] if first <= y - birth <= last]
-        count, worked = len(flags), sum(flags)
+        start, stop = birth + first, birth + last
+        records = observed[pid].items()
+        known = [v for y, v in records if start <= y <= stop and v >= 0]
+        count, worked = len(known), sum(known)
         if percent is None:
             return worked, worked + width - count
         if count * 100 < width * percent:
@@ -166,15 +223,12 @@ def build_labor_force_years(
         estimate = width * worked // count
         return estimate, estimate
 
-    frame = people[list(key)].copy()
-    rows = zip(people.person_id, births, ends, strict=True)
-    pairs = (bounds(*row) for row in rows)
+    out = people[list(key)].copy()
+    pairs = map(bounds, pids, births.tolist(), ends.tolist())
     inputs = list(register.groups[group].inputs)
     _require(not set(key).intersection(inputs), f"{group} key includes output")
-    frame[inputs] = pd.DataFrame(pairs, index=frame.index, dtype="Int64")
-    return Built(
-        group, tuple(key), frame, dict(choices), rule, register.sha256
-    )
+    out[inputs] = pd.DataFrame(pairs, index=out.index, dtype="Int64")
+    return Built(group, tuple(key), out, dict(choices), rule, register.sha256)
 
 
 def build_fifths(
@@ -184,6 +238,10 @@ def build_fifths(
 
     population must be the whole registered sample, not survivors or people
     a policy affects. This code can't check which average it was given.
+    A cut halfway between adjacent float64 values rounds to one of them,
+    so both values can share a fifth.
+    A midpoint can also round onto a zero-weight value between the two,
+    putting it on either side of the cut without changing weighted results.
     """
     spec = register.groups.get(group)
     _require(spec and spec.kind == "fifth", f"Invalid fifth group {group}")
@@ -191,29 +249,25 @@ def build_fifths(
     _keys(population, key, group)
     values = _numbers(population, value)
     weights = _numbers(population, weight, minimum=0)
-    _require(None not in weights, f"Missing {weight}")
+    _require(not np.isnan(weights).any(), f"Missing {weight}")
     cohorts = [None] * len(population)
     if choices.get("fifth_population") == "WITHIN_BIRTH_COHORT":
-        _columns(population, ["birth_cohort"], nonnull=True)
-        cohorts = population.birth_cohort
+        cohorts = _column(population, "birth_cohort", "id")
     partitions = defaultdict(list)
-    for i, cohort in enumerate(cohorts):
-        if values[i] is not None:
-            partitions[cohort].append(i)
+    for i in np.flatnonzero(~np.isnan(values)):
+        partitions[cohorts[i]].append(i)
     ranks = pd.array([None] * len(population), dtype="Int64")
     for indices in partitions.values():
-        mass = [weights[i] for i in indices]
+        mass = weights[indices]
         _require(any(mass), f"{group} needs positive {weight} for ranked rows")
-        ranks[indices], _ = gb.weighted_quintile_ranks(
-            [values[i] for i in indices], mass
+        ranks[indices], _ = _call(
+            group, gb.weighted_quintile_ranks, values[indices], mass
         )
-    frame = population[list(key)].copy()
+    out = population[list(key)].copy()
     column = spec.inputs[0]
     _require(column not in key, f"{group} key includes {column}")
-    frame[column] = ranks
-    return Built(
-        group, tuple(key), frame, dict(choices), None, register.sha256
-    )
+    out[column] = ranks
+    return Built(group, tuple(key), out, dict(choices), None, register.sha256)
 
 
 def _dimension(name, spec, options, source):
@@ -228,9 +282,8 @@ def _dimension(name, spec, options, source):
         else:
             fields = dict(codes=row.codes or (row.key,))
         categories.append(gb.Category(row.key, row.label, **fields))
-    for entry in (*spec.quotes, *spec.gaps):
-        if entry.line is not None:
-            source += f", {entry.line}"
+    entries = (*spec.quotes, *spec.gaps)
+    source += "".join(f", {e.line}" for e in entries if e.line is not None)
     return gb.Dimension(
         name,
         spec.heading or "[no printed heading]",
@@ -270,82 +323,58 @@ def table_scheme(register, table_id, choices, rule=None) -> gb.CategoryScheme:
     )
 
 
-def _join(frame, people, item, spec, choices, digest):
+def _join(people, ids, item, spec, choices, digest):
     """Look up by the build key, retaining the caller's row order."""
-    name, key = item.group, list(item.key)
+    name, key = item.group, item.key
     expected = {c: choices[c] for c in spec.choices}
     _require(item.register_sha256 == digest, f"{name} register mismatch")
     _require(item.choices == expected, f"{name} choice mismatch")
     _require(name == _LABOR or item.rule is None, f"{name} rule mismatch")
-    _keys(item.frame, key, name)
-    _columns(item.frame, spec.inputs)
-    _columns(people, key, nonnull=True)
-    # A dict compares keys as Python does. An index can round large ids.
-    rows = zip(*(item.frame[c] for c in key), strict=True)
-    where = {k: i for i, k in enumerate(rows)}
-    rows = zip(*(people[c] for c in key), strict=True)
+    for c in spec.inputs:
+        _require(c not in people, f"{name} already supplies {c}")
+    keys, where = _keys(item.frame, key, name)
+    for c in key:
+        if c not in ids:
+            ids[c] = _column(people, c, "id")
+        _require(type(ids[c][0]) is type(keys[c][0]), f"Incompatible {c}")
+    rows = zip(*(ids[c] for c in key), strict=True)
     positions = [where.get(k, -1) for k in rows]
     _require(min(positions) >= 0, f"{name} missing a person")
-    for c in spec.inputs:
-        _require(c not in frame, f"{name} already supplies {c}")
-        frame[c] = item.frame[c].array.take(positions)
+    if name == _LABOR:
+        codes = list(_labor_codes(item.frame, spec, item.rule))
+    else:
+        source = spec.inputs[0]
+        names = {row.rank: row.key for row in spec.rows}
+        ranks = _numbers(
+            item.frame, source, whole=True, minimum=1, maximum=len(names)
+        )
+        codes = [names.get(rank) for rank in ranks]
+    return [codes[i] for i in positions]
 
 
 def _labor_codes(frame, spec, rule):
     width = int(rule.last_age) - int(rule.first_age) + 1
-    bands = [
-        gb.Category(r.key, r.label, lower=r.lower, upper=r.upper)
-        for r in spec.rows
-    ]
     columns = [_numbers(frame, c, whole=True) for c in spec.inputs]
     for low, high in zip(*columns, strict=True):
-        if low is None or high is None:
+        if isnan(low) or isnan(high):
             yield spec.unclassified[0]
             continue
         _require(low <= high <= width, f"{_LABOR} invalid bounds")
         matches = (
-            b.key for b in bands if b.contains(low) and b.contains(high)
+            r.key
+            for r in spec.rows
+            if (r.lower is None or low >= r.lower)
+            and (r.upper is None or high <= r.upper)
         )
         yield next(matches, spec.unclassified[0])
 
 
 def _cross(a, b, unclassified):
-    if pd.isna(a) or pd.isna(b):
+    if a is None or b is None:
         return None
     if a in unclassified:
         return a
     return b if b in unclassified else a + ":" + b
-
-
-def _prepare(frame, name, spec, rule):
-    """Write the cleaned input to a new column, keeping the caller's own."""
-    _columns(frame, spec.inputs)
-    source = spec.inputs[0]
-    column = name
-    while column in frame:
-        column += "_"
-    if name == _LABOR:
-        frame[column] = list(_labor_codes(frame, spec, rule))
-    elif len(spec.inputs) > 1:
-        a, b = spec.inputs
-        pairs = zip(frame[a], frame[b], strict=True)
-        frame[column] = [_cross(x, y, spec.unclassified) for x, y in pairs]
-        source = column
-    elif spec.kind == "fifth":
-        codes = {row.rank: row.key for row in spec.rows}
-        ranks = _numbers(frame, source, whole=True)
-        _require(set(ranks) <= codes.keys() | {None}, f"Invalid {source}")
-        frame[column] = [codes.get(rank) for rank in ranks]
-    elif spec.kind == "band":
-        limit = {"age": 120, "education_years": 17}[source]
-        frame[column] = _numbers(frame, source, whole=True, maximum=limit)
-    if spec.kind == "codes":
-        valid = {c for row in spec.rows for c in row.codes}
-        valid.update(spec.unclassified)
-        clean = frame[source].astype(object).where(frame[source].notna(), None)
-        _require(clean.dropna().isin(valid).all(), f"Invalid {source}")
-        frame[column] = clean
-    return column
 
 
 def assign_table(
@@ -364,21 +393,36 @@ def assign_table(
         _require(_LABOR in supplied, f"{_LABOR} needs a Built")
         rule = supplied[_LABOR].rule
     scheme = table_scheme(register, table_id, choices, rule)
-    _keys(people, key, table_id)
-    frame = people.reset_index(drop=True)
-    columns, inputs, unclassified = {}, {}, {}
+    ids, _ = _keys(people, key, table_id)
+    frame = people[list(key)].copy()
+    columns, inputs, unclassified, codes = {}, {}, {}, {}
     for name in table.groups:
         spec = register.groups[name]
         inputs[name] = spec.inputs
+        source = spec.inputs[0]
+        column = name
+        while column in people or column in frame:
+            column += "_"
+        columns[name] = column
         if spec.kind == "fifth" or name == _LABOR:
             _require(name in supplied, f"{name} needs a Built")
             item = supplied.pop(name)
-            _join(frame, people, item, spec, choices, register.sha256)
-        columns[name] = _prepare(frame, name, spec, rule)
+            values = _join(people, ids, item, spec, choices, register.sha256)
+        elif spec.kind == "band":
+            limit = {"age": 120, "education_years": 17}[source]
+            values = _numbers(people, source, whole=True, maximum=limit)
+        elif len(spec.inputs) == 1:
+            values = codes[source] = _codes(people, source, spec)
+        else:
+            pairs = zip(*(codes[c] for c in spec.inputs), strict=True)
+            values = [_cross(a, b, spec.unclassified) for a, b in pairs]
+        frame[column] = values
         if spec.unclassified:
             unclassified[name] = spec.unclassified
     _require(not supplied, f"{table_id} has unneeded Built inputs")
-    assignment = gb.assign_groups(
+    assignment = _call(
+        table_id,
+        gb.assign_groups,
         frame,
         scheme,
         columns,
@@ -390,7 +434,7 @@ def assign_table(
         register_sha256=register.sha256,
         table_id=table_id,
         choices=dict(choices),
-        rule=asdict(rule) if rule else None,
+        rule=asdict(YearsRule(*_window(rule, choices))) if rule else None,
         inputs=inputs,
     )
     return TableGroups(scheme, assignment, provenance)

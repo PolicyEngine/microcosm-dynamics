@@ -1,7 +1,13 @@
 """Compared-table group assignment on invented people only."""
 
+import json
+from collections import UserString
 from dataclasses import asdict, replace
+from datetime import date
+from decimal import Decimal
 from enum import Enum
+from fractions import Fraction
+from itertools import product
 
 import numpy as np
 import pandas as pd
@@ -150,14 +156,22 @@ def test_crossed():
 
 def test_caller_columns():
     group, groups = REG.tables[AGE].groups[0], REG.tables[BOOM].groups
-    p = people(2).assign(age=[50.0, 62.0], education_years=[12.0, 16.0])
-    p = p.assign(**dict.fromkeys([group, *groups, EDU + "_"], 7.5))
+    p = people(2).assign(age=[50, 62], education_years=[12, 16])
+    p = p.assign(**dict.fromkeys([group, *groups, EDU + "_"], 7))
+    collisions = "index _merge row_id dimension category total".split()
+    p = p.assign(**dict.fromkeys(collisions, "same"))
+    for column in ("age", "education_years", group, EDU + "_"):
+        bad = p.astype({column: "float64"})
+        reject(column, assign, bad, AGE, key=[*KEY, column])
     p.index.name = "person_id"
-    a = assign(p, AGE, key=[*KEY, "age", group])
+    p.index = pd.Index([0, 0], name=p.index.name)
+    a = assign(p, AGE, key=[*KEY, "age", group, *collisions])
+    assert a.columns[group] == group + "_"
     assert labels(a, group) == ["50-61", "62-64"]
     y = labor(p, history(p, [], []))
     a = boom(p, y, key=[*KEY, "education_years", *groups, EDU + "_"])
     assert labels(a, EDU) == ["High school graduate", "College graduate"]
+    assert a.columns[EDU] == EDU + "__"
 
 
 @pytest.mark.parametrize("key", [KEY, ["part", *KEY]])
@@ -170,13 +184,18 @@ def test_large_ids(key):
     text = f"{DM} missing a person"
     for near, dtype in ((first + 2, "UInt64"), (first - 1, "float64")):
         other = p[:1].assign(person_id=near).astype({"person_id": dtype})
-        reject(text, assign, other, FIFTH, POOL, built, key)
+        reason = text if dtype == "UInt64" else "Missing or invalid person_id"
+        reject(reason, assign, other, FIFTH, POOL, built, key)
     p = p.assign(person_id=[1, 2])
     built = [fifth(p, key=key)]
-    a = assign(p.astype({"person_id": "float64"}), FIFTH, POOL, built, key)
+    floats = p.astype({"person_id": "float64"})
+    reject(
+        "Missing or invalid person_id", assign, floats, FIFTH, POOL, built, key
+    )
+    a = assign(p.astype({"person_id": "Int64"}), FIFTH, POOL, built, key)
     assert labels(a, DM) == ["Lowest", "Middle"]
     other = p.astype({"person_id": str})
-    reject(text, assign, other, FIFTH, POOL, built, key)
+    reject("person_id", assign, other, FIFTH, POOL, built, key)
 
 
 def test_education():
@@ -442,6 +461,7 @@ def reject(text, fn, *args, **kwargs):
     assert text in str(e)
     assert e.__context__ is e.__cause__ is None
     private = (BAD, "838383", "839096", "884321", "992287", "713", "12.5")
+    private += ("1962", "cohort-238517", "743718")
     assert all(v not in str(e) for v in (*private, "1529215"))
 
 
@@ -591,3 +611,884 @@ def test_refusals():
         (taken, f"{DM} already supplies {c}"),
     ):
         reject(text, assign, bad, FIFTH, POOL, [y], ["value"])
+
+
+def objects(*values):
+    return pd.Series(values, dtype=object)
+
+
+class Marital(str, Enum):
+    SEP = "separated"
+    UNKNOWN = "unknown"
+
+
+class Text(str):
+    pass
+
+
+DATES = (np.datetime64("2008-01-01"), date(2008, 1, 1))
+NON_NUMBERS = [
+    True,
+    np.bool_(False),
+    pd.NaT,
+    np.datetime64("NaT", "ns"),
+    np.timedelta64(1, "ns"),
+    np.timedelta64("NaT", "ns"),
+    complex(float("inf"), float("nan")),
+    2 + 0j,
+    np.complex64(3),
+    Decimal("1"),
+    Decimal("NaN"),
+    Fraction(1, 3),
+    *DATES,
+    pd.Timestamp("2008-01-01"),
+    UserString("male"),
+    np.array(["male"]),
+]
+if np.dtype(np.longdouble).itemsize > 8:
+    NON_NUMBERS.append(np.longdouble(1))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        *NON_NUMBERS,
+        None,
+        pd.NA,
+        float("nan"),
+        1.0,
+        np.float32(1),
+        "",
+        "  ",
+        Text("text"),
+        Sex.MALE,
+        np.str_("text"),
+        -(2**63) - 1,
+        2**64,
+    ],
+)
+def test_refused_identifiers(bad):
+    p = people(1)
+    h = history(p, [1962], [1])
+    column = objects(bad)
+    invalid = p.assign(person_id=column)
+    reject("person_id", fifth, invalid)
+    reject("person_id", assign, invalid, MINIMUM)
+    reject("person_id", labor, invalid, h, key=["value"])
+    reject("person_id", labor, p, h.assign(person_id=column))
+    reject("birth_cohort", fifth, p.assign(birth_cohort=column), WITHIN)
+    saved = fifth(p)
+    frame = saved.frame.assign(person_id=column)
+    reject("person_id", assign, p, FIFTH, POOL, [replace(saved, frame=frame)])
+    reject("person_id", assign, invalid, FIFTH, POOL, [saved], ["value"])
+
+
+@pytest.mark.parametrize("left,right", [DATES, DATES[::-1]])
+def test_date_representations(left, right):
+    p = people(1).assign(person_id=objects(left))
+    h = history(people(1), range(1962, 1982), 1)
+    h["person_id"] = objects(*([right] * 20))
+    share = dict(TOTAL, missing_years="OBSERVED_SHARE")
+    for choice, pct in [(TOTAL, None), (share, 100)]:
+        rule = sg.YearsRule(22, 41, pct)
+        reject("person_id", labor, p, h, choice, rule)
+        reject("person_id", labor, people(1), h, choice, rule)
+    both = objects(left, right)
+    repeated = h.iloc[:2].assign(person_id=both, year=1962)
+    reject("person_id", labor, people(1), repeated)
+    reject("birth_cohort", fifth, people(2).assign(birth_cohort=both), WITHIN)
+    saved = fifth(people(1))
+    item = replace(saved, frame=saved.frame.assign(person_id=objects(right)))
+    reject("person_id", assign, p, FIFTH, POOL, [item], ["value"])
+
+
+def test_mixed_and_oversized_keys():
+    for other in ("0", np.datetime64("1970-01-01", "ns"), 10**5000):
+        p = people(2).assign(person_id=objects(0, other))
+        reject("person_id", fifth, p)
+        reject("person_id", assign, p, MINIMUM)
+        cohorts = p.assign(birth_cohort=p.person_id)
+        reject("birth_cohort", fifth, cohorts, WITHIN, DM, ["value"])
+    p = people(1).assign(person_id=objects(10**5000))
+    reject("person_id", assign, p, MINIMUM)
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [
+        objects(-(2**63), np.uint64(2**64 - 1)),
+        objects(np.int64(2**62), np.uint64(2**62 + 1)),
+        pd.Series([2**64 - 1, 2**64 - 2], dtype="UInt64"),
+        pd.Series([-(2**63), -(2**63) + 1], dtype="Int64"),
+        pd.Series(["007", "7"], dtype="string"),
+        pd.Series(["a", "b"], dtype="category"),
+        pd.Series([2**60 + 1, 2**60 + 2], dtype="category"),
+    ],
+)
+def test_exact_keys(ids):
+    p = people(2).assign(person_id=ids)
+    built = fifth(p)
+    other = p.iloc[::-1].copy()
+    if isinstance(ids.dtype, pd.CategoricalDtype):
+        other["person_id"] = other.person_id.cat.reorder_categories(
+            ids.cat.categories[::-1]
+        )
+    a = assign(other, FIFTH, POOL, [built])
+    assert labels(a, DM) == ["Middle", "Lowest"]
+
+
+def test_composite_key():
+    key = ["part", "person_id"]
+    p = people(3).assign(part=["a", "b", "a"], person_id=[9, 9, 8])
+    built = fifth(p, key=key)
+    a = assign(p[::-1], FIFTH, POOL, [built], key)
+    assert labels(a, DM) == ["Fourth", "Second", "Lowest"]
+
+
+def test_three_part_key():
+    p = people(4).assign(
+        draw=[0, 1, 0, 0], part=["a", "a", "b", "a"], person_id=[8, 8, 8, 9]
+    )
+    key = ["draw", "part", "person_id"]
+    item = fifth(p, key=key)
+    a = assign(p[::-1], FIFTH, POOL, [item], key)
+    assert labels(a, DM) == ["Fourth", "Middle", "Second", "Lowest"]
+
+
+def test_build_key_across_draws():
+    p = people(2).assign(part=["a", "b"], person_id=9)
+    item = fifth(p, key=["part", "person_id"])
+    draws = pd.concat([p[::-1].assign(draw=i) for i in range(2)])
+    a = assign(draws, FIFTH, POOL, [item], ["draw", "part"])
+    assert labels(a, DM) == ["Middle", "Lowest"] * 2
+    absent = people(1).assign(part="c", person_id=9)
+    reject("missing a person", assign, absent, FIFTH, POOL, [item])
+
+
+@pytest.mark.parametrize(
+    "bad", [*NON_NUMBERS, "1", 2**51 + 1, -(2**51) - 1, float("inf")]
+)
+def test_refused_numbers(bad):
+    p = people(1)
+    h = history(p, [1962], [1])
+    x = objects(bad)
+    reject("Invalid value", fifth, p.assign(value=x))
+    reject("Invalid weight", fifth, p.assign(weight=x))
+    reject("Invalid age", assign, p.assign(age=x), AGE)
+    for c in ("year", "total_earnings", "covered_earnings"):
+        reject(c, labor, p, h.assign(**{c: x}))
+    for c in ("birth_year", "last_year"):
+        reject(c, labor, p.assign(**{c: x}), h)
+    y = labor(p, h)
+    reject("education_years", boom, p.assign(education_years=x), y)
+    built = fifth(p)
+    column = REG.groups[DM].inputs[0]
+    bad_rank = replace(built, frame=built.frame.assign(**{column: x}))
+    reject(column, assign, p, FIFTH, POOL, [bad_rank])
+    for c in REG.groups[LAB].inputs:
+        item = replace(y, frame=y.frame.assign(**{c: x}))
+        reject(c, boom, p, item)
+
+
+@pytest.mark.parametrize(
+    "bad", [*NON_NUMBERS, 0, np.int32(1), 1.0, np.float64(2)]
+)
+def test_refused_codes(bad):
+    p = people(2)
+    y = labor(p, history(p, [], []))
+    invalid = p.assign(sex=objects("female", bad))
+    with pytest.raises(sg.SourceGroupError, match="^Invalid sex$") as exc:
+        assign(invalid, MINIMUM)
+    assert exc.value.__context__ is exc.value.__cause__ is None
+    for column in ("sex", "marital_status", "race_ethnicity_report4"):
+        values = objects(p[column][0], bad)
+        reject(f"Invalid {column}", boom, p.assign(**{column: values}), y)
+
+
+@pytest.mark.parametrize(
+    "blank",
+    [
+        None,
+        pd.NA,
+        np.nan,
+        np.float32("nan"),
+        "",
+        "   ",
+        "\t",
+        "\n",
+        "\x1c",
+        np.str_(" "),
+    ],
+)
+def test_numeric_blanks(blank):
+    p = people(2).assign(value=objects(1, blank))
+    assert ranks(p) == [1, pd.NA]
+    reject("Missing weight", fifth, p.assign(weight=p.value))
+    a = assign(p.assign(age=objects(50, blank)), AGE)
+    assert labels(a, REG.tables[AGE].groups[0]) == ["50-61", U]
+    h = history(p, [1962], objects(blank))
+    y = labor(p, h, rule=sg.YearsRule(22, 22))
+    assert y.frame.iloc[0, 1:].tolist() == [0, 1]
+    reject("Missing or invalid year", labor, p, h.assign(year=objects(blank)))
+
+
+@pytest.mark.parametrize("dtype", ["Int64", "Float32", "Float64", "category"])
+def test_nullable_and_categorical(dtype):
+    p = people(3).assign(value=pd.Series([1, None, 3], dtype=dtype))
+    assert ranks(p) == [1, pd.NA, 3]
+    reject("person_id", fifth, p.assign(person_id=p.value))
+    p["sex"] = pd.Series(["male", None, "unknown"], dtype="category")
+    a = assign(p, MINIMUM)
+    assert labels(a, "minimum_benefit_sex") == ["Men", U, U]
+
+
+@pytest.mark.parametrize("dtype", ["category", "boolean", "bool"])
+def test_boolean_dtypes(dtype):
+    values = pd.Series([True], dtype=dtype)
+    p = people(1)
+    reject("person_id", fifth, p.assign(person_id=values))
+    reject("Invalid value", fifth, p.assign(value=values))
+    reject("Invalid sex", assign, p.assign(sex=values), MINIMUM)
+
+
+def test_nullable_blanks():
+    p = people(1)
+    blank = pd.Series([pd.NA], dtype="boolean")
+    reject("value", fifth, p.assign(value=blank))
+    reject("sex", assign, p.assign(sex=blank), MINIMUM)
+
+
+def check_refused_storage(column):
+    p = people(len(column))
+    reject("person_id", fifth, p.assign(person_id=column))
+    reject("value", fifth, p.assign(value=column))
+    reject("sex", assign, p.assign(sex=column), MINIMUM)
+    h = history(p, [], [])
+    for name in h:
+        reject(name, labor, p, h.assign(**{name: column[:0]}))
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        pd.Series([1], dtype="Sparse[int64, 0]"),
+        pd.Series(pd.arrays.SparseArray([0.0, 5.0, 9.0])),
+        pd.Series([True], dtype=pd.SparseDtype(bool, False)),
+        pd.Series(pd.to_datetime(["2001-01-01"])),
+        pd.Series(pd.to_datetime(["2001-01-01"], utc=True)),
+        pd.Series(pd.to_timedelta([1], unit="D")),
+        pd.Series(pd.period_range("2001", periods=1, freq="Y")),
+        pd.Series([pd.Interval(1, 2)]),
+        pd.Series([1j]),
+        pd.Series([False]),
+        pd.Series([True], dtype="boolean"),
+        *(
+            [pd.Series([1], dtype=np.longdouble)]
+            if np.dtype(np.longdouble).itemsize > 8
+            else []
+        ),
+    ],
+    ids=lambda column: str(column.dtype),
+)
+def test_refused_storage(column):
+    check_refused_storage(column)
+
+
+@pytest.mark.parametrize(
+    "dtype, value",
+    [
+        ("int64[pyarrow]", 1),
+        ("double[pyarrow]", 1.0),
+        ("string", "male"),
+    ],
+)
+def test_arrow_storage(dtype, value):
+    pa = pytest.importorskip("pyarrow")
+    if dtype == "string":
+        dtype = pd.ArrowDtype(pa.string())
+    check_refused_storage(pd.Series([value], dtype=dtype))
+
+
+@pytest.mark.parametrize("na_value", [pd.NA, np.nan])
+@pytest.mark.parametrize("missing", [False, True])
+@pytest.mark.parametrize(
+    "kind, first, second",
+    [("id", "007", "7"), ("code", "male", "female"), ("number", "\t", "")],
+)
+def test_arrow_text_storage(na_value, missing, kind, first, second):
+    pytest.importorskip("pyarrow")
+    dtype = pd.StringDtype("pyarrow", na_value=na_value)
+    plain = objects(first, None if missing else second)
+    text = plain.astype(dtype)
+    category = text.astype("category")
+    assert category.cat.categories.dtype == dtype
+
+    def read(column):
+        frame = pd.DataFrame({"field": column})
+        return list(sg._column(frame, "field", kind))
+
+    if kind == "id" and missing:
+        for column in (plain, text, category):
+            reject("Missing or invalid field", read, column)
+    else:
+        expected = read(plain)
+        np.testing.assert_equal(read(text), expected)
+        np.testing.assert_equal(read(category), expected)
+
+
+def test_column_ignores_string_storage(monkeypatch):
+    frame = pd.DataFrame({"sex": pd.Series(["male"], dtype="string[python]")})
+
+    def fail(self):
+        pytest.fail("Unexpected StringDtype.storage lookup")
+
+    monkeypatch.setattr(
+        pd.StringDtype, "storage", property(fail), raising=False
+    )
+    assert list(sg._column(frame, "sex", "code")) == ["male"]
+
+
+@pytest.mark.parametrize(
+    "dtype",
+    [
+        *(
+            f"{kind}{bits}"
+            for kind in ("int", "uint", "Int", "UInt")
+            for bits in (8, 16, 32, 64)
+        ),
+        "float16",
+        "float32",
+        "float64",
+        "Float32",
+        "Float64",
+        "object",
+        "category",
+    ],
+)
+def test_allowed_storage(dtype):
+    values = pd.Series([1, 2], dtype=dtype)
+    p = people(2).assign(value=values)
+    assert ranks(p) == [1, 3]
+    if "float" not in dtype.lower():
+        p = p.assign(person_id=values)
+        assert labels(assign(p, FIFTH, POOL, [fifth(p)]), DM) == [
+            "Lowest",
+            "Middle",
+        ]
+    h = pd.DataFrame(columns=[*KEY, "year", "total_earnings"], dtype=dtype)
+    assert labor(p, h).frame.iloc[:, 1:].values.tolist() == [[0, 41]] * 2
+
+
+@pytest.mark.parametrize("missing", [np.nan, pd.NA])
+def test_text_storage(missing):
+    dtype = pd.StringDtype(storage="python", na_value=missing)
+    p = people(2).assign(
+        person_id=pd.Series(["1", "2"], dtype=dtype),
+        sex=pd.Series(["male", None], dtype=dtype),
+        value=pd.Series(["\t", None], dtype=dtype),
+    )
+    assert labels(assign(p, MINIMUM), "minimum_benefit_sex") == ["Men", U]
+    assert ranks(p) == [pd.NA, pd.NA]
+    reject("value", fifth, p.assign(value=pd.Series(["7", None], dtype=dtype)))
+    h = pd.DataFrame(columns=[*KEY, "year", "total_earnings"], dtype=dtype)
+    assert labor(p, h).frame.iloc[0, 1:].tolist() == [0, 41]
+
+
+@pytest.mark.parametrize("level", [1j, pd.Timestamp("2001-01-01")])
+def test_unused_levels(level):
+    p = people(1)
+    blank = pd.Categorical([None], categories=[level])
+    assert ranks(p.assign(value=blank)) == [pd.NA]
+    a = assign(p.assign(sex=blank), MINIMUM)
+    assert reasons(a, "minimum_benefit_sex") == {"missing": 1}
+    present = pd.Categorical([level])
+    reject("value", fifth, p.assign(value=present))
+    reject("sex", assign, p.assign(sex=present), MINIMUM)
+    mixed = pd.Categorical([1], categories=objects(1, level))
+    assert ranks(p.assign(person_id=mixed, value=mixed)) == [1]
+
+
+@pytest.mark.parametrize("cell", ["female", UserString("female")])
+def test_hierarchical_columns(cell):
+    p = pd.DataFrame({("person_id", ""): [1], ("sex", "male"): [cell]})
+    reject("person_id", assign, p, MINIMUM)
+    p = people(1)
+    p.columns = pd.MultiIndex.from_product([p.columns, ["field"]])
+    reject("person_id", fifth, p)
+
+
+@pytest.mark.parametrize("column", ["person_id", "value", "sex"])
+def test_repeated_column(column):
+    p = people(1)
+    repeated = pd.concat([p, p[[column]]], axis=1)
+    if column == "sex":
+        reject(column, assign, repeated, MINIMUM)
+    else:
+        reject(column, fifth, repeated)
+
+
+def test_sparse_identifiers():
+    ids = pd.Series([0.0], dtype=pd.SparseDtype("int64", 0.0))
+    p = people(1).assign(person_id=0)
+    h = history(p, [1962], [1]).assign(person_id=ids)
+    reject("person_id", labor, p, h)
+    reject("birth_cohort", fifth, p.assign(birth_cohort=ids), WITHIN)
+
+
+def test_sparse_numbers():
+    p = people(1)
+    h = history(p, [1962], [1])
+    y = labor(p, h)
+    x = pd.arrays.SparseArray([1.0])
+    reject("weight", fifth, p.assign(weight=x))
+    reject("age", assign, p.assign(age=x), AGE)
+    reject("education_years", boom, p.assign(education_years=x), y)
+    for name in ("birth_year", "last_year"):
+        reject(name, labor, p.assign(**{name: x}), h)
+    for name in ("year", "total_earnings", "covered_earnings"):
+        reject(name, labor, p, h.assign(**{name: x}))
+    saved = fifth(p)
+    name = REG.groups[DM].inputs[0]
+    frame = saved.frame.assign(**{name: x})
+    reject(name, assign, p, FIFTH, POOL, [replace(saved, frame=frame)])
+    for name in REG.groups[LAB].inputs:
+        frame = y.frame.assign(**{name: x})
+        reject(name, boom, p, replace(y, frame=frame))
+
+
+@pytest.mark.parametrize("base", [int, float, np.int64, np.float64])
+def test_number_subclasses(base):
+    class Untrusted(base):
+        def fail(self, *args):
+            raise ValueError("743718.5")
+
+        __int__ = __float__ = __eq__ = __le__ = __ge__ = fail
+
+    column = objects(Untrusted(743718.5))
+    p = people(1)
+    reject("person_id", fifth, p.assign(person_id=column))
+    reject("value", fifth, p.assign(value=column))
+    reject("sex", assign, p.assign(sex=column), MINIMUM)
+
+
+def test_text_subclasses():
+    p = people(1)
+    a = assign(p.assign(sex=objects(Text("female"))), MINIMUM)
+    assert labels(a, "minimum_benefit_sex") == ["Women"]
+    reject("value", fifth, p.assign(value=objects(Text(" "))))
+
+
+def test_numeric_limits():
+    limit = 2**51
+    x = objects(
+        -limit, np.int64(-1), np.float16(0), np.float32(1), np.uint64(limit)
+    )
+    assert ranks(people(5).assign(value=x)) == [1, 2, 3, 4, 5]
+    p = people(2).assign(value=[1, 2])
+    assert ranks(p.assign(weight=[limit, limit])) == [1, 3]
+    assert ranks(p.assign(weight=[np.nextafter(1.0, 0), 4])) == [1, 1]
+    assert ranks(p.assign(weight=[1, 4])) == [1, 2]
+    below = np.nextafter(1.0, 0)
+    adjacent = p.assign(value=[below, 1.0], weight=[1, 4])
+    assert ranks(adjacent) == [1, 1]
+    for values, weights in [
+        ([2**53, 2**53 + 1], [1, 1]),
+        ([2**52 + 1, 2**52 + 2], [1, 4]),
+        ([limit, limit + 1], [1, 1]),
+        ([-limit - 1, -limit], [1, 1]),
+    ]:
+        reject("Invalid value", fifth, p.assign(value=values, weight=weights))
+    heavy = p.assign(weight=[10**16 - 1, 4 * 10**16 + 1])
+    reject("Invalid weight", fifth, heavy)
+    tiny = Fraction(1, 10**400)
+    light = people(2).assign(weight=objects(tiny, tiny))
+    reject("Invalid weight", fifth, light)
+    ties = people(7).assign(value=[10, 20, 20, 20, 50, 60, 70])
+    assert ranks(ties.assign(weight=[1] * 6 + [0])) == [1, 1, 1, 1, 4, 5, 5]
+
+
+def test_float_limits():
+    limit = 2**51
+    p = people(2)
+    assert ranks(p.assign(value=[limit - 1, limit], weight=[1, 4])) == [1, 2]
+    assert ranks(p.assign(weight=[limit, limit - 1])) == [1, 3]
+    assert ranks(p.assign(weight=5e-324)) == [1, 3]
+    for end in (limit, -limit):
+        outside = np.nextafter(float(end), 2.0 * end)
+        reject("value", fifth, p.assign(value=[0, outside]))
+        reject("value", fifth, p.assign(value=objects(0, outside)))
+
+
+def test_zero_weight_midpoint():
+    a = 2**50
+    p = people(3).assign(value=[a, a + 0.5, a + 0.75], weight=[1, 0, 4])
+    weighted = p.weight > 0
+    for group, choices in [(DM, POOL), (OWN, {}), (SHARED, {})]:
+        actual = fifth(p, choices, group).frame.loc[weighted]
+        expected = fifth(p.loc[weighted], choices, group).frame
+        pd.testing.assert_frame_equal(actual, expected)
+    for table in (BOOM, OTHER):
+        y = labor(p, history(p, [], []))
+        full = boom(p, y, table=table)
+        subset = boom(p.loc[weighted], y, table=table)
+        for group in (OWN, SHARED):
+            rows = np.array(labels(full, group))[weighted]
+            assert rows.tolist() == labels(subset, group)
+
+
+def test_fractional_ranks():
+    assert ranks(people(2).assign(value=[0.125, 0.25])) == [1, 3]
+
+
+def test_interleaved_cohorts():
+    p = people(3).assign(birth_cohort=["A", "B", "A"])
+    assert ranks(p, WITHIN) == [1, 1, 3]
+
+
+def test_private_cohort():
+    p = people(2).assign(birth_cohort=["A", "cohort-238517"], weight=[1, 0])
+    reject(f"{DM} needs positive weight", fifth, p, WITHIN)
+
+
+def test_unsigned_join():
+    p = people(1).assign(person_id=-1)
+    high = pd.Series([2**64 - 1], dtype="uint64")
+    built = fifth(p.assign(person_id=high))
+    reject("missing a person", assign, p, FIFTH, POOL, [built])
+
+
+def test_unsigned_history():
+    p = people(1).assign(person_id=-1)
+    h = history(p, range(1962, 1966), 1)
+    h["person_id"] = np.full(4, 2**64 - 1, dtype="uint64")
+    y = labor(p, h, rule=sg.YearsRule(22, 25))
+    assert y.frame.iloc[0, 1:].tolist() == [0, 4]
+
+
+def test_reordered_key():
+    p = people(4).assign(person_id=[0, 0, 1, 1], draw=[0, 1, 0, 1])
+    item = fifth(p, key=["draw", "person_id"])
+    a = assign(p, FIFTH, POOL, [item], ["person_id", "draw"])
+    assert labels(a, DM) == ["Lowest", "Second", "Middle", "Fourth"]
+
+
+def test_identifier_kinds():
+    p = people(1).assign(draw=1)
+    text = p.astype({"person_id": "string"})
+    for left, right in ((p, text), (text, p)):
+        h = history(right, [1962], [1])
+        reject("person_id", labor, left, h)
+        assert labor(left, h[:0]).frame.iloc[0, 1:].tolist() == [0, 41]
+        item = fifth(right, key=["draw", "person_id"])
+        reject("person_id", assign, left, FIFTH, POOL, [item], ["draw"])
+
+
+@pytest.mark.parametrize("second", [1, Text("b")])
+def test_text_first(second):
+    reject(
+        "person_id", fifth, people(2).assign(person_id=objects("a", second))
+    )
+
+
+def test_nonadjacent_key():
+    reject("repeats a key", fifth, people(3).assign(person_id=[1, 2, 1]))
+
+
+def test_empty_code():
+    reject("sex", assign, people(1).assign(sex=""), MINIMUM)
+
+
+def test_married():
+    p = people(1).assign(sex="female", marital_status="married")
+    a = boom(p, labor(p, history(p, [], [])))
+    assert labels(a, MAR) == ["Married"]
+    assert labels(a, CROSS) == ["Female: Married"]
+
+
+@pytest.mark.parametrize("rank", [0, 6])
+def test_invalid_rank(rank):
+    p = people(1)
+    item = fifth(p)
+    name = REG.groups[DM].inputs[0]
+    frame = item.frame.assign(**{name: rank})
+    reject(name, assign, p, FIFTH, POOL, [replace(item, frame=frame)])
+
+
+@pytest.mark.parametrize("low,high", [(5, 4), (0, 42)])
+def test_invalid_bounds(low, high):
+    p = people(1)
+    item = labor(p, history(p, [], []))
+    frame = item.frame.copy()
+    frame[list(REG.groups[LAB].inputs)] = [low, high]
+    reject("invalid bounds", boom, p, replace(item, frame=frame))
+
+
+@pytest.mark.parametrize("amount,worked", [(0.5, 1), (5e-324, 1), (-0.0, 0)])
+def test_positive_earnings(amount, worked):
+    p = people(1)
+    y = labor(p, history(p, [1962], [amount]), rule=sg.YearsRule(22, 22))
+    assert y.frame.iloc[0, 1:].tolist() == [worked, worked]
+
+
+@pytest.mark.parametrize("amount", [-1, np.inf])
+def test_unused_total(amount):
+    p = people(1)
+    h = history(p, [1962], [amount]).assign(covered_earnings=1)
+    choices = dict(TOTAL, labor_force_year="LFE_POSITIVE_COVERED_EARNINGS")
+    reject("total_earnings", labor, p, h, choices)
+
+
+@pytest.mark.parametrize(
+    "pid,year", [(7, 1962), (838383, 1900), (838383, 1962)]
+)
+def test_private_duplicate(pid, year):
+    p = people(1)
+    h = history(p, objects(year, float(year)), [1, None])
+    h["person_id"] = objects(pid, np.uint64(pid))
+    reject("Repeated person_id and year", labor, p, h)
+
+
+@pytest.mark.parametrize("percent", [None, np.float32(50)])
+def test_plain_rule(percent):
+    p = people(1)
+    choices = dict(TOTAL, missing_years="OBSERVED_SHARE") if percent else TOTAL
+    rule = sg.YearsRule(np.uint8(22), 62.0, percent)
+    years = labor(p, history(p, [], []), choices, rule)
+    built = [years, fifth(p, {}, OWN), fifth(p, {}, SHARED)]
+    options = dict(choices, education="SC_IN_HS")
+    result = sg.assign_table(
+        REG, BOOM, p, key=KEY, choices=options, built=built
+    )
+    expected = sg.YearsRule(22, 62, 50 if percent else None)
+    assert (
+        result.scheme.scheme_id
+        == sg.table_scheme(REG, BOOM, options, expected).scheme_id
+    )
+    assert json.loads(json.dumps(result.provenance))["rule"] == asdict(
+        expected
+    )
+    assert all(
+        type(v) is int or v is None for v in result.provenance["rule"].values()
+    )
+
+
+def test_exact_share_threshold():
+    p = people(1).assign(last_year=2039)
+    h = history(p, range(1940, 1969), 1)
+    choices = dict(TOTAL, missing_years="OBSERVED_SHARE")
+    y = labor(p, h, choices, sg.YearsRule(0, 99, 29))
+    assert y.frame.iloc[0, 1:].tolist() == [100, 100]
+
+
+def test_cleaned_history():
+    pid = 2**64 - 1
+    p = people(1).assign(person_id=objects(pid))
+    h = history(people(1), objects(1962, np.float32(1962)), [1, None])
+    h["person_id"] = objects(np.uint64(pid), pid)
+    for pct in (None, 50):
+        choice = dict(TOTAL, missing_years="OBSERVED_SHARE") if pct else TOTAL
+        rule = sg.YearsRule(22, 25, pct)
+        reject("Repeated person_id and year", labor, p, h, choice, rule)
+        y = labor(p, h[:1], choice, rule)
+        expected = [pd.NA, pd.NA] if pct else [1, 4]
+        assert y.frame.iloc[0, 1:].tolist() == expected
+    h = h.assign(year=objects(np.uint64(1962), np.float64(1963)))
+    assert labor(p, h).frame.iloc[0, 1:].tolist() == [1, 41]
+
+
+def test_birth_windows():
+    p = people(3).assign(birth_year=[1940, 1941, 1942])
+    h = pd.DataFrame(dict(person_id=p.person_id, year=1963, total_earnings=1))
+    y = labor(p, h, rule=sg.YearsRule(22, 22))
+    assert y.frame.iloc[:, 1:].values.tolist() == [[0, 1], [1, 1], [0, 1]]
+
+
+def test_window_examples():
+    share = dict(TOTAL, missing_years="OBSERVED_SHARE")
+    missing = [pd.NA] * 2
+    for start, amounts, age, end, pct, bounds, estimate in [
+        (1961, [1, 1, 0, 0, 1, 1], 25, 1965, 50, [2, 2], [2, 2]),
+        (1962, [1, 0, None], 25, 1965, 50, [1, 3], [2, 2]),
+        (1962, [1, 0], 25, 1965, 50, [1, 3], [2, 2]),
+        (1962, [1, 0], 25, 1965, 51, [1, 3], missing),
+        (1962, [1, 1, 1], 25, 1964, 50, missing, missing),
+        (1962, [1], 22, 1962, 50, [1, 1], [1, 1]),
+        (1962, [None], 22, 1962, 50, [0, 1], missing),
+        (1962, [], 22, 1962, 50, [0, 1], missing),
+    ]:
+        p = people(1).assign(last_year=end)
+        h = history(p, range(start, start + len(amounts)), amounts)
+        y = labor(p, h, rule=sg.YearsRule(22, age))
+        assert y.frame.iloc[0, 1:].tolist() == bounds
+        y = labor(p, h, share, sg.YearsRule(22, age, pct))
+        if estimate is missing:
+            assert y.frame.iloc[0, 1:].isna().all()
+        else:
+            assert y.frame.iloc[0, 1:].tolist() == estimate
+
+
+def test_rule_limits():
+    p = people(1).assign(birth_year=0, last_year=2**63 - 1)
+    h = history(p, [], [])
+    ages = [(-1, 0), (0, 121), (121, 121), (0, 2**63 - 1), (0, 2**64)]
+    for first, last in ages:
+        reject("invalid ages", labor, p, h, TOTAL, sg.YearsRule(first, last))
+    for bad in [*NON_NUMBERS, None, 1.5, float("inf")]:
+        reject("invalid ages", labor, p, h, TOTAL, sg.YearsRule(bad, 62))
+        reject("invalid ages", labor, p, h, TOTAL, sg.YearsRule(0, bad))
+        share = dict(TOTAL, missing_years="OBSERVED_SHARE")
+        rule = sg.YearsRule(0, 62, bad)
+        reject("min_observed_percent", labor, p, h, share, rule)
+    reject("Invalid last_year", labor, p, h)
+    rule = sg.YearsRule(np.uint8(0), 120.0)
+    y = labor(p.assign(last_year=120), h, rule=rule)
+    assert y.frame.iloc[0, 1:].tolist() == [0, 121]
+
+
+def test_age_privacy():
+    with pytest.raises(sg.SourceGroupError, match="^Invalid age$") as exc:
+        assign(people(1).assign(age=121), AGE)
+    assert exc.value.__context__ is exc.value.__cause__ is None
+
+
+def test_private_errors(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise gb.GroupBreakdownError(f"row 713 {BAD}") from ValueError(BAD)
+
+    p = people(1)
+    monkeypatch.setattr(gb, "weighted_quintile_ranks", refuse)
+    reject(DM, fifth, p)
+    monkeypatch.setattr(gb, "assign_groups", refuse)
+    reject(MINIMUM, assign, p, MINIMUM)
+
+
+def test_missing_bound():
+    p = people(1)
+    y = labor(p, history(p, [], []), rule=sg.YearsRule(22, 22))
+    assert labels(boom(p, y), LAB) == ["Less than 20 years"]
+    for column in REG.groups[LAB].inputs:
+        frame = y.frame.assign(**{column: None})
+        a = boom(p, replace(y, frame=frame))
+        assert reasons(a, LAB) == {"code:history_incomplete": 1}
+
+
+def test_enum_reasons():
+    p = people(2).assign(marital_status=objects(Marital.SEP, "separated"))
+    y = labor(p, history(p, [], []))
+    for table in (BOOM, OTHER):
+        a = boom(p, y, table=table)
+        for group in (MAR, CROSS):
+            assert reasons(a, group) == {"code:separated": 2}
+            assert labels(a, group) == [U, U]
+    codes = objects(Marital.UNKNOWN, "unknown", Sex.MALE, np.str_("female"))
+    a = assign(people(4).assign(sex=codes), MINIMUM)
+    assert labels(a, "minimum_benefit_sex") == [U, U, "Men", "Women"]
+    assert reasons(a, "minimum_benefit_sex") == {"code:unknown": 2}
+
+
+def test_table_six_reasons():
+    p = people(2).assign(sex=["unknown", None])
+    a = assign(p, MINIMUM)
+    counts = reasons(a, "minimum_benefit_sex")
+    assert counts == {"code:unknown": 1, "missing": 1}
+
+
+def test_boomers_unknown():
+    p = people(1)
+    y = labor(p, history(p, [], []))
+    for table in (BOOM, OTHER):
+        for code in ("unknown", Marital.UNKNOWN):
+            bad = p.assign(sex=objects(code))
+            reject("Invalid sex", boom, bad, y, table=table)
+
+
+def test_race_codes():
+    codes = ["Hispanic", "Other", "White, non-hispanic", "Black, non-hispanic"]
+    p = people(5).assign(race_ethnicity_report4=objects(*codes, None))
+    y = labor(p, history(p, [], []))
+    for table in (BOOM, OTHER):
+        a = boom(p, y, table=table)
+        assert labels(a, RACE) == [*codes, U]
+        assert reasons(a, RACE) == {"missing": 1}
+
+
+def test_all_crosses():
+    pairs = list(product(["male", "female", None], statuses))
+    sex, marital = zip(*pairs, strict=True)
+    p = people(len(pairs)).assign(sex=sex, marital_status=marital)
+    y = labor(p, history(p, [], []))
+    for table in (BOOM, OTHER):
+        a = boom(p, y, table=table)
+        for row in REG.groups[CROSS].rows:
+            s, m = row.codes[0].split(":")
+            expected = a.mask(SEX, s) & a.mask(MAR, m)
+            assert expected.sum() == 1
+            assert (a.mask(CROSS, row.key) == expected).all()
+        counts = {f"code:{c}": 2 for c in REG.groups[MAR].unclassified}
+        assert reasons(a, CROSS) == counts | {"missing": 11}
+
+
+def test_shared_ranks():
+    p = people(6).assign(value=[5, 4, 3, 2, 1, None])
+    saved = fifth(p, {}, SHARED)
+    expected = pd.Series([5, 4, 3, 2, 1, pd.NA], dtype="Int64")
+    pd.testing.assert_series_equal(
+        saved.frame.iloc[:, -1], expected, check_names=False
+    )
+
+
+def test_shared_pool():
+    p = people(10).assign(birth_cohort=list("AAAAABBBBB"))
+    shared = p.assign(value=-p.value)
+    h = history(p, [1962, 1963], [1, None])
+    originals = [f.copy() for f in (p, shared, h)]
+    built = [labor(p, h), fifth(p, {}, OWN), fifth(shared, {}, SHARED)]
+    snapshots = [b.frame.copy() for b in built]
+    expected = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]
+    assert built[1].frame.iloc[:, -1].tolist() == expected
+    assert built[2].frame.iloc[:, -1].tolist() == expected[::-1]
+    subset = p.iloc[[9, 1, 3]]
+    draws = pd.concat([subset.assign(draw=i) for i in range(2)])
+    for table in (BOOM, OTHER):
+        a = assign(draws, table, CHOICES, built, ["draw", *KEY])
+        own_rows = ["5th Quintile", "1st Quintile", "2nd Quintile"]
+        shared_rows = ["1st Quintile", "5th Quintile", "4th Quintile"]
+        assert labels(a, OWN) == own_rows * 2
+        assert labels(a, SHARED) == shared_rows * 2
+    for frame, original in zip((p, shared, h), originals, strict=True):
+        pd.testing.assert_frame_equal(frame, original)
+    for b, frame in zip(built, snapshots, strict=True):
+        pd.testing.assert_frame_equal(b.frame, frame)
+
+
+def test_option_metadata():
+    for table, spec in REG.tables.items():
+        keys = [k for g in spec.groups for k in REG.groups[g].choices]
+        choices = [
+            [v for v, opt in REG.choices[k].options.items() if not opt.refused]
+            for k in keys
+        ]
+        for picks in product(*choices):
+            options = dict(zip(keys[::-1], picks[::-1], strict=True))
+            rule = None
+            parts = [table, *(p.lower() for p in picks)]
+            if LAB in spec.groups:
+                share = "OBSERVED_SHARE" in picks
+                rule = sg.YearsRule(22, 62, 50 if share else None)
+                parts.append("ages_22_62_share_50" if share else "ages_22_62")
+            scheme = sg.table_scheme(REG, table, options, rule)
+            assert scheme.scheme_id == "__".join(parts)
+            for name in spec.groups:
+                group = REG.groups[name]
+                dimension = scheme.dimension(name)
+                selected = [
+                    REG.choices[k].options[options[k]] for k in group.choices
+                ]
+                notes = tuple(x.text for x in (*group.gaps, *selected))
+                assert dimension.notes == notes
+                for option in selected:
+                    if option.bounds:
+                        bounds = tuple(
+                            (c.lower, c.upper) for c in dimension.categories
+                        )
+                        assert bounds == option.bounds
