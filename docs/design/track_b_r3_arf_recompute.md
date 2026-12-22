@@ -392,12 +392,18 @@ reconsideration solely because additional COLAs have accrued (RS 00605.501).
 
 ## Amounts paid for December 1999 to June 2001
 
-R1's `december_cola_percent` gives the corrected history. For amounts due,
-use `gross_benefits.applicable_cola_percents` to select each December from
-the eligibility year through the benefit month. For amounts paid, pass that
-tuple to `gross_benefits.cola_percents_as_paid`. Supply the chosen series
-in `WorkerRecord.cola_percents`. The $1 recomputation test also calls
-`cola_percents_as_paid`.
+R1's `december_cola_percent` gives the corrected history. For amounts at
+the corrected rates, use `gross_benefits.applicable_cola_percents` to select
+each December from the eligibility year through the benefit month. For
+amounts paid, pass that tuple to `gross_benefits.cola_percents_as_paid`.
+Supply the chosen series in `WorkerRecord.cola_percents`. The $1
+recomputation test also calls `cola_percents_as_paid`.
+
+The corrected series doesn't measure what SSA owed month by month. RS
+00601.122 A says SSA considers the earlier payments correct and leaves them
+posted as paid. SSA made up the shortfall with the one-time payment below.
+The corrected series also doesn't rerun a $1 test that R3 decided at the
+rates paid.
 
 For eligibility in 1999 or earlier and benefit months from December 1999
 through June 2001, G replaces December 1999's 2.5% with 2.4%. G keeps any
@@ -467,10 +473,15 @@ gross. Subtract any remaining deductions from `worker_benefit` or
 
 Subtract the two July amounts to measure what the correction adds. If it
 adds less than $1, pay zero, even if another change raised July's benefit.
-Otherwise subtract June from corrected July and multiply by seven.
-Once the correction adds at least $1 in July, the model pays seven times a
-difference of $1, $2 or $3, or one of any size that the correction alone
-makes. It refuses any other with `MBC_DIFFERENCE_OUTSIDE_STATED_AMOUNTS`.
+Otherwise subtract June from corrected July and multiply by seven, even
+when another change supplies part of the difference. If another change leaves
+corrected July no higher than June, refuse with
+`MBC_DIFFERENCE_NOT_POSITIVE`.
+
+C.2 needs a chart row only for a beneficiary due or paid a month from
+December 1999 through November 2000. It sends anyone else straight to the
+2001 part. For them, pass `row=None`. That lets the model compute the 2001
+part for a role the chart doesn't name.
 
 Check the eligibility year and the amounts for both qualifying windows
 before any refusal. If both parts would refuse, report the 2000 refusal.
@@ -493,26 +504,28 @@ The model takes five readings.
   in both months, all three MBCs round down to $797 and the worker gets
   $12 in all. Before whole-dollar rounding, no such PIA below $812 gives
   a $1 increase.
-- `us:oasdi-cpi-1999-mbc-difference` pays when the June-to-July difference is
-  $1, $2 or $3, or when the correction alone makes it, and refuses any other
-  difference. The refusal applies only once the correction adds at least $1
-  in July. C.3 and SSA's 2001 Q&A conflict when another change also moves
-  July's benefit. C.3's formula multiplies the whole difference by seven, yet
-  C.3 says "This will result in payments of $7, $14, or $21." The Q&A pays
-  the difference between the old and new 2001 benefit for each of seven
-  months, which counts the correction alone. For a retiree whose reduction
-  factor SSA adjusts in July, $500.90 in June, $503.90 before the correction
-  and $504.30 after it round down to MBCs of $500, $503 and $504, so the Q&A
-  gives $7 and C.3's formula gives $28. For a widow whose family maximum
-  loosens in July because a child's entitlement ends, MBCs of $460, $536 and
-  $537 give $7 under the Q&A and $539 under the formula. None of the
-  captures, RRB RCM 6.8.65 included, says what SSA issued in such a case, so
-  the model names the refusal instead of choosing an amount. Where the
-  correction makes the whole difference, the formula and the Q&A agree, so
-  the model pays it: a $4 difference gives $28. C.3's "$7, $14, or $21"
-  leaves that amount out, but the Q&A says a very few individuals received $4
-  a month less. For differences of $1 to $3 the model follows C.3's formula,
-  even when another July change supplies part of the difference.
+- `us:oasdi-cpi-1999-mbc-difference` follows C.3's formula for every
+  increase from June to July. C.3 says "the difference between the 06/01 and
+  07/01 benefits is always multiplied by seven" and makes no exception for
+  another change in July. It adds "This will result in payments of $7, $14,
+  or $21." The model reads that as a description, not a cap, because SSA's
+  2001 Q&A says a very few individuals received $4 a month less. A $4
+  difference pays $28.
+  - Another July change can supply part of the difference. For a retiree
+    whose reduction factor SSA adjusts in July, $500.90 in June, $503.90
+    before the correction and $504.30 after it round down to MBCs of $500,
+    $503 and $504. The model pays $28 for 2001. For a widow whose family
+    maximum loosens in July because a child's entitlement ends, MBCs of
+    $460, $536 and $537 give $539.
+  - The Q&A describes the 2001 amount as the difference between the "old"
+    and "new" benefit for each of seven months. It doesn't define "old". If
+    "old" means July without the correction, both cases would pay $7. That
+    is an inference, and the model follows C.3 instead.
+  - C.3 covers awards that SSA processed after June 22, 2001. No capture
+    says how the automated run of that date treated such cases, or what SSA
+    issued in one. The model applies C.3 to everyone.
+  - C.3 doesn't say what to pay when the correction adds at least $1 but
+    another change leaves July no higher than June, so the model refuses.
 - `us:oasdi-cpi-1999-chart-75-percent-spouse` reads row 3 as the mother or
   father caring for a child. That survivor's original benefit (OB) equals
   75% of the PIA. No spouse benefit has that share.

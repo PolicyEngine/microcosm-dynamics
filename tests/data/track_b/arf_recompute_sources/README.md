@@ -16,13 +16,13 @@ full response provenance in `served_bodies`.
 the Federal Register notice and two archived SSA pages. `http_text_excerpt`
 covers verbatim excerpts from LII (42 U.S.C. 402(q) and 415(f)), GPO
 (Pub. L. 106-554 sec. 308) and the Railroad Retirement Board (RCM 6.8.65).
-The manifest includes the complete response hashes for each excerpt.
+For each excerpt, the manifest also records the complete response's hash.
 `browser_text` is the supplied SSA Publication 05-10069 (2026) excerpt from
 `pdftotext -layout`, with the complete PDF's hash. R3 made no network requests.
 
-RS 00601.122 and RS 00601.123 joined on 2026-12-16, each fetched from its
-live page; their manifest entries record those retrievals. On the same day
-five sources on the December 1999 COLA correction joined them: the Federal
+Claude Code fetched RS 00601.122 and RS 00601.123 from their live pages on
+2026-12-16, and their manifest entries record those retrievals. On the same
+day it added five sources on the December 1999 COLA correction: the Federal
 Register notice of SSA's plan, two 2001 SSA pages from the Internet Archive's
 raw copies, and verbatim excerpts of Pub. L. 106-554 sec. 308 (GPO) and of the
 Railroad Retirement Board's account of SSA's payments (RCM 6.8.65).

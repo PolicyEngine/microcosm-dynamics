@@ -68,9 +68,7 @@ class ChartRow(Enum):
 class OneTimePaymentUnsupportedReason(Enum):
     UNNAMED_ROLE = "cpi_1999_unnamed_role"
     PIA_BELOW_CHART = "cpi_1999_pia_below_chart"
-    MBC_DIFFERENCE_OUTSIDE_STATED_AMOUNTS = (
-        "cpi_1999_mbc_difference_outside_stated_amounts"
-    )
+    MBC_DIFFERENCE_NOT_POSITIVE = "cpi_1999_mbc_difference_not_positive"
 
 
 @_sealed_refusal(OneTimePaymentUnsupportedReason)
@@ -181,9 +179,9 @@ def payment_for_2001(
     worker_benefit or auxiliary_payable before rounding down.
 
     If the correction adds less than $1 in July, pay zero. Otherwise
-    subtract June from corrected July. Pay seven times a difference of
-    $1, $2 or $3, or one of any size that the correction alone makes.
-    Refuse any other difference.
+    subtract June from corrected July and pay seven times the difference,
+    even when another July change supplies part of it. Refuse if another
+    change leaves corrected July no higher than June.
     """
     changes = _mbc_changes(
         mbc_june_2001, mbc_july_2001_before_correction, mbc_july_2001
@@ -204,13 +202,15 @@ def _mbc_payment(cola_increase: int, difference: int) -> int:
     if cola_increase < 1:
         return 0
     # Source conflict us:oasdi-cpi-1999-mbc-difference
-    # C.3 multiplies the full June-to-July change by seven. SSA's 2001 Q&A
-    # counts the correction alone. They agree when it makes the whole change.
-    if difference != cola_increase and not 1 <= difference <= 3:
+    # C.3 says the June-to-July difference is always multiplied by seven,
+    # with no exception for another July change. It doesn't say what to pay
+    # when that change leaves no increase.
+    if difference < 1:
         raise _computed(
             OneTimePaymentUnsupported,
-            OneTimePaymentUnsupportedReason.MBC_DIFFERENCE_OUTSIDE_STATED_AMOUNTS,
-            "RS 00601.123 C.3 and SSA's 2001 Q&A give different payments.",
+            OneTimePaymentUnsupportedReason.MBC_DIFFERENCE_NOT_POSITIVE,
+            "RS 00601.123 C.3 gives no payment for a July MBC that the "
+            "correction raises but that is no higher than June's.",
         )
     return 7 * difference
 
@@ -234,7 +234,7 @@ class OneTimePayment(_SealedResult):
 def one_time_payment(
     *,
     eligibility_year: int,
-    row: ChartRow,
+    row: ChartRow | None,
     pia_november_1999: Fraction,
     due_december_1999_to_november_2000: bool,
     due_december_2000_to_june_2001: bool,
@@ -254,9 +254,12 @@ def one_time_payment(
     worker_benefit or auxiliary_payable before rounding down.
 
     For the 2001 part, test whether the COLA alone adds at least $1 in
-    July. If not, pay zero for 2001. If so, pay seven times a June-to-July
-    difference of $1, $2 or $3, or one of any size that the correction
-    alone makes. Refuse any other.
+    July. If not, pay zero for 2001. If so, pay seven times the June-to-July
+    difference, and refuse one below $1.
+
+    C.2 needs a chart row only for a month in December 1999 to November
+    2000. Without one, C.2 goes straight to C.3, so row may be None, as for
+    a role the chart doesn't name.
 
     Each flag means SSA owed or paid a benefit for at least one month in
     that window. After the public type checks, the calculation reads no
@@ -272,6 +275,8 @@ def one_time_payment(
     if eligibility_year <= 1999:
         pia = changes = None
         if due_december_1999_to_november_2000:
+            if row is None:
+                raise InvalidFamilyInput("The 2000 part needs a chart row")
             pia = _november_pia(pia_november_1999)
         if due_december_2000_to_june_2001:
             changes = _mbc_changes(
