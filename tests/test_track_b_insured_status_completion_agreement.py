@@ -9,6 +9,7 @@ from dataclasses import replace
 from datetime import date
 from fractions import Fraction
 from itertools import combinations, product
+from types import SimpleNamespace
 
 import pytest
 from hypothesis import example, given, settings
@@ -498,6 +499,88 @@ def test_ordinary_bounds_match_fixed_declarations(region, data):
         assert len(completed) > 1 or all(
             out[0] == "refusal" for out in completed
         )
+
+
+def _answers(*insured):
+    """A result's three answers, all that the combining rule reads."""
+    return SimpleNamespace(
+        **{
+            name: SimpleNamespace(insured=value)
+            for name, value in zip(
+                ("fully", "currently", "disability"), insured, strict=True
+            )
+        }
+    )
+
+
+def _refused(reason, detail):
+    try:
+        i._refuse(reason, detail)
+    except i.InsuredConfigurationUnsupported as error:
+        return error
+
+
+NONE = _answers(False, False, False)
+SOME = _answers(True, False, False)
+OTHER = _answers(False, True, False)
+EVERY = _answers(True, True, True)
+INPUT_ERROR = i.InvalidFamilyInput("invented")
+LONG = _refused(REASON.SUBSEQUENT_LONG_PERIOD, "invented")
+EARLY = _refused(REASON.DISABILITY_BEFORE_1956, "invented")
+CAP = _refused(REASON.ASSIGNMENT_COMPLEXITY, "More than 4096 invented")
+OPEN = _refused(REASON.UNKNOWN_EARNINGS, "invented")
+UNBEGUN_PLACEMENT = _refused(*UNBEGUN[1:])
+NO_COMMON_PLACEMENT = _refused(*NO_COMMON[1:])
+
+
+@pytest.mark.parametrize(
+    ("root", "placed", "expected"),
+    [
+        # One placement attains the declaration's answers and none beats it.
+        (SOME, (NONE, SOME), SOME),
+        (SOME, (INPUT_ERROR, SOME), SOME),
+        (SOME, (UNBEGUN_PLACEMENT, NO_COMMON_PLACEMENT, SOME), SOME),
+        # A placement beats the declaration, or no one placement is best.
+        (NONE, (NONE, SOME), SPLIT),
+        (EVERY, (SOME, OTHER), SPLIT),
+        (INPUT_ERROR, (INPUT_ERROR, SOME), SPLIT),
+        # A refused placement could beat any answers but three yeses.
+        (SOME, (OPEN, SOME), OPEN),
+        (SOME, (CAP, SOME), CAP),
+        (SOME, (EARLY, SOME), EARLY),
+        (EVERY, (OPEN, CAP, EARLY, LONG, EVERY), EVERY),
+        # The refusal reported: a disputed reading, the cap, then others.
+        (SOME, (OPEN, CAP, EARLY, LONG), LONG),
+        (SOME, (OPEN, CAP, EARLY), EARLY),
+        (SOME, (OPEN, CAP), CAP),
+        # Only the declaration's own input error is one.
+        (INPUT_ERROR, (INPUT_ERROR, UNBEGUN_PLACEMENT), INPUT_ERROR),
+        (SOME, (INPUT_ERROR,), SPLIT),
+        # No placement begins every listed prior.
+        (SOME, (UNBEGUN_PLACEMENT, NO_COMMON_PLACEMENT), NO_COMMON),
+        # The declaration's refusal stands, except that a disputed start
+        # overrides a definite failure to begin every prior.
+        (OPEN, (LONG, EVERY), OPEN),
+        (NO_COMMON_PLACEMENT, (EARLY, LONG), LONG),
+        (NO_COMMON_PLACEMENT, (OPEN, EVERY), NO_COMMON_PLACEMENT),
+    ],
+)
+def test_how_placements_settle_a_declaration(root, placed, expected):
+    out = i._placement_outcome(root, iter(placed))
+    if isinstance(expected, tuple):
+        assert isinstance(out, i.InsuredConfigurationUnsupported)
+        assert ("refusal", out.reason, out.detail) == expected
+    else:
+        assert out is expected
+
+
+def test_a_disputed_reading_is_reported_before_other_refusals():
+    long, early, cap, unknown = (
+        (out.reason, out.detail) for out in (LONG, EARLY, CAP, OPEN)
+    )
+    assert i._first_dispute([unknown, early, long]) == long
+    assert i._first_dispute([cap, unknown, early]) == early
+    assert i._first_dispute([unknown, cap]) == unknown
 
 
 def _placement_class(out):
