@@ -37,6 +37,9 @@ def _state(kind, pia=F(1000)):
         kind,
         pia,
         g.floor_dime(pia * F(7, 4)),
+        insured_at_death=(
+            g.InsuredAtDeath.FULLY if kind is g.FamilyKind.SURVIVOR else None
+        ),
         widow_drc_savings_clause=False,
         worker=(
             g.OwnBenefit(g.OwnBenefitKind.OLD_AGE, pia)

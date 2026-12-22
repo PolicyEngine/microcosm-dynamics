@@ -30,7 +30,11 @@ def _state(style, pia, *, refused=False):
     if style == "built":
         state = g.record_state(
             g.WorkerRecord(
-                g.FamilyKind.SURVIVOR, 2020, pia, conditions=conditions
+                g.FamilyKind.SURVIVOR,
+                2020,
+                pia,
+                insured_at_death=g.InsuredAtDeath.FULLY,
+                conditions=conditions,
             ),
             PARAMS,
         )
@@ -39,6 +43,7 @@ def _state(style, pia, *, refused=False):
         g.FamilyKind.SURVIVOR,
         pia,
         g.floor_dime(pia * F(3, 2)),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         conditions=conditions,
         widow_drc_savings_clause=False,
     )

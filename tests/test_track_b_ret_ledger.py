@@ -358,6 +358,7 @@ def test_carried_different_disability_type_grace_preserves_one_dollar_february(
         g.FamilyKind.SURVIVOR,
         F("1.40"),
         g.retirement_survivor_family_maximum(F("1.40"), YEAR, params),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         eligibility_year=YEAR,
     )
     reduction = (
@@ -890,6 +891,7 @@ def test_binding_survivor_maximum_with_zero_rate_cdb_computes_part_b(
         g.FamilyKind.SURVIVOR,
         F(1000),
         g.retirement_survivor_family_maximum(F(1000), YEAR, params),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         eligibility_year=YEAR,
     )
     family_members = (

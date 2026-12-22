@@ -70,6 +70,7 @@ def _widow(
         g.FamilyKind.SURVIVOR,
         F(1),
         F(1),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         conditions=(
             {g.RecordCondition.ADMINISTRATIVE_FINALITY} if held_g else ()
         ),
@@ -114,6 +115,7 @@ def _facts(
             g.FamilyKind.RETIREMENT if living else g.FamilyKind.SURVIVOR,
             F(4),
             F(6),
+            insured_at_death=None if living else g.InsuredAtDeath.FULLY,
             worker=(
                 g.OwnBenefit(g.OwnBenefitKind.OLD_AGE, F(4))
                 if living

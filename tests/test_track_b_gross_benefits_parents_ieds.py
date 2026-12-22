@@ -53,7 +53,11 @@ def _family(state, members, month=NOW):
 def _survivor(pia=F(1000), maximum=F(1750)):
     # Invented families have no protected May 1978 survivor entitlement.
     return g.RecordState(
-        g.FamilyKind.SURVIVOR, pia, maximum, widow_drc_savings_clause=False
+        g.FamilyKind.SURVIVOR,
+        pia,
+        maximum,
+        insured_at_death=g.InsuredAtDeath.FULLY,
+        widow_drc_savings_clause=False,
     )
 
 

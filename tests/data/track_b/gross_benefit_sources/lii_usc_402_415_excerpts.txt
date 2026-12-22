@@ -46,3 +46,18 @@ or, if she became entitled to such benefits before she attained age 60, subject 
 
 [402(s)]
 (s) Child over specified age to be disregarded for certain benefit purposes unless disabled (1) For the purposes of subsections (b)(1), (c)(1), (g)(1), (q)(5), and (q)(7) of this section and paragraphs (2), (3), and (4) of section 403(c) of this title , a child who is entitled to child' s insurance benefits under subsection (d) for any month, and who has attained the age of 16 but is not in such month under a disability (as defined in section 423(d) of this title ), shall be deemed not entitled to such benefits for such month, unless he was under such a disability in the third month before such month. (2) So much of subsections (b)(3), (c)(4), 1 (d)(5), (g)(3), and (h)(4) of this section as precedes the semicolon, shall not apply in the case of any child unless such child, at the time of the marriage referred to therein, was under a disability (as defined in section 423(d) of this title ) or had been under such a disability in the third month before the month in which such marriage occurred. (3) The last sentence of subsection (c) of section 403 of this title , subsection (f)(1)(C) of section 403 of this title , and subsections (b)(3)(B), (c)(6)(B), 1 (f)(3)(B), and (g)(6)(B) 1 of section 416 of this title shall not apply in the case of any child with respect to any month referred to therein unless in such month or the third month prior thereto such child was under a disability (as defined in section 423(d) of this title ).
+
+[402(d)(1), opening]
+(d) Child's insurance benefits (1) Every child (as defined in section 416(e) of this title ) of an individual entitled to old-age or disability insurance benefits, or of an individual who dies a fully or currently insured individual, if such child—
+
+[402(e)(1), opening]
+(e) Widow's insurance benefits (1) The widow (as defined in section 416(c) of this title ) and every surviving divorced wife (as defined in section 416(d) of this title ) of an individual who died a fully insured individual, if such widow or such surviving divorced wife—
+
+[402(f)(1), opening]
+(f) Widower's insurance benefits (1) The widower (as defined in section 416(g) of this title ) and every surviving divorced husband (as defined in section 416(d) of this title ) of an individual who died a fully insured individual, if such widower or such surviving divorced husband—
+
+[402(g)(1), opening]
+(g) Mother's and father's insurance benefits (1) The surviving spouse and every surviving divorced parent (as defined in section 416(d) of this title ) of an individual who died a fully or currently insured individual, if such surviving spouse or surviving divorced parent—
+
+[402(h)(1), opening]
+(h) Parent's insurance benefits (1) Every parent (as defined in this subsection) of an individual who died a fully insured individual, if such parent —
