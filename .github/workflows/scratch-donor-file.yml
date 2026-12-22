@@ -1,0 +1,23 @@
+name: Donor file checks on invented files
+on:
+  push:
+    branches: ["scratch/donor-file-*"]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.job.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(matrix.job.minutes) }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        job: [{"name": "tests", "minutes": "15", "run": "python -m pytest -q -rfE --durations=15 tests/test_build_gate_h1_donor_file.py"}, {"name": "fails-first", "minutes": "15", "run": "python scratch_checks/fails_first.py"}, {"name": "fails-interrupts", "minutes": "30", "run": "python scratch_checks/fails_interrupts.py --seed 21"}, {"name": "fails-outputs", "minutes": "15", "run": "python scratch_checks/fails_outputs.py --seed 22"}, {"name": "fails-double", "minutes": "30", "run": "python scratch_checks/fails_double.py --seed 23"}, {"name": "fails-mutants-1", "minutes": "40", "run": "python scratch_checks/fails_mutants.py --part 1 --parts 2"}, {"name": "fails-mutants-2", "minutes": "40", "run": "python scratch_checks/fails_mutants.py --part 2 --parts 2"}, {"name": "reads-mixed-long", "minutes": "10", "run": "python scratch_checks/reads_fields.py --mode mixed long --seed 24 --fields 20000 --files 6 --minutes 6"}]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14.7"
+      - run: pip install -q -e . numpy==2.5.5 pandas==3.1.1 scipy==1.18.1 pytest==9.2.0 hypothesis==6.170.17
+      - run: ${{ matrix.job.run }}
