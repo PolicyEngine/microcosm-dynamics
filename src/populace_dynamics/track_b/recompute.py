@@ -629,9 +629,9 @@ def _colas_as_paid(
 ) -> tuple[Fraction, ...]:
     """Use G's paid series for the RS 00605.501 A dollar test.
 
-    A month in a year before eligibility carries no COLA, so the empty
-    series passes through as R3 gave it before G took the swap. G's public
-    function still refuses that month as an input error.
+    No COLA applies in a year before eligibility, so R3 passes the empty
+    series through. G's public function refuses that month as an input
+    error.
     """
     if month.year < eligibility_year:
         return colas
