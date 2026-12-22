@@ -501,6 +501,68 @@ def test_ordinary_bounds_match_fixed_declarations(region, data):
         )
 
 
+# Each record leaves one year's earnings open: birth, onset, query, fixed
+# credits by year, the open year and the test. None is large enough for the
+# search limit.
+OPEN_PERIODS = {
+    "prior periods": (
+        date(1963, 8, 2),
+        date(1979, 7, 15),
+        date(1984, 7, 1),
+        {1981: 2, 1982: 4, 1983: 2},
+        1979,
+        i.InsuredTest.ALL,
+    ),
+    "current period, met": (
+        date(1958, 1, 1),
+        date(1979, 3, 1),
+        date(1990, 12, 1),
+        {1980: 4, 1982: 4},
+        1984,
+        DISABILITY,
+    ),
+    "current period, not met": (
+        date(1961, 1, 2),
+        date(1987, 12, 15),
+        date(1987, 12, 1),
+        {1983: 1, 1985: 1},
+        1984,
+        DISABILITY,
+    ),
+}
+
+
+def _open_period(name):
+    """A record with one open year and one unknown disability period."""
+    birth, onset, query, counts, opened, kind = OPEN_PERIODS[name]
+    priors = name == "prior periods"
+    p = i.Person(
+        birth,
+        disability_onset=onset,
+        prior_disability_periods_provenance=UNKNOWN if priors else OBSERVED,
+        current_disability_period_established=False if priors else None,
+        current_disability_period_provenance=OBSERVED if priors else UNKNOWN,
+        sspa211_applies=False,
+        sspa211_provenance=OBSERVED,
+    )
+    years = history(p, query, counts)
+    years[opened] = UNKNOWN_YEAR
+    return p, years, query, kind
+
+
+@pytest.mark.parametrize("name", OPEN_PERIODS)
+def test_an_unknown_period_needs_every_completion(name):
+    declared, expected, completed = _enumerate(*_open_period(name))
+    # Lower and upper credits agree on a status, but the completions don't.
+    assert declared[0] == "status"
+    assert len(completed) > 1
+    assert expected == (
+        "refusal",
+        REASON.UNKNOWN_EARNINGS,
+        "No common outcome across earnings completions",
+    )
+
+
 def _answers(*insured):
     """A result's three answers, all that the combining rule reads."""
     return SimpleNamespace(
