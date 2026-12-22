@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import atexit
+import builtins
 import contextlib
 import errno
 import hashlib
@@ -88,6 +89,7 @@ NAMES_BEGUN = (
     "The files had begun to get their final names, and they count only if the "
     "record is there and every hash in it matches."
 )
+KEPT = f"{NAMES_BEGUN} {ROWS_READ}\n"
 
 
 # --------------------------------------------------------------------------
@@ -392,6 +394,11 @@ class Outcome(NamedTuple):
     err: str
 
 
+def failed(text: str) -> Outcome:
+    """A failure, whose whole text is on each of the two streams, once."""
+    return Outcome(1, text, text)
+
+
 class Bench:
     """One test's folder: its inputs, its output folder and its runs."""
 
@@ -427,7 +434,7 @@ class Bench:
 
     def assert_refused(self, outcome: Outcome, sentence: str) -> None:
         """A failure: its one sentence, no file, and nothing let slip."""
-        assert outcome == Outcome(1, "", sentence + "\n")
+        assert outcome == failed(f"{sentence}\n")
         assert not os.path.lexists(self.out_dir)
         assert self.files() == {}
         printed = [outcome.out.encode(), outcome.err.encode()]
@@ -1637,6 +1644,32 @@ def test_bytes_that_change_before_the_rows_are_read(
     )
 
 
+@pytest.mark.parametrize(
+    "name, ending", [(DEMOGRAPHIC, NO_ROW), (ANNUAL, ROWS_READ)]
+)
+def test_rows_that_are_gone_before_they_are_read(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, name: str, ending: str
+) -> None:
+    """The file ends after its header by then, so none of its rows was read.
+
+    Its other hash doesn't change that. The file before it can have had rows.
+    """
+    inputs = bench.write(make_town())
+
+    def cut(path, mode, times):
+        if Path(path).name == name and times == 2:
+            header, _, rows = Path(path).read_bytes().partition(b"\n")
+            assert rows
+            Path(path).write_bytes(header + b"\n")
+
+    opened = patch_open(monkeypatch, cut)
+    outcome = bench.run(inputs)
+    assert opened.count(name) == 2
+    bench.assert_refused(
+        outcome, f"{name} changed while the script read it. {ending}"
+    )
+
+
 @pytest.mark.parametrize("name", [DEMOGRAPHIC, ANNUAL])
 def test_missing_input_file(bench: Bench, name: str) -> None:
     inputs = bench.write(make_town())
@@ -1937,7 +1970,7 @@ def test_failure_while_the_files_get_their_names(
     """It comes at the first rename, or right after one of the three.
 
     No file can be looked up from then on. The script neither tries that nor
-    calls anything that removes a file or a folder.
+    opens an output file, nor calls anything that removes a file or a folder.
     """
     inputs = bench.write(make_town())
     touched = []
@@ -1951,11 +1984,15 @@ def test_failure_while_the_files_get_their_names(
         )
         outcome = bench.run(inputs)
     assert touched == []
-    assert_kept(bench, outcome, inputs, renames)
+    assert outcome == failed(KEPT)
+    assert_kept(bench, inputs, renames)
 
 
 def note_each_touch(patch: pytest.MonkeyPatch, touched: list[str]) -> None:
-    """Note each look-up and each removal. The look-ups fail."""
+    """Note each look-up, removal and opening of an output file.
+
+    The look-ups fail.
+    """
 
     def failing(name: str) -> Callable:
         def look_up(*_, **__) -> None:
@@ -1981,6 +2018,24 @@ def note_each_touch(patch: pytest.MonkeyPatch, touched: list[str]) -> None:
     ):
         for name in names:
             patch.setattr(place, name, noted(name, getattr(place, name)))
+
+    def noted_open(name: str, function: Callable) -> Callable:
+        def opening(path, *arguments, **options):
+            if "gate-h1-donor-file" in str(path):
+                touched.append(name)
+            return function(path, *arguments, **options)
+
+        return opening
+
+    # ``open`` and ``io.open`` are one function under two names.
+    for place, names in (
+        (builtins, ("open",)),
+        (io, ("open",)),
+        (os, ("open",)),
+        (Path, ("open", "read_bytes", "read_text")),
+    ):
+        for name in names:
+            patch.setattr(place, name, noted_open(name, getattr(place, name)))
 
 
 def failing_sync(
@@ -2035,11 +2090,8 @@ def names_after(renames: int) -> list[str]:
     return sorted([*names[:renames], *partial])
 
 
-def assert_kept(
-    bench: Bench, outcome: Outcome, inputs: Inputs, renames: int
-) -> None:
-    """The run failed after so many renames, and all its files are there."""
-    assert outcome == Outcome(1, "", f"{NAMES_BEGUN} {ROWS_READ}\n")
+def assert_kept(bench: Bench, inputs: Inputs, renames: int) -> None:
+    """All the files of a run that failed after so many renames are there."""
     assert sorted(os.listdir(bench.out_dir)) == names_after(renames)
     # They are the files of a run that nothing stops.
     good = bench.folder / "good"
@@ -2088,12 +2140,128 @@ def test_result_that_cannot_be_printed(
         elif renames == 2:
             patch.setattr(os, "replace", failing_replace())
         outcome = bench.run(inputs)
+    # The stream took the place of standard output, so none shows here.
     if renames is None:
-        bench.assert_refused(outcome, f"{NO_MEMORY} {ROWS_READ}")
+        assert outcome == Outcome(1, "", f"{NO_MEMORY} {ROWS_READ}\n")
+        assert bench.files() == {} and not bench.out_dir.exists()
     else:
-        assert_kept(bench, outcome, inputs, renames)
+        assert outcome == Outcome(1, "", KEPT)
+        assert_kept(bench, inputs, renames)
     # Python flushes an open stream again as it exits.
-    assert stream.closed == (failing == "flush")
+    assert stream.closed
+
+
+class Device(io.RawIOBase):
+    """What a stream writes to in the end. It can fail, or take too little."""
+
+    def __init__(
+        self,
+        error: BaseException | None = None,
+        failures: float = math.inf,
+        most: int | None = None,
+    ) -> None:
+        super().__init__()
+        self.error, self.failures, self.most = error, failures, most
+        self.taken = b""
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, content) -> int:
+        if self.error and self.failures:
+            self.failures -= 1
+            raise self.error
+        part = bytes(content)[: self.most]
+        self.taken += part
+        return len(part)
+
+
+DISK_ERROR = OSError(errno.EIO, "an invented disk error")
+
+
+def stream_on(device: Device, kind: str = "block") -> io.TextIOWrapper:
+    """A stream as Python makes them.
+
+    Python writes to a file by the block, so only a flush meets an error, and
+    to standard error by the line. Under ``python -u`` it keeps nothing back,
+    and doesn't see how much of a text was taken.
+    """
+    if kind == "unbuffered":
+        return io.TextIOWrapper(device, encoding="ascii", write_through=True)
+    return io.TextIOWrapper(
+        io.BufferedWriter(device),
+        encoding="ascii",
+        line_buffering=kind == "line",
+    )
+
+
+class Short(io.StringIO):
+    """A stream that takes ten characters of each text, and says so."""
+
+    def write(self, text: str) -> int:
+        return super().write(text[:10])
+
+
+def closed_stream() -> io.TextIOWrapper:
+    stream = stream_on(Device())
+    stream.close()
+    return stream
+
+
+#: What can be wrong with one stream. A missing one isn't even in ``sys``.
+SPOILED = {
+    "missing": None,
+    "None": lambda: None,
+    "closed": closed_stream,
+    "fails to write": lambda: stream_on(Device(DISK_ERROR), "line"),
+    "fails to flush": lambda: stream_on(Device(DISK_ERROR)),
+    "is interrupted": lambda: stream_on(Device(KeyboardInterrupt()), "line"),
+    "takes a part": Short,
+    "takes a part unseen": lambda: stream_on(Device(most=10), "unbuffered"),
+    "fails to write once": lambda: stream_on(Device(DISK_ERROR, 1), "line"),
+    "fails to flush once": lambda: stream_on(Device(DISK_ERROR, 1)),
+}
+
+
+@pytest.mark.parametrize("fault", SPOILED)
+@pytest.mark.parametrize(
+    "spoiled, healthy", [("stderr", "stdout"), ("stdout", "stderr")]
+)
+def test_a_spoiled_stream_does_not_touch_the_other(
+    monkeypatch: pytest.MonkeyPatch, spoiled: str, healthy: str, fault: str
+) -> None:
+    """The healthy one has the whole text, flushed, exactly once."""
+    text = f"{NO_MEMORY} {ROWS_READ}\nThe output folder may still be there."
+    device = Device()
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, healthy, stream_on(device))
+        if fault == "missing":
+            patch.delattr(sys, spoiled)
+        else:
+            patch.setattr(sys, spoiled, SPOILED[fault]())
+        donor.print_failure(text)
+    assert device.taken.decode() == text + "\n"
+
+
+@pytest.mark.parametrize("failures", [1, math.inf])
+def test_sentence_after_a_result_that_was_not_flushed(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, failures: float
+) -> None:
+    """The result is printed by then, and doesn't count.
+
+    If standard output works again, the sentence follows the result there.
+    """
+    inputs = bench.write(make_town())
+    good = bench.run(inputs, bench.folder / "before")
+    assert good.code == 0
+    device = Device(DISK_ERROR, failures)
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", stream_on(device))
+        outcome = bench.run(inputs)
+    assert outcome == Outcome(1, "", KEPT)
+    printed = good.out + KEPT if failures == 1 else ""
+    assert device.taken.decode() == printed
+    assert_kept(bench, inputs, 3)
 
 
 #: Runs one of this module's functions with the options that it is given.
@@ -2169,39 +2337,33 @@ def run_with_closed_output(
     return Outcome(child.returncode, child.stdout, child.stderr)
 
 
-@pytest.mark.parametrize("renames", [None, 2, 3])
 @pytest.mark.parametrize(
-    "closed", ["1>&-", "1>&3", "1>&- 2>&-", "1>&3 2>&3", "1>&3 2>&-"]
+    "closed, renames",
+    [
+        (closed, renames)
+        for closed in (
+            *("", "1>&-", "1>&3", "2>&-", "2>&3"),
+            *("1>&- 2>&-", "1>&3 2>&3", "1>&3 2>&-"),
+        )
+        for renames in (None, 2, 3)
+        # After all three renames, only a closed standard output fails a run.
+        if renames != 3 or "1>" in closed
+    ],
 )
-def test_closed_output_of_a_real_command(
+def test_failure_of_a_real_command(
     bench: Bench, closed: str, renames: int | None
 ) -> None:
+    """The sentence is on each output that isn't closed, once."""
     inputs = bench.write(make_town())
     outcome = run_with_closed_output(bench, inputs, closed, renames)
-    sentence = INTERRUPTED if renames is None else NAMES_BEGUN
-    said = f"{sentence} {ROWS_READ}\n"
-    assert outcome == Outcome(1, "", "" if "2>" in closed else said)
+    said = KEPT if renames else f"{INTERRUPTED} {ROWS_READ}\n"
+    assert outcome == Outcome(
+        1, "" if "1>" in closed else said, "" if "2>" in closed else said
+    )
     if renames is None:
         assert not bench.out_dir.exists()
     else:
-        assert_kept(bench, outcome._replace(err=said), inputs, renames)
-
-
-@pytest.mark.parametrize("renames", [None, 2])
-@pytest.mark.parametrize("closed", ["2>&-", "2>&3"])
-def test_closed_standard_error_alone(
-    bench: Bench, closed: str, renames: int | None
-) -> None:
-    """The sentence is on standard output instead, and once."""
-    inputs = bench.write(make_town())
-    outcome = run_with_closed_output(bench, inputs, closed, renames)
-    sentence = INTERRUPTED if renames is None else NAMES_BEGUN
-    said = f"{sentence} {ROWS_READ}\n"
-    assert outcome == Outcome(1, said, "")
-    if renames is None:
-        assert not bench.out_dir.exists()
-    else:
-        assert_kept(bench, Outcome(1, "", said), inputs, renames)
+        assert_kept(bench, inputs, renames)
 
 
 # --------------------------------------------------------------------------
@@ -2219,12 +2381,13 @@ def stopped_run(
 
     The step is the one that :func:`run_and_stop` takes for ``renames``. The
     first interrupt comes so many of the script's lines after the failure.
-    Returns the exit code or None, what was printed and the names in the
-    folder, or None if it is gone, and then whether the run got as far as the
-    first interrupt.
+    Returns the exit code or None, what was printed on each stream and the
+    names in the folder, or None if it is gone, and then whether the run got
+    as far as the first interrupt.
     """
     failed, lines = [], []
-    sync, replace, said = os.fsync, os.replace, io.StringIO()
+    sync, replace = os.fsync, os.replace
+    out, err = io.StringIO(), io.StringIO()
 
     def fail() -> None:
         failed.append(first)
@@ -2248,7 +2411,7 @@ def stopped_run(
         os.replace = failing_replace(renames, prepare=fail)
     sys.settrace(trace)
     try:
-        with contextlib.redirect_stderr(said):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = run_as_a_command(**options)
     except KeyboardInterrupt:
         pass
@@ -2257,7 +2420,8 @@ def stopped_run(
         os.fsync, os.replace = sync, replace
     left = Path(options["out_dir"])
     names = sorted(os.listdir(left)) if left.exists() else None
-    return [code, said.getvalue(), names], len(lines) > place
+    ending = [code, out.getvalue(), err.getvalue(), names]
+    return ending, len(lines) > place
 
 
 def stop_at_every_line(
@@ -2301,7 +2465,7 @@ def test_interrupts_at_every_line_after_a_failure(
     if renames is not None:
         sentences, left = [NAMES_BEGUN], names_after(renames)
     assert endings == [
-        [1, f"{sentence} {ROWS_READ}\n", left] for sentence in sentences
+        [*failed(f"{sentence} {ROWS_READ}\n"), left] for sentence in sentences
     ]
 
 
@@ -2435,13 +2599,14 @@ def test_failure_right_after_a_member_of_an_archive_is_opened(
 @pytest.mark.parametrize(
     "stuck, there",
     [
-        ([f"{EARLY}.partial"], f"still holds {EARLY}.partial."),
-        ([f"{RECORD}.partial"], f"still holds {RECORD}.partial."),
+        ([f"{EARLY}.partial"], f"may still hold {EARLY}.partial."),
+        ([f"{RECORD}.partial"], f"may still hold {RECORD}.partial."),
         (
             [f"{name}.partial" for name in (RECORD, FULL, EARLY)],
-            f"still holds {EARLY}.partial, {FULL}.partial, {RECORD}.partial.",
+            f"may still hold {EARLY}.partial, {FULL}.partial, "
+            f"{RECORD}.partial.",
         ),
-        (["out"], "is still there."),
+        (["out"], "may still be there."),
     ],
 )
 def test_output_that_cannot_be_removed(
@@ -2455,7 +2620,7 @@ def test_output_that_cannot_be_removed(
         refuse_removal(patch, stuck, PermissionError(), 10**6)
         outcome = bench.run(inputs)
     said = f"{NO_MEMORY} {ROWS_READ}\nThe output folder {there}\n"
-    assert outcome == Outcome(1, "", said)
+    assert outcome == failed(said)
     left = {path.name for path in bench.folder.rglob("*")}
     assert left - {*inputs.rows, "inputs"} == {"out", *stuck}
 
@@ -2501,6 +2666,125 @@ def test_interrupt_of_a_removal(
         refuse_removal(patch, [name], KeyboardInterrupt(), 1)
         outcome = bench.run(inputs)
     bench.assert_refused(outcome, f"{NO_MEMORY} {ROWS_READ}")
+
+
+#: Every name that a file of a run can have, in the order of the clean-up.
+OUTPUT_NAMES = [
+    name + ending
+    for name in (EARLY, FULL, RECORD)
+    for ending in (".partial", "")
+]
+#: What can't be removed, and what the clean-up says of it.
+STUCK = [
+    *(([name], f"may still hold {name}.") for name in OUTPUT_NAMES),
+    (OUTPUT_NAMES, f"may still hold {', '.join(OUTPUT_NAMES)}."),
+    (["another"], "may still be there."),
+]
+#: Answers of a look-up that say nothing of a file.
+NO_ANSWERS = [DISK_ERROR, FileNotFoundError(errno.ENOENT, "an invented lack")]
+
+
+def fill_output(out_dir: Path, stuck: list[str]) -> None:
+    """Make every file of a run. Put a folder in the place of a stuck one.
+
+    The system refuses to remove a folder as a file. One that has another name
+    than the run's files keeps the output folder from being removed.
+    """
+    out_dir.mkdir()
+    for name in {*OUTPUT_NAMES, *stuck}:
+        if name in stuck:
+            (out_dir / name).mkdir()
+        else:
+            (out_dir / name).write_text("made by the run")
+
+
+def answer_look_ups(patch: pytest.MonkeyPatch, answer: object) -> None:
+    """Let each look-up of a file raise this error, or return this."""
+    if isinstance(answer, BaseException):
+        look_up = Mock(side_effect=answer)
+    else:
+        look_up = Mock(return_value=answer)
+    for name in ("stat", "lstat", "access", "listdir", "scandir", "open"):
+        patch.setattr(os, name, look_up)
+
+
+@pytest.mark.parametrize("answer", NO_ANSWERS)
+@pytest.mark.parametrize("stuck, there", STUCK)
+def test_clean_up_names_what_it_could_not_remove(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stuck: list[str],
+    there: str,
+    answer: OSError,
+) -> None:
+    """A look-up would fail, or say that there is nothing."""
+    out_dir = tmp_path / "out"
+    fill_output(out_dir, stuck)
+    with monkeypatch.context() as patch:
+        answer_look_ups(patch, answer)
+        said = donor.remove_output(out_dir)
+    assert said == f"The output folder {there}"
+    assert sorted(os.listdir(out_dir)) == sorted(stuck)
+
+
+@pytest.mark.parametrize("found", [False, True])
+@pytest.mark.parametrize("made", ["nothing", "the folder", "some files"])
+def test_clean_up_does_not_name_what_is_not_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, made: str, found: bool
+) -> None:
+    """A look-up would fail, or say that every file and folder is there."""
+    out_dir = tmp_path / "out"
+    if made != "nothing":
+        out_dir.mkdir()
+    if made == "some files":
+        for name in (EARLY, f"{FULL}.partial"):
+            (out_dir / name).write_text("made by the run")
+    answer = os.stat(tmp_path) if found else DISK_ERROR
+    with monkeypatch.context() as patch:
+        answer_look_ups(patch, answer)
+        said = donor.remove_output(out_dir)
+    assert said == ""
+    assert not os.path.lexists(out_dir)
+
+
+@pytest.mark.parametrize("removed", [False, True])
+@pytest.mark.parametrize("stuck, there", STUCK)
+def test_clean_up_that_is_interrupted_and_run_again(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stuck: list[str],
+    there: str,
+    removed: bool,
+) -> None:
+    """The interrupt comes just before one of the removals, or just after."""
+    for place in range(len(OUTPUT_NAMES) + 1):
+        out_dir = tmp_path / str(place)
+        fill_output(out_dir, stuck)
+        tried = []
+
+        def interrupted(
+            remove: Callable, tried: list = tried, place: int = place
+        ) -> Callable:
+            def method(self) -> None:
+                tried.append(self.name)
+                now = len(tried) == place + 1
+                try:
+                    if removed or not now:
+                        remove(self)
+                finally:
+                    if now:
+                        raise KeyboardInterrupt
+
+            return method
+
+        with monkeypatch.context() as patch:
+            for name in ("unlink", "rmdir"):
+                patch.setattr(Path, name, interrupted(getattr(Path, name)))
+            with pytest.raises(KeyboardInterrupt):
+                donor.remove_output(out_dir)
+        assert tried == [*OUTPUT_NAMES, str(place)][: place + 1]
+        assert donor.remove_output(out_dir) == f"The output folder {there}"
+        assert sorted(os.listdir(out_dir)) == sorted(stuck)
 
 
 @pytest.mark.parametrize("name", ["remove_output", "print_failure"])
@@ -2588,8 +2872,8 @@ def test_output_folder_that_exists(bench: Bench, kind: str) -> None:
     else:
         bench.out_dir.symlink_to(bench.folder / "nowhere")
     before = bench.files()
-    assert bench.run(inputs) == Outcome(
-        1, "", f"The output folder already exists. {NOT_OPENED}\n"
+    assert bench.run(inputs) == failed(
+        f"The output folder already exists. {NOT_OPENED}\n"
     )
     assert os.path.lexists(bench.out_dir)
     assert bench.files() == before
@@ -2602,8 +2886,8 @@ def test_output_folder_inside_a_git_work_tree(
     inputs = bench.write(make_town())
     tree = make_repository(bench.folder / "tree")
     before = bench.files()
-    assert bench.run(inputs, tree / inside) == Outcome(
-        1, "", f"The output folder lies inside a git work tree. {NOT_OPENED}\n"
+    assert bench.run(inputs, tree / inside) == failed(
+        f"The output folder lies inside a git work tree. {NOT_OPENED}\n"
     )
     assert not (tree / inside).exists()
     assert bench.files() == before
@@ -2615,8 +2899,8 @@ def test_output_folder_inside_a_linked_work_tree(bench: Bench) -> None:
     linked = bench.folder / "linked"
     linked.mkdir()
     (linked / ".git").write_text("gitdir: elsewhere\n")
-    assert bench.run(inputs, linked / "out") == Outcome(
-        1, "", f"The output folder lies inside a git work tree. {NOT_OPENED}\n"
+    assert bench.run(inputs, linked / "out") == failed(
+        f"The output folder lies inside a git work tree. {NOT_OPENED}\n"
     )
     assert not (linked / "out").exists()
 
@@ -2629,8 +2913,8 @@ def test_output_folder_that_a_link_puts_in_a_work_tree(bench: Bench) -> None:
     (tree / ".git").mkdir(parents=True)
     (tree / "inside").mkdir()
     (bench.folder / "link").symlink_to(tree / "inside")
-    assert bench.run(inputs, bench.folder / "link" / "out") == Outcome(
-        1, "", f"The output folder lies inside a git work tree. {NOT_OPENED}\n"
+    assert bench.run(inputs, bench.folder / "link" / "out") == failed(
+        f"The output folder lies inside a git work tree. {NOT_OPENED}\n"
     )
     assert not (tree / "inside" / "out").exists()
 
@@ -2668,7 +2952,7 @@ def test_output_folder_that_cannot_be_made(
         patch.setattr(Path, "mkdir", failing_mkdir)
         outcome = bench.run(inputs)
     said = f"The output folder could not be made. {NOT_OPENED}\n"
-    assert outcome == Outcome(1, "", said)
+    assert outcome == failed(said)
     kept = {f"out/{RECORD}": b"someone's work"} if taken else {}
     assert bench.files() == kept
 
@@ -2729,7 +3013,7 @@ def test_checks_that_need_no_input_come_first(
         bench.out_dir = make_repository(bench.folder / "tree") / "out"
     else:
         monkeypatch.setattr(donor, "free_bytes", lambda folder: 0)
-    assert bench.run(inputs) == Outcome(1, "", f"{sentence} {NOT_OPENED}\n")
+    assert bench.run(inputs) == failed(f"{sentence} {NOT_OPENED}\n")
 
 
 def test_free_space_is_measured_on_the_folders_disk(tmp_path: Path) -> None:
@@ -2777,14 +3061,14 @@ def test_repository_with_a_change(bench: Bench, change: str) -> None:
     sentence = f"The script's repository is not clean. {NOT_OPENED}\n"
     before = bench.files()
     bench.repository = tree
-    assert bench.run(inputs) == Outcome(1, "", sentence)
+    assert bench.run(inputs) == failed(sentence)
     # As a command, the script looks at the repository it lies in.
     command = run_command(
         tree / "scripts" / SCRIPT.name,
         bench.capfd,
         *("--epuf-dir", inputs.folder, "--out-dir", bench.out_dir),
     )
-    assert command == Outcome(1, "", sentence)
+    assert command == failed(sentence)
     assert not bench.out_dir.exists()
     assert bench.files() == before
 
@@ -2812,8 +3096,8 @@ def test_git_variables_do_not_reach_git(
     (bench.repository / "new.txt").write_text("new\n")
     monkeypatch.setenv("GIT_DIR", str(clean / ".git"))
     monkeypatch.setenv("GIT_WORK_TREE", str(clean))
-    assert bench.run(inputs) == Outcome(
-        1, "", f"The script's repository is not clean. {NOT_OPENED}\n"
+    assert bench.run(inputs) == failed(
+        f"The script's repository is not clean. {NOT_OPENED}\n"
     )
 
 
@@ -2848,10 +3132,8 @@ def test_command_line(bench: Bench) -> None:
     inputs = bench.write(make_town())
     script = bench.repository / "scripts" / SCRIPT.name
     both = ("--epuf-dir", inputs.folder, "--out-dir", bench.out_dir)
-    usage = Outcome(
-        1,
-        "",
-        f"The command takes --epuf-dir DIR and --out-dir DIR. {NOT_OPENED}\n",
+    usage = failed(
+        f"The command takes --epuf-dir DIR and --out-dir DIR. {NOT_OPENED}\n"
     )
     for arguments in (
         (),
@@ -2866,18 +3148,17 @@ def test_command_line(bench: Bench) -> None:
         assert run_command(script, bench.capfd, *arguments) == usage
     # A right command goes on to the checks, with the real pins.
     bench.out_dir.mkdir()
-    assert run_command(script, bench.capfd, *both) == Outcome(
-        1, "", f"The output folder already exists. {NOT_OPENED}\n"
+    assert run_command(script, bench.capfd, *both) == failed(
+        f"The output folder already exists. {NOT_OPENED}\n"
     )
     bench.out_dir.rmdir()
     copy = load_script(script)
     copy.folders_above = donor.folders_above
     copy.free_bytes = donor.free_bytes
     bench.capfd.readouterr()
-    assert copy.main([str(argument) for argument in both]) == 1
-    assert bench.capfd.readouterr() == (
-        "",
-        f"{DEMOGRAPHIC} is not the pinned file. {NO_ROW}\n",
+    code = copy.main([str(argument) for argument in both])
+    assert Outcome(code, *bench.capfd.readouterr()) == failed(
+        f"{DEMOGRAPHIC} is not the pinned file. {NO_ROW}\n"
     )
     assert not bench.out_dir.exists()
 

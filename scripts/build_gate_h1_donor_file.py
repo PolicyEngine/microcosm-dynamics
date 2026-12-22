@@ -64,23 +64,38 @@ Before it opens an input, it writes, syncs, renames and removes a small file in
 the new folder. So a disk that refuses one of these stops the run while it can
 still be repeated.
 
-The three files get their final names last, the record's after the others'. A
-run that fails before the first of these renames starts removes what it made,
-and says which rule failed, whether any row had been read, and what it couldn't
-remove. One that fails later, if only to print its result, removes nothing and
-looks nothing up. It says that the files had begun to get their final names,
-and that they count only if the record is there and every hash in it matches.
+The three files get their final names last, the record's after the others'. The
+script marks renaming as begun immediately before its first attempt. From that
+point failure handling leaves every file alone. A run that fails from then on,
+if only to print its result, says that the files had begun to get their final
+names, and that they count only if the record is there and every hash in it
+matches.
 
-A failure says that rows had been read once the script has asked a file for its
-first line after the header, so at times when no row had come yet. The script
-takes that back only if the file ends without a row and no file before it had
-one. The sentence goes to standard error, or else to standard output.
+A run that fails before that says what stopped it. It tries to remove each file
+it made, then the folder. It counts one as gone only if the removal worked, or
+if the system said that it wasn't there. It names any other file as one that
+the folder may still hold. If there is none, but the folder isn't gone, it says
+that the folder may still be there. It looks nothing up to find out.
 
-The first interrupt stops the run, and any later one is ignored. So is any that
-comes once the run has failed or has its result to print. One that comes while
-Python is cleaning up an object can be lost. The run then goes on, and ignores
-the later ones too. One that comes before the run starts ends in Python's own
-message. A run that the system kills can leave files behind.
+A failure's text goes to both streams, standard error and standard output, so
+two copies are normal. A stream that is missing, closed or broken can lack it.
+The first line of the text ends in one of three sentences:
+``No input file was opened.``, ``No row was read.`` or ``Rows had been read.``
+If a run ends without one of these sentences on either stream, treat it as if
+rows had been read.
+
+The script can say that rows had been read when none had. It assumes a row
+immediately before asking for the first line after the header. It takes that
+back only if the file ends without a row and no file before it had one.
+
+Unless the process ignores interrupts, the first one stops the run, and any
+later one is ignored. The script marks the run over as it handles an interrupt
+or another error, or once it has its result to print. It ignores any interrupt
+after that. An interrupt can replace an earlier error until the script has
+marked the run over. One that comes while Python is cleaning up an object can
+be lost. The run then goes on, and ignores the later ones too. One that comes
+before the run starts ends in Python's own message. A run that the system kills
+can leave files behind.
 
     python scripts/build_gate_h1_donor_file.py --epuf-dir DIR --out-dir DIR
 
@@ -102,7 +117,7 @@ import subprocess
 import sys
 import zipfile
 from array import array
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import BinaryIO, NamedTuple, NoReturn
 
@@ -681,21 +696,33 @@ def publish(
     ]
 
 
+def is_gone(remove: Callable[[], None]) -> bool:
+    """Try a removal. Whether it worked, or the system found nothing there."""
+    try:
+        remove()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return False
+    return True
+
+
 def remove_output(out_dir: Path) -> str:
-    """Remove a failed run's files and folder, and say what is still there."""
+    """Remove a failed run's files and folder, and say what may be left.
+
+    It tries every one, and goes by what each removal did. It looks nothing
+    up. After an interrupt it can be run again.
+    """
     paths = [
         out_dir / (name + ending)
         for name in (EARLY_VERSION, FULL_VERSION, RECORD)
         for ending in (PARTIAL, "")
     ]
-    for remove in [*(path.unlink for path in paths), out_dir.rmdir]:
-        with contextlib.suppress(OSError):
-            remove()
-    left = [path.name for path in paths if os.path.lexists(path)]
+    left = [path.name for path in paths if not is_gone(path.unlink)]
+    folder_gone = is_gone(out_dir.rmdir)
     if left:
-        return f"The output folder still holds {', '.join(left)}."
-    there = os.path.lexists(out_dir)
-    return "The output folder is still there." if there else ""
+        return f"The output folder may still hold {', '.join(left)}."
+    return "" if folder_gone else "The output folder may still be there."
 
 
 # --------------------------------------------------------------------------
@@ -793,9 +820,11 @@ def what_failed(error: BaseException) -> str:
 
 
 def end_failed_run(sentence: str, progress: Progress) -> str:
-    """Remove what a failed run made, and return what to print.
+    """Clean up after a failed run, and return what to print.
 
-    Once a file may have its final name, nothing is removed or looked up.
+    That is the sentence with its ending, and a second line if a file or the
+    folder may be left. Once the renames are marked as begun, nothing is
+    removed or looked up, and another sentence takes the place of the first.
     """
     left = ""
     if progress.names_begun:
@@ -809,13 +838,17 @@ def end_failed_run(sentence: str, progress: Progress) -> str:
 
 
 def print_failure(text: str) -> None:
-    """Print a text on standard error, or on standard output if that fails."""
-    for stream in (sys.stderr, sys.stdout):
+    """Print a text on standard error and on standard output, always.
+
+    Each is tried once, whatever became of the other. One that is missing,
+    None or closed can't be written to, so it is passed over like any other
+    that fails.
+    """
+    for name in ("stderr", "stdout"):
+        stream = getattr(sys, name, None)
         try:
-            if text:
-                stream.write(text + "\n")
+            stream.write(text + "\n")
             stream.flush()
-            text = ""
         except (Exception, KeyboardInterrupt):
             # Python would flush it again as it exits, unless it is closed.
             with contextlib.suppress(Exception, KeyboardInterrupt):
