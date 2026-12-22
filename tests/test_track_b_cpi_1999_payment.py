@@ -450,6 +450,24 @@ def test_2001_part_needs_no_chart_row(kind, role, amounts):
     assert (result.part_2000, result.part_2001, result.total) == (0, 7, 7)
 
 
+def test_no_month_due_and_no_chart_row_pays_nothing():
+    """A child first entitled in July 2001 was due no month before it.
+
+    So June is $0 and July $435. Without the due month C.3 asks for, seven
+    times that difference isn't owed.
+    """
+    late = partial(
+        payment,
+        row=None,
+        due_december_1999_to_november_2000=False,
+        **mbcs(0, 434, 435),
+    )
+    result = late(due_december_2000_to_june_2001=False)
+    assert (result.part_2000, result.part_2001, result.total) == (0, 0, 0)
+    # The flag alone decides: the same amounts with a month due pay $3,045.
+    assert late(due_december_2000_to_june_2001=True).total == 7 * 435
+
+
 def test_2000_part_needs_a_chart_row():
     with pytest.raises(g.InvalidFamilyInput, match="needs a chart row"):
         payment(row=None)
