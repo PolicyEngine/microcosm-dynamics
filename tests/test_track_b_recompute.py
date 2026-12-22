@@ -173,6 +173,436 @@ def test_poms_rs00605501_sub_dollar_then_later_earnings():
     assert not no_earnings.applied and no_earnings.pia_in_force == F("451.20")
 
 
+HISTORICAL_COLAS = {
+    int(year): F(value)
+    for year, value in json.loads(
+        (TRACK_B_DATA / "ret_history.json").read_text()
+    )["december_cola_percent"].items()
+}
+
+
+def early_worker(eligibility_year, first_year, last_year):
+    """Invented: born 2 January of eligibility_year - 62, entitled that
+    January, with $4,000 a year from first_year through last_year."""
+    original = basis(
+        eligibility_year=eligibility_year,
+        indexing_year=eligibility_year - 2,
+        computation_years=35,
+        bend_points=r.eligibility_bend_points(eligibility_year, PARAMS),
+        entitlement_month=YearMonth(eligibility_year, 1),
+    )
+    history = dict.fromkeys(range(1951, 2002), 0)
+    history.update(dict.fromkeys(range(first_year, last_year + 1), 4000))
+    return original, history
+
+
+@pytest.mark.parametrize(
+    "earnings_1998, aime, old, new, tested, applied, july_2001",
+    [
+        (7780, 120, "107.10", "108.00", ("109.60", "110.50"), False, "113.50"),
+        (8200, 121, "108.00", "108.90", ("110.50", "111.50"), True, "115.50"),
+    ],
+)
+def test_december_1999_cola_as_paid_decides_the_dollar_test(
+    earnings_1998, aime, old, new, tested, applied, july_2001
+):
+    """RS 00601.122 A and RS 00605.501 A on two invented 1937 births.
+
+    Eligibility 1999, bend points $505/$3,043. $4,000 a year 1989-1997,
+    indexed to 1997, plus 1998's $7,780 or $8,200 comes to about
+    $50,302.53 or $50,722.53; over 420 months, AIME 119 or 120 and PIA
+    107.10 or 108.00. 1999's $420 adds $1 of AIME and $0.90 of PIA,
+    effective January 2000. The function tests the $1 rule on the
+    December 1999 COLA as paid then, 2.4%, refusing 109.60 to 110.50
+    (+$0.90) and applying 110.50 to 111.50 (+$1.00). The corrected 2.5%
+    would reverse both: 109.70 to 110.70 and 110.70 to 111.60. In July
+    2001 SSA applies 2.5% and then 3.5% to the base in force (RS 00601.122
+    B.2): 113.50 and 115.50.
+    """
+    original, history = early_worker(1999, 1989, 1997)
+    history.update({1998: earnings_1998, 1999: 420})
+    result = r.annual_recomputation(
+        original, history, 1999, F(old), PARAMS, HISTORICAL_COLAS
+    )
+    assert HISTORICAL_COLAS[1999] == F("2.5")
+    assert HISTORICAL_COLAS[2000] == F("3.5")
+    assert result.effective_month == YearMonth(2000, 1)
+    assert result.aime == aime
+    assert result.candidate_eligibility_pia == F(new)
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == tuple(
+        F(amount) for amount in tested
+    )
+    assert decision.applied is applied
+    assert result.eligibility_pia_in_force == F(new if applied else old)
+    july = increase_by_colas(
+        result.eligibility_pia_in_force,
+        [HISTORICAL_COLAS[1999], HISTORICAL_COLAS[2000]],
+    )
+    assert july == F(july_2001)
+
+
+@pytest.mark.parametrize(
+    "rate, tested, applied",
+    [
+        ("2.4", ("110.50", "111.50"), True),
+        ("2.5", ("110.50", "111.50"), True),
+        ("0", ("108.00", "108.90"), False),
+        ("2.45", ("110.60", "111.50"), False),
+        ("2.49999999999999999", ("110.60", "111.60"), True),
+        ("2.50000000000000001", ("110.70", "111.60"), False),
+        ("2.51", ("110.70", "111.60"), False),
+        ("3", ("111.20", "112.10"), False),
+    ],
+)
+def test_only_the_corrected_1999_cola_is_swapped(rate, tested, applied):
+    """The $8,200 worker above, effective January 2000.
+
+    The function tests the corrected 2.5% at the 2.4% then paid, and
+    compares the same amounts for 2.4% itself. It uses an invented rate as
+    given, however close to 2.5%. It refuses 108.00 to 108.90 at 0%,
+    110.60 to 111.50 at 2.45%, 110.70 to 111.60 at 2.51%, and 111.20 to
+    112.10 at 3%, each +$0.90. A rate 10**-17 above 2.5% gives the same
+    amounts as 2.51%. One 10**-17 below gives 110.60 to 111.60, +$1.00,
+    which the function applies.
+    """
+    original, history = early_worker(1999, 1989, 1997)
+    history.update({1998: 8200, 1999: 420})
+    colas = HISTORICAL_COLAS | {1999: F(rate)}
+    result = r.annual_recomputation(
+        original, history, 1999, F("108.00"), PARAMS, colas
+    )
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == tuple(
+        F(amount) for amount in tested
+    )
+    assert decision.applied is applied
+
+
+@pytest.mark.parametrize(
+    "rate_1998, tested",
+    [
+        ("1.3", ("111.00", "112.00")),
+        ("2.5", ("112.30", "113.30")),
+    ],
+)
+def test_the_swap_finds_december_1999_by_its_year(rate_1998, tested):
+    """An invented 1936 birth: eligibility 1998, effective January 2000.
+
+    $24,990 in each of 1996 and 1997, unindexed from the indexing year
+    1996 on: $49,980 over 420 months, AIME 119 and PIA 107.10 (bend points
+    $477/$2,875). $420 in 1999: AIME 120, PIA 108.00. The function swaps
+    the December 1999 COLA by its year, whatever December 1998's rate. With
+    the historical 1.3% for 1998 it compares 111.00 with 112.00. With an
+    invented 2.5% for 1998 it applies 2.5% and then 2.4% and compares
+    112.30 with 113.30. Each rises $1.00 and is applied. If the function
+    replaced December 1998's rate instead, it would apply 2.4% and then
+    2.5%, compare 112.30 with 113.20 and refuse the $0.90 rise.
+    """
+    original, history = early_worker(1998, 1996, 1997)
+    history.update({1996: 24990, 1997: 24990, 1999: 420})
+    colas = HISTORICAL_COLAS | {1998: F(rate_1998)}
+    result = r.annual_recomputation(
+        original, history, 1999, F("107.10"), PARAMS, colas
+    )
+    assert (HISTORICAL_COLAS[1998], HISTORICAL_COLAS[1999]) == (
+        F("1.3"),
+        F("2.5"),
+    )
+    assert original.bend_points == (477, 2875)
+    assert result.effective_month == YearMonth(2000, 1)
+    assert (result.aime, result.candidate_eligibility_pia) == (120, F(108))
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == tuple(
+        F(amount) for amount in tested
+    )
+    assert decision.applied
+
+
+@pytest.mark.parametrize("entitled", [1999, 2000])
+def test_the_swap_follows_eligibility_not_entitlement(entitled):
+    """The $7,780 worker above, entitled in January 1999 or January 2000.
+
+    $420 in 2000 rather than 1999 makes the recomputation effective
+    January 2001. RS 00601.122 B limits the July 2001 increase by
+    eligibility year, and this worker's is 1999 either way, the year of
+    turning 62 (RS 00605.005 A). So for both entitlement months the
+    function applies 2.4% and then 3.5% and refuses 113.40 to 114.30
+    (+$0.90). If it took the entitlement year of 2000 as the eligibility
+    year, it would apply 2.5% and then 3.5% and accept 113.50 to 114.50.
+    """
+    original, history = early_worker(1999, 1989, 1997)
+    original = replace(original, entitlement_month=YearMonth(entitled, 1))
+    history.update({1998: 7780, 2000: 420})
+    result = r.annual_recomputation(
+        original, history, 2000, F("107.10"), PARAMS, HISTORICAL_COLAS
+    )
+    assert result.effective_month == YearMonth(2001, 1)
+    assert result.candidate_eligibility_pia == F(108)
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == (
+        F("113.40"),
+        F("114.30"),
+    )
+    assert not decision.applied
+    assert result.eligibility_pia_in_force == F("107.10")
+
+
+@pytest.mark.parametrize("colas", [{}, {1999: r.UNAVAILABLE}])
+def test_a_missing_december_1999_rate_is_an_input_error(colas):
+    """The $7,780 worker above, effective January 2000.
+
+    The function needs December 1999's rate for this recomputation. Given
+    no rates, or December 1999's marked unavailable, it refuses the input
+    rather than assume the corrected 2.5%.
+    """
+    original, history = early_worker(1999, 1989, 1997)
+    history.update({1998: 7780, 1999: 420})
+    with pytest.raises(InvalidFamilyInput, match="December 1999"):
+        r.annual_recomputation(
+            original, history, 1999, F("107.10"), PARAMS, colas
+        )
+
+
+def test_eligibility_in_2000_needs_no_december_1999_rate():
+    """The 1938 birth worked below, $7,360 in 1999, with 3.5% alone.
+
+    The function needs no December 1999 rate for this worker. It applies
+    3.5% and refuses 110.80 to 111.70 (+$0.90), effective January 2001.
+    """
+    original, history = early_worker(2000, 1990, 1998)
+    history.update({1999: 7360, 2000: 420})
+    result = r.annual_recomputation(
+        original, history, 2000, F("107.10"), PARAMS, {2000: F("3.5")}
+    )
+    assert result.effective_month == YearMonth(2001, 1)
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == (
+        F("110.80"),
+        F("111.70"),
+    )
+    assert not decision.applied
+
+
+@pytest.mark.parametrize(
+    "death, tested",
+    [
+        (YearMonth(2001, 6), ("96.40", "106.30")),
+        (YearMonth(2001, 7), ("96.50", "106.50")),
+    ],
+)
+def test_the_1999_cola_as_paid_ends_with_june_2001(death, tested):
+    """An invented 1935 birth: eligibility 1997, FRA January 2000.
+
+    $4,000 a year 1987-1995, indexed to 1995: AIME 98, PIA 88.20 (bend
+    points $455/$2,741). $4,200 in 2001, the death year: AIME 108, PIA
+    97.20, effective the death month. COLAs 2.1%, 1.3%, 1999's, 3.5%.
+    For a June 2001 death the function uses 1999's rate as paid, 2.4%,
+    and compares 96.40 with 106.30. For a July 2001 death it uses the
+    corrected 2.5% and compares 96.50 with 106.50.
+    """
+    original, history = early_worker(1997, 1987, 1995)
+    history[2001] = 4200
+    result = r.annual_recomputation(
+        original,
+        history,
+        2001,
+        F("88.20"),
+        PARAMS,
+        HISTORICAL_COLAS,
+        death_month=death,
+        fra_month=YearMonth(2000, 1),
+    )
+    assert result.effective_month == death
+    assert result.candidate_eligibility_pia == F("97.20")
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == tuple(
+        F(amount) for amount in tested
+    )
+    assert decision.applied
+
+
+@pytest.mark.parametrize(
+    "death, tested",
+    [
+        (YearMonth(1999, 12), ("109.60", "110.50")),
+        (YearMonth(1999, 11), ("107.10", "108.00")),
+    ],
+)
+def test_the_1999_cola_as_paid_starts_with_december_1999(death, tested):
+    """An invented 1934 birth: eligibility 1996, FRA January 1999.
+
+    $4,000 a year 1986-1994 and $5,680 in 1995, indexed to 1994: AIME 112,
+    PIA 100.80 (bend points $437/$2,635). $420 in 1999, the death year:
+    AIME 113, PIA 101.70, effective the death month. COLAs 2.9%, 2.1%,
+    1.3%, then 1999's. For a December 1999 death the function uses 1999's
+    rate as paid, 2.4%, and refuses 109.60 to 110.50 (+$0.90); the
+    corrected 2.5% would give 109.70 and 110.70, applied. For a November
+    1999 death it applies no December 1999 COLA and refuses 107.10 to
+    108.00 (+$0.90).
+    """
+    original, history = early_worker(1996, 1986, 1994)
+    history.update({1995: 5680, 1999: 420})
+    result = r.annual_recomputation(
+        original,
+        history,
+        1999,
+        F("100.80"),
+        PARAMS,
+        HISTORICAL_COLAS,
+        death_month=death,
+        fra_month=YearMonth(1999, 1),
+    )
+    assert result.effective_month == death
+    assert result.aime == 113
+    assert result.candidate_eligibility_pia == F("101.70")
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == tuple(
+        F(amount) for amount in tested
+    )
+    assert not decision.applied
+    assert result.eligibility_pia_in_force == F("100.80")
+
+
+def test_the_1999_cola_as_paid_holds_in_december_2000():
+    """The 1934 birth above, with $420 in 2000 rather than 1999.
+
+    A December 2000 death makes the recomputation effective that month:
+    AIME 113, PIA 101.70 as above. A payment for December 2000 carries the
+    COLAs of December 1996 to December 2000, so December 1999's is the
+    second to last. The function applies 2.9%, 2.1%, 1.3%, 1999's rate as
+    paid (2.4%) and 3.5%, and refuses 113.40 to 114.30 (+$0.90). The
+    corrected 2.5% would give 113.50 and 114.50, applied.
+    """
+    original, history = early_worker(1996, 1986, 1994)
+    history.update({1995: 5680, 2000: 420})
+    result = r.annual_recomputation(
+        original,
+        history,
+        2000,
+        F("100.80"),
+        PARAMS,
+        HISTORICAL_COLAS,
+        death_month=YearMonth(2000, 12),
+        fra_month=YearMonth(1999, 1),
+    )
+    assert HISTORICAL_COLAS[2000] == F("3.5")
+    assert result.effective_month == YearMonth(2000, 12)
+    assert result.aime == 113
+    assert result.candidate_eligibility_pia == F("101.70")
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == (
+        F("113.40"),
+        F("114.30"),
+    )
+    assert not decision.applied
+    assert result.eligibility_pia_in_force == F("100.80")
+
+
+def test_a_november_1999_death_needs_no_december_1999_rate():
+    """The 1934 birth above, dying in November 1999, given 1996-98's rates.
+
+    A payment for November 1999 carries no December 1999 COLA, so the
+    function needs no rate for it. It applies 2.9%, 2.1% and 1.3% and
+    refuses 107.10 to 108.00 (+$0.90), effective the death month.
+    """
+    original, history = early_worker(1996, 1986, 1994)
+    history.update({1995: 5680, 1999: 420})
+    colas = {year: HISTORICAL_COLAS[year] for year in (1996, 1997, 1998)}
+    assert tuple(colas.values()) == (F("2.9"), F("2.1"), F("1.3"))
+    result = r.annual_recomputation(
+        original,
+        history,
+        1999,
+        F("100.80"),
+        PARAMS,
+        colas,
+        death_month=YearMonth(1999, 11),
+        fra_month=YearMonth(1999, 1),
+    )
+    assert result.effective_month == YearMonth(1999, 11)
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == (
+        F("107.10"),
+        F("108.00"),
+    )
+    assert not decision.applied
+
+
+@pytest.mark.parametrize(
+    "rate_2000, tested, applied",
+    [
+        ("2.5", ("109.70", "110.70"), True),
+        ("3.5", ("110.80", "111.70"), False),
+    ],
+)
+def test_the_1999_cola_as_paid_skips_eligibility_in_2000(
+    rate_2000, tested, applied
+):
+    """An invented 1938 birth: eligibility 2000, effective January 2001.
+
+    $4,000 a year 1990-1998 and $7,360 in 1999, indexed to 1998: AIME 119,
+    PIA 107.10 (bend points $531/$3,202). $420 in 2000: AIME 120, PIA
+    108.00. The only COLA is December 2000's; December 1999's precedes
+    eligibility and is never swapped. An invented 2.5% for December 2000
+    stands as given: 109.70 and 110.70, +$1.00, applied. The historical
+    3.5% gives 110.80 and 111.70, +$0.90, refused.
+    """
+    original, history = early_worker(2000, 1990, 1998)
+    history.update({1999: 7360, 2000: 420})
+    colas = HISTORICAL_COLAS | {2000: F(rate_2000)}
+    result = r.annual_recomputation(
+        original, history, 2000, F("107.10"), PARAMS, colas
+    )
+    assert result.effective_month == YearMonth(2001, 1)
+    assert (result.aime, result.candidate_eligibility_pia) == (120, F(108))
+    decision = result.decision
+    assert (decision.pia_of_record, decision.candidate_pia) == tuple(
+        F(amount) for amount in tested
+    )
+    assert decision.applied is applied
+
+
+def test_the_1999_cola_as_paid_follows_each_year_of_a_sequence():
+    """The $7,780 worker above, with $1 of pay in 2000 and in 2001.
+
+    AIME stays 120 and the candidate 108.00 against the 107.10 of record.
+    For January 2000 the function uses 2.4% and refuses 109.60 to 110.50.
+    For January 2001 it uses 2.4% and then 3.5% and refuses 113.40 to
+    114.30. For January 2002 it uses the corrected 2.5%, 3.5% and 2.6% and
+    applies 116.40 to 117.40 (+$1.00). It carries 107.10 until then and
+    108.00 from then.
+    """
+    original, history = early_worker(1999, 1989, 1997)
+    history.update({1998: 7780, 1999: 420, 2000: 1, 2001: 1})
+    results = r.recompute_sequence(
+        original,
+        history,
+        [1999, 2000, 2001],
+        F("107.10"),
+        PARAMS,
+        HISTORICAL_COLAS,
+    )
+    assert [v.effective_month for v in results] == [
+        YearMonth(2000, 1),
+        YearMonth(2001, 1),
+        YearMonth(2002, 1),
+    ]
+    assert [
+        (v.decision.pia_of_record, v.decision.candidate_pia) for v in results
+    ] == [
+        (F("109.60"), F("110.50")),
+        (F("113.40"), F("114.30")),
+        (F("116.40"), F("117.40")),
+    ]
+    assert [v.decision.applied for v in results] == [False, False, True]
+    assert [v.eligibility_pia_in_force for v in results] == [
+        F("107.10"),
+        F("107.10"),
+        F(108),
+    ]
+
+
 def test_invented_sub_dollar_fold_compares_against_pia_in_force():
     """35 years, original42000/420=100, PIA90.0; +420 =>101/90.9.
 
