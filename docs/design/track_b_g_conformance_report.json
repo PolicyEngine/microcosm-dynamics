@@ -269,6 +269,7 @@
         "survivor_maximum": "1750.00"
       },
       "focal_flags": "Dual entitlement, reduction months and a single beneficiary condition apply to the first beneficiary in Role enum multiset order. Every remaining beneficiary is unadjusted and not dually entitled. Empty multisets with any focal-beneficiary flag are invalid.",
+      "insured_at_death_on_survivor_records": "fully_insured",
       "payment_eras": {
         "before_october_1999": "1999-09",
         "from_january_2024": "2024-01",
@@ -333,6 +334,7 @@
       "foreign_work_deduction": 0,
       "government_pension_offset": 3240,
       "independently_entitled_divorced_spouse": 0,
+      "insured_status_at_death_undeclared": 0,
       "maritime_deduction": 0,
       "multiple_auxiliary_records": 0,
       "non_aime_formula_pia": 4971,
@@ -564,8 +566,8 @@
   "supplemental_refusal_witnesses": {
     "denominator": {
       "invalid": 0,
-      "refused": 39,
-      "rows": 39,
+      "refused": 40,
+      "rows": 40,
       "supported": 0
     },
     "refused_by_reason": {
@@ -588,6 +590,7 @@
       "foreign_work_deduction": 1,
       "government_pension_offset": 1,
       "independently_entitled_divorced_spouse": 1,
+      "insured_status_at_death_undeclared": 1,
       "maritime_deduction": 1,
       "multiple_auxiliary_records": 1,
       "non_aime_formula_pia": 1,
@@ -726,6 +729,12 @@
         "status": "refused"
       },
       {
+        "description": "Widow on a record without the worker's insured status at death",
+        "id": "insured_status_at_death_undeclared",
+        "reason": "insured_status_at_death_undeclared",
+        "status": "refused"
+      },
+      {
         "description": "GN 02603.040 event requires an unimplemented deduction procedure: maritime",
         "id": "maritime_deduction",
         "reason": "maritime_deduction",
@@ -750,7 +759,7 @@
         "status": "refused"
       },
       {
-        "description": "Two potential parents; one own RIB 780 lies between 75% and 82.5% of PIA 1000",
+        "description": "Two potential parents; own RIBs 780 and 790 both lie between 75% and 82.5% of PIA 1000",
         "id": "parent_benefit",
         "reason": "parent_benefit",
         "status": "refused"

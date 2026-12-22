@@ -43,6 +43,7 @@ def _state(pia, maximum):
         g.FamilyKind.SURVIVOR,
         F(pia),
         F(maximum),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         eligibility_year=2026,
         widow_drc_savings_clause=False,
     )

@@ -21,27 +21,38 @@ beyond pytest's normal collection. Classification uses this precedence:
    entry-11 source/registry modules that reads those bytes transitively.
 6. `unit`: all remaining tests.
 
-The count manifest in `tier_counts.json` is enforced during a full-suite
-collection. Update it deliberately whenever tests move between tiers or the
-suite grows.
-
-## `-m` selection smoke at HEAD
-
-Run each tier independently from the repository root:
+`tier_counts.json` holds each test module's tier and its number of tests, one
+line for each module. When you add, move or drop tests, run this and commit the
+file:
 
 ```sh
-pytest --collect-only -q -m unit | tail -1
-pytest --collect-only -q -m artifact | tail -1
-pytest --collect-only -q -m integration_psid | tail -1
-pytest --collect-only -q -m reproduction_legacy | tail -1
-pytest --collect-only -q -m oracle_policyengine | tail -1
+python scripts/count_test_tiers.py
 ```
 
-| Tier | Tests at HEAD |
-|---|---:|
-| `unit` | 31,346 |
-| `artifact` | 7,557 |
-| `integration_psid` | 1,491 |
-| `reproduction_legacy` | 520 |
-| `oracle_policyengine` | 354 |
-| **Total** | **41,268** |
+Run it where `populace-fit` isn't installed, as on CI. Four modules skip
+themselves there while pytest collects them. The script names them and leaves
+them out, and the policy test expects the file without them.
+
+The policy test compares the file with the whole suite. Collecting the suite
+doesn't check it; the test has to run:
+
+```sh
+python -m pytest tests -k test__given_collected_suite__then_tiers_match
+```
+
+Branches that change modules far apart in the list merge without a recount.
+Run the script again and commit what it writes in two cases:
+
+- **Git reports a conflict.** It does when the two branches change lines next
+  to each other. Adding or dropping the last module also changes the line
+  before it. Take either side first.
+- **The policy test fails after a merge.** If both branches add tests to the
+  same module, Git can merge without a conflict and leave a wrong number.
+
+## Totals and one tier at a time
+
+```sh
+python scripts/count_test_tiers.py --totals
+pytest --collect-only -q -m unit | tail -1
+pytest -m unit
+```

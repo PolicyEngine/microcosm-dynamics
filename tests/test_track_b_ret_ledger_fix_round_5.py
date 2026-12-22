@@ -75,6 +75,7 @@ def _case(fact, money=4, *, month=1, held=None, contradiction=False):
         kind,
         pia,
         g.floor_dime(pia * (2 if deceased else F(3, 2))),
+        insured_at_death=g.InsuredAtDeath.FULLY if deceased else None,
         worker=(
             g.OwnBenefit(g.OwnBenefitKind.OLD_AGE, pia)
             if kind is g.FamilyKind.RETIREMENT
@@ -672,7 +673,11 @@ def test_other_own_entitlement_uses_real_reduced_monthly_benefit(
     role, kind, held
 ):
     state = g.RecordState(
-        g.FamilyKind.SURVIVOR, F(20), F(40), widow_drc_savings_clause=False
+        g.FamilyKind.SURVIVOR,
+        F(20),
+        F(40),
+        insured_at_death=g.InsuredAtDeath.FULLY,
+        widow_drc_savings_clause=False,
     )
     member = g.Beneficiary(
         "a",
@@ -767,7 +772,11 @@ def test_disqualified_widow_does_not_unsettle_a_child_original_benefit(
     household,
 ):
     state = g.RecordState(
-        g.FamilyKind.SURVIVOR, F(4), F(6), eligibility_year=2020
+        g.FamilyKind.SURVIVOR,
+        F(4),
+        F(6),
+        insured_at_death=g.InsuredAtDeath.FULLY,
+        eligibility_year=2020,
     )
     members = (
         g.Beneficiary(
@@ -821,7 +830,11 @@ def test_disqualified_widow_does_not_unsettle_a_child_original_benefit(
 )
 def test_unrelated_refused_child_does_not_invent_widow_protection(path):
     state = g.RecordState(
-        g.FamilyKind.SURVIVOR, F(4), F(8), eligibility_year=2024
+        g.FamilyKind.SURVIVOR,
+        F(4),
+        F(8),
+        insured_at_death=g.InsuredAtDeath.FULLY,
+        eligibility_year=2024,
     )
     members = (
         g.Beneficiary(
@@ -892,6 +905,7 @@ def test_widow_own_cohort_alone_matches_the_resolved_cohort_control(held):
         g.FamilyKind.SURVIVOR,
         F(4),
         F(8),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         widow_drc_savings_clause=False,
         conditions={held} if held else (),
     )
@@ -1165,6 +1179,7 @@ def test_protected_widow_cannot_be_excluded_from_unknown_drc_history(
         g.FamilyKind.SURVIVOR,
         F(4),
         F(8),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         eligibility_year=2024,
         widow_drc_savings_clause=history,
     )
@@ -1306,6 +1321,7 @@ def test_modern_disabled_widow_own_rib_eligibility_is_settled(money, held):
         g.FamilyKind.SURVIVOR,
         own_mba,
         2 * own_mba,
+        insured_at_death=g.InsuredAtDeath.FULLY,
         widow_drc_savings_clause=False,
         conditions={held} if isinstance(held, RC) else (),
     )
@@ -1343,6 +1359,7 @@ def test_eligible_disabled_widow_retains_own_sequence_refusal():
         g.FamilyKind.SURVIVOR,
         F(4),
         F(8),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         widow_drc_savings_clause=False,
     )
     member = g.Beneficiary(
@@ -1418,6 +1435,7 @@ def _legacy_widow_gross_refusal(
         g.FamilyKind.SURVIVOR,
         F(4),
         F(8),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         eligibility_year=None if deferred else 1972,
         deferred_refusal=(reason, "legacy eligibility") if deferred else None,
         widow_drc_savings_clause=False,
@@ -1576,6 +1594,7 @@ def _historical_widow_gross_uncertainty_computation(
         g.FamilyKind.SURVIVOR,
         F(4 * scale),
         F(8 * scale),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         eligibility_year=None if finality else 1972,
         widow_drc_savings_clause=False,
         conditions={RC.ADMINISTRATIVE_FINALITY} if finality else (),
@@ -1685,6 +1704,7 @@ def _parent_upper_bound_computation(
         g.FamilyKind.SURVIVOR,
         F(4 * scale),
         F(8 * scale),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         widow_drc_savings_clause=False,
         deferred_refusal=(UR.PARENT_BENEFIT, "count") if deferred else None,
         conditions={RC.ADMINISTRATIVE_FINALITY} if finality else (),
@@ -1880,6 +1900,7 @@ def test_historical_widow_original_benefit_uses_the_payment_period(year):
         g.FamilyKind.SURVIVOR,
         F(4),
         F(8),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         eligibility_year=1972,
         widow_drc_savings_clause=False,
     )

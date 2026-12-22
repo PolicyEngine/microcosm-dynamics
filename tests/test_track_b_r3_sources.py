@@ -94,8 +94,14 @@ def test_manifest_pins_every_capture():
         assert len(data) == entry["bytes"], entry["id"]
         assert hashlib.sha256(data).hexdigest() == entry["sha256"]
         assert entry["url"].startswith("https://")
+        # RS 00601.122 joined on 2026-12-16; every other capture is R3's.
+        day = (
+            "2026-12-16"
+            if entry["id"] == "poms_rs_00601_122"
+            else "2026-10-11"
+        )
         assert re.fullmatch(
-            r"2026-10-11T\d\d:\d\d:\d\dZ", entry["retrieved_at_utc"]
+            day + r"T\d\d:\d\d:\d\dZ", entry["retrieved_at_utc"]
         )
         assert entry["capture"] in document["capture_formats"]
         if entry["id"].startswith("poms_"):
@@ -185,6 +191,12 @@ RULE_QUOTES = {
     ],
     "poms_rs_00605_407": [
         "A recomputation of the PIA can result in a decrease in total family benefits."
+    ],
+    "poms_rs_00601_122": [
+        "resulted in SSA establishing a COLA of 2.4% effective 12/99.",
+        "If not for this error SSA's COLA for 12/99 would have been 2.5%.",
+        "All payments made before 7/01 were based on the 2.4% increase and are considered to be correct.",
+        "The 7/01 COLA affects only those with an eligibility year prior to 2000.",
     ],
     "poms_rs_00605_501": [
         "If the increase over the PIA of record after considering all applicable COLAs up to the effective date of the recomputation is less than $1.00, a recomputation is not due.",

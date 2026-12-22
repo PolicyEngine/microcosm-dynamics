@@ -55,6 +55,7 @@ ENUMS = {
     "BeneficiaryCondition",
     "DeductionReason",
     "FamilyKind",
+    "InsuredAtDeath",
     "OwnBenefitKind",
     "RecordCondition",
     "Role",

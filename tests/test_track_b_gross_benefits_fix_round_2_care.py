@@ -29,6 +29,7 @@ def _state(pia=F(1000), maximum=F(1750)):
         g.FamilyKind.SURVIVOR,
         pia,
         maximum,
+        insured_at_death=g.InsuredAtDeath.FULLY,
         widow_drc_savings_clause=False,
     )
 
@@ -60,7 +61,13 @@ def test_review_child_in_care_counterexample_pays_750_or_715(care, expected):
 def test_review_unknown_widow_care_is_refused_in_both_entry_styles(built):
     state = (
         g.record_state(
-            g.WorkerRecord(g.FamilyKind.SURVIVOR, 2020, 1000), PARAMS
+            g.WorkerRecord(
+                g.FamilyKind.SURVIVOR,
+                2020,
+                1000,
+                insured_at_death=g.InsuredAtDeath.FULLY,
+            ),
+            PARAMS,
         )
         if built
         else _state()
