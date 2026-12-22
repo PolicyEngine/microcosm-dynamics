@@ -18,6 +18,9 @@ text for 42 U.S.C. 402(q) and 415(f), with complete response hashes.
 `browser_text` is the supplied SSA Publication 05-10069 (2026) excerpt from
 `pdftotext -layout`, with the complete PDF's hash. R3 made no network requests.
 
+RS 00601.122 joined on 2026-12-16, fetched in a browser from the live page;
+its manifest entry records that retrieval.
+
 | Source | Rule or supported/refused case |
 | --- | --- |
 | RS 00615.003, .004, .010, .015 | FRA, age attainment, cohort boundaries and kinds of reduction |
@@ -25,6 +28,7 @@ text for 42 U.S.C. 402(q) and 415(f), with complete response hashes.
 | RS 00615.491, .500 | Reentitled spouses and spouse dual entitlement |
 | RS 00615.580, .582, .585 | Widow adjustments at age 62 and FRA, RIB-LIM variants |
 | RS 00615.590, .595, .598 | Disability-widow variants and deceased worker adjustment |
+| RS 00601.122 | December 1999 COLA paid at 2.4% before July 2001, corrected to 2.5% from then |
 | RS 00605.005, .401, .405, .407 | Eligibility basis, recomputation/recalculation distinction, administrative finality and family-effect limit |
 | RS 00605.501, .560, .570, .580 | $1 test after COLAs, AERO, processing and recalculation refusals |
 | 20 CFR 404.280-.288 | Preserved formula, earnings cutoff, next January/death effective dates, exceptional methods |
