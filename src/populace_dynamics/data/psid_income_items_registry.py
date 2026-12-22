@@ -25,9 +25,10 @@ Invariants
   DK and NA; refused alike, so outside the four items PSID corrected, the
   registry files both as unanswered, and no other wave does. Adjudicating
   an unverified answer raises. Every named meaning checks the answer's own
-  text, and an answer in words never passes as a number in a numeric
-  field. The digest in _REVIEW binds each answer to its question, so any
-  edit to either refuses until someone recomputes it.
+  text. A text that says why an answer is missing files only under a
+  meaning for that reason, and an answer in words never passes as a number
+  in a numeric field. The digest in _REVIEW binds each answer to its
+  question, so any edit to either refuses until someone recomputes it.
 * Where the codebook says what a wild code should have been, the code
   takes that answer from the same item. Other wild codes stay unverified.
 * The metadata classes have no dedicated frequency field. A wave's
