@@ -500,6 +500,19 @@ def _correction(item: Item, code: Code) -> Code:
     return targets[0]
 
 
+def _nonresponses(text: str) -> set[str]:
+    """Return each reason for a missing answer that the text could give."""
+    return {
+        meaning
+        for meaning in MISSING
+        if text in _ANSWERS_BY_MEANING.get(meaning, ())
+        or (
+            meaning in _FORMS_BY_MEANING
+            and _FORMS_BY_MEANING[meaning].fullmatch(text)
+        )
+    }
+
+
 def _validate_item(item: Item) -> None:
     _exact(item, Item)
     for number in (item.slot, item.start, item.end, item.page):
@@ -565,6 +578,11 @@ def _validate_item(item: Item) -> None:
             and not _names_its_number(item.unit, code)
         ):
             raise ItemError("Answer in words filed as a number")
+        # "reported" has no text check of its own, and "unverified" allows
+        # almost any text, so ask what the answer's words say.
+        reasons = _nonresponses(code.text)
+        if reasons and code.meaning not in reasons:
+            raise ItemError("Nonresponse filed as another answer")
     ordered = sorted(item.codes, key=lambda c: c.low)
     for first, second in zip(ordered, ordered[1:], strict=False):
         if first.high >= second.low:
@@ -8421,7 +8439,7 @@ V8930 380 384 37 32 33 2 6 0
             'C and F record the two current plans. Type 1 denotes formula, 3 both and 5 account. Detail including C45 and F42 has an age gate. C46 and F43 ask about leaving today. They do not establish in-service access.',
             'Contribution fields give percentages. Companion response types distinguish percentages from dollar responses. K142 and K143 combine previous jobs. K38 negatives appear in K39, with months at K40. Head and wife share a Social Security field.',
             'The SSI amount covers head and wife together. Other family members have a separate annual total.',
-            'In C50, C55, F47 and F52, PSID records the years until the head or wife can retire with full benefits or receive partial benefits. From 1999, the same keys hold the years of service a plan requires for those benefits.',
+            'In C50, C55, F47 and F52, PSID records the years until the head or wife can retire with full benefits or receive partial benefits. In the 1999–2009 waves, the same keys hold the years of service a plan requires for those benefits.',
         ),
         absent=(
             'family_rmd_identifier',
@@ -14151,7 +14169,7 @@ _REVIEW: dict[int, str] = {
     1981: "e8db6a42605708be389566ec319464c0ef08b849bea18cb808657d30691eee21",
     1982: "0240cde63ceac2a39a2fd7fb1dfc65fe7a13ea6229e4947356ebc4eba2ff5023",
     1983: "303ad4223a12365fcf596e42e68fe3b4376232b86a15d00ef1686305f40e560b",
-    1984: "dd3ee9b4bc31e5c4a86b37bdeca244a450747cbaf39cb164f7bf2a8cc4f852c6",
+    1984: "4eeccb61a03d5f2dd19692b6f201e6c744376e4479f9756aa82953b323ce4ddc",
     1985: "a140a581b1751757759d268764ac807797f46f85a5b38cd587d326c492379476",
     1986: "f6bb8249d23be226333de145ee37afca500274e860f1b681fb5951e88d48ad63",
     1987: "c094edcfd421e146b8c1e7a06e188998c44689b1536e4e8a12a0e1d1e71671af",

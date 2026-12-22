@@ -70,7 +70,7 @@ def test_all_labels_positions_and_invented_tokens(wave):
 
 
 def test_2021_reader_reports_only_the_reasons_psid_records():
-    """Codes 8 and 9 share one state outside the four corrected P46 items."""
+    """DK and NA; refused share a state outside the corrected P46 items."""
     path, length = _verified_setup(2021)
     source = reg.wave_registry(2021)
     template, _ = INVENTED_record(source, length)

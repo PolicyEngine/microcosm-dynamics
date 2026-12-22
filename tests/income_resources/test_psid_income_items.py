@@ -992,6 +992,19 @@ def test_2021_dk_and_refused_read_as_one_unanswered_state():
         ]
 
 
+def test_every_2021_item_files_both_nonresponses_as_psid_records_them():
+    separate = {"DK": "dont_know", "NA; refused": "na_or_refused"}
+    merged = dict.fromkeys(separate, "unanswered")
+    listed = 0
+    for item in reg.wave_registry(2021).items:
+        pair = [(c.text, c.meaning) for c in item.codes if c.text in separate]
+        if pair:
+            listed += 1
+            expected = separate if item.variable in CORRECTED_2021 else merged
+            assert sorted(pair) == sorted(expected.items()), item.variable
+    assert listed == 235
+
+
 @pytest.mark.parametrize(
     ("wave", "merged", "apart"),
     [(2019, 0, 235), (2021, 231, 4), (2023, 0, 235)],
@@ -1015,7 +1028,7 @@ def test_only_2021_merges_dk_and_refused(wave, merged, apart):
 
 
 def _with_meanings(source, variable, dk, refused):
-    """Return the wave with one item's codes 8 and 9 refiled."""
+    """Return the wave with one item's DK and NA; refused refiled."""
     index = next(
         n for n, item in enumerate(source.items) if item.variable == variable
     )
@@ -1064,6 +1077,57 @@ def test_validation_holds_the_2021_merge_item_by_item(monkeypatch):
             _validate_resigned(monkeypatch, replace(source, items=dropped))
     for unedited in (earlier, source):
         _validate_resigned(monkeypatch, unedited)
+
+
+@pytest.mark.parametrize(
+    ("wave", "variable", "text", "meaning"),
+    [
+        (2021, "ER79720", "DK", "reported"),
+        (2021, "ER80188", "DK", "reported"),
+        (2021, "ER80155", "NA; refused", "unverified"),
+        (2019, "ER74066", "DK", "unverified"),
+        (1984, "V10289", "NA", "reported"),
+    ],
+)
+def test_a_refreshed_digest_admits_no_nonresponse_as_an_answer(
+    monkeypatch, wave, variable, text, meaning
+):
+    source = reg.wave_registry(wave)
+    items = tuple(
+        (
+            replace(item, codes=_refiled(item.codes, text, meaning))
+            if item.variable == variable
+            else item
+        )
+        for item in source.items
+    )
+    assert items != source.items
+    with pytest.raises(reg.ItemError, match="Nonresponse filed as another"):
+        _validate_resigned(monkeypatch, replace(source, items=items))
+
+
+def _refiled(codes, text, meaning):
+    return tuple(
+        replace(code, meaning=meaning) if code.text == text else code
+        for code in codes
+    )
+
+
+def test_no_wave_lets_a_nonresponse_pass_as_a_number():
+    """Refile every nonresponse in every wave under each open meaning."""
+    refiled = 0
+    for wave in reg.REGISTRY:
+        for item in reg.wave_registry(wave).items:
+            missing = {
+                code.text for code in item.codes if code.meaning in reg.MISSING
+            }
+            for text in missing:
+                for meaning in ("reported", "unverified"):
+                    codes = _refiled(item.codes, text, meaning)
+                    with pytest.raises(reg.ItemError):
+                        reg._validate_item(replace(item, codes=codes))
+                    refiled += 1
+    assert refiled > 20_000
 
 
 def test_only_reported_answers_go_without_a_text_check():
