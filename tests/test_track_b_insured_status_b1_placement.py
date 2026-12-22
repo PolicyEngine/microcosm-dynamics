@@ -1238,6 +1238,9 @@ def test_a_flagged_start_ignores_later_years(review, shift):
             )
         )
         assert _late_outcome((person, years, query)) == expected, count
+        # The declaration alone errs, so the cap comes from the placements.
+        if shift:
+            assert _declaration_errs(person, years, query, {}), count
 
 
 def _joint(person, lower, upper, month):
@@ -1562,6 +1565,24 @@ def test_a_joint_placement_can_depend_on_the_reading_of_b1():
     assert _late_outcome((person, years, TWO_PRIOR_QUERY))[0] is BEFORE_1956
 
 
+def _declaration_errs(person, years, month, options):
+    """Whether the declaration errs before the module tries placements."""
+    arguments = {"coverage_end_month": None, "totalization_credits": ()}
+    try:
+        i._one_record(
+            years,
+            person,
+            month,
+            i.InsuredTest.DISABILITY,
+            **(arguments | options),
+        )
+    except i.InvalidFamilyInput:
+        return True
+    except i.InsuredConfigurationUnsupported:
+        pass
+    return False
+
+
 def _fixed_errors(person, years, options, late):
     """The (1955, ``late``) quarter pairs whose fixed placement errs."""
     errs = set()
@@ -1583,7 +1604,8 @@ def test_a_later_agricultural_year_is_fixed_in_the_joint_search(variant):
     assert errs
     # Three pairs err and twelve miss a prior, two of which also dispute
     # B.1. The last pair only disputes B.1. The annual record keeps that
-    # refusal.
+    # refusal, though the declaration alone errs.
+    assert _declaration_errs(person, years, TWO_PRIOR_QUERY, options)
     assert _outcome(person, years, options) == BEFORE_1956.value
 
 
@@ -1620,7 +1642,8 @@ def test_each_year_through_1960_is_fixed_in_the_joint_search(late):
     }
     # Three pairs err and twelve miss a prior, two of which also dispute
     # B.1. The last pair only disputes B.1. The annual record keeps that
-    # refusal.
+    # refusal, though the declaration alone errs.
+    assert _declaration_errs(person, years, TWO_PRIOR_QUERY, options)
     assert _outcome(person, years, options) == BEFORE_1956.value
 
 

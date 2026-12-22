@@ -177,7 +177,9 @@ def _options(y):
 
 
 def _placements(years):
-    # Keep the deferred 1954 declaration intact on every comparison.
+    # Keep the deferred 1954 declaration intact on every comparison. A year
+    # moves only on agricultural pay alone: this helper places no other
+    # wages, self-employment or declared QCs beside it.
     movable = {
         y: tuple(
             _placed(q)
@@ -188,6 +190,10 @@ def _placements(years):
         for y, row in years.items()
         if 1955 <= y < 1978 and row.agricultural_wages is not None
     }
+    assert all(
+        replace(years[y], agricultural_wages=None) == i.CoverageYear(OBSERVED)
+        for y in movable
+    )
     for choice in product(*movable.values()):
         yield {**years, **dict(zip(movable, choice, strict=True))}
 
