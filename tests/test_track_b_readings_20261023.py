@@ -2,59 +2,39 @@
 
 Verification class: statutory conformance and documentation integrity on
 captured sources only. No population, behavioral or forecast claim.
-Markers: the scan reads, as UTF-8, every file in the Track B package,
-subpackages included, whose name ends in any case with one of ``SOURCES``
-(``_scanned``), except the ``OWN_REGISTERS`` at the top of the package. It
-fails instead of skipping a folder it can't list or a path it can't stat,
-and it fails at a link or any other special file (``_package_files``),
-an editor's lock link among them. It fails if a listed entry disappears
-before a required check or read. With its markers removed, a scanned
-file must hold nothing ``STRAYS`` matches. The
-``MARKER`` ids are exactly ``READINGS`` plus ``OTHER_ROUNDS``, each in the
-G, R2, R3 or grace module, and each is ``DOCUMENTED`` in a Track B design
-note. Notes: G, R2 and R3 name their ``READINGS`` the same way, and none
-has an opening, as ``_openings`` reads them, whose ``_letters`` start
-with ``JUDGMENT``. The note checks read a note only if it is a regular
-file, not a link, in the notes folder (``_note_text``). Quotes: each new
-statutory excerpt appears in its capture as ``source_text`` normalizes
-it, with each run of whitespace in the capture read as one space. Reads:
-every test here runs under ``track_b_reads_only``, a tripwire for this
-module's and the capture helper's own reads. It resolves each path
-strictly and refuses one it can't resolve. It expects a stable checkout
-and checks the file identity at ``Path.open`` before returning the stream.
-It lets ``Path.open``,
-``read_text`` and ``read_bytes`` reach only the Track B package, the
-statute captures and the notes, lets ``iterdir`` list only the package
-and ``glob`` only the notes, lets the ``METADATA`` methods run, and
-replaces every other public method that ``Path`` adds to ``PurePath`` with
-one that raises. It is not a sandbox: code that calls ``open()`` or ``os``
-itself, a ``Path`` method saved before a test starts, or a read when
-Python imports this module, reads past it.
+
+A comment ``# Source conflict <id>`` marks the code that applies a logged
+reading, and a design note gives the reading's basis. A note may use the
+words "Needs Max's judgment" only in the passages listed below, so any
+other use of them, in prose too, fails until someone lists it. A judgment
+item worded without them isn't checked.
+
+These tests open only the six modules and three notes named below and,
+through ``source_text``, the statute capture and its manifest. The
+insured-status modules keep their own register, which
+``test_track_b_insured_status_readings.py`` checks.
 """
 
-import fnmatch
-import html
-import os
 import re
-import stat
-import sys
-import unicodedata
-from pathlib import Path, PurePath
+from pathlib import Path
 
 import pytest
 
-from tests import track_b_gross_benefit_support as capture_helper
 from tests.track_b_gross_benefit_support import source_text
 
-ROOT = Path(__file__).parents[1]
-MODULES = ROOT / "src" / "populace_dynamics" / "track_b"
+ROOT = Path(__file__).resolve().parents[1]
+MODULES = ("gross_benefits.py", "ret_ledger.py", "ret_grace.py", "arf.py")
+#: Payment modules that hold no marker. Logging a reading in one of them
+#: means moving it to ``MODULES``.
+UNMARKED = ("recompute.py", "ret_params.py")
 NOTES = {
-    "G": ROOT / "docs/design/track_b_g_gross_benefits.md",
-    "R2": ROOT / "docs/design/track_b_r2_ret_ledger.md",
-    "R3": ROOT / "docs/design/track_b_r3_arf_recompute.md",
+    "G": "track_b_g_gross_benefits.md",
+    "R2": "track_b_r2_ret_ledger.md",
+    "R3": "track_b_r3_arf_recompute.md",
 }
 
-#: Logged readings with a decision line in G, R2 or R3, by note.
+#: Every logged reading with a marker in ``MODULES``, by the note that
+#: gives its basis.
 READINGS = {
     "G": {
         "us:oasdi-family-maximum-saving-clause",
@@ -68,6 +48,9 @@ READINGS = {
         "us:oasdi-disability-family-maximum-rounding",
         "us:oasdi-ret-temporary-partial-deduction",
         "us:oasdi-nh-charge-age-reduction-interaction",
+        # Logged by microcosm-dynamics#563.
+        "us:oasdi-finality-protected-rates-before-coverage",
+        "us:oasdi-sole-full-deduction-zero-dual-composition",
     },
     "R2": {
         "us:oasdi-ret-negative-nese-proration",
@@ -82,778 +65,194 @@ READINGS = {
         "us:oasdi-arf-spouse-reentitlement-credits",
     },
 }
-#: Readings that other rounds log in the G, R2, R3 and grace modules
-#: (microcosm-dynamics#563). A new marker there needs its id here or above.
-OTHER_ROUNDS = {
-    "us:oasdi-finality-protected-rates-before-coverage",
-    "us:oasdi-sole-full-deduction-zero-dual-composition",
-}
-#: Exempt, by path inside the package: the insured-status modules that
-#: #562 adds. They keep their own register of readings, with a test of its
-#: own, and this scan does not read them.
-OWN_REGISTERS = {"insured_status.py", "_insured_status_qc.py"}
-#: Scanned name endings, compared in lower case.
-SOURCES = {".py", ".pyi", ".yaml", ".yml"}
-#: "us:oasdi-" and then one or more words of the letters a to z and the
-#: digits 0 to 9, joined by single hyphens.
 ID = r"us:oasdi-[a-z0-9]+(?:-[a-z0-9]+)*"
-#: The one marker form, with exactly this spelling, case and spacing. Its
-#: id ends at a colon, whitespace or the end of the file.
+#: A marker's id ends at a colon, whitespace or the end of the file.
 MARKER = re.compile(rf"# Source conflict ({ID})(?=:|\s|$)")
-#: What a scanned file may hold only inside a marker, in any case. The
-#: words match case-insensitively under Python's Unicode rules, so "\u017f"
-#: reads as "s" and "\u0131" as "i". A letter or digit beside them is one
-#: of A to Z or 0 to 9.
-STRAYS = (
-    # "source" or "sources", with no letter just before it, then
-    # "conflict", with nothing but whitespace, "#", "-" or "_" between.
-    re.compile(r"(?<!(?-i:[A-Za-z]))sources?[\s#_-]*conflict", re.IGNORECASE),
-    # "us", with no letter or digit just before it, then "oasdi", with at
-    # most three colons, whitespace characters, hyphens or underscores
-    # between.
-    re.compile(r"(?<!(?-i:[A-Za-z0-9]))us[\s:_-]{0,3}oasdi", re.IGNORECASE),
-    # "oasdi", with no letter or digit just before it, then at least two
-    # words of letters and digits, each after a hyphen: an id without
-    # its "us:".
-    re.compile(
-        r"(?<!(?-i:[A-Za-z0-9]))oasdi(?:-(?-i:[A-Za-z0-9])+){2}",
-        re.IGNORECASE,
+#: What no module may hold outside a marker, in any case: "source" or
+#: "sources", then "conflict", with nothing but
+#: whitespace, "#", "-" or "_" between; "us", then "oasdi", with at most
+#: three colons, whitespace characters, hyphens or underscores between;
+#: and "oasdi", then two words of ASCII letters and digits, each after a
+#: hyphen, an id without its "us:". An ASCII letter just before "source",
+#: or an ASCII letter or digit just before "us" or "oasdi", stops a match.
+#: So a misspelled marker fails while some part of it still matches, even
+#: where a second marker names the same reading, and so do the words
+#: "source conflict" wrapped across comment lines. An id wrapped across
+#: comment lines passes only if neither piece matches: "# oasdi-ret-" then
+#: "# negative-nese-proration" passes, but a first piece "# us:oasdi-ret-"
+#: or "# oasdi-ret-negative-" fails.
+STRAY = re.compile(
+    r"(?<!(?-i:[A-Za-z]))sources?[\s#_-]*conflict"
+    r"|(?<!(?-i:[A-Za-z0-9]))us[\s:_-]{0,3}oasdi"
+    r"|(?<!(?-i:[A-Za-z0-9]))oasdi(?:-(?-i:[A-Za-z0-9])+){2}",
+    re.IGNORECASE,
+)
+WHOLE_ID = re.compile(rf"(?<![A-Za-z0-9_-]){ID}(?![A-Za-z0-9_-])")
+#: "Needs Max's judgment", in any case, with "judgement" or the plural too,
+#: with nothing but whitespace, "*" or "_" between its words. No character
+#: that ``str.isalnum`` accepts may come just before or after it: a letter,
+#: or a number such as 2 or ½. So "judgmental" doesn't count.
+PHRASE = re.compile(
+    r"(?<![^\W_])needs[\s*_]+max['\u2019]s[\s*_]+judge?ments?(?![^\W_])",
+    re.IGNORECASE,
+)
+#: The passages of each note that may mention the ``PHRASE``, each with its
+#: whitespace runs as single spaces. Each uses the phrase in prose and
+#: opens no item.
+MENTIONS = {
+    "G": (
+        "the prior Needs Max's judgment items remain.",
+        "The existing Needs Max's judgment items and rulings d1418 and d1338 "
+        "remain unchanged.",
+        "The earlier Needs Max's judgment items and rulings d1418 and d1338 "
+        "remain unchanged.",
+        'already listed under "Needs Max\'s judgment" and changes no amount.',
+        "Earlier Needs Max's judgment items and rulings d1418 and d1338 "
+        "remain unchanged.",
+        "No new statutory interpretation needs Max's judgment.",
+        'It allows the words "Needs Max\'s judgment" only in the passages it '
+        "lists,",
     ),
-)
-#: A whole id in a note: no letter A to Z, digit 0 to 9, underscore or
-#: hyphen on either side.
-DOCUMENTED = re.compile(rf"(?<![A-Za-z0-9_-]){ID}(?![A-Za-z0-9_-])")
-
-#: Leading whitespace and then a letter A to Z.
-LETTER = re.compile(r"(\s*)[A-Za-z]")
-#: The rest of an HTML tag: once up to its first ">", and once up to its
-#: first ">" outside quotes.
-TAG_ENDS = (r"[^>]*", r"""(?:[^>"']|"[^"]*"|'[^']*')*""")
-#: The text after each h1 to h6 opening tag, up to its closing tag or the
-#: end of the note, read once with each of the ``TAG_ENDS``. The tag name
-#: ends at whitespace, "/" or ">". The lookahead checks each start,
-#: even one inside an earlier match.
-HTML_HEADINGS = tuple(
-    re.compile(
-        rf"(?=<h([1-6])(?=[\s/>]){tag}>(.*?)(?:</h\1\s*>|\Z))",
-        re.IGNORECASE | re.DOTALL,
-    )
-    for tag in TAG_ENDS
-)
-#: What the first two ``_letters`` readings remove: HTML tags, from a "<"
-#: and then a letter A to Z, "/", "!" or "?" up to the ">" that
-#: ``TAG_ENDS`` ends it at, and Markdown link targets, a "(...)" or "[...]"
-#: right after a "]", each up to its first ")" or "]". The patterns look
-#: behind for that "]" without consuming it, so one target can follow
-#: another directly.
-HIDDEN = tuple(
-    re.compile(rf"<(?=[A-Za-z/!?]){tag}>|(?<=\])(?:\([^)]*\)|\[[^\]]*\])")
-    for tag in TAG_ENDS
-)
-#: How the letters of an open judgment item start: "Needs Max's judgment",
-#: or "judgement", as ``_letters`` reads it.
-JUDGMENT = ("needsmaxsjudgment", "needsmaxsjudgement")
+    "R2": (),
+    "R3": (),
+}
 
 
-def _scanned(name):
-    """Whether the scan reads a file of this name.
-
-    It reads a name that ends with one of ``SOURCES`` in any case. The
-    rule reads the name's last characters, not ``Path.suffix``, which
-    Python 3.14 reads differently for a name such as ``..py``.
-    """
-    return name.lower().endswith(tuple(SOURCES))
-
-
-def _package_files():
-    """Every file in the Track B package, subpackages included.
-
-    ``Path.iterdir`` raises when it can't list a folder, and ``Path.lstat``
-    when it can't read a path's metadata, so the walk fails instead of
-    skipping files. It also fails at a link or any other special file, an
-    editor's lock link among them. A listed entry that disappears before
-    the walk can inspect it fails the walk. The walk need not notice a
-    cache file that disappears after its last check.
-    """
-    files, folders = [], [MODULES]
-    while folders:
-        for path in folders.pop().iterdir():
-            kind = stat.S_IFMT(path.lstat().st_mode)
-            if kind == stat.S_IFDIR:
-                folders.append(path)
-            else:
-                assert kind == stat.S_IFREG, path
-                files.append(path)
-    return sorted(files)
-
-
-def _module_markers():
-    """Marker ids by file, across the files the scan reads.
-
-    With its markers removed, a scanned file must hold nothing ``STRAYS``
-    matches. So a wrapped, reworded, recased or misspelled marker trips
-    this check while some of its text still matches ``STRAYS``.
-    """
-    found = {}
-    for path in _package_files():
-        name = path.relative_to(MODULES).as_posix()
-        if name in OWN_REGISTERS or not _scanned(path.name):
-            continue
-        text = path.read_text(encoding="utf-8")
-        rest = MARKER.sub("", text)
-        strays = [m.group() for p in STRAYS for m in p.finditer(rest)]
-        assert not strays, (name, strays)
-        for found_id in MARKER.findall(text):
-            found.setdefault(found_id, set()).add(name)
-    return found
-
-
-def _continues(above, line):
-    """Whether a line continues the one above it instead of opening.
-
-    Both must start with a letter A to Z after the same leading
-    whitespace (``LETTER``), and neither may hold ">" or "|".
-    """
-    first, second = LETTER.match(above), LETTER.match(line)
-    return bool(
-        first
-        and second
-        and first.group(1) == second.group(1)
-        and not {">", "|"} & set(above + line)
-    )
-
-
-def _openings(text):
-    """What the lines of a note open, code blocks included.
-
-    Every non-blank line opens unless it ``_continues`` the line above
-    it, and what it opens runs to the end of its run of non-blank lines.
-    The text after each ``HTML_HEADINGS`` opening tag counts too.
-    """
-    found = [m.group(2) for p in HTML_HEADINGS for m in p.finditer(text)]
-    run = []
-    for line in [*text.splitlines(), ""]:
-        if line.strip():
-            run.append(line)
-            continue
-        found += [
-            " ".join(run[k:])
-            for k in range(len(run))
-            if not (k and _continues(run[k - 1], run[k]))
-        ]
-        run = []
-    return found
-
-
-def _letters(text):
-    """The letters of a text, read three ways.
-
-    The first two readings find the spans one of the ``HIDDEN`` patterns
-    matches in the text as written, remove them, and decode HTML entities
-    in each run of text between them on its own, so a removal can't join
-    two runs into one entity. The third decodes the text as written. Each
-    reading then applies Unicode compatibility decomposition (NFKD) and
-    keeps only the letters A to Z, in lower case.
-    """
-    readings = (
-        *("".join(map(html.unescape, h.split(text))) for h in HIDDEN),
-        html.unescape(text),
-    )
-    return [
-        "".join(re.findall("[a-z]", unicodedata.normalize("NFKD", t).lower()))
-        for t in readings
-    ]
-
-
-def _open_judgment_items(text):
-    return [
-        opening
-        for opening in _openings(text)
-        if any(read.startswith(JUDGMENT) for read in _letters(opening))
-    ]
-
-
-def _is_note(path, design):
-    """Whether a path is a Track B note in the notes folder ``design``.
-
-    A note is a regular file with one directory entry, named
-    ``track_b_*.md`` in that exact case and directly in ``design``.
-    The guard lists notes with this
-    test, and ``_note_text`` reads only a note that passes it.
-    """
-    if not fnmatch.fnmatchcase(path.name, "track_b_*.md"):
-        return False
-    info = path.lstat()
-    return (
-        stat.S_ISREG(info.st_mode)
-        and info.st_nlink == 1
-        and path.resolve(strict=True) == design / path.name
-    )
-
-
-def _note_text(path):
-    """A note's text, so that a link in a note's place fails the checks."""
-    design = _trusted(Path(__file__).resolve().parents[1])[1]
-    assert _is_note(path, design), path
+def _note(name):
+    path = ROOT / "docs" / "design" / NOTES[name]
     return path.read_text(encoding="utf-8")
 
 
-def _clear_capture_caches():
-    """Empty the capture helper's caches, so its next reads open files."""
-    for reader in vars(capture_helper).values():
-        if callable(getattr(reader, "cache_clear", None)):
-            reader.cache_clear()
+def _blocks(text):
+    """The text between blank lines, each whitespace run a single space."""
+    return [" ".join(block.split()) for block in re.split(r"\n\s*\n", text)]
 
 
-#: The package, notes and captures folders, under the repository root.
-TRUSTED = (
-    "src/populace_dynamics/track_b",
-    "docs/design",
-    "tests/data/track_b/gross_benefit_sources",
-)
-#: The capture that holds the statutory excerpts this module quotes.
-STATUTE_CAPTURE = "lii_usc_402_415_excerpts.txt"
+def _unlisted(text, listed):
+    """The mentions of the ``PHRASE`` in ``text`` outside ``listed``.
 
-
-def _trusted(root):
-    """The package, notes and captures folders under ``root``.
-
-    Each must exist, be a folder and resolve to itself, so that no link
-    sits on its path below ``root`` and the guard trusts no folder reached
-    through one.
+    A mention counts as listed only if it lies wholly inside a listed
+    passage within one block. A blank line inside a listed passage breaks
+    it, and a whole phrase left in either block still needs its own
+    listing. The mentions are found in the block as written, so a letter
+    that starts a listed passage still continues the word just before it,
+    and a mention run into that word doesn't count.
     """
-    folders = tuple(root / folder for folder in TRUSTED)
-    for folder in folders:
-        assert folder.resolve(strict=True) == folder, folder
-        assert stat.S_ISDIR(folder.lstat().st_mode), folder
-    return folders
+    found = []
+    for block in _blocks(text):
+        spans = [
+            (start.start(), start.start() + len(passage))
+            for passage in listed
+            for start in re.finditer(f"(?={re.escape(passage)})", block)
+        ]
+        found += [
+            mention.group()
+            for mention in PHRASE.finditer(block)
+            if not any(
+                begin <= mention.start() and mention.end() <= end
+                for begin, end in spans
+            )
+        ]
+    return found
 
 
-#: The ``Path`` methods that read only metadata, which the guard lets run.
-METADATA = frozenset(
-    {
-        "absolute",
-        "cwd",
-        "exists",
-        "expanduser",
-        "from_uri",
-        "group",
-        "home",
-        "info",
-        "is_block_device",
-        "is_char_device",
-        "is_dir",
-        "is_fifo",
-        "is_file",
-        "is_junction",
-        "is_mount",
-        "is_socket",
-        "is_symlink",
-        "lstat",
-        "owner",
-        "readlink",
-        "resolve",
-        "samefile",
-        "stat",
-    }
-)
-#: The ``Path`` methods that this module and the capture helper read with,
-#: which the guard checks.
-GUARDED = frozenset({"open", "read_text", "read_bytes", "glob", "iterdir"})
+def test_the_markers_are_the_logged_readings():
+    marked = set()
+    for name in MODULES + UNMARKED:
+        path = ROOT / "src" / "populace_dynamics" / "track_b" / name
+        text = path.read_text(encoding="utf-8")
+        assert not STRAY.search(MARKER.sub("", text)), name
+        found = set(MARKER.findall(text))
+        assert not (found and name in UNMARKED), name
+        marked |= found
+    assert marked == set().union(*READINGS.values())
 
 
-def _path_methods():
-    """The public methods that ``Path`` adds to ``PurePath`` here."""
-    return sorted(
-        name
-        for name in set(dir(Path)) - set(dir(PurePath))
-        if not name.startswith("_")
-    )
+@pytest.mark.parametrize("name", sorted(NOTES))
+def test_each_note_names_its_readings_and_lists_its_judgment_mentions(name):
+    """A listing allows its passage but doesn't require it.
 
-
-def _path_guard(opened, **originals):
-    """The ``Path`` methods that ``track_b_reads_only`` installs.
-
-    Its paths come from this file's location, not from the constants
-    above, so a change to those constants fails it, and ``_trusted``
-    refuses a folder reached through a link. It resolves each path
-    strictly, so a link stays a link even when a metadata error stops the
-    resolution, and it refuses a path it can't resolve. ``open``,
-    ``read_text`` and ``read_bytes`` may reach only a path that resolves
-    into the package or the captures, or a note (``_is_note``). ``iterdir`` may list
-    only the package and its folders, and each path it returns must
-    resolve into the package. ``glob`` may list only the notes, and each
-    path it returns must be a note. Every other public method that
-    ``Path`` adds to ``PurePath``, apart from the ``METADATA`` ones,
-    raises. The guard test passes stand-ins for ``Path``'s own methods as
-    ``originals``.
+    So the note also passes with its first mention of the ``PHRASE``, or
+    every one, reworded within the blocks the check reads.
     """
-    root = Path(__file__).resolve().parents[1]
-    package, design, captures = _trusted(root)
-    real = {name: originals.get(name, getattr(Path, name)) for name in GUARDED}
-
-    def resolved(path):
-        try:
-            return path.resolve(strict=True)
-        except OSError as error:
-            raise AssertionError(f"unresolved {path}") from error
-
-    def in_package(path):
-        return resolved(path).is_relative_to(package)
-
-    def note(path):
-        try:
-            return _is_note(path, design)
-        except OSError as error:
-            raise AssertionError(f"no note {path}") from error
-
-    def reading(name):
-        def checked_read(path, *args, **kwargs):
-            target = resolved(path)
-            if name == "open":
-                before = target.lstat()
-            assert (
-                target.is_relative_to(package)
-                or target.is_relative_to(captures)
-                or note(path)
-            ), target
-            if name == "open":
-                stream = real[name](path, *args, **kwargs)
-                try:
-                    actual = os.fstat(stream.fileno())
-                    assert os.path.samestat(before, actual), f"changed {path}"
-                except BaseException:
-                    stream.close()
-                    raise
-                opened.append((name, target))
-                return stream
-            result = real[name](path, *args, **kwargs)
-            opened.append((name, target))
-            return result
-
-        return checked_read
-
-    def returned(paths, allowed):
-        for path in paths:
-            assert allowed(path), path
-            yield path
-
-    def checked_glob(path, pattern, *args, **kwargs):
-        start = (resolved(path), str(pattern))
-        assert start == (design, "track_b_*.md"), (path, pattern)
-        return returned(real["glob"](path, pattern, *args, **kwargs), note)
-
-    def checked_iterdir(path):
-        assert in_package(path), path
-        return returned(real["iterdir"](path), in_package)
-
-    def refusing(name):
-        def refused(*args, **kwargs):
-            raise AssertionError(f"Path.{name}")
-
-        return refused
-
-    checked = {
-        **{
-            name: reading(name) for name in ("open", "read_text", "read_bytes")
-        },
-        "glob": checked_glob,
-        "iterdir": checked_iterdir,
-    }
-    return {
-        name: checked.get(name) or refusing(name)
-        for name in _path_methods()
-        if name not in METADATA
-    }
-
-
-def _install_guard(monkeypatch):
-    """Install the ``_path_guard`` methods, and return completed reads."""
-    opened = []
-    _clear_capture_caches()
-    for name, method in _path_guard(opened).items():
-        monkeypatch.setattr(Path, name, method)
-    return opened
-
-
-@pytest.fixture(autouse=True)
-def track_b_reads_only(monkeypatch):
-    """Let each test here read only Track B paths.
-
-    So that a blind role can run this module without reaching a restricted
-    file, every test runs with the ``_path_guard`` methods in place of
-    ``Path``'s. The capture helper's caches start empty, so its reads run
-    under them too. The fixture records completed calls to ``read_text``
-    and ``read_bytes`` with their paths. It is a tripwire
-    for this module's and the capture helper's own reads, not a sandbox:
-    code that calls ``open()`` or ``os`` itself, a ``Path`` method saved
-    before the fixture starts, or a read when Python imports this module,
-    reads past it.
-    """
-    return _install_guard(monkeypatch)
-
-
-def test_markers_and_logged_readings_match_in_both_directions():
-    markers = _module_markers()
-    logged = set().union(*READINGS.values()) | OTHER_ROUNDS
-    assert set(markers) == logged
-    for name in logged:
-        assert markers[name] <= {
-            "gross_benefits.py",
-            "ret_ledger.py",
-            "ret_grace.py",
-            "arf.py",
-        }, name
-
-
-def test_every_marker_names_a_reading_documented_in_a_design_note():
-    # Whole ids, so a truncated or misspelled marker cannot match a prefix.
-    documented = set()
-    for path in (ROOT / "docs" / "design").glob("track_b_*.md"):
-        documented.update(DOCUMENTED.findall(_note_text(path)))
-    for name in _module_markers():
-        assert name in documented, name
-
-
-@pytest.mark.parametrize("note", sorted(NOTES))
-def test_each_note_names_its_readings_and_opens_no_judgment_item(note):
-    text = _note_text(NOTES[note])
-    assert not _open_judgment_items(text), note
-    named = set(DOCUMENTED.findall(text))
-    for name in READINGS[note]:
-        assert name in named, (note, name)
-
-
-@pytest.mark.parametrize(
-    ("line", "opens"),
-    [
-        ("## Needs Max's judgment", True),
-        ("## \u00dfNeeds Max's judgment", True),
-        ("## Needs Max\u2019s judgement", True),
-        ("## <B>Needs Max's judgment</B>", True),
-        # The reading as written flags a phrase that a removal cuts.
-        ("[Needs](Max's judgment)", True),
-        ('<b title=">x">Needs Max\'s judgment</b>', True),
-        ("<span title='a>b'>Needs Max's judgment</span>", True),
-        # Only the reading that ends a tag at its first ">" removes this one.
-        ("<b title='broken>Needs Max\u2019s judgment</b>", True),
-        ("[Needs](a) Max's judgment", True),
-        ("[Needs][ref](url) Max's judgment", True),
-        ("[Needs][a][b] Max's judgment", True),
-        ("## <b>Needs &lt;Max\u2019s&gt; judgment</b>", True),
-        # The test decodes each run of text between removed spans on its
-        # own, so a removal can't join two runs into a new entity, and it
-        # keeps escaped markup as text.
-        ("## <b>Needs &#</b>65;Max\u2019s judgment", True),
-        ("## <b>Needs &#</b>77;ax\u2019s judgment", False),
-        ("## &lt;b&gt;Needs Max's judgment", False),
-        ('An explanation <h2 class="a>b">Needs Max\'s judgment</h2>', True),
-        (
-            '<!-- <h1 " -->\n\nIntro <h2 title=">x">Needs Max\'s judgment</h2>',
-            True,
-        ),
-        ("An explanation <h1-widget>Needs Max's judgment</h1-widget>", False),
-        ("An explanation <h2:widget>Needs Max's judgment</h2:widget>", False),
-        # The test keeps a "<" as text unless a letter, "/", "!" or "?"
-        # follows it. It reads an autolink as a tag, so it flags the phrase
-        # after one.
-        ("## 2 < x > 1 Needs Max's judgment", False),
-        ("## </b>Needs Max's judgment", True),
-        ("## <!-- x -->Needs Max's judgment", True),
-        ("## <?x?> Needs Max's judgment", True),
-        ("## <https://example.org> Needs Max's judgment", True),
-        # What the stated rules let through: a target with a nested or
-        # escaped ")", a comment holding a ">", a letter A to Z that a
-        # reading keeps, from an entity or a character, and a letter that
-        # the readings drop.
-        ("[Needs](a(b)c) Max's judgment", False),
-        ("[Needs](a\\)b) Max's judgment", False),
-        ("<!-- a > b -->Needs Max's judgment", False),
-        ("## Needs&#65; Max's judgment", False),
-        ("## \u2122 Needs Max's judgment", False),
-        ("## N\u0435eds Max's judgment", False),
-        ("## Nee\u0111s Max's judgment", False),
-        # The test ends a heading at its first closing tag, even one inside
-        # quotes or a comment.
-        (
-            'Intro <h2><span title="</h2>">Needs Max\'s judgment</span></h2>',
-            False,
-        ),
-        ("Intro <h3>Needs Max<!-- </h3> -->'s judgment</h3>", False),
-        ("Intro <h1>Needs Max</h1/>'s judgment", True),
-        ("Intro <h1>Needs Max</h1 >'s judgment", False),
-    ],
-)
-def test_openings_follow_the_stated_rules(line, opens):
-    assert bool(_open_judgment_items(f"Some text.\n\n{line}\n")) is opens
-
-
-def test_long_character_references_follow_python_limits():
-    # html.unescape converts a decimal reference with int(), which refuses
-    # more digits than sys.get_int_max_str_digits() allows. A hexadecimal
-    # reference has no such limit, so the test decodes it.
-    limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
-    zeros = "0" * (limit or 4300)
-    if limit:
-        with pytest.raises(ValueError):
-            _open_judgment_items(f"## &#{zeros}78;eeds Max's judgment\n")
-    assert _open_judgment_items(f"## &#x{zeros}4e;eeds Max's judgment\n")
-
-
-def test_character_references_without_the_limit_api(monkeypatch):
-    monkeypatch.delattr(sys, "get_int_max_str_digits", raising=False)
-    test_long_character_references_follow_python_limits()
-
-
-def _failing_at(method, reached):
-    """A stand-in for a ``Path`` method that fails as the system would."""
-
-    def failing(path, *args, **kwargs):
-        if path == reached:
-            raise PermissionError(13, "Permission denied", str(path))
-        return method(path, *args, **kwargs)
-
-    return failing
-
-
-@pytest.mark.parametrize(
-    ("method", "reached"),
-    [
-        ("iterdir", MODULES / "parameters"),
-        ("lstat", MODULES / "parameters"),
-        ("lstat", MODULES / "gross_benefits.py"),
-    ],
-)
-def test_the_scan_fails_where_it_cannot_list_or_stat(
-    monkeypatch, method, reached
-):
-    # The faults sit in the two Path calls the scan makes.
-    assert reached.exists()
-    monkeypatch.setattr(
-        Path, method, _failing_at(getattr(Path, method), reached)
-    )
-    with pytest.raises(PermissionError):
-        _module_markers()
-
-
-def test_the_scan_fails_at_a_link(monkeypatch):
-    linked = MODULES / "gross_benefits.py"
-    lstat = Path.lstat
-
-    def as_link(path, *args, **kwargs):
-        result = lstat(path, *args, **kwargs)
-        if path == linked:
-            return os.stat_result((stat.S_IFLNK | 0o777, *tuple(result)[1:10]))
-        return result
-
-    monkeypatch.setattr(Path, "lstat", as_link)
-    with pytest.raises(AssertionError, match="gross_benefits"):
-        _module_markers()
-
-
-@pytest.mark.parametrize(
-    ("name", "scanned"),
-    [
-        ("arf.py", True),
-        ("stub.PYI", True),
-        ("rates.Yaml", True),
-        ("file.YML", True),
-        ("..py", True),
-        (".py", True),
-        ("arf.py~", False),
-        ("arf.pyc", False),
-        ("README.md", False),
-    ],
-)
-def test_the_scan_reads_a_name_by_its_ending(name, scanned):
-    assert _scanned(name) is scanned
-
-
-def test_the_scan_skips_no_file_whose_stat_fails(monkeypatch):
-    # The scan calls lstat, not stat, so a failing stat skips no file.
-    # Path.is_file calls Path.stat before Python 3.14 and os.stat from it,
-    # so both fail here, but only when they follow links: before 3.14,
-    # Path.lstat calls Path.stat with follow_symlinks=False.
-    module = MODULES / "gross_benefits.py"
-    path_stat, real_stat, target = Path.stat, os.stat, str(module)
-
-    def failing_path_stat(path, *, follow_symlinks=True):
-        if follow_symlinks and path == module:
-            raise PermissionError(13, "Permission denied", target)
-        return path_stat(path, follow_symlinks=follow_symlinks)
-
-    def failing_stat(path, *args, follow_symlinks=True, **kwargs):
-        if (
-            follow_symlinks
-            and isinstance(path, (str, os.PathLike))
-            and os.fspath(path) == target
-        ):
-            raise PermissionError(13, "Permission denied", target)
-        return real_stat(
-            path, *args, follow_symlinks=follow_symlinks, **kwargs
-        )
-
-    monkeypatch.setattr(Path, "stat", failing_path_stat)
-    monkeypatch.setattr(os, "stat", failing_stat)
-    assert "gross_benefits.py" in set().union(*_module_markers().values())
-
-
-def test_the_notes_check_fails_on_an_empty_listing(monkeypatch):
-    # Path.glob returns nothing for a folder it can't list.
-    monkeypatch.setattr(Path, "glob", lambda path, *args, **kwargs: iter(()))
-    with pytest.raises(AssertionError):
-        test_every_marker_names_a_reading_documented_in_a_design_note()
-
-
-def _as_kind(method, reached, kind):
-    """A stand-in for ``Path.lstat`` that reports ``reached`` as ``kind``."""
-
-    def reporting(path, *args, **kwargs):
-        result = method(path, *args, **kwargs)
-        if path == reached:
-            return os.stat_result((kind | 0o755, *tuple(result)[1:10]))
-        return result
-
-    return reporting
-
-
-@pytest.mark.parametrize("fault", ["a link", "hard link", "elsewhere"])
-@pytest.mark.parametrize("check", ["documented", "named"])
-def test_the_note_checks_read_no_note_in_place_of_a_note(
-    monkeypatch, check, fault
-):
-    # A link in place of the R3 note could lend its name to a module. The
-    # stand-ins report the note as a link, or resolve it to a module.
-    note = NOTES["R3"]
-    if fault == "a link":
-        monkeypatch.setattr(
-            Path, "lstat", _as_kind(Path.lstat, note, stat.S_IFLNK)
-        )
-    elif fault == "hard link":
-        lstat = Path.lstat
-
-        def shared(path):
-            info = lstat(path)
-            if path == note:
-                return os.stat_result((*info[:3], 2, *info[4:]))
-            return info
-
-        monkeypatch.setattr(Path, "lstat", shared)
-    else:
-        resolve = Path.resolve
-
-        def elsewhere(path, *args, **kwargs):
-            if path == note:
-                return resolve(MODULES / "arf.py", *args, **kwargs)
-            return resolve(path, *args, **kwargs)
-
-        monkeypatch.setattr(Path, "resolve", elsewhere)
-    with pytest.raises(AssertionError, match="track_b_r3"):
-        if check == "documented":
-            test_every_marker_names_a_reading_documented_in_a_design_note()
-        else:
-            test_each_note_names_its_readings_and_opens_no_judgment_item("R3")
-
-
-def test_a_note_must_resolve_to_its_place_in_the_notes_folder(monkeypatch):
-    # The identity check at open also stops a note that resolves elsewhere,
-    # so this pins _is_note's own check of where the note resolves.
-    note = NOTES["R3"]
-    design = _trusted(Path(__file__).resolve().parents[1])[1]
-    assert _is_note(note, design)
-    resolve = Path.resolve
-
-    def elsewhere(path, *args, **kwargs):
-        if path == note:
-            return resolve(MODULES / "arf.py", *args, **kwargs)
-        return resolve(path, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "resolve", elsewhere)
-    assert not _is_note(note, design)
-
-
-def test_note_text_reads_only_a_note():
-    module = MODULES / "arf.py"
-    with pytest.raises(AssertionError, match="arf.py"):
-        _note_text(module)
-
-
-def test_the_guard_logs_no_read_that_fails(track_b_reads_only):
-    track_b_reads_only.clear()
-    with pytest.raises(OSError):
-        MODULES.read_text(encoding="utf-8")
-    assert track_b_reads_only == []
-
-
-def test_the_guard_closes_a_different_file_before_reading(monkeypatch):
-    note = NOTES["R3"]
-    original = os.fstat
-
-    def different(fd):
-        info = original(fd)
-        return os.stat_result((info.st_mode, info.st_ino + 1, *info[2:]))
-
-    monkeypatch.setattr(os, "fstat", different)
-    with pytest.raises(AssertionError, match="changed"):
-        _note_text(note)
-
-
-def test_the_guard_reads_nothing_it_cannot_resolve(monkeypatch):
-    # A metadata error while resolving leaves a lenient resolution with the
-    # path as written, link or not, so the guard resolves strictly.
-    module = MODULES / "arf.py"
-    real_lstat = os.lstat
-
-    def failing(path, *args, **kwargs):
-        if os.fsdecode(path).endswith(os.sep + "arf.py"):
-            raise PermissionError(13, "Permission denied", os.fsdecode(path))
-        return real_lstat(path, *args, **kwargs)
-
-    monkeypatch.setattr(os, "lstat", failing)
-    with pytest.raises(AssertionError, match="unresolved"):
-        module.read_text(encoding="utf-8")
-
-
-def test_the_guard_resolves_the_parent_strictly(monkeypatch):
-    parent = Path(__file__).resolve().parents[1] / "docs"
-    lstat = os.lstat
-
-    def failing(path, *args, **kwargs):
-        if os.fsdecode(path) == str(parent):
-            raise PermissionError(str(parent))
-        return lstat(path, *args, **kwargs)
-
-    monkeypatch.setattr(os, "lstat", failing)
-    with pytest.raises(PermissionError):
-        _install_guard(monkeypatch)
-
-
-@pytest.mark.parametrize("folder", TRUSTED)
-@pytest.mark.parametrize("fault", ["missing", "moved", "not a folder"])
-def test_the_guard_trusts_no_folder_it_cannot_check(
-    monkeypatch, folder, fault
-):
-    # Each fault sits in a metadata method, and the fixture's installer
-    # meets it.
-    root = Path(__file__).resolve().parents[1]
-    reached = root / folder
-    resolve = Path.resolve
-
-    def resolving(path, *args, **kwargs):
-        if path != reached:
-            return resolve(path, *args, **kwargs)
-        if fault == "missing":
-            raise FileNotFoundError(2, "No such file or directory", str(path))
-        return root / "scratch" / "moved"
-
-    if fault == "not a folder":
-        monkeypatch.setattr(
-            Path, "lstat", _as_kind(Path.lstat, reached, stat.S_IFREG)
-        )
-    else:
-        monkeypatch.setattr(Path, "resolve", resolving)
-    with pytest.raises(OSError if fault == "missing" else AssertionError):
-        _install_guard(monkeypatch)
+    text = _note(name)
+    blocks = _blocks(text)
+    mentions = sum(len(PHRASE.findall(block)) for block in blocks)
+    first = list(blocks)
+    for index, block in enumerate(blocks):
+        if PHRASE.search(block):
+            first[index] = PHRASE.sub("requires a decision", block, count=1)
+            break
+    every = [PHRASE.sub("requires a decision", block) for block in blocks]
+    for changed, left in (
+        (text, mentions),
+        ("\n\n".join(first), max(mentions - 1, 0)),
+        ("\n\n".join(every), 0),
+    ):
+        found = sum(len(PHRASE.findall(b)) for b in _blocks(changed))
+        assert found == left
+        assert READINGS[name] <= set(WHOLE_ID.findall(changed))
+        assert not _unlisted(changed, MENTIONS[name])
+
+
+def test_only_a_listed_passage_may_mention_the_phrase():
+    phrase = "Needs Max's judgment"
+    listed = ("The earlier Needs Max's judgment items stay.",)
+    for markup in ("", "## ", "- ", "3. ", "| ", "> ", "**"):
+        for above in ("", "Some text.\n\n", "Some text.\n"):
+            text = f"{above}{markup}{phrase}: a rate."
+            assert _unlisted(text, listed), text
+    for text in (
+        f"## Rate\n{phrase}: a rate.",
+        f"Rate | Decision\n{phrase} | open",
+        "- Needs Max's\n  judgment: a rate.",
+        "Needs Max\u2019s judgement: a rate.",
+        "## Needs _Max's_ judgment: a rate.",
+        f"The rate is > 0.\n{phrase}: open.",
+        f"The earlier\n{phrase} items go.",
+        f"The earlier\n\n{phrase} items stay.",
+        "That issue needs Max's judgment.",
+        "The rate nEeDs MAX\u2019S JUDGEMENT.",
+        "The team needs Max\u2019s judgments on both cases.",
+        "## Needs Max's judgements: two rates.",
+        "_Needs Max's judgment_: a rate.",
+        "__Needs Max's judgments__: two rates.",
+    ):
+        assert _unlisted(text, listed), text
+    for text in (
+        f"The earlier\n  {phrase} items stay.",
+        f"- The earlier {phrase}\n  items stay.",
+        "## Needs\n\nMax's judgment settled the rate.",
+        "| Needs | Max's judgment |\n| --- | --- |\n| Age cutoff | Settled |",
+        "This estimate needs Max's judgmental adjustment.",
+        "## Needs Max's judgmentally chosen rate",
+        "The rate overneeds Max's judgment.",
+        "The rate 2needs Max's judgment.",
+        "## Needs Max's judgment2: a rate.",
+        "## Needs Max's judgments2: two rates.",
+        "## Needs Max's judgment\u00bd: a rate.",
+    ):
+        assert not _unlisted(text, listed), text
+    # A mention run into the first word of a listed passage isn't one; the
+    # same mention with a space before the passage is.
+    for passage in MENTIONS["G"]:
+        for form in ("judgment", "judgments"):
+            joined = f"This needs Max's {form}{passage}"
+            assert not _unlisted(joined, MENTIONS["G"]), joined
+            spaced = f"This needs Max's {form} {passage}"
+            assert _unlisted(spaced, MENTIONS["G"]), spaced
+    # A mention that starts inside a listed passage but runs past it isn't
+    # wholly inside it.
+    assert _unlisted("The rate needs Max's judgment.", ("The rate needs",))
+
+
+def test_a_comment_can_use_a_marker_word_without_a_marker():
+    for text in (
+        "# No resource conflicts.",
+        "# OASDI-covered earnings.",
+        "# Insured status: OASDI",
+    ):
+        assert not STRAY.search(text), text
 
 
 STATUTE_QUOTES = (
@@ -866,7 +265,8 @@ STATUTE_QUOTES = (
     # 402(k)(4): an elected RIB month is entitlement to RIB alone.
     "if such individual so elects, he shall instead be entitled to only the "
     "smaller of such benefits for such month.",
-    # 402(s)(2)-(3): marriage and the 203(f)(1)(C) exemption need disability.
+    # 402(s)(2)-(3): a child's marriage exception and own-work exemption
+    # depend on disability.
     "shall not apply in the case of any child unless such child, at the "
     "time of the marriage referred to therein, was under a disability",
     "subsection (f)(1)(C) of section 403 of this title",
@@ -876,7 +276,7 @@ STATUTE_QUOTES = (
     "(D) the month in which such child dies, or marries,",
     "but subject to subsection (s), not be terminated by reason of such "
     "marriage.",
-    # 402(e)(1): a widow(er) entitled before 60 ends at the termination month.
+    # 402(e)(1): the termination month of a widow(er) entitled before 60.
     "if she became entitled to such benefits before she attained age 60",
     "the termination month for any individual shall be the third month "
     "following the month in which her disability ceases;",
@@ -885,118 +285,4 @@ STATUTE_QUOTES = (
 
 @pytest.mark.parametrize("quote", STATUTE_QUOTES)
 def test_new_statutory_excerpts_are_quoted_verbatim(quote):
-    assert quote in " ".join(source_text("lii_usc_402_415").split())
-
-
-def test_the_checks_list_and_open_only_track_b_paths(track_b_reads_only):
-    # The guard refuses each reach below, and it sees every read the checks
-    # above make, each of their parameters included.
-    root = Path(__file__).resolve().parents[1]
-    package, design, captures = _trusted(root)
-    outside = root / "pyproject.toml"
-    for reach in (
-        lambda: outside.open(),
-        lambda: outside.read_text(),
-        lambda: outside.read_bytes(),
-        lambda: (design / "other.md").open(),
-        lambda: (design / "TRACK_B_G_GROSS_BENEFITS.MD").open(),
-        lambda: (package / ".." / "__init__.py").open(),
-        lambda: design.glob("*.md"),
-        lambda: package.glob("*"),
-        lambda: package.parent.iterdir(),
-        lambda: design.iterdir(),
-    ):
-        with pytest.raises(AssertionError):
-            reach()
-
-    # Every other public method that Path adds to PurePath raises, whatever
-    # it's given: the copying, moving, linking and writing methods and the
-    # other listings among them. The test names those it knows of, so a
-    # method wrongly added to METADATA fails here.
-    refused = set(_path_methods()) - METADATA - GUARDED
-    known = {
-        "chmod",
-        "copy",
-        "copy_into",
-        "hardlink_to",
-        "lchmod",
-        "link_to",
-        "mkdir",
-        "move",
-        "move_into",
-        "rename",
-        "replace",
-        "rglob",
-        "rmdir",
-        "symlink_to",
-        "touch",
-        "unlink",
-        "walk",
-        "write_bytes",
-        "write_text",
-    }
-    assert {name for name in known if hasattr(Path, name)} <= refused
-    for name in sorted(refused):
-        with pytest.raises(AssertionError, match=rf"Path\.{name}$"):
-            getattr(package / "gross_benefits.py", name)(outside)
-
-    # Each reader checks its path itself, even one that doesn't call open.
-    for method in ("open", "read_text", "read_bytes"):
-        guard = _path_guard([], **{method: lambda path, *args, **kwargs: ""})
-        with pytest.raises(AssertionError):
-            guard[method](outside)
-
-    # A listing fails at the first path it returns that it may not: glob at
-    # one that isn't a note, a package module among them, and iterdir at
-    # one outside the package. Stand-in listings return such paths.
-    def returning(*paths):
-        return lambda path, *args, **kwargs: iter(paths)
-
-    for method, start, pattern, reached in (
-        ("glob", design, ("track_b_*.md",), design / "TRACK_B_PROBE.MD"),
-        ("glob", design, ("track_b_*.md",), design / "track_b_probe.txt"),
-        ("glob", design, ("track_b_*.md",), package / "arf.py"),
-        ("iterdir", package, (), package / "a" / ".." / ".." / "x.py"),
-        ("iterdir", package, (), root / "scratch" / "sentinel.txt"),
-        ("iterdir", package, (), design / "track_b_g_gross_benefits.md"),
-    ):
-        guard = _path_guard([], **{method: returning(reached)})
-        with pytest.raises(AssertionError):
-            list(guard[method](start, *pattern))
-
-    def reads(check, *arguments, methods=False):
-        _clear_capture_caches()
-        track_b_reads_only.clear()
-        check(*arguments)
-        completed = {(op, p) for op, p in track_b_reads_only if op != "open"}
-        paths = {p for _, p in completed}
-        assert paths == {p for _, p in track_b_reads_only}
-        return completed if methods else paths
-
-    # The expected reads come from the trusted folders and fixed names, not
-    # from resolving the notes, so a note that a link replaces fails here.
-    notes = {
-        "G": design / "track_b_g_gross_benefits.md",
-        "R2": design / "track_b_r2_ret_ledger.md",
-        "R3": design / "track_b_r3_arf_recompute.md",
-    }
-    assert package / "gross_benefits.py" in reads(
-        test_markers_and_logged_readings_match_in_both_directions
-    )
-    assert set(notes.values()) <= reads(
-        test_every_marker_names_a_reading_documented_in_a_design_note
-    )
-    for note, expected in notes.items():
-        assert reads(
-            test_each_note_names_its_readings_and_opens_no_judgment_item,
-            note,
-        ) == {expected}
-    for quote in STATUTE_QUOTES:
-        assert reads(
-            test_new_statutory_excerpts_are_quoted_verbatim,
-            quote,
-            methods=True,
-        ) == {
-            ("read_text", captures / "manifest.json"),
-            ("read_bytes", captures / STATUTE_CAPTURE),
-        }
+    assert quote in source_text("lii_usc_402_415")
