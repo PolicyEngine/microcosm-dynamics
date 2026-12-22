@@ -468,9 +468,9 @@ gross. Subtract any remaining deductions from `worker_benefit` or
 Subtract the two July amounts to measure what the correction adds. If it
 adds less than $1, pay zero, even if another change raised July's benefit.
 Otherwise subtract June from corrected July and multiply by seven.
-Once the correction adds at least $1 in July, the model pays $7, $14 or
-$21 and refuses any other result with
-`MBC_DIFFERENCE_OUTSIDE_STATED_AMOUNTS`.
+Once the correction adds at least $1 in July, the model pays seven times a
+difference of $1, $2 or $3, or one of any size that the correction alone
+makes. It refuses any other with `MBC_DIFFERENCE_OUTSIDE_STATED_AMOUNTS`.
 
 Check the eligibility year and the amounts for both qualifying windows
 before any refusal. If both parts would refuse, report the 2000 refusal.
@@ -493,25 +493,26 @@ The model takes five readings.
   in both months, all three MBCs round down to $797 and the worker gets
   $12 in all. Before whole-dollar rounding, no such PIA below $812 gives
   a $1 increase.
-- `us:oasdi-cpi-1999-mbc-difference` pays when the June-to-July
-  difference is $1, $2 or $3 and refuses any other difference. The refusal
-  applies only once the correction adds at least $1 in July. C.3 and SSA's
-  2001 Q&A conflict when another change also moves July's benefit. C.3's
-  formula multiplies the whole difference by seven, yet C.3 says "This
-  will result in payments of $7, $14, or $21." The Q&A pays the difference
-  between the old and new 2001 benefit for each of seven months, which
-  counts the correction alone. For a retiree whose reduction factor SSA
-  adjusts in July, $500.90 in June, $503.90 before the correction and
-  $504.30 after it round down to MBCs of $500, $503 and $504, so the Q&A
+- `us:oasdi-cpi-1999-mbc-difference` pays when the June-to-July difference is
+  $1, $2 or $3, or when the correction alone makes it, and refuses any other
+  difference. The refusal applies only once the correction adds at least $1
+  in July. C.3 and SSA's 2001 Q&A conflict when another change also moves
+  July's benefit. C.3's formula multiplies the whole difference by seven, yet
+  C.3 says "This will result in payments of $7, $14, or $21." The Q&A pays
+  the difference between the old and new 2001 benefit for each of seven
+  months, which counts the correction alone. For a retiree whose reduction
+  factor SSA adjusts in July, $500.90 in June, $503.90 before the correction
+  and $504.30 after it round down to MBCs of $500, $503 and $504, so the Q&A
   gives $7 and C.3's formula gives $28. For a widow whose family maximum
-  loosens in July because a child's entitlement ends, MBCs of $460, $536
-  and $537 give $7 under the Q&A and $539 under the formula. None of the
-  captures, RRB RCM 6.8.65 included, says what SSA issued in such a case,
-  so the model names the refusal instead of choosing an amount. The model
-  also refuses a $4 difference that the correction alone makes. The Q&A
-  says a very few individuals received $4 a month less, but C.3 states no
-  $28 payment. For differences of $1 to $3 the model follows C.3's
-  formula, even when another July change supplies part of the difference.
+  loosens in July because a child's entitlement ends, MBCs of $460, $536 and
+  $537 give $7 under the Q&A and $539 under the formula. None of the
+  captures, RRB RCM 6.8.65 included, says what SSA issued in such a case, so
+  the model names the refusal instead of choosing an amount. Where the
+  correction makes the whole difference, the formula and the Q&A agree, so
+  the model pays it: a $4 difference gives $28. C.3's "$7, $14, or $21"
+  leaves that amount out, but the Q&A says a very few individuals received $4
+  a month less. For differences of $1 to $3 the model follows C.3's formula,
+  even when another July change supplies part of the difference.
 - `us:oasdi-cpi-1999-chart-75-percent-spouse` reads row 3 as the mother or
   father caring for a child. That survivor's original benefit (OB) equals
   75% of the PIA. No spouse benefit has that share.

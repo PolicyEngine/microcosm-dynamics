@@ -277,8 +277,12 @@ def assert_mbc_refusal(amounts, **overrides):
         (1000, 1000, 999, 0),
         (1000, 998, 999, None),
         (1000, 999, 1000, None),
-        (1000, 1000, 1004, None),
-        (4239, 4239, 4243, None),
+        (1000, 1000, 1004, 28),
+        (4239, 4239, 4243, 28),
+        (1000, 1000, 1005, 35),
+        (1000, 1001, 1004, None),
+        (1000, 1003, 1004, None),
+        (1000, 999, 1004, None),
     ],
 )
 def test_payment_for_2001(june, before, july, part):
@@ -318,7 +322,7 @@ def test_invalid_july_precedes_below_chart_refusal():
 
 def test_below_chart_precedes_mbc_difference_refusal():
     with pytest.raises(cpi.OneTimePaymentUnsupported) as error:
-        payment(pia_november_1999=F("0.90"), **mbcs(1000, 1000, 1004))
+        payment(pia_november_1999=F("0.90"), **mbcs(1000, 1003, 1004))
     assert error.value.reason is Reason.PIA_BELOW_CHART
 
 

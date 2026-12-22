@@ -181,8 +181,9 @@ def payment_for_2001(
     worker_benefit or auxiliary_payable before rounding down.
 
     If the correction adds less than $1 in July, pay zero. Otherwise
-    subtract June from corrected July. Pay $7, $14 or $21 for a
-    difference of $1, $2 or $3 and refuse any other difference.
+    subtract June from corrected July. Pay seven times a difference of
+    $1, $2 or $3, or one of any size that the correction alone makes.
+    Refuse any other difference.
     """
     changes = _mbc_changes(
         mbc_june_2001, mbc_july_2001_before_correction, mbc_july_2001
@@ -204,12 +205,13 @@ def _mbc_payment(cola_increase: int, difference: int) -> int:
         return 0
     # Source conflict us:oasdi-cpi-1999-mbc-difference
     # C.3 multiplies the full June-to-July change by seven but states only
-    # $7, $14 and $21. SSA's 2001 Q&A counts the correction alone.
-    if not 1 <= difference <= 3:
+    # $7, $14 and $21. SSA's 2001 Q&A counts the correction alone, up to $4
+    # a month. Where the correction makes the whole change, the two agree.
+    if difference != cola_increase and not 1 <= difference <= 3:
         raise _computed(
             OneTimePaymentUnsupported,
             OneTimePaymentUnsupportedReason.MBC_DIFFERENCE_OUTSIDE_STATED_AMOUNTS,
-            "RS 00601.123 C.3 states payments of $7, $14 or $21 only.",
+            "RS 00601.123 C.3 and SSA's 2001 Q&A give different payments.",
         )
     return 7 * difference
 
@@ -253,8 +255,9 @@ def one_time_payment(
     worker_benefit or auxiliary_payable before rounding down.
 
     For the 2001 part, test whether the COLA alone adds at least $1 in
-    July. If not, pay zero for 2001. If so, pay $7, $14 or $21 for a
-    June-to-July difference of $1, $2 or $3 and refuse any other.
+    July. If not, pay zero for 2001. If so, pay seven times a June-to-July
+    difference of $1, $2 or $3, or one of any size that the correction
+    alone makes. Refuse any other.
 
     Each flag means SSA owed or paid a benefit for at least one month in
     that window. After the public type checks, the calculation reads no
