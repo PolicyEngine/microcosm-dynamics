@@ -1,0 +1,32 @@
+name: Refit check on invented people
+on:
+  push:
+    branches: ["scratch/forest-check-*"]
+permissions:
+  contents: read
+jobs:
+  refit:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      FOREST: git+https://github.com/PolicyEngine/microcosm@b538d8a4ecac9f0bad33c4f8d27acc453e280624
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv venv --python 3.14.7 .venv
+      - run: >-
+          uv pip install numpy==2.5.5 pandas==3.1.1 scipy==1.18.1
+          scikit-learn==1.8.0 quantile-forest==1.4.2 joblib==1.6.0
+          threadpoolctl==3.8.0 pytest==9.2.0 hypothesis==6.170.17
+          "populace-frame @ $FOREST#subdirectory=packages/populace-frame"
+          "populace-fit @ $FOREST#subdirectory=packages/populace-fit"
+          -e .
+      - run: uv pip check
+      - run: uv pip freeze
+      - run: .venv/bin/python -m pytest -v -p no:cacheprovider tests/test_build_gate_h1_donor_file.py -k test_both_fills_refit_to_the_same_bytes
