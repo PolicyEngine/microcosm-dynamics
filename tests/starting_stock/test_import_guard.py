@@ -28,8 +28,11 @@ def test_source_faults():
         "math",
         "numbers",
         "operator",
+        "pandas",
         "populace_dynamics.claiming",
+        "populace_dynamics.frame_start.columns",
         "populace_dynamics.ss.params",
+        "types",
         "typing",
     }
     assert source_faults(SOURCES, allowed) == []
