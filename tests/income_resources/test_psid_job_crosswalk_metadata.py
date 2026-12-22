@@ -104,10 +104,29 @@ def test_invented_families_and_slots_are_deterministic_and_complete(
     wave, INVENTED_family_count
 ):
     registry, path = _staged_setup(wave)
+    # The seed shifts every job byte, so no two families share a token.
     INVENTED_records = [
-        _invented_record(registry, family, b"INVENTED")
+        _invented_record(registry, family, bytes([family]))
         for family in range(1, INVENTED_family_count + 1)
     ]
+    interview = slice(
+        registry["interview"]["start"] - 1, registry["interview"]["end"]
+    )
+    expected = {
+        (record[interview], row["row_id"]): record[
+            row["start"] - 1 : row["end"]
+        ]
+        for record in INVENTED_records
+        for row in registry["rows"]
+    }
+    for order in (INVENTED_records, INVENTED_records[::-1]):
+        read = read_family_job_context_raw(
+            wave, setup_path=path, records=order
+        )
+        assert {
+            (raw.family_interview_raw_token, raw.row_id): raw.raw_token
+            for raw in read
+        } == expected
     result = read_family_job_context_raw(
         wave, setup_path=path, records=INVENTED_records
     )

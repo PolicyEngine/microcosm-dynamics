@@ -1140,6 +1140,309 @@ def test_slot_label_and_question_give_one_job_number(
     registry.validate_row(row)
 
 
+INVENTED_READINGS = {
+    # One 1968 entry prints two questions about family businesses.
+    (
+        "incorporation",
+        "Did you (R and Family) own a business at any time in 1967 or have a "
+        "financial interest in any business enterprise? Is it a corporation "
+        "or an unincorporated business, or both?",
+    ): {
+        "Yes, incorporated": "incorporated",
+        "Yes, unincorporated": "not_incorporated",
+        "Yes, both kinds": "both",
+        "Both": None,
+        "Yes": None,
+    },
+    (
+        "employee_self_or_mixed",
+        "By that do you mean you have one job, and are employed by both "
+        "someone else and yourself? Or two separate jobs, one for someone "
+        "else and another which is self- employment?",
+    ): {
+        "One job": "both",
+        "Two jobs": "ambiguous",
+        "Both someone else and self": None,
+    },
+    (
+        "employee_self_or_mixed",
+        "Were you self-employed or working for someone else at that time?"
+        "--HEAD",
+    ): {
+        "Self-employed": "self",
+        "Working for someone else": "employee",
+        "Both": "both",
+        "Other": None,
+    },
+    (
+        "employee_self_or_mixed",
+        "Were you working for the same employer as you have now, a different "
+        "one, or were you self-employed?",
+    ): {
+        "Same": "ambiguous",
+        "Different employer": "employee",
+        "Self-employed": "self",
+        "Someone else": None,
+    },
+    (
+        "employee_self_or_mixed",
+        "We want to know what you (HEAD) were doing just before you started "
+        "that (position/work situation). Did you have another position with "
+        "the same employer, were you unemployed and looking for work, "
+        "temporarily laid off, working for a different employer, "
+        "self-employed, or what?",
+    ): {
+        "Same employer": "ambiguous",
+        "Different employer": "employee",
+        "Self-employed": "self",
+        "Unemployed and looking for work": "other",
+        "Temporarily laid off": "other",
+        "Both": None,
+    },
+}
+
+
+@pytest.mark.parametrize(
+    "item,question,text,reading",
+    [
+        (item, question, text, reading)
+        for (item, question), answers in INVENTED_READINGS.items()
+        for text, reading in answers.items()
+    ],
+)
+def test_a_two_part_question_reads_only_its_own_printed_answers(
+    item, question, text, reading
+):
+    """An answer with no reading can only be filed as ambiguous."""
+    row = deepcopy(INVENTED_ROW)
+    slot = "last_job_before_us" if "at that time" in question else "main"
+    row.update(item=item, slot=slot, frame_text="Q1. " + question)
+    for meaning in sorted(registry.MEANINGS[item]):
+        row["values"][0].update(
+            meaning=meaning,
+            source_text=text,
+            alternatives=["one", "two"] if meaning == "ambiguous" else [],
+        )
+        if meaning == (reading or "ambiguous"):
+            assert registry.adjudicate_code(row, b"0001")["meaning"] == meaning
+            continue
+        with pytest.raises(
+            registry.CrosswalkError, match="exact source meaning"
+        ):
+            registry.validate_row(row)
+    # A further instruction makes it another question.
+    row["frame_text"] += " Q2. Record only the employer you turned down."
+    row["values"][0].update(meaning=reading or "both", alternatives=[])
+    if reading not in (None, "ambiguous"):
+        with pytest.raises(
+            registry.CrosswalkError, match="exact source meaning"
+        ):
+            registry.validate_row(row)
+
+
+@pytest.mark.parametrize(
+    "note", ["--LAST POSITION", "--NEXT-TO-LAST POSITION"]
+)
+def test_a_government_question_may_name_a_past_position(note):
+    row = INVENTED_government_row()
+    row.update(slot="last_job", frame_text=GOVERNMENT_QUESTION + note)
+    row["values"][0].update(
+        source_text="Federal government",
+        meaning="federal",
+        facts={"federal_service": "establishes"},
+    )
+    assert registry.adjudicate_code(row, b"0001")["facts"] == {
+        "federal_service": "establishes"
+    }
+    row["frame_text"] += " YOU TURNED DOWN"
+    with pytest.raises(registry.CrosswalkError, match="exact source meaning"):
+        registry.validate_row(row)
+
+
+def test_only_one_reviewed_label_may_end_in_the_other_workers_code():
+    """1990 V18168 asks the head, though its label ends in W-E."""
+    row = INVENTED_government_row()
+    row["frame_text"] = GOVERNMENT_QUESTION.replace("you", "you (HEAD)")
+    row["values"][0].update(
+        source_text="Federal government", meaning="federal"
+    )
+    row["label"] = "B45 WRK GOV-OTR EMP? W-E"
+    registry.validate_row(row)
+    for change in (
+        {"role": "spouse"},
+        {"role": "family"},
+        {"label": "B45 WRK GOV-OTR EMP? W-U"},
+        {"label": "B46 WRK GOV-OTR EMP? W-E"},
+        {"slot": "spouse_other_employer"},
+        {"frame_text": GOVERNMENT_QUESTION.replace("you", "she")},
+    ):
+        with pytest.raises(registry.CrosswalkError, match="another worker"):
+            registry.validate_row({**row, **change})
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "G1A WHETHER HEAD OR SPOUSE FARMER",
+        "G1A WHETHER REF PERSON OR SPOUSE FARMER",
+    ],
+)
+def test_the_joint_farmer_checkpoint_may_name_both_workers(label):
+    row = INVENTED_service_row("agricultural_service")
+    row.update(label=label, frame_text="Q1. INVENTED CHECKPOINT")
+    row["values"][0].update(
+        source_text="Both are farmers or ranchers",
+        facts={"agricultural_service": "candidate_only"},
+    )
+    for role in ("head", "spouse"):
+        row["role"] = role
+        assert registry.adjudicate_code(row, b"0001")["facts"] == {
+            "agricultural_service": "candidate_only"
+        }
+        with pytest.raises(registry.CrosswalkError, match="another worker"):
+            registry.validate_row(dict(row, label=label + " NOW"))
+    with pytest.raises(registry.CrosswalkError, match="another worker"):
+        registry.validate_row(dict(row, role="family"))
+
+
+@pytest.mark.parametrize(
+    "worker,note",
+    [
+        ("head", "--HEAD"),
+        ("head", "--STATE FOR HEAD"),
+        ("spouse", '--WIFE/"WIFE"'),
+        ("spouse", '--STATE FOR WIFE/"WIFE"'),
+    ],
+)
+def test_a_worker_named_after_the_question_fixes_the_role(worker, note):
+    row = deepcopy(INVENTED_ROW)
+    row.update(
+        item="state_of_residence",
+        slot="first_job_in_us",
+        frame_text="Q1. Where did you get your first job?" + note,
+    )
+    row["values"][0].update(meaning="frame_category")
+    for role in ("head", "spouse", "family"):
+        row["role"] = role
+        if role == worker:
+            registry.validate_row(row)
+        else:
+            with pytest.raises(
+                registry.CrosswalkError, match="another worker"
+            ):
+                registry.validate_row(row)
+
+
+HISTORICAL_SLOTS = [
+    "first_job_history_original_coding",
+    "universe_source_questionnaire_first_job_as_labeled",
+    "universe_e_first_job_as_labeled",
+    "universe_u_first_job_as_labeled",
+    "first_full_time_job",
+    "last_job_before_us",
+    "first_job_in_us",
+]
+
+
+@pytest.mark.parametrize("slot", HISTORICAL_SLOTS)
+@pytest.mark.parametrize("fact", ["domestic_service", "agricultural_service"])
+def test_a_first_job_never_establishes_a_service(fact, slot):
+    row = INVENTED_service_row(fact)
+    assert registry._job_attachment(row) == "source_context"
+    assert registry.adjudicate_code(row, b"0001")["facts"] == {
+        fact: "establishes"
+    }
+    row["slot"] = slot
+    assert registry._job_attachment(row) == "historical_job"
+    assert registry.adjudicate_code(row, b"0001")["facts"] == {
+        fact: "candidate_only"
+    }
+
+
+@pytest.mark.parametrize("slot", ["first_extra_job", "job_1", "last_job"])
+def test_other_slots_are_not_first_jobs(slot):
+    row = INVENTED_service_row("domestic_service")
+    row["slot"] = slot
+    assert registry._job_attachment(row) == "source_context"
+    assert registry.adjudicate_code(row, b"0001")["facts"] == {
+        "domestic_service": "establishes"
+    }
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"label": "HEADS FIRST JOB"},
+        {"label": "M4 FIRST OCCUPATION-HD"},
+        {"label": "FIRST REGULAR JOB HD  K4"},
+        {"label": "OCCUP-HD 1ST"},
+        {"label": "K4 OCC-HDS 1ST JOB"},
+        {"label": "L72 OCCUPATION 1ST FULL TIME JOB-HD"},
+        {"label": "M4-4A OCC LAST JOB BEFORE CAME TO US (H)"},
+        {
+            "frame_text": "Q1. Think of your first full-time, regular job; "
+            "what did you do?"
+        },
+    ],
+)
+def test_text_that_names_a_first_job_needs_a_slot_that_says_so(change):
+    row = INVENTED_service_row("domestic_service")
+    row.update(change)
+    for slot in (None, "job_1", "last_job"):
+        row["slot"] = slot
+        with pytest.raises(registry.CrosswalkError, match="omits the work"):
+            registry.validate_row(row)
+    for slot, attachment in (
+        ("first_full_time_job", "historical_job"),
+        ("unresolved_job", "unresolved_source_slot"),
+    ):
+        row["slot"] = slot
+        assert registry._job_attachment(row) == attachment
+        assert registry.adjudicate_code(row, b"0001")["facts"] == {
+            "domestic_service": "candidate_only"
+        }
+
+
+def test_a_first_job_slot_left_unresolved_establishes_no_service():
+    row = INVENTED_service_row("domestic_service")
+    row["slot"] = "unresolved_first_job_or_main"
+    assert registry._job_attachment(row) == "unresolved_source_slot"
+    assert registry.adjudicate_code(row, b"0001")["facts"] == {
+        "domestic_service": "candidate_only"
+    }
+
+
+def test_the_job_before_arrival_question_needs_its_own_slot():
+    row = deepcopy(INVENTED_ROW)
+    row["frame_text"] = (
+        "Q1. Was she self-employed or working for someone else at that "
+        'time?--WIFE/"WIFE"'
+    )
+    row["role"] = "spouse"
+    row["values"][0].update(source_text="Self-employed", meaning="self")
+    with pytest.raises(registry.CrosswalkError, match="omits the work"):
+        registry.validate_row(row)
+    row["slot"] = "last_job_before_us"
+    assert registry.adjudicate_code(row, b"0001")["meaning"] == "self"
+
+
+def test_the_job_a_respondent_has_in_mind_is_a_job_sought():
+    row = INVENTED_service_row("domestic_service")
+    row["frame_text"] = "Q1. What kind of job do you have in mind?"
+    for slot in ("job_1", None, "last_job"):
+        row["slot"] = slot
+        with pytest.raises(registry.CrosswalkError, match="disagree on the"):
+            registry.validate_row(row)
+    row["slot"] = "job_sought_retired_or_other_nonworker_original_coding"
+    assert registry._job_attachment(row) == "prospective_job_sought"
+    assert registry.adjudicate_code(row, b"0001")["facts"] == {
+        "domestic_service": "candidate_only"
+    }
+    row["frame_text"] = "Q1. What other work do you have in mind?"
+    with pytest.raises(registry.CrosswalkError, match="Unreviewed question"):
+        registry.validate_row(row)
+
+
 def test_unknown_fact_and_unknown_fact_evidence_refuse():
     row = deepcopy(INVENTED_ROW)
     for facts in ({"unknown": "establishes"}, {"federal_service": "guessed"}):

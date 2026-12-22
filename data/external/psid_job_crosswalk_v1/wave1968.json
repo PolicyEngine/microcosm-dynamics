@@ -137,7 +137,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "8",
@@ -145,7 +147,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "9",
@@ -156,7 +160,9 @@
             "source_miscellaneous_substantive_category",
             "source_named_missing_or_unknown"
           ],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         }
       ]
     },
@@ -172,7 +178,7 @@
       "codebook_page": 58,
       "question": "F2; F3; G1; H2",
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "F2. What is your main occupation? (What sort of work do you do?)\nF3. Tell me a little more about what you do.\nG1. What do you do when you work? (What is your occupation?)\nH2. What kind of work did you do when you worked? (What was your occupation?)\nThis version of occupation was coded retroactively using original PSID reports and the\nthree-digit 1970 Census occupation codes for a selected sample of PSID Heads and\nWives/\"Wives\":\n(a) Original sample Heads and Wives/\"Wives still living by\n1992 who reported main jobs in at least three waves\nduring the period 1968-1992, with at least one of those\nreports prior to 1980.\n(b) Additionally, original sample Heads and Wives/\"Wives\" who\nhad reported at least one main job between 1968 and 1980\nbut were known to have died by 1992.\nThe selection criteria did not include all Heads and Wives/\"Wives\"\nwho had worked between 1968 and 1980. Those who were still living\nbut had reported only one or two jobs during the period of interest\nwere excluded, as were all nonsample Heads and Wives/\"Wives\".\nTherefore not every Head or Wife/\"Wife\" has data for this variable. For detailed\ninformation about the Retrospective Coding Project please see the document, 'A Panel Study\nof Income Dynamics: 1968-1980 Retrospective Occupation-Industry Files Documentation', on\nour website.\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix V2, Wave XIV\ndocumentation, for complete listings.\nNote that code 600 was added by PSID staff - the code description is 'Current members of\nthe Armed Forces'\nOnly the categories printed in this pinned wave codebook are adjudicated. Finer code lists referenced there remain an open source question; no outside crosswalk is used.",
+      "frame_text": "F2. What is your main occupation? (What sort of work do you do?)\nF3. Tell me a little more about what you do.\nG1. What do you do when you work? (What is your occupation?)\nH2. What kind of work did you do when you worked? (What was your occupation?)\nThis version of occupation was coded retroactively using original PSID reports and the\nthree-digit 1970 Census occupation codes for a selected sample of PSID Heads and\nWives/\"Wives\":\n(a) Original sample Heads and Wives/\"Wives still living by\n1992 who reported main jobs in at least three waves\nduring the period 1968-1992, with at least one of those\nreports prior to 1980.\n(b) Additionally, original sample Heads and Wives/\"Wives\" who\nhad reported at least one main job between 1968 and 1980\nbut were known to have died by 1992.\nThe selection criteria did not include all Heads and Wives/\"Wives\"\nwho had worked between 1968 and 1980. Those who were still living\nbut had reported only one or two jobs during the period of interest\nwere excluded, as were all nonsample Heads and Wives/\"Wives\".\nTherefore not every Head or Wife/\"Wife\" has data for this variable. For detailed\ninformation about the Retrospective Coding Project please see the document, 'A Panel Study\nof Income Dynamics: 1968-1980 Retrospective Occupation-Industry Files Documentation', on\nour website.\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix V2, Wave XIV\ndocumentation, for complete listings.\nNote that code 600 was added by PSID staff - the code description is 'Current members of\nthe Armed Forces'\nOnly the categories printed in this pinned wave codebook are adjudicated. Finer code lists referenced there remain an open source question; no outside crosswalk is used.\nThe codebook prints the craftsmen's range as 401 - 600 and names code 600 in its note. The registry lists 401:599 and 600 apart.",
       "universe": "F2. What is your main occupation? (What sort of work do you do?)\nF3. Tell me a little more about what you do.\nG1. What do you do when you work? (What is your occupation?)\nH2. What kind of work did you do when you worked? (What was your occupation?)\nThis version of occupation was coded retroactively using original PSID reports and the\nthree-digit 1970 Census occupation codes for a selected sample of PSID Heads and\nWives/\"Wives\":\n(a) Original sample Heads and Wives/\"Wives still living by\n1992 who reported main jobs in at least three waves\nduring the period 1968-1992, with at least one of those\nreports prior to 1980.\n(b) Additionally, original sample Heads and Wives/\"Wives\" who\nhad reported at least one main job between 1968 and 1980\nbut were known to have died by 1992.\nThe selection criteria did not include all Heads and Wives/\"Wives\"\nwho had worked between 1968 and 1980. Those who were still living\nbut had reported only one or two jobs during the period of interest\nwere excluded, as were all nonsample Heads and Wives/\"Wives\".\nTherefore not every Head or Wife/\"Wife\" has data for this variable. For detailed\ninformation about the Retrospective Coding Project please see the document, 'A Panel Study\nof Income Dynamics: 1968-1980 Retrospective Occupation-Industry Files Documentation', on\nour website.\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix V2, Wave XIV\ndocumentation, for complete listings.\nNote that code 600 was added by PSID staff - the code description is 'Current members of\nthe Armed Forces'",
       "values": [
         {
@@ -216,12 +222,22 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsmen and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Current members of the Armed Forces",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -380,7 +396,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "9",
@@ -402,7 +420,7 @@
       "start": 443,
       "end": 443,
       "codebook_page": 74,
-      "question": null,
+      "question": "I9; I10",
       "frame": "psid_wave_1968_occupation_1_digit_groups",
       "frame_text": "I9, I10.   Did your wife do any work for money last year? (If yes) What kind of work did\nshe do?\nOnly the categories printed in this pinned wave codebook are adjudicated. Finer code lists referenced there remain an open source question; no outside crosswalk is used.",
       "universe": "I9, I10.   Did your wife do any work for money last year? (If yes) What kind of work did\nshe do?",
@@ -477,7 +495,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "9",
@@ -501,7 +521,7 @@
       "codebook_page": 75,
       "question": "I10",
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "I10. What kind of work did she do?\nThis version of occupation was coded retroactively using original PSID reports and the\nthree-digit 1970 Census occupation codes for a selected sample of PSID Heads and\nWives/\"Wives\":\n(a) Original sample Heads and Wives/\"Wives still living by\n1992 who reported main jobs in at least three waves\nduring the period 1968-1992, with at least one of those\nreports prior to 1980.\n(b) Additionally, original sample Heads and Wives/\"Wives\" who\nhad reported at least one main job between 1968 and 1980\nbut were known to have died by 1992.\nThe selection criteria did not include all Heads and Wives/\"Wives\"\nwho had worked between 1968 and 1980. Those who were still living\nbut had reported only one or two jobs during the period of interest\nwere excluded, as were all nonsample Heads and Wives/\"Wives\".\nTherefore not every Head or Wife/\"Wife\" has data for this variable. For detailed\ninformation about the Retrospective Coding Project please see the document, 'A Panel Study\nof Income Dynamics: 1968-1980 Retrospective Occupation-Industry Files Documentation', on\nour website.\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix V2, Wave XIV\ndocumentation, for complete listings.\nNote that code 600 was added by PSID staff - the code description is 'Current members of\nthe Armed Forces'\nOnly the categories printed in this pinned wave codebook are adjudicated. Finer code lists referenced there remain an open source question; no outside crosswalk is used.",
+      "frame_text": "I10. What kind of work did she do?\nThis version of occupation was coded retroactively using original PSID reports and the\nthree-digit 1970 Census occupation codes for a selected sample of PSID Heads and\nWives/\"Wives\":\n(a) Original sample Heads and Wives/\"Wives still living by\n1992 who reported main jobs in at least three waves\nduring the period 1968-1992, with at least one of those\nreports prior to 1980.\n(b) Additionally, original sample Heads and Wives/\"Wives\" who\nhad reported at least one main job between 1968 and 1980\nbut were known to have died by 1992.\nThe selection criteria did not include all Heads and Wives/\"Wives\"\nwho had worked between 1968 and 1980. Those who were still living\nbut had reported only one or two jobs during the period of interest\nwere excluded, as were all nonsample Heads and Wives/\"Wives\".\nTherefore not every Head or Wife/\"Wife\" has data for this variable. For detailed\ninformation about the Retrospective Coding Project please see the document, 'A Panel Study\nof Income Dynamics: 1968-1980 Retrospective Occupation-Industry Files Documentation', on\nour website.\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix V2, Wave XIV\ndocumentation, for complete listings.\nNote that code 600 was added by PSID staff - the code description is 'Current members of\nthe Armed Forces'\nOnly the categories printed in this pinned wave codebook are adjudicated. Finer code lists referenced there remain an open source question; no outside crosswalk is used.\nThe codebook prints the craftsmen's range as 401 - 600 and names code 600 in its note. The registry lists 401:599 and 600 apart.",
       "universe": "I10. What kind of work did she do?\nThis version of occupation was coded retroactively using original PSID reports and the\nthree-digit 1970 Census occupation codes for a selected sample of PSID Heads and\nWives/\"Wives\":\n(a) Original sample Heads and Wives/\"Wives still living by\n1992 who reported main jobs in at least three waves\nduring the period 1968-1992, with at least one of those\nreports prior to 1980.\n(b) Additionally, original sample Heads and Wives/\"Wives\" who\nhad reported at least one main job between 1968 and 1980\nbut were known to have died by 1992.\nThe selection criteria did not include all Heads and Wives/\"Wives\"\nwho had worked between 1968 and 1980. Those who were still living\nbut had reported only one or two jobs during the period of interest\nwere excluded, as were all nonsample Heads and Wives/\"Wives\".\nTherefore not every Head or Wife/\"Wife\" has data for this variable. For detailed\ninformation about the Retrospective Coding Project please see the document, 'A Panel Study\nof Income Dynamics: 1968-1980 Retrospective Occupation-Industry Files Documentation', on\nour website.\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix V2, Wave XIV\ndocumentation, for complete listings.\nNote that code 600 was added by PSID staff - the code description is 'Current members of\nthe Armed Forces'",
       "values": [
         {
@@ -545,12 +565,22 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsmen and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Current members of the Armed Forces",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -946,6 +976,71 @@
           "facts": {}
         }
       ]
+    },
+    {
+      "row_id": "1968:family:family_businesses:incorporation:V250",
+      "role": "family",
+      "slot": "family_businesses",
+      "item": "incorporation",
+      "variable": "V250",
+      "label": "BUSINESS INC?",
+      "start": 456,
+      "end": 456,
+      "codebook_page": 79,
+      "question": "J5",
+      "frame": "wave_questionnaire_incorporation",
+      "frame_text": "J5. Did you (R and Family) own a business at any time in 1967 or have a financial interest in any business enterprise? Is it a corporation or an unincorporated business, or both?",
+      "universe": "J5. Did you (R and Family) own a business at any time in 1967 or have a financial interest in any business enterprise? Is it a corporation or an unincorporated business, or both?",
+      "values": [
+        {
+          "code": "1",
+          "source_text": "Yes, incorporated",
+          "disposition": "substantive",
+          "meaning": "incorporated",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Yes, unincorporated",
+          "disposition": "substantive",
+          "meaning": "not_incorporated",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Yes, both kinds",
+          "disposition": "substantive",
+          "meaning": "both",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Yes, NA whether incorporated",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "No",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA whether owns business",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
     }
   ],
   "absences": [
@@ -1014,12 +1109,6 @@
       "slot": null,
       "item": "employee_self_or_mixed",
       "statement": "No separate family employee_self_or_mixed field was located in the pinned setup and codebook. This statement describes those sources and does not assert whether a questionnaire ever asked the item."
-    },
-    {
-      "role": "family",
-      "slot": null,
-      "item": "incorporation",
-      "statement": "No separate family incorporation field was located in the pinned setup and codebook. This statement describes those sources and does not assert whether a questionnaire ever asked the item."
     }
   ]
 }

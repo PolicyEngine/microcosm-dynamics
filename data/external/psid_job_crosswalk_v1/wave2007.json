@@ -115,7 +115,7 @@
       "codebook_page": 39,
       "question": "BC20",
       "frame": "census_2000_occupation_3_digit",
-      "frame_text": "BC20. Now I have a few questions about each of the jobs you have told me about. In your\nwork for [EMPLOYER NAME], what (is/was) your (HEAD'S) occupation (when you left that\nemployer)? What sort of work (do/did) you do? What (are/were) your most important\nactivities or duties?--CURRENT OR MOST RECENT MAIN JOB\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "BC20. Now I have a few questions about each of the jobs you have told me about. In your\nwork for [EMPLOYER NAME], what (is/was) your (HEAD'S) occupation (when you left that\nemployer)? What sort of work (do/did) you do? What (are/were) your most important\nactivities or duties?--CURRENT OR MOST RECENT MAIN JOB\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Farming, education and military labels carry candidate evidence only. A transportation occupation names no employer, so it is no candidate for railroad-covered employment. No external crosswalk is applied.",
       "universe": "BC20. Now I have a few questions about each of the jobs you have told me about. In your\nwork for [EMPLOYER NAME], what (is/was) your (HEAD'S) occupation (when you left that\nemployer)? What sort of work (do/did) you do? What (are/were) your most important\nactivities or duties?--CURRENT OR MOST RECENT MAIN JOB\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36114=5, 8, or 9)",
       "values": [
         {
@@ -188,7 +188,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
         },
         {
           "code": "260:296",
@@ -268,7 +270,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "620:676",
@@ -316,7 +320,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -348,7 +354,7 @@
       "codebook_page": 40,
       "question": "BC21",
       "frame": "census_2000_industry_3_digit",
-      "frame_text": "BC21. What kind of business or industry (is/was) that in?--CURRENT OR MOST RECENT MAIN JOB\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "BC21. What kind of business or industry (is/was) that in?--CURRENT OR MOST RECENT MAIN JOB\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
       "universe": "BC21. What kind of business or industry (is/was) that in?--CURRENT OR MOST RECENT MAIN JOB\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36114=5, 8, or 9)",
       "values": [
         {
@@ -507,7 +513,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -748,7 +756,7 @@
       "codebook_page": 61,
       "question": "BC20",
       "frame": "census_2000_occupation_3_digit",
-      "frame_text": "BC20. Now I have a few questions about each of the jobs you have told me about. In your\nwork for [EMPLOYER NAME], what (is/was) your (HEAD'S) occupation (when you left that\nemployer)? What sort of work (do/did) you do? What (are/were) your most important\nactivities or duties?--JOB 2\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "BC20. Now I have a few questions about each of the jobs you have told me about. In your\nwork for [EMPLOYER NAME], what (is/was) your (HEAD'S) occupation (when you left that\nemployer)? What sort of work (do/did) you do? What (are/were) your most important\nactivities or duties?--JOB 2\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Farming, education and military labels carry candidate evidence only. A transportation occupation names no employer, so it is no candidate for railroad-covered employment. No external crosswalk is applied.",
       "universe": "BC20. Now I have a few questions about each of the jobs you have told me about. In your\nwork for [EMPLOYER NAME], what (is/was) your (HEAD'S) occupation (when you left that\nemployer)? What sort of work (do/did) you do? What (are/were) your most important\nactivities or duties?--JOB 2\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36114=5, 8, or 9); no second employer",
       "values": [
         {
@@ -821,7 +829,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
         },
         {
           "code": "260:296",
@@ -901,7 +911,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "620:676",
@@ -949,7 +961,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -981,7 +995,7 @@
       "codebook_page": 62,
       "question": "BC21",
       "frame": "census_2000_industry_3_digit",
-      "frame_text": "BC21. What kind of business or industry (is/was) that in?--JOB 2\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "BC21. What kind of business or industry (is/was) that in?--JOB 2\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
       "universe": "BC21. What kind of business or industry (is/was) that in?--JOB 2\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36114=5, 8, or 9); no second employer",
       "values": [
         {
@@ -1140,7 +1154,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -1381,7 +1397,7 @@
       "codebook_page": 73,
       "question": "BC20",
       "frame": "census_2000_occupation_3_digit",
-      "frame_text": "BC20. Now I have a few questions about each of the jobs you have told me about. In your\nwork for [EMPLOYER NAME], what (is/was) your (HEAD'S) occupation (when you left that\nemployer)? What sort of work (do/did) you do? What (are/were) your most important\nactivities or duties?--JOB 3\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "BC20. Now I have a few questions about each of the jobs you have told me about. In your\nwork for [EMPLOYER NAME], what (is/was) your (HEAD'S) occupation (when you left that\nemployer)? What sort of work (do/did) you do? What (are/were) your most important\nactivities or duties?--JOB 3\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Farming, education and military labels carry candidate evidence only. A transportation occupation names no employer, so it is no candidate for railroad-covered employment. No external crosswalk is applied.",
       "universe": "BC20. Now I have a few questions about each of the jobs you have told me about. In your\nwork for [EMPLOYER NAME], what (is/was) your (HEAD'S) occupation (when you left that\nemployer)? What sort of work (do/did) you do? What (are/were) your most important\nactivities or duties?--JOB 3\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36114=5, 8, or 9); no third employer",
       "values": [
         {
@@ -1454,7 +1470,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
         },
         {
           "code": "260:296",
@@ -1534,7 +1552,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "620:676",
@@ -1582,7 +1602,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -1614,7 +1636,7 @@
       "codebook_page": 74,
       "question": "BC21",
       "frame": "census_2000_industry_3_digit",
-      "frame_text": "BC21. What kind of business or industry (is/was) that in?--JOB 3\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "BC21. What kind of business or industry (is/was) that in?--JOB 3\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
       "universe": "BC21. What kind of business or industry (is/was) that in?--JOB 3\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36114=5, 8, or 9); no third employer",
       "values": [
         {
@@ -1773,7 +1795,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -2024,7 +2048,7 @@
       "codebook_page": 85,
       "question": "BC20",
       "frame": "census_2000_occupation_3_digit",
-      "frame_text": "BC20. Now I have a few questions about each of the jobs you have told me about. In your\nwork for [EMPLOYER NAME], what (is/was) your (HEAD'S) occupation (when you left that\nemployer)? What sort of work (do/did) you do? What (are/were) your most important\nactivities or duties?--JOB 4\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "BC20. Now I have a few questions about each of the jobs you have told me about. In your\nwork for [EMPLOYER NAME], what (is/was) your (HEAD'S) occupation (when you left that\nemployer)? What sort of work (do/did) you do? What (are/were) your most important\nactivities or duties?--JOB 4\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Farming, education and military labels carry candidate evidence only. A transportation occupation names no employer, so it is no candidate for railroad-covered employment. No external crosswalk is applied.",
       "universe": "BC20. Now I have a few questions about each of the jobs you have told me about. In your\nwork for [EMPLOYER NAME], what (is/was) your (HEAD'S) occupation (when you left that\nemployer)? What sort of work (do/did) you do? What (are/were) your most important\nactivities or duties?--JOB 4\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36114=5, 8, or 9); no fourth employer",
       "values": [
         {
@@ -2097,7 +2121,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
         },
         {
           "code": "260:296",
@@ -2177,7 +2203,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "620:676",
@@ -2225,7 +2253,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -2257,7 +2287,7 @@
       "codebook_page": 86,
       "question": "BC21",
       "frame": "census_2000_industry_3_digit",
-      "frame_text": "BC21. What kind of business or industry (is/was) that in?--JOB 4\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "BC21. What kind of business or industry (is/was) that in?--JOB 4\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
       "universe": "BC21. What kind of business or industry (is/was) that in?--JOB 4\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36114=5, 8, or 9); no fourth employer",
       "values": [
         {
@@ -2416,7 +2446,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -2657,7 +2689,7 @@
       "codebook_page": 121,
       "question": "DE20",
       "frame": "census_2000_occupation_3_digit",
-      "frame_text": "DE20. Now I have a few questions about each of the jobs you have told me about. In her\nwork for [EMPLOYER NAME], what (is/was) your (wife's/\"WIFE'S\") occupation (when she left\nthat employer)? What sort of work (does/did) she do? What (are/were) her most important\nactivities or duties?--CURRENT OR MOST RECENT MAIN JOB\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "DE20. Now I have a few questions about each of the jobs you have told me about. In her\nwork for [EMPLOYER NAME], what (is/was) your (wife's/\"WIFE'S\") occupation (when she left\nthat employer)? What sort of work (does/did) she do? What (are/were) her most important\nactivities or duties?--CURRENT OR MOST RECENT MAIN JOB\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Farming, education and military labels carry candidate evidence only. A transportation occupation names no employer, so it is no candidate for railroad-covered employment. No external crosswalk is applied.",
       "universe": "DE20. Now I have a few questions about each of the jobs you have told me about. In her\nwork for [EMPLOYER NAME], what (is/was) your (wife's/\"WIFE'S\") occupation (when she left\nthat employer)? What sort of work (does/did) she do? What (are/were) her most important\nactivities or duties?--CURRENT OR MOST RECENT MAIN JOB\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: no wife/\"wife\" in FU (ER36019=0); did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36372=5, 8, or 9)",
       "values": [
         {
@@ -2730,7 +2762,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
         },
         {
           "code": "260:296",
@@ -2810,7 +2844,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "620:676",
@@ -2858,7 +2894,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "426",
@@ -2900,7 +2938,7 @@
       "codebook_page": 122,
       "question": "DE21",
       "frame": "census_2000_industry_3_digit",
-      "frame_text": "DE21. What kind of business or industry (is/was) that in?--CURRENT OR MOST RECENT MAIN JOB\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "DE21. What kind of business or industry (is/was) that in?--CURRENT OR MOST RECENT MAIN JOB\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
       "universe": "DE21. What kind of business or industry (is/was) that in?--CURRENT OR MOST RECENT MAIN JOB\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: no wife/\"wife\" in FU (ER36019=0); did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36372=5, 8, or 9)",
       "values": [
         {
@@ -3059,7 +3097,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -3300,7 +3340,7 @@
       "codebook_page": 144,
       "question": "DE20",
       "frame": "census_2000_occupation_3_digit",
-      "frame_text": "DE20. Now I have a few questions about each of the jobs you have told me about. In her\nwork for [EMPLOYER NAME], what (is/was) your (wife's/\"WIFE'S\") occupation (when she left\nthat employer)? What sort of work (does/did) she do? What (are/were) her most important\nactivities or duties?--JOB 2\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "DE20. Now I have a few questions about each of the jobs you have told me about. In her\nwork for [EMPLOYER NAME], what (is/was) your (wife's/\"WIFE'S\") occupation (when she left\nthat employer)? What sort of work (does/did) she do? What (are/were) her most important\nactivities or duties?--JOB 2\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Farming, education and military labels carry candidate evidence only. A transportation occupation names no employer, so it is no candidate for railroad-covered employment. No external crosswalk is applied.",
       "universe": "DE20. Now I have a few questions about each of the jobs you have told me about. In her\nwork for [EMPLOYER NAME], what (is/was) your (wife's/\"WIFE'S\") occupation (when she left\nthat employer)? What sort of work (does/did) she do? What (are/were) her most important\nactivities or duties?--JOB 2\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: no wife/\"wife\" in FU (ER36019=0); did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36372=5, 8, or 9); no second employer",
       "values": [
         {
@@ -3373,7 +3413,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
         },
         {
           "code": "260:296",
@@ -3453,7 +3495,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "620:676",
@@ -3501,7 +3545,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -3533,7 +3579,7 @@
       "codebook_page": 145,
       "question": "DE21",
       "frame": "census_2000_industry_3_digit",
-      "frame_text": "DE21. What kind of business or industry (is/was) that in?--JOB 2\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "DE21. What kind of business or industry (is/was) that in?--JOB 2\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
       "universe": "DE21. What kind of business or industry (is/was) that in?--JOB 2\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: no wife/\"wife\" in FU (ER36019=0); did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36372=5, 8, or 9); no second employer",
       "values": [
         {
@@ -3692,7 +3738,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -3933,7 +3981,7 @@
       "codebook_page": 156,
       "question": "DE20",
       "frame": "census_2000_occupation_3_digit",
-      "frame_text": "DE20. Now I have a few questions about each of the jobs you have told me about. In her\nwork for [EMPLOYER NAME], what (is/was) your (wife's/\"WIFE'S\") occupation (when she left\nthat employer)? What sort of work (does/did) she do? What (are/were) her most important\nactivities or duties?--JOB 3\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "DE20. Now I have a few questions about each of the jobs you have told me about. In her\nwork for [EMPLOYER NAME], what (is/was) your (wife's/\"WIFE'S\") occupation (when she left\nthat employer)? What sort of work (does/did) she do? What (are/were) her most important\nactivities or duties?--JOB 3\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Farming, education and military labels carry candidate evidence only. A transportation occupation names no employer, so it is no candidate for railroad-covered employment. No external crosswalk is applied.",
       "universe": "DE20. Now I have a few questions about each of the jobs you have told me about. In her\nwork for [EMPLOYER NAME], what (is/was) your (wife's/\"WIFE'S\") occupation (when she left\nthat employer)? What sort of work (does/did) she do? What (are/were) her most important\nactivities or duties?--JOB 3\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: no wife/\"wife\" in FU (ER36019=0); did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36372=5, 8, or 9); no third employer",
       "values": [
         {
@@ -4006,7 +4054,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
         },
         {
           "code": "260:296",
@@ -4086,7 +4136,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "620:676",
@@ -4134,7 +4186,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -4166,7 +4220,7 @@
       "codebook_page": 157,
       "question": "DE21",
       "frame": "census_2000_industry_3_digit",
-      "frame_text": "DE21. What kind of business or industry (is/was) that in?--JOB 3\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "DE21. What kind of business or industry (is/was) that in?--JOB 3\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
       "universe": "DE21. What kind of business or industry (is/was) that in?--JOB 3\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: no wife/\"wife\" in FU (ER36019=0); did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36372=5, 8, or 9); no third employer",
       "values": [
         {
@@ -4325,7 +4379,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -4566,7 +4622,7 @@
       "codebook_page": 168,
       "question": "DE20",
       "frame": "census_2000_occupation_3_digit",
-      "frame_text": "DE20. Now I have a few questions about each of the jobs you have told me about. In her\nwork for [EMPLOYER NAME], what (is/was) your (wife's/\"WIFE'S\") occupation (when she left\nthat employer)? What sort of work (does/did) she do? What (are/were) her most important\nactivities or duties?--JOB 4\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "DE20. Now I have a few questions about each of the jobs you have told me about. In her\nwork for [EMPLOYER NAME], what (is/was) your (wife's/\"WIFE'S\") occupation (when she left\nthat employer)? What sort of work (does/did) she do? What (are/were) her most important\nactivities or duties?--JOB 4\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Farming, education and military labels carry candidate evidence only. A transportation occupation names no employer, so it is no candidate for railroad-covered employment. No external crosswalk is applied.",
       "universe": "DE20. Now I have a few questions about each of the jobs you have told me about. In her\nwork for [EMPLOYER NAME], what (is/was) your (wife's/\"WIFE'S\") occupation (when she left\nthat employer)? What sort of work (does/did) she do? What (are/were) her most important\nactivities or duties?--JOB 4\nThe 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL\nINDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: no wife/\"wife\" in FU (ER36019=0); did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36372=5, 8, or 9); no fourth employer",
       "values": [
         {
@@ -4639,7 +4695,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
         },
         {
           "code": "260:296",
@@ -4719,7 +4777,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "620:676",
@@ -4767,7 +4827,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -4799,7 +4861,7 @@
       "codebook_page": 169,
       "question": "DE21",
       "frame": "census_2000_industry_3_digit",
-      "frame_text": "DE21. What kind of business or industry (is/was) that in?--JOB 4\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "DE21. What kind of business or industry (is/was) that in?--JOB 4\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
       "universe": "DE21. What kind of business or industry (is/was) that in?--JOB 4\nThe 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX\nOF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of\nthe Census was used for this variable. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: no wife/\"wife\" in FU (ER36019=0); did not work for money in 2006 or has not worked for money since January 1, 2005 (ER36372=5, 8, or 9); no fourth employer",
       "values": [
         {
@@ -4958,7 +5020,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "999",
@@ -5188,6 +5252,49 @@
       ]
     },
     {
+      "row_id": "2007:ER36851",
+      "role": "head",
+      "slot": "farmer_checkpoint",
+      "item": "occupation",
+      "variable": "ER36851",
+      "label": "G1A WHETHER HEAD FARMER",
+      "start": 1713,
+      "end": 1713,
+      "codebook_page": 260,
+      "question": "G1a",
+      "frame": "psid_wave_2007_farmer_checkpoint",
+      "frame_text": "G1a. INTERVIEWER CHECKPOINT\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Farming, education and military labels carry candidate evidence only. A transportation occupation names no employer, so it is no candidate for railroad-covered employment. No external crosswalk is applied.",
+      "universe": "G1a. INTERVIEWER CHECKPOINT",
+      "values": [
+        {
+          "code": "1",
+          "source_text": "Head is a farmer or rancher",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "5",
+          "source_text": "Head is not a farmer or rancher",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Wild code",
+          "disposition": "unverified",
+          "meaning": "unverified",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
       "row_id": "2007:ER36857",
       "role": "family",
       "slot": "business_1",
@@ -5199,7 +5306,7 @@
       "codebook_page": 262,
       "question": "G7a",
       "frame": "psid_business_industry_2_digit_with_census_2000_comparables",
-      "frame_text": "G7a. What kind of business was that?--FIRST BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "G7a. What kind of business was that?--FIRST BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
       "universe": "G7a. What kind of business was that?--FIRST BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: did not own a business",
       "values": [
         {
@@ -5470,7 +5577,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -5577,7 +5686,7 @@
       "codebook_page": 267,
       "question": "G7a",
       "frame": "psid_business_industry_2_digit_with_census_2000_comparables",
-      "frame_text": "G7a. What kind of business was that?--SECOND BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "G7a. What kind of business was that?--SECOND BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
       "universe": "G7a. What kind of business was that?--SECOND BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: did not own a business; only one business",
       "values": [
         {
@@ -5848,7 +5957,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -5955,7 +6066,7 @@
       "codebook_page": 271,
       "question": "G7a",
       "frame": "psid_business_industry_2_digit_with_census_2000_comparables",
-      "frame_text": "G7a. What kind of business was that?--THIRD BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "G7a. What kind of business was that?--THIRD BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
       "universe": "G7a. What kind of business was that?--THIRD BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: did not own a business; less than three businesses",
       "values": [
         {
@@ -6226,7 +6337,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -6333,7 +6446,7 @@
       "codebook_page": 276,
       "question": "G7a",
       "frame": "psid_business_industry_2_digit_with_census_2000_comparables",
-      "frame_text": "G7a. What kind of business was that?--FOURTH BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "G7a. What kind of business was that?--FOURTH BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
       "universe": "G7a. What kind of business was that?--FOURTH BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: did not own a business; less than four businesses",
       "values": [
         {
@@ -6604,7 +6717,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -6711,7 +6826,7 @@
       "codebook_page": 280,
       "question": "G7a",
       "frame": "psid_business_industry_2_digit_with_census_2000_comparables",
-      "frame_text": "G7a. What kind of business was that?--FIFTH BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation and education labels carry candidate evidence only. No external crosswalk is applied.",
+      "frame_text": "G7a. What kind of business was that?--FIFTH BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
       "universe": "G7a. What kind of business was that?--FIFTH BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 2000 Census of Population and Housing:\nAlphabetical Index of Industries and Occupations issued by the U.S. Department of Commerce\nand the Bureau of the Census. Please refer to\nwww.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nSource-listed not-applicable universe: Inap.: did not own a business; less than five businesses",
       "values": [
         {
@@ -6982,7 +7097,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -7070,6 +7187,870 @@
         {
           "code": "0",
           "source_text": "Inap.: did not own a business; less than five businesses",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "2007:ER40525",
+      "role": "spouse",
+      "slot": "first_full_time_job",
+      "item": "occupation",
+      "variable": "ER40525",
+      "label": "K72 OCCUPATION 1ST FULL TIME JOB-WF",
+      "start": 6946,
+      "end": 6948,
+      "codebook_page": 1384,
+      "question": "K72",
+      "frame": "census_2000_occupation_3_digit",
+      "frame_text": "K72. Thinking of her first full-time regular job, what kind of work did she do? What were her most important activities or duties? See the note at ER40438. The 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of the Census was used for this variable. Please refer to www.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Farming, education and military labels carry candidate evidence only. A transportation occupation names no employer, so it is no candidate for railroad-covered employment. No external crosswalk is applied.",
+      "universe": "K72. Thinking of her first full-time regular job, what kind of work did she do? What were her most important activities or duties? See the note at ER40438. The 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of the Census was used for this variable. Please refer to www.census.gov/hhes/www/ioindex/ioindex.html for complete listings. Source-listed not-applicable universe: Inap.: no wife/\"wife\" in FU; wife/\"wife\" was under age 18 when this question was asked; never worked; never worked full time",
+      "values": [
+        {
+          "code": "1:43",
+          "source_text": "Management Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "50:73",
+          "source_text": "Business Operations Specialists",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "80:95",
+          "source_text": "Financial Specialists",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "100:124",
+          "source_text": "Computer and Mathematical Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "130:156",
+          "source_text": "Architecture and Engineering Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "160:196",
+          "source_text": "Life, Physical, and Social Science Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "200:206",
+          "source_text": "Community and Social Services Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "210:215",
+          "source_text": "Legal Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "220:255",
+          "source_text": "Education, Training, and Library Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "260:296",
+          "source_text": "Arts, Design, Entertainment, Sports, and Media Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "300:354",
+          "source_text": "Healthcare Practitioners and Technical Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "360:365",
+          "source_text": "Healthcare Support Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "370:395",
+          "source_text": "Protective Service Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "400:416",
+          "source_text": "Food Preparation and Serving Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "420:425",
+          "source_text": "Building and Grounds Cleaning and Maintenance Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "430:465",
+          "source_text": "Personal Care and Service Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "470:496",
+          "source_text": "Sales Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "500:593",
+          "source_text": "Office and Administrative Support Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "600:613",
+          "source_text": "Farming, Fishing, and Forestry Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "620:676",
+          "source_text": "Construction Trades",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "680:694",
+          "source_text": "Extraction Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "700:762",
+          "source_text": "Installation, Maintenance, and Repair Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "770:896",
+          "source_text": "Production Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "900:975",
+          "source_text": "Transportation and Material Moving Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "980:983",
+          "source_text": "Military Specific Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
+        },
+        {
+          "code": "999",
+          "source_text": "DK; NA; refused",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "0",
+          "source_text": "Inap.: no wife/\"wife\" in FU; wife/\"wife\" was under age 18 when this question was asked; never worked; never worked full time",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "2007:ER40526",
+      "role": "spouse",
+      "slot": "first_full_time_job",
+      "item": "industry",
+      "variable": "ER40526",
+      "label": "K73 INDUSTRY 1ST FULL-TIME JOB-WF",
+      "start": 6949,
+      "end": 6951,
+      "codebook_page": 1385,
+      "question": "K73",
+      "frame": "census_2000_industry_3_digit",
+      "frame_text": "K73. What kind of business or industry was that in? See the note at ER40438. The 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of the Census was used for this variable. Please refer to www.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
+      "universe": "K73. What kind of business or industry was that in? See the note at ER40438. The 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of the Census was used for this variable. Please refer to www.census.gov/hhes/www/ioindex/ioindex.html for complete listings. Source-listed not-applicable universe: Inap.: no wife/\"wife\" in FU; wife/\"wife\" was under age 18 when this question was asked; never worked; never worked full time",
+      "values": [
+        {
+          "code": "17:29",
+          "source_text": "Agriculture, Forestry, Fishing, and Hunting",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "37:49",
+          "source_text": "Mining",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "57:69",
+          "source_text": "Utilities",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "77",
+          "source_text": "Construction",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "107:399",
+          "source_text": "Manufacturing",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "407:459",
+          "source_text": "Wholesale Trade",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "467:579",
+          "source_text": "Retail Trade",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "607:639",
+          "source_text": "Transportation and Warehousing",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "railroad_covered_employer": "candidate_only"
+          }
+        },
+        {
+          "code": "647:679",
+          "source_text": "Information",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "687:699",
+          "source_text": "Finance and Insurance",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "707:719",
+          "source_text": "Real Estate and Rental and Leasing",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "727:749",
+          "source_text": "Professional, Scientific, and Technical Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "757:779",
+          "source_text": "Management, Administrative and Support, and Waste Management Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "786:789",
+          "source_text": "Educational Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "797:847",
+          "source_text": "Health Care and Social Assistance",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "856:859",
+          "source_text": "Arts, Entertainment, and Recreation",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "866:869",
+          "source_text": "Accommodations and Food Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "877:929",
+          "source_text": "Other Services (Except Public Administration)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "937:987",
+          "source_text": "Public Administration and Active Duty Military",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
+        },
+        {
+          "code": "999",
+          "source_text": "DK; NA; refused",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "0",
+          "source_text": "Inap.: no wife/\"wife\" in FU; wife/\"wife\" was under age 18 when this question was asked; never worked; never worked full time",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "2007:ER40618",
+      "role": "head",
+      "slot": "first_full_time_job",
+      "item": "occupation",
+      "variable": "ER40618",
+      "label": "L72-72A OCCUPATION 1ST FULL TIME JOB-HD",
+      "start": 7116,
+      "end": 7118,
+      "codebook_page": 1425,
+      "question": "L72",
+      "frame": "census_2000_occupation_3_digit",
+      "frame_text": "L72. Thinking of your first full-time regular job, what kind of work did you do? What were your most important activities or duties? See the note at ER40527. The 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of the Census was used for this variable. Please refer to www.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Farming, education and military labels carry candidate evidence only. A transportation occupation names no employer, so it is no candidate for railroad-covered employment. No external crosswalk is applied.",
+      "universe": "L72. Thinking of your first full-time regular job, what kind of work did you do? What were your most important activities or duties? See the note at ER40527. The 3-digit occupation code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of the Census was used for this variable. Please refer to www.census.gov/hhes/www/ioindex/ioindex.html for complete listings. Source-listed not-applicable universe: Inap.: head was under age 18 when this question was asked; never worked; never worked full time since age 18",
+      "values": [
+        {
+          "code": "1:43",
+          "source_text": "Management Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "50:73",
+          "source_text": "Business Operations Specialists",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "80:95",
+          "source_text": "Financial Specialists",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "100:124",
+          "source_text": "Computer and Mathematical Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "130:156",
+          "source_text": "Architecture and Engineering Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "160:196",
+          "source_text": "Life, Physical, and Social Science Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "200:206",
+          "source_text": "Community and Social Services Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "210:215",
+          "source_text": "Legal Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "220:255",
+          "source_text": "Education, Training, and Library Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "260:296",
+          "source_text": "Arts, Design, Entertainment, Sports, and Media Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "300:354",
+          "source_text": "Healthcare Practitioners and Technical Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "360:365",
+          "source_text": "Healthcare Support Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "370:395",
+          "source_text": "Protective Service Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "400:416",
+          "source_text": "Food Preparation and Serving Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "420:425",
+          "source_text": "Building and Grounds Cleaning and Maintenance Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "430:465",
+          "source_text": "Personal Care and Service Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "470:496",
+          "source_text": "Sales Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "500:593",
+          "source_text": "Office and Administrative Support Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "600:613",
+          "source_text": "Farming, Fishing, and Forestry Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "620:676",
+          "source_text": "Construction Trades",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "680:694",
+          "source_text": "Extraction Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "700:762",
+          "source_text": "Installation, Maintenance, and Repair Workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "770:896",
+          "source_text": "Production Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "900:975",
+          "source_text": "Transportation and Material Moving Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "980:983",
+          "source_text": "Military Specific Occupations",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
+        },
+        {
+          "code": "999",
+          "source_text": "DK; NA; refused",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "0",
+          "source_text": "Inap.: head was under age 18 when this question was asked; never worked; never worked full time since age 18",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "2007:ER40619",
+      "role": "head",
+      "slot": "first_full_time_job",
+      "item": "industry",
+      "variable": "ER40619",
+      "label": "L73 INDUSTRY 1ST FULL TIME JOB-HD",
+      "start": 7119,
+      "end": 7121,
+      "codebook_page": 1426,
+      "question": "L73",
+      "frame": "census_2000_industry_3_digit",
+      "frame_text": "L73. What kind of business or industry (is/was) that in? See the note at ER40527. The 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of the Census was used for this variable. Please refer to www.census.gov/hhes/www/ioindex/ioindex.html for complete listings.\nOnly the categories printed in this pinned wave are adjudicated. Finer industry and occupation listings referenced by the wave remain an open source question. The printed broad categories do not establish domestic, agricultural, ministerial, railroad, religious-order, federal, foreign-government service, or an employer-school nexus. Agricultural, transportation, education and military labels carry candidate evidence only. A transportation industry does not establish a railroad-covered employer. No external crosswalk is applied.",
+      "universe": "L73. What kind of business or industry (is/was) that in? See the note at ER40527. The 3-digit industry code from 2000 CENSUS OF POPULATION AND HOUSING: ALPHABETICAL INDEX OF INDUSTRIES AND OCCUPATIONS issued by the U.S. Department of Commerce and the Bureau of the Census was used for this variable. Please refer to www.census.gov/hhes/www/ioindex/ioindex.html for complete listings. Source-listed not-applicable universe: Inap.: head was under age 18 when this question was asked; never worked; never worked full time since age 18",
+      "values": [
+        {
+          "code": "17:29",
+          "source_text": "Agriculture, Forestry, Fishing, and Hunting",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "37:49",
+          "source_text": "Mining",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "57:69",
+          "source_text": "Utilities",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "77",
+          "source_text": "Construction",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "107:399",
+          "source_text": "Manufacturing",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "407:459",
+          "source_text": "Wholesale Trade",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "467:579",
+          "source_text": "Retail Trade",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "607:639",
+          "source_text": "Transportation and Warehousing",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "railroad_covered_employer": "candidate_only"
+          }
+        },
+        {
+          "code": "647:679",
+          "source_text": "Information",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "687:699",
+          "source_text": "Finance and Insurance",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "707:719",
+          "source_text": "Real Estate and Rental and Leasing",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "727:749",
+          "source_text": "Professional, Scientific, and Technical Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "757:779",
+          "source_text": "Management, Administrative and Support, and Waste Management Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "786:789",
+          "source_text": "Educational Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "797:847",
+          "source_text": "Health Care and Social Assistance",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "856:859",
+          "source_text": "Arts, Entertainment, and Recreation",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "866:869",
+          "source_text": "Accommodations and Food Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "877:929",
+          "source_text": "Other Services (Except Public Administration)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "937:987",
+          "source_text": "Public Administration and Active Duty Military",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
+        },
+        {
+          "code": "999",
+          "source_text": "DK; NA; refused",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "0",
+          "source_text": "Inap.: head was under age 18 when this question was asked; never worked; never worked full time since age 18",
           "disposition": "not_applicable",
           "meaning": "not_applicable",
           "alternatives": [],
@@ -7261,6 +8242,60 @@
     },
     {
       "role": "head",
+      "slot": "farmer_checkpoint",
+      "item": "government_level",
+      "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no government_level field assigned to head/farmer_checkpoint in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "head",
+      "slot": "farmer_checkpoint",
+      "item": "industry",
+      "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no industry field assigned to head/farmer_checkpoint in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "head",
+      "slot": "farmer_checkpoint",
+      "item": "employee_self_or_mixed",
+      "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no employee_self_or_mixed field assigned to head/farmer_checkpoint in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "head",
+      "slot": "farmer_checkpoint",
+      "item": "incorporation",
+      "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no incorporation field assigned to head/farmer_checkpoint in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "head",
+      "slot": "farmer_checkpoint",
+      "item": "state_of_residence",
+      "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no state_of_residence field assigned to head/farmer_checkpoint in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "head",
+      "slot": "first_full_time_job",
+      "item": "government_level",
+      "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no government_level field assigned to head/first_full_time_job in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "head",
+      "slot": "first_full_time_job",
+      "item": "employee_self_or_mixed",
+      "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no employee_self_or_mixed field assigned to head/first_full_time_job in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "head",
+      "slot": "first_full_time_job",
+      "item": "incorporation",
+      "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no incorporation field assigned to head/first_full_time_job in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "head",
+      "slot": "first_full_time_job",
+      "item": "state_of_residence",
+      "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no state_of_residence field assigned to head/first_full_time_job in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "head",
       "slot": "job_1",
       "item": "state_of_residence",
       "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no state_of_residence field assigned to head/job_1 in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
@@ -7282,6 +8317,30 @@
       "slot": "job_4",
       "item": "state_of_residence",
       "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no state_of_residence field assigned to head/job_4 in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "spouse",
+      "slot": "first_full_time_job",
+      "item": "government_level",
+      "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no government_level field assigned to spouse/first_full_time_job in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "spouse",
+      "slot": "first_full_time_job",
+      "item": "employee_self_or_mixed",
+      "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no employee_self_or_mixed field assigned to spouse/first_full_time_job in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "spouse",
+      "slot": "first_full_time_job",
+      "item": "incorporation",
+      "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no incorporation field assigned to spouse/first_full_time_job in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
+    },
+    {
+      "role": "spouse",
+      "slot": "first_full_time_job",
+      "item": "state_of_residence",
+      "statement": "The pinned setup family/2007/FAM2007ER.sps and codebook family/2007/FAM2007ER_codebook.pdf contain no state_of_residence field assigned to spouse/first_full_time_job in this metadata crosswalk. Family state items are separately located by their own setup labels and codebook pages. This statement concerns these sources and this context assignment."
     },
     {
       "role": "spouse",

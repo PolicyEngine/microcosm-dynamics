@@ -17,8 +17,15 @@ Invariants:
   establish a statutory fact. Category identification identifies only the
   printed industry/occupation category, not its finer statutory members.
 * Missing, not-applicable, not-asked, ambiguous and unverified codes never
-  establish facts. Unresolved source job slots retain that qualification;
-  CE3 must establish job attachment before applying their evidence.
+  establish facts, and neither does a meaning with named alternatives.
+  Unresolved source job slots retain that qualification; CE3 must establish
+  job attachment before applying their evidence.
+* Each case and candidate names its job_attachment. In an employment,
+  occupation or industry case marked historical_job (a first job, or one
+  held around arrival in the United States), the question doesn't date the
+  job to the income year. A case marked prospective_job_sought describes a
+  job the person wants, not work done. Neither attachment ever establishes
+  a service fact.
 * Validation recomputes the complete tables from the pinned registries and
   comparison projections. Unsupported codes, items, statuses and extra
   fields, including frequency fields, refuse. Unknown waves/facts refuse.

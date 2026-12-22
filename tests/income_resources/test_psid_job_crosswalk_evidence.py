@@ -163,11 +163,20 @@ def test_fact_table_has_every_fact_and_only_named_conditional_cases():
     assert (
         tuple(row["fact"] for row in table["rows"]) == evidence.FIELD_PURPOSES
     )
-    for fact in ("government_level", "federal_service", "domestic_service"):
+    for fact, *source in (
+        ("government_level", "government_level", "INVENTED_government_level"),
+        ("federal_service", "government_level", "INVENTED_government_level"),
+        ("domestic_service", "occupation", "INVENTED_occupation"),
+        ("occupation", "occupation", "INVENTED_occupation"),
+        ("industry", "industry", "INVENTED_industry"),
+    ):
         row = INVENTED_fact(table, fact)
         assert row["status"] == "identified"
-        assert row["cases"]
-        assert {case["code"] for case in row["cases"]} == {"1"}
+        assert row["items"] == source[:1]
+        assert [
+            (case["item"], case["row_id"], case["code"])
+            for case in row["cases"]
+        ] == [(*source, "1")]
     for row in table["rows"]:
         if row["status"] == "identified":
             assert row["items"] and row["cases"]
@@ -622,6 +631,86 @@ def test_sought_occupation_does_not_establish_service_performed(role):
 
 
 @pytest.mark.parametrize(
+    "slot,question",
+    [
+        ("first_full_time_job", "What is your main occupation?"),
+        ("first_job_in_us", "What was your occupation?"),
+        ("last_job_before_us", "What was your occupation?"),
+    ],
+)
+def test_a_first_job_or_one_before_arrival_never_establishes_service(
+    slot, question
+):
+    """These questions don't date the work to the income year."""
+    candidate = deepcopy(INVENTED_REGISTRY)
+    occupation = candidate["rows"][1]
+    occupation["frame_text"] = "Q1. " + question
+    table = evidence.build_fact_evidence([candidate])
+    assert INVENTED_fact(table, "domestic_service")["status"] == "identified"
+    occupation["slot"] = slot
+    table = evidence.build_fact_evidence([candidate])
+    service = INVENTED_fact(table, "domestic_service")
+    assert service["status"] == "awaiting_ce2" and not service["cases"]
+    (candidate_case,) = service["candidates"]
+    (category,) = INVENTED_fact(table, "occupation")["cases"]
+    assert candidate_case["job_attachment"] == "historical_job"
+    assert category["job_attachment"] == "historical_job"
+
+
+@pytest.mark.parametrize(
+    "item,text,meaning,alternatives",
+    [
+        (
+            "employee_self_or_mixed",
+            "Both someone else and self",
+            "both",
+            ["one_job_as_employee_and_self", "two_separate_jobs"],
+        ),
+        ("government_level", "Federal government", "federal", ["INVENTED"]),
+        ("occupation", "INVENTED category", "frame_category", ["INVENTED"]),
+    ],
+)
+def test_a_meaning_with_named_alternatives_stays_a_candidate(
+    item, text, meaning, alternatives
+):
+    value = INVENTED_value(1, text, meaning)
+    row = INVENTED_row(item, [value])
+    if item == "employee_self_or_mixed":
+        row["frame_text"] = (
+            "Q1. Do you work for someone else, yourself, or what?"
+        )
+    for named, status in ((alternatives, "awaiting_ce2"), ([], "identified")):
+        value["alternatives"] = named
+        assert adjudicate_code(row, b"001")["alternatives"] == named
+        table = evidence.build_fact_evidence(
+            [dict(INVENTED_REGISTRY, rows=[row])]
+        )
+        fact = INVENTED_fact(table, item)
+        assert fact["status"] == status
+        listed = fact["candidates"] if named else fact["cases"]
+        assert [(case["code"], case["meaning"]) for case in listed] == [
+            ("1", meaning)
+        ]
+
+
+def test_a_states_postal_code_is_no_open_alternative():
+    value = INVENTED_value(1, "INVENTED state", "state")
+    value["alternatives"] = ["NY"]
+    row = INVENTED_row("state_of_residence", [value], slot=None)
+    row["role"] = "family"
+    known = {("INVENTED frame", "1", "INVENTED state"): "NY"}
+    with patch(
+        "populace_dynamics.data.psid_job_crosswalk_registry._POSTAL_BY_SOURCE",
+        known,
+    ):
+        table = evidence.build_fact_evidence(
+            [dict(INVENTED_REGISTRY, rows=[row])]
+        )
+    state = INVENTED_fact(table, "state_of_residence")
+    assert state["status"] == "identified" and len(state["cases"]) == 1
+
+
+@pytest.mark.parametrize(
     "question",
     [
         "What is your main occupation, or the one you want?",
@@ -772,17 +861,27 @@ def test_differential_preserves_each_exact_difference_and_source_pin():
         variable="INVENTED_CHANGED", label="INVENTED drift", start=3, end=5
     )
     report = evidence.build_differential([INVENTED_REGISTRY], [source])
-    assert {row["field"] for row in report["differences"]} == {
-        "variable",
-        "label",
-        "start",
-        "end",
+    registry_path = "data/external/psid_job_crosswalk_v1/wave1994.json"
+    paths = registry_path, "INVENTED_modern.json"
+    assert sorted(
+        (
+            row["field"],
+            row["registry_value"],
+            row["comparison_value"],
+            row["registry_path"],
+            row["comparison_path"],
+        )
+        for row in report["differences"]
+    ) == [
+        ("end", 4, 5, *paths),
+        ("label", "INVENTED government_level", "INVENTED drift", *paths),
+        ("start", 2, 3, *paths),
+        ("variable", "INVENTED_GOVERNMENT_LEVEL", "INVENTED_CHANGED", *paths),
+    ]
+    assert {row["registry_row_id"] for row in report["differences"]} == {
+        "INVENTED_government_level"
     }
     assert report["comparison_sources"][0]["sha256"] == source["sha256"]
-    assert all(
-        row["comparison_path"] == source["path"]
-        for row in report["differences"]
-    )
     assert source["rows"][0]["label"] == "INVENTED drift"
     evidence.validate_differential(report, [INVENTED_REGISTRY], [source])
     invented = dict(

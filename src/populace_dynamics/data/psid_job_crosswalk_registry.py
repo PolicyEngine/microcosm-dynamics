@@ -32,10 +32,16 @@ Invariants (the reader module supplies the record-attachment checks):
   reviewed question. Postal identity requires a reviewed code mapping for
   that frame.
 * Only supported items and phrases can establish service, and only under a
-  reviewed question about work performed. A job sought never does.
+  reviewed question about work performed. A job sought never does. Neither
+  does a first job, or a job held around arrival in the United States,
+  since those questions don't date the work to the income year.
 * A slot agrees with its question and label on whether the job was sought
-  and on its number, or says that the source leaves it unresolved. No
-  label, slot or question names a worker other than the row's role.
+  and on its number, and says so if they name a first job or a job before
+  arrival. Otherwise it says that the source leaves it unresolved. No
+  label, slot or question names a worker other than the row's role, except
+  the labels listed in _REVIEWED_LABELS.
+* A meaning with named alternatives is qualified, so it's a candidate and
+  never a direct case. A state's one alternative is its postal code.
 * Repeated reads and adjudications are deterministic and order independent;
   registry coordinates are unique, so a reader cannot duplicate a slot.
 * Unknown waves, items and unpinned setups refuse.
@@ -131,49 +137,49 @@ DIRECT_MEANINGS = {
 # SHA-256 of each wave file's JSON with its keys sorted. A change to a
 # wave file refuses until someone changes its pin here too.
 _WAVE_PINS = {
-    1968: "24556235149d9795682f7ea4c2c9f36e260a461417577f85073bb70d7d94097e",
-    1969: "88bf8bb88df1ed9cbc06bb27f8c4d741061de15ccfd8ed6081e8551bc356bdd6",
-    1970: "ff49fce543bfdf76e6a27de2c3cd9f18fb92ca5f59fac2b29c538fe9eb10facd",
-    1971: "406cb64115ab1e990346e2dcb7d55d1bc347999726d35134efe583ac8af8fb36",
-    1972: "ba700ec7fcc441eb33a2998c94c6a1939c80249dba623594afa51b363f127f24",
-    1973: "308227f4157f99f39fa378d02b298b9570e0b4bb36aebee2b2e5a5d735d6db08",
-    1974: "c0fc54ba38c55f7e2d511918fed6bd8ec525a6f9d56c8270206e9ad39e89a481",
-    1975: "f2f8f7c2271f785021ecb72f756c17874c969d9bc6fd835df3614754cc0df8ec",
-    1976: "4e3efaefe86471ed30ee255cf431b1e6b1bd3dae93013ba5b4df5301e379c47e",
-    1977: "1ece9811a9191f53424bd9487946bd0e7f1f506fd75d8b1e6fae19a3c5c9b08e",
-    1978: "b6257c81854a675235fa113c0a4d18aaa2144c2112f4adc580ecd13f9e21acd3",
-    1979: "16e739b2c2338ee96c03f0bdca337b60492e3eba684508b8a746b90ca2b469bf",
-    1980: "655d6dbc243826e865a8691f0a54113b0fb96abe378cbf88b0d12be3d8ca2529",
-    1981: "2908c7b780fb8ae94b38982d6335be7cc675a69a479991858fe1dcb5dc17fa63",
-    1982: "b3174df63299b1befb7bc177f5b7a18948a3ecb4ef96ffbee1acee51b7c91586",
-    1983: "438f4102306f6d612a9a3ed68396deee9ae59e0773f7db17640452f1c96dcfbb",
-    1984: "d045cf973dc39cc1f64f8a95eb4092530434e140d703fa12507c11df88da4288",
-    1985: "73dcb42b0e66425f600e985185c11e7629f572615ada2fa3ed8d24ae87897c30",
-    1986: "06ecf28ea219b4b8efe14eb88495668d4e41338fcffd1c11f406a2f719fa388e",
-    1987: "b1c176a1454cdd8e3622b8a9b261ef4207918810e1921d36633f7e783654f4ec",
-    1988: "8c8dbccd2ece6cb82fc0bd661cdd3edec4be0898a6b3043f92f29fab1d159b95",
-    1989: "b5ba43cda3c3ca7a2dc494f446b4f1eee8a28c7356dbbc335407b7187a385251",
-    1990: "70a3fa98b6fc98d77cbe20d57b2b28968bce4bea201b6cd4095bd4b1cd3fca08",
-    1991: "06bb2824652853ebf17a9fb23a7e800e2973096efa2d488cb9f10f403aea67d9",
-    1992: "615697ca9218ae74a55598e9d177c9d6c8453889ccc0c8167adefd2666832f66",
-    1993: "79c1c4943fe537088a2c0abc81f0921936b3d0aa8e442a9464f3955167f2b92c",
-    1994: "1bef4ad7a3db219e03df622c8368a6f64b48dc5e119f88f613bd1c5a8bf9061d",
-    1995: "dd1d61c0713dde984a7f64251a9291f0e8dbbb0a71e2304b5f5dd6f2f3ec7744",
-    1996: "f0e0c241f744d8567fecc5e89cb3f1e46100269c90fba857a6bf17bf485f8f10",
-    1997: "d93bc1ca45b32e1555cab2aa49aca4449f63a9c90c9e4aeca2eb92cebb6c1664",
-    1999: "231b1ff9959e50a0247dd29fb2cfb82348ff4d3fa07d66335a725a101c405829",
-    2001: "19c594a13ac7fbce95f153682be66c16bd75d9d06cf191b8a8ebd8a490dbdb54",
-    2003: "80a5e6b64b812d09bd6a602114d2e01373324f98a280bb38288e9c0f79b7e61d",
-    2005: "352eb14072fc4557beb81f512d30de0936c8b10384a38d77634266f90f544829",
-    2007: "6a438574e2db4016e61f9ee3c674b4281c80e00f238ffd89315361de082b923f",
-    2009: "7400dc5ba8edfd6e921f495b0e201dae6f9020f273af5bd9c98493e858675b78",
-    2011: "604442866ea4808e359630ed81f87854aba567e5f1b76a8931eb9e5058fa529b",
-    2013: "be3c186c835417f2548ce75a4b7effa3b6a45b88d62c8f6f060191cce8b488d3",
-    2015: "d046a7a0770c40ea092d256ca2b6a9d147c67a9a3c167964442cf6b8a92edb6a",
-    2017: "fbb70ae448f05d44cae6e6295f3c8717f021dd8a436a066b20de11b31583427c",
-    2019: "0bf31a3235a2b37e14f9bbee9d4c15f5f814d887c15acdbbab727956fda4ec5d",
-    2021: "1c574b749c6ecc684025c395b8cc9ca066a44003998ffb8be823133f6f8e9f0d",
-    2023: "463eb49bc0d333de3f2d6e1864841f979f57c5e8d4301f4372118c9c4647c9db",
+    1968: "a30faad93690b2f5df687d1e4fae4fe7d0b1be82eb0f10035d654645ea9d0fa3",
+    1969: "2ba5753a725a15624c6a366c57d548ca7b9299c0f20ba0362dbd71f21a69fb9f",
+    1970: "f9ebb3e556d8cd3720208a8802bfbb7f1c10bd466190ba79155a18ef33951662",
+    1971: "93248dca9335897e2adb1e60c4189949a2452939a7924c2089604e7219aa421d",
+    1972: "bfdffd62d09292fb7cd270a0b4acf61b95352fead95e1fa7f4dd15baf1a7f9e4",
+    1973: "7cd5b4cafe288e5b6ad85afe7ce7f1442691f4c26b4b14ea2a9d9e168f75d556",
+    1974: "cbc5ab074339126f160122ffbd4c36f200cbfb31e67f961296e52df45071a714",
+    1975: "dd5f77f6aec363524dd0fcff4a7bdad1bf14eaf0875ea6e0adbf14863f9a172c",
+    1976: "ac35c00b49185d0e4671fcb8aec745be59303d5c4e37df2cb89bee466fadd6c8",
+    1977: "6d500cd86ed4cd660985b20580628e9d4167771b86018471ca7936baa746a087",
+    1978: "da3f30f1202c7c6794cbe83c08146f2a7e89d6eb6fca7714fad080915f66e164",
+    1979: "126d99a10d962cbed768dded2abb3f346fd5e1d7ab6aa0917f6928c20dacaad0",
+    1980: "3a7324fb25fbd2792dd55de235fb8efc01c849e937827cd9bed884d9c3ba19e9",
+    1981: "7c6cff79f40de8fe6a9a748074750b32b0508198192479a743eee8560c2219d9",
+    1982: "4f82986bcb8eae71d0f0858381e42c5b6f9a6372d242c08e63c3fc3ff8612877",
+    1983: "a2c42b9c02ec0a32ddedfcabd6e5dcc3e7c1dd12c8a01c8965b4e9a56de6726a",
+    1984: "edac7b288365ce044164256c83773955d54e2ed5c77d464ee6acbefd99c2dfce",
+    1985: "7c57747877b31a93fdda9e9c9fc5af3702bfdff7045b6127bc2974da8a7f93c2",
+    1986: "5a9962717152ff20f701203abb8ad7be0bbcaa517cc510b2d54ae2cd2b4f9757",
+    1987: "bfa4d913b32303df573eb47283b08dbbd207ae63c3c44f7d536d9d31325d35bc",
+    1988: "0ab52e634acf5268e12e0625f52be2916e10c41000cd4167264412ff87c53df1",
+    1989: "dc2e7dfd2ad59fd9304ea049c74dc159f9c2242ab012c024a2e142cfc2c6d033",
+    1990: "5060f53947995149b932940ea7f897709bad090d9ee7066b95b258154d1594a9",
+    1991: "cef578d3c16dc1eb33bac9987ab927455e6526d85f3afb8eea1af1d5c68707d3",
+    1992: "d8bb3876b355f019046d0e2964ac5211b375b3179fd2bc66f83191b407df57e2",
+    1993: "a6fe33c2c9d0d7cd9246ed517f18f1c6789ba210b3a389a59a662c52f607a4a8",
+    1994: "bd4eb6f9bf52e93c0b464d7ee83e5f2f528e9bd15df8d384e2dbd283a419ab7d",
+    1995: "dd4993701bc5168f964e5a172d0c9ee781da73dde0edca6d1ff2720f9497b21e",
+    1996: "802e9eeb45748fbbdd79b959bf79c452f3fd357b51bc31f17fc7c8a17f8eb5d8",
+    1997: "4776a989e5c964546929adbfb5c539bd487500bb3ee2f6004b108b92914f21d5",
+    1999: "a2f8049f93b06fcea48dfb9a225482c501ffc8ea852c5bc6ae023e9dab32a068",
+    2001: "45501509ef50dbdf4d312863471d2c17da86b0c8d3d5275f8618319d22795a6d",
+    2003: "027c85240be11e42bd0ac045fdbddf00bf316211912569ba5df05692d4be7557",
+    2005: "f8c5dc0df669425de05156f90425ff693991c98f8197495638f7734b47f636db",
+    2007: "db0753ea5af98403f9c060f286a3fd28cc9e62a947181c5739afb3b0bb36aa5a",
+    2009: "1c7d75dea4d6cf1d3c4673268b91b296b58dd45cc6cdb9b34de645b6f5fd34f6",
+    2011: "188d43ac2b69117773b2d9e0f39add4e7d80fdf9b22753aa77fedad0513ed853",
+    2013: "8236a1789ca2d9c14eecae35654aab7146bcedbd5f854676724de23bdcc586f8",
+    2015: "81a36eedf861abab832fcc7de5c80c289919af1d7e2ce7e35dd1342a1a5dcb47",
+    2017: "094d93d5e7e2d8b863453aa8d58a73c3a774a1aeb354cc697c2a3280335af844",
+    2019: "75bd7f8dfa22b6119c5e0efd9cac392557c7ddbe82014388a9945fccc8902766",
+    2021: "5df71af4104eba485ffd07c23e0fab231a399750f57be36ef3a45b1d4694a7ed",
+    2023: "6b852286867ae917dcc49e91c28d9df318de8967ffcc4c72b7c45c1465cb70a3",
 }
 
 _WAVE_KEYS = frozenset(
@@ -498,6 +504,7 @@ _INDUSTRY_QUESTION = re.compile(
 _SOUGHT_QUESTION = re.compile(
     r'what kind of job (?:are you(?: \((?:head|wife/"wife")\))?'
     r"|is (?:she|your \(wife/friend\))) looking for"
+    r"|what kind of job do you have in mind"
 )
 _JOB_NUMBER = re.compile(
     r"(?:\b|_|x)j(?:o)?b[ _]?([1-4])(?![0-9])"
@@ -506,9 +513,33 @@ _JOB_NUMBER = re.compile(
 )
 _ORDINALS = {"first": "1", "second": "2", "third": "3", "fourth": "4"}
 _SOUGHT = re.compile("sought|seek|looking", re.IGNORECASE)
+# A first job, or one held around arrival in the United States. The source
+# asks about it whatever the year.
+_HISTORICAL = re.compile(r"first_(?:full_time_)?job|last_job_before_us")
+_HISTORICAL_TEXT = re.compile(
+    r"\bfirst (?:full-time|regular job|occupation|job)\b"
+    r"|\b1st (?:full|job)|-hd 1st\b"
+    r"|\bbefore (?:you |she )?came to\b"
+    r"|\bworking for someone else at that time\b",
+    re.IGNORECASE,
+)
+# Labels that name a worker other than the row's role. The first ends in
+# "W-E", but its question and inapplicable text name the head. The others
+# belong to one checkpoint that answers for both workers.
+_REVIEWED_LABELS = frozenset(
+    {
+        ("head", "B45 WRK GOV-OTR EMP? W-E"),
+        ("head", "G1A WHETHER HEAD OR SPOUSE FARMER"),
+        ("spouse", "G1A WHETHER HEAD OR SPOUSE FARMER"),
+        ("head", "G1A WHETHER REF PERSON OR SPOUSE FARMER"),
+        ("spouse", "G1A WHETHER REF PERSON OR SPOUSE FARMER"),
+    }
+)
+# These questions name their worker after the question mark.
+_WORKER_NOTE = re.compile(r'\?--(?:state for )?(head|wife/"wife")')
 _WORKERS = {
     "head": re.compile(
-        r"\bhead|reference person|\b(?:hd?|hu|rp)\b", re.IGNORECASE
+        r"\bhead|ref(?:erence)? person|\b(?:hd?|hu|rp)\b", re.IGNORECASE
     ),
     "spouse": re.compile(
         r"wife|spouse|partner|friend|\b(?:wf?|wu|sp)\b", re.IGNORECASE
@@ -518,6 +549,7 @@ _WORKERS = {
 # prints nothing but a job or business, a year or an unresolved slot.
 _ANSWER_NOTE = re.compile(
     r"(?:-{1,2}(?:current or most recent main job|job [2-4]"
+    r"|(?:next-to-)?last position"
     r"|(?:first|second|third|fourth) extra job"
     r"|(?:first|second|third|fourth|fifth) business))?"
     r"(?: slot remains unresolved between named source alternatives: "
@@ -573,6 +605,82 @@ _INCORPORATION_QUESTION = re.compile(
     r"|(?:\(please remind me,?\) )?(?:is|was) it a corporation or an "
     r"unincorporated business(?:, or (?:do|did) (?:you|\(you/ ?he/she/they\)) "
     r"have (?:an )?interest in both kinds)?)"
+)
+# These entries print two questions, a worker or a coding note after one, or
+# answers that no other question may use. Each needs its whole printed text
+# to match. One 1985 entry prints only the first part of its question about
+# the previous employer.
+_ONE_OR_TWO_JOBS = re.compile(
+    r"by that do you mean (?:you have|you had|she has|she had) one job, and "
+    r"(?:are|were|is|was) employed (?:both by|by both) someone(?: else)? and "
+    r"(?:yourself|herself)\? or two separate jobs, one for someone else and "
+    r"another which (?:is|was) self- ?employ(?:ment|ed)\?"
+)
+_FAMILY_BUSINESS = re.compile(
+    r"did you \(r and family\) own a business at any time in 1967 or have a "
+    r"financial interest in any business enterprise\? is it a corporation or "
+    r"an unincorporated business, or both\?"
+)
+_PREVIOUS_EMPLOYER = re.compile(
+    r"we want to know what (?:you \((?:head|wife/\"wife\")\) were"
+    r"|your \(wife/(?:friend|\"wife\")\) was) doing just before "
+    r"(?:you|she) started (?:your current|her current|that) "
+    r"\(position/work situation\)\. did (?:you|she) have another position "
+    r"with the same employer, (?:were you|was she) unemployed and"
+    r"(?: looking for work, temporarily laid off, working for "
+    r"(?:another|a different) employer, self- ?employed, or what\?"
+    r"(?: contingencies followed for this variable depended on [^?]*)?)?"
+    r"|(?:were you|was she) working for the same employer "
+    r"(?:as (?:you have|she has) now|that we just talked about), a different "
+    r"one, or (?:were you|was she) self-employed\?"
+)
+_BEFORE_ARRIVAL = re.compile(
+    r"were you self-employed or working for someone else at that time\?--head"
+    r"|was she self-employed or working for someone else at that time\?"
+    r"--wife/\"wife\""
+)
+_REVIEWED_ENTRIES = (
+    (
+        "employee_self_or_mixed",
+        _BEFORE_ARRIVAL,
+        {
+            "self-employed": "self",
+            "working for someone else": "employee",
+            "both": "both",
+        },
+    ),
+    (
+        "employee_self_or_mixed",
+        _ONE_OR_TWO_JOBS,
+        {"one job": "both", "two jobs": "ambiguous"},
+    ),
+    (
+        "incorporation",
+        _FAMILY_BUSINESS,
+        {
+            "yes, incorporated": "incorporated",
+            "yes, unincorporated": "not_incorporated",
+            "yes, both kinds": "both",
+        },
+    ),
+    (
+        "employee_self_or_mixed",
+        _PREVIOUS_EMPLOYER,
+        {
+            "different": "employee",
+            "different employer": "employee",
+            "self-employed": "self",
+            "same": "ambiguous",
+            "same employer": "ambiguous",
+            "unemployed and looking for work": "other",
+            "temporarily laid off": "other",
+            "not working and not looking": "other",
+            "other": "other",
+            "other: out of labor force (housewife, student, retired, etc.)": (
+                "other"
+            ),
+        },
+    ),
 )
 _DERIVED_EMPLOYMENT = (
     "(Collapsed V. 197) Whether working at time of interview in 1968 "
@@ -690,16 +798,25 @@ def _question_clauses(row: dict) -> list[str]:
 
 
 def _question_note(row: dict) -> str:
-    """Return what the codebook prints after its last question mark."""
+    """Return the normalized text after the last question mark in frame_text,
+    including registry annotations.
+    """
     text = " ".join(row["frame_text"].split()).casefold()
     return text.rpartition("?")[2]
 
 
 def _check_worker(row: dict) -> None:
-    """Refuse a label, slot or question that names the other worker."""
+    """Refuse a label, slot or question that names the other worker.
+
+    A label in _REVIEWED_LABELS is excused; its slot and question aren't.
+    """
     asked = " ".join(_question_clauses(row))
+    text = " ".join(row["frame_text"].split()).casefold()
+    noted = " ".join(_WORKER_NOTE.findall(text))
     slot = (row["slot"] or "").replace("_", " ")
-    printed = " ".join((row["label"], slot, asked))
+    reviewed = (row["role"], row["label"]) in _REVIEWED_LABELS
+    label = "" if reviewed else row["label"]
+    printed = " ".join((label, slot, asked, noted))
     for role, words in _WORKERS.items():
         if role != row["role"] and words.search(printed):
             raise CrosswalkError("Source text names another worker")
@@ -722,13 +839,15 @@ def _job_attachment(row: dict) -> str:
     question about a job sought needs a slot that says so, and a slot or
     label that says so needs that question. A question that also covers work
     performed, or a label and question that give different job numbers, needs
-    a slot marked unresolved. Any other pairing refuses.
+    a slot marked unresolved. A label or question that names a first job or a
+    job before arrival needs a slot that says so. Any other pairing refuses.
     """
     slot = row["slot"] or ""
     clauses = _question_clauses(row)
     sought = [c for c in clauses if _SOUGHT_QUESTION.fullmatch(c)]
     printed = " ".join(row["frame_text"].split()).casefold()
-    if printed.count("looking for") != len(sought):
+    asked = printed.replace("unemployed and looking for work", "")
+    if len(re.findall("looking for|have in mind", asked)) != len(sought):
         raise CrosswalkError("Unreviewed question about a job sought")
     if "unresolved_" in slot:
         return "unresolved_source_slot"
@@ -740,9 +859,15 @@ def _job_attachment(row: dict) -> str:
         raise CrosswalkError(
             "Slot, label and question disagree on the job sought"
         )
+    historical = bool(_HISTORICAL.search(slot))
+    named = f"{row['label']} {' '.join(clauses)}"
+    if _HISTORICAL_TEXT.search(named) and not historical:
+        raise CrosswalkError("Slot omits the work history its source names")
     numbers = map(_job_numbers, (row["label"], row["frame_text"], slot))
     if len(set().union(*numbers)) > 1:
         raise CrosswalkError("Slot, label and question number other jobs")
+    if historical:
+        return "historical_job"
     return "prospective_job_sought" if sought else "source_context"
 
 
@@ -799,6 +924,9 @@ def _question_meaning(row: dict, text: str) -> str | None:
     if not frame.startswith(prefix):
         return None
     question = frame[len(prefix) :].casefold()
+    for entry_item, entry, answers in _REVIEWED_ENTRIES:
+        if item == entry_item and entry.fullmatch(question):
+            return answers.get(text)
     if item == "incorporation" and question in _BINARY_INCORPORATION:
         return {"yes": "incorporated", "no": "not_incorporated"}.get(text)
     body, mark, note = question.partition("?")
@@ -814,19 +942,33 @@ def _question_meaning(row: dict, text: str) -> str | None:
     return None
 
 
+def _names_work_history(row: dict) -> bool:
+    """Tell whether the slot, label or question names a first job or a job
+    before arrival.
+    """
+    named = f"{row['label']} {' '.join(_question_clauses(row))}"
+    return bool(
+        _HISTORICAL.search(row["slot"] or "") or _HISTORICAL_TEXT.search(named)
+    )
+
+
 def _supported_facts(row: dict, value: dict) -> set[str]:
     """Check a declared meaning and return the facts this context supports.
 
     A service claim requires the reviewed item, the complete source phrase
     and a reviewed question about work performed. Without that question the
     claim stays a candidate, as it does if the slot or label names a job
-    sought, even among unresolved alternatives.
+    sought, or if the slot, label or question names a work history, even
+    among unresolved alternatives. Named alternatives also keep a meaning
+    from being direct.
     """
     _job_attachment(row)  # Refuses a slot its question or label contradicts.
     if value["disposition"] != "substantive":
         return set()
     item, meaning = row["item"], value["meaning"]
-    direct = meaning in DIRECT_MEANINGS[item]
+    direct = meaning in DIRECT_MEANINGS[item] and (
+        item == "state_of_residence" or not value["alternatives"]
+    )
     text = " ".join(value["source_text"].split()).casefold()
     if item in (
         "government_level",
@@ -845,7 +987,11 @@ def _supported_facts(row: dict, value: dict) -> set[str]:
             raise CrosswalkError("State lacks a source-backed postal mapping")
 
     named = f"{row['label']} {row['slot']}"
-    performed = not _SOUGHT.search(named) and _asks_about_work_performed(row)
+    performed = (
+        not _SOUGHT.search(named)
+        and not _names_work_history(row)
+        and _asks_about_work_performed(row)
+    )
     supported = {item} if direct else set()
     for fact, claim in value["facts"].items():
         if claim != "establishes":

@@ -118,9 +118,9 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_e_unresolved_job_scope_question_b5:incorporation:V18097",
+      "row_id": "1990:head:universe_e_main_job:incorporation:V18097",
       "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b5",
+      "slot": "universe_e_main_job",
       "item": "incorporation",
       "variable": "V18097",
       "label": "B5 CORP/UNCORP BUS(HD-E)",
@@ -175,9 +175,9 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_e_unresolved_job_scope_question_b6:government_level:V18098",
+      "row_id": "1990:head:universe_e_main_job:government_level:V18098",
       "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b6",
+      "slot": "universe_e_main_job",
       "item": "government_level",
       "variable": "V18098",
       "label": "B6 WORK FOR GOVT? (HD-E)",
@@ -263,9 +263,9 @@
       "start": 912,
       "end": 914,
       "codebook_page": 110,
-      "question": "B9",
+      "question": "B9; B10",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "B9. What is your (HEAD'S) main occupation? What sort of work do you do?\nB10. What are your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "B9. What is your (HEAD'S) main occupation? What sort of work do you do?\nB10. What are your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "B9. What is your (HEAD'S) main occupation? What sort of work do you do?\nB10. What are your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -309,12 +309,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -531,9 +544,9 @@
       "start": 983,
       "end": 985,
       "codebook_page": 123,
-      "question": "B35",
+      "question": "B35; B36",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "B35. What was your (HEAD'S) occupation when you started working for that employer in\n1989? What sort of work did you do?\nB36. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "B35. What was your (HEAD'S) occupation when you started working for that employer in\n1989? What sort of work did you do?\nB36. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "B35. What was your (HEAD'S) occupation when you started working for that employer in\n1989? What sort of work did you do?\nB36. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -577,12 +590,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -657,9 +683,9 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_e_main_job_question_b43:employee_self_or_mixed:V18166",
+      "row_id": "1990:head:universe_e_other_employer:employee_self_or_mixed:V18166",
       "role": "head",
-      "slot": "universe_e_main_job_question_b43",
+      "slot": "universe_e_other_employer",
       "item": "employee_self_or_mixed",
       "variable": "V18166",
       "label": "B43 WORK SELF/OTR?(HD-E)",
@@ -714,9 +740,9 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_e_unresolved_job_scope_question_b44:incorporation:V18167",
+      "row_id": "1990:head:universe_e_other_employer:incorporation:V18167",
       "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b44",
+      "slot": "universe_e_other_employer",
       "item": "incorporation",
       "variable": "V18167",
       "label": "B44 CORP/UNCORP BUS(H-E)",
@@ -771,18 +797,97 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_e_other_employer:occupation:V18169",
+      "row_id": "1990:head:universe_e_other_employer:government_level:V18168",
       "role": "head",
       "slot": "universe_e_other_employer",
+      "item": "government_level",
+      "variable": "V18168",
+      "label": "B45 WRK GOV-OTR EMP? W-E",
+      "start": 1024,
+      "end": 1024,
+      "codebook_page": 131,
+      "question": "B45",
+      "frame": "psid_wave_1990_questionnaire_government_level",
+      "frame_text": "B45. Did you (HEAD) work for the federal, state, or local government, a private company, or what?",
+      "universe": "B45. Did you (HEAD) work for the federal, state, or local government, a private company, or what? The source label ends in W-E, which elsewhere marks the wife, but the printed question names the head and the inapplicable text cites the head's fields. The registry follows the question and keeps the label as printed.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: not working for money now (V18095=5); no other main-job employer during 1989 (V18151=5 or 9); worked for self only or also employed by someone else (V18166=2, 3 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "federal",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "state",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "local",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "private",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1990:head:universe_e_beginning_other_employer:occupation:V18169",
+      "role": "head",
+      "slot": "universe_e_beginning_other_employer",
       "item": "occupation",
       "variable": "V18169",
       "label": "B46-47 OCC OTR EMP (H-E)",
       "start": 1025,
       "end": 1027,
       "codebook_page": 131,
-      "question": "B46",
+      "question": "B46; B47",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "B46. What was your occupation when you first started working for them? What sort of work\ndid you do?\nB47. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "B46. What was your occupation when you first started working for them? What sort of work\ndid you do?\nB47. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "B46. What was your occupation when you first started working for them? What sort of work\ndid you do?\nB47. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -826,12 +931,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -1039,9 +1157,9 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_e_unresolved_job_scope_question_b83:government_level:V18201",
+      "row_id": "1990:head:universe_e_extra_job_1:government_level:V18201",
       "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b83",
+      "slot": "universe_e_extra_job_1",
       "item": "government_level",
       "variable": "V18201",
       "label": "B83 WORK FOR GOVT?(HD-E)",
@@ -1128,9 +1246,9 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_e_unresolved_job_scope_question_b83:employee_self_or_mixed:V18201",
+      "row_id": "1990:head:universe_e_extra_job_1:employee_self_or_mixed:V18201",
       "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b83",
+      "slot": "universe_e_extra_job_1",
       "item": "employee_self_or_mixed",
       "variable": "V18201",
       "label": "B83 WORK FOR GOVT?(HD-E)",
@@ -1222,9 +1340,9 @@
       "start": 1083,
       "end": 1085,
       "codebook_page": 142,
-      "question": "B84",
+      "question": "B84; B85",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "B84. What was your occupation? What sort of work did you do?\nB85. What were your most important activities or duties?-FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "B84. What was your occupation? What sort of work did you do?\nB85. What were your most important activities or duties?-FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "B84. What was your occupation? What sort of work did you do?\nB85. What were your most important activities or duties?-FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -1268,12 +1386,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -1481,6 +1612,180 @@
       ]
     },
     {
+      "row_id": "1990:head:universe_e_extra_job_2:government_level:V18224",
+      "role": "head",
+      "slot": "universe_e_extra_job_2",
+      "item": "government_level",
+      "variable": "V18224",
+      "label": "B95 WRK FOR GOV XJB2 H-E",
+      "start": 1119,
+      "end": 1119,
+      "codebook_page": 148,
+      "question": "B95",
+      "frame": "psid_wave_1990_questionnaire_government_level",
+      "frame_text": "B95. Did you (HEAD) work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "universe": "B95. Did you (HEAD) work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: not working for money now (V18095=5); no extra jobs (V18199=5 or 9); only one extra job (V18200=1)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "federal",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "state",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "local",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "private",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Self-employed",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "self_employed_no_government_level"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1990:head:universe_e_extra_job_2:employee_self_or_mixed:V18224",
+      "role": "head",
+      "slot": "universe_e_extra_job_2",
+      "item": "employee_self_or_mixed",
+      "variable": "V18224",
+      "label": "B95 WRK FOR GOV XJB2 H-E",
+      "start": 1119,
+      "end": 1119,
+      "codebook_page": 148,
+      "question": "B95",
+      "frame": "psid_wave_1990_questionnaire_employee_self_or_mixed",
+      "frame_text": "B95. Did you (HEAD) work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "universe": "B95. Did you (HEAD) work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: not working for money now (V18095=5); no extra jobs (V18199=5 or 9); only one extra job (V18200=1)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Self-employed",
+          "disposition": "substantive",
+          "meaning": "self",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
       "row_id": "1990:head:universe_e_extra_job_2:occupation:V18225",
       "role": "head",
       "slot": "universe_e_extra_job_2",
@@ -1490,9 +1795,9 @@
       "start": 1120,
       "end": 1122,
       "codebook_page": 149,
-      "question": "B96",
+      "question": "B96; B97",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "B96. What was your occupation? What sort of work did you do?\nB97. What were your most important activities or duties?-SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "B96. What was your occupation? What sort of work did you do?\nB97. What were your most important activities or duties?-SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "B96. What was your occupation? What sort of work did you do?\nB97. What were your most important activities or duties?-SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -1536,12 +1841,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -1758,9 +2076,9 @@
       "start": 1175,
       "end": 1177,
       "codebook_page": 161,
-      "question": "C9",
+      "question": "C9; C10",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "C9. What was your occupation on your last job? What sort of work did you do?\nC10. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "C9. What was your occupation on your last job? What sort of work did you do?\nC10. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "C9. What was your occupation on your last job? What sort of work did you do?\nC10. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -1804,12 +2122,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -2017,9 +2348,9 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_u_main_job:employee_self_or_mixed:V18264",
+      "row_id": "1990:head:universe_u_last_job:employee_self_or_mixed:V18264",
       "role": "head",
-      "slot": "universe_u_main_job",
+      "slot": "universe_u_last_job",
       "item": "employee_self_or_mixed",
       "variable": "V18264",
       "label": "C12 WRK SELF/OTR? (HD-U)",
@@ -2074,9 +2405,9 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_u_unresolved_job_scope_question_c13:incorporation:V18265",
+      "row_id": "1990:head:universe_u_last_job:incorporation:V18265",
       "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c13",
+      "slot": "universe_u_last_job",
       "item": "incorporation",
       "variable": "V18265",
       "label": "C13 CORP/UNCORP BUS(H-U)",
@@ -2131,9 +2462,9 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_u_unresolved_job_scope_question_c14:government_level:V18266",
+      "row_id": "1990:head:universe_u_last_job:government_level:V18266",
       "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c14",
+      "slot": "universe_u_last_job",
       "item": "government_level",
       "variable": "V18266",
       "label": "C14 WORK FOR GOVT? (H-U)",
@@ -2210,18 +2541,18 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_source_questionnaire_beginning_present_employer_question_c27:occupation:V18283",
+      "row_id": "1990:head:universe_source_questionnaire_beginning_last_employer:occupation:V18283",
       "role": "head",
-      "slot": "universe_source_questionnaire_beginning_present_employer_question_c27",
+      "slot": "universe_source_questionnaire_beginning_last_employer",
       "item": "occupation",
       "variable": "V18283",
       "label": "C27-28 BEG OCC LAST EMP-H",
       "start": 1210,
       "end": 1212,
       "codebook_page": 170,
-      "question": "C27",
+      "question": "C27; C28",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "C27. What was your (HEAD'S) occupation when you started working for that employer in\n1989? What sort of work did you do?\nC28. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "C27. What was your (HEAD'S) occupation when you started working for that employer in\n1989? What sort of work did you do?\nC28. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "C27. What was your (HEAD'S) occupation when you started working for that employer in\n1989? What sort of work did you do?\nC28. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -2265,12 +2596,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -2345,9 +2689,9 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_u_main_job_question_c35:employee_self_or_mixed:V18313",
+      "row_id": "1990:head:universe_u_other_employer:employee_self_or_mixed:V18313",
       "role": "head",
-      "slot": "universe_u_main_job_question_c35",
+      "slot": "universe_u_other_employer",
       "item": "employee_self_or_mixed",
       "variable": "V18313",
       "label": "C35 WORK SELF/OTR?(HD-U)",
@@ -2402,9 +2746,9 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_u_unresolved_job_scope_question_c36:incorporation:V18314",
+      "row_id": "1990:head:universe_u_other_employer:incorporation:V18314",
       "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c36",
+      "slot": "universe_u_other_employer",
       "item": "incorporation",
       "variable": "V18314",
       "label": "C36 CORP/UNCORP BUS(H-U)",
@@ -2459,18 +2803,97 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_u_other_employer:occupation:V18316",
+      "row_id": "1990:head:universe_u_other_employer:government_level:V18315",
       "role": "head",
       "slot": "universe_u_other_employer",
+      "item": "government_level",
+      "variable": "V18315",
+      "label": "C37 WRK GOV-OTR EMP? H-U",
+      "start": 1251,
+      "end": 1251,
+      "codebook_page": 179,
+      "question": "C37",
+      "frame": "psid_wave_1990_questionnaire_government_level",
+      "frame_text": "C37. Did you (HEAD) work for the federal, state, or local government, a private company, or what?",
+      "universe": "C37. Did you (HEAD) work for the federal, state, or local government, a private company, or what?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: working now or only temporarily laid off (V18093=1 or 2 or V18095=1); never worked (V18257=5 or 9); last worked before 1989 (V18259=01-88, 97-99); no other main- job employer during 1989 (V18298=5 or 9); worked for self only or also employed by someone else (V18313=2, 3 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "federal",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "state",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "local",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "private",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1990:head:universe_u_beginning_other_employer:occupation:V18316",
+      "role": "head",
+      "slot": "universe_u_beginning_other_employer",
       "item": "occupation",
       "variable": "V18316",
       "label": "C38-39 OCC OTR EMP (H-U)",
       "start": 1252,
       "end": 1254,
       "codebook_page": 180,
-      "question": "C38",
+      "question": "C38; C39",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "C38. What was your occupation when you first started working for them? What sort of work\ndid you do?\nC39. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "C38. What was your occupation when you first started working for them? What sort of work\ndid you do?\nC39. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "C38. What was your occupation when you first started working for them? What sort of work\ndid you do?\nC39. What were your most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -2514,12 +2937,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -2727,9 +3163,9 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_u_unresolved_job_scope_question_c75:government_level:V18348",
+      "row_id": "1990:head:universe_u_extra_job_1:government_level:V18348",
       "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c75",
+      "slot": "universe_u_extra_job_1",
       "item": "government_level",
       "variable": "V18348",
       "label": "C75 WORK FOR GOVT?(HD-U)",
@@ -2816,9 +3252,9 @@
       ]
     },
     {
-      "row_id": "1990:head:universe_u_unresolved_job_scope_question_c75:employee_self_or_mixed:V18348",
+      "row_id": "1990:head:universe_u_extra_job_1:employee_self_or_mixed:V18348",
       "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c75",
+      "slot": "universe_u_extra_job_1",
       "item": "employee_self_or_mixed",
       "variable": "V18348",
       "label": "C75 WORK FOR GOVT?(HD-U)",
@@ -2910,9 +3346,9 @@
       "start": 1310,
       "end": 1312,
       "codebook_page": 191,
-      "question": "C76",
+      "question": "C76; C77",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "C76. What was your occupation? What sort of work did you do?\nC77. What were your most important activities or duties?-FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "C76. What was your occupation? What sort of work did you do?\nC77. What were your most important activities or duties?-FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "C76. What was your occupation? What sort of work did you do?\nC77. What were your most important activities or duties?-FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -2956,12 +3392,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -3169,6 +3618,180 @@
       ]
     },
     {
+      "row_id": "1990:head:universe_u_extra_job_2:government_level:V18371",
+      "role": "head",
+      "slot": "universe_u_extra_job_2",
+      "item": "government_level",
+      "variable": "V18371",
+      "label": "C87 WRK FOR GOV XJB2 H-U",
+      "start": 1346,
+      "end": 1346,
+      "codebook_page": 199,
+      "question": "C87",
+      "frame": "psid_wave_1990_questionnaire_government_level",
+      "frame_text": "C87. Did you (HEAD) work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "universe": "C87. Did you (HEAD) work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: working now or only temporarily laid off (V18093=1 or 2 or V18095=1); never worked (V18257=5 or 9); last worked before 1989 (V18259=01-88, 97-99); no extra jobs (V18346=5 or 9); only one extra job (V18347=1)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "federal",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "state",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "local",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "private",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Self-employed",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "self_employed_no_government_level"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1990:head:universe_u_extra_job_2:employee_self_or_mixed:V18371",
+      "role": "head",
+      "slot": "universe_u_extra_job_2",
+      "item": "employee_self_or_mixed",
+      "variable": "V18371",
+      "label": "C87 WRK FOR GOV XJB2 H-U",
+      "start": 1346,
+      "end": 1346,
+      "codebook_page": 199,
+      "question": "C87",
+      "frame": "psid_wave_1990_questionnaire_employee_self_or_mixed",
+      "frame_text": "C87. Did you (HEAD) work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "universe": "C87. Did you (HEAD) work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: working now or only temporarily laid off (V18093=1 or 2 or V18095=1); never worked (V18257=5 or 9); last worked before 1989 (V18259=01-88, 97-99); no extra jobs (V18346=5 or 9); only one extra job (V18347=1)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Self-employed",
+          "disposition": "substantive",
+          "meaning": "self",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
       "row_id": "1990:head:universe_u_extra_job_2:occupation:V18372",
       "role": "head",
       "slot": "universe_u_extra_job_2",
@@ -3178,9 +3801,9 @@
       "start": 1347,
       "end": 1349,
       "codebook_page": 199,
-      "question": "C88",
+      "question": "C88; C89",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "C88. What was your occupation? What sort of work did you do?\nC89. What were your most important activities or duties?-SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "C88. What was your occupation? What sort of work did you do?\nC89. What were your most important activities or duties?-SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "C88. What was your occupation? What sort of work did you do?\nC89. What were your most important activities or duties?-SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -3224,12 +3847,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -3494,9 +4130,9 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_e_unresolved_job_scope_question_d5:incorporation:V18399",
+      "row_id": "1990:spouse:universe_e_main_job:incorporation:V18399",
       "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d5",
+      "slot": "universe_e_main_job",
       "item": "incorporation",
       "variable": "V18399",
       "label": "D5 CORP/UNCORP BUS(WF-E)",
@@ -3551,9 +4187,9 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_e_unresolved_job_scope_question_d6:government_level:V18400",
+      "row_id": "1990:spouse:universe_e_main_job:government_level:V18400",
       "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d6",
+      "slot": "universe_e_main_job",
       "item": "government_level",
       "variable": "V18400",
       "label": "D6 WORK FOR GOVT? (WF-E)",
@@ -3639,9 +4275,9 @@
       "start": 1393,
       "end": 1395,
       "codebook_page": 209,
-      "question": "D9",
+      "question": "D9; D10",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "D9. What is your (Wife's/\"WIFE's\") main occupation? What sort of work does she do? D10.\nWhat are her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "D9. What is your (Wife's/\"WIFE's\") main occupation? What sort of work does she do? D10.\nWhat are her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "D9. What is your (Wife's/\"WIFE's\") main occupation? What sort of work does she do? D10.\nWhat are her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -3685,12 +4321,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -3907,9 +4556,9 @@
       "start": 1464,
       "end": 1466,
       "codebook_page": 222,
-      "question": "D35",
+      "question": "D35; D36",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "D35. What was your (Wife's/\"WIFE'S\") occupation when she started working for that\nemployer in 1989? What sort of work did she do?\nD36. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "D35. What was your (Wife's/\"WIFE'S\") occupation when she started working for that\nemployer in 1989? What sort of work did she do?\nD36. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "D35. What was your (Wife's/\"WIFE'S\") occupation when she started working for that\nemployer in 1989? What sort of work did she do?\nD36. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -3953,12 +4602,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -4033,9 +4695,9 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_e_main_job_question_d43:employee_self_or_mixed:V18468",
+      "row_id": "1990:spouse:universe_e_other_employer:employee_self_or_mixed:V18468",
       "role": "spouse",
-      "slot": "universe_e_main_job_question_d43",
+      "slot": "universe_e_other_employer",
       "item": "employee_self_or_mixed",
       "variable": "V18468",
       "label": "D43 WORK SELF/OTR?(WF-E)",
@@ -4090,9 +4752,9 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_e_unresolved_job_scope_question_d44:incorporation:V18469",
+      "row_id": "1990:spouse:universe_e_other_employer:incorporation:V18469",
       "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d44",
+      "slot": "universe_e_other_employer",
       "item": "incorporation",
       "variable": "V18469",
       "label": "D44 CORP/UNCORP BUS(W-E)",
@@ -4147,18 +4809,97 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_e_other_employer:occupation:V18471",
+      "row_id": "1990:spouse:universe_e_other_employer:government_level:V18470",
       "role": "spouse",
       "slot": "universe_e_other_employer",
+      "item": "government_level",
+      "variable": "V18470",
+      "label": "D45 WRK GOV-OTR EMP? W-E",
+      "start": 1505,
+      "end": 1505,
+      "codebook_page": 231,
+      "question": "D45",
+      "frame": "psid_wave_1990_questionnaire_government_level",
+      "frame_text": "D45. Did she work for the federal, state, or local government, a private company, or what?",
+      "universe": "D45. Did she work for the federal, state, or local government, a private company, or what?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V18394=2 or 3); not working for money now (V18397=5); no other main-job employer during 1989 (V18453=5 or 9); worked for self only or also employed by someone else (V18468=2, 3 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "federal",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "state",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "local",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "private",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1990:spouse:universe_e_beginning_other_employer:occupation:V18471",
+      "role": "spouse",
+      "slot": "universe_e_beginning_other_employer",
       "item": "occupation",
       "variable": "V18471",
       "label": "D46-47 OCC OTR EMP (W-E)",
       "start": 1506,
       "end": 1508,
       "codebook_page": 232,
-      "question": "D46",
+      "question": "D46; D47",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "D46. What was her occupation when she first started working for them? What sort of work\ndid she do?\nD47. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "D46. What was her occupation when she first started working for them? What sort of work\ndid she do?\nD47. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "D46. What was her occupation when she first started working for them? What sort of work\ndid she do?\nD47. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -4202,12 +4943,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -4415,9 +5169,9 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_e_unresolved_job_scope_question_d83:government_level:V18503",
+      "row_id": "1990:spouse:universe_e_extra_job_1:government_level:V18503",
       "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d83",
+      "slot": "universe_e_extra_job_1",
       "item": "government_level",
       "variable": "V18503",
       "label": "D83 WORK FOR GOVT?(WF-E)",
@@ -4504,9 +5258,9 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_e_unresolved_job_scope_question_d83:employee_self_or_mixed:V18503",
+      "row_id": "1990:spouse:universe_e_extra_job_1:employee_self_or_mixed:V18503",
       "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d83",
+      "slot": "universe_e_extra_job_1",
       "item": "employee_self_or_mixed",
       "variable": "V18503",
       "label": "D83 WORK FOR GOVT?(WF-E)",
@@ -4598,9 +5352,9 @@
       "start": 1564,
       "end": 1566,
       "codebook_page": 242,
-      "question": "D84",
+      "question": "D84; D85",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "D84. What was her occupation? What sort of work did she do?\nD85. What were her most important activities or duties?-FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "D84. What was her occupation? What sort of work did she do?\nD85. What were her most important activities or duties?-FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "D84. What was her occupation? What sort of work did she do?\nD85. What were her most important activities or duties?-FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -4644,12 +5398,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -4857,6 +5624,180 @@
       ]
     },
     {
+      "row_id": "1990:spouse:universe_e_extra_job_2:government_level:V18526",
+      "role": "spouse",
+      "slot": "universe_e_extra_job_2",
+      "item": "government_level",
+      "variable": "V18526",
+      "label": "D95 WRK FOR GOV XJB2 W-E",
+      "start": 1600,
+      "end": 1600,
+      "codebook_page": 249,
+      "question": "D95",
+      "frame": "psid_wave_1990_questionnaire_government_level",
+      "frame_text": "D95. Did she work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "universe": "D95. Did she work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V18394=2 or 3); not working for money now (V18397=5); no extra jobs (V18501=5 or 9); only one extra job (V18502=1)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "federal",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "state",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "local",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "private",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Self-employed",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "self_employed_no_government_level"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1990:spouse:universe_e_extra_job_2:employee_self_or_mixed:V18526",
+      "role": "spouse",
+      "slot": "universe_e_extra_job_2",
+      "item": "employee_self_or_mixed",
+      "variable": "V18526",
+      "label": "D95 WRK FOR GOV XJB2 W-E",
+      "start": 1600,
+      "end": 1600,
+      "codebook_page": 249,
+      "question": "D95",
+      "frame": "psid_wave_1990_questionnaire_employee_self_or_mixed",
+      "frame_text": "D95. Did she work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "universe": "D95. Did she work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V18394=2 or 3); not working for money now (V18397=5); no extra jobs (V18501=5 or 9); only one extra job (V18502=1)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Self-employed",
+          "disposition": "substantive",
+          "meaning": "self",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
       "row_id": "1990:spouse:universe_e_extra_job_2:occupation:V18527",
       "role": "spouse",
       "slot": "universe_e_extra_job_2",
@@ -4866,9 +5807,9 @@
       "start": 1601,
       "end": 1603,
       "codebook_page": 250,
-      "question": "D96",
+      "question": "D96; D97",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "D96. What was her occupation? What sort of work did she do?\nD97. What were her most important activities or duties?-SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "D96. What was her occupation? What sort of work did she do?\nD97. What were her most important activities or duties?-SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "D96. What was her occupation? What sort of work did she do?\nD97. What were her most important activities or duties?-SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -4912,12 +5853,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -5134,9 +6088,9 @@
       "start": 1656,
       "end": 1658,
       "codebook_page": 262,
-      "question": "E9",
+      "question": "E9; E10",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "E9. What was her occupation on her last job? What sort of work did she do?\nE10. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "E9. What was her occupation on her last job? What sort of work did she do?\nE10. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "E9. What was her occupation on her last job? What sort of work did she do?\nE10. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -5180,12 +6134,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -5393,9 +6360,9 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_u_main_job:employee_self_or_mixed:V18566",
+      "row_id": "1990:spouse:universe_u_last_job:employee_self_or_mixed:V18566",
       "role": "spouse",
-      "slot": "universe_u_main_job",
+      "slot": "universe_u_last_job",
       "item": "employee_self_or_mixed",
       "variable": "V18566",
       "label": "E12 WRK SELF/OTR? (WF-U)",
@@ -5450,9 +6417,9 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_u_unresolved_job_scope_question_e13:incorporation:V18567",
+      "row_id": "1990:spouse:universe_u_last_job:incorporation:V18567",
       "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e13",
+      "slot": "universe_u_last_job",
       "item": "incorporation",
       "variable": "V18567",
       "label": "E13 CORP/UNCORP BUS(W-U)",
@@ -5507,9 +6474,9 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_u_unresolved_job_scope_question_e14:government_level:V18568",
+      "row_id": "1990:spouse:universe_u_last_job:government_level:V18568",
       "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e14",
+      "slot": "universe_u_last_job",
       "item": "government_level",
       "variable": "V18568",
       "label": "E14 WORK FOR GOVT? (W-U)",
@@ -5586,18 +6553,18 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_source_questionnaire_beginning_present_employer_question_e27:occupation:V18585",
+      "row_id": "1990:spouse:universe_source_questionnaire_beginning_last_employer:occupation:V18585",
       "role": "spouse",
-      "slot": "universe_source_questionnaire_beginning_present_employer_question_e27",
+      "slot": "universe_source_questionnaire_beginning_last_employer",
       "item": "occupation",
       "variable": "V18585",
       "label": "E27-28 BEG OCC LAST EMP-W",
       "start": 1691,
       "end": 1693,
       "codebook_page": 272,
-      "question": "E27",
+      "question": "E27; E28",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "E27. What was your (Wife's/\"WIFE'S\") occupation when she started working for that\nemployer in 1989? What sort of work did she do?\nE28. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "E27. What was your (Wife's/\"WIFE'S\") occupation when she started working for that\nemployer in 1989? What sort of work did she do?\nE28. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "E27. What was your (Wife's/\"WIFE'S\") occupation when she started working for that\nemployer in 1989? What sort of work did she do?\nE28. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -5641,12 +6608,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -5721,9 +6701,9 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_u_main_job_question_e35:employee_self_or_mixed:V18615",
+      "row_id": "1990:spouse:universe_u_other_employer:employee_self_or_mixed:V18615",
       "role": "spouse",
-      "slot": "universe_u_main_job_question_e35",
+      "slot": "universe_u_other_employer",
       "item": "employee_self_or_mixed",
       "variable": "V18615",
       "label": "E35 WORK SELF/OTR?(WF-U)",
@@ -5778,9 +6758,9 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_u_unresolved_job_scope_question_e36:incorporation:V18616",
+      "row_id": "1990:spouse:universe_u_other_employer:incorporation:V18616",
       "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e36",
+      "slot": "universe_u_other_employer",
       "item": "incorporation",
       "variable": "V18616",
       "label": "E36 CORP/UNCORP BUS(W-U)",
@@ -5835,18 +6815,97 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_u_other_employer:occupation:V18618",
+      "row_id": "1990:spouse:universe_u_other_employer:government_level:V18617",
       "role": "spouse",
       "slot": "universe_u_other_employer",
+      "item": "government_level",
+      "variable": "V18617",
+      "label": "E37 WRK GOV-OTR EMP? W-U",
+      "start": 1732,
+      "end": 1732,
+      "codebook_page": 282,
+      "question": "E37",
+      "frame": "psid_wave_1990_questionnaire_government_level",
+      "frame_text": "E37. Did she work for the federal, state, or local government, a private company, or what?",
+      "universe": "E37. Did she work for the federal, state, or local government, a private company, or what?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V18394=2 or 3); working now or only temporarily laid off (V18395=1 or 2 or V18397=1); never worked (V18559=5 or 9); last worked before 1989 (V18561=01-88, 97-99); no other main-job employer during 1989 (V18600=5 or 9); worked for self only or also employed by someone else (V18615=2, 3 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "federal",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "state",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "local",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "private",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1990:spouse:universe_u_beginning_other_employer:occupation:V18618",
+      "role": "spouse",
+      "slot": "universe_u_beginning_other_employer",
       "item": "occupation",
       "variable": "V18618",
       "label": "E38-39 OCC OTR EMP (W-U)",
       "start": 1733,
       "end": 1735,
       "codebook_page": 282,
-      "question": "E38",
+      "question": "E38; E39",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "E38. What was her occupation when she first started working for them? What sort of work\ndid she do?\nE39. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "E38. What was her occupation when she first started working for them? What sort of work\ndid she do?\nE39. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "E38. What was her occupation when she first started working for them? What sort of work\ndid she do?\nE39. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -5890,12 +6949,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -6103,9 +7175,9 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_u_unresolved_job_scope_question_e75:government_level:V18650",
+      "row_id": "1990:spouse:universe_u_extra_job_1:government_level:V18650",
       "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e75",
+      "slot": "universe_u_extra_job_1",
       "item": "government_level",
       "variable": "V18650",
       "label": "E75 WORK FOR GOVT?(WF-U)",
@@ -6192,9 +7264,9 @@
       ]
     },
     {
-      "row_id": "1990:spouse:universe_u_unresolved_job_scope_question_e75:employee_self_or_mixed:V18650",
+      "row_id": "1990:spouse:universe_u_extra_job_1:employee_self_or_mixed:V18650",
       "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e75",
+      "slot": "universe_u_extra_job_1",
       "item": "employee_self_or_mixed",
       "variable": "V18650",
       "label": "E75 WORK FOR GOVT?(WF-U)",
@@ -6286,9 +7358,9 @@
       "start": 1791,
       "end": 1793,
       "codebook_page": 294,
-      "question": "E76",
+      "question": "E76; E77",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "E76. What was her occupation? What sort of work did she do?\nE77. What were her most important activities or duties?-FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "E76. What was her occupation? What sort of work did she do?\nE77. What were her most important activities or duties?-FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "E76. What was her occupation? What sort of work did she do?\nE77. What were her most important activities or duties?-FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -6332,12 +7404,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -6545,6 +7630,180 @@
       ]
     },
     {
+      "row_id": "1990:spouse:universe_u_extra_job_2:government_level:V18673",
+      "role": "spouse",
+      "slot": "universe_u_extra_job_2",
+      "item": "government_level",
+      "variable": "V18673",
+      "label": "E87 WRK FOR GOV XJB2 W-U",
+      "start": 1827,
+      "end": 1827,
+      "codebook_page": 302,
+      "question": "E87",
+      "frame": "psid_wave_1990_questionnaire_government_level",
+      "frame_text": "E87. Did she work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "universe": "E87. Did she work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V18394=2 or 3); working now or only temporarily laid off (V18395=1 or 2 or V18397=1); never worked (V18559=5 or 9); last worked before 1989 (V18561=01-88, 97-99); no extra jobs (V18648=5 or 9); only one extra job (V18649=1)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "federal",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "state",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "local",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "private",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Self-employed",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "self_employed_no_government_level"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1990:spouse:universe_u_extra_job_2:employee_self_or_mixed:V18673",
+      "role": "spouse",
+      "slot": "universe_u_extra_job_2",
+      "item": "employee_self_or_mixed",
+      "variable": "V18673",
+      "label": "E87 WRK FOR GOV XJB2 W-U",
+      "start": 1827,
+      "end": 1827,
+      "codebook_page": 302,
+      "question": "E87",
+      "frame": "psid_wave_1990_questionnaire_employee_self_or_mixed",
+      "frame_text": "E87. Did she work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "universe": "E87. Did she work for the federal, state, or local government, a private company, or what?-SECOND EXTRA JOB",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife/\"Wife\" in FU (V18394=2 or 3); working now or only temporarily laid off (V18395=1 or 2 or V18397=1); never worked (V18559=5 or 9); last worked before 1989 (V18561=01-88, 97-99); no extra jobs (V18648=5 or 9); only one extra job (V18649=1)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "employee",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Self-employed",
+          "disposition": "substantive",
+          "meaning": "self",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
       "row_id": "1990:spouse:universe_u_extra_job_2:occupation:V18674",
       "role": "spouse",
       "slot": "universe_u_extra_job_2",
@@ -6554,9 +7813,9 @@
       "start": 1828,
       "end": 1830,
       "codebook_page": 302,
-      "question": "E88",
+      "question": "E88; E89",
       "frame": "census_1970_occupation_as_documented_in_wave_1990",
-      "frame_text": "E88. What was her occupation? What sort of work did she do?\nE89. What were her most important activities or duties?-SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "E88. What was her occupation? What sort of work did she do?\nE89. What were her most important activities or duties?-SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "E88. What was her occupation? What sort of work did she do?\nE89. What were her most important activities or duties?-SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupation issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census was used for this variable. Please refer to Appendix 2, Wave XIV\ndocumentation, for complete listings.",
       "values": [
         {
@@ -6600,12 +7859,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -6813,6 +8085,354 @@
       ]
     },
     {
+      "row_id": "1990:head:universe_source_questionnaire_farmer_checkpoint:occupation:V18701",
+      "role": "head",
+      "slot": "universe_source_questionnaire_farmer_checkpoint",
+      "item": "occupation",
+      "variable": "V18701",
+      "label": "G2 WHETHER HEAD FARMER",
+      "start": 1875,
+      "end": 1875,
+      "codebook_page": 311,
+      "question": "G2",
+      "frame": "psid_wave_1990_farmer_checkpoint",
+      "frame_text": "G2. INTERVIEWER CHECKPOINT\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "G2. INTERVIEWER CHECKPOINT",
+      "values": [
+        {
+          "code": "1",
+          "source_text": "Head is a farmer or rancher (V18101=801)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "5",
+          "source_text": "Head is not a farmer or rancher (V18101<>801)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1990:family:family_businesses:industry:V18704",
+      "role": "family",
+      "slot": "family_businesses",
+      "item": "industry",
+      "variable": "V18704",
+      "label": "G7 TYPE BUS HAVE INT IN",
+      "start": 1883,
+      "end": 1884,
+      "codebook_page": 312,
+      "question": "G7",
+      "frame": "psid_business_industry_2_digit_with_census_1970_comparables",
+      "frame_text": "G7. What kind of business was that? The values in parentheses to the right of the code descriptions represent the comparable three-digit code values from the 1970 Census industry code. See the note at V18102 for a full description of this volume.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "G7. What kind of business was that? The values in parentheses to the right of the code descriptions represent the comparable three-digit code values from the 1970 Census industry code. See the note at V18102 for a full description of this volume.",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: did not own a business (V18703=5 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "11",
+          "source_text": "Agriculture, Forestry and Fishing (A, 017-028)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "21",
+          "source_text": "Mining and Extraction (047-057)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "30",
+          "source_text": "Metal industries (139-169)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "31",
+          "source_text": "Machinery, including electrical (177-209)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "32",
+          "source_text": "Motor vehicles and other transportation equipment (219- 238)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "33",
+          "source_text": "Other durables (107-138, 239-259)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "34",
+          "source_text": "Durables, NA what",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "40",
+          "source_text": "Food and kindred products (268-298)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "41",
+          "source_text": "Tobacco manufacturing (299)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "42",
+          "source_text": "Textile mill products, apparel and other fabricated textile products, shoes (307-327; 389)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "43",
+          "source_text": "Paper and allied products (328-337)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "44",
+          "source_text": "Chemical and allied products, petroleum and coal products, rubber and miscellaneous plastic products (347- 387)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "45",
+          "source_text": "Other nondurables (388, 397)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "46",
+          "source_text": "Nondurables, NA what",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "49",
+          "source_text": "Manufacturing, NA whether durable or nondurable",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "51",
+          "source_text": "Construction (067-077, B)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "55",
+          "source_text": "Transportation (D, 407-429)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "railroad_covered_employer": "candidate_only"
+          }
+        },
+        {
+          "code": "56",
+          "source_text": "Communication (447-449)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "57",
+          "source_text": "Other Public Utilities (467-479)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "61",
+          "source_text": "Retail Trade (607-698)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "62",
+          "source_text": "Wholesale Trade (507-588)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "69",
+          "source_text": "Trade, NA whether wholesale or retail",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "71",
+          "source_text": "Finance, Insurance, and Real Estate (707-718)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "81",
+          "source_text": "Repair Service (757-759)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "82",
+          "source_text": "Business Services (727-749)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "83",
+          "source_text": "Personal Services (H, 769-798)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "84",
+          "source_text": "Amusement, Recreation and Related Services (807-809)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "85",
+          "source_text": "Printing, Publishing and Allied Services (338-389)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "86",
+          "source_text": "Medical and Dental and Health Services, whether public or private (828-848)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "87",
+          "source_text": "Educational Services, whether public or private (K, 857- 868)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "88",
+          "source_text": "Professional and Related Services other than medical or educational (849, 868-897)",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "91",
+          "source_text": "Armed Services",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
+        },
+        {
+          "code": "92",
+          "source_text": "Government, other than medical or educational services; NA whether other",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "99",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
       "row_id": "1990:family:family_businesses:incorporation:V18707",
       "role": "family",
       "slot": "family_businesses",
@@ -6954,7 +8574,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "8",
@@ -6962,7 +8584,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "9",
@@ -6973,7 +8597,9 @@
             "source_miscellaneous_substantive_category",
             "source_named_missing_or_unknown"
           ],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         }
       ]
     },
@@ -7031,12 +8657,6 @@
     {
       "role": "family",
       "slot": "family_businesses",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "family",
-      "slot": "family_businesses",
       "item": "occupation",
       "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
@@ -7114,15 +8734,33 @@
     },
     {
       "role": "head",
-      "slot": "universe_e_extra_job_1",
+      "slot": "universe_e_beginning_other_employer",
       "item": "government_level",
       "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
-      "slot": "universe_e_extra_job_1",
+      "slot": "universe_e_beginning_other_employer",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_beginning_other_employer",
       "item": "employee_self_or_mixed",
       "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_beginning_other_employer",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_e_beginning_other_employer",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
@@ -7135,18 +8773,6 @@
       "slot": "universe_e_extra_job_1",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_extra_job_2",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_extra_job_2",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
@@ -7163,68 +8789,14 @@
     {
       "role": "head",
       "slot": "universe_e_main_job",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_main_job",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_main_job",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
-      "slot": "universe_e_main_job_question_b43",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_main_job_question_b43",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_main_job_question_b43",
+      "slot": "universe_e_other_employer",
       "item": "occupation",
       "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_main_job_question_b43",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_main_job_question_b43",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_other_employer",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_other_employer",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_other_employer",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
@@ -7234,115 +8806,31 @@
     },
     {
       "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b44",
+      "slot": "universe_source_questionnaire_beginning_last_employer",
       "item": "government_level",
       "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b44",
+      "slot": "universe_source_questionnaire_beginning_last_employer",
       "item": "industry",
       "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b44",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b44",
+      "slot": "universe_source_questionnaire_beginning_last_employer",
       "item": "employee_self_or_mixed",
       "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b44",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b5",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b5",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b5",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b5",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b5",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b6",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b6",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b6",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b6",
+      "slot": "universe_source_questionnaire_beginning_last_employer",
       "item": "incorporation",
       "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b6",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b83",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b83",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b83",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_e_unresolved_job_scope_question_b83",
+      "slot": "universe_source_questionnaire_beginning_last_employer",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
@@ -7378,31 +8866,31 @@
     },
     {
       "role": "head",
-      "slot": "universe_source_questionnaire_beginning_present_employer_question_c27",
+      "slot": "universe_source_questionnaire_farmer_checkpoint",
       "item": "government_level",
       "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
-      "slot": "universe_source_questionnaire_beginning_present_employer_question_c27",
+      "slot": "universe_source_questionnaire_farmer_checkpoint",
       "item": "industry",
       "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
-      "slot": "universe_source_questionnaire_beginning_present_employer_question_c27",
+      "slot": "universe_source_questionnaire_farmer_checkpoint",
       "item": "employee_self_or_mixed",
       "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
-      "slot": "universe_source_questionnaire_beginning_present_employer_question_c27",
+      "slot": "universe_source_questionnaire_farmer_checkpoint",
       "item": "incorporation",
       "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
-      "slot": "universe_source_questionnaire_beginning_present_employer_question_c27",
+      "slot": "universe_source_questionnaire_farmer_checkpoint",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
@@ -7438,15 +8926,33 @@
     },
     {
       "role": "head",
-      "slot": "universe_u_extra_job_1",
+      "slot": "universe_u_beginning_other_employer",
       "item": "government_level",
       "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
-      "slot": "universe_u_extra_job_1",
+      "slot": "universe_u_beginning_other_employer",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_beginning_other_employer",
       "item": "employee_self_or_mixed",
       "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_beginning_other_employer",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_beginning_other_employer",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
@@ -7463,18 +8969,6 @@
     {
       "role": "head",
       "slot": "universe_u_extra_job_2",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_extra_job_2",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_extra_job_2",
       "item": "incorporation",
       "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
@@ -7487,236 +8981,50 @@
     {
       "role": "head",
       "slot": "universe_u_last_job",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_last_job",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_last_job",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_last_job",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_main_job",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_main_job",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_main_job",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_main_job",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_main_job",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_main_job_question_c35",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_main_job_question_c35",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_main_job_question_c35",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_main_job_question_c35",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_main_job_question_c35",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
       "slot": "universe_u_other_employer",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
       "slot": "universe_u_other_employer",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_other_employer",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_other_employer",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c13",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c13",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c13",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c13",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c13",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c14",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c14",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c14",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c14",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c14",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c36",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c36",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c36",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c36",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c36",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c75",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c75",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c75",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_u_unresolved_job_scope_question_c75",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_e_extra_job_1",
+      "slot": "universe_e_beginning_other_employer",
       "item": "government_level",
       "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_e_extra_job_1",
+      "slot": "universe_e_beginning_other_employer",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_beginning_other_employer",
       "item": "employee_self_or_mixed",
       "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_beginning_other_employer",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "universe_e_beginning_other_employer",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
@@ -7729,18 +9037,6 @@
       "slot": "universe_e_extra_job_1",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_extra_job_2",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_extra_job_2",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
@@ -7757,68 +9053,14 @@
     {
       "role": "spouse",
       "slot": "universe_e_main_job",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_main_job",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_main_job",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_e_main_job_question_d43",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_main_job_question_d43",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_main_job_question_d43",
+      "slot": "universe_e_other_employer",
       "item": "occupation",
       "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_main_job_question_d43",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_main_job_question_d43",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_other_employer",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_other_employer",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_other_employer",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
@@ -7828,115 +9070,31 @@
     },
     {
       "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d44",
+      "slot": "universe_source_questionnaire_beginning_last_employer",
       "item": "government_level",
       "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d44",
+      "slot": "universe_source_questionnaire_beginning_last_employer",
       "item": "industry",
       "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d44",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d44",
+      "slot": "universe_source_questionnaire_beginning_last_employer",
       "item": "employee_self_or_mixed",
       "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d44",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d5",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d5",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d5",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d5",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d5",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d6",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d6",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d6",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d6",
+      "slot": "universe_source_questionnaire_beginning_last_employer",
       "item": "incorporation",
       "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d6",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d83",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d83",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d83",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_e_unresolved_job_scope_question_d83",
+      "slot": "universe_source_questionnaire_beginning_last_employer",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
@@ -7972,45 +9130,33 @@
     },
     {
       "role": "spouse",
-      "slot": "universe_source_questionnaire_beginning_present_employer_question_e27",
+      "slot": "universe_u_beginning_other_employer",
       "item": "government_level",
       "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_source_questionnaire_beginning_present_employer_question_e27",
+      "slot": "universe_u_beginning_other_employer",
       "item": "industry",
       "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_source_questionnaire_beginning_present_employer_question_e27",
+      "slot": "universe_u_beginning_other_employer",
       "item": "employee_self_or_mixed",
       "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_source_questionnaire_beginning_present_employer_question_e27",
+      "slot": "universe_u_beginning_other_employer",
       "item": "incorporation",
       "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
-      "slot": "universe_source_questionnaire_beginning_present_employer_question_e27",
+      "slot": "universe_u_beginning_other_employer",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_extra_job_1",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_extra_job_1",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
@@ -8027,18 +9173,6 @@
     {
       "role": "spouse",
       "slot": "universe_u_extra_job_2",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_extra_job_2",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_extra_job_2",
       "item": "incorporation",
       "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
@@ -8051,222 +9185,18 @@
     {
       "role": "spouse",
       "slot": "universe_u_last_job",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_last_job",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_last_job",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_last_job",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_main_job",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_main_job",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_main_job",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_main_job",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_main_job",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_main_job_question_e35",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_main_job_question_e35",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_main_job_question_e35",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_main_job_question_e35",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_main_job_question_e35",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
       "slot": "universe_u_other_employer",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",
       "slot": "universe_u_other_employer",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_other_employer",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_other_employer",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e13",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e13",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e13",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e13",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e13",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e14",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e14",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e14",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e14",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e14",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e36",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e36",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e36",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e36",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e36",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e75",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e75",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e75",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_u_unresolved_job_scope_question_e75",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
@@ -8287,12 +9217,6 @@
       "slot": null,
       "item": "government_level",
       "statement": "No separate family government_level field was located in the pinned setup and codebook. This is a statement about those sources, not whether a questionnaire ever asked the item."
-    },
-    {
-      "role": "family",
-      "slot": null,
-      "item": "industry",
-      "statement": "No separate family industry field was located in the pinned setup and codebook. This is a statement about those sources, not whether a questionnaire ever asked the item."
     },
     {
       "role": "family",

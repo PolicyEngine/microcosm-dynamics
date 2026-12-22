@@ -302,7 +302,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "99",
@@ -324,9 +326,9 @@
       "start": 443,
       "end": 445,
       "codebook_page": 39,
-      "question": "D2",
+      "question": "D2; D3; E12; F4",
       "frame": "census_1970_occupation_as_documented_in_wave_1976",
-      "frame_text": "D2. What is your main occupation? (What sort of work do you do?)\nD3. Tell me a little more about what you do.\nE12. What sort of work did you do on your last job? (What was your occupation?)\nF4. What sort of work did you do when you worked? (What was your occupation?)\nThis version of occupation was coded retroactively using original PSID reports and the\nthree-digit 1970 Census occupation codes for a selected sample of PSID Heads and\nWives/\"Wives\":\n(a) Original sample Heads and Wives/\"Wives still living by\n1992 who reported main jobs in at least three waves\nduring the period 1968-1992, with at least one of those\nreports prior to 1980.\n(b) Additionally, original sample Heads and Wives/\"Wives\" who\nhad reported at least one main job between 1968 and 1980\nbut were known to have died by 1992.\nThe selection criteria did not include all Heads and Wives/\"Wives\"\nwho had worked between 1968 and 1980. Those who were still living\nbut had reported only one or two jobs during the period of interest\nwere excluded, as were all nonsample Heads and Wives/\"Wives\".\nTherefore not every Head or Wife/\"Wife\" has data for this variable.\nFor detailed information about the Retrospective Coding Project, please\nsee the document, 'A Panel Study of Income Dynamics: 1968-1980\nRetrospective Occupation-Industry Files Documentation', on our website.\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix V2, Wave XIV documentation,\nfor complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "D2. What is your main occupation? (What sort of work do you do?)\nD3. Tell me a little more about what you do.\nE12. What sort of work did you do on your last job? (What was your occupation?)\nF4. What sort of work did you do when you worked? (What was your occupation?)\nThis version of occupation was coded retroactively using original PSID reports and the\nthree-digit 1970 Census occupation codes for a selected sample of PSID Heads and\nWives/\"Wives\":\n(a) Original sample Heads and Wives/\"Wives still living by\n1992 who reported main jobs in at least three waves\nduring the period 1968-1992, with at least one of those\nreports prior to 1980.\n(b) Additionally, original sample Heads and Wives/\"Wives\" who\nhad reported at least one main job between 1968 and 1980\nbut were known to have died by 1992.\nThe selection criteria did not include all Heads and Wives/\"Wives\"\nwho had worked between 1968 and 1980. Those who were still living\nbut had reported only one or two jobs during the period of interest\nwere excluded, as were all nonsample Heads and Wives/\"Wives\".\nTherefore not every Head or Wife/\"Wife\" has data for this variable.\nFor detailed information about the Retrospective Coding Project, please\nsee the document, 'A Panel Study of Income Dynamics: 1968-1980\nRetrospective Occupation-Industry Files Documentation', on our website.\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix V2, Wave XIV documentation,\nfor complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "D2. What is your main occupation? (What sort of work do you do?)\nD3. Tell me a little more about what you do.\nE12. What sort of work did you do on your last job? (What was your occupation?)\nF4. What sort of work did you do when you worked? (What was your occupation?)\nThis version of occupation was coded retroactively using original PSID reports and the\nthree-digit 1970 Census occupation codes for a selected sample of PSID Heads and\nWives/\"Wives\":\n(a) Original sample Heads and Wives/\"Wives still living by\n1992 who reported main jobs in at least three waves\nduring the period 1968-1992, with at least one of those\nreports prior to 1980.\n(b) Additionally, original sample Heads and Wives/\"Wives\" who\nhad reported at least one main job between 1968 and 1980\nbut were known to have died by 1992.\nThe selection criteria did not include all Heads and Wives/\"Wives\"\nwho had worked between 1968 and 1980. Those who were still living\nbut had reported only one or two jobs during the period of interest\nwere excluded, as were all nonsample Heads and Wives/\"Wives\".\nTherefore not every Head or Wife/\"Wife\" has data for this variable.\nFor detailed information about the Retrospective Coding Project, please\nsee the document, 'A Panel Study of Income Dynamics: 1968-1980\nRetrospective Occupation-Industry Files Documentation', on our website.\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix V2, Wave XIV documentation,\nfor complete listings.",
       "values": [
         {
@@ -370,12 +372,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsmen and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsmen and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -450,9 +465,9 @@
       ]
     },
     {
-      "row_id": "1976:head:universe_source_questionnaire_unresolved_job_scope_question_d4:industry:V4460",
+      "row_id": "1976:head:universe_source_questionnaire_main_job:industry:V4460",
       "role": "head",
-      "slot": "universe_source_questionnaire_unresolved_job_scope_question_d4",
+      "slot": "universe_source_questionnaire_main_job",
       "item": "industry",
       "variable": "V4460",
       "label": "HEAD INDUSTRY         D4",
@@ -732,7 +747,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -762,7 +779,7 @@
       "start": 448,
       "end": 450,
       "codebook_page": 41,
-      "question": "D4",
+      "question": "D4; E13; F5",
       "frame": "census_1970_industry_as_documented_in_wave_1976",
       "frame_text": "D4. What kind of business is that in?\nE13. What kind of business was that in?\nF5. What kind of business was that in?\nThis version of industry was coded retroactively using original PSID reports and the\nthree-digit 1970 Census industry codes for a selected\nsample of PSID Heads and Wives/\"Wives\":\n(a) Original sample Heads and Wives/\"Wives still living by\n1992 who reported main jobs in at least three waves\nduring the period 1968-1992, with at least one of those\nreports prior to 1980.\n(b) Additionally, original sample Heads and Wives/\"Wives\" who\nhad reported at least one main job between 1968 and 1980\nbut were known to have died by 1992.\nThe selection criteria did not include all Heads and Wives/\"Wives\"\nwho had worked between 1968 and 1980. Those who were still living\nbut had reported only one or two jobs during the period of interest\nwere excluded, as were all nonsample Heads and Wives/\"Wives\".\nTherefore not every Head or Wife/\"Wife\" has data for this variable.\nFor detailed information about the Retrospective Coding Project, please\nsee the document, 'A Panel Study of Income Dynamics: 1968-1980\nRetrospective Occupation-Industry Files Documentation', on our website.\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix V2, Wave XIV documentation,\nfor complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
       "universe": "D4. What kind of business is that in?\nE13. What kind of business was that in?\nF5. What kind of business was that in?\nThis version of industry was coded retroactively using original PSID reports and the\nthree-digit 1970 Census industry codes for a selected\nsample of PSID Heads and Wives/\"Wives\":\n(a) Original sample Heads and Wives/\"Wives still living by\n1992 who reported main jobs in at least three waves\nduring the period 1968-1992, with at least one of those\nreports prior to 1980.\n(b) Additionally, original sample Heads and Wives/\"Wives\" who\nhad reported at least one main job between 1968 and 1980\nbut were known to have died by 1992.\nThe selection criteria did not include all Heads and Wives/\"Wives\"\nwho had worked between 1968 and 1980. Those who were still living\nbut had reported only one or two jobs during the period of interest\nwere excluded, as were all nonsample Heads and Wives/\"Wives\".\nTherefore not every Head or Wife/\"Wife\" has data for this variable.\nFor detailed information about the Retrospective Coding Project, please\nsee the document, 'A Panel Study of Income Dynamics: 1968-1980\nRetrospective Occupation-Industry Files Documentation', on our website.\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix V2, Wave XIV documentation,\nfor complete listings.",
@@ -1404,7 +1421,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "99",
@@ -1658,7 +1677,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "99",
@@ -1912,7 +1933,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "99",
@@ -2207,7 +2230,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -2469,7 +2494,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "99",
@@ -2764,7 +2791,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -3026,7 +3055,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "99",
@@ -3050,7 +3081,7 @@
       "codebook_page": 89,
       "question": "G3",
       "frame": "census_1970_occupation_as_documented_in_wave_1976",
-      "frame_text": "G3. What sort of work did she do?\nThis version of occupation was coded retroactively using original PSID reports and the\nthree-digit 1970 Census occupation codes for a selected sample of PSID Heads and\nWives/\"Wives\":\n(a) Original sample Heads and Wives/\"Wives still living by\n1992 who reported main jobs in at least three waves\nduring the period 1968-1992, with at least one of those\nreports prior to 1980.\n(b) Additionally, original sample Heads and Wives/\"Wives\" who\nhad reported at least one main job between 1968 and 1980\nbut were known to have died by 1992.\nThe selection criteria did not include all Heads and Wives/\"Wives\"\nwho had worked between 1968 and 1980. Those who were still living\nbut had reported only one or two jobs during the period of interest\nwere excluded, as were all nonsample Heads and Wives/\"Wives\".\nTherefore not every Head or Wife/\"Wife\" has data for this variable.\nFor detailed information about the Retrospective Coding Project, please\nsee the document, 'A Panel Study of Income Dynamics: 1968-1980\nRetrospective Occupation-Industry Files Documentation', on our website.\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix V2, Wave XIV documentation,\nfor complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "frame_text": "G3. What sort of work did she do?\nThis version of occupation was coded retroactively using original PSID reports and the\nthree-digit 1970 Census occupation codes for a selected sample of PSID Heads and\nWives/\"Wives\":\n(a) Original sample Heads and Wives/\"Wives still living by\n1992 who reported main jobs in at least three waves\nduring the period 1968-1992, with at least one of those\nreports prior to 1980.\n(b) Additionally, original sample Heads and Wives/\"Wives\" who\nhad reported at least one main job between 1968 and 1980\nbut were known to have died by 1992.\nThe selection criteria did not include all Heads and Wives/\"Wives\"\nwho had worked between 1968 and 1980. Those who were still living\nbut had reported only one or two jobs during the period of interest\nwere excluded, as were all nonsample Heads and Wives/\"Wives\".\nTherefore not every Head or Wife/\"Wife\" has data for this variable.\nFor detailed information about the Retrospective Coding Project, please\nsee the document, 'A Panel Study of Income Dynamics: 1968-1980\nRetrospective Occupation-Industry Files Documentation', on our website.\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix V2, Wave XIV documentation,\nfor complete listings.\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "G3. What sort of work did she do?\nThis version of occupation was coded retroactively using original PSID reports and the\nthree-digit 1970 Census occupation codes for a selected sample of PSID Heads and\nWives/\"Wives\":\n(a) Original sample Heads and Wives/\"Wives still living by\n1992 who reported main jobs in at least three waves\nduring the period 1968-1992, with at least one of those\nreports prior to 1980.\n(b) Additionally, original sample Heads and Wives/\"Wives\" who\nhad reported at least one main job between 1968 and 1980\nbut were known to have died by 1992.\nThe selection criteria did not include all Heads and Wives/\"Wives\"\nwho had worked between 1968 and 1980. Those who were still living\nbut had reported only one or two jobs during the period of interest\nwere excluded, as were all nonsample Heads and Wives/\"Wives\".\nTherefore not every Head or Wife/\"Wife\" has data for this variable.\nFor detailed information about the Retrospective Coding Project, please\nsee the document, 'A Panel Study of Income Dynamics: 1968-1980\nRetrospective Occupation-Industry Files Documentation', on our website.\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of the\nCensus was used for this variable. Please refer to Appendix V2, Wave XIV documentation,\nfor complete listings.",
       "values": [
         {
@@ -3094,12 +3125,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsmen and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsmen and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -3456,7 +3500,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -3671,6 +3717,112 @@
           "meaning": "missing",
           "alternatives": [],
           "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1976:head:universe_source_questionnaire_first_job_as_labeled:occupation:V4664",
+      "role": "head",
+      "slot": "universe_source_questionnaire_first_job_as_labeled",
+      "item": "occupation",
+      "variable": "V4664",
+      "label": "FIRST REGULAR JOB HD  K4",
+      "start": 763,
+      "end": 763,
+      "codebook_page": 109,
+      "question": "K4",
+      "frame": "psid_wave_1976_occupation_1_digit_printed_groups",
+      "frame_text": "K4. Thinking of your first full-time regular job, what did you do?\nOnly the printed wave categories are adjudicated. A finer code listing or referenced Appendix is an open source question; no outside crosswalk is applied.",
+      "universe": "K4. Thinking of your first full-time regular job, what did you do?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: never worked",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Professionals, technical and kindred workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Managers, officials and proprietors",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Self-employed businessmen",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Clerical and sales workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Craftsmen, foremen, and kindred workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "6",
+          "source_text": "Operatives and kindred workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Laborers and service workers, farm laborers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "8",
+          "source_text": "Farmers and farm managers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "9",
+          "source_text": "Miscellaneous (armed services, protective workers); NA; DK",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "source_miscellaneous_substantive_category",
+            "source_named_missing_or_unknown"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         }
       ]
     },
@@ -3916,7 +4068,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "99",
@@ -3929,9 +4083,9 @@
       ]
     },
     {
-      "row_id": "1976:spouse:universe_source_questionnaire_unresolved_job_scope_question_d4:industry:V4843",
+      "row_id": "1976:spouse:universe_source_questionnaire_main_job:industry:V4843",
       "role": "spouse",
-      "slot": "universe_source_questionnaire_unresolved_job_scope_question_d4",
+      "slot": "universe_source_questionnaire_main_job",
       "item": "industry",
       "variable": "V4843",
       "label": "INDUSTRY(E)-WF        D4",
@@ -4211,7 +4365,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -4750,7 +4906,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "99",
@@ -5004,7 +5162,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "99",
@@ -5258,7 +5418,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "99",
@@ -5553,7 +5715,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -5815,7 +5979,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "99",
@@ -6110,7 +6276,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -6345,7 +6513,7 @@
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {
-            "agricultural_service": "establishes"
+            "agricultural_service": "candidate_only"
           }
         },
         {
@@ -6355,7 +6523,7 @@
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {
-            "domestic_service": "establishes"
+            "domestic_service": "candidate_only"
           }
         },
         {
@@ -6372,7 +6540,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
         },
         {
           "code": "99",
@@ -6472,6 +6642,36 @@
     },
     {
       "role": "head",
+      "slot": "universe_source_questionnaire_first_job_as_labeled",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_source_questionnaire_first_job_as_labeled",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_source_questionnaire_first_job_as_labeled",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_source_questionnaire_first_job_as_labeled",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_source_questionnaire_first_job_as_labeled",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
       "slot": "universe_source_questionnaire_job_sought",
       "item": "government_level",
       "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
@@ -6529,12 +6729,6 @@
       "slot": "universe_source_questionnaire_main_job",
       "item": "government_level",
       "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_source_questionnaire_main_job",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
@@ -6641,36 +6835,6 @@
     {
       "role": "head",
       "slot": "universe_source_questionnaire_unresolved_job_scope_question_d19",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_source_questionnaire_unresolved_job_scope_question_d4",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_source_questionnaire_unresolved_job_scope_question_d4",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_source_questionnaire_unresolved_job_scope_question_d4",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_source_questionnaire_unresolved_job_scope_question_d4",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_source_questionnaire_unresolved_job_scope_question_d4",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
@@ -7001,12 +7165,6 @@
     {
       "role": "spouse",
       "slot": "universe_source_questionnaire_main_job",
-      "item": "industry",
-      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_source_questionnaire_main_job",
       "item": "employee_self_or_mixed",
       "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
@@ -7049,36 +7207,6 @@
     {
       "role": "spouse",
       "slot": "universe_source_questionnaire_unresolved_job_scope_question_d19",
-      "item": "state_of_residence",
-      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_source_questionnaire_unresolved_job_scope_question_d4",
-      "item": "government_level",
-      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_source_questionnaire_unresolved_job_scope_question_d4",
-      "item": "occupation",
-      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_source_questionnaire_unresolved_job_scope_question_d4",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_source_questionnaire_unresolved_job_scope_question_d4",
-      "item": "incorporation",
-      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_source_questionnaire_unresolved_job_scope_question_d4",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },

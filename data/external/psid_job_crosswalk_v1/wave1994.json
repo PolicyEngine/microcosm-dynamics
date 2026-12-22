@@ -42,7 +42,10 @@
           "source_text": "Both someone else and self",
           "disposition": "substantive",
           "meaning": "both",
-          "alternatives": [],
+          "alternatives": [
+            "one_job_as_employee_and_self",
+            "two_separate_jobs"
+          ],
           "facts": {}
         },
         {
@@ -81,6 +84,66 @@
       "frame": "wave_questionnaire_employee_self_or_mixed",
       "frame_text": "B4. On your main job, are you (HEAD) self-employed, are you employed by someone else, or\nwhat?",
       "universe": "B4. On your main job, are you (HEAD) self-employed, are you employed by someone else, or\nwhat?"
+    },
+    {
+      "row_id": "1994:ER2075:employee_self_or_mixed",
+      "role": "head",
+      "slot": "head_employed_main_clarification_a",
+      "item": "employee_self_or_mixed",
+      "variable": "ER2075",
+      "label": "B4A ONE JOB OR TWO(HD-E)",
+      "start": 175,
+      "end": 175,
+      "codebook_page": 25,
+      "question": "B4a",
+      "values": [
+        {
+          "code": "1",
+          "source_text": "One job",
+          "disposition": "substantive",
+          "meaning": "both",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Two jobs",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "employee",
+            "self"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; refused",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "0",
+          "source_text": "Inap.: not working for money now; employed by someone else only or self-employed only",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        }
+      ],
+      "frame": "wave_questionnaire_employee_self_or_mixed",
+      "frame_text": "B4a. By that do you mean you have one job, and are employed by both someone else and yourself? Or two separate jobs, one for someone else and another which is self- employment?",
+      "universe": "B4a. By that do you mean you have one job, and are employed by both someone else and yourself? Or two separate jobs, one for someone else and another which is self- employment?"
     },
     {
       "row_id": "1994:ER2076:employee_self_or_mixed",
@@ -1277,7 +1340,10 @@
           "source_text": "Both someone else and self",
           "disposition": "substantive",
           "meaning": "both",
-          "alternatives": [],
+          "alternatives": [
+            "one_job_as_employee_and_self",
+            "two_separate_jobs"
+          ],
           "facts": {}
         },
         {
@@ -1316,6 +1382,66 @@
       "frame": "wave_questionnaire_employee_self_or_mixed",
       "frame_text": "C12. On this main job, were you (HEAD) self-employed, were you employed by someone else,\nor what?",
       "universe": "C12. On this main job, were you (HEAD) self-employed, were you employed by someone else,\nor what?"
+    },
+    {
+      "row_id": "1994:ER2342:employee_self_or_mixed",
+      "role": "head",
+      "slot": "head_not_employed_main_clarification_a",
+      "item": "employee_self_or_mixed",
+      "variable": "ER2342",
+      "label": "C12A ONE JOB OR TWO(HD-U",
+      "start": 697,
+      "end": 697,
+      "codebook_page": 103,
+      "question": "C12a",
+      "values": [
+        {
+          "code": "1",
+          "source_text": "One job",
+          "disposition": "substantive",
+          "meaning": "both",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Two jobs",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "employee",
+            "self"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; refused",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "0",
+          "source_text": "Inap.: working now or only temporarily laid off; never worked; last worked before 1993; was employed by someone else only or self-employed only",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        }
+      ],
+      "frame": "wave_questionnaire_employee_self_or_mixed",
+      "frame_text": "C12a. By that do you mean you had one job, and were employed by both someone else and yourself? Or two separate jobs, one for someone else and another which was self-employed?",
+      "universe": "C12a. By that do you mean you had one job, and were employed by both someone else and yourself? Or two separate jobs, one for someone else and another which was self-employed?"
     },
     {
       "row_id": "1994:ER2343:employee_self_or_mixed",
@@ -1639,6 +1765,93 @@
       "frame": "wave_questionnaire_incorporation",
       "frame_text": "C36. Was that an unincorporated business or a corporation?",
       "universe": "C36. Was that an unincorporated business or a corporation?"
+    },
+    {
+      "row_id": "1994:ER2392:government_level",
+      "role": "head",
+      "slot": "head_not_employed_other_employer",
+      "item": "government_level",
+      "variable": "ER2392",
+      "label": "C37 WRK GOV-OTH EMP H-U",
+      "start": 768,
+      "end": 768,
+      "codebook_page": 120,
+      "question": "C37",
+      "values": [
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "federal",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "state",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "local",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "private",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; refused",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "0",
+          "source_text": "Inap.: working now or only temporarily laid off; never worked; last worked before 1993; no other main-job employer during 1993; worked for self only or for both someone else and self",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        }
+      ],
+      "frame": "wave_questionnaire_government_level",
+      "frame_text": "C37. Did you (HEAD) work for the federal, state, or local government, a private company, or what?",
+      "universe": "C37. Did you (HEAD) work for the federal, state, or local government, a private company, or what?"
     },
     {
       "row_id": "1994:ER2474:government_level",
@@ -2023,7 +2236,7 @@
     {
       "row_id": "1994:ER2518:government_level",
       "role": "head",
-      "slot": "unresolved_extra_job_slot_ER2518",
+      "slot": "head_not_employed_extra_job_3",
       "item": "government_level",
       "variable": "ER2518",
       "label": "C87 WORK FOR GOVT?",
@@ -2114,13 +2327,13 @@
         }
       ],
       "frame": "wave_questionnaire_government_level",
-      "frame_text": "C87. Did you (HEAD) work for the federal, state, or local government, a private company,\nor what?--THIRD EXTRA JOB\nSlot remains unresolved between named source alternatives: repeated_question_label versus extra_job_occurrence_3. The source label and its inapplicable universe are preserved.",
-      "universe": "C87. Did you (HEAD) work for the federal, state, or local government, a private company,\nor what?--THIRD EXTRA JOB\nSlot remains unresolved between named source alternatives: repeated_question_label versus extra_job_occurrence_3. The source label and its inapplicable universe are preserved."
+      "frame_text": "C87. Did you (HEAD) work for the federal, state, or local government, a private company,\nor what?--THIRD EXTRA JOB",
+      "universe": "C87. Did you (HEAD) work for the federal, state, or local government, a private company,\nor what?--THIRD EXTRA JOB"
     },
     {
       "row_id": "1994:ER2518:employee_self_or_mixed",
       "role": "head",
-      "slot": "unresolved_extra_job_slot_ER2518",
+      "slot": "head_not_employed_extra_job_3",
       "item": "employee_self_or_mixed",
       "variable": "ER2518",
       "label": "C87 WORK FOR GOVT?",
@@ -2207,8 +2420,8 @@
         }
       ],
       "frame": "wave_questionnaire_employee_self_or_mixed",
-      "frame_text": "C87. Did you (HEAD) work for the federal, state, or local government, a private company,\nor what?--THIRD EXTRA JOB\nSlot remains unresolved between named source alternatives: repeated_question_label versus extra_job_occurrence_3. The source label and its inapplicable universe are preserved.",
-      "universe": "C87. Did you (HEAD) work for the federal, state, or local government, a private company,\nor what?--THIRD EXTRA JOB\nSlot remains unresolved between named source alternatives: repeated_question_label versus extra_job_occurrence_3. The source label and its inapplicable universe are preserved."
+      "frame_text": "C87. Did you (HEAD) work for the federal, state, or local government, a private company,\nor what?--THIRD EXTRA JOB",
+      "universe": "C87. Did you (HEAD) work for the federal, state, or local government, a private company,\nor what?--THIRD EXTRA JOB"
     },
     {
       "row_id": "1994:ER2540:government_level",
@@ -2425,7 +2638,10 @@
           "source_text": "Both someone else and self",
           "disposition": "substantive",
           "meaning": "both",
-          "alternatives": [],
+          "alternatives": [
+            "one_job_as_employee_and_self",
+            "two_separate_jobs"
+          ],
           "facts": {}
         },
         {
@@ -2464,6 +2680,66 @@
       "frame": "wave_questionnaire_employee_self_or_mixed",
       "frame_text": "D4. On her main job, is your (wife/\"WIFE\") self-employed, is she employed by someone else,\nor what?",
       "universe": "D4. On her main job, is your (wife/\"WIFE\") self-employed, is she employed by someone else,\nor what?"
+    },
+    {
+      "row_id": "1994:ER2569:employee_self_or_mixed",
+      "role": "spouse",
+      "slot": "spouse_employed_main_clarification_a",
+      "item": "employee_self_or_mixed",
+      "variable": "ER2569",
+      "label": "D4A ONE JOB OR TWO(WF-E)",
+      "start": 1137,
+      "end": 1137,
+      "codebook_page": 173,
+      "question": "D4a",
+      "values": [
+        {
+          "code": "1",
+          "source_text": "One job",
+          "disposition": "substantive",
+          "meaning": "both",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Two jobs",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "employee",
+            "self"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; refused",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "0",
+          "source_text": "Inap.: no wife/\"wife\" in FU; not working for money now; employed by someone else only or self-employed only",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        }
+      ],
+      "frame": "wave_questionnaire_employee_self_or_mixed",
+      "frame_text": "D4a. By that do you mean she has one job, and is employed both by someone and herself? Or two separate jobs, one for someone else and another which is self-employment?",
+      "universe": "D4a. By that do you mean she has one job, and is employed both by someone and herself? Or two separate jobs, one for someone else and another which is self-employment?"
     },
     {
       "row_id": "1994:ER2570:employee_self_or_mixed",
@@ -3660,7 +3936,10 @@
           "source_text": "Both someone else and self",
           "disposition": "substantive",
           "meaning": "both",
-          "alternatives": [],
+          "alternatives": [
+            "one_job_as_employee_and_self",
+            "two_separate_jobs"
+          ],
           "facts": {}
         },
         {
@@ -3699,6 +3978,66 @@
       "frame": "wave_questionnaire_employee_self_or_mixed",
       "frame_text": "E12. On this main job, was your (wife/\"WIFE\") self-employed, was she employed by someone\nelse, or what?",
       "universe": "E12. On this main job, was your (wife/\"WIFE\") self-employed, was she employed by someone\nelse, or what?"
+    },
+    {
+      "row_id": "1994:ER2836:employee_self_or_mixed",
+      "role": "spouse",
+      "slot": "spouse_not_employed_main_clarification_a",
+      "item": "employee_self_or_mixed",
+      "variable": "ER2836",
+      "label": "E12A ONEJOBOR TWO (WF-U)",
+      "start": 1657,
+      "end": 1657,
+      "codebook_page": 252,
+      "question": "E12a",
+      "values": [
+        {
+          "code": "1",
+          "source_text": "One job",
+          "disposition": "substantive",
+          "meaning": "both",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Two jobs",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "employee",
+            "self"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; refused",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "0",
+          "source_text": "Inap.: no wife/\"wife\" in FU; working now or only temporarily laid off; never worked; last worked before 1993; was employed by someone else only or self-employed only",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        }
+      ],
+      "frame": "wave_questionnaire_employee_self_or_mixed",
+      "frame_text": "E12a. By that do you mean she had one job, and was employed by both someone else and herself? Or two separate jobs, one for someone else and another which was self- employment?",
+      "universe": "E12a. By that do you mean she had one job, and was employed by both someone else and herself? Or two separate jobs, one for someone else and another which was self- employment?"
     },
     {
       "row_id": "1994:ER2837:employee_self_or_mixed",
@@ -4022,6 +4361,93 @@
       "frame": "wave_questionnaire_incorporation",
       "frame_text": "E36. Was that an unincorporated business or a corporation?",
       "universe": "E36. Was that an unincorporated business or a corporation?"
+    },
+    {
+      "row_id": "1994:ER2886:government_level",
+      "role": "spouse",
+      "slot": "spouse_not_employed_other_employer",
+      "item": "government_level",
+      "variable": "ER2886",
+      "label": "E37 WRK GOV-OTH EMP W-U",
+      "start": 1728,
+      "end": 1728,
+      "codebook_page": 269,
+      "question": "E37",
+      "values": [
+        {
+          "code": "1",
+          "source_text": "Federal government",
+          "disposition": "substantive",
+          "meaning": "federal",
+          "alternatives": [],
+          "facts": {
+            "federal_service": "establishes"
+          }
+        },
+        {
+          "code": "2",
+          "source_text": "State government",
+          "disposition": "substantive",
+          "meaning": "state",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Local government; public school system",
+          "disposition": "substantive",
+          "meaning": "local",
+          "alternatives": [],
+          "facts": {
+            "employer_school_nexus": "candidate_only"
+          }
+        },
+        {
+          "code": "4",
+          "source_text": "Private company; non-government",
+          "disposition": "substantive",
+          "meaning": "private",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_other_category"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; refused",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "0",
+          "source_text": "Inap.: no wife/\"wife\" in FU; working now or only temporarily laid off; never worked; last worked before 1993; no other main-job employer during 1993; worked for self only or for both someone else and self",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        }
+      ],
+      "frame": "wave_questionnaire_government_level",
+      "frame_text": "E37. Did she work for the federal, state, or local government, a private company, or what?",
+      "universe": "E37. Did she work for the federal, state, or local government, a private company, or what?"
     },
     {
       "row_id": "1994:ER2967:government_level",
@@ -4406,7 +4832,7 @@
     {
       "row_id": "1994:ER3011:government_level",
       "role": "spouse",
-      "slot": "unresolved_extra_job_slot_ER3011",
+      "slot": "spouse_not_employed_extra_job_3",
       "item": "government_level",
       "variable": "ER3011",
       "label": "E87 WORK FOR GOVT?",
@@ -4497,13 +4923,13 @@
         }
       ],
       "frame": "wave_questionnaire_government_level",
-      "frame_text": "E87. Did she work for the federal, state, or local government, a private company, or\nwhat?--THIRD EXTRA JOB\nSlot remains unresolved between named source alternatives: repeated_question_label versus extra_job_occurrence_3. The source label and its inapplicable universe are preserved.",
-      "universe": "E87. Did she work for the federal, state, or local government, a private company, or\nwhat?--THIRD EXTRA JOB\nSlot remains unresolved between named source alternatives: repeated_question_label versus extra_job_occurrence_3. The source label and its inapplicable universe are preserved."
+      "frame_text": "E87. Did she work for the federal, state, or local government, a private company, or\nwhat?--THIRD EXTRA JOB",
+      "universe": "E87. Did she work for the federal, state, or local government, a private company, or\nwhat?--THIRD EXTRA JOB"
     },
     {
       "row_id": "1994:ER3011:employee_self_or_mixed",
       "role": "spouse",
-      "slot": "unresolved_extra_job_slot_ER3011",
+      "slot": "spouse_not_employed_extra_job_3",
       "item": "employee_self_or_mixed",
       "variable": "ER3011",
       "label": "E87 WORK FOR GOVT?",
@@ -4590,8 +5016,8 @@
         }
       ],
       "frame": "wave_questionnaire_employee_self_or_mixed",
-      "frame_text": "E87. Did she work for the federal, state, or local government, a private company, or\nwhat?--THIRD EXTRA JOB\nSlot remains unresolved between named source alternatives: repeated_question_label versus extra_job_occurrence_3. The source label and its inapplicable universe are preserved.",
-      "universe": "E87. Did she work for the federal, state, or local government, a private company, or\nwhat?--THIRD EXTRA JOB\nSlot remains unresolved between named source alternatives: repeated_question_label versus extra_job_occurrence_3. The source label and its inapplicable universe are preserved."
+      "frame_text": "E87. Did she work for the federal, state, or local government, a private company, or\nwhat?--THIRD EXTRA JOB",
+      "universe": "E87. Did she work for the federal, state, or local government, a private company, or\nwhat?--THIRD EXTRA JOB"
     },
     {
       "row_id": "1994:ER3033:government_level",
@@ -4782,6 +5208,49 @@
       "frame": "wave_questionnaire_employee_self_or_mixed",
       "frame_text": "E87. Did she work for the federal, state, or local government, a private company, or\nwhat?--FOURTH EXTRA JOB\nSlot remains unresolved between named source alternatives: label_slot_3 versus extra_job_occurrence_4. The source label and its inapplicable universe are preserved.",
       "universe": "E87. Did she work for the federal, state, or local government, a private company, or\nwhat?--FOURTH EXTRA JOB\nSlot remains unresolved between named source alternatives: label_slot_3 versus extra_job_occurrence_4. The source label and its inapplicable universe are preserved."
+    },
+    {
+      "row_id": "1994:ER3092:occupation",
+      "role": "head",
+      "slot": "farmer_checkpoint",
+      "item": "occupation",
+      "variable": "ER3092",
+      "label": "G1A WHETHER HEAD FARMER",
+      "start": 2188,
+      "end": 2188,
+      "codebook_page": 335,
+      "question": "G1a",
+      "values": [
+        {
+          "code": "1",
+          "source_text": "Head is a farmer or rancher",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "5",
+          "source_text": "Head is not a farmer or rancher",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "Wild code",
+          "disposition": "unverified",
+          "meaning": "unverified",
+          "alternatives": [],
+          "facts": {}
+        }
+      ],
+      "frame": "psid_wave_1994_farmer_checkpoint",
+      "frame_text": "G1a. INTERVIEWER CHECKPOINT\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "universe": "G1a. INTERVIEWER CHECKPOINT"
     },
     {
       "row_id": "1994:ER3118:incorporation",
@@ -5163,12 +5632,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -5250,7 +5732,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "B9. What is your (HEAD'S) main occupation? What sort of work do you do?\nB9a. What are your (HEAD'S) most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "B9. What is your (HEAD'S) main occupation? What sort of work do you do?\nB9a. What are your (HEAD'S) most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "B9. What is your (HEAD'S) main occupation? What sort of work do you do?\nB9a. What are your (HEAD'S) most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -5431,12 +5913,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -5518,7 +6013,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "B35. What was your occupation when you (HEAD) started working for your present employer\nin 1993?\nB36. What sort of work did you do?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "B35. What was your occupation when you (HEAD) started working for your present employer\nin 1993?\nB36. What sort of work did you do?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "B35. What was your occupation when you (HEAD) started working for your present employer\nin 1993?\nB36. What sort of work did you do?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -5566,12 +6061,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -5653,7 +6161,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "B41. What was your main occupation? What sort of work did you do?\nB41a. What were your most important activities or duties?--OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "B41. What was your main occupation? What sort of work did you do?\nB41a. What were your most important activities or duties?--OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "B41. What was your main occupation? What sort of work did you do?\nB41a. What were your most important activities or duties?--OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -5834,12 +6342,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -5921,7 +6442,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "B49. What was your occupation when you first started working for them? What sort of work\ndid you do?\nB49a. What were your most important activities or duties?--OTHER MAIN JOB\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of\nCensus was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "B49. What was your occupation when you first started working for them? What sort of work\ndid you do?\nB49a. What were your most important activities or duties?--OTHER MAIN JOB\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of\nCensus was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "B49. What was your occupation when you first started working for them? What sort of work\ndid you do?\nB49a. What were your most important activities or duties?--OTHER MAIN JOB\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of\nCensus was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -5969,12 +6490,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -6056,7 +6590,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "B84. What was your main occupation? What sort of work did you do?\nB84a. What were your most important activities or duties?--FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "B84. What was your main occupation? What sort of work did you do?\nB84a. What were your most important activities or duties?--FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "B84. What was your main occupation? What sort of work did you do?\nB84a. What were your most important activities or duties?--FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -6237,12 +6771,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -6324,7 +6871,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "B96. What was your main occupation? What sort of work did you do?\nB97. What were your most important activities or duties?--SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "B96. What was your main occupation? What sort of work did you do?\nB97. What were your most important activities or duties?--SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "B96. What was your main occupation? What sort of work did you do?\nB97. What were your most important activities or duties?--SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -6505,12 +7052,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -6592,7 +7152,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "B96. What was your main occupation? What sort of work did you do?\nB97. What were your most important activities or duties?--THIRD EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "B96. What was your main occupation? What sort of work did you do?\nB97. What were your most important activities or duties?--THIRD EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "B96. What was your main occupation? What sort of work did you do?\nB97. What were your most important activities or duties?--THIRD EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -6773,12 +7333,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -6860,7 +7433,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "B96. What was your main occupation? What sort of work did you do?\nB97. What were your most important activities or duties?--FOURTH EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "B96. What was your main occupation? What sort of work did you do?\nB97. What were your most important activities or duties?--FOURTH EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "B96. What was your main occupation? What sort of work did you do?\nB97. What were your most important activities or duties?--FOURTH EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -7041,12 +7614,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -7128,7 +7714,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "C9.    What was your main occupation? What sort of work did you do?\nC10. What were your most important activities or duties?--PREVIOUS MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "C9.    What was your main occupation? What sort of work did you do?\nC10. What were your most important activities or duties?--PREVIOUS MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "C9.    What was your main occupation? What sort of work did you do?\nC10. What were your most important activities or duties?--PREVIOUS MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -7309,12 +7895,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -7396,7 +7995,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "C27. What was your occupation when you started working for your last employer in 1993?\nWhat sort of work did you do?--PREVIOUS MAIN JOB\nC28. What were [your/her/his] most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "C27. What was your occupation when you started working for your last employer in 1993?\nWhat sort of work did you do?--PREVIOUS MAIN JOB\nC28. What were [your/her/his] most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "C27. What was your occupation when you started working for your last employer in 1993?\nWhat sort of work did you do?--PREVIOUS MAIN JOB\nC28. What were [your/her/his] most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -7444,12 +8043,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -7531,7 +8143,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "C33. What was your main occupation? What sort of work did you do?\nC33a. What were your most important activities or duties?--PREVIOUS OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "C33. What was your main occupation? What sort of work did you do?\nC33a. What were your most important activities or duties?--PREVIOUS OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "C33. What was your main occupation? What sort of work did you do?\nC33a. What were your most important activities or duties?--PREVIOUS OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -7712,12 +8324,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -7799,7 +8424,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "C41.   What was your occupation when you first started working for them? What sort of work\ndid you do?\nC41a. What were your most important activities or duties?--OTHER PREVIOUS MAIN JOB\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of\nCensus was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "C41.   What was your occupation when you first started working for them? What sort of work\ndid you do?\nC41a. What were your most important activities or duties?--OTHER PREVIOUS MAIN JOB\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of\nCensus was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "C41.   What was your occupation when you first started working for them? What sort of work\ndid you do?\nC41a. What were your most important activities or duties?--OTHER PREVIOUS MAIN JOB\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of\nCensus was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -7847,12 +8472,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -7934,7 +8572,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "C76.   What was your main occupation? What sort of work did you do?\nC76a. What were your most important activities or duties?--FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "C76.   What was your main occupation? What sort of work did you do?\nC76a. What were your most important activities or duties?--FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "C76.   What was your main occupation? What sort of work did you do?\nC76a. What were your most important activities or duties?--FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -8115,12 +8753,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -8202,7 +8853,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "C88. What was your main occupation? What sort of work did you do?\nC89. What were your most important activities or duties?--SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "C88. What was your main occupation? What sort of work did you do?\nC89. What were your most important activities or duties?--SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "C88. What was your main occupation? What sort of work did you do?\nC89. What were your most important activities or duties?--SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -8383,12 +9034,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -8470,7 +9134,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "C88. What was your main occupation? What sort of work did you do?\nC89. What were your most important activities or duties?--THIRD EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "C88. What was your main occupation? What sort of work did you do?\nC89. What were your most important activities or duties?--THIRD EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "C88. What was your main occupation? What sort of work did you do?\nC89. What were your most important activities or duties?--THIRD EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -8651,12 +9315,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -8738,7 +9415,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "C88. What was your main occupation? What sort of work did you do?\nC89. What were your most important activities or duties?--FOURTH EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "C88. What was your main occupation? What sort of work did you do?\nC89. What were your most important activities or duties?--FOURTH EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "C88. What was your main occupation? What sort of work did you do?\nC89. What were your most important activities or duties?--FOURTH EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -8919,12 +9596,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -9006,7 +9696,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "D9.    What is her main occupation? What sort of work does she do?\nD9a. What are her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "D9.    What is her main occupation? What sort of work does she do?\nD9a. What are her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "D9.    What is her main occupation? What sort of work does she do?\nD9a. What are her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -9197,12 +9887,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -9284,7 +9987,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "D35. What was her occupation when she started working for her present employer in 1993?\nWhat sort of work did she do?\nD36. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "D35. What was her occupation when she started working for her present employer in 1993?\nWhat sort of work did she do?\nD36. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "D35. What was her occupation when she started working for her present employer in 1993?\nWhat sort of work did she do?\nD36. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -9332,12 +10035,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -9419,7 +10135,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "D41. What was her main occupation? What sort of work did she do?\nD41a. What were her most important activities or duties?--OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "D41. What was her main occupation? What sort of work did she do?\nD41a. What were her most important activities or duties?--OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "D41. What was her main occupation? What sort of work did she do?\nD41a. What were her most important activities or duties?--OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -9600,12 +10316,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -9687,7 +10416,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "D49.   What was her occupation when she started working for her other present employer in\n1993? What sort of work did she do?\nD49a. What were her most important activities or duties?--OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "D49.   What was her occupation when she started working for her other present employer in\n1993? What sort of work did she do?\nD49a. What were her most important activities or duties?--OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "D49.   What was her occupation when she started working for her other present employer in\n1993? What sort of work did she do?\nD49a. What were her most important activities or duties?--OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -9735,12 +10464,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -9832,7 +10574,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "D84. What was her main occupation? What sort of work did she do?\nD85. What were her most important activities or duties?--FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "D84. What was her main occupation? What sort of work did she do?\nD85. What were her most important activities or duties?--FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "D84. What was her main occupation? What sort of work did she do?\nD85. What were her most important activities or duties?--FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -10013,12 +10755,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -10100,7 +10855,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "D96. What was her main occupation? What sort of work did she do?\nD97. What were her most important activities or duties?--SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "D96. What was her main occupation? What sort of work did she do?\nD97. What were her most important activities or duties?--SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "D96. What was her main occupation? What sort of work did she do?\nD97. What were her most important activities or duties?--SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -10281,12 +11036,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -10368,7 +11136,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "D96. What was her main occupation? What sort of work did she do?\nD97. What were her most important activities or duties?--THIRD EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "D96. What was her main occupation? What sort of work did she do?\nD97. What were her most important activities or duties?--THIRD EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "D96. What was her main occupation? What sort of work did she do?\nD97. What were her most important activities or duties?--THIRD EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -10549,12 +11317,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -10636,7 +11417,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "D96. What was her main occupation? What sort of work does she do?\nD97. What were her most important activities or duties?--FOURTH EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "D96. What was her main occupation? What sort of work does she do?\nD97. What were her most important activities or duties?--FOURTH EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "D96. What was her main occupation? What sort of work does she do?\nD97. What were her most important activities or duties?--FOURTH EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -10817,12 +11598,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -10904,7 +11698,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "E9.    What was her main occupation? What sort of work did she do?\nE10. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "E9.    What was her main occupation? What sort of work did she do?\nE10. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "E9.    What was her main occupation? What sort of work did she do?\nE10. What were her most important activities or duties?\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -11085,12 +11879,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -11172,7 +11979,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "E27. What was her occupation when she started working for her last employer in 1993? What\nsort of work did she do?\nE28. What were her most important activities or duties?--PREVIOUS MAIN JOB\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of\nCensus was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "E27. What was her occupation when she started working for her last employer in 1993? What\nsort of work did she do?\nE28. What were her most important activities or duties?--PREVIOUS MAIN JOB\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of\nCensus was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "E27. What was her occupation when she started working for her last employer in 1993? What\nsort of work did she do?\nE28. What were her most important activities or duties?--PREVIOUS MAIN JOB\nThe 3-digit industry code from 1970 Census of Population; Alphabetical Index of Industries\nand Occupations issued June 1971 by the U.S. Department of Commerce and the Bureau of\nCensus was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -11220,12 +12027,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -11307,7 +12127,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "E33. What was her main occupation? What sort of work did she do?\nE33a. What were her most important activities or duties?--OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "E33. What was her main occupation? What sort of work did she do?\nE33a. What were her most important activities or duties?--OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "E33. What was her main occupation? What sort of work did she do?\nE33a. What were her most important activities or duties?--OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -11488,12 +12308,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -11575,7 +12408,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "E41.   What was her occupation when she started working for her other previous employer in\n1993? What sort of work did she do?\nE41a. What were her most important activities or duties?--PREVIOUS OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "E41.   What was her occupation when she started working for her other previous employer in\n1993? What sort of work did she do?\nE41a. What were her most important activities or duties?--PREVIOUS OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "E41.   What was her occupation when she started working for her other previous employer in\n1993? What sort of work did she do?\nE41a. What were her most important activities or duties?--PREVIOUS OTHER MAIN JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -11623,12 +12456,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -11710,7 +12556,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "E76.   What was her main occupation? What sort of work did she do?\nE76a. What were her most important activities or duties?--FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "E76.   What was her main occupation? What sort of work did she do?\nE76a. What were her most important activities or duties?--FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "E76.   What was her main occupation? What sort of work did she do?\nE76a. What were her most important activities or duties?--FIRST EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -11891,12 +12737,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -11978,7 +12837,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "E88. What was her main occupation? What sort of work did she do?\nE89. What were her most important activities or duties?--SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "E88. What was her main occupation? What sort of work did she do?\nE89. What were her most important activities or duties?--SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "E88. What was her main occupation? What sort of work did she do?\nE89. What were her most important activities or duties?--SECOND EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -12159,12 +13018,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -12246,7 +13118,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "E88. What was her main occupation? What sort of work did she do?\nE89. What were her most important activities or duties?--THIRD EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "E88. What was her main occupation? What sort of work did she do?\nE89. What were her most important activities or duties?--THIRD EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "E88. What was her main occupation? What sort of work did she do?\nE89. What were her most important activities or duties?--THIRD EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -12427,12 +13299,25 @@
           "facts": {}
         },
         {
-          "code": "401:600",
+          "code": "401:599",
           "source_text": "Craftsman and Kindred Workers",
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
           "facts": {}
+        },
+        {
+          "code": "600",
+          "source_text": "Craftsman and Kindred Workers",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "craftsmen_in_the_printed_range",
+            "armed_forces_where_psid_names_code_600"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "601:695",
@@ -12514,7 +13399,7 @@
         }
       ],
       "frame": "census_1970_occupation_3_digit",
-      "frame_text": "E88. What was her main occupation? What sort of work did she do?\nE89. What were her most important activities or duties?--FOURTH EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "frame_text": "E88. What was her main occupation? What sort of work did she do?\nE89. What were her most important activities or duties?--FOURTH EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.\nThe codebook prints the craftsmen's range as 401 - 600. PSID names code 600 as members of the armed forces in the 1968 codebook's note on its 1970 Census coding and in the two-digit groups of the 1985-87 codebooks. The registry lists 401:599 and 600 apart and gives 600 both readings.",
       "universe": "E88. What was her main occupation? What sort of work did she do?\nE89. What were her most important activities or duties?--FOURTH EXTRA JOB\nThe 3-digit occupation code from 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of Census was used for this variable. Please refer to Appendix 2, Wave XIV (1981)\ndocumentation, for complete listings."
     },
     {
@@ -12922,7 +13807,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -13225,7 +14112,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -13528,7 +14417,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -13831,7 +14722,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -14134,7 +15027,9 @@
           "disposition": "substantive",
           "meaning": "frame_category",
           "alternatives": [],
-          "facts": {}
+          "facts": {
+            "federal_service": "candidate_only"
+          }
         },
         {
           "code": "92",
@@ -14164,6 +15059,112 @@
       "frame": "psid_business_industry_2_digit_with_census_1970_comparables",
       "frame_text": "G7a. What kind of business was that?--FIFTH BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census. Please refer to Appendix 2, Wave XIV documentation, for complete\nlistings.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
       "universe": "G7a. What kind of business was that?--FIFTH BUSINESS\nThe values in parentheses to the right of the code descriptions represent the comparable\nthree-digit industry code values from the 1970 Census of Population; Alphabetical Index of\nIndustries and Occupations issued June 1971 by the U.S. Department of Commerce and the\nBureau of the Census. Please refer to Appendix 2, Wave XIV documentation, for complete\nlistings."
+    },
+    {
+      "row_id": "1994:ER4088:occupation",
+      "role": "head",
+      "slot": "first_full_time_job",
+      "item": "occupation",
+      "variable": "ER4088",
+      "label": "L5 HD FIRST OCCUPATION",
+      "start": 4011,
+      "end": 4011,
+      "codebook_page": 642,
+      "question": "L5",
+      "values": [
+        {
+          "code": "1",
+          "source_text": "Professional, technical, and kindred workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Managers, officials, and proprietors",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Self-employed businessmen",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Clerical and sales workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Craftsmen, foremen, and kindred workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "6",
+          "source_text": "Operatives and kindred workers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Laborers and service workers, farm laborers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "8",
+          "source_text": "Farmers and farm managers",
+          "disposition": "substantive",
+          "meaning": "frame_category",
+          "alternatives": [],
+          "facts": {
+            "agricultural_service": "candidate_only"
+          }
+        },
+        {
+          "code": "9",
+          "source_text": "Miscellaneous (armed services, protective workers); NA; DK",
+          "disposition": "substantive",
+          "meaning": "ambiguous",
+          "alternatives": [
+            "source_miscellaneous_substantive_category",
+            "source_named_missing_or_unknown"
+          ],
+          "facts": {
+            "federal_service": "candidate_only"
+          }
+        },
+        {
+          "code": "0",
+          "source_text": "Inap.: never worked (ER2324=5, 8 or 9)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        }
+      ],
+      "frame": "psid_wave_1994_occupation_1_digit_printed_groups",
+      "frame_text": "L5. Thinking of your (HEAD'S) first full-time regular job, what did you do? See note at ER3917.\nOnly the printed categories are adjudicated. Complete finer code listings referenced in this wave remain an open source question; no external crosswalk is applied.",
+      "universe": "L5. Thinking of your (HEAD'S) first full-time regular job, what did you do? See note at ER3917."
     },
     {
       "row_id": "1994:ER4156:state_of_residence",
@@ -14435,6 +15436,66 @@
     },
     {
       "role": "head",
+      "slot": "farmer_checkpoint",
+      "item": "government_level",
+      "statement": "No government_level field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "farmer_checkpoint",
+      "item": "industry",
+      "statement": "No industry field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "farmer_checkpoint",
+      "item": "employee_self_or_mixed",
+      "statement": "No employee_self_or_mixed field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "farmer_checkpoint",
+      "item": "incorporation",
+      "statement": "No incorporation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "farmer_checkpoint",
+      "item": "state_of_residence",
+      "statement": "No state_of_residence field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "first_full_time_job",
+      "item": "government_level",
+      "statement": "No government_level field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "first_full_time_job",
+      "item": "industry",
+      "statement": "No industry field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "first_full_time_job",
+      "item": "employee_self_or_mixed",
+      "statement": "No employee_self_or_mixed field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "first_full_time_job",
+      "item": "incorporation",
+      "statement": "No incorporation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "first_full_time_job",
+      "item": "state_of_residence",
+      "statement": "No state_of_residence field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
       "slot": "head_employed_beginning_main_employer",
       "item": "government_level",
       "statement": "No government_level field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
@@ -14544,6 +15605,36 @@
     {
       "role": "head",
       "slot": "head_employed_main",
+      "item": "state_of_residence",
+      "statement": "No state_of_residence field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "head_employed_main_clarification_a",
+      "item": "government_level",
+      "statement": "No government_level field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "head_employed_main_clarification_a",
+      "item": "industry",
+      "statement": "No industry field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "head_employed_main_clarification_a",
+      "item": "occupation",
+      "statement": "No occupation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "head_employed_main_clarification_a",
+      "item": "incorporation",
+      "statement": "No incorporation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "head_employed_main_clarification_a",
       "item": "state_of_residence",
       "statement": "No state_of_residence field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
     },
@@ -14670,18 +15761,6 @@
     {
       "role": "head",
       "slot": "head_not_employed_extra_job_3",
-      "item": "government_level",
-      "statement": "No government_level field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
-    },
-    {
-      "role": "head",
-      "slot": "head_not_employed_extra_job_3",
-      "item": "employee_self_or_mixed",
-      "statement": "No employee_self_or_mixed field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
-    },
-    {
-      "role": "head",
-      "slot": "head_not_employed_extra_job_3",
       "item": "incorporation",
       "statement": "No incorporation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
     },
@@ -14723,6 +15802,36 @@
     },
     {
       "role": "head",
+      "slot": "head_not_employed_main_clarification_a",
+      "item": "government_level",
+      "statement": "No government_level field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "head_not_employed_main_clarification_a",
+      "item": "industry",
+      "statement": "No industry field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "head_not_employed_main_clarification_a",
+      "item": "occupation",
+      "statement": "No occupation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "head_not_employed_main_clarification_a",
+      "item": "incorporation",
+      "statement": "No incorporation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
+      "slot": "head_not_employed_main_clarification_a",
+      "item": "state_of_residence",
+      "statement": "No state_of_residence field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "head",
       "slot": "head_not_employed_main_clarification_c",
       "item": "government_level",
       "statement": "No government_level field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
@@ -14754,36 +15863,6 @@
     {
       "role": "head",
       "slot": "head_not_employed_other_employer",
-      "item": "government_level",
-      "statement": "No government_level field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
-    },
-    {
-      "role": "head",
-      "slot": "head_not_employed_other_employer",
-      "item": "state_of_residence",
-      "statement": "No state_of_residence field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
-    },
-    {
-      "role": "head",
-      "slot": "unresolved_extra_job_slot_ER2518",
-      "item": "industry",
-      "statement": "No industry field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
-    },
-    {
-      "role": "head",
-      "slot": "unresolved_extra_job_slot_ER2518",
-      "item": "occupation",
-      "statement": "No occupation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
-    },
-    {
-      "role": "head",
-      "slot": "unresolved_extra_job_slot_ER2518",
-      "item": "incorporation",
-      "statement": "No incorporation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
-    },
-    {
-      "role": "head",
-      "slot": "unresolved_extra_job_slot_ER2518",
       "item": "state_of_residence",
       "statement": "No state_of_residence field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
     },
@@ -14927,6 +16006,36 @@
     },
     {
       "role": "spouse",
+      "slot": "spouse_employed_main_clarification_a",
+      "item": "government_level",
+      "statement": "No government_level field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "spouse",
+      "slot": "spouse_employed_main_clarification_a",
+      "item": "industry",
+      "statement": "No industry field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "spouse",
+      "slot": "spouse_employed_main_clarification_a",
+      "item": "occupation",
+      "statement": "No occupation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "spouse",
+      "slot": "spouse_employed_main_clarification_a",
+      "item": "incorporation",
+      "statement": "No incorporation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "spouse",
+      "slot": "spouse_employed_main_clarification_a",
+      "item": "state_of_residence",
+      "statement": "No state_of_residence field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "spouse",
       "slot": "spouse_employed_main_clarification_c",
       "item": "government_level",
       "statement": "No government_level field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
@@ -15048,18 +16157,6 @@
     {
       "role": "spouse",
       "slot": "spouse_not_employed_extra_job_3",
-      "item": "government_level",
-      "statement": "No government_level field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
-    },
-    {
-      "role": "spouse",
-      "slot": "spouse_not_employed_extra_job_3",
-      "item": "employee_self_or_mixed",
-      "statement": "No employee_self_or_mixed field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
-    },
-    {
-      "role": "spouse",
-      "slot": "spouse_not_employed_extra_job_3",
       "item": "incorporation",
       "statement": "No incorporation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
     },
@@ -15101,6 +16198,36 @@
     },
     {
       "role": "spouse",
+      "slot": "spouse_not_employed_main_clarification_a",
+      "item": "government_level",
+      "statement": "No government_level field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "spouse",
+      "slot": "spouse_not_employed_main_clarification_a",
+      "item": "industry",
+      "statement": "No industry field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "spouse",
+      "slot": "spouse_not_employed_main_clarification_a",
+      "item": "occupation",
+      "statement": "No occupation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "spouse",
+      "slot": "spouse_not_employed_main_clarification_a",
+      "item": "incorporation",
+      "statement": "No incorporation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "spouse",
+      "slot": "spouse_not_employed_main_clarification_a",
+      "item": "state_of_residence",
+      "statement": "No state_of_residence field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
+    },
+    {
+      "role": "spouse",
       "slot": "spouse_not_employed_main_clarification_c",
       "item": "government_level",
       "statement": "No government_level field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
@@ -15132,36 +16259,6 @@
     {
       "role": "spouse",
       "slot": "spouse_not_employed_other_employer",
-      "item": "government_level",
-      "statement": "No government_level field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
-    },
-    {
-      "role": "spouse",
-      "slot": "spouse_not_employed_other_employer",
-      "item": "state_of_residence",
-      "statement": "No state_of_residence field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
-    },
-    {
-      "role": "spouse",
-      "slot": "unresolved_extra_job_slot_ER3011",
-      "item": "industry",
-      "statement": "No industry field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
-    },
-    {
-      "role": "spouse",
-      "slot": "unresolved_extra_job_slot_ER3011",
-      "item": "occupation",
-      "statement": "No occupation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
-    },
-    {
-      "role": "spouse",
-      "slot": "unresolved_extra_job_slot_ER3011",
-      "item": "incorporation",
-      "statement": "No incorporation field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
-    },
-    {
-      "role": "spouse",
-      "slot": "unresolved_extra_job_slot_ER3011",
       "item": "state_of_residence",
       "statement": "No state_of_residence field for this source context was located in the pinned setup family/1994/FAM1994ER.sps and pinned codebook family/1994/FAM1994ER_codebook_public.pdf. This states the scope of these files, not whether a questionnaire ever asked it."
     },

@@ -271,9 +271,36 @@ def test_every_invented_byte_survives_slicing(INVENTED_sources, tokens):
     assert all(len(raw.raw_token) == raw.end - raw.start + 1 for raw in result)
 
 
+def _family_tokens(number: int) -> tuple[bytes, ...]:
+    """Give each family, and each field within it, its own invented bytes."""
+    return tuple(bytes([number, field]) for field in range(4))
+
+
+def _source_slices(records) -> dict[tuple[bytes, str], bytes]:
+    """Slice every field by the invented layout, never through the reader."""
+    return {
+        (record[:4], variable): record[start - 1 : end]
+        for record in records
+        for _, _, variable, _, start, end in INVENTED_SPECS
+    }
+
+
+def _returned_slices(result) -> dict[tuple[bytes, str], bytes]:
+    return {
+        (raw.family_interview_raw_token, raw.row_id): raw.raw_token
+        for raw in result
+    }
+
+
 def test_each_family_role_and_slot_occurs_once(INVENTED_sources):
-    INVENTED_records = [_invented_record(b"0002"), _invented_record(b"0001")]
+    INVENTED_records = [
+        _invented_record(b"0002", _family_tokens(2)),
+        _invented_record(b"0001", _family_tokens(1)),
+    ]
     result = _read(INVENTED_sources, INVENTED_records)
+    for records in (INVENTED_records, INVENTED_records[::-1]):
+        returned = _returned_slices(_read(INVENTED_sources, records))
+        assert returned == _source_slices(INVENTED_records)
     keys = [(raw.family_interview_raw_token, raw.row_id) for raw in result]
     assert len(keys) == len(set(keys)) == 8
     assert keys == sorted(keys)
@@ -299,8 +326,12 @@ def test_each_family_role_and_slot_occurs_once(INVENTED_sources):
 def test_repeated_and_permuted_reads_preserve_all_families(
     INVENTED_sources, families
 ):
-    INVENTED_records = [_invented_record(family) for family in families]
+    INVENTED_records = [
+        _invented_record(family, _family_tokens(number))
+        for number, family in enumerate(families)
+    ]
     expected = _read(INVENTED_sources, INVENTED_records)
+    assert _returned_slices(expected) == _source_slices(INVENTED_records)
     assert _read(INVENTED_sources, reversed(INVENTED_records)) == expected
     assert _read(INVENTED_sources, iter(INVENTED_records)) == expected
     assert len(expected) == len(families) * len(INVENTED_SPECS)
@@ -588,9 +619,11 @@ def test_item_projection_preserves_every_selected_slot(INVENTED_sources):
         [_invented_record()],
         items=["government_level"],
     )
-    assert len(result) == 3
-    assert {raw.slot for raw in result} == {"main", "second"}
-    assert {raw.role for raw in result} == {"head", "spouse"}
+    everything = _read(INVENTED_sources, [_invented_record()])
+    assert result == tuple(
+        raw for raw in everything if raw.item == "government_level"
+    )
+    assert {raw.row_id for raw in result} == {"I_HEAD", "I_SPOUSE", "I_SECOND"}
 
 
 @pytest.mark.parametrize("wave", [1967, 1998, 2000, 2024, True, "1994"])
@@ -815,6 +848,27 @@ def test_duplicate_raw_rows_refuse_in_adjudication(INVENTED_sources):
         )
 
 
+def _recipients(attached) -> dict[tuple[bytes, str], list]:
+    """List the role and person ID that received each raw row."""
+    received = {}
+    for row in attached:
+        key = row.raw.family_interview_raw_token, row.raw.row_id
+        received.setdefault(key, []).append((row.person_role, row.person_id))
+    return {key: sorted(people) for key, people in received.items()}
+
+
+def _expected_recipients(raw, people) -> dict[tuple[bytes, str], list]:
+    """Send a family row to both people and any other row to its own role."""
+    return {
+        (row.family_interview_raw_token, row.row_id): [
+            (role, people[row.family_interview_raw_token][role])
+            for role in ("head", "spouse")
+            if row.role in (role, "family")
+        ]
+        for row in raw
+    }
+
+
 def test_explicit_person_attachment_preserves_roles_and_slots(
     INVENTED_sources,
 ):
@@ -823,13 +877,34 @@ def test_explicit_person_attachment_preserves_roles_and_slots(
     result = attach_person_ids(raw, INVENTED_people)
     assert len(raw) == 4
     assert len(result) == 5
-    assert {row.person_id for row in result} == {"INVENTED_H", "INVENTED_S"}
-    for row in raw:
-        attached = [item for item in result if item.raw is row]
-        assert len(attached) == (2 if row.role == "family" else 1)
-        if row.role != "family":
-            assert attached[0].person_role == row.role
+    assert _recipients(result) == _expected_recipients(raw, INVENTED_people)
+    assert {
+        row.person_id for row in result if row.raw.row_id == "I_STATE"
+    } == {"INVENTED_H", "INVENTED_S"}
     assert attach_person_ids(reversed(raw), INVENTED_people) == result
+
+
+def test_a_family_business_answer_reaches_both_people(INVENTED_sources):
+    """Filed under the head, the same answer would miss the spouse."""
+    rows = _read(INVENTED_sources, [_invented_record()])
+    (state,) = (row for row in rows if row.role == "family")
+    business = replace(
+        state,
+        row_id="I_BUSINESS",
+        slot="family_businesses",
+        item="incorporation",
+        variable="I_BUSINESS",
+    )
+    INVENTED_people = {b"0001": {"head": "INVENTED_H", "spouse": "INVENTED_S"}}
+    result = attach_person_ids([business], INVENTED_people)
+    assert _recipients(result) == {
+        (b"0001", "I_BUSINESS"): [
+            ("head", "INVENTED_H"),
+            ("spouse", "INVENTED_S"),
+        ]
+    }
+    with pytest.raises(CrosswalkError, match="no context rows"):
+        attach_person_ids([replace(business, role="head")], INVENTED_people)
 
 
 @INVENTED_PROPERTY_SETTINGS
@@ -853,13 +928,10 @@ def test_person_attachment_has_exact_declared_cardinality(
     }
     result = attach_person_ids(raw, INVENTED_people)
     assert len(result) == family_count * 5
-    keys = [(row.person_id, row.raw.row_id) for row in result]
-    assert len(keys) == len(set(keys))
-    assert {row.person_id for row in result} == {
-        person
-        for roles in INVENTED_people.values()
-        for person in roles.values()
-    }
+    assert _recipients(result) == _expected_recipients(raw, INVENTED_people)
+    for row in result:
+        family = row.raw.family_interview_raw_token
+        assert row.person_id == INVENTED_people[family][row.person_role]
     assert attach_person_ids(reversed(raw), INVENTED_people) == result
 
 
