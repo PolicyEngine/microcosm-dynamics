@@ -25,9 +25,9 @@ Invariants
   DK and NA; refused alike, so outside the four items PSID corrected, the
   registry files both as unanswered, and no other wave does. Adjudicating
   an unverified answer raises. Every named meaning checks the answer's own
-  text. A text that says why an answer is missing files only under a
-  meaning for that reason, and an answer in words never passes as a number
-  in a numeric field. The digest in _REVIEW binds each answer to its
+  text. A missing answer, an answer in words in a numeric field, or a
+  corrected wild code takes only a meaning that fits its text, so none of
+  them passes as a number. The digest in _REVIEW binds each answer to its
   question, so any edit to either refuses until someone recomputes it.
 * Where the codebook says what a wild code should have been, the code
   takes that answer from the same item. Other wild codes stay unverified.
@@ -501,11 +501,17 @@ def _correction(item: Item, code: Code) -> Code:
     return targets[0]
 
 
-def _nonresponses(text: str) -> set[str]:
-    """Return each reason for a missing answer that the text could give."""
+# The texts of these answers settle what they mean. "reported" has no text
+# check of its own, and "unverified" allows almost any text, so without
+# this set an edit could file a DK or a wild code as a number.
+_SETTLED_BY_TEXT = MISSING | SPECIAL | {"corrected"}
+
+
+def _settled_meanings(text: str) -> set[str]:
+    """Return each settled meaning whose own text check accepts the text."""
     return {
         meaning
-        for meaning in MISSING
+        for meaning in _SETTLED_BY_TEXT
         if text in _ANSWERS_BY_MEANING.get(meaning, ())
         or (
             meaning in _FORMS_BY_MEANING
@@ -579,11 +585,9 @@ def _validate_item(item: Item) -> None:
             and not _names_its_number(item.unit, code)
         ):
             raise ItemError("Answer in words filed as a number")
-        # "reported" has no text check of its own, and "unverified" allows
-        # almost any text, so ask what the answer's words say.
-        reasons = _nonresponses(code.text)
-        if reasons and code.meaning not in reasons:
-            raise ItemError("Nonresponse filed as another answer")
+        settled = _settled_meanings(code.text)
+        if settled and code.meaning not in settled:
+            raise ItemError("Answer's text settles another meaning")
     ordered = sorted(item.codes, key=lambda c: c.low)
     for first, second in zip(ordered, ordered[1:], strict=False):
         if first.high >= second.low:

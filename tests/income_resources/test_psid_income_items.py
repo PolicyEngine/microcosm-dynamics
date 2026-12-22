@@ -1087,9 +1087,11 @@ def test_validation_holds_the_2021_merge_item_by_item(monkeypatch):
         (2021, "ER80155", "NA; refused", "unverified"),
         (2019, "ER74066", "DK", "unverified"),
         (1984, "V10289", "NA", "reported"),
+        (1999, "ER15248", "Already receiving all benefits", "unverified"),
+        (2001, "ER18633", "Wild code (should be 5, No)", "reported"),
     ],
 )
-def test_a_refreshed_digest_admits_no_nonresponse_as_an_answer(
+def test_a_refreshed_digest_admits_no_answer_its_text_rules_out(
     monkeypatch, wave, variable, text, meaning
 ):
     source = reg.wave_registry(wave)
@@ -1102,7 +1104,7 @@ def test_a_refreshed_digest_admits_no_nonresponse_as_an_answer(
         for item in source.items
     )
     assert items != source.items
-    with pytest.raises(reg.ItemError, match="Nonresponse filed as another"):
+    with pytest.raises(reg.ItemError, match="settles another meaning"):
         _validate_resigned(monkeypatch, replace(source, items=items))
 
 
@@ -1113,15 +1115,16 @@ def _refiled(codes, text, meaning):
     )
 
 
-def test_no_wave_lets_a_nonresponse_pass_as_a_number():
-    """Refile every nonresponse in every wave under each open meaning."""
+def test_no_wave_refiles_an_answer_its_text_settles():
+    """Refile every settled answer in every wave under each open meaning."""
+    settled = reg.MISSING | reg.SPECIAL | {"corrected"}
     refiled = 0
     for wave in reg.REGISTRY:
         for item in reg.wave_registry(wave).items:
-            missing = {
-                code.text for code in item.codes if code.meaning in reg.MISSING
+            texts = {
+                code.text for code in item.codes if code.meaning in settled
             }
-            for text in missing:
+            for text in texts:
                 for meaning in ("reported", "unverified"):
                     codes = _refiled(item.codes, text, meaning)
                     with pytest.raises(reg.ItemError):
