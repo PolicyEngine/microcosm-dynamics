@@ -1,0 +1,187 @@
+# Which tests of test_three.py could notice each break in break_steps.py, by reading. The first to fail ends
+# the run. One line for each break: script | break | tests
+
+build_lists.py | 100 is left out | test_the_real_list_is_as_printed_with_percents_apart_and_small_ones_left_out
+build_lists.py | one-digit figures are left out | test_a_repeated_id_or_cell_or_an_empty_file_is_refused test_the_real_list_is_as_printed_with_percents_apart_and_small_ones_left_out
+build_lists.py | nothing missing | test_a_row_without_one_of_the_nine_names_is_refused
+build_lists.py | repeated cells | test_a_repeated_id_or_cell_or_an_empty_file_is_refused
+build_lists.py | repeated ids | test_a_repeated_id_or_cell_or_an_empty_file_is_refused
+build_lists.py | whole numbers from 1 | test_a_place_that_is_not_a_whole_number_from_1_is_refused
+build_lists.py | whole numbers, not text | test_a_place_that_is_not_a_whole_number_from_1_is_refused
+build_lists.py | order from the numbers, not first appearance | test_order_is_the_printed_one_even_where_the_first_row_has_blanks
+build_lists.py | a row number has one label | test_a_number_with_two_labels_is_refused
+build_lists.py | a column number has one label | test_a_number_with_two_labels_is_refused
+build_lists.py | one plain number | test_a_value_that_is_not_one_plain_number_is_refused_without_showing_it
+build_lists.py | one sign | test_printed_limits
+build_lists.py | no en dash | test_printed_limits
+build_lists.py | paired parentheses | test_printed_limits
+build_lists.py | no currency letters | test_printed_limits
+build_lists.py | one currency mark | test_printed_limits
+build_lists.py | thousands commas | test_printed_limits
+build_lists.py | one percent suffix | test_printed_limits
+build_lists.py | at most 15 digits | test_printed_limits
+build_lists.py | 15 digits allowed | test_valid_marks_and_fifteen_digits
+build_lists.py | percents apart | test_the_real_list_is_as_printed_with_percents_apart_and_small_ones_left_out
+build_lists.py | the word percent | test_the_real_list_is_as_printed_with_percents_apart_and_small_ones_left_out
+build_lists.py | percent in the value | test_the_real_list_is_as_printed_with_percents_apart_and_small_ones_left_out
+build_lists.py | rows or columns | test_the_way_with_smaller_steps_moves_together
+build_lists.py | a tenth of a step, up | test_a_move_is_a_tenth_of_a_step_to_three_steps_either_way
+build_lists.py | a tenth of a step, down | test_a_move_is_a_tenth_of_a_step_to_three_steps_either_way
+build_lists.py | three steps, up | test_a_move_is_a_tenth_of_a_step_to_three_steps_either_way
+build_lists.py | three steps, down | test_a_move_is_a_tenth_of_a_step_to_three_steps_either_way
+build_lists.py | digit counts, going down | test_a_move_is_a_tenth_of_a_step_to_three_steps_either_way
+build_lists.py | digit counts, going up | test_a_move_is_a_tenth_of_a_step_to_three_steps_either_way
+build_lists.py | decimals apart | test_figures_with_different_decimals_move_separately
+build_lists.py | under five moves | test_under_five_moves_the_figures_are_redrawn_one_by_one
+build_lists.py | under five moves, not six | test_under_five_moves_the_figures_are_redrawn_one_by_one
+build_lists.py | the first digit stays | test_under_five_moves_the_figures_are_redrawn_one_by_one
+build_lists.py | the table's lowest | test_under_five_moves_the_figures_are_redrawn_one_by_one
+build_lists.py | the table's highest | test_under_five_moves_the_figures_are_redrawn_one_by_one
+build_lists.py | equal figures stay equal | test_under_five_moves_the_figures_are_redrawn_one_by_one
+build_lists.py | equal percent redraws | test_equal_percent_redraws
+build_lists.py | fewest decimals first | test_equal_redraws
+build_lists.py | rescale the redraw | test_equal_redraws
+build_lists.py | one draw per table | test_equal_redraws
+build_lists.py | never the real figure | test_under_five_moves_the_figures_are_redrawn_one_by_one
+build_lists.py | the seed counts | test_the_same_seed_gives_the_same_lists_and_another_seed_others
+build_lists.py | each list differs | test_every_made_up_figure_keeps_its_digit_count_place_and_decimals
+build_lists.py | long, without end zeros | test_the_real_list_is_as_printed_with_percents_apart_and_small_ones_left_out
+build_lists.py | equal figures share a code | test_the_real_list_is_as_printed_with_percents_apart_and_small_ones_left_out
+build_lists.py | the real list is the real one | test_the_real_list_is_as_printed_with_percents_apart_and_small_ones_left_out
+
+read_scan.py | whole-line neighbors | test_a_run_needs_neighbors_in_order_within_two_lines
+read_scan.py | along rows | test_a_run_goes_along_a_row_or_down_a_column_and_not_across
+read_scan.py | down columns | test_a_run_goes_along_a_row_or_down_a_column_and_not_across test_a_left_out_cell_does_not_part_its_neighbors
+read_scan.py | one line on | test_a_run_needs_neighbors_in_order_within_two_lines
+read_scan.py | two lines on | test_a_run_needs_neighbors_in_order_within_two_lines
+read_scan.py | not three lines on | test_a_run_needs_neighbors_in_order_within_two_lines
+read_scan.py | later on one line | test_a_run_needs_neighbors_in_order_within_two_lines
+read_scan.py | same line counts | test_a_run_needs_neighbors_in_order_within_two_lines
+read_scan.py | exact or rounded | test_rounded_matches_count_only_in_the_any_run test_a_long_figure_at_full_precision_is_always_a_finding
+read_scan.py | the thousand and fraction forms | test_rounded_matches_count_only_in_the_any_run test_a_long_figure_at_full_precision_is_always_a_finding
+read_scan.py | long matches are apart | test_a_long_figure_at_full_precision_is_always_a_finding
+read_scan.py | three digits | test_spread_counts_different_figures_of_three_digits_or_more
+read_scan.py | not four digits only | test_spread_counts_different_figures_of_three_digits_or_more
+read_scan.py | rounded digits aren't in the spread | test_rounded_matches_count_only_in_the_any_run
+read_scan.py | different figures | test_spread_counts_different_figures_of_three_digits_or_more
+read_scan.py | a record's own sources | test_a_record_uses_only_its_own_files_and_sources
+read_scan.py | a record's own files | test_a_record_uses_only_its_own_files_and_sources
+read_scan.py | unsearched files have no score | test_the_planted_copies_and_the_clean_set
+read_scan.py | divide by 100 | test_average_and_deviation_divide_by_100_and_a_small_deviation_becomes_a_half
+read_scan.py | a deviation of at least a half | test_average_and_deviation_divide_by_100_and_a_small_deviation_becomes_a_half
+read_scan.py | keep the sign | test_signed_squares
+read_scan.py | exact fractions | test_signed_squares
+read_scan.py | subtract exactly | test_exact_tie
+read_scan.py | save the exact cutoff | test_exact_tie
+read_scan.py | show a negative cutoff | test_signed_squares
+read_scan.py | lists 1-100 for the averages | test_the_cutoffs_are_the_10th_and_2nd_highest_of_lists_101_to_299_and_only_above_counts
+read_scan.py | lists 101-299 for the cutoff | test_the_cutoffs_are_the_10th_and_2nd_highest_of_lists_101_to_299_and_only_above_counts
+read_scan.py | the last list for the cutoff | test_the_cutoffs_are_the_10th_and_2nd_highest_of_lists_101_to_299_and_only_above_counts
+read_scan.py | 10th highest | test_the_cutoffs_are_the_10th_and_2nd_highest_of_lists_101_to_299_and_only_above_counts
+read_scan.py | 10th, not 11th | test_the_cutoffs_are_the_10th_and_2nd_highest_of_lists_101_to_299_and_only_above_counts
+read_scan.py | 2nd highest | test_the_cutoffs_are_the_10th_and_2nd_highest_of_lists_101_to_299_and_only_above_counts
+read_scan.py | 2nd, not 3rd | test_the_cutoffs_are_the_10th_and_2nd_highest_of_lists_101_to_299_and_only_above_counts
+read_scan.py | the highest of three | test_the_three_worked_examples
+read_scan.py | the highest of any file | test_the_cutoff_takes_the_highest_of_any_file
+read_scan.py | above, not at | test_the_cutoffs_are_the_10th_and_2nd_highest_of_lists_101_to_299_and_only_above_counts
+read_scan.py | always-finding | test_a_long_figure_at_full_precision_is_always_a_finding test_the_three_worked_examples
+read_scan.py | a file's own finding | test_the_cutoffs_are_the_10th_and_2nd_highest_of_lists_101_to_299_and_only_above_counts
+read_scan.py | not searched before chance | test_an_unsearched_file_makes_its_record_not_searched_unless_there_is_a_finding
+read_scan.py | a finding first | test_an_unsearched_file_makes_its_record_not_searched_unless_there_is_a_finding
+read_scan.py | Fleet ops' words | test_the_planted_copies_and_the_clean_set
+read_scan.py | nothing changed since | test_the_reader_refuses_a_run_that_did_not_finish_or_has_changed
+read_scan.py | settings | test_a_report_that_cannot_be_used_says_why
+read_scan.py | sources read | test_a_report_that_cannot_be_used_says_why
+read_scan.py | numbers_searched | test_a_report_that_cannot_be_used_says_why
+read_scan.py | held files | test_a_report_that_cannot_be_used_says_why
+read_scan.py | target places | test_targets_change_places
+read_scan.py | source hashes | test_hit_totals test_extracted_source
+read_scan.py | listed hit count | test_hit_totals test_lost_hit
+read_scan.py | no counted-only hits | test_hit_totals
+read_scan.py | per-target totals | test_hit_totals
+read_scan.py | no counted-only target hits | test_hit_totals
+read_scan.py | no hits on unreadable targets | test_hit_totals
+read_scan.py | reader checks the report | test_real_sources_and_counts
+read_scan.py | reader checks saved sources | test_real_sources_and_counts
+read_scan.py | share includes list one | test_share_includes_list_one
+read_scan.py | all lists complete | test_the_reader_refuses_a_run_that_did_not_finish_or_has_changed
+read_scan.py | cutoffs follow | test_the_reader_refuses_a_run_that_did_not_finish_or_has_changed
+read_scan.py | the real scores follow | test_the_reader_refuses_a_run_that_did_not_finish_or_has_changed
+read_scan.py | the lists stay closed | test_the_reader_never_needs_the_lists_folder
+read_scan.py | reader checks held files | test_changed_since_run
+read_scan.py | reader checks sources | test_changed_since_run
+read_scan.py | finished files exactly | test_finished_inventory
+read_scan.py | inventory paths | test_hash_inventory
+read_scan.py | no duplicate hashes | test_hash_inventory
+read_scan.py | complete hashes | test_hash_inventory
+read_scan.py | hashes agree with pairs | test_hash_inventory
+read_scan.py | no work folder left | test_the_reader_refuses_a_run_without_its_index_or_with_its_work_folder
+read_scan.py | no index, no reading | test_the_reader_refuses_a_run_without_its_index_or_with_its_work_folder
+read_scan.py | two readers agree | test_a_second_reader_who_differs_stops
+read_scan.py | one folder only | test_the_reader_takes_one_folder_and_refuses_two
+
+run_scan.py | a finished run only | test_what_a_run_leaves
+run_scan.py | ignore stray files | test_stray_file
+run_scan.py | hashes first | test_a_changed_or_missing_file_stops_the_run_before_any_scan
+run_scan.py | hashes again at the end | test_a_held_file_that_changes_after_the_last_scan_stops_the_run
+run_scan.py | lists checked at the end | test_list_changed_during_run
+run_scan.py | cutoffs before the real list | test_the_cutoffs_are_hashed_before_the_real_list_which_comes_last
+run_scan.py | the real list last | test_the_cutoffs_are_hashed_before_the_real_list_which_comes_last
+run_scan.py | 45 GB free | test_the_runner_needs_room_a_finished_lists_folder_and_a_new_run_folder
+run_scan.py | 45 GB, not 40 | test_the_runner_needs_room_a_finished_lists_folder_and_a_new_run_folder
+run_scan.py | 300 lists | test_the_runner_needs_room_a_finished_lists_folder_and_a_new_run_folder
+run_scan.py | a new run folder | test_the_runner_needs_room_a_finished_lists_folder_and_a_new_run_folder
+run_scan.py | a bad scan stops | test_a_bad_scan_stops_the_run_and_leaves_no_figures_behind
+run_scan.py | zip source hashes | test_extracted_source
+run_scan.py | keep the real source hashes | test_real_sources_and_counts
+run_scan.py | own real paths | test_listed_paths
+run_scan.py | names as stored | test_path_spelling
+run_scan.py | non-UTF-8 held files | test_non_utf8_held_file
+run_scan.py | space before underscores | test_preflight
+run_scan.py | comma before underscores | test_preflight
+run_scan.py | dotted then decimal | test_preflight
+run_scan.py | dotted then grouped | test_preflight
+run_scan.py | grouped decimal footnote | test_preflight
+run_scan.py | other currency spaces | test_preflight
+run_scan.py | formatted units | test_preflight
+run_scan.py | digit before a hyphen | test_preflight
+run_scan.py | hyphens and formatting | test_preflight
+run_scan.py | minus sign before a unit | test_form_members
+run_scan.py | unit words | test_form_members
+run_scan.py | Unicode spaces | test_form_members
+run_scan.py | grouping spaces | test_form_members
+run_scan.py | currency signs | test_form_members
+run_scan.py | formatting marks | test_form_members
+run_scan.py | bare backslash | test_form_members
+run_scan.py | backslash letters | test_form_members
+run_scan.py | backslash punctuation | test_form_members
+run_scan.py | backslash u | test_form_members
+run_scan.py | backslash x | test_form_members
+run_scan.py | all targets checked | test_preflight
+run_scan.py | folder ceiling | test_folder_limit
+run_scan.py | count work files | test_folder_limit
+run_scan.py | include completion bytes | test_folder_limit
+run_scan.py | size with marker | test_marker_size
+run_scan.py | size after each list | test_size_after_each_list
+run_scan.py | size in timing mode | test_trial_size
+run_scan.py | exit code 2 stops | test_a_scan_that_fails_stops_the_run
+run_scan.py | the same files each time | test_a_bad_scan_stops_the_run_and_leaves_no_figures_behind
+run_scan.py | no lists left behind | test_a_stop_signal_ends_a_scan_at_once_and_leaves_no_figures
+run_scan.py | nor after an error | test_an_error_while_a_scan_starts_ends_the_run test_a_bad_scan_stops_the_run_and_leaves_no_figures_behind
+run_scan.py | the work folder is really gone | test_a_run_whose_work_folder_will_not_go_is_not_finished
+run_scan.py | Ctrl-C | test_a_stop_signal_ends_a_scan_at_once_and_leaves_no_figures
+run_scan.py | an ordinary kill | test_a_stop_signal_ends_a_scan_at_once_and_leaves_no_figures
+run_scan.py | a closed window | test_a_stop_signal_ends_a_scan_at_once_and_leaves_no_figures
+run_scan.py | the old handlers come back | test_a_stop_signal_ends_a_scan_at_once_and_leaves_no_figures
+run_scan.py | a stopped scan closes its pipe | test_a_stop_signal_ends_a_scan_at_once_and_leaves_no_figures
+run_scan.py | a stop while the reader starts | test_a_stop_signal_ends_a_scan_at_once_and_leaves_no_figures
+run_scan.py | a stop before the reader begins | test_a_stop_signal_ends_a_scan_at_once_and_leaves_no_figures
+run_scan.py | time-one keeps nothing | test_time_one_scans_one_made_up_list_and_keeps_nothing
+run_scan.py | the same builder | test_lists_made_by_another_builder_are_refused
+run_scan.py | the reader's index | test_stray_file
+run_scan.py | a source names a listed report | test_a_record_table_with_something_missing_is_refused
+run_scan.py | a file names no report | test_a_record_table_with_something_missing_is_refused
+run_scan.py | a hash is a hash | test_a_record_table_with_something_missing_is_refused
+run_scan.py | absolute paths | test_a_record_table_with_something_missing_is_refused
+run_scan.py | a file and a source | test_a_record_needs_a_file_a_source_and_a_name_of_its_own
+run_scan.py | a record's own name | test_a_record_needs_a_file_a_source_and_a_name_of_its_own
