@@ -9,6 +9,17 @@ payable from January Y + 1. Callers must select the last realized year
 (2026 or 2027) and every COLA input.
 SSA's captured determination table supplies each seed's unrounded amount.
 
+This module applies each percentage exactly as given and never rounds it.
+Supply the Title II increase as 415(i) determines it. Round the underlying
+CPI and wage changes to the nearest tenth of a percentage point, as
+415(i)(1)(D)–(E) requires. When 415(i)(5) adds a further increase in the
+same December, supply the two increases compounded as one percentage: 2
+percent followed by 1 percent is ``"3.02"``.
+
+The bundled POMS supplement charts end in 2026, a year before the last
+federal seed. To project federal amounts and supplements together, select
+2026 as the last realized year.
+
 Invariants, checked by examples, Hypothesis and captured-source replays:
 * Rounded annual amounts are multiples of $12; monthly amounts are whole
   dollars equal to annual rounded / 12.
@@ -22,7 +33,7 @@ Invariants, checked by examples, Hypothesis and captured-source replays:
   For a positive increase, CPI uses the stated percentage and wage uses
   the larger of the stated percentage and CPI (1382f(a), 415(i)).
 * Nominal resource limits and income exclusions never follow COLAs.
-* A chart with a known start date after the realized year is unavailable.
+* A chart that D4 dates after the realized year is unavailable.
   Frozen supplements retain identical D4 cells, missing values, flags and
   named date alternatives in every projected year, with the assumption
   STATE_SUPPLEMENTS_FROZEN_AT_LAST_REALIZED_YEAR on each result.
@@ -159,7 +170,14 @@ class COLABasis(str, Enum):
 
 @dataclass(frozen=True)
 class COLAStep:
-    """An increase effective in December, with every basis input explicit."""
+    """An increase effective in December, with every basis input explicit.
+
+    ``percentage`` is the determined Title II increase, including any
+    further increase under 415(i)(5). ``cpi_percentage`` is the increase
+    that the CPI basis would have given. Round the underlying CPI and wage
+    changes to the nearest tenth of a percentage point before building a
+    step, because a step keeps the exact values it receives.
+    """
 
     effective_year: int
     percentage: Exact
@@ -293,6 +311,8 @@ def project_parameters(
     years refuse. No backcast or implicit zero-COLA year is inserted.
     Installed callers must pass the checkout containing the SSI1 captures
     as ``root``. A source checkout defaults to its own captures.
+    The federal seeds cover 2026 and 2027, but the bundled supplement
+    charts end in 2026. Select 2026 to project both from the same year.
     """
     _year(last_realized_year)
     if last_realized_year not in (2026, 2027):
@@ -436,10 +456,12 @@ def frozen_state_supplements(
 ) -> FrozenSupplements:
     """Expose only the last realized year's represented State/code charts.
 
-    Only charts in that section effective by year end qualify. Unresolved
-    dates keep their alternatives. No earlier section supplies a missing
-    state, claimant or code. Cells and definitions use the same verified
-    bytes. Definitions remain None when D4 leaves them open.
+    A chart in that section qualifies when D4 dates it by year end or
+    leaves its date unresolved. Unresolved dates keep their alternatives.
+    The bundled sections cover 1999–2026, so 2027 refuses as the last
+    realized year, while ``year`` may be later. No earlier section supplies
+    a missing state, claimant or code. Cells and definitions use the same
+    verified bytes. Definitions remain None when D4 leaves them open.
     Cells retain their original year, missing values, footnotes and dates.
     """
     _supplement_years(last_realized_year, year)
