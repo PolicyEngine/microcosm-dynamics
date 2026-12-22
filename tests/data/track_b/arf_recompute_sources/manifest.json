@@ -203,6 +203,19 @@
       "title": "RS 00615.598 - Adjustment of the Reduction Factor for a Deceased Numberholder - 12/"
     },
     {
+      "id": "poms_rs_00601_122",
+      "citation": "POMS RS 00601.122",
+      "url": "https://secure.ssa.gov/poms.nsf/lnx/0300601122",
+      "retrieved_at_utc": "2026-12-16T13:19:39Z",
+      "capture": "http_body",
+      "file": "poms_rs_00601_122.html",
+      "bytes": 22983,
+      "sha256": "feb21c6d033827c4ae48bc8d4b1541782f7c6fc8d1c4aafe2e1cbd29ad0aa321",
+      "poms_transmittal": "TN 9 (04-04)",
+      "page_date": "04/20/2004",
+      "title": "RS 00601.122 - July 2001 COLA - 04/20/2004"
+    },
+    {
       "id": "poms_rs_00605_005",
       "citation": "POMS RS 00605.005",
       "url": "https://secure.ssa.gov/poms.nsf/lnx/0300605005",
