@@ -1,8 +1,13 @@
 """R3 invariants and differentials over invented Hypothesis histories."""
 
+import itertools
 import math
+import random
+from collections import OrderedDict
 from dataclasses import replace
+from decimal import Decimal
 from fractions import Fraction as F
+from types import MappingProxyType
 from unittest.mock import patch
 
 import pytest
@@ -531,18 +536,68 @@ def _even_years_first(history):
     return dict(sorted(history.items(), key=lambda item: item[0] % 2))
 
 
-def _with_1997_to_1999_backwards(history):
-    """The same history in calendar order, but 1997 to 1999 backwards.
+def _with_1996_to_1999_in_every_order(history):
+    """The same history once for each of the 24 orders of 1996 to 1999.
 
-    It still starts with its earliest year, so an order check that looks
-    only at the first year takes it for calendar order.
+    Every other year takes its calendar place, and 1996 to 1999 fill their
+    four places in each order in turn: 1997, 1998, 1999, 1996 and 1996,
+    1999, 1998, 1997 among them. The history must hold all four years.
     """
+    late = (1996, 1997, 1998, 1999)
+    years = sorted(history)
+    places = [index for index, year in enumerate(years) if year in late]
+    assert len(places) == len(late)
+    for order in itertools.permutations(late):
+        listed = years.copy()
+        for place, year in zip(places, order, strict=True):
+            listed[place] = year
+        yield {year: history[year] for year in listed}
 
-    def place(item):
-        year = item[0]
-        return 1997 + 1999 - year if 1997 <= year <= 1999 else year
 
-    return dict(sorted(history.items(), key=place))
+_DRAWN_RATES = [F(hundredths, 100) for hundredths in range(1501)]
+
+
+def _written(rate, draw):
+    """``rate`` written as one of the exact types the function takes."""
+    if rate is r.UNAVAILABLE:
+        return rate
+    decimal = Decimal(rate.numerator) / Decimal(rate.denominator)
+    forms = [rate, decimal, str(decimal)]
+    if rate.denominator == 1:
+        forms.append(rate.numerator)
+    return draw.choice(forms)
+
+
+def _drawn_history(draw):
+    """A random history in two listings, its cohort and month, the rates.
+
+    The docstring of the test below says what it draws.
+    """
+    cohort = draw.randint(1983, 2030)
+    month = YearMonth(draw.randint(cohort - 2, 2036), draw.randint(1, 12))
+    carried = range(cohort, month.year - (month.month != 12) + 1)
+    pool = draw.sample(_DRAWN_RATES, draw.randint(1, 8))
+    needed = [draw.choice(pool) for _ in carried]
+    span = range(1975, 2037)
+    kept = draw.sample(
+        [year for year in span if year not in carried],
+        draw.randint(0, len(span) - len(carried)),
+    )
+    far = {draw.randint(1, 9999) for _ in range(draw.randint(0, 3))}
+    kept += sorted(far.difference(span))
+    history = dict(zip(carried, needed, strict=True))
+    for year in kept:
+        history[year] = draw.choice(
+            (F(0), draw.choice(needed or pool), draw.choice(_DRAWN_RATES))
+        )
+    for year in draw.sample(kept, draw.randint(0, len(kept))):
+        history[year] = r.UNAVAILABLE
+    order = list(history)
+    draw.shuffle(order)
+    listed = {year: _written(history[year], draw) for year in order}
+    kind = draw.choice((dict, OrderedDict, MappingProxyType))
+    backwards = dict(reversed(listed.items()))
+    return kind(listed), kind(backwards), cohort, month, tuple(needed)
 
 
 def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
@@ -554,20 +609,50 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
     an input error that names it. Any other December's rate may be absent
     or marked unavailable. The function returns the rates it needs in
     calendar order, whatever order the history lists them in: reversed,
-    the even years first, or calendar order with 1997 to 1999 backwards.
-    Each December has its own invented rate, so a wrong order shows.
+    the even years first, or calendar order with 1996 to 1999 in each of
+    their 24 orders.
+
+    For eligibility from 1996 and a last December no later than 2000, a
+    history of 1996 to 2000 alone gives the same rates in each of its 120
+    orders. So does each of the 720 orders of that history with one
+    December added that the payment doesn't carry: 2002's rate, which
+    leaves 2001 out; 2001's marked unavailable; or 2002's marked
+    unavailable.
+
+    The test also draws 10,000 histories from a random generator seeded
+    at 634. For each, it picks an eligibility year from 1983 to 2030 and a
+    payment month from two years before it to December 2036, so a payment
+    carries from no December to 54 of them. It picks one to eight rates
+    from 0% to 15% in steps of 0.01%, a range that takes in the 14.3% of
+    20 CFR 404.284's first example, and draws each carried December's
+    rate from those, so carried rates often repeat, as December 1983's,
+    1984's and 2000's 3.5% do. It keeps a random number of the other
+    Decembers from 1975 to 2036, and up to three years from 1 to 9999
+    outside that span, so the gaps vary in number and size. It gives each
+    a rate of 0%, one of the carried rates (one of the picked rates if it
+    carries none), or any rate in that range, and marks a random number
+    of them unavailable, from none to all. It
+    lists the history in a random order and reversed, as a dict, an
+    OrderedDict or a read-only mapping, and writes each rate as a
+    Fraction, a Decimal, a string or, for a whole percentage, an int. Both
+    listings must give the carried rates in calendar order, and none for
+    a month whose payment carries no December.
+
+    Outside the random draws each December has its own invented rate, so a
+    wrong order shows.
     """
     colas = {year: F(year - 1980, 10) for year in range(1983, 2003)}
     backwards = dict(reversed(colas.items()))
     interleaved = _even_years_first(colas)
-    late_backwards = _with_1997_to_1999_backwards(colas)
+    late_orders = list(_with_1996_to_1999_in_every_order(colas))
     for cohort, month in _COHORT_MONTHS:
         last = month.year - (month.month != 12)
         needed = tuple(colas[year] for year in range(cohort, last + 1))
         assert r._colas(colas, cohort, month) == needed
         assert r._colas(backwards, cohort, month) == needed
         assert r._colas(interleaved, cohort, month) == needed
-        assert r._colas(late_backwards, cohort, month) == needed
+        for listed in late_orders:
+            assert r._colas(listed, cohort, month) == needed, tuple(listed)
         for missing in colas:
             absent = {year: colas[year] for year in colas if year != missing}
             for history in (absent, absent | {missing: r.UNAVAILABLE}):
@@ -578,6 +663,28 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
                     InvalidFamilyInput, match=f"December {missing}$"
                 ):
                     r._colas(history, cohort, month)
+    short = {year: colas[year] for year in range(1996, 2001)}
+    cases = []
+    for cohort, month in _COHORT_MONTHS:
+        last = month.year - (month.month != 12)
+        if cohort >= 1996 and last <= 2000:
+            needed = tuple(short[year] for year in range(cohort, last + 1))
+            cases.append((cohort, month, needed))
+    for history in (
+        short,
+        short | {2002: colas[2002]},
+        short | {2001: r.UNAVAILABLE},
+        short | {2002: r.UNAVAILABLE},
+    ):
+        for order in itertools.permutations(history):
+            listed = {year: history[year] for year in order}
+            for cohort, month, needed in cases:
+                assert r._colas(listed, cohort, month) == needed, order
+    draw = random.Random(634)
+    for _ in range(10_000):
+        listed, backwards, cohort, month, needed = _drawn_history(draw)
+        for each in (listed, backwards):
+            assert r._colas(each, cohort, month) == needed, tuple(each)
 
 
 @settings(deadline=None)
@@ -634,7 +741,10 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
     function reports an input error for a December the payment carries, and
     returns the same result for any other. It returns the same result for
     the history reversed, with its even years first, and in calendar order
-    with 1997 to 1999 backwards.
+    with 1996 to 1999 in each of their 24 orders. It returns it too for a
+    history that leaves out December 1990's rate and marks December 1985's
+    unavailable, Decembers before any eligibility year here, in each of
+    those 24 orders and each of them reversed.
     """
     year = max(year, eligibility_year)
     if death is not None and year < eligibility_year + 3:
@@ -679,7 +789,13 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
     )
     assert recompute(dict(reversed(colas.items()))) == result
     assert recompute(_even_years_first(colas)) == result
-    assert recompute(_with_1997_to_1999_backwards(colas)) == result
+    for listed in _with_1996_to_1999_in_every_order(colas):
+        assert recompute(listed) == result
+    gapped = {key: colas[key] for key in colas if key != 1990}
+    gapped[1985] = r.UNAVAILABLE
+    for listed in _with_1996_to_1999_in_every_order(gapped):
+        assert recompute(listed) == result
+        assert recompute(dict(reversed(listed.items()))) == result
     last = month.year - (month.month != 12)
     for missing in range(eligibility_year - 1, 2004):
         absent = {key: colas[key] for key in colas if key != missing}
