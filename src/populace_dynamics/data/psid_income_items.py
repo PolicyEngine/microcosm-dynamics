@@ -16,8 +16,8 @@ Invariants
 * The reader returns a <key>_state column for each item except the
   interview number. It names the meaning of every family's answer. The
   value column holds a number only where the answer is that number, a top
-  or bottom code, or a category. It is null for a missing answer, for an
-  answer in words such as "Already receiving all benefits", and for a code
+  or bottom code, or a category. It is null for a missing answer, for a
+  SPECIAL answer such as "Already receiving all benefits", and for a code
   whose meaning stays open.
 * Where the codebook says what a wild code should have been, both columns
   hold that answer. For example, code 0 marked "should be 5, No" reads as

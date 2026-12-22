@@ -292,7 +292,7 @@ MISSING = frozenset(
         "loss_of_unknown_size",
     }
 )
-# Answers in words that the source stores as a number in a numeric field,
+# Answers that a numeric field stores as a number though they name none,
 # such as 97 for "Already receiving all benefits" where an age belongs.
 SPECIAL = frozenset(
     {
