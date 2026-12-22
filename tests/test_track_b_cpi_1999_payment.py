@@ -3,6 +3,7 @@
 import inspect
 from datetime import date
 from fractions import Fraction as F
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -49,16 +50,26 @@ def test_mbc_sources():
         "the MBC for 06/2001 and 07/2001. Truncate at the decimal "
         "(drop the cents) and multiply by seven."
     ) in section
-    assert "This will result in payments of $7, $14, or $21." in section
+    assert (
+        "the difference between the 06/01 and 07/01 benefits is always "
+        "multiplied by seven. This will result in payments of $7, $14, or "
+        "$21."
+    ) in section
     rounding = source_text("poms_rs_00605_407")
     assert "The MBA increases and the MBC stays the same" in rounding
     assert "The decrease in the MBC is caused by rounding." in rounding
     answers = source_text("ssa_cpi_error_qa_2001")
     assert "round benefits to the next lower whole dollar" in answers
     assert (
+        "an amount for 2001 equal to the difference between their "
+        '"old" 2001 benefit amount and their "new" 2001 benefit amount for '
+        "each of the seven months between January 2001 and July 2001"
+    ) in answers
+    assert (
         "if their new benefit is $1 higher, they will receive $7 for 2001"
         in answers
     )
+    assert "A very few individuals received $4 per month less." in answers
     assert "The most common amount will be $19" in answers
 
 
@@ -239,6 +250,16 @@ def payment(**overrides):
     return cpi.one_time_payment(**(inputs | overrides))
 
 
+def assert_mbc_refusal(amounts, **overrides):
+    """Both functions refuse and report the reason's public string."""
+    for compute in (cpi.payment_for_2001, partial(payment, **overrides)):
+        with pytest.raises(cpi.OneTimePaymentUnsupported) as error:
+            compute(**amounts)
+        reason = error.value.reason
+        assert reason is Reason.MBC_DIFFERENCE_OUTSIDE_STATED_AMOUNTS
+        assert reason.value == "cpi_1999_mbc_difference_outside_stated_amounts"
+
+
 @pytest.mark.parametrize(
     "june,before,july,part",
     [
@@ -263,13 +284,7 @@ def payment(**overrides):
 def test_payment_for_2001(june, before, july, part):
     amounts = mbcs(june, before, july)
     if part is None:
-        for compute in (cpi.payment_for_2001, payment):
-            with pytest.raises(cpi.OneTimePaymentUnsupported) as error:
-                compute(**amounts)
-            assert (
-                error.value.reason
-                is Reason.MBC_DIFFERENCE_OUTSIDE_STATED_AMOUNTS
-            )
+        assert_mbc_refusal(amounts)
     else:
         assert cpi.payment_for_2001(**amounts) == part
         result = payment(**amounts)
@@ -539,6 +554,33 @@ def test_retired_worker_family(deduction, mbc, expected):
     assert (result.part_2000, result.part_2001, result.total) == expected
 
 
+def july_retiree(pia):
+    """SSA withheld September 2000 in full and adjusted the RF in July.
+
+    Return the November 1999 PIA and the benefits for June as paid, July
+    before the correction and corrected July.
+    """
+    params = ssa_params()
+    june, july = g.YearMonth(2001, 6), g.YearMonth(2001, 7)
+    rates = g.applicable_cola_percents(1998, g.YearMonth(1999, 11), HISTORY)
+    due = g.applicable_cola_percents(1998, july, HISTORY)
+    paid = g.cola_percents_as_paid(due, 1998, june)
+
+    def adjusted(month, colas):
+        claim = arf.ARFClaim(
+            arf.ARFBenefitKind.RIB,
+            date(1936, 7, 2),
+            (2000, 7),
+            g.increase_by_colas(pia, colas),
+            full_work_deduction_months=((2000, 9),),
+        )
+        return arf.apply_arf(claim, payment_month=month, params=params)
+
+    rows = adjusted(june, paid), adjusted(july, paid), adjusted(july, due)
+    assert [row.adjusted_reduction_months for row in rows] == [12, 11, 11]
+    return g.increase_by_colas(pia, rates), rows
+
+
 @pytest.mark.parametrize(
     "pia,november,benefits,amounts,expected",
     [
@@ -559,32 +601,116 @@ def test_retired_worker_family(deduction, mbc, expected):
     ],
 )
 def test_july_arf_and_cola(pia, november, benefits, amounts, expected):
-    """SSA withheld September 2000 in full and adjusted the RF in July."""
-    params = ssa_params()
-    june, july = g.YearMonth(2001, 6), g.YearMonth(2001, 7)
-    rates = g.applicable_cola_percents(1998, g.YearMonth(1999, 11), HISTORY)
-    november_pia = g.increase_by_colas(F(pia), rates)
+    november_pia, rows = july_retiree(F(pia))
     assert november_pia == F(november)
-    due = g.applicable_cola_percents(1998, july, HISTORY)
-    paid = g.cola_percents_as_paid(due, 1998, june)
-
-    def adjusted(month, colas):
-        claim = arf.ARFClaim(
-            arf.ARFBenefitKind.RIB,
-            date(1936, 7, 2),
-            (2000, 7),
-            g.increase_by_colas(F(pia), colas),
-            full_work_deduction_months=((2000, 9),),
-        )
-        return arf.apply_arf(claim, payment_month=month, params=params)
-
-    rows = adjusted(june, paid), adjusted(july, paid), adjusted(july, due)
-    assert [row.adjusted_reduction_months for row in rows] == [12, 11, 11]
     assert tuple(row.benefit for row in rows) == tuple(map(F, benefits))
     credited = tuple(row.whole_dollar_benefit for row in rows)
     assert credited == amounts
     result = payment(pia_november_1999=november_pia, **mbcs(*credited))
     assert (result.part_2000, result.part_2001, result.total) == expected
+
+
+@pytest.mark.parametrize(
+    "aime,pia,november,benefits,amounts,refused",
+    [
+        (
+            698,
+            "500.00",
+            "506.50",
+            ("500.90", "503.90", "504.30"),
+            (500, 503, 504),
+            True,
+        ),
+        (
+            854,
+            "549.90",
+            "557.00",
+            ("550.80", "554.10", "554.60"),
+            (550, 554, 554),
+            False,
+        ),
+    ],
+)
+def test_four_dollar_change_after_july_arf(
+    aime, pia, november, benefits, amounts, refused
+):
+    """Two retirees gain $4 from June to July, mostly from the ARF.
+
+    The correction adds $1 for the first. C.3's formula gives $28, SSA's
+    Q&A gives $7, and the model refuses. It adds less than $1 for the
+    second, so the 2001 part is zero whatever the ARF adds.
+    """
+    base = r.exact_pia(aime, r.eligibility_bend_points(1998, ssa_params()))
+    assert base == F(pia)
+    november_pia, rows = july_retiree(base)
+    assert november_pia == F(november)
+    assert tuple(row.benefit for row in rows) == tuple(map(F, benefits))
+    credited = tuple(row.whole_dollar_benefit for row in rows)
+    assert credited == amounts
+    if refused:
+        assert_mbc_refusal(mbcs(*credited), pia_november_1999=november_pia)
+    else:
+        assert cpi.payment_for_2001(**mbcs(*credited)) == 0
+        result = payment(pia_november_1999=november_pia, **mbcs(*credited))
+        assert (result.part_2000, result.part_2001, result.total) == (
+            12,
+            0,
+            12,
+        )
+
+
+def test_family_maximum_loosens_for_widow_in_july():
+    """A child's entitlement ends after June 2001.
+
+    In June the $805.10 maximum is below the widow's $536.70 plus the
+    child's $402.50. Her share, 805.10 * 536.70 / 939.20, is $460.07, and
+    G drops it to $460.00. In July she gets her whole benefit, $536.70
+    before the correction and $537.20 after it. C.3's formula gives $539
+    and SSA's Q&A gives $7, so the model refuses.
+    """
+    params = ssa_params()
+    june, july = g.YearMonth(2001, 6), g.YearMonth(2001, 7)
+    due = g.applicable_cola_percents(1998, july, HISTORY)
+    paid = g.cola_percents_as_paid(due, 1998, june)
+    widow = g.Beneficiary("widow", g.Role.WIDOW, child_in_care=False)
+    child = g.Beneficiary("child", g.Role.CHILD)
+
+    def family(month, colas, members):
+        record = g.WorkerRecord(
+            g.FamilyKind.SURVIVOR, 1998, 500, cola_percents=colas
+        )
+        return g.family_benefits(
+            g.record_state(record, params),
+            members,
+            payment_month=month,
+            params=params,
+            standalone=True,
+        )
+
+    results = (
+        family(june, paid, (widow, child)),
+        family(july, paid, (widow,)),
+        family(july, due, (widow,)),
+    )
+    assert results[0].family_maximum == F("805.10")
+    assert [x.family_maximum_binding for x in results] == [True, False, False]
+    rows = [x.by_id()["widow"] for x in results]
+    assert [row.auxiliary_payable for row in rows] == [
+        F("460.00"),
+        F("536.70"),
+        F("537.20"),
+    ]
+    credited = tuple(row.whole_dollar_auxiliary for row in rows)
+    assert credited == (460, 536, 537)
+    assert_mbc_refusal(
+        mbcs(*credited),
+        row=cpi.chart_row(
+            g.FamilyKind.SURVIVOR,
+            g.Role.WIDOW,
+            has_delayed_retirement_credits=False,
+        ),
+        pia_november_1999=F("506.50"),
+    )
 
 
 def test_recompute_1334_witness():
