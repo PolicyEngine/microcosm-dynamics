@@ -15,6 +15,7 @@ import io
 import json
 import os
 import random
+import re
 import runpy
 import shutil
 import subprocess
@@ -43,7 +44,11 @@ SCRIPT = ROOT / "scripts" / "build_gate_h1_donor_file.py"
 def load_script(path: Path) -> ModuleType:
     spec = importlib.util.spec_from_file_location("gate_h1_donor_file", path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    with pytest.MonkeyPatch.context() as patch:
+        # A cache file beside a copy in the invented repository would be a
+        # change there, and every later run would refuse it.
+        patch.setattr(sys, "dont_write_bytecode", True)
+        spec.loader.exec_module(module)
     return module
 
 
@@ -54,10 +59,19 @@ ANNUAL = "EPUF2006_ANNUAL.csv"
 EARLY = "gate-h1-donor-file-through-1988.npz"
 FULL = "gate-h1-donor-file-through-2006.npz"
 RECORD = "gate-h1-donor-file-record.json"
+HEADERS = (
+    "ID,YOB,SEX,TOT_COV_EARN3750,QC3750,QC5152",
+    "ID,YEAR_EARN,ANNUAL_EARNINGS,ANNUAL_QTRS",
+)
 
 NOT_OPENED = "No input file was opened."
 NO_ROW = "No row was read."
 ROWS_READ = "Rows had been read."
+#: What the script says of a file whose layout it refuses, after its name.
+ODD_LAYOUT = (
+    "has a quote, a line end or an exponent in a place the script doesn't "
+    "read."
+)
 
 
 # --------------------------------------------------------------------------
@@ -180,23 +194,37 @@ def write_inputs(
     demographic: list[list[str]],
     annual: list[list[str]],
     *,
-    headers: tuple[str, str] = (
-        "ID,YOB,SEX,TOT_COV_EARN3750,QC3750,QC5152",
-        "ID,YEAR_EARN,ANNUAL_EARNINGS,ANNUAL_QTRS",
-    ),
+    headers: tuple[str, str] = HEADERS,
     line_end: str = "\n",
+    spell: Callable[[str], str] = str,
 ) -> Inputs:
-    folder.mkdir()
-    sha256, counts = {}, {}
+    """Write rows of text, with each name and each field put by ``spell``."""
+    contents = {}
     for name, header, rows in zip(
         (DEMOGRAPHIC, ANNUAL), headers, (demographic, annual), strict=True
     ):
-        lines = [header, *(",".join(row) for row in rows)]
-        content = "".join(line + line_end for line in lines).encode()
+        lines = [header.split(","), *rows]
+        contents[name] = "".join(
+            ",".join(map(spell, line)) + line_end for line in lines
+        ).encode()
+    return write_contents(folder, contents, (len(demographic), len(annual)))
+
+
+def write_contents(
+    folder: Path, contents: dict[str, bytes], rows: tuple[int, int]
+) -> Inputs:
+    """Write the two files' bytes, and pin them."""
+    folder.mkdir()
+    for name, content in contents.items():
         (folder / name).write_bytes(content)
-        sha256[name] = hashlib.sha256(content).hexdigest()
-        counts[name] = len(rows)
-    return Inputs(folder, sha256, counts)
+    return Inputs(
+        folder,
+        {
+            name: hashlib.sha256(content).hexdigest()
+            for name, content in contents.items()
+        },
+        dict(zip((DEMOGRAPHIC, ANNUAL), rows, strict=True)),
+    )
 
 
 def find_person(enters: bool, start: int) -> int:
@@ -211,6 +239,112 @@ def find_person(enters: bool, start: int) -> int:
 #: digits.
 NEWCOMER = find_person(True, 700_000_000)
 OUTSIDER = find_person(False, 800_000_000)
+
+
+# --------------------------------------------------------------------------
+# Spellings of one number, and what the repository's reader makes of them
+# --------------------------------------------------------------------------
+def quoted(text: str) -> str:
+    return f'"{text}"'
+
+
+def point_after_the_first_digit(digits: str) -> str:
+    return f"{digits[0]}.{digits[1:]}e{len(digits) - 1}"
+
+
+def zeros_as_an_exponent(digits: str) -> str:
+    short = digits.rstrip("0") or "0"
+    return f"{short}e{len(digits) - len(short)}"
+
+
+#: Ways to spell a number that is given as plain digits.
+NUMBER_SPELLINGS: dict[str, Callable[[str], str]] = {
+    "plain": str,
+    "leading zeros": lambda digits: f"000{digits}",
+    "hundreds of leading zeros": lambda digits: "0" * 400 + digits,
+    "plus sign": lambda digits: f"+{digits}",
+    "point": lambda digits: f"{digits}.",
+    "zero fraction": lambda digits: f"{digits}.0",
+    "long zero fraction": lambda digits: f"{digits}." + "0" * 60,
+    "zero exponent": lambda digits: f"{digits}e0",
+    "capital exponent with a plus": lambda digits: f"{digits}E+00",
+    "zeros as an exponent": zeros_as_an_exponent,
+    "point and exponent": point_after_the_first_digit,
+    "leading point": lambda digits: f".{digits}e{len(digits)}",
+    "all of them": lambda digits: "+00" + point_after_the_first_digit(digits),
+}
+
+#: Ways to put a number in a field.
+FIELD_SPELLINGS: dict[str, Callable[[str], str]] = {
+    "bare": str,
+    "spaces": lambda text: f"  {text} ",
+    "tabs": lambda text: f"\t{text}\t",
+    "quotes": quoted,
+    "blanks in quotes": lambda text: f'" \t{text}\t  "',
+    "blanks after quotes": lambda text: f'"{text}" \t',
+}
+
+Spelling = tuple[str, str]
+SPELLINGS: list[Spelling] = list(product(NUMBER_SPELLINGS, FIELD_SPELLINGS))
+
+
+def spelled(digits: str, spelling: Spelling) -> str:
+    number, field = spelling
+    return FIELD_SPELLINGS[field](NUMBER_SPELLINGS[number](digits))
+
+
+def is_plain(field: str) -> bool:
+    """What a reader of plain decimal digits would accept."""
+    return field.isascii() and field.isdigit()
+
+
+#: The spellings that such a reader refuses: all but three.
+ODD_SPELLINGS = [
+    spelling for spelling in SPELLINGS if not is_plain(spelled("7", spelling))
+]
+
+
+@contextlib.contextmanager
+def repository_pins(inputs: Inputs) -> Iterator[None]:
+    """The repository's reader takes these files for the pinned ones."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(epuf, "EPUF_SHA256", inputs.sha256)
+        patch.setattr(epuf, "EPUF_PERSONS", inputs.rows[DEMOGRAPHIC])
+        patch.setattr(epuf, "EPUF_ANNUAL_ROWS", inputs.rows[ANNUAL])
+        yield
+
+
+def repository_arrays(
+    inputs: Inputs, last_year: int = 2006
+) -> dict[str, np.ndarray]:
+    """What the repository's reader returns, cut to the people who enter."""
+    with repository_pins(inputs):
+        people = epuf.read_demographic(data_dir=inputs.folder)
+        rows = epuf.read_annual(data_dir=inputs.folder)
+    people = people[[should_enter(person) for person in people["person_id"]]]
+    rows = rows[
+        [
+            should_enter(person) and year <= last_year
+            for person, year in zip(
+                rows["person_id"], rows["year"], strict=True
+            )
+        ]
+    ]
+    people = people.sort_values("person_id")
+    rows = rows.sort_values(["person_id", "year"])
+    return {
+        "person_id": people["person_id"].to_numpy(),
+        "birth_year": people["birth_year"].to_numpy(),
+        "sex": people["sex"].to_numpy(),
+        "row_person_id": rows["person_id"].to_numpy(),
+        "row_year": rows["year"].to_numpy(),
+        "row_earnings": rows["earnings"].to_numpy(),
+    }
+
+
+def assert_equals_the_repositorys(out_dir: Path, inputs: Inputs) -> None:
+    for name, last_year in ((EARLY, 1988), (FULL, 2006)):
+        assert_arrays(out_dir / name, repository_arrays(inputs, last_year))
 
 
 # --------------------------------------------------------------------------
@@ -497,32 +631,36 @@ def test_the_two_versions_the_record_and_what_is_printed(bench: Bench) -> None:
     }
 
 
-def test_nothing_left_out_is_converted(bench: Bench) -> None:
+@pytest.mark.parametrize("spell", [str, quoted])
+def test_nothing_left_out_is_converted(
+    bench: Bench, spell: Callable[[str], str]
+) -> None:
     town = make_town()
-    plain = bench.write(town, "plain")
+    plain = bench.write(town, "plain", spell=spell)
     left_out = {str(person) for person in town.left_out}
-    junk = ("x1", "", "1e3")
     demographic = [
         [
             row[0],
             *(
-                (junk[place % 3], junk[(place + 1) % 3])
+                (JUNK[place % len(JUNK)], JUNK[(place + 1) % len(JUNK)])
                 if row[0] in left_out
                 else row[1:3]
             ),
-            *(junk[(place + step) % 3] for step in range(3)),
+            *(JUNK[(place + step) % len(JUNK)] for step in range(3)),
         ]
         for place, row in enumerate(town.demographic)
     ]
     annual = [
         [
             *row[:2],
-            junk[place % 3] if row[0] in left_out else row[2],
-            junk[(place + 1) % 3],
+            JUNK[place % len(JUNK)] if row[0] in left_out else row[2],
+            JUNK[(place + 1) % len(JUNK)],
         ]
         for place, row in enumerate(town.annual)
     ]
-    spoiled = write_inputs(bench.folder / "spoiled", demographic, annual)
+    spoiled = write_inputs(
+        bench.folder / "spoiled", demographic, annual, spell=spell
+    )
     assert bench.run(plain, bench.folder / "plain out").code == 0
     assert bench.run(spoiled, bench.folder / "spoiled out").code == 0
     for name in (EARLY, FULL):
@@ -555,11 +693,14 @@ class Spy:
         return getattr(self.handle, name)
 
 
+@pytest.mark.parametrize("spell", [str, quoted])
 def test_nothing_left_out_escapes_a_good_run(
-    bench: Bench, monkeypatch: pytest.MonkeyPatch
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    spell: Callable[[str], str],
 ) -> None:
     town = make_town()
-    inputs = bench.write(town)
+    inputs = bench.write(town, spell=spell)
     written: dict[str, list[bytes]] = {}
 
     def spying_open(path, mode):
@@ -621,31 +762,184 @@ def newcomer(**changed: str) -> list[str]:
     return list((row | changed).values())
 
 
-BAD_WHOLE_NUMBERS = (
-    "",
-    "12x4",
-    " 1951",
-    "+1951",
-    "-1951",
-    "1_951",
-    "1951.0",
-    "1e3",
-    "\uff11\uff19\uff15\uff11",
-    "9" * 5000,
-)
+#: No whole number of zero or more, in characters that a row may hold.
+NOT_WHOLE_NUMBERS = {
+    "an empty field": "",
+    "spaces only": " \t ",
+    "empty quotes": '""',
+    "spaces in quotes": '"  "',
+    "a fraction": "1951.5",
+    "a fraction with an exponent": "1.9515e3",
+    "a fraction in quotes": '"0.5"',
+    "a space inside": "19 51",
+    "a space after the sign": "+ 1951",
+    "two signs": "++1951",
+    "two points": "19.5.1",
+    "a point alone": ".",
+    "a sign alone": "+",
+    "an exponent alone": "e3",
+    "an exponent without digits": "1e",
+    "an exponent with a sign only": "1e+",
+    "more than a float holds": "1e400",
+    "an endless exponent": "1e999999999",
+    "5,000 nines": "9" * 5000,
+    "5,000 nines and a point": "9" * 5000 + ".",
+}
+#: No such number either, and with a quote in a place no row may have one.
+MISPLACED_QUOTES = {
+    "a quote on the left": '"1951',
+    "a quote on the right": '1951"',
+    "a quote alone": '"',
+    "two pairs of quotes": '""1951""',
+    "three pairs of quotes": '"""1951"""',
+    "text after a closing quote": '"19"51',
+    "a quote inside": '19"51',
+}
+#: No such number either, and with a character that no row may hold.
+UNREADABLE_NUMBERS = {
+    "a minus sign": "-1951",
+    "minus zero": "-0",
+    "single quotes": "'1951'",
+    "an underscore": "1_951",
+    "a hexadecimal number": "0x10",
+    "a letter inside": "19x51",
+    "a letter alone": "M",
+    "infinity": "inf",
+    "not a number": "nan",
+    "full-width digits": "\uff11\uff19\uff15\uff11",
+    "a no-break space": "\u00a01951",
+    "a vertical tab": "\v1951",
+    "a form feed": "1951\f",
+    "a zero byte": "1951\0",
+}
+#: What left-out people's fields hold: nothing that converts.
+JUNK = ("", "1.5", "+", ".", "1e")
 TOO_LARGE_ID = find_person(True, 2**31)
+
+
+def annual_row(
+    person: object, year: str = "1970", amount: str = "500000000"
+) -> list[str]:
+    return [str(person), year, amount, "4"]
+
+
+#: Each field the script converts: its file, its name in a sentence, and a
+#: row that holds a given text there and is right otherwise.
+CONVERTED_FIELDS: dict[
+    str, tuple[str, str, Callable[[Town, str], list[str]]]
+] = {
+    "demographic id": (
+        DEMOGRAPHIC,
+        "An id",
+        lambda town, text: newcomer(person=text),
+    ),
+    "birth year": (
+        DEMOGRAPHIC,
+        "A birth year",
+        lambda town, text: newcomer(birth_year=text),
+    ),
+    "sex": (DEMOGRAPHIC, "A sex", lambda town, text: newcomer(sex=text)),
+    "annual id": (ANNUAL, "An id", lambda town, text: annual_row(text)),
+    "year": (
+        ANNUAL,
+        "A year",
+        lambda town, text: annual_row(town.entering[0], text),
+    ),
+    "left-out person's year": (
+        ANNUAL,
+        "A year",
+        lambda town, text: annual_row(town.left_out[0], text),
+    ),
+    "earnings": (
+        ANNUAL,
+        "An earnings amount",
+        lambda town, text: annual_row(town.entering[0], amount=text),
+    ),
+}
+
+
+def with_row(town: Town, name: str, row: list[str]) -> tuple[Town, int]:
+    """The town with one more row, after good ones, and that row's line."""
+    if name == DEMOGRAPHIC:
+        rows = [*town.demographic, row]
+        return town._replace(demographic=rows), len(rows) + 1
+    return (
+        town._replace(annual=[*town.annual[:50], row, *town.annual[50:]]),
+        52,
+    )
+
+
+@pytest.mark.parametrize("field", CONVERTED_FIELDS)
+@pytest.mark.parametrize("text", NOT_WHOLE_NUMBERS)
+def test_field_that_holds_no_whole_number(
+    bench: Bench, field: str, text: str
+) -> None:
+    town = make_town()
+    name, what, row = CONVERTED_FIELDS[field]
+    changed, line = with_row(town, name, row(town, NOT_WHOLE_NUMBERS[text]))
+    inputs = bench.write(changed)
+    bench.assert_refused(
+        bench.run(inputs),
+        f"{what} is not a plain decimal integer ({name}, line {line}). "
+        f"{ROWS_READ}",
+        inputs,
+        town,
+    )
+
+
+@pytest.mark.parametrize("field", CONVERTED_FIELDS)
+@pytest.mark.parametrize("text", UNREADABLE_NUMBERS)
+def test_field_with_an_unreadable_character(
+    bench: Bench, field: str, text: str
+) -> None:
+    """The first pass over the file finds it, before any row is read."""
+    town = make_town()
+    name, _, row = CONVERTED_FIELDS[field]
+    changed, _ = with_row(town, name, row(town, UNREADABLE_NUMBERS[text]))
+    inputs = bench.write(changed)
+    bench.assert_refused(
+        bench.run(inputs),
+        f"{name} holds a character the script doesn't read. {NO_ROW}",
+        inputs,
+        town,
+    )
+
+
+@pytest.mark.parametrize("field", CONVERTED_FIELDS)
+@pytest.mark.parametrize("text", MISPLACED_QUOTES)
+def test_field_with_a_misplaced_quote(
+    bench: Bench, field: str, text: str
+) -> None:
+    """The first pass over the file finds it, before any row is read."""
+    town = make_town()
+    name, _, row = CONVERTED_FIELDS[field]
+    changed, _ = with_row(town, name, row(town, MISPLACED_QUOTES[text]))
+    inputs = bench.write(changed)
+    bench.assert_refused(
+        bench.run(inputs), f"{name} {ODD_LAYOUT} {NO_ROW}", inputs, town
+    )
+
+
+@pytest.mark.parametrize(
+    "text", NOT_WHOLE_NUMBERS | MISPLACED_QUOTES | UNREADABLE_NUMBERS
+)
+def test_the_field_reader_refuses_by_itself(text: str) -> None:
+    texts = NOT_WHOLE_NUMBERS | MISPLACED_QUOTES | UNREADABLE_NUMBERS
+    field = texts[text].encode()
+    with pytest.raises(donor.Refusal) as refused:
+        donor.whole_number(field, "A field", "a file", 7)
+    assert str(refused.value) == (
+        "A field is not a plain decimal integer (a file, line 7)."
+    )
+    assert refused.value.__cause__ is None
+    assert refused.value.__context__ is None
+
 
 BAD_DEMOGRAPHIC_ROWS: list[tuple[Callable[[Town], list[str]], str]] = [
     (lambda town: newcomer()[:5], "A row has a wrong number of fields"),
     (lambda town: [*newcomer(), "4"], "A row has a wrong number of fields"),
-    (lambda town: [""], "A row has a wrong number of fields"),
-    *(
-        (
-            lambda town, text=text: newcomer(person=text),
-            "An id is not a plain decimal integer",
-        )
-        for text in BAD_WHOLE_NUMBERS
-    ),
+    (lambda town: ['""'], "A row has a wrong number of fields"),
+    (lambda town: [""] * 6, "An id is not a plain decimal integer"),
     (
         lambda town: newcomer(person=str(town.entering[0])),
         "A person appears twice",
@@ -654,12 +948,9 @@ BAD_DEMOGRAPHIC_ROWS: list[tuple[Callable[[Town], list[str]], str]] = [
         lambda town: newcomer(person=str(town.left_out[0])),
         "A person appears twice",
     ),
-    *(
-        (
-            lambda town, text=text: newcomer(birth_year=text),
-            "A birth year is not a plain decimal integer",
-        )
-        for text in BAD_WHOLE_NUMBERS
+    (
+        lambda town: newcomer(person=f'" +0{town.entering[0]}.0"'),
+        "A person appears twice",
     ),
     (
         lambda town: newcomer(person=str(TOO_LARGE_ID)),
@@ -669,84 +960,49 @@ BAD_DEMOGRAPHIC_ROWS: list[tuple[Callable[[Town], list[str]], str]] = [
         lambda town: newcomer(birth_year="32768"),
         "A birth year is too large",
     ),
-    (lambda town: newcomer(sex="0"), "A sex is not 1, 2 or 3"),
-    (lambda town: newcomer(sex="4"), "A sex is not 1, 2 or 3"),
-    (lambda town: newcomer(sex="M"), "A sex is not a plain decimal integer"),
+    (lambda town: newcomer(birth_year="1e300"), "A birth year is too large"),
+    (lambda town: newcomer(sex="128"), "A sex is too large"),
+    (lambda town: newcomer(sex="256"), "A sex is too large"),
+    (lambda town: newcomer(sex='"1.28e2"'), "A sex is too large"),
+    (lambda town: newcomer(sex="9" * 300), "A sex is too large"),
 ]
 
 BAD_ANNUAL_ROWS: list[tuple[Callable[[Town], list[str]], str]] = [
     (
-        lambda town: [str(town.entering[0]), "1970", "500000000"],
+        lambda town: annual_row(town.entering[0])[:2],
         "A row has a wrong number of fields",
     ),
     (
-        lambda town: [str(town.left_out[0]), "1970", "500000000", "4", ""],
+        lambda town: [*annual_row(town.left_out[0]), ""],
         "A row has a wrong number of fields",
     ),
+    (lambda town: ['""'], "A row has a wrong number of fields"),
+    (lambda town: [""] * 4, "An id is not a plain decimal integer"),
     *(
         (
-            lambda town, text=text: [text, "1970", "500000000", "4"],
-            "An id is not a plain decimal integer",
-        )
-        for text in BAD_WHOLE_NUMBERS
-    ),
-    *(
-        (
-            lambda town, text=text, who=who: [
-                str(getattr(town, who)[0]),
-                text,
-                "500000000",
-                "4",
-            ],
-            "A year is not a plain decimal integer",
-        )
-        for text in BAD_WHOLE_NUMBERS
-        for who in ("entering", "left_out")
-    ),
-    *(
-        (
-            lambda town, year=year, who=who: [
-                str(getattr(town, who)[0]),
-                year,
-                "500000000",
-                "4",
-            ],
+            lambda town, year=year, who=who: annual_row(
+                getattr(town, who)[0], year
+            ),
             "A year is outside 1951 to 2006",
         )
-        for year in ("1950", "2007", "0")
+        for year in ("1950", "2007", "0", "1e300")
         for who in ("entering", "left_out")
     ),
     *(
         (
-            lambda town, person=person: [
-                str(person),
-                "1970",
-                "500000000",
-                "4",
-            ],
+            lambda town, person=person: annual_row(person),
             "A person is not in the demographic file",
         )
         for person in (NEWCOMER, OUTSIDER)
     ),
     *(
         (
-            lambda town, text=text: [
-                str(town.entering[0]),
-                "1970",
-                text,
-                "4",
-            ],
-            "An earnings amount is not a plain decimal integer",
+            lambda town, amount=amount: annual_row(
+                town.entering[0], amount=amount
+            ),
+            "An earnings amount is too large",
         )
-        for text in BAD_WHOLE_NUMBERS
-    ),
-    (
-        lambda town: [str(town.entering[0]), "1970", "0", "4"],
-        "An earnings amount is not positive",
-    ),
-    (
-        lambda town: [str(town.entering[0]), "1970", "2147483648", "4"],
-        "An earnings amount is too large",
+        for amount in ("2147483648", '"2147483648.0"', "1e300")
     ),
 ]
 
@@ -783,18 +1039,32 @@ def test_bad_annual_row(
     )
 
 
-def test_limits_themselves_are_accepted(bench: Bench) -> None:
-    """The largest amount and birth year, and a sex of each kind, pass."""
+@pytest.mark.parametrize(
+    "person, row",
+    [
+        ({"birth_year": "32767"}, ["1970", "2147483647", "."]),
+        ({"birth_year": "0"}, ["1970", "1", "4"]),
+        ({}, ["1970", "0", "4"]),
+        ({}, ["1970", "500000000"]),
+        *(({"sex": sex}, ["1970", "1", "4"]) for sex in ("0", "9", "127")),
+    ],
+)
+def test_limits_themselves_are_accepted(
+    bench: Bench, person: dict[str, str], row: list[str]
+) -> None:
+    """The largest and the smallest numbers, and a row of three fields."""
     town = make_town()
     changed = town._replace(
-        demographic=[*town.demographic, newcomer(birth_year="32767")],
-        annual=[*town.annual, [str(NEWCOMER), "1970", "2147483647", "."]],
+        demographic=[*town.demographic, newcomer(**person)],
+        annual=[*town.annual, [str(NEWCOMER), *row]],
     )
-    assert bench.run(bench.write(changed)).code == 0
-    assert_arrays(
-        bench.out_dir / FULL,
-        expected_arrays(changed.demographic, changed.annual, 2006),
-    )
+    inputs = bench.write(changed)
+    assert bench.run(inputs).code == 0
+    expected = expected_arrays(changed.demographic, changed.annual, 2006)
+    assert NEWCOMER in expected["person_id"]
+    assert NEWCOMER in expected["row_person_id"]
+    assert_arrays(bench.out_dir / FULL, expected)
+    assert_equals_the_repositorys(bench.out_dir, inputs)
 
 
 def test_two_rows_for_one_year(bench: Bench) -> None:
@@ -815,17 +1085,29 @@ def test_two_rows_for_one_year(bench: Bench) -> None:
     [
         (0, "ID,YOB,SEX,TOT_COV_EARN3750,QC3750"),
         (0, "ID,SEX,YOB,TOT_COV_EARN3750,QC3750,QC5152"),
+        (0, HEADERS[0] + ","),
+        (0, "\ufeff\ufeff" + HEADERS[0]),
+        (0, HEADERS[0].replace("ID", "'ID'")),
+        (0, HEADERS[0].replace("ID", '""ID""')),
+        (0, HEADERS[0].replace("ID", '"ID')),
+        (0, HEADERS[0].lower()),
         (1, "ID,YEAR,ANNUAL_EARNINGS,ANNUAL_QTRS"),
         (1, ""),
+        (1, '""'),
+        (1, HEADERS[1] + " " * 1_000),
+        # pandas takes a blank for a part of the name.
+        (0, HEADERS[0] + "\t"),
+        (0, HEADERS[0].replace(",TOT", ", TOT")),
+        (0, HEADERS[0].replace("SEX", '" SEX"')),
+        (1, " " + HEADERS[1]),
+        (1, HEADERS[1].replace("ANNUAL_QTRS", '"ANNUAL_QTRS" ')),
+        (1, " " * 1_001 + "\n" + HEADERS[1]),
     ],
 )
 def test_wrong_header(bench: Bench, place: int, header: str) -> None:
     """Either file's header is refused before a row of either is read."""
     town = make_town()
-    headers = [
-        "ID,YOB,SEX,TOT_COV_EARN3750,QC3750,QC5152",
-        "ID,YEAR_EARN,ANNUAL_EARNINGS,ANNUAL_QTRS",
-    ]
+    headers = list(HEADERS)
     headers[place] = header
     inputs = bench.write(town, headers=tuple(headers))
     name = (DEMOGRAPHIC, ANNUAL)[place]
@@ -837,6 +1119,553 @@ def test_wrong_header(bench: Bench, place: int, header: str) -> None:
     )
 
 
+# --------------------------------------------------------------------------
+# Headers, blank lines and byte-order marks that are accepted
+# --------------------------------------------------------------------------
+def town_contents(town: Town) -> dict[str, bytes]:
+    """The two files of a town as bytes, with plain fields."""
+    return {
+        name: "".join(
+            f"{line}\n" for line in (header, *(",".join(row) for row in rows))
+        ).encode()
+        for name, header, rows in zip(
+            (DEMOGRAPHIC, ANNUAL),
+            HEADERS,
+            (town.demographic, town.annual),
+            strict=True,
+        )
+    }
+
+
+def write_town_contents(
+    bench: Bench, town: Town, change: Callable[[bytes], bytes]
+) -> Inputs:
+    """Write a town's files, each one's bytes changed by ``change``."""
+    contents = {
+        name: change(content) for name, content in town_contents(town).items()
+    }
+    counts = (len(town.demographic), len(town.annual))
+    return write_contents(bench.folder / "inputs", contents, counts)
+
+
+def assert_town_was_written(bench: Bench, town: Town) -> None:
+    for name, last_year in ((EARLY, 1988), (FULL, 2006)):
+        assert_arrays(
+            bench.out_dir / name,
+            expected_arrays(town.demographic, town.annual, last_year),
+        )
+
+
+LAYOUTS: dict[str, Callable[[bytes], bytes]] = {
+    "byte-order mark": lambda content: b"\xef\xbb\xbf" + content,
+    "byte-order mark, then a blank line": lambda content: (
+        b"\xef\xbb\xbf\n" + content
+    ),
+    "byte-order mark, then a quote": lambda content: (
+        b"\xef\xbb\xbf" + content.replace(b"ID", b'"ID"', 1)
+    ),
+    "two-byte line ends": lambda content: content.replace(b"\n", b"\r\n"),
+    "line ends of three bytes": lambda content: content.replace(
+        b"\n", b"\r\r\n"
+    ),
+    "no last line end": lambda content: content[:-1],
+    "blank lines before the header": lambda content: (
+        b"\n\r\n \t\n\t\r\n" + content
+    ),
+    "blank lines after the header": lambda content: content.replace(
+        b"\n", b"\n\n", 1
+    ),
+    "blank lines everywhere": lambda content: content.replace(
+        b"\n", b"\n\n \t \n\r\n\t\r\n"
+    ),
+    "a last line of spaces": lambda content: content + b"   ",
+}
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_layout_that_the_repositorys_reader_accepts(
+    bench: Bench, layout: str
+) -> None:
+    town = make_town()
+    inputs = write_town_contents(bench, town, LAYOUTS[layout])
+    assert bench.run(inputs).code == 0
+    assert_town_was_written(bench, town)
+    assert_equals_the_repositorys(bench.out_dir, inputs)
+
+
+def test_header_names_in_quotes(bench: Bench) -> None:
+    town = make_town()
+    headers = tuple(
+        ",".join(map(quoted, header.split(","))) for header in HEADERS
+    )
+    assert bench.run(bench.write(town, headers=headers)).code == 0
+    assert_town_was_written(bench, town)
+
+
+def test_line_of_the_longest_length_before_the_header(bench: Bench) -> None:
+    """One more byte is too many: ``test_wrong_header`` has such a line."""
+    town = make_town()
+    headers = tuple(" " * 999 + "\n" + header for header in HEADERS)
+    assert bench.run(bench.write(town, headers=headers)).code == 0
+
+
+@pytest.mark.parametrize("name", [DEMOGRAPHIC, ANNUAL])
+def test_line_numbers_count_blank_lines(bench: Bench, name: str) -> None:
+    """The bad row is the last, after three blank lines for each line end."""
+    town = make_town()
+    rows = town.demographic if name == DEMOGRAPHIC else town.annual
+    inputs = write_town_contents(
+        bench,
+        town,
+        lambda content: (
+            b"\xef\xbb\xbf \n"
+            + content.replace(b"\n", b"\n\n\t\r\n \n")
+            + b"1e,1970\n"
+        ),
+    )
+    line = 1 + 4 * (len(rows) + 1) + 1
+    if name == ANNUAL:
+        # Take the bad row out of the first file, so the second one's counts.
+        path = inputs.folder / DEMOGRAPHIC
+        content = path.read_bytes().removesuffix(b"1e,1970\n")
+        path.write_bytes(content)
+        inputs.sha256[DEMOGRAPHIC] = hashlib.sha256(content).hexdigest()
+    bench.assert_refused(
+        bench.run(inputs),
+        f"A row has a wrong number of fields ({name}, line {line}). "
+        f"{ROWS_READ}",
+        inputs,
+        town,
+    )
+
+
+@pytest.mark.parametrize("place", [0, 1])
+def test_file_without_a_line_end(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, place: int
+) -> None:
+    """No read of it takes more than a block."""
+    town = make_town()
+    contents = town_contents(town)
+    name = (DEMOGRAPHIC, ANNUAL)[place]
+    contents[name] = HEADERS[place].encode() + b"," * (2 * BLOCK)
+    inputs = write_contents(bench.folder / "inputs", contents, (27, 1))
+    sizes = []
+
+    class Measured(Spy):
+        """A file handle that notes how much each read returns."""
+
+        def read(self, size: int) -> bytes:
+            sizes.append(len(content := self.handle.read(size)))
+            return content
+
+        def readline(self, *limit: int) -> bytes:
+            sizes.append(len(content := self.handle.readline(*limit)))
+            return content
+
+    monkeypatch.setattr(
+        donor, "open", lambda *how: Measured(open(*how), []), raising=False
+    )
+    bench.assert_refused(
+        bench.run(inputs),
+        f"{name} has a wrong header. {NO_ROW}",
+        inputs,
+        town,
+    )
+    assert max(sizes) == BLOCK
+
+
+# --------------------------------------------------------------------------
+# Characters that no row may hold
+# --------------------------------------------------------------------------
+#: How many bytes the first pass takes at a time, after the header line.
+BLOCK = donor.BLOCK_BYTES
+
+FORBIDDEN = {
+    "minus sign": b"-",
+    "letter": b"x",
+    "vertical tab": b"\v",
+    "form feed": b"\f",
+    "zero byte": b"\0",
+    "end-of-file byte": b"\x1a",
+    "byte above 127": b"\xb7",
+}
+#: Where the byte goes, counted from the first byte after the header line of
+#: a file with two whole blocks and a part of a third.
+PLACES = {
+    "the first after the header": 0,
+    "the last of a block": BLOCK - 1,
+    "the first of the next block": BLOCK,
+    "near the end of the file": 2 * BLOCK + 990,
+    "the last of the file": 2 * BLOCK + 999,
+}
+
+
+def long_contents(town: Town) -> dict[str, bytes]:
+    """The town's files, each made long by blank lines after its rows."""
+    long = {}
+    for (name, content), header in zip(
+        town_contents(town).items(), HEADERS, strict=True
+    ):
+        size = len(header) + 1 + 2 * BLOCK + 1_000
+        long[name] = content.ljust(size, b"\n")
+    return long
+
+
+def run_and_count_openings(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, inputs: Inputs
+) -> tuple[Outcome, list[str]]:
+    opened = []
+
+    def noting_open(path, mode):
+        opened.append(Path(path).name)
+        return open(path, mode)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(donor, "open", noting_open, raising=False)
+        return bench.run(inputs), opened
+
+
+@pytest.mark.parametrize("name", [DEMOGRAPHIC, ANNUAL])
+@pytest.mark.parametrize(
+    "character, place",
+    [
+        *((character, "near the end of the file") for character in FORBIDDEN),
+        *(
+            (character, place)
+            for character in ("letter", "end-of-file byte")
+            for place in PLACES
+            if place != "near the end of the file"
+        ),
+    ],
+)
+def test_forbidden_character_anywhere(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    character: str,
+    place: str,
+) -> None:
+    """It is refused before either file is opened again to read its rows."""
+    town = make_town()
+    contents = long_contents(town)
+    content = bytearray(contents[name])
+    first = content.index(b"\n") + 1
+    content[first + PLACES[place]] = FORBIDDEN[character][0]
+    assert len(content) == len(contents[name])
+    contents[name] = bytes(content)
+    inputs = write_contents(bench.folder / "inputs", contents, (27, 90))
+    outcome, opened = run_and_count_openings(bench, monkeypatch, inputs)
+    bench.assert_refused(
+        outcome,
+        f"{name} holds a character the script doesn't read. {NO_ROW}",
+        inputs,
+        town,
+    )
+    assert opened == [DEMOGRAPHIC, ANNUAL][: 1 + (name == ANNUAL)]
+
+
+def test_the_same_long_files_without_a_forbidden_character(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    town = make_town()
+    counts = (len(town.demographic), len(town.annual))
+    inputs = write_contents(
+        bench.folder / "inputs", long_contents(town), counts
+    )
+    outcome, opened = run_and_count_openings(bench, monkeypatch, inputs)
+    assert outcome.code == 0
+    assert opened[:4] == [DEMOGRAPHIC, ANNUAL] * 2
+    assert_town_was_written(bench, town)
+
+
+def test_every_byte_is_either_read_or_refused(tmp_path: Path) -> None:
+    read = set()
+    for value in range(256):
+        # Twice, because one quote alone has its own refusal.
+        content = (
+            HEADERS[1].encode() + b"\n1,1970,5,4\n1,1970," + bytes([value] * 2)
+        )
+        path = tmp_path / "file"
+        path.write_bytes(content)
+        try:
+            donor.check_pinned_file(
+                path,
+                ANNUAL,
+                hashlib.sha256(content).hexdigest(),
+                HEADERS[1].encode(),
+            )
+        except donor.Refusal as refusal:
+            assert str(refusal) == (
+                f"{ANNUAL} holds a character the script doesn't read."
+            )
+        else:
+            read.add(value)
+    assert read == set(b'0123456789," \t\r\n.+eE')
+
+
+# --------------------------------------------------------------------------
+# Quotes, line ends and exponents in places that no row may have them
+# --------------------------------------------------------------------------
+#: Changes to a file's rows that the repository's reader accepts and the
+#: script refuses. Each takes the bytes after the header line.
+ODD_LAYOUTS: dict[str, Callable[[bytes], bytes]] = {
+    "a carriage return ends one row": lambda rows: rows.replace(
+        b"\n", b"\r", 1
+    ),
+    "a carriage return ends every row": lambda rows: rows.replace(
+        b"\n", b"\r"
+    ),
+    "a line feed, then a carriage return": lambda rows: rows.replace(
+        b"\n", b"\n\r"
+    ),
+    "a blank line ends in a carriage return": lambda rows: b"\r" + rows,
+    "blanks end in a carriage return": lambda rows: rows.replace(
+        b"\n", b"\n \r", 1
+    ),
+    "a carriage return, then blanks": lambda rows: rows.replace(
+        b"\n", b"\r \n", 1
+    ),
+    "a line feed in quotes": lambda rows: in_quotes(rows, b"%b\n"),
+    "a carriage return in quotes": lambda rows: in_quotes(rows, b"%b\r"),
+    "both in quotes": lambda rows: in_quotes(rows, b"\r\n%b"),
+    "text after a closing quote": lambda rows: in_quotes(rows, b'%b"0', b""),
+    "a blank after a plus sign's exponent": lambda rows: in_quotes(
+        rows, b"+%bE 0"
+    ),
+    "a tab after a small one": lambda rows: in_quotes(rows, b"+%be\t+0"),
+}
+
+
+def in_quotes(rows: bytes, inside: bytes, close: bytes = b'"') -> bytes:
+    """The rows with their second field quoted, in a row and in the last."""
+    lines = rows.splitlines(keepends=True)
+    for place in (3, -1):
+        first, second, rest = lines[place].split(b",", 2)
+        if inside.startswith(b'%b"'):
+            # The text after the quote is the number's own last digit.
+            second, inside_now = second[:-1], b'%b"' + second[-1:]
+        else:
+            inside_now = inside
+        field = b'"' + inside_now % second + close
+        lines[place] = b",".join([first, field, rest])
+    return b"".join(lines)
+
+
+def with_rows(content: bytes, change: Callable[[bytes], bytes]) -> bytes:
+    header, line_end, rows = content.partition(b"\n")
+    return header + line_end + change(rows)
+
+
+@pytest.mark.parametrize("name", [DEMOGRAPHIC, ANNUAL])
+@pytest.mark.parametrize("layout", ODD_LAYOUTS)
+def test_layout_that_only_the_repositorys_reader_accepts(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, name: str, layout: str
+) -> None:
+    """It is refused before either file is opened again to read its rows."""
+    town = make_town()
+    contents = town_contents(town)
+    contents[name] = with_rows(contents[name], ODD_LAYOUTS[layout])
+    counts = (len(town.demographic), len(town.annual))
+    inputs = write_contents(bench.folder / "inputs", contents, counts)
+    theirs = repository_arrays(inputs)
+    for member, values in expected_arrays(
+        town.demographic, town.annual, 2006
+    ).items():
+        np.testing.assert_array_equal(theirs[member], values, member)
+    outcome, opened = run_and_count_openings(bench, monkeypatch, inputs)
+    bench.assert_refused(
+        outcome, f"{name} {ODD_LAYOUT} {NO_ROW}", inputs, town
+    )
+    assert opened == [DEMOGRAPHIC, ANNUAL][: 1 + (name == ANNUAL)]
+
+
+@pytest.mark.parametrize(
+    "quarters, reader_accepts",
+    [
+        ('"4\n"', True),
+        ('"\r4"', True),
+        ('"4"4', True),
+        ('"4,1"', False),
+        ('4"', False),
+        ('4""', False),
+    ],
+)
+def test_odd_layout_of_a_field_that_is_never_converted(
+    bench: Bench, quarters: str, reader_accepts: bool
+) -> None:
+    town = make_town()
+    town.annual[7][3] = quarters
+    inputs = bench.write(town)
+    if reader_accepts:
+        assert len(repository_arrays(inputs)["row_year"]) == sum(
+            should_enter(int(row[0])) for row in town.annual
+        )
+    else:
+        with pytest.raises(ValueError, match="invalid literal"):
+            repository_arrays(inputs)
+    bench.assert_refused(
+        bench.run(inputs), f"{ANNUAL} {ODD_LAYOUT} {NO_ROW}", inputs, town
+    )
+
+
+@pytest.mark.parametrize("name", [DEMOGRAPHIC, ANNUAL])
+def test_field_too_many_that_only_the_repositorys_reader_accepts(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """pandas takes the first field of each row for a row's label."""
+    town = make_town()
+    contents = town_contents(town)
+    contents[name] = with_rows(
+        contents[name],
+        lambda rows: b"".join(
+            b"9," + row for row in rows.splitlines(keepends=True)
+        ),
+    )
+    counts = (len(town.demographic), len(town.annual))
+    inputs = write_contents(bench.folder / "inputs", contents, counts)
+    theirs = repository_arrays(inputs)
+    for member, values in expected_arrays(
+        town.demographic, town.annual, 2006
+    ).items():
+        np.testing.assert_array_equal(theirs[member], values, member)
+    outcome, opened = run_and_count_openings(bench, monkeypatch, inputs)
+    bench.assert_refused(
+        outcome,
+        f"{name} has a wrong number of fields in its first row. {NO_ROW}",
+        inputs,
+        town,
+    )
+    assert opened == [DEMOGRAPHIC, ANNUAL][: 1 + (name == ANNUAL)]
+
+
+def test_first_annual_row_without_its_quarters(bench: Bench) -> None:
+    town = make_town()
+    del town.annual[0][3]
+    inputs = bench.write(town)
+    assert bench.run(inputs).code == 0
+    assert_town_was_written(bench, town)
+    assert_equals_the_repositorys(bench.out_dir, inputs)
+
+
+def test_the_first_rows_fields_in_blocks_of_any_size() -> None:
+    for rows, fields in (
+        (b"", None),
+        (b" \n\t\r\n", None),
+        (b"1", 1),
+        (b"1,2,3\n4\n", 3),
+        (b"\n \r\n1,2,3,4\r\n5,6\n", 4),
+        (b" ,,\n,,,,,\n", 3),
+    ):
+        for size in range(1, len(rows) + 2):
+            check = donor.LayoutCheck()
+            for start in range(0, len(rows), size):
+                check.add(rows[start : start + size])
+            fitting = [n for n in range(1, 9) if check.first_row_fits((n,))]
+            assert fitting == (
+                list(range(1, 9)) if fields is None else [fields]
+            )
+
+
+def has_odd_layout(rows: str) -> bool:
+    """The same rule as the script's, worked out line by line."""
+    for line in rows.split("\n"):
+        line = line.rstrip("\r")
+        if "\r" in line or "e " in line:
+            return True
+        for field in line.replace(" ", "").split(","):
+            if '"' in field and not re.fullmatch('"[^"]*"', field):
+                return True
+    return False
+
+
+def test_every_short_text_has_the_layout_that_its_lines_have() -> None:
+    """In one block, and in blocks of a single byte."""
+    odd = 0
+    for length in range(7):
+        for letters in product('4", \r\ne', repeat=length):
+            text = "".join(letters)
+            whole, by_byte = donor.LayoutCheck(), donor.LayoutCheck()
+            whole.add(text.encode())
+            for letter in letters:
+                by_byte.add(letter.encode())
+            expected = has_odd_layout(text)
+            assert whole.is_odd() == expected, repr(text)
+            assert by_byte.is_odd() == expected, repr(text)
+            odd += expected
+    assert 0 < odd < sum(7**length for length in range(7))
+
+
+@pytest.mark.parametrize("name", [DEMOGRAPHIC, ANNUAL])
+def test_layouts_are_told_apart_in_blocks_of_any_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    town = make_town()
+    good = town_contents(town)[name]
+    quoted_rows = with_rows(
+        good, lambda rows: re.sub(rb"[^,\n]+", rb' "\g<0> " ', rows)
+    )
+    header = HEADERS[name == ANNUAL].encode()
+    path = tmp_path / "file"
+
+    def is_refused(content: bytes) -> bool:
+        path.write_bytes(content)
+        digest = hashlib.sha256(content).hexdigest()
+        try:
+            donor.check_pinned_file(path, name, digest, header)
+        except donor.Refusal as refusal:
+            assert str(refusal) == f"{name} {ODD_LAYOUT}"
+            return True
+        return False
+
+    for size in (1, 2, 3, 5, 7, 11, 64):
+        monkeypatch.setattr(donor, "BLOCK_BYTES", size)
+        for layout in LAYOUTS.values():
+            assert not is_refused(layout(good))
+        assert not is_refused(quoted_rows)
+        for change in ODD_LAYOUTS.values():
+            assert is_refused(with_rows(good, change))
+
+
+@pytest.mark.parametrize(
+    "added, rule",
+    [
+        (b'9,"x', "holds a character the script doesn't read."),
+        (b'9,"', ODD_LAYOUT),
+        (b"9,", "has a wrong number of fields in its first row."),
+    ],
+)
+def test_the_characters_then_the_layout_then_the_first_row(
+    bench: Bench, added: bytes, rule: str
+) -> None:
+    town = make_town()
+    contents = town_contents(town)
+    contents[DEMOGRAPHIC] = with_rows(
+        contents[DEMOGRAPHIC], lambda rows: added + rows
+    )
+    inputs = write_contents(bench.folder / "inputs", contents, (27, 90))
+    bench.assert_refused(
+        bench.run(inputs), f"{DEMOGRAPHIC} {rule} {NO_ROW}", inputs, town
+    )
+
+
+def test_the_hash_then_the_header_then_the_characters(bench: Bench) -> None:
+    town = make_town()
+    contents = town_contents(town)
+    contents[DEMOGRAPHIC] = b"IDS" + contents[DEMOGRAPHIC][2:] + b"x"
+    inputs = write_contents(bench.folder / "inputs", contents, (27, 90))
+    pins = inputs.sha256 | {DEMOGRAPHIC: "0" * 64}
+    for case, rule in (
+        (inputs._replace(sha256=pins), "is not the pinned file."),
+        (inputs, "has a wrong header."),
+    ):
+        bench.assert_refused(
+            bench.run(case), f"{DEMOGRAPHIC} {rule} {NO_ROW}", inputs, town
+        )
+
+
+# --------------------------------------------------------------------------
+# Numbers of rows
+# --------------------------------------------------------------------------
 @pytest.mark.parametrize("name", [DEMOGRAPHIC, ANNUAL])
 @pytest.mark.parametrize("extra", [-1, 1])
 def test_wrong_number_of_rows(bench: Bench, name: str, extra: int) -> None:
@@ -988,11 +1817,14 @@ class Interrupted(Spy):
             yield line
 
 
+@pytest.mark.parametrize("spell", [str, quoted])
 def test_interrupt_during_the_second_file(
-    bench: Bench, monkeypatch: pytest.MonkeyPatch
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    spell: Callable[[str], str],
 ) -> None:
     town = make_town()
-    inputs = bench.write(town)
+    inputs = bench.write(town, spell=spell)
 
     def interrupted_open(path, mode):
         handle = open(path, mode)
@@ -1345,7 +2177,11 @@ def test_same_bytes_at_any_time_in_any_folder_and_order(
         (inputs, "first", 1_000_000_000),
         (inputs, "a second folder", 1_700_000_000),
         (bench.write(shuffled, "shuffled"), "third", 1_800_000_000),
-        (bench.write(town, "ends", line_end="\r\n"), "fourth", 1_900_000_000),
+        (
+            bench.write(town, "ends", line_end="\r\n", spell=quoted),
+            "fourth",
+            1_900_000_000,
+        ),
     ]
     outputs = []
     for case, folder, now in cases:
@@ -1365,29 +2201,226 @@ def test_same_bytes_at_any_time_in_any_folder_and_order(
 
 
 # --------------------------------------------------------------------------
-# Any small files
+# Every spelling, against the repository's reader
 # --------------------------------------------------------------------------
-JUNK = st.sampled_from(["", "x1", "1e3", ".", "-1", "7"])
+@pytest.mark.parametrize("spelling", SPELLINGS, ids=", ".join)
+def test_each_spelling_in_every_field(
+    bench: Bench, spelling: Spelling
+) -> None:
+    """All fields but the quarters, which the reader takes as text."""
+    town = make_town()
+    respelled = town._replace(
+        demographic=[
+            [spelled(field, spelling) for field in row]
+            for row in town.demographic
+        ],
+        annual=[
+            [*(spelled(field, spelling) for field in row[:3]), row[3]]
+            for row in town.annual
+        ],
+    )
+    inputs = bench.write(respelled)
+    assert bench.run(inputs).code == 0
+    assert_town_was_written(bench, town)
+    assert_equals_the_repositorys(bench.out_dir, inputs)
+
+
+EXACT = (0, 1, 7, 10, 1951, 32_767, 99_999_999, 2**31 - 2, 2**31 - 1)
+
+
+@pytest.mark.parametrize("spelling", SPELLINGS, ids=", ".join)
+def test_the_field_reader_is_exact(spelling: Spelling) -> None:
+    for number in EXACT:
+        field = spelled(str(number), spelling).encode()
+        assert donor.whole_number(field, "A field", "a file", 1) == number
+
+
+@pytest.mark.parametrize(
+    "text, number",
+    [
+        ("12.0", 12),
+        ("12.", 12),
+        ("1e3", 1000),
+        ("1.2e1", 12),
+        ("10e-1", 1),
+        ("21474836470e-1", 2**31 - 1),
+        (".0", 0),
+        ("0e999999999", 0),
+        # These two fields are the script's alone: pandas refuses them.
+        (' "1951"', 1951),
+        ('\t" 1951 "\t', 1951),
+    ],
+)
+def test_the_field_reader_accepts(text: str, number: int) -> None:
+    read = donor.whole_number(text.encode(), "A field", "a file", 1)
+    assert (type(read), read) == (int, number)
+
+
+def test_a_long_field_is_read_in_little_time() -> None:
+    """A million characters, in shapes that a slow reader would stumble on."""
+    many = 1_000_000
+    started = time.process_time()
+    for field, number in (
+        (b"0" * many + b"7", 7),
+        (b"7." + b"0" * many, 7),
+        (b" " * many + b"7" + b"\t" * many, 7),
+        (b"7e" + b"0" * many, 7),
+        (b"9" * many, None),
+        (b"9" * many + b".0", None),
+        (b"9" * many + b"x", None),
+        (b"9" * many + b"." + b"9" * many + b"x", None),
+        (b"." + b"0" * many + b"x", None),
+        (b"1e" + b"9" * many, None),
+        (b"1e" + b"9" * many + b"x", None),
+        (b'"' * many, None),
+        (b"+" * many, None),
+        (b" " * many, None),
+    ):
+        try:
+            read = donor.whole_number(field, "A field", "a file", 1)
+        except donor.Refusal as refusal:
+            assert str(refusal) == (
+                "A field is not a plain decimal integer (a file, line 1)."
+            )
+            read = None
+        assert read == number
+    assert time.process_time() - started < 5
 
 
 @st.composite
+def spelled_files(draw) -> tuple[dict[str, bytes], Town]:
+    """Two files with mixed spellings and layouts, and their rows as drawn.
+
+    One person always enters and has a row, whose amount is never spelled in
+    plain digits.
+    """
+
+    def field(number: int, among: list[Spelling] = SPELLINGS) -> str:
+        return spelled(str(number), draw(st.sampled_from(among)))
+
+    first = draw(st.integers(1, 5_000).filter(should_enter))
+    others = draw(st.lists(st.integers(1, 5_000), unique=True, max_size=6))
+    demographic, annual = [], []
+    for person in [first, *(other for other in others if other != first)]:
+        demographic.append(
+            [
+                field(person),
+                field(draw(st.integers(0, 2**15 - 1))),
+                field(draw(st.integers(0, 2**7 - 1))),
+                *(field(draw(st.integers(0, 9))) for _ in range(3)),
+            ]
+        )
+        years = draw(
+            st.lists(
+                st.integers(1951, 2006),
+                unique=True,
+                min_size=int(person == first),
+                max_size=3,
+            )
+        )
+        for year in years:
+            # The first row has its quarters. In a file where no row has
+            # them, the repository's reader fails on the empty column.
+            quarters = [["4"], ["."], ['"3"'], ['"."'], []]
+            annual.append(
+                [
+                    field(person),
+                    field(year),
+                    field(
+                        draw(st.integers(0, 2**31 - 1)),
+                        SPELLINGS if annual else ODD_SPELLINGS,
+                    ),
+                    *draw(
+                        st.sampled_from(quarters if annual else quarters[:4])
+                    ),
+                ]
+            )
+    line_ends = draw(st.sampled_from([["\n"], ["\r\n"], ["\n", "\r\n"]]))
+    blank = st.sampled_from(["", "", "", "\n", "\r\n", " \t\n", "\t\r\n\n"])
+    contents = {}
+    for name, header, rows in zip(
+        (DEMOGRAPHIC, ANNUAL), HEADERS, (demographic, annual), strict=True
+    ):
+        names = header.split(",")
+        if draw(st.booleans()):
+            names = [quoted(column) for column in names]
+        text = draw(st.sampled_from(["", "\ufeff"])) + draw(blank)
+        for line in (names, *rows):
+            text += ",".join(line) + draw(st.sampled_from(line_ends))
+            text += draw(blank)
+        contents[name] = text.encode()
+    return contents, Town(demographic, annual, [first], [])
+
+
+@settings(
+    max_examples=25,
+    deadline=None,
+    phases=(Phase.explicit, Phase.reuse, Phase.generate, Phase.shrink),
+)
+@given(files=spelled_files())
+def test_mixed_spellings_read_as_in_the_repository(
+    files: tuple[dict[str, bytes], Town],
+    repository: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    contents, town = files
+    counts = (len(town.demographic), len(town.annual))
+    with tempfile.TemporaryDirectory(
+        dir=tmp_path_factory.getbasetemp()
+    ) as folder:
+        inputs = write_contents(Path(folder) / "inputs", contents, counts)
+        out_dir = Path(folder) / "out"
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = donor.run(
+                inputs.folder,
+                out_dir,
+                input_sha256=inputs.sha256,
+                input_rows=inputs.rows,
+                repository=repository,
+            )
+        assert code == 0
+        assert_equals_the_repositorys(out_dir, inputs)
+
+        # The files hold a field that a reader of plain digits refuses, in a
+        # row that the script converts.
+        row = town.annual[0]
+        assert not is_plain(row[2])
+        assert len(ODD_SPELLINGS) == len(SPELLINGS) - 3
+
+        # The comparison fails when that one amount changes.
+        old = ",".join(row[:3]).encode()
+        other = "8" if float(row[2].strip(' \t"')) == 7 else "7"
+        new = ",".join([*row[:2], other]).encode()
+        assert contents[ANNUAL].count(old) >= 1
+        changed = contents | {ANNUAL: contents[ANNUAL].replace(old, new, 1)}
+        others = write_contents(Path(folder) / "changed", changed, counts)
+        with pytest.raises(AssertionError, match="row_earnings"):
+            assert_equals_the_repositorys(out_dir, others)
+
+
+# --------------------------------------------------------------------------
+# Any small files
+# --------------------------------------------------------------------------
+@st.composite
 def small_towns(draw) -> tuple[list[list[str]], list[list[str]]]:
+    junk = st.sampled_from([*JUNK, "7"])
     ids = draw(st.lists(st.integers(1, 5_000), unique=True, max_size=25))
     demographic, annual = [], []
     for person in ids:
         enters = should_enter(person)
         birth_year = st.integers(0, 2**15 - 1).map(str)
+        sex = st.integers(0, 2**7 - 1).map(str)
         demographic.append(
             [
                 str(person),
-                draw(birth_year if enters else JUNK),
-                draw(st.sampled_from("123") if enters else JUNK),
-                *(draw(JUNK) for _ in range(3)),
+                draw(birth_year if enters else junk),
+                draw(sex if enters else junk),
+                *(draw(junk) for _ in range(3)),
             ]
         )
-        amounts = st.integers(1, 2**31 - 1).map(str)
+        amounts = st.integers(0, 2**31 - 1).map(str)
         annual += [
-            [str(person), str(year), draw(amounts if enters else JUNK), "."]
+            [str(person), str(year), draw(amounts if enters else junk), "."]
             for year in draw(
                 st.lists(st.integers(1951, 2006), unique=True, max_size=4)
             )
@@ -1461,10 +2494,7 @@ def test_read_version_loads_no_pickle(tmp_path: Path) -> None:
 
 def repository_matrix(inputs: Inputs) -> gate.EPUFMatrix:
     """What ``epuf_matrix`` returns for the people who enter."""
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(epuf, "EPUF_SHA256", inputs.sha256)
-        patch.setattr(epuf, "EPUF_PERSONS", inputs.rows[DEMOGRAPHIC])
-        patch.setattr(epuf, "EPUF_ANNUAL_ROWS", inputs.rows[ANNUAL])
+    with repository_pins(inputs):
         parts = [
             gate.epuf_matrix(part, data_dir=inputs.folder)
             for part in (gate.TRAIN, gate.DEV)
@@ -1492,8 +2522,15 @@ def assert_same_matrix(ours, theirs: gate.EPUFMatrix) -> None:
         assert left.tobytes() == right.tobytes(), name
 
 
-def test_career_matrix_equals_the_repositorys(bench: Bench) -> None:
-    inputs = bench.write(make_town())
+@pytest.mark.parametrize("spell", [str, quoted])
+def test_career_matrix_equals_the_repositorys(
+    bench: Bench, spell: Callable[[str], str]
+) -> None:
+    town = make_town()
+    zero = annual_row(town.entering[0], amount="0")
+    inputs = bench.write(
+        town._replace(annual=[*town.annual, zero]), spell=spell
+    )
     ours = donor_matrix(bench, inputs)
     assert ours.earnings.shape == (6, 56) and ours.earnings.any()
     assert_same_matrix(ours, repository_matrix(inputs))
@@ -1534,6 +2571,24 @@ def make_workers(entering: int, seed: int = 3) -> Town:
                 annual.append([str(person), str(year), str(amount), "4"])
     assert len(enter) == entering
     return Town(demographic, annual, enter, left_out)
+
+
+def with_zero_rows(town: Town) -> Town:
+    """The town with a row of zero in each person's first year without one."""
+    years = {row[0]: set() for row in town.demographic}
+    for row in town.annual:
+        years[row[0]].add(int(row[1]))
+    zeros = [
+        annual_row(
+            person,
+            str(next(year for year in range(1951, 2007) if year not in had)),
+            "0",
+        )
+        for person, had in years.items()
+        if len(had) < 56
+    ]
+    assert len(zeros) >= 400
+    return town._replace(annual=[*town.annual, *zeros])
 
 
 def fitted_bytes(
@@ -1578,8 +2633,15 @@ def fitted_bytes(
     return odd_forest.to_bytes(), pre_donor.to_bytes()
 
 
-def test_both_fills_refit_to_the_same_bytes(bench: Bench) -> None:
-    inputs = bench.write(make_workers(400))
+@pytest.mark.parametrize("case", ["plain", "quoted", "zero rows"])
+def test_both_fills_refit_to_the_same_bytes(bench: Bench, case: str) -> None:
+    town = make_workers(400)
+    options = {}
+    if case == "quoted":
+        options = {"spell": quoted, "line_end": "\r\n"}
+    elif case == "zero rows":
+        town = with_zero_rows(town)
+    inputs = bench.write(town, **options)
     ours = donor_matrix(bench, inputs)
     theirs = repository_matrix(inputs)
     assert ours.earnings.shape == (400, 56)
@@ -1590,6 +2652,8 @@ def test_both_fills_refit_to_the_same_bytes(bench: Bench) -> None:
     assert from_ours[0] == from_theirs[0]
     assert from_ours[1] == from_theirs[1]
 
+    if case != "plain":
+        return
     # The comparison can fail: without ten of the men, both fills change.
     men = np.flatnonzero((ours.sex == 1) & ours.earnings.any(axis=1))
     keep = np.ones(400, dtype=bool)
