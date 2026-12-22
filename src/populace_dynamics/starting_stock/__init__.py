@@ -5,9 +5,9 @@ who already draws a retired-worker or disabled-worker benefit keeps it
 as state, and later rules (recomputations, a spouse's or survivor's
 benefit on that worker's record) need the primary insurance amount
 (PIA) behind it. The frame records the benefit and no PIA, claim age or
-year of entitlement, so the model infers the PIA. This package holds
-that inference as pure functions of plain values; it reads no frame and
-no file.
+year of entitlement, so the model infers the PIA. The arithmetic takes
+plain values. The assembly takes the frame reader's person table. The
+package opens no file.
 
 * :mod:`~populace_dynamics.starting_stock.pia`: the forward rule from a
   PIA to a benefit, its inverse, and the bound on the gap statutory
@@ -17,6 +17,8 @@ no file.
   behind a top-coded age.
 * :mod:`~populace_dynamics.starting_stock.limits`: named limits the
   starting stock reports beside each inferred PIA.
+* :mod:`~populace_dynamics.starting_stock.assembly`: monthly benefits,
+  inferred PIAs, spouse links and limit counts for the person table.
 
 Numeric inputs accept integers (including NumPy integers), Python
 floats (including numpy.float64), rationals and Decimal. Floats and

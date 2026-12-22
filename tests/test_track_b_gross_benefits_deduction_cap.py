@@ -38,6 +38,7 @@ def compute(
         g.FamilyKind.SURVIVOR,
         pia,
         pia * F(3, 2),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         widow_drc_savings_clause=False,
         conditions=(
             {g.RecordCondition.ADMINISTRATIVE_FINALITY}

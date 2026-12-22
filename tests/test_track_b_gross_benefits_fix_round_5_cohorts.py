@@ -59,8 +59,11 @@ def _run(style, entry, member, *, pia=F(1000)):
         if member.role is g.Role.WIDOW
         else g.FamilyKind.RETIREMENT
     )
+    status = g.InsuredAtDeath.FULLY if kind is g.FamilyKind.SURVIVOR else None
     if style == "built":
-        state = g.record_state(g.WorkerRecord(kind, 2020, pia), PARAMS)
+        state = g.record_state(
+            g.WorkerRecord(kind, 2020, pia, insured_at_death=status), PARAMS
+        )
         state = replace(state, widow_drc_savings_clause=False)
     else:
         state = g.RecordState(
@@ -69,6 +72,7 @@ def _run(style, entry, member, *, pia=F(1000)):
             g.floor_dime(
                 pia * (F(7, 4) if kind is g.FamilyKind.SURVIVOR else F(3, 2))
             ),
+            insured_at_death=status,
             worker=(
                 None
                 if kind is g.FamilyKind.SURVIVOR
