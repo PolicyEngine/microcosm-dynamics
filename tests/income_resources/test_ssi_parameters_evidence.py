@@ -8,8 +8,11 @@ long replay's cent-level interpretation. PE-US differences remain reported.
 """
 
 import hashlib
+import json
 import re
+import shutil
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
 import yaml
@@ -54,8 +57,38 @@ def _cents(value):
     return Fraction((value * 100 + Fraction(1, 2)) // 1, 100)
 
 
+WAYBACK = "https://web.archive.org/web/"
+SSA_COLA = "id_/https://www.ssa.gov/oact/cola/"
+CORNELL = "https://www.law.cornell.edu/uscode/text/42/"
+RULESPEC = (
+    "https://raw.githubusercontent.com/TheAxiomFoundation/rulespec-us/"
+    "fe62a527af2315170d653c413345e27834a5d221/us/statutes/42/1382f/"
+)
+CAPTURE_URLS = {
+    "ssa_ssiamts_wayback.html": (
+        f"{WAYBACK}20261026012916{SSA_COLA}SSIamts.html"
+    ),
+    "ssa_colaseries_wayback.html": (
+        f"{WAYBACK}20261027014124{SSA_COLA}colaseries.html"
+    ),
+    "ssa_ssi_determination_wayback.html": (
+        f"{WAYBACK}20261026002956{SSA_COLA}SSI.html"
+    ),
+    "lii_42_1382.html": f"{CORNELL}1382",
+    "lii_42_1382a.html": f"{CORNELL}1382a",
+    "lii_42_1382f.html": f"{CORNELL}1382f",
+    "lii_42_415.html": f"{CORNELL}415",
+    "rulespec_1382f_a.yaml": f"{RULESPEC}a.yaml",
+    "rulespec_1382f_a.test.yaml": f"{RULESPEC}a.test.yaml",
+    "rulespec_1382f_c.yaml": f"{RULESPEC}c.yaml",
+}
+
+
 def test_all_captures_match_the_manifest_and_code_pins():
-    """Every retained source has independently pinned bytes and provenance."""
+    """Check each capture's bytes and the URL the manifest lists for it.
+
+    The test checks only the date and format of each retrieval time.
+    """
     manifest_path = (
         ROOT
         / "data"
@@ -75,6 +108,16 @@ def test_all_captures_match_the_manifest_and_code_pins():
         assert hashlib.sha256(raw).hexdigest() == digest
         assert len(raw) == int(size)
         assert re.fullmatch(r"2026-11-06T\d{2}:\d{2}:\d{2}Z", retrieved)
+    listed = {}
+    url = None
+    for line in lines:
+        if line.startswith("# URL "):
+            assert url is None
+            url = line.removeprefix("# URL ")
+        elif line and not line.startswith("#"):
+            listed[line.split()[3]] = url
+            url = None
+    assert listed == CAPTURE_URLS
     manifest = "\n".join(lines)
     assert "www.ssa.gov refused plain requests" in manifest
     assert manifest.count("# URL ") == len(PINNED_CAPTURES)
@@ -230,12 +273,18 @@ def test_long_replay_preserves_monthly_match_and_exposes_cent_carry_limit():
     }
 
 
-def test_every_overlapping_pe_us_year_is_compared_and_differences_reported():
+def test_every_overlapping_pe_us_year_is_compared_and_differences_reported(
+    tmp_path,
+):
     comparison = inventory_comparison()
     assert comparison["comparison_count"] == 104
-    assert {row["year"] for row in comparison["comparisons"]} == set(
-        range(1975, 2027)
-    )
+    pairs = [(row["series"], row["year"]) for row in comparison["comparisons"]]
+    # A sorted list, unlike a set, also catches a repeated pair.
+    assert sorted(pairs) == [
+        (series, year)
+        for series in ("couple", "individual")
+        for year in range(1975, 2027)
+    ]
     assert comparison["differences"] == []
     # Before 1984 the SSA row is July while the PE-US inventory label is January.
     earlier = [row for row in comparison["comparisons"] if row["year"] < 1984]
@@ -244,6 +293,39 @@ def test_every_overlapping_pe_us_year_is_compared_and_differences_reported():
         and row["pe_us_date"].endswith("-01-01")
         for row in earlier
     )
+    # An invented $995 in the inventory must surface as the only difference.
+    inventory_path = Path(
+        "src/populace_dynamics/income_resources/ssi/inventory.json"
+    )
+    history_path = CAPTURE_DIRECTORY / "ssa_ssiamts_wayback.html"
+    for path in (inventory_path, history_path):
+        (tmp_path / path).parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / path, tmp_path / path)
+    inventory = json.loads((ROOT / inventory_path).read_text())
+    (individual,) = (
+        entry
+        for entry in inventory["parameters"]
+        if entry["name"] == "gov.ssa.ssi.amount.individual"
+    )
+    assert individual["values"]["2026-01-01"] == 994
+    individual["values"]["2026-01-01"] = 995
+    (tmp_path / inventory_path).write_text(json.dumps(inventory))
+    changed = inventory_comparison(root=tmp_path)
+    difference = {
+        "series": "individual",
+        "year": 2026,
+        "ssa_effective_month": 1,
+        "pe_us_date": "2026-01-01",
+        "ssa": "994",
+        "pe_us": "995",
+        "equal": False,
+    }
+    assert changed["differences"] == [difference]
+    assert changed["comparison_count"] == 104
+    assert changed["comparisons"] == [
+        difference if pair == ("individual", 2026) else row
+        for pair, row in zip(pairs, comparison["comparisons"], strict=True)
+    ]
 
 
 def _statutory_section(capture, anchor_name):
