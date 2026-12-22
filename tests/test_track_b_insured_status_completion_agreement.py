@@ -403,7 +403,13 @@ def _ordinary_record(region, data):
     p = i.Person(
         date(birth, 2, 2),
         sex=i.Sex.FEMALE,
-        disability_onset=date(query, draw(st.sampled_from((2, 8, 11))), 1),
+        # The onset's recent window can end up to 15 quarters before the
+        # query's, so the two can need one farm QC in different quarters.
+        disability_onset=date(
+            query - draw(st.integers(0, 3)),
+            draw(st.sampled_from((2, 8, 11))),
+            1,
+        ),
         prior_disability_periods_provenance=OBSERVED if known else UNKNOWN,
         current_disability_period_established=(
             False if established_known else None
@@ -577,6 +583,39 @@ def test_a_disputed_exclusion_prevents_the_annual_error():
     )
 
 
+def test_a_disputed_start_is_not_an_unbegun_prior():
+    """A farm QC in the first quarter of 1977 leaves the 1990 prior to the
+    disputed reading of the subsequent-special cap, so that placement is no
+    proof that the record omits a fact.
+    """
+    p = i.Person(
+        date(1957, 2, 10),
+        sex=i.Sex.FEMALE,
+        disability_onset=date(2005, 1, 15),
+        prior_disability_periods=(
+            i.DisabilityPeriod(date(1980, 1, 1), date(1980, 3, 31), True),
+            i.DisabilityPeriod(date(1990, 1, 1), date(1990, 3, 31)),
+        ),
+        prior_disability_periods_provenance=OBSERVED,
+        current_disability_period_established=True,
+        current_disability_period_provenance=OBSERVED,
+        sspa211_applies=False,
+        sspa211_provenance=OBSERVED,
+    )
+    month = date(2006, 1, 1)
+    counts = {1978: 1, 1979: 4, 1980: 1, **dict.fromkeys(range(1981, 1985), 4)}
+    years = history(p, month, {**counts, 1985: 3})
+    years[1977] = _pay(1)
+    _check_annual(
+        p,
+        years,
+        month,
+        DISABILITY,
+        {"E": 3, "D": 1},
+        ("refusal", REASON.SUBSEQUENT_LONG_PERIOD),
+    )
+
+
 def test_a_placement_can_begin_the_prior_but_contradict_establishment():
     p, years, _ = _record(y1955=_pay(1), qcs_1940=(False,) * 4)
     years[1949] = _placed(range(4))
@@ -600,8 +639,8 @@ def test_a_placement_can_begin_the_prior_but_contradict_establishment():
 
 @pytest.mark.parametrize("year", [1970, 1974])
 def test_direct_flags_after_the_query_are_errors_not_disputes(year):
-    # The two invented probe records. Include even the direct declarations
-    # that the annual assignment would exclude as not yet begun.
+    # Two invented records. Include even the direct declarations that the
+    # annual assignment would exclude as not yet begun.
     if year == 1970:
         birth, onset, query = (
             date(1943, 1, 2),
@@ -663,3 +702,67 @@ def test_direct_flags_after_the_query_are_errors_not_disputes(year):
         {("status", True): valid, "E": invalid},
         ("status", True),
     )
+
+
+def _split_window(pay):
+    """A farm year that the 13-quarter window divides, for onset in it.
+
+    Onset is August 1967 and the query is December 1970, so the 40-quarter
+    window that ends at onset holds 1967Q1 to Q3 and the 13-quarter window
+    starts in Q4. Fixed QCs leave each test one short.
+    """
+    query = date(1970, 12, 1)
+    p = i.Person(
+        date(1925, 2, 2),
+        sex=i.Sex.FEMALE,
+        disability_onset=date(1967, 8, 15),
+        prior_disability_periods_provenance=OBSERVED,
+        current_disability_period_established=False,
+        current_disability_period_provenance=OBSERVED,
+        sspa211_applies=False,
+        sspa211_provenance=OBSERVED,
+    )
+    years = history(p, query)
+    years.update({y: _placed(range(4)) for y in range(1951, 1957)})
+    years[1957] = _placed((3,))
+    years.update({y: _placed(range(4)) for y in range(1958, 1962)})
+    years[1962] = _placed((0, 1))
+    years[1967] = _pay(pay)
+    years[1969] = _placed((3,))
+    years[1970] = _placed(range(4))
+    return p, years, query
+
+
+def test_one_farm_qc_cannot_meet_both_recent_windows():
+    p, years, query = _split_window(1)
+    _check_annual(
+        p,
+        years,
+        query,
+        i.InsuredTest.ALL,
+        {("status", True, False, True): 3, ("status", True, True, False): 1},
+        SPLIT,
+    )
+    # Either test alone can have the QC where it needs it.
+    for kind in (i.InsuredTest.CURRENTLY, DISABILITY):
+        assert _outcome(p, years, query, kind) == ("status", True)
+
+
+def test_two_farm_qcs_can_meet_both_recent_windows():
+    p, years, query = _split_window(2)
+    best = ("status", True, True, True)
+    _check_annual(
+        p,
+        years,
+        query,
+        i.InsuredTest.ALL,
+        {("status", True, False, True): 3, best: 3},
+        best,
+    )
+    # Six more farm years take the record past 4096 placements. No edge of
+    # the 13-quarter window falls in them, so the answer stays.
+    years.update({y: _pay(3) for y in range(1955, 1957)})
+    years.update({y: _pay(3) for y in range(1958, 1962)})
+    years[1962] = _placed(range(4))
+    years[1963] = _placed((0, 1))
+    assert _outcome(p, years, query, i.InsuredTest.ALL) == best

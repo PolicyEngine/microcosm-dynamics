@@ -2191,29 +2191,44 @@ def _refuse_incoherent_priors(
     error therefore needs, on every completion of the years the search
     reads, one placement that begins every listed prior at once
     (``_joint_placements``). Where only some completions have such a
-    placement, UNKNOWN earnings decide; where none does, or more than 4096
-    fillings would be tried, the rule refuses by name and the row keeps its
-    weight. One prior needs no more than its own checks.
+    placement, UNKNOWN earnings decide. Where none does, the rule refuses by
+    name and the row keeps its weight: by the open question's name where one
+    may, and also where more than 4096 fillings would be tried. One prior
+    needs no more than its own checks.
     """
     supported = _joint_placements(
         person, lower, upper, month, exit_month, deferred=deferred
     )
-    if supported is None or all(supported):
+    if supported is None or all(found is True for found in supported):
         return
-    if any(supported):
+    if any(found is True for found in supported):
         _refuse(
             InsuredUnsupportedReason.UNKNOWN_EARNINGS,
             "Unknown earnings decide whether one placement begins every "
             "listed prior",
         )
-    if None in supported:
-        _refuse(
-            InsuredUnsupportedReason.DISABILITY_BEFORE_1956,
-            "One placement may begin every listed prior under RS00301.480",
-        )
+    undecided = [found for found in supported if found is not False]
+    if undecided:
+        _refuse(*_first_dispute(undecided))
     _refuse(
         InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
         _NO_COMMON_START,
+    )
+
+
+def _first_dispute(refusals):
+    """The (reason, detail) to report: a disputed reading before any other."""
+    disputed = (
+        InsuredUnsupportedReason.SUBSEQUENT_LONG_PERIOD,
+        InsuredUnsupportedReason.DISABILITY_BEFORE_1956,
+    )
+    return min(
+        refusals,
+        key=lambda refusal: (
+            disputed.index(refusal[0])
+            if refusal[0] in disputed
+            else len(disputed)
+        ),
     )
 
 
@@ -2224,7 +2239,9 @@ def _joint_placements(person, lower, upper, month, exit_month, *, deferred=()):
     year, or 1960 if later where RS 00301.480 B.1 may begin a prior: a QC
     from that prior's start through 1960 can move a 20 of 40 through
     September 1960, which excludes B.1 (RS 00301.480 A; ``_prior_basis``).
-    A None entry means only a disputed B.1 reading may work.
+    An entry is True or False, or a refusal's reason and detail where each
+    placement that may begin every prior leaves one to a question the rule
+    doesn't decide.
     No prior's test reads a later year. The search runs over the completions
     of the years open through the horizon (``_completions``). On each it
     fixes the years through the horizon whose placement can move some
@@ -2270,9 +2287,10 @@ def _joint_placements(person, lower, upper, month, exit_month, *, deferred=()):
                 person, filling, filling, index, month, exit_month
             ):
                 return True
-            if error.reason is InsuredUnsupportedReason.DISABILITY_BEFORE_1956:
-                return None
-            return False
+            # Only this detail says that the filling can't begin the prior.
+            if error.detail == _NO_PRIOR_START:
+                return False
+            return error.reason, error.detail
         return True
 
     tried = 0
@@ -2284,7 +2302,7 @@ def _joint_placements(person, lower, upper, month, exit_month, *, deferred=()):
         rows, _ = _world(person, credits, _qid(month), exit_month, False)
         years = sorted(y for y in sensitive if y in rows and rows[y][1])
         options = [_assignment_candidates(*rows[y]) for y in years]
-        possible = False
+        undecided = []
         for choices in product(*options):
             tried += 1
             if tried > 4096:
@@ -2298,18 +2316,17 @@ def _joint_placements(person, lower, upper, month, exit_month, *, deferred=()):
                 (year, (choice, 0))
                 for year, choice in zip(years, choices, strict=True)
             )
-            disputed = False
+            starts = []
             for index in range(len(periods)):
-                start = begins(filling, index)
-                if start is False:
+                starts.append(begins(filling, index))
+                if starts[-1] is False:
                     break
-                if start is None:
-                    disputed = True
             else:
-                if not disputed:
+                refusals = [start for start in starts if start is not True]
+                if not refusals:
                     return True
-                possible = None
-        return possible
+                undecided = [_first_dispute(undecided + refusals)]
+        return undecided[0] if undecided else False
 
     completions = _completions(lower, upper, last)
     if not any(y <= last and lower[y] != upper[y] for y in deferred):
@@ -2328,24 +2345,24 @@ def _joint_placements(person, lower, upper, month, exit_month, *, deferred=()):
         groups.setdefault(key, []).append(credits)
 
     def common(group):
-        # As in ``holds``: None where only a disputed B.1 reading works.
+        # As in ``holds``, a refusal where only undecided fillings work.
         shared = sensitive.difference(deferred)
-        possible = False
+        undecided = []
         for filling in _placements(
             person, group[0], shared, month, exit_month, lambda c: c
         ):
-            disputed = False
+            starts = []
             for credits in group:
-                start = holds({**filling, **{y: credits[y] for y in deferred}})
-                if start is False:
+                fixed = {y: credits[y] for y in deferred}
+                starts.append(holds({**filling, **fixed}))
+                if starts[-1] is False:
                     break
-                if start is None:
-                    disputed = True
             else:
-                if not disputed:
+                refusals = [start for start in starts if start is not True]
+                if not refusals:
                     return True
-                possible = None
-        return possible
+                undecided = [_first_dispute(undecided + refusals)]
+        return undecided[0] if undecided else False
 
     return [common(group) for group in groups.values()]
 
@@ -3549,9 +3566,7 @@ def insured_status(
         for y, r in years.items()
         if _annual_pay(y, r)
     }
-    if (not annual and not opened) or _ordinary_bounds(
-        person, years, test, totalization_credits
-    ):
+    if (not annual and not opened) or _ordinary_bounds(years, *options):
         return _one_record(years, *options)
 
     # The declaration as given can reveal a dispute that disappears with
@@ -3636,13 +3651,16 @@ def insured_status(
     return outcome
 
 
-def _ordinary_bounds(person, years, test, totalization_credits):
+def _ordinary_bounds(
+    years, person, month, test, coverage_end_month, totalization_credits
+):
     """When lower and upper credits suffice across completions.
 
     With no listed or established period, extra credits preserve successful
     assignments. Farm QCs can meet a recent window without reducing lifetime
     credits (404.141(c)(2), RS 00301.325 A). For disability, exclude unknown
     histories and the alternate routes that fixed flags need not represent.
+    ALL also needs one placement that meets both recent windows.
     Conversion and coverage refusals still belong to the declaration.
     """
     if (
@@ -3655,20 +3673,59 @@ def _ordinary_bounds(person, years, test, totalization_credits):
         return False
     if test in (InsuredTest.FULLY, InsuredTest.CURRENTLY):
         return True
-    return (
+    if (
         person.prior_disability_periods_provenance
-        is not EarningsProvenance.UNKNOWN
-        and not _current_period_establishment_unknown(person)
-        and (
-            person.disability_onset is None
-            or person.disability_onset.year >= 1956
-        )
-        and all(
-            row.provenance is not EarningsProvenance.UNKNOWN
-            and row.quarterly_wages is None
+        is EarningsProvenance.UNKNOWN
+        or _current_period_establishment_unknown(person)
+        or person.disability_onset is not None
+        and person.disability_onset.year < 1956
+        or any(
+            row.provenance is EarningsProvenance.UNKNOWN
+            or row.quarterly_wages is not None
             for year, row in years.items()
             if year < 1951
         )
+    ):
+        return False
+    return test is InsuredTest.DISABILITY or _one_placement_meets_both(
+        years,
+        person,
+        month,
+        test,
+        coverage_end_month,
+        totalization_credits,
+    )
+
+
+def _one_placement_meets_both(years, person, month, *options):
+    """Whether one farm placement attains both recent-work answers.
+
+    The declaration places a farm QC separately for the currently insured
+    and disability windows. Moving one changes currently insured status only
+    in a year that an edge of a 13-quarter window divides. Fixing those years
+    settles that status and leaves the others to the disability search.
+    """
+
+    def recent(rows):
+        out = _try_record(rows, (person, month, *options))
+        return not isinstance(out, Exception) and (
+            out.currently.insured and out.disability.insured
+        )
+
+    ends = {_qid(e) for e in _events(person, month, InsuredTest.CURRENTLY)}
+    edges = [
+        y
+        for y in sorted({q // 4 for end in ends for q in (end - 12, end)})
+        if y in years and _annual_pay(y, years[y])
+    ]
+    if not edges or not recent(years):
+        return True
+    choices = [
+        _agricultural_choices(y, years[y], person, month) for y in edges
+    ]
+    return prod(map(len, choices)) <= 4096 and any(
+        recent({**years, **dict(zip(edges, placed, strict=True))})
+        for placed in product(*choices)
     )
 
 
