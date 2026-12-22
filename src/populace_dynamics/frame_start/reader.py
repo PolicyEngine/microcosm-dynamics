@@ -10,11 +10,14 @@ of a registered entry point. ``REGISTERED_ENTRY_POINTS`` starts empty, so
 today every read of the real file refuses. A later, registered run adds its
 name here by pull request.
 
-A read made with a token takes the pinned release and nothing else. For any
-other file ``read_frame`` raises :class:`NotThePinnedFrame`, whatever the
-token is. A run that means to read the release passes its token, so a file
-of the same name from another build can't load in its place. Any other file
-reads with no token.
+A read made with a token returns the pinned release or raises. Once
+``read_frame`` has hashed a file whose digest isn't the pin's, any token at
+all raises :class:`NotThePinnedFrame`. A run that means to read the release
+passes its token, so a file of the same name from another build can't load
+in its place. With no token, ``read_frame`` goes on to parse and check such
+a file, and returns it if it is a valid frame. A file that can't be opened,
+or is over ``MAX_FRAME_BYTES``, raises :class:`FrameReadError` before
+``read_frame`` hashes it, with or without a token.
 
 Library failures become :class:`FrameReadError` with a stage or field
 description. Validation errors report counts without including cell values.
@@ -801,12 +804,14 @@ def read_frame(
 ) -> StartFrame:
     """Read a frame file into a :class:`StartFrame`.
 
-    It hashes the file first. If the hash equals ``FRAME_PIN["sha256"]``, it
-    raises :class:`RealFrameRefused` unless ``token`` is the token of a
-    registered entry point. A file with any other hash reads only when
-    ``token`` is ``None``: anything else, a valid token included, raises
-    :class:`NotThePinnedFrame`. So a read made with a token returns the
-    pinned frame or raises. Both refusals come before the file is parsed.
+    It loads the file, up to ``MAX_FRAME_BYTES``, and hashes it before it
+    parses anything. If the hash equals ``FRAME_PIN["sha256"]``, it raises
+    :class:`RealFrameRefused` unless ``token`` is the token of a registered
+    entry point. If the hash is any other, it raises
+    :class:`NotThePinnedFrame` unless ``token`` is ``None``: a valid token is
+    refused too. So a read made with a token returns the pinned frame or
+    raises. A file that passes this check can still fail to parse. One that
+    can't be loaded raises :class:`FrameReadError` before the check.
 
     The whole file, including every column, stays in memory during the
     call. HDF5 decodes only the requested fields. Peak memory is the
@@ -817,8 +822,8 @@ def read_frame(
     up to ``MAX_FRAME_BYTES``. Both tables must be stored in those bytes.
     Concurrent writes during the initial read can yield a mixed snapshot.
     The digest identifies bytes only. A modified copy of the pinned file
-    has a different digest, so it counts as any other file: it reads with
-    no token and is refused with one.
+    has a different digest, so it counts as any other file: it is refused
+    with a token, and with none it reads if it is still a valid frame.
 
     Integer amounts must be within ±2**53 for exact conversion to float64.
     Each code must fit in a signed 64-bit integer because the reader

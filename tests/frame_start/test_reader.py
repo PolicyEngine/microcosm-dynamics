@@ -341,6 +341,46 @@ def test_a_token_is_refused_before_another_file_is_parsed(
         read_frame(path, token="wrong")
 
 
+@pytest.mark.parametrize("arguments", [{}, {"token": "wrong"}])
+def test_the_pinned_frame_is_refused_before_it_is_parsed(
+    tmp_path, monkeypatch, arguments
+):
+    path = tmp_path / "frame.h5"
+    path.write_bytes(b"not an HDF5 file")
+    monkeypatch.setattr(pin, "FRAME_PIN", {"sha256": sha256_of(path)})
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("the refused pinned frame reached HDF5")
+
+    monkeypatch.setattr(h5py, "File", unexpected)
+    with pytest.raises(RealFrameRefused):
+        read_frame(path, **arguments)
+
+
+@pytest.mark.parametrize("token", [None, "wrong", A_RUNS_TOKEN])
+def test_a_file_that_cannot_be_loaded_fails_before_the_token_check(
+    invented_path, monkeypatch, token
+):
+    if token is A_RUNS_TOKEN:
+        token = reader._token_for("a-run")
+    monkeypatch.setattr(
+        reader, "REGISTERED_ENTRY_POINTS", frozenset({"a-run"})
+    )
+    monkeypatch.setattr(reader, "MAX_FRAME_BYTES", 64)
+    with pytest.raises(FrameReadError, match="exceeds MAX_FRAME_BYTES"):
+        read_frame(invented_path, token=token)
+
+
+def test_the_package_exports_every_reader_error():
+    errors = {
+        name
+        for name, value in vars(reader).items()
+        if isinstance(value, type) and issubclass(value, reader.FrameError)
+    }
+    assert "NotThePinnedFrame" in errors
+    assert errors <= set(frame_start.__all__)
+
+
 def test_a_token_reads_only_the_pinned_one_of_two_files_of_one_name(
     tmp_path, monkeypatch
 ):
@@ -381,7 +421,8 @@ def test_the_refusal_of_another_file_has_a_fixed_message(
     monkeypatch.setattr(
         reader, "REGISTERED_ENTRY_POINTS", frozenset({"a-run"})
     )
-    tokens = (entry_point_token("a-run"), "an-invented-secret")
+    texts = (entry_point_token("a-run"), "an-invented-secret")
+    tokens = (*texts, b"an-invented-secret", 7, False)
     paths = [
         write_tables(
             tmp_path / f"{name}.h5",
@@ -392,7 +433,7 @@ def test_the_refusal_of_another_file_has_a_fixed_message(
     ]
     digests = [sha256_of(path) for path in paths]
     assert digests[0] != digests[1]
-    private = [*tokens, *digests, pin.FRAME_PIN["sha256"], str(tmp_path)]
+    private = [*texts, *digests, pin.FRAME_PIN["sha256"], str(tmp_path)]
     private += [path.name for path in paths]
     for path in paths:
         for token in tokens:
