@@ -166,6 +166,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/ss/statutory_delayed_credit.py"),
         Path("src/populace_dynamics/starting_stock/__init__.py"),
         Path("src/populace_dynamics/starting_stock/_numbers.py"),
+        Path("src/populace_dynamics/starting_stock/assembly.py"),
         Path("src/populace_dynamics/starting_stock/claim_age.py"),
         Path("src/populace_dynamics/starting_stock/limits.py"),
         Path("src/populace_dynamics/starting_stock/pia.py"),
@@ -347,6 +348,8 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/income_resources/pension_cola.py"),
         Path("src/populace_dynamics/income_resources/retirement_resources.py"),
         Path("src/populace_dynamics/income_resources/retirement_rules.py"),
+        Path("src/populace_dynamics/data/psid_income_items.py"),
+        Path("src/populace_dynamics/data/psid_income_items_registry.py"),
     )
     assert reducer.POST_REVIEW_SHARED_SOURCE_BLOBS == {
         Path(
@@ -640,6 +643,7 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
     starting_stock_modules = {
         "populace_dynamics.starting_stock",
         "populace_dynamics.starting_stock._numbers",
+        "populace_dynamics.starting_stock.assembly",
         "populace_dynamics.starting_stock.claim_age",
         "populace_dynamics.starting_stock.limits",
         "populace_dynamics.starting_stock.pia",
@@ -652,6 +656,8 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
     income_wealth_modules = {
         "populace_dynamics.data.psid_income_wealth",
         "populace_dynamics.data.psid_income_wealth_registry",
+        "populace_dynamics.data.psid_income_items",
+        "populace_dynamics.data.psid_income_items_registry",
     }
     assert income_wealth_modules.issubset(module_paths)
     assert income_wealth_modules.isdisjoint(reachable), (

@@ -26,6 +26,7 @@ def _state(prebuilt, year=1983, first_dib=None):
             g.FamilyKind.SURVIVOR,
             year,
             F(400),
+            insured_at_death=g.InsuredAtDeath.FULLY,
             first_dib_entitlement=first_dib,
         ),
         PARAMS,
@@ -36,6 +37,7 @@ def _state(prebuilt, year=1983, first_dib=None):
         g.FamilyKind.SURVIVOR,
         built.pia,
         built.family_maximum,
+        insured_at_death=built.insured_at_death,
         eligibility_year=year,
         first_dib_entitlement=first_dib,
     )
@@ -85,6 +87,7 @@ def test_review_modern_direct_unknown_prior_dib_refuses_published_case(
         g.FamilyKind.SURVIVOR,
         F(400),
         maximum,
+        insured_at_death=g.InsuredAtDeath.FULLY,
         eligibility_year=1983,
     )
     with pytest.raises(g.FamilyConfigurationUnsupported) as exc:

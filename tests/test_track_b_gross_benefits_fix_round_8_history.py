@@ -34,6 +34,7 @@ def _case(role, cohort=1912, months=1, pia=F(1000)):
         g.FamilyKind.RETIREMENT if spouse else g.FamilyKind.SURVIVOR,
         pia,
         g.floor_dime(pia * F(3, 2)),
+        insured_at_death=None if spouse else g.InsuredAtDeath.FULLY,
         worker=(
             g.OwnBenefit(g.OwnBenefitKind.OLD_AGE, pia) if spouse else None
         ),

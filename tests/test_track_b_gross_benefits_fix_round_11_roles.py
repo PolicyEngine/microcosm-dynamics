@@ -57,6 +57,9 @@ def _family(kind, role, pia, basis=None, parent_count=None, *, refused=False):
         kind,
         pia,
         4 * max(pia, basis or F(0)),
+        insured_at_death=(
+            g.InsuredAtDeath.FULLY if kind is g.FamilyKind.SURVIVOR else None
+        ),
         worker=(
             g.OwnBenefit(g.OwnBenefitKind.OLD_AGE, pia)
             if kind is g.FamilyKind.RETIREMENT
@@ -208,6 +211,7 @@ def test_two_parents_do_not_pass_their_count_to_other_survivor_roles(dimes):
             g.FamilyKind.SURVIVOR,
             pia,
             4 * pia,
+            insured_at_death=g.InsuredAtDeath.FULLY,
             widow_drc_savings_clause=False,
         ),
         members,

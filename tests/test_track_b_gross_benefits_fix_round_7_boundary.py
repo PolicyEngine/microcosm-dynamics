@@ -18,6 +18,7 @@ def _widow_family(cohort):
             g.FamilyKind.SURVIVOR,
             F(1000),
             F(1000),
+            insured_at_death=g.InsuredAtDeath.FULLY,
             widow_drc_savings_clause=False,
         ),
         [

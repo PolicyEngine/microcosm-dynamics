@@ -243,6 +243,7 @@ def test_round_11_cola_fall_requires_age_reduction_operationally():
                     g.FamilyKind.SURVIVOR,
                     2026,
                     F("4.40"),
+                    insured_at_death=g.InsuredAtDeath.FULLY,
                     cola_percents=colas,
                 ),
                 PARAMS,
