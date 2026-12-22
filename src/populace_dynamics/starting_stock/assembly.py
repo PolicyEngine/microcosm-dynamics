@@ -415,10 +415,11 @@ def assemble_starting_stock(
 
     All four monthly components must be within the PIA amount domain.
     payment_year and every integer column of the result's persons must
-    fit in int64. The seed may be any integer. Share lookups are cached
-    only for this call. Row failures count the first failed step on each
-    row. A table operation that fails as a whole reports the number of
-    input rows.
+    fit in int64. The seed may lie outside int64, but a draw needs it
+    written in decimal within Python's digit limit. Share lookups are
+    cached only for this call. Row failures count the first failed step
+    on each row. A table operation that fails as a whole reports the
+    number of input rows.
     """
     step = "person table"
     size = 0
