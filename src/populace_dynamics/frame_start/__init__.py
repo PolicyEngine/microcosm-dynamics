@@ -13,7 +13,8 @@ file do.
 Invariants
 ----------
 The tests in ``tests/frame_start/test_reader_properties.py`` check each of
-these with Hypothesis, over invented frames.
+these with Hypothesis, over invented frames. They leave out the file access,
+file type and size errors in item 5.
 
 1. **Round trip.** ``read_frame`` returns one row per person written, with
    unique ``person_id``, and each column equal to what the writer drew.

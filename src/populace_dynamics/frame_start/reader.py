@@ -12,10 +12,10 @@ name here by pull request.
 
 A read made with a token returns the pinned release or raises. Once
 ``read_frame`` has read and hashed a file, any digest but the pin's raises
-:class:`NotThePinnedFrame`, whatever the token is. A run that means to read
-the release passes its token, so a file of the same name from another build
-can't load in its place. With no token, a file with another digest goes on
-to parsing and validation, which can still raise a :class:`FrameError`.
+:class:`NotThePinnedFrame` if ``token`` is not ``None``. A run that means to
+read the release passes its token, so a file of the same name from another
+build can't load in its place. With no token, a file with another digest goes
+on to parsing and validation, which can still raise a :class:`FrameError`.
 
 Some errors come before the digest check. A file that can't be opened or
 read, isn't a regular file or is longer than ``MAX_FRAME_BYTES`` raises
