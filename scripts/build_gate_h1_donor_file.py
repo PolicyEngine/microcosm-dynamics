@@ -16,23 +16,25 @@ annual row, and no other field. It keeps the id alone, to check the annual
 file's people. For anyone, it converts neither TOT_COV_EARN3750, QC3750 and
 QC5152 nor ANNUAL_QTRS.
 
-A field that it converts must hold a whole number of zero or more. Spaces and
-tabs may stand around the field, and so may one pair of double quotes, with
-more spaces and tabs inside them. The number may have leading zeros, a plus
-sign, a decimal point with a zero fraction (``12.0``) or an exponent
-(``1.2e1``). A file may start with a byte-order mark and hold blank lines. The
-repository's own reader, ``populace_dynamics.data.epuf``, reads the same pinned
-files with pandas, which accepts these spellings, so the script must not stop
-on one after it has read a part of the rows.
+A field that it converts must hold a whole number of zero or more: digits, with
+leading zeros or a zero fraction (``12.0``) if need be. Spaces and tabs may
+stand around it, and so may one pair of double quotes, with more blanks inside.
+A file may start with a byte-order mark and hold blank lines. Once the script
+has read a row, it must not stop on a spelling that the repository's reader,
+``populace_dynamics.data.epuf``, takes from the same files through pandas.
 
-Before it reads any row, the script refuses a file with a byte after the header
-line that is not a digit, a comma, a double quote, a space, a tab, a line end,
-a full stop, a plus sign, ``e`` or ``E``. That includes a minus sign, even in
-an exponent. It also refuses a file where a double quote does anything but open
-or close a whole field, where a quoted field holds a comma or a line end, where
-a carriage return stands inside a line, or where a blank follows an exponent's
-letter. A header name with a blank beside it, or a first row with a wrong number
-of fields, stops it too. pandas reads some of those files.
+Before it reads any row, the script refuses a file with any byte after the
+header but digits, commas, double quotes, spaces, tabs, line ends and full
+stops, so with any sign or exponent. It also refuses a field there of more than
+16 bytes, with its quotes and blanks. pandas can read a longer number, or one
+with an exponent, differently from its exact value, and this script reads exact
+values only.
+
+Nor does it read a row after any of these, though pandas reads some of them: a
+line of more than 1,000 bytes up to and including the header, a header name
+with a blank beside it, a first row with a wrong number of fields, a carriage
+return inside a line, a quoted field that holds a comma or a line end, and a
+double quote that does anything but open or close a whole field.
 
 An earnings amount of zero means no earnings that year. The donor file keeps
 the row with its zero, so a row's being there doesn't show that the person
@@ -47,10 +49,11 @@ It writes three files into a new folder outside any git work tree:
 - ``gate-h1-donor-file-record.json``: the SHA-256 and the counts of both, the
   SHA-256 of the two input files, and the commit the script ran at.
 
-A run that stops on an error or an interrupt leaves none of them, and prints
-one sentence that says which rule failed and whether any row had been read. A
-run that the system kills can leave files behind. The record gets its name
-last, so a folder without it holds an unfinished run.
+The run is done when the record has its name, which it gets last. A run that
+stops on an error or an interrupt before that removes what it made, and says
+which rule failed, whether any row had been read, and what it couldn't remove.
+One that fails later leaves the three files, and says that they are complete.
+A run that the system kills can leave files behind.
 
     python scripts/build_gate_h1_donor_file.py --epuf-dir DIR --out-dir DIR
 
@@ -127,24 +130,26 @@ LARGEST_INT8 = 2**7 - 1
 
 #: The bytes a UTF-8 file can start with to say that it is one.
 BYTE_ORDER_MARK = b"\xef\xbb\xbf"
-#: The most bytes a header line can have, with its line end.
+#: The most bytes a line can have, with its line end, up to the header.
 LONGEST_HEADER = 1_000
+#: The most bytes a field can have after the header, with quotes and blanks.
+LONGEST_FIELD = 16
 #: How many bytes of a file are hashed and checked at a time.
 BLOCK_BYTES = 1 << 22
 #: Every byte that the lines after the header may hold.
-ROW_BYTES = b'0123456789,"+.eE \t\r\n'
+ROW_BYTES = b'0123456789,". \t\r\n'
+#: Turns every byte but the three that end a field into an "x".
+FIELD_BYTES = re.sub(rb"[^,\r\n]", b"x", bytes(range(256)))
 #: Every byte but the three that show what a pair of quotes holds.
 ALL_BUT_QUOTES_AND_ENDS = bytes(set(range(256)) - set(b'",\n'))
-#: A carriage return inside a line, or a blank after an exponent's letter.
-ODD_BREAK = re.compile(rb"\r[^\r\n]|[eE][ \t]")
+#: A carriage return inside a line.
+INNER_RETURN = re.compile(rb"\r[^\r\n]")
 #: A double quote at neither end of a field, once spaces and tabs are out.
 INNER_QUOTE = re.compile(rb'[^,\r\n]"[^,\r\n]')
-#: The spellings of a number, once spaces and quotes are off.
-NUMBER = re.compile(
-    rb"\+?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
-)
-#: The most digits a whole number can have, without its leading zeros.
-MOST_DIGITS = 300
+#: A whole number, once spaces and quotes are off. Its digits are the group.
+WHOLE_NUMBER = re.compile(rb"([0-9]+)(?:\.0*)?|\.0+")
+#: What a file is said to have if its quotes or line ends are out of place.
+ODD_LAYOUT = "a quote or a line end in a place the script doesn't read"
 
 #: The three endings of a failure's sentence.
 NOT_OPENED = "No input file was opened."
@@ -162,15 +167,19 @@ GIT_ENVIRONMENT = {
 }
 
 
+#: The line number and the fields of each row.
+Rows = Iterator[tuple[int, list[bytes]]]
+
+
 class Refusal(ValueError):
     """A rule that failed, as one fixed sentence without any field's text."""
 
 
 class Progress:
-    """How far a run got, as the ending of the sentence a failure prints."""
+    """How a failure's sentence ends, and the folder the run began to make."""
 
-    def __init__(self) -> None:
-        self.ending = NOT_OPENED
+    ending = NOT_OPENED
+    out_dir: Path | None = None
 
 
 class DonorVersion(NamedTuple):
@@ -288,36 +297,15 @@ def without_quotes(field: bytes) -> bytes:
     return field
 
 
-def bare(field: bytes) -> bytes:
-    """A field without its spaces, tabs and one pair of double quotes."""
-    return without_quotes(field.strip(b" \t")).strip(b" \t")
-
-
-def spelled_number(text: bytes) -> int | None:
-    """The whole number that ``text`` spells, or None if it spells none.
-
-    A spelling with a point or an exponent goes through a float, as it does
-    in pandas. A float is exact for every whole number below 2**53.
-    """
-    if not NUMBER.fullmatch(text):
-        return None
-    digits = text.removeprefix(b"+").lstrip(b"0") or b"0"
-    if digits.isdigit():
-        return int(digits) if len(digits) <= MOST_DIGITS else None
-    value = float(text)
-    return int(value) if value.is_integer() else None
-
-
 def whole_number(field: bytes, what: str, name: str, line_number: int) -> int:
     """The whole number of zero or more that a field holds."""
-    if not field.isdigit():
-        field = bare(field)
-    if field.isdigit() and len(field) <= MOST_DIGITS:
-        return int(field)
-    number = spelled_number(field)
-    if number is None:
-        refuse(f"{what} is not a plain decimal integer", name, line_number)
-    return number
+    if len(field) <= LONGEST_FIELD:
+        if field.isdigit():
+            return int(field)
+        text = without_quotes(field.strip(b" \t")).strip(b" \t")
+        if number := WHOLE_NUMBER.fullmatch(text):
+            return int(number[1] or b"0")
+    refuse(f"{what} is not a plain decimal integer", name, line_number)
 
 
 def is_blank(line: bytes) -> bool:
@@ -326,12 +314,12 @@ def is_blank(line: bytes) -> bool:
 
 
 def read_header(
-    handle: BinaryIO, digest: hashlib._Hash
-) -> tuple[list[bytes], int]:
+    handle: BinaryIO, digest: hashlib._Hash, name: str
+) -> tuple[str, int]:
     """Read and hash the lines up to the header, the first that isn't blank.
 
-    Returns the header's names and its line number. A line that is too long
-    has no names, and the rest of it stays unread.
+    Returns what is wrong with them, if anything, and the last one's number.
+    The rest of a line that is too long stays unread.
     """
     line_number = 0
     while True:
@@ -339,16 +327,19 @@ def read_header(
         digest.update(line)
         line_number += 1
         if len(line) > LONGEST_HEADER:
-            return [], line_number
+            return "a line of over 1,000 bytes before its rows", line_number
         if line_number == 1:
             line = line.removeprefix(BYTE_ORDER_MARK)
         if not line or not is_blank(line):
-            names = line.rstrip(b"\r\n").split(b",")
-            return [without_quotes(name) for name in names], line_number
+            names = map(without_quotes, line.rstrip(b"\r\n").split(b","))
+            right = b",".join(names) == HEADERS[name]
+            return "" if right else "a wrong header", line_number
+        if INNER_RETURN.search(line):
+            return ODD_LAYOUT, line_number
 
 
 class LayoutCheck:
-    """Whether the lines after the header hold a layout that no row may have.
+    """Whether the lines after the header hold a field that no row may have.
 
     It takes the bytes one block at a time, and carries from each block to the
     next only what a pattern across the edge needs. It also counts the commas
@@ -356,16 +347,22 @@ class LayoutCheck:
     """
 
     def __init__(self) -> None:
-        self.odd = False
+        self.odd = self.too_long = False
+        self._last_field = b""
         self._last = b"\n"
         self._last_two = b"\n"
         self._open_quote = b""
-        self._first_row = "not begun"
-        self._first_row_commas = 0
+        self._first_row_commas: int | None = None
+        self._first_row_ended = False
 
     def add(self, block: bytes) -> None:
         """Take the next block."""
-        if ODD_BREAK.search(self._last + block):
+        fields = self._last_field + block.translate(FIELD_BYTES)
+        if b"x" * (LONGEST_FIELD + 1) in fields:
+            self.too_long = True
+        self._last_field = fields[-LONGEST_FIELD:]
+
+        if INNER_RETURN.search(self._last + block):
             self.odd = True
         self._last = block[-1:]
 
@@ -384,15 +381,14 @@ class LayoutCheck:
         if b'"' in quotes.removesuffix(self._open_quote):
             self.odd = True
 
-        if self._first_row == "not begun":
-            block = block.lstrip(b" \t\r\n")
+        if not self._first_row_ended:
+            if self._first_row_commas is None:
+                block = block.lstrip(b" \t\r\n")
             if block:
-                self._first_row = "begun"
-        if self._first_row == "begun":
-            row, line_end, _ = block.partition(b"\n")
-            self._first_row_commas += row.count(b",")
-            if line_end:
-                self._first_row = "ended"
+                row, line_end, _ = block.partition(b"\n")
+                commas = self._first_row_commas or 0
+                self._first_row_commas = commas + row.count(b",")
+                self._first_row_ended = bool(line_end)
 
     def is_odd(self) -> bool:
         """Whether a layout was odd, once every block has been taken."""
@@ -400,25 +396,22 @@ class LayoutCheck:
 
     def first_row_fits(self, field_counts: tuple[int, ...]) -> bool:
         """Whether the first row, if any, has one of these field counts."""
-        return (
-            self._first_row == "not begun"
-            or self._first_row_commas + 1 in field_counts
-        )
+        commas = self._first_row_commas
+        return commas is None or commas + 1 in field_counts
 
 
-def check_pinned_file(
-    path: Path, name: str, pinned_sha256: str, pinned_header: bytes
-) -> None:
+def check_pinned_file(path: Path, pinned_sha256: str) -> None:
     """Check a file's hash, its header, then the bytes after the header.
 
     One pass over the bytes serves every check, before any row is read.
     """
+    name = path.name
     digest = hashlib.sha256()
     unexpected = False
     layout = LayoutCheck()
     with file_errors_say(f"{name} could not be read."):
         with open(path, "rb") as handle:
-            header, _ = read_header(handle, digest)
+            fault, _ = read_header(handle, digest, name)
             while block := handle.read(BLOCK_BYTES):
                 digest.update(block)
                 # What is left of the block without the bytes a row may hold.
@@ -427,37 +420,50 @@ def check_pinned_file(
                 layout.add(block)
     if digest.hexdigest() != pinned_sha256:
         raise Refusal(f"{name} is not the pinned file.")
-    if header != pinned_header.split(b","):
-        raise Refusal(f"{name} has a wrong header.")
+    if fault:
+        raise Refusal(f"{name} has {fault}.")
     if unexpected:
         raise Refusal(f"{name} holds a character the script doesn't read.")
+    if layout.too_long:
+        raise Refusal(f"{name} has a field of more than 16 bytes.")
     if layout.is_odd():
-        raise Refusal(
-            f"{name} has a quote, a line end or an exponent in a place the "
-            "script doesn't read."
-        )
+        raise Refusal(f"{name} has {ODD_LAYOUT}.")
     if not layout.first_row_fits(ROW_FIELDS[name]):
         raise Refusal(f"{name} has a wrong number of fields in its first row.")
 
 
-def check_rows_read(
-    name: str,
-    read_sha256: str,
-    pinned_sha256: str,
-    row_count: int,
-    pinned_rows: int,
-) -> None:
-    """Check the bytes the rows came from, and how many rows there were."""
-    if read_sha256 != pinned_sha256:
+def read_rows(
+    path: Path, pinned_sha256: str, pinned_rows: int, progress: Progress
+) -> Rows:
+    """Make one pass over a file, and yield each row's line number and fields.
+
+    After the last, it checks the bytes they came from and their number.
+    """
+    name = path.name
+    digest = hashlib.sha256()
+    row_count = 0
+    unreadable = f"{name} could not be read."
+    with file_errors_say(unreadable), open(path, "rb") as lines:
+        _, line_number = read_header(lines, digest, name)
+        for line in lines:
+            line_number += 1
+            digest.update(line)
+            if is_blank(line):
+                continue
+            progress.ending = ROWS_READ
+            row_count += 1
+            fields = line.rstrip(b"\r\n").split(b",")
+            if len(fields) not in ROW_FIELDS[name]:
+                refuse("A row has a wrong number of fields", name, line_number)
+            yield line_number, fields
+    if digest.hexdigest() != pinned_sha256:
         raise Refusal(f"{name} changed while the script read it.")
     if row_count != pinned_rows:
         raise Refusal(f"{name} does not have the pinned number of rows.")
 
 
-def read_people(
-    path: Path, pinned_sha256: str, pinned_rows: int, progress: Progress
-) -> tuple[set[int], set[int], array, array, array]:
-    """Make one pass over the rows of the demographic file.
+def read_people(rows: Rows) -> tuple[set[int], set[int], array, array, array]:
+    """Take the people from the rows of the demographic file.
 
     Returns the ids of the people who enter, the ids of everyone left out,
     and the id, birth year and sex of the people who enter, in file order.
@@ -466,98 +472,59 @@ def read_people(
     entering: set[int] = set()
     left_out: set[int] = set()
     person_ids, birth_years, sexes = array("i"), array("h"), array("b")
-    digest = hashlib.sha256()
-    row_count = 0
-    with open(path, "rb") as lines:
-        _, line_number = read_header(lines, digest)
-        progress.ending = ROWS_READ
-        for line in lines:
-            line_number += 1
-            digest.update(line)
-            fields = line.rstrip(b"\r\n").split(b",")
-            if len(fields) not in ROW_FIELDS[name]:
-                if is_blank(line):
-                    continue
-                refuse("A row has a wrong number of fields", name, line_number)
-            row_count += 1
-            person = whole_number(fields[0], "An id", name, line_number)
-            if person in entering or person in left_out:
-                refuse("A person appears twice", name, line_number)
-            if not enters(person):
-                left_out.add(person)
-                continue
-            # Only a person who enters gets this far.
-            birth_year = whole_number(
-                fields[1], "A birth year", name, line_number
-            )
-            sex = whole_number(fields[2], "A sex", name, line_number)
-            if person > LARGEST_INT32:
-                refuse("An id is too large", name, line_number)
-            if birth_year > LARGEST_INT16:
-                refuse("A birth year is too large", name, line_number)
-            if sex > LARGEST_INT8:
-                refuse("A sex is too large", name, line_number)
-            entering.add(person)
-            person_ids.append(person)
-            birth_years.append(birth_year)
-            sexes.append(sex)
-    check_rows_read(
-        name, digest.hexdigest(), pinned_sha256, row_count, pinned_rows
-    )
+    for line_number, fields in rows:
+        person = whole_number(fields[0], "An id", name, line_number)
+        if person in entering or person in left_out:
+            refuse("A person appears twice", name, line_number)
+        if not enters(person):
+            left_out.add(person)
+            continue
+        # Only a person who enters gets this far.
+        birth_year = whole_number(fields[1], "A birth year", name, line_number)
+        sex = whole_number(fields[2], "A sex", name, line_number)
+        if person > LARGEST_INT32:
+            refuse("An id is too large", name, line_number)
+        if birth_year > LARGEST_INT16:
+            refuse("A birth year is too large", name, line_number)
+        if sex > LARGEST_INT8:
+            refuse("A sex is too large", name, line_number)
+        entering.add(person)
+        person_ids.append(person)
+        birth_years.append(birth_year)
+        sexes.append(sex)
     return entering, left_out, person_ids, birth_years, sexes
 
 
 def read_earnings(
-    path: Path,
-    pinned_sha256: str,
-    pinned_rows: int,
-    entering: set[int],
-    left_out: set[int],
+    rows: Rows, entering: set[int], left_out: set[int]
 ) -> tuple[array, array, array]:
-    """Make one pass over the rows of the annual file.
+    """Take the earnings from the rows of the annual file.
 
     Returns the person id, year and earnings of each row of the people who
     enter, in file order. A row may lack its last field, ANNUAL_QTRS.
     """
     name = ANNUAL_FILE
     person_ids, years, earnings = array("i"), array("h"), array("i")
-    digest = hashlib.sha256()
-    row_count = 0
-    with open(path, "rb") as lines:
-        _, line_number = read_header(lines, digest)
-        for line in lines:
-            line_number += 1
-            digest.update(line)
-            fields = line.rstrip(b"\r\n").split(b",")
-            if len(fields) not in ROW_FIELDS[name]:
-                if is_blank(line):
-                    continue
-                refuse("A row has a wrong number of fields", name, line_number)
-            row_count += 1
-            person = whole_number(fields[0], "An id", name, line_number)
-            year = whole_number(fields[1], "A year", name, line_number)
-            if not FIRST_YEAR <= year <= LAST_YEAR:
-                refuse("A year is outside 1951 to 2006", name, line_number)
-            if person not in entering:
-                if person not in left_out:
-                    refuse(
-                        "A person is not in the demographic file",
-                        name,
-                        line_number,
-                    )
-                continue
-            # Only a person who enters gets this far.
-            amount = whole_number(
-                fields[2], "An earnings amount", name, line_number
+    for line_number, fields in rows:
+        person = whole_number(fields[0], "An id", name, line_number)
+        year = whole_number(fields[1], "A year", name, line_number)
+        if not FIRST_YEAR <= year <= LAST_YEAR:
+            refuse("A year is outside 1951 to 2006", name, line_number)
+        if person in left_out:
+            continue
+        if person not in entering:
+            refuse(
+                "A person is not in the demographic file", name, line_number
             )
-            if amount > LARGEST_INT32:
-                refuse("An earnings amount is too large", name, line_number)
-            person_ids.append(person)
-            years.append(year)
-            earnings.append(amount)
-    check_rows_read(
-        name, digest.hexdigest(), pinned_sha256, row_count, pinned_rows
-    )
+        # Only a person who enters gets this far.
+        amount = whole_number(
+            fields[2], "An earnings amount", name, line_number
+        )
+        if amount > LARGEST_INT32:
+            refuse("An earnings amount is too large", name, line_number)
+        person_ids.append(person)
+        years.append(year)
+        earnings.append(amount)
     return person_ids, years, earnings
 
 
@@ -665,14 +632,22 @@ def publish(
     ]
 
 
-def remove_output(out_dir: Path) -> None:
-    """Remove the files a failed run made, and its folder."""
-    for name in (EARLY_VERSION, FULL_VERSION, RECORD):
-        for path in (out_dir / (name + PARTIAL), out_dir / name):
-            with contextlib.suppress(OSError):
-                path.unlink()
-    with contextlib.suppress(OSError):
-        out_dir.rmdir()
+def remove_output(out_dir: Path) -> str:
+    """Remove a failed run's files and folder, and say what is still there."""
+    paths = [
+        out_dir / (name + ending)
+        for name in (EARLY_VERSION, FULL_VERSION, RECORD)
+        for ending in (PARTIAL, "")
+    ]
+    # Two rounds, for a removal that an interrupt cuts short in the first.
+    for remove in [*(path.unlink for path in paths), out_dir.rmdir] * 2:
+        with contextlib.suppress(OSError, KeyboardInterrupt):
+            remove()
+    left = [path.name for path in paths if os.path.lexists(path)]
+    if left:
+        return f"The output folder still holds {', '.join(left)}."
+    there = os.path.lexists(out_dir)
+    return "The output folder is still there." if there else ""
 
 
 # --------------------------------------------------------------------------
@@ -686,46 +661,66 @@ def build(
     repository: Path,
     progress: Progress,
 ) -> list[str]:
-    """Check, read, check again and publish. Any failure leaves no output."""
+    """Check, read, check again and publish. Return the lines to print.
+
+    A failure leaves what the run made to :func:`end_failed_run`.
+    """
     commit = clean_commit(repository)
     check_output_folder(out_dir)
     paths = {name: epuf_dir / name for name in (DEMOGRAPHIC_FILE, ANNUAL_FILE)}
     for name, path in paths.items():
         if not path.is_file():
             raise Refusal(f"{name} is not in the input folder.")
-    with file_errors_say("The output folder could not be made."):
-        out_dir.mkdir()
+    progress.out_dir = out_dir
     try:
-        progress.ending = NO_ROW_READ
-        for name, path in paths.items():
-            check_pinned_file(path, name, input_sha256[name], HEADERS[name])
-        with file_errors_say(f"{DEMOGRAPHIC_FILE} could not be read."):
-            entering, left_out, *people = read_people(
-                paths[DEMOGRAPHIC_FILE],
-                input_sha256[DEMOGRAPHIC_FILE],
-                input_rows[DEMOGRAPHIC_FILE],
-                progress,
-            )
-        with file_errors_say(f"{ANNUAL_FILE} could not be read."):
-            rows = read_earnings(
-                paths[ANNUAL_FILE],
-                input_sha256[ANNUAL_FILE],
-                input_rows[ANNUAL_FILE],
-                entering,
-                left_out,
-            )
-        del entering, left_out
-        full = in_order(tuple(people), rows)
-        del people, rows
-        versions = {
-            EARLY_VERSION: through(full, EARLY_LAST_YEAR),
-            FULL_VERSION: full,
-        }
-        with file_errors_say("The output could not be written."):
-            return publish(out_dir, versions, input_sha256, commit)
-    except BaseException:
-        remove_output(out_dir)
-        raise
+        out_dir.mkdir()
+    except OSError:
+        progress.out_dir = None
+        raise Refusal("The output folder could not be made.") from None
+    progress.ending = NO_ROW_READ
+    for name, path in paths.items():
+        check_pinned_file(path, input_sha256[name])
+    demographic, annual = (
+        read_rows(path, input_sha256[name], input_rows[name], progress)
+        for name, path in paths.items()
+    )
+    entering, left_out, *people = read_people(demographic)
+    rows = read_earnings(annual, entering, left_out)
+    del entering, left_out
+    full = in_order(tuple(people), rows)
+    del people, rows
+    versions = {
+        EARLY_VERSION: through(full, EARLY_LAST_YEAR),
+        FULL_VERSION: full,
+    }
+    with file_errors_say("The output could not be written."):
+        return publish(out_dir, versions, input_sha256, commit)
+
+
+def end_failed_run(sentence: str, progress: Progress) -> str:
+    """Remove what a failed run made, and return what to print.
+
+    Once the record has its name the run is done, and its files stay.
+    """
+    out_dir, left = progress.out_dir, ""
+    if out_dir is not None and os.path.lexists(out_dir / RECORD):
+        sentence = "The three files are complete, but the run then failed."
+    elif out_dir is not None:
+        left = remove_output(out_dir)
+    return f"{sentence} {progress.ending}\n{left}".rstrip()
+
+
+def print_failure(text: str) -> None:
+    """Print a text on standard error, if it can be printed at all."""
+    with contextlib.suppress(Exception):
+        sys.stderr.write(text + "\n")
+    for stream in (sys.stderr, sys.stdout):
+        try:
+            stream.flush()
+        except (Exception, KeyboardInterrupt):
+            # Python would flush it again as it exits, unless it is closed.
+            with contextlib.suppress(Exception, KeyboardInterrupt):
+                stream.close()
 
 
 def run(
@@ -747,6 +742,9 @@ def run(
             repository or Path(__file__).resolve().parent,
             progress,
         )
+        sys.stdout.write("\n".join(lines) + "\n")
+        sys.stdout.flush()
+        return 0
     except Refusal as refusal:
         sentence = str(refusal)
     except KeyboardInterrupt:
@@ -757,10 +755,11 @@ def run(
         sentence = "The system refused a file operation."
     except Exception:
         sentence = "The run met an error that no rule names."
-    else:
-        print("\n".join(lines))
-        return 0
-    print(sentence, progress.ending, file=sys.stderr)
+    for _ in range(3):
+        # Another interrupt starts this again. Each step of it can be repeated.
+        with contextlib.suppress(KeyboardInterrupt):
+            print_failure(end_failed_run(sentence, progress))
+            break
     return 1
 
 
@@ -781,7 +780,7 @@ def main(arguments: list[str] | None = None) -> int:
     try:
         options = parser.parse_args(arguments)
     except Refusal as refusal:
-        print(refusal, NOT_OPENED, file=sys.stderr)
+        print_failure(f"{refusal} {NOT_OPENED}")
         return 1
     return run(options.epuf_dir, options.out_dir)
 
@@ -801,9 +800,9 @@ def read_version(path: str | Path, sha256: str) -> DonorVersion:
 def career_matrix(version: DonorVersion) -> CareerMatrix:
     """The 2006 version as people by the years 1951 to 2006.
 
-    A person and year without a row is zero. The 1988 version has no row after
-    1988, and here each of its later years would look like a year without
-    earnings, so a version with no row after 1988 is refused.
+    A person and year without a row is zero, so the 1988 version would show no
+    earnings in any later year. This refuses it. It knows the 2006 version by a
+    row after 1988, so it also refuses a 2006 version that has none.
     """
     if not (version.row_year > EARLY_LAST_YEAR).any():
         raise Refusal("A career matrix needs the version through 2006.")
