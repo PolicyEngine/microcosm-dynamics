@@ -319,6 +319,7 @@ def test_review_widow_cross_month_probe_has_no_row(field, held):
                 g.FamilyKind.SURVIVOR,
                 F(1),
                 F(1),
+                insured_at_death=g.InsuredAtDeath.FULLY,
                 widow_drc_savings_clause=False,
             )
             member = g.Beneficiary(

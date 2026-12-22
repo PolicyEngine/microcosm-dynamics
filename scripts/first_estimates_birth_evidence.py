@@ -530,6 +530,10 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/income_resources/pension_cola.py"),
     Path("src/populace_dynamics/income_resources/retirement_resources.py"),
     Path("src/populace_dynamics/income_resources/retirement_rules.py"),
+    # The PSID pension, withdrawal and income item registry and reader (D1)
+    # are opt-in; nothing in the historical projection imports them.
+    Path("src/populace_dynamics/data/psid_income_items.py"),
+    Path("src/populace_dynamics/data/psid_income_items_registry.py"),
 )
 POST_REVIEW_SHARED_SOURCE_BLOBS = {
     Path(

@@ -139,6 +139,7 @@ def _retired(pia=F(1000), maximum=F(1500), **extra):
 def _survivor(**extra):
     # Invented snapshots explicitly exclude protected May 1978 entitlement.
     extra.setdefault("widow_drc_savings_clause", False)
+    extra.setdefault("insured_at_death", g.InsuredAtDeath.FULLY)
     return g.RecordState(g.FamilyKind.SURVIVOR, F(1000), F(1750), **extra)
 
 
@@ -190,6 +191,11 @@ def compute_configuration(case: Configuration):
         F(1750) if case.kind is g.FamilyKind.SURVIVOR else F(1500),
         widow_drc_savings_clause=False,
         worker=worker,
+        insured_at_death=(
+            g.InsuredAtDeath.FULLY
+            if case.kind is g.FamilyKind.SURVIVOR
+            else None
+        ),
         conditions=conditions,
         source="invented conformance lattice; given current PIA and maximum",
     )
@@ -442,6 +448,13 @@ def refusal_witnesses() -> dict[g.UnsupportedReason, tuple[str, Callable]]:
                         },
                     )
                 ],
+            ),
+        ),
+        reasons.INSURED_STATUS_AT_DEATH_UNDECLARED: (
+            "Widow on a record without the worker's insured status at death",
+            lambda: _family(
+                _survivor(insured_at_death=None),
+                [g.Beneficiary("w", g.Role.WIDOW, child_in_care=False)],
             ),
         ),
         reasons.PARENT_BENEFIT: (
@@ -919,6 +932,7 @@ def build_report(registry_path: Path = DEFAULT_REGISTRY) -> dict:
         "lattice": {
             "definition": {
                 "record_kinds": [kind.value for kind in g.FamilyKind],
+                "insured_at_death_on_survivor_records": g.InsuredAtDeath.FULLY.value,
                 "role_enum_order": [role.value for role in ROLE_ORDER],
                 "role_multiset_sizes": list(range(MAX_ROLE_MULTISET_SIZE + 1)),
                 "role_multiset_count": len(role_multisets()),
