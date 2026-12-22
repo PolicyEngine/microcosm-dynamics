@@ -1,8 +1,8 @@
 """The pin of Microcosm's US frame, and the year the projections start.
 
-``read_frame`` compares every file's SHA-256 with ``FRAME_PIN["sha256"]``
-when it reads, so a test that patches this mapping changes what the reader
-treats as the real frame.
+Once ``read_frame`` has read and hashed a file, it compares the SHA-256 with
+``FRAME_PIN["sha256"]``, so a test that patches this mapping changes what
+the reader treats as the real frame.
 """
 
 from __future__ import annotations

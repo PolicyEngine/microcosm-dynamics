@@ -27,7 +27,8 @@ before 2000 (RS 00601.122 A, B). So where the eligibility year is 1999 or
 earlier and the effective month falls from December 1999 through June 2001,
 the $1 test takes December 1999's corrected 2.5% at 2.4%. Callers supply
 SSA's corrected history, with 2.5% for December 1999, for every effective
-month; the function swaps only that rate, and takes any other as given.
+month. G's ``cola_percents_as_paid`` swaps only that rate and keeps any
+other as given.
 Ordinary effectiveness is January following the earnings year; death-year
 earnings take effect in the month of death (415(f)(2)(D), CFR 404.282).
 The December processing described in Publication 05-10069 is not an
@@ -80,6 +81,7 @@ from populace_dynamics.track_b.gross_benefits import (
     InvalidFamilyInput,
     YearMonth,
     _check_evaluation_inputs,
+    _cola_percents_as_paid_validated,
     _count_family_outcomes_validated,
     _floor_dime_validated,
     _increase_by_colas_validated,
@@ -622,33 +624,18 @@ def _colas(
     return tuple(values)
 
 
-# RS 00601.122 A, B: SSA set the December 1999 COLA at 2.4% and paid it at
-# that rate through June 2001. From July 2001 it paid the corrected 2.5% on
-# benefits with an eligibility year before 2000. RS 00605.501 A takes the
-# $1 test "after considering all applicable COLAs up to the effective
-# date", so for an eligibility year before 2000 the module tests a
-# recomputation effective from December 1999 through June 2001 on the 2.4%
-# then paid.
-# ``december_cola_percent`` holds the rates SSA applies from July 2001, so
-# only its corrected 2.5% is swapped; an invented rate stands as given.
-_DECEMBER_1999_COLA_AS_PAID = Fraction(24, 10)
-_DECEMBER_1999_COLA_CORRECTED = Fraction(25, 10)
-_AS_PAID_1999_MONTHS = ((1999, 12), (2001, 6))
-
-
 def _colas_as_paid(
     colas: tuple[Fraction, ...], eligibility_year: int, month: YearMonth
 ) -> tuple[Fraction, ...]:
-    """The COLAs paid in ``month``: 1999's 2.5% at 2.4% before July 2001."""
-    first, last = _AS_PAID_1999_MONTHS
-    if eligibility_year > 1999 or not (
-        first <= (month.year, month.month) <= last
-    ):
+    """Use G's paid series for the RS 00605.501 A dollar test.
+
+    No COLA applies in a year before eligibility, so R3 passes the empty
+    series through. G's public function refuses that month as an input
+    error.
+    """
+    if month.year < eligibility_year:
         return colas
-    index = 1999 - eligibility_year
-    if colas[index] != _DECEMBER_1999_COLA_CORRECTED:
-        return colas
-    return colas[:index] + (_DECEMBER_1999_COLA_AS_PAID,) + colas[index + 1 :]
+    return _cola_percents_as_paid_validated(colas, eligibility_year, month)
 
 
 def _require_coverage(
@@ -750,11 +737,7 @@ def annual_recomputation(
         else _construct_declared(YearMonth, year + 1, 1)
     )
     prefix = _history_prefix(history, basis, year)
-    colas = _colas_as_paid(
-        _colas(december_cola_percent, basis.eligibility_year, effective),
-        basis.eligibility_year,
-        effective,
-    )
+    colas = _colas(december_cola_percent, basis.eligibility_year, effective)
     checked_parameters = _aime_parameters(prefix, basis, params)
     _validate_original_computation_count(basis)
     _require_coverage(
@@ -766,6 +749,7 @@ def annual_recomputation(
         ),
         fra_month,
     )
+    colas = _colas_as_paid(colas, basis.eligibility_year, effective)
     aime = _aime_from_prefix(prefix, basis, params, checked_parameters)
     candidate_base = _exact_pia_validated(aime, basis.bend_points)
     decision = _recomputation_decision_validated(
