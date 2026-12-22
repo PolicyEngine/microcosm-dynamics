@@ -191,7 +191,10 @@ def _placements(years):
         if 1955 <= y < 1978 and row.agricultural_wages is not None
     }
     assert all(
-        replace(years[y], agricultural_wages=None) == i.CoverageYear(OBSERVED)
+        years[y]
+        == i.CoverageYear(
+            OBSERVED, agricultural_wages=years[y].agricultural_wages
+        )
         for y in movable
     )
     for choice in product(*movable.values()):
