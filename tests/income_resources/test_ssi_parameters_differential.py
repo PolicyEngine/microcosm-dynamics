@@ -134,6 +134,20 @@ def test_recorded_zero_wage_difference():
     assert differential.difference_passed(run)
 
 
+def invented_rates(case):
+    """Describe a case's rates, or return None for any other relationship."""
+    stated, cpi = case.percentage, case.cpi_percentage
+    if case.basis == differential.COLABasis.CPI:
+        if cpi is not None:
+            return None
+        return "positive" if stated > 0 else "zero"
+    if stated == cpi:
+        return "0 < wage = CPI" if stated > 0 else "wage = CPI = 0"
+    if min(stated, cpi) == 0:
+        return None
+    return "0 < wage < CPI" if stated < cpi else "0 < CPI < wage"
+
+
 def test_generated_cases_cover_each_branch_and_named_edges():
     cases = generated_cases()
     assert len(cases) == 251
@@ -145,17 +159,31 @@ def test_generated_cases_cover_each_branch_and_named_edges():
     )
     assert {case.branch for case in cases} == {"generic", "b1", "b2"}
     names = {case.name for case in cases}
-    assert {
-        "INVENTED_zero",
-        "INVENTED_exact_multiple",
-        "INVENTED_wage_cpi_larger",
-        "INVENTED_wage_larger",
-        "INVENTED_wage_equal",
-        "INVENTED_wage_both_zero",
-        "INVENTED_branch_1382_b_1",
-        "INVENTED_branch_1382_b_2",
-    } <= names
     assert len(names) == len(cases)
+    # Each named case's branch, basis, rates and prior rounding loss.
+    cpi, wage = differential.COLABasis.CPI, differential.COLABasis.WAGE
+    assert {
+        case.name.removeprefix("INVENTED_"): (
+            case.branch,
+            case.basis,
+            invented_rates(case),
+            case.annual_unrounded % 12 > 0,
+        )
+        for case in cases
+        if not case.name.startswith("INVENTED_seeded_")
+    } == {
+        "carryover": ("generic", cpi, "positive", True),
+        "zero": ("generic", cpi, "zero", True),
+        "exact_multiple": ("generic", cpi, "positive", False),
+        "wage_cpi_larger": ("generic", wage, "0 < wage < CPI", True),
+        "wage_larger": ("generic", wage, "0 < CPI < wage", True),
+        "wage_equal": ("generic", wage, "0 < wage = CPI", True),
+        "wage_both_zero": ("generic", wage, "wage = CPI = 0", True),
+        "branch_1382_b_1": ("b1", cpi, "positive", True),
+        "branch_1382_b_2": ("b2", wage, "0 < wage < CPI", True),
+        "branch_b1_zero": ("b1", cpi, "zero", True),
+        "branch_b2_zero": ("b2", wage, "wage = CPI = 0", True),
+    }
 
 
 def test_every_generated_expected_amount_comes_from_the_step():
