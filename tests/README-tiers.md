@@ -21,27 +21,22 @@ beyond pytest's normal collection. Classification uses this precedence:
    entry-11 source/registry modules that reads those bytes transitively.
 6. `unit`: all remaining tests.
 
-The count manifest in `tier_counts.json` is enforced during a full-suite
-collection. Update it deliberately whenever tests move between tiers or the
-suite grows.
-
-## `-m` selection smoke at HEAD
-
-Run each tier independently from the repository root:
+`tier_counts.json` holds each test module's tier and its number of tests, one
+line for each module. A full-suite collection checks it. When you add, move or
+drop tests, run this from the repository root and commit the file:
 
 ```sh
-pytest --collect-only -q -m unit | tail -1
-pytest --collect-only -q -m artifact | tail -1
-pytest --collect-only -q -m integration_psid | tail -1
-pytest --collect-only -q -m reproduction_legacy | tail -1
-pytest --collect-only -q -m oracle_policyengine | tail -1
+python scripts/count_test_tiers.py
 ```
 
-| Tier | Tests at HEAD |
-|---|---:|
-| `unit` | 31,761 |
-| `artifact` | 7,557 |
-| `integration_psid` | 1,528 |
-| `reproduction_legacy` | 520 |
-| `oracle_policyengine` | 354 |
-| **Total** | **41,720** |
+Two branches that change different modules change different lines, so they
+usually merge without a recount. If the lines are neighbors, Git reports a
+conflict: take either side, run the script again and commit what it writes.
+
+## Totals and one tier at a time
+
+```sh
+python scripts/count_test_tiers.py --totals
+pytest --collect-only -q -m unit | tail -1
+pytest -m unit
+```
