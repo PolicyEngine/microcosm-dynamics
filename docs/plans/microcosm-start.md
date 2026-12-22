@@ -1,6 +1,6 @@
 # Starting the projections from Microcosm's US population
 
-**Status:** proposal, 4 October 2026, revised after two rounds of independent review. Nothing in it has run. The tests it proposes are drafted as an issue #42 registration in [`microcosm-start-registration-draft.md`](microcosm-start-registration-draft.md). That draft is not posted; posting it waits for Max's go (decision d947). [Decisions needed](#decisions-needed) lists the calls.
+**Status:** proposal, 4 October 2026, revised after two rounds of independent review. We added a fourth candidate method, H-D, in November. Two later reviews of H-D don't count, because we can't show that each one ran in full. One new review will cover this whole plan and the draft registration. Nothing in the plan has run. The tests it proposes are drafted as an issue #42 registration in [`microcosm-start-registration-draft.md`](microcosm-start-registration-draft.md). That draft is not posted; posting it waits for Max's go (decision d947). [Decisions needed](#decisions-needed) lists the calls.
 
 **In one line:** the projections should start from the people in Microcosm's US population, the one PolicyEngine's model already runs on, with the history procedure matching each person to donors from the PSID or SSA's earnings records, and their income and wealth taken from Microcosm. Two new gates and two report-only checks, registered before any code exists, would decide whether each piece is fit to use.
 
@@ -506,7 +506,7 @@ No variable outside `variables/gov/ssa/social_security/` reads `ss_pia`, `ss_ear
 
 ## Decisions needed
 
-1. **Post the registration?** This is the go to post the draft registration on issue #42, after the independent review this plan's pull request records. It fixes H1, gate 3's cells, W2 and A1, and H1's candidates and adoption rule, before any code. It is queued as d947, and nothing is posted before Max's go.
+1. **Post the registration?** This is the go to post the draft registration on issue #42, after one independent review covers this whole plan and the draft. This plan's pull request will record that review. The registration fixes H1, gate 3's cells, W2 and A1, and H1's candidates and adoption rule, before any code. The go is queued as d947, and nothing is posted before Max gives it.
 2. **Which frame for dynamics?** The candidates:
    - Registration 19's release has the columns at an effective size of about 27,000.
    - The dense build has about 180,000 but lacks the columns.
@@ -521,4 +521,4 @@ No variable outside `variables/gov/ssa/social_security/` reads `ss_pia`, `ss_ear
 - **Registration 19** is issue #42 comment 5961843703.
 - **The 24-month plan** is the NASI backup slide (`~/nasi-2026-slides/app/slides/MilestonesSlide.tsx`) and its PlanGraph source (`~/microcosm-launch-evidence/nasi-meeting-20261001/plangraph/`), both local to Max's machine.
 - **Frame structure** (column lists, source years, support channels, and effective sample sizes from household weights) was read from cached Hugging Face files by `docs/plans/microcosm-start-evidence/frame_structure.py`. Its output, with each file's revision and SHA-256, is `docs/plans/microcosm-start-evidence/frame_structure.txt`. It summarizes no outcome variable.
-- **The independent review** of this plan, and the response to it, are in `~/reviews/microcosm-start-plan-20261004/review/`.
+- **The October reviews** of this plan, and the responses to them, are in `~/reviews/microcosm-start-plan-20261004/review/`.
