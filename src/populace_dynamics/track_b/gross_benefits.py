@@ -341,6 +341,7 @@ __all__ = [
     "applicable_cola_percents",
     "ceil_dime",
     "check_household_records",
+    "cola_percents_as_paid",
     "count_family_outcomes",
     "delayed_credit_window_months",
     "disability_family_maximum",
@@ -1198,19 +1199,66 @@ def applicable_cola_percents(
         if percent < 0:
             raise InvalidFamilyInput("A COLA percentage cannot be negative")
         validated[year] = percent
+    years = _cola_years(eligibility_year, payment_month)
+    _require_supported_eligibility(eligibility_year)
+    percents = []
+    for year in years:
+        if year not in validated:
+            raise KeyError(f"No COLA percentage for December {year}")
+        percents.append(validated[year])
+    return tuple(percents)
+
+
+def _cola_years(eligibility_year: int, payment_month: YearMonth) -> range:
+    """Decembers from eligibility through the benefit month, inclusive."""
     if eligibility_year > payment_month.year:
         raise InvalidFamilyInput(
             f"eligibility year {eligibility_year} is after the payment "
             f"month {_month_text_validated(payment_month)}"
         )
+    return range(
+        eligibility_year, payment_month.year + (payment_month.month == 12)
+    )
+
+
+_DECEMBER_1999_COLA_AS_PAID = Fraction(24, 10)
+_DECEMBER_1999_COLA_CORRECTED = Fraction(25, 10)
+_AS_PAID_1999_MONTHS = ((1999, 12), (2001, 6))
+
+
+@_validated_entry
+def cola_percents_as_paid(
+    cola_percents: tuple[Fraction, ...],
+    eligibility_year: int,
+    payment_month: YearMonth,
+) -> tuple[Fraction, ...]:
+    """Return the COLAs SSA paid for this benefit month (RS 00601.122 A–B).
+
+    Supply the due series from :func:`applicable_cola_percents`, including
+    zero increases. For eligibility before 2000, SSA used 2.4% in place of
+    December 1999's corrected 2.5% from December 1999 through June 2001.
+    Keep every other rate as given, including a different rate for 1999.
+    """
+    _input_year(eligibility_year, "eligibility_year")
+    years = _cola_years(eligibility_year, payment_month)
+    if len(cola_percents) != len(years):
+        raise InvalidFamilyInput("Expected one COLA percentage per December")
+    if any(rate < 0 for rate in cola_percents):
+        raise InvalidFamilyInput("A COLA percentage cannot be negative")
     _require_supported_eligibility(eligibility_year)
-    last = payment_month.year - (0 if payment_month.month == 12 else 1)
-    percents = []
-    for year in range(eligibility_year, last + 1):
-        if year not in validated:
-            raise KeyError(f"No COLA percentage for December {year}")
-        percents.append(validated[year])
-    return tuple(percents)
+    first, last = _AS_PAID_1999_MONTHS
+    if eligibility_year > 1999 or not (
+        first <= (payment_month.year, payment_month.month) <= last
+    ):
+        return cola_percents
+    index = 1999 - eligibility_year
+    if cola_percents[index] != _DECEMBER_1999_COLA_CORRECTED:
+        return cola_percents
+    return (
+        cola_percents[:index]
+        + (_DECEMBER_1999_COLA_AS_PAID,)
+        + cola_percents[index + 1 :]
+    )
 
 
 def _require_supported_eligibility(eligibility_year: int) -> None:
@@ -2443,9 +2491,10 @@ class WorkerRecord:
     ``eligibility_pia`` is the PIA for the year of first eligibility before
     COLAs; ``cola_percents`` are the increases from then through the
     payment month, in order (:func:`applicable_cola_percents` selects them
-    from a December-COLA history). The eligibility year of a worker who was
-    entitled to DIB within the 12 preceding months is the DIB eligibility
-    year (403(a)(2)(D)); the caller supplies it. A disability record needs
+    from a December-COLA history). For amounts paid, pass that series
+    through :func:`cola_percents_as_paid`. For a worker entitled to DIB
+    within the 12 preceding months, the caller supplies the DIB eligibility
+    year (403(a)(2)(D)). A disability record needs
     the AIME and the month of the worker's initial DIB entitlement ever
     (the RS 00615.740B test for the 1980 disability maximum). A DIB that
     has converted to a RIB, or a worker who has died, takes a retirement or
@@ -6651,6 +6700,7 @@ def weighted_mean_record_total(outcomes: Sequence[FamilyOutcome]) -> Fraction:
 _applicable_cola_percents_validated = applicable_cola_percents.__wrapped__
 _ceil_dime_validated = ceil_dime.__wrapped__
 _check_household_records_validated = check_household_records.__wrapped__
+_cola_percents_as_paid_validated = cola_percents_as_paid.__wrapped__
 _count_family_outcomes_validated = count_family_outcomes.__wrapped__
 _delayed_credit_window_months_validated = (
     delayed_credit_window_months.__wrapped__
