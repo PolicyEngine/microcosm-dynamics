@@ -1,0 +1,23 @@
+name: Donor file checks on invented files
+on:
+  push:
+    branches: ["scratch/donor-file-*"]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.job.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(matrix.job.minutes) }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        job: [{"name": "full-size", "minutes": "60", "run": "python scratch_checks/full_size.py --seed 41"}, {"name": "tests", "minutes": "10", "run": "python -m pytest -q -rfE --durations=15 tests/test_build_gate_h1_donor_file.py"}, {"name": "fails-first", "minutes": "10", "run": "python scratch_checks/fails_first.py"}, {"name": "fails-interrupts", "minutes": "30", "run": "python scratch_checks/fails_interrupts.py --seed 11"}, {"name": "fails-outputs", "minutes": "15", "run": "python scratch_checks/fails_outputs.py --seed 12"}, {"name": "fails-double", "minutes": "30", "run": "python scratch_checks/fails_double.py --seed 13"}, {"name": "fails-mutants-1", "minutes": "40", "run": "python scratch_checks/fails_mutants.py --part 1 --parts 2"}, {"name": "fails-mutants-2", "minutes": "40", "run": "python scratch_checks/fails_mutants.py --part 2 --parts 2"}, {"name": "reads-alone-demographic", "minutes": "15", "run": "python scratch_checks/reads_fields.py --mode alone --file demographic --seed 14 --fields 50000 --minutes 11"}, {"name": "reads-alone-annual", "minutes": "15", "run": "python scratch_checks/reads_fields.py --mode alone --file annual --seed 15 --fields 50000 --minutes 11"}, {"name": "reads-mixed-long", "minutes": "15", "run": "python scratch_checks/reads_fields.py --mode mixed long --seed 16 --fields 50000 --files 15 --minutes 11"}, {"name": "reads-layouts", "minutes": "15", "run": "python scratch_checks/reads_layouts.py --seed 17 --pairs 100000 --minutes 11"}, {"name": "reads-blocks", "minutes": "15", "run": "python scratch_checks/reads_blocks.py --seed 18 --texts 100000 --minutes 11"}, {"name": "reads-strict", "minutes": "10", "run": "python scratch_checks/reads_strict.py"}, {"name": "pandas-3-0-6-alone", "minutes": "30", "run": "pip install -q pandas==3.0.6 && python scratch_checks/reads_fields.py --mode alone --seed 21 --fields 60000 --minutes 25"}, {"name": "pandas-3-0-6-mixed-long", "minutes": "30", "run": "pip install -q pandas==3.0.6 && python scratch_checks/reads_fields.py --mode mixed long --seed 22 --fields 80000 --files 24 --minutes 24"}, {"name": "pandas-3-0-6-layouts", "minutes": "25", "run": "pip install -q pandas==3.0.6 && python scratch_checks/reads_layouts.py --seed 23 --pairs 150000 --minutes 20"}, {"name": "pandas-3-0-6-strict", "minutes": "10", "run": "pip install -q pandas==3.0.6 && python scratch_checks/reads_strict.py"}, {"name": "pandas-2-3-3-alone", "minutes": "30", "run": "pip install -q pandas==2.3.3 && python scratch_checks/reads_fields.py --mode alone --seed 21 --fields 60000 --minutes 25"}, {"name": "pandas-2-3-3-mixed-long", "minutes": "30", "run": "pip install -q pandas==2.3.3 && python scratch_checks/reads_fields.py --mode mixed long --seed 22 --fields 80000 --files 24 --minutes 24"}, {"name": "pandas-2-3-3-layouts", "minutes": "25", "run": "pip install -q pandas==2.3.3 && python scratch_checks/reads_layouts.py --seed 23 --pairs 150000 --minutes 20"}, {"name": "pandas-2-3-3-strict", "minutes": "10", "run": "pip install -q pandas==2.3.3 && python scratch_checks/reads_strict.py"}]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14.7"
+      - run: pip install -q -e . numpy==2.5.5 pandas==3.1.1 scipy==1.18.1 pytest==9.2.0 hypothesis==6.170.17
+      - run: ${{ matrix.job.run }}
