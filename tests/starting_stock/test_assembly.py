@@ -1,5 +1,6 @@
 """Worked examples, edge cases and failure paths on INVENTED persons."""
 
+import re
 import traceback
 from dataclasses import FrozenInstanceError, replace
 from unittest.mock import Mock
@@ -295,7 +296,8 @@ def _check_error(people, params, step, count=1, **options):
     with pytest.raises(StockAssemblyError) as caught:
         assemble(people, params, **options)
     error = caught.value
-    assert step in str(error)
+    # A whole name: "person_id failed" is not "spouse_person_id failed".
+    assert re.search(rf"(?<!\w){re.escape(step)}(?!\w)", str(error))
     assert str(error).endswith(
         f"for {count} rows" if count != 1 else "for 1 row"
     )
@@ -555,6 +557,32 @@ def test_ends_of_amount_domain(
         forward()
 
 
+def test_negative_colas(people, invented_ssa_parameters):
+    """INVENTED COLAs below zero put the older PIA above the newer one."""
+    table = people.iloc[[0]].copy()
+    table[ANNUAL[0]] = 12_000
+    cola_rates = {year: -0.0749 for year in range(2019, 2024)}
+    row = assemble(
+        table,
+        invented_ssa_parameters,
+        award_shares=_claim_at(62),
+        cola_rates=cola_rates,
+    ).persons.iloc[0]
+    assert row.pia_at_eligibility > row.pia_in_payment_year
+    assert row.pia_at_eligibility == pytest.approx(
+        row.pia_in_payment_year / 0.9251**5
+    )
+    paid = benefit_from_pia(
+        row.pia_at_eligibility,
+        cola_rates=cola_rates,
+        eligibility_year=row.eligibility_year,
+        payment_year=PAYMENT_YEAR,
+        claim_factor=row.claim_factor,
+        statutory_rounding=False,
+    )
+    assert paid == pytest.approx(1_000)
+
+
 def _one_aged(people, age):
     """One INVENTED disabled worker, with the share callable for the age.
 
@@ -579,6 +607,8 @@ def _one_aged(people, age):
         # The ends of the range for the birth year.
         (90, 90 - 2**63),
         (0, 2**63 - 1),
+        # The first payment year in the range.
+        (0, -(2**63)),
     ],
 )
 def test_ages_and_years_within_int64(
@@ -648,6 +678,18 @@ def test_payment_year_outside_int64(
         age_shares=shares,
     )
     shares.assert_not_called()
+
+
+@pytest.mark.parametrize("seed", [2**63, -(2**63) - 1, np.uint64(2**63)])
+def test_seed_outside_int64(people, invented_ssa_parameters, seed):
+    table = people.iloc[[3]]
+    stock = assemble(table, invented_ssa_parameters, seed=seed)
+    row = stock.persons.iloc[0]
+    sex = "female" if table.is_female.iloc[0] else "male"
+    assert row.single_year_age == single_year_age(
+        row.person_id, 80, sex, seed=int(seed), age_shares=age_shares
+    )
+    assert stock.provenance["seed"] == int(seed)
 
 
 def test_ids_within_int64(people, invented_ssa_parameters):
