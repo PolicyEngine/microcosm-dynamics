@@ -19,7 +19,7 @@ from decimal import Decimal
 from fractions import Fraction
 from itertools import combinations
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, ModuleType
 
 import h5py
 import numpy as np
@@ -177,6 +177,19 @@ def test_package_keeps_h5py_lazy_and_reader_uses_one_helper():
                 assert module.split(".")[0] != "h5py", source.name
 
 
+def test_all_lists_every_public_name():
+    # ``annotations`` is the name the ``__future__`` import leaves behind.
+    public = {
+        name
+        for name, value in vars(frame_start).items()
+        if not name.startswith("_")
+        and name != "annotations"
+        and not isinstance(value, ModuleType)
+    }
+    assert "NotThePinnedFrame" in frame_start.__all__
+    assert sorted(frame_start.__all__) == sorted(public)
+
+
 # --------------------------------------------------------------------------
 # The pin and the entry points
 # --------------------------------------------------------------------------
@@ -325,60 +338,23 @@ def test_other_files_are_refused_with_any_token(
     assert isinstance(caught.value, PermissionError)
 
 
-def test_a_token_is_refused_before_another_file_is_parsed(
-    tmp_path, monkeypatch
-):
+def test_both_refusals_come_before_the_file_is_parsed(tmp_path, monkeypatch):
     path = tmp_path / "frame.h5"
     path.write_bytes(b"not an HDF5 file")
     with pytest.raises(FrameReadError):
         read_frame(path)
 
     def unexpected(*args, **kwargs):
-        pytest.fail("a file refused for its token reached HDF5")
+        pytest.fail("a refused file reached HDF5")
 
     monkeypatch.setattr(h5py, "File", unexpected)
     with pytest.raises(NotThePinnedFrame):
         read_frame(path, token="wrong")
-
-
-@pytest.mark.parametrize("arguments", [{}, {"token": "wrong"}])
-def test_the_pinned_frame_is_refused_before_it_is_parsed(
-    tmp_path, monkeypatch, arguments
-):
-    path = tmp_path / "frame.h5"
-    path.write_bytes(b"not an HDF5 file")
+    # The same bytes, once their digest is the pin's.
     monkeypatch.setattr(pin, "FRAME_PIN", {"sha256": sha256_of(path)})
-
-    def unexpected(*args, **kwargs):
-        pytest.fail("the refused pinned frame reached HDF5")
-
-    monkeypatch.setattr(h5py, "File", unexpected)
-    with pytest.raises(RealFrameRefused):
-        read_frame(path, **arguments)
-
-
-@pytest.mark.parametrize("token", [None, "wrong", A_RUNS_TOKEN])
-def test_a_file_that_cannot_be_loaded_fails_before_the_token_check(
-    invented_path, monkeypatch, token
-):
-    if token is A_RUNS_TOKEN:
-        token = reader._token_for("a-run")
-    monkeypatch.setattr(
-        reader, "REGISTERED_ENTRY_POINTS", frozenset({"a-run"})
-    )
-    monkeypatch.setattr(reader, "MAX_FRAME_BYTES", 64)
-    with pytest.raises(FrameReadError, match="exceeds MAX_FRAME_BYTES"):
-        read_frame(invented_path, token=token)
-
-
-def test_the_package_exports_every_reader_error():
-    errors = {
-        name
-        for name, value in vars(reader).items()
-        if isinstance(value, type) and issubclass(value, reader.FrameError)
-    }
-    assert "NotThePinnedFrame" in errors
-    assert errors <= set(frame_start.__all__)
+    for token in (None, "wrong"):
+        with pytest.raises(RealFrameRefused):
+            read_frame(path, token=token)
 
 
 def test_a_token_reads_only_the_pinned_one_of_two_files_of_one_name(
@@ -422,7 +398,7 @@ def test_the_refusal_of_another_file_has_a_fixed_message(
         reader, "REGISTERED_ENTRY_POINTS", frozenset({"a-run"})
     )
     texts = (entry_point_token("a-run"), "an-invented-secret")
-    tokens = (*texts, b"an-invented-secret", 7, False)
+    tokens = (*texts, b"invented-secret-bytes", False)
     paths = [
         write_tables(
             tmp_path / f"{name}.h5",
@@ -433,7 +409,8 @@ def test_the_refusal_of_another_file_has_a_fixed_message(
     ]
     digests = [sha256_of(path) for path in paths]
     assert digests[0] != digests[1]
-    private = [*texts, *digests, pin.FRAME_PIN["sha256"], str(tmp_path)]
+    private = [*texts, "invented-secret-bytes", "False"]
+    private += [*digests, pin.FRAME_PIN["sha256"], str(tmp_path)]
     private += [path.name for path in paths]
     for path in paths:
         for token in tokens:

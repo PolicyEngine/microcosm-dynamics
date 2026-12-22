@@ -33,14 +33,16 @@ these with Hypothesis, over invented frames.
    :mod:`~populace_dynamics.frame_start.columns`. ``provenance["fields_read"]``
    records those requests exactly. No result column or provenance entry
    carries an unlisted field's values.
-5. **The refusal.** Each read hashes the same bytes it gives HDF5. For
-   bytes matching the pin, ``read_frame`` raises :class:`RealFrameRefused`
-   unless the token matches a registered name, the process key and the
-   current process ID. For any other bytes, it raises
-   :class:`NotThePinnedFrame` if ``token`` is anything but ``None``, valid
-   or not. So a read made with a token returns the pinned release or
-   raises. Both tables must be self-contained in those bytes.
-   ``frame_structure`` inspects metadata without a token.
+5. **The refusal.** Each read hashes the same bytes it gives HDF5. Once
+   ``read_frame`` has read and hashed a file, it raises
+   :class:`RealFrameRefused` for bytes matching the pin unless the token
+   matches a registered name, the process key and the current process ID.
+   For any other bytes, it raises :class:`NotThePinnedFrame` if ``token``
+   is anything but ``None``, valid or not. File access, file type and size
+   errors come before the hash and raise :class:`FrameReadError`. So a read
+   made with a token returns the pinned release or raises. Both tables must
+   be self-contained in those bytes. ``frame_structure`` inspects metadata
+   without a token.
 6. **The prior-year wage gate.** :func:`observed_prior_year_wage` is finite
    on exactly the rows where the channel is ``asec`` and
    ``previous_year_income_available`` is true. Other rows are missing.
