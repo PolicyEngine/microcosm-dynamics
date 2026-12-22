@@ -554,6 +554,86 @@ def test_retired_worker_family(deduction, mbc, expected):
     assert (result.part_2000, result.part_2001, result.total) == expected
 
 
+def test_child_deduction_leaves_worker_gross():
+    """Withhold an invented $123.50 a month for the child's own work.
+
+    An $800 PIA grows to $819.20 and $847.80 at 2.4% and 3.5%, and to
+    $820.00 and $848.70 at 2.5% and 3.5%. Half gives the child $423.90
+    and $424.30 after dropping a nickel. The $1,389.10 maximum grows to
+    $1,472.10, above the family's $1,271.70, so it reduces nobody.
+    Withholding leaves the child $300.40 and $300.80, both $300 in whole
+    dollars, so the correction adds nothing in July.
+    """
+    params = ssa_params()
+    june, july = g.YearMonth(2001, 6), g.YearMonth(2001, 7)
+    due = g.applicable_cola_percents(1999, july, HISTORY)
+    paid = g.cola_percents_as_paid(due, 1999, june)
+    child = g.Beneficiary("child", g.Role.CHILD)
+    ordinary_mbcs, family_mbcs, household_mbcs = [], [], []
+    for month, colas, worker, gross, payable in (
+        (june, paid, "847.80", "423.90", "300.40"),
+        (july, paid, "847.80", "423.90", "300.40"),
+        (july, due, "848.70", "424.30", "300.80"),
+    ):
+        state = g.record_state(
+            g.WorkerRecord(
+                g.FamilyKind.RETIREMENT, 1999, 800, cola_percents=colas
+            ),
+            params,
+        )
+        ordinary = g.family_benefits(
+            state,
+            (child,),
+            payment_month=month,
+            params=params,
+            standalone=True,
+        )
+        assert not ordinary.family_maximum_binding
+        row = ordinary.by_id()["child"]
+        assert row.auxiliary_payable == F(gross)
+        ordinary_mbcs.append(row.whole_dollar_auxiliary)
+        withheld = dict(
+            payment_month=month,
+            params=params,
+            deductions={
+                "child": g.BenefitDeduction(
+                    g.DeductionReason.OWN_EARNINGS_TEST,
+                    row.auxiliary_payable - F("123.50"),
+                )
+            },
+            households={"child": "home"},
+        )
+        family = g.family_benefits_after_deductions(
+            state, (child,), standalone=True, **withheld
+        )
+        household = g.household_benefits_after_deductions(
+            {"record": g.HouseholdRecord("worker", state, (child,))},
+            **withheld,
+        ).records["record"]
+        for result, credited in (
+            (family, family_mbcs),
+            (household, household_mbcs),
+        ):
+            assert result.worker_benefit == F(worker)
+            assert result.whole_dollar_worker == ordinary.whole_dollar_worker
+            row = result.by_id()["child"]
+            assert row.auxiliary_payable == F(payable)
+            credited.append(row.whole_dollar_auxiliary)
+    assert ordinary_mbcs == [423, 423, 424]
+    assert family_mbcs == household_mbcs == [300, 300, 300]
+    half = cpi.chart_row(
+        g.FamilyKind.RETIREMENT,
+        g.Role.CHILD,
+        has_delayed_retirement_credits=False,
+    )
+    for amounts, expected in (
+        (ordinary_mbcs, (12, 7, 19)),
+        (family_mbcs, (12, 0, 12)),
+    ):
+        result = payment(eligibility_year=1999, row=half, **mbcs(*amounts))
+        assert (result.part_2000, result.part_2001, result.total) == expected
+
+
 def july_retiree(pia):
     """SSA withheld September 2000 in full and adjusted the RF in July.
 
@@ -777,7 +857,10 @@ def test_recompute_1334_witness():
     for line in output.read_text().splitlines():
         if line and not line.startswith("#"):
             when, _, _, pia, *_ = line.split()
-            printed[date.fromisoformat(when.removesuffix(":"))] = F(pia)
+            step = date.fromisoformat(when.removesuffix(":"))
+            assert step not in printed, f"ANYPIA repeats {step}"
+            printed[step] = F(pia)
+    assert len(printed) == 3
 
     calculated = {}
     for year, month, base, paid_pia, due_pia in (
