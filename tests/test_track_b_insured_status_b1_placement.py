@@ -220,6 +220,7 @@ def test_unknown_establishment_needs_the_prior_on_lower_credits():
     row = _row(person, years, options, i.InsuredTest.DISABILITY)
     assert count_family_outcomes((row,)).weight == Fraction(5, 2)
     assert row.unsupported and row.unsupported.reason is BEFORE_1956
+    assert _declaration(person, years, QUERY, options)[0] is BEFORE_1956
 
 
 def _fixed_outcome(person, years, options):
@@ -667,6 +668,22 @@ def test_the_third_prior_can_decide_the_joint_placement(variant):
     assert _outcome(person, years, options) == (
         i.InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY.value
     )
+    assert _declaration(person, years, TWO_PRIOR_QUERY, options) == (
+        ASSIGNMENT,
+        i._NO_COMMON_START,
+    )
+
+
+def test_past_the_limit_the_declaration_names_the_conflict():
+    # Four 1955 placements and six for each of five later years pass 4,096,
+    # so no placement is tried and the declaration's own refusal stands. No
+    # prior's test reads the later years.
+    person, years, _ = _three_priors("plain")
+    years.update({year: _pay(2) for year in range(1967, 1972)})
+    assert _late_outcome((person, years, TWO_PRIOR_QUERY)) == (
+        ASSIGNMENT,
+        i._NO_COMMON_START,
+    )
 
 
 # Where UNKNOWN earnings are left to decide the current period, the rule has
@@ -880,6 +897,11 @@ def test_one_placement_must_work_across_deferred_bounds():
         fixed = {**years, 1955: _placed(pair)}
         assert _pair_outcome(person, fixed) == expected
     assert _pair_outcome(person, years) == expected
+    # Any refusal gives way to the 1937 reason, so only the declaration shows
+    # that the bounds share one placement.
+    assert _declaration(person, years, PAIR_QUERY)[0] is (
+        i.InsuredUnsupportedReason.EARNINGS_1937
+    )
 
 
 def _single_deferred(count):
@@ -1563,24 +1585,36 @@ def test_a_joint_placement_can_depend_on_the_reading_of_b1():
     fixed = {**years, 1955: _placed({3})}
     assert _late_outcome((person, fixed, TWO_PRIOR_QUERY))[0] is BEFORE_1956
     assert _late_outcome((person, years, TWO_PRIOR_QUERY))[0] is BEFORE_1956
+    assert _declaration(person, years, TWO_PRIOR_QUERY)[0] is BEFORE_1956
+    # Past 4,096 placements the declaration's own refusal stands.
+    years.update({year: _pay(2) for year in range(1967, 1972)})
+    assert _late_outcome((person, years, TWO_PRIOR_QUERY))[0] is BEFORE_1956
 
 
-def _declaration_errs(person, years, month, options):
-    """Whether the declaration errs before the module tries placements."""
+def _declaration(person, years, month, options=None):
+    """The declared record's own answer, before the module places farm QCs.
+
+    ``("invalid",)``, the refusal's reason and detail, or ``("status", met)``.
+    """
     arguments = {"coverage_end_month": None, "totalization_credits": ()}
     try:
-        i._one_record(
+        out = i._one_record(
             years,
             person,
             month,
             i.InsuredTest.DISABILITY,
-            **(arguments | options),
+            **(arguments | (options or {})),
         )
     except i.InvalidFamilyInput:
-        return True
-    except i.InsuredConfigurationUnsupported:
-        pass
-    return False
+        return ("invalid",)
+    except i.InsuredConfigurationUnsupported as error:
+        return error.reason, error.detail
+    return "status", out.disability.insured
+
+
+def _declaration_errs(person, years, month, options):
+    """Whether the declaration errs before the module tries placements."""
+    return _declaration(person, years, month, options) == ("invalid",)
 
 
 def _fixed_errors(person, years, options, late):
