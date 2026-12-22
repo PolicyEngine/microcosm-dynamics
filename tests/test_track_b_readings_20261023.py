@@ -134,9 +134,9 @@ def _unlisted(text, listed):
     A mention counts as listed only if it lies wholly inside a listed
     passage within one block. A blank line inside a listed passage breaks
     it, and a whole phrase left in either block still needs its own
-    listing. The mentions are found in the block as written, so a letter
-    that starts a listed passage still continues the word just before it,
-    and a mention run into that word doesn't count.
+    listing. The check finds mentions in the block as written, so the first
+    letter of a listed passage still continues the word just before it, and
+    a mention run into that word doesn't count.
     """
     found = []
     for block in _blocks(text):
@@ -173,7 +173,9 @@ def test_each_note_names_its_readings_and_lists_its_judgment_mentions(name):
     """A listing allows its passage but doesn't require it.
 
     So the note also passes with its first mention of the ``PHRASE``, or
-    every one, reworded within the blocks the check reads.
+    every one, reworded within the blocks the check reads. A passage may
+    hold two mentions, so the first of these checks also allows each
+    passage with its own first mention reworded.
     """
     text = _note(name)
     blocks = _blocks(text)
@@ -184,15 +186,20 @@ def test_each_note_names_its_readings_and_lists_its_judgment_mentions(name):
             first[index] = PHRASE.sub("requires a decision", block, count=1)
             break
     every = [PHRASE.sub("requires a decision", block) for block in blocks]
-    for changed, left in (
-        (text, mentions),
-        ("\n\n".join(first), max(mentions - 1, 0)),
-        ("\n\n".join(every), 0),
+    listed = MENTIONS[name]
+    reworded = tuple(
+        PHRASE.sub("requires a decision", passage, count=1)
+        for passage in listed
+    )
+    for changed, left, allowed in (
+        (text, mentions, listed),
+        ("\n\n".join(first), max(mentions - 1, 0), listed + reworded),
+        ("\n\n".join(every), 0, listed),
     ):
         found = sum(len(PHRASE.findall(b)) for b in _blocks(changed))
         assert found == left
         assert READINGS[name] <= set(WHOLE_ID.findall(changed))
-        assert not _unlisted(changed, MENTIONS[name])
+        assert not _unlisted(changed, allowed)
 
 
 def test_only_a_listed_passage_may_mention_the_phrase():
@@ -233,17 +240,27 @@ def test_only_a_listed_passage_may_mention_the_phrase():
         "## Needs Max's judgment\u00bd: a rate.",
     ):
         assert not _unlisted(text, listed), text
-    # A mention run into the first word of a listed passage isn't one; the
-    # same mention with a space before the passage is.
-    for passage in MENTIONS["G"]:
-        for form in ("judgment", "judgments"):
-            joined = f"This needs Max's {form}{passage}"
-            assert not _unlisted(joined, MENTIONS["G"]), joined
-            spaced = f"This needs Max's {form} {passage}"
-            assert _unlisted(spaced, MENTIONS["G"]), spaced
-    # A mention that starts inside a listed passage but runs past it isn't
-    # wholly inside it.
-    assert _unlisted("The rate needs Max's judgment.", ("The rate needs",))
+    # A mention run into the first word of a listed passage isn't one. With
+    # a space or a quotation mark between them, it is.
+    quoted = '"Needs Max\'s judgment" was the old heading.'
+    for form in ("judgment", "judgments"):
+        before = f"This needs Max's {form}"
+        assert not _unlisted(before + listed[0], listed), form
+        assert _unlisted(f"{before} {listed[0]}", listed), form
+        assert _unlisted(before + quoted, (quoted,)), form
+    # A mention that runs past either edge of a listed passage isn't wholly
+    # inside it.
+    for passage in ("The rate needs", "Max's judgment."):
+        assert _unlisted("The rate needs Max's judgment.", (passage,)), passage
+    # A listing covers every occurrence of its passage, overlapping ones too,
+    # and every mention in it.
+    twice = ("A needs Max's judgment. B needs Max's judgment.",)
+    assert not _unlisted(twice[0], twice)
+    assert not _unlisted(f"{twice[0]} {twice[0]}", twice)
+    overlapping = ("A needs Max's judgment A",)
+    text = "A needs Max's judgment A needs Max's judgment A"
+    assert not _unlisted(text, overlapping)
+    assert len(_unlisted(f"{text} needs Max's judgment", overlapping)) == 1
 
 
 def test_a_comment_can_use_a_marker_word_without_a_marker():
