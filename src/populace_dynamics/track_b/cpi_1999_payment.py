@@ -204,9 +204,8 @@ def _mbc_payment(cola_increase: int, difference: int) -> int:
     if cola_increase < 1:
         return 0
     # Source conflict us:oasdi-cpi-1999-mbc-difference
-    # C.3 multiplies the full June-to-July change by seven but states only
-    # $7, $14 and $21. SSA's 2001 Q&A counts the correction alone, up to $4
-    # a month. Where the correction makes the whole change, the two agree.
+    # C.3 multiplies the full June-to-July change by seven. SSA's 2001 Q&A
+    # counts the correction alone. They agree when it makes the whole change.
     if difference != cola_increase and not 1 <= difference <= 3:
         raise _computed(
             OneTimePaymentUnsupported,

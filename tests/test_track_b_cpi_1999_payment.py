@@ -761,7 +761,11 @@ def test_family_maximum_loosens_for_widow_in_july():
 
     def family(month, colas, members):
         record = g.WorkerRecord(
-            g.FamilyKind.SURVIVOR, 1998, 500, cola_percents=colas
+            g.FamilyKind.SURVIVOR,
+            1998,
+            500,
+            cola_percents=colas,
+            insured_at_death=g.InsuredAtDeath.FULLY,
         )
         return g.family_benefits(
             g.record_state(record, params),
