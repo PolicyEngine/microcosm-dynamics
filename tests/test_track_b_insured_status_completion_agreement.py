@@ -1,0 +1,665 @@
+"""Statutory conformance on invented histories.
+
+Tier: unit, assigned once by tests/conftest.py. The partial query years
+in the two direct-flag probes also exercise validation after coverage ends.
+"""
+
+from collections import Counter
+from dataclasses import replace
+from datetime import date
+from fractions import Fraction
+from itertools import combinations, product
+
+import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
+
+from populace_dynamics.track_b import insured_status as i
+from populace_dynamics.track_b.gross_benefits import count_family_outcomes
+from tests.test_track_b_insured_status import history
+from tests.test_track_b_insured_status_b1_placement import (
+    PAIR_QUERY,
+    QUERY,
+    TWO_PRIOR_QUERY,
+    UNKNOWN_YEAR,
+    _agricultural_pair,
+    _ordinary_pair,
+    _pay,
+    _placed,
+    _record,
+    _two_priors,
+)
+
+OBSERVED = i.EarningsProvenance.OBSERVED
+UNKNOWN = i.EarningsProvenance.UNKNOWN
+DISABILITY = i.InsuredTest.DISABILITY
+WEIGHT = Fraction(5, 2)
+
+
+def _record_for(case, opened, amount, extra):
+    if case == "ordinary":
+        person = i.Person(
+            date(1980, 2, 2),
+            sex=i.Sex.FEMALE,
+            prior_disability_periods_provenance=OBSERVED,
+            current_disability_period_established=False,
+            current_disability_period_provenance=OBSERVED,
+            sspa211_applies=False,
+            sspa211_provenance=OBSERVED,
+        )
+        month = date(2020, 1, 1)
+        years = history(person, month, dict.fromkeys(range(2000, 2020), extra))
+        for y in range(2000, 2000 + opened):
+            years[y] = UNKNOWN_YEAR
+        return person, years, month, i.InsuredTest.ALL
+
+    if case == "later":
+        p, years, _ = _record(y1955=_placed(()))
+        p = replace(
+            p,
+            prior_disability_periods=(
+                i.DisabilityPeriod(date(1956, 1, 1), date(1956, 9, 30)),
+            ),
+            current_disability_period_established=None,
+            current_disability_period_provenance=UNKNOWN,
+        )
+        years[1940] = _placed(())
+        years[1949] = UNKNOWN_YEAR
+        years[1960] = _placed((3,))
+        return p, years, QUERY, DISABILITY
+
+    if case == "special":
+        p, _ = _ordinary_pair(_placed(()), ())
+        p = replace(
+            p,
+            birth_date=date(1951, 2, 2),
+            disability_onset=date(1984, 7, 15),
+            prior_disability_periods=(
+                i.DisabilityPeriod(date(1973, 7, 1), date(1973, 12, 31), True),
+            ),
+            current_disability_period_established=None,
+            current_disability_period_provenance=UNKNOWN,
+        )
+        month = date(1984, 9, 1)
+        years = history(p, month, dict.fromkeys(range(1974, 1982), 4))
+        years[1972] = _placed(range(4))
+        years[1973] = UNKNOWN_YEAR
+        return p, years, month, DISABILITY
+
+    if case == "deferred":
+        p, _ = _ordinary_pair(_placed(()), ())
+        p = replace(
+            p,
+            birth_date=date(1933, 2, 2),
+            prior_disability_periods=(
+                i.DisabilityPeriod(date(1955, 1, 1), date(1955, 9, 30), True),
+            ),
+        )
+        years = history(p, PAIR_QUERY, dict.fromkeys(range(1949, 1952), 4))
+        years[1952] = _placed((0,))
+        years[1953] = _placed((2, 3))
+        years[1954] = i.CoverageYear(
+            OBSERVED,
+            quarterly_wages=tuple(map(Fraction, (0, 50, 50, 50))),
+            agricultural_wages=Fraction(100),
+        )
+        years[1955] = _pay(amount)
+        return p, years, PAIR_QUERY, DISABILITY
+
+    if case == "prior":
+        p, years, _ = _record(
+            y1955=_pay(amount) if amount else _placed((0,)),
+            qcs_1940=tuple(q < extra for q in range(4)),
+        )
+        p = replace(
+            p,
+            disability_onset=QUERY,
+            current_disability_period_established=None,
+            current_disability_period_provenance=UNKNOWN,
+        )
+        years.update(dict.fromkeys(range(1957, 1969), _placed(())))
+        years[1956] = _placed((0,))
+        if opened:
+            years[1949] = UNKNOWN_YEAR
+        return p, years, QUERY, i.InsuredTest.FULLY
+
+    if case == "middle":
+        p, _ = _ordinary_pair(_placed(()), ())
+        p = replace(
+            p,
+            birth_date=date(1941, 2, 2),
+            prior_disability_periods=(
+                i.DisabilityPeriod(date(1964, 1, 1), date(1964, 9, 30), True),
+                i.DisabilityPeriod(date(1974, 7, 1), date(1975, 6, 30)),
+            ),
+            disability_onset=date(1984, 7, 15),
+        )
+        month = date(1985, 3, 1)
+        years = history(p, month, dict.fromkeys(range(1965, 1969), 4))
+        years[1961] = _placed((1, 2))
+        years[1962] = _pay(amount) if amount else _placed((0,))
+        years[1963] = _placed((1, 2, 3))
+        years[1964] = _placed((0,))
+        years[1969] = _placed(range(extra))
+        if opened:
+            years[1970] = UNKNOWN_YEAR
+        return p, years, month, DISABILITY
+
+    p, years = _ordinary_pair(_pay(amount) if amount else _placed((0, 3)), ())
+    if case == "conflict":
+        p = replace(
+            p,
+            current_disability_period_established=None,
+            current_disability_period_provenance=UNKNOWN,
+        )
+        for y in range(1975, 1978):
+            years[y] = _placed(range(extra))
+        for y in (1978, 1979):
+            years[y] = i.CoverageYear(OBSERVED, qc_count=extra)
+    for y in range(1978, 1978 + opened):
+        years[y] = UNKNOWN_YEAR
+    if case == "plain":
+        p = replace(
+            p,
+            prior_disability_periods=(),
+            current_disability_period_established=False,
+        )
+        return p, years, PAIR_QUERY, i.InsuredTest.FULLY
+    return p, years, PAIR_QUERY, DISABILITY
+
+
+def _options(y):
+    if y >= 1978:
+        return [i.CoverageYear(OBSERVED, qc_count=n) for n in range(5)]
+    flags = [_placed(q) for n in range(5) for q in combinations(range(4), n)]
+    # No generated record has an I9 raw-earnings flag.
+    return flags + ([_pay(n) for n in range(5)] if y >= 1955 else [])
+
+
+def _placements(years):
+    # Keep the deferred 1954 declaration intact on every comparison.
+    movable = {
+        y: tuple(
+            _placed(q)
+            for q in combinations(
+                range(4), min(4, row.agricultural_wages // 100)
+            )
+        )
+        for y, row in years.items()
+        if 1955 <= y < 1978 and row.agricultural_wages is not None
+    }
+    for choice in product(*movable.values()):
+        yield {**years, **dict(zip(movable, choice, strict=True))}
+
+
+def _outcome(p, years, month, kind):
+    try:
+        row = i.evaluate_insured_status(
+            "agreement",
+            WEIGHT,
+            lambda: i.insured_status(p, years, month, test=kind),
+        )
+    except i.InvalidFamilyInput as error:
+        message = str(error)
+        assert (
+            "no possible insured disabled quarter" in message
+            or "Quarterly QCs declared after coverage ends" in message
+        )
+        return ("error",)
+    tally = count_family_outcomes((row,))
+    assert row.weight == tally.weight == WEIGHT
+    if row.unsupported:
+        assert isinstance(row.unsupported.reason, i.InsuredUnsupportedReason)
+        assert tally.unsupported_weight == WEIGHT
+        return ("refusal", row.unsupported.reason, row.unsupported.detail)
+    decisions = (row.result.fully, row.result.currently, row.result.disability)
+    return ("status", *(d.insured for d in decisions if d is not None))
+
+
+def _declared(p, years, month, kind):
+    """The two witnesses on the declaration, before any outer search."""
+    try:
+        result = i._one_record(years, p, month, kind, None, ())
+    except i.InvalidFamilyInput:
+        return ("error",)
+    except i.InsuredConfigurationUnsupported as error:
+        return ("refusal", error.reason, error.detail)
+    return (
+        "status",
+        *(
+            d.insured
+            for d in (result.fully, result.currently, result.disability)
+            if d is not None
+        ),
+    )
+
+
+REASON = i.InsuredUnsupportedReason
+NO_COMMON = (
+    "refusal",
+    REASON.ASSIGNMENT_COMPLEXITY,
+    "No one annual placement begins every listed prior",
+)
+UNBEGUN = (
+    "refusal",
+    REASON.ASSIGNMENT_COMPLEXITY,
+    "No annual placement supports a listed prior's first insured quarter",
+)
+SPLIT = (
+    "refusal",
+    REASON.ASSIGNMENT_COMPLEXITY,
+    "Annual placements do not establish one outcome",
+)
+ERROR = ("error",)
+DISPUTES = (REASON.SUBSEQUENT_LONG_PERIOD, REASON.DISABILITY_BEFORE_1956)
+
+
+def _dispute(outcomes):
+    for reason in DISPUTES:
+        for out in outcomes:
+            if out[:2] == ("refusal", reason):
+                return out
+    return None
+
+
+def _placement_rule(root, fixed):
+    """Compare actual witnesses pairwise, including refusal details."""
+    dispute = _dispute(fixed)
+    if root[0] == "refusal":
+        return dispute if root == NO_COMMON and dispute else root
+    unresolved = [
+        out
+        for out in fixed
+        if out[0] == "refusal" and out not in (UNBEGUN, NO_COMMON)
+    ]
+    statuses = {out[1:] for out in fixed if out[0] == "status"}
+    for candidate in statuses:
+        if unresolved and not all(candidate):
+            continue
+        if all(
+            all(a >= b for a, b in zip(candidate, other, strict=True))
+            for other in statuses
+        ):
+            return root if root == ("status", *candidate) else SPLIT
+    if unresolved:
+        caps = [
+            out for out in unresolved if "more than 4096" in out[2].lower()
+        ]
+        return dispute or (caps or unresolved)[0]
+    if statuses:
+        return SPLIT
+    if ERROR in fixed:
+        return root if root == ERROR else SPLIT
+    return NO_COMMON
+
+
+def _completion_rule(root, completed):
+    """Agreement across earnings is by signature, including refusal reason."""
+    dispute = _dispute(completed) if ERROR not in completed else None
+    if root[0] == "refusal":
+        return dispute if root == NO_COMMON and dispute else root
+    if dispute:
+        return dispute
+    if all(out == root for out in completed):
+        return root
+    if (
+        all(out[0] == "refusal" for out in completed)
+        and len({out[1] for out in completed}) == 1
+    ):
+        return completed[0]
+    return (
+        "refusal",
+        REASON.UNKNOWN_EARNINGS,
+        "No common outcome across earnings completions",
+    )
+
+
+def _enumerate(p, years, month, kind):
+    """Build expectations from fixed public calls and raw declarations."""
+    opened = sorted(y for y, r in years.items() if r.provenance is UNKNOWN)
+    completed = []
+    tried = 0
+    for fill in product(*map(_options, opened)):
+        rows = {**years, **dict(zip(opened, fill, strict=True))}
+        fixed = [
+            _outcome(p, record, month, kind) for record in _placements(rows)
+        ]
+        tried += len(fixed)
+        if any(
+            1955 <= y < 1978 and r.agricultural_wages is not None
+            for y, r in rows.items()
+        ):
+            declared = _declared(p, rows, month, kind)
+            outcome = _placement_rule(declared, fixed)
+            assert _outcome(p, rows, month, kind) == outcome, (fill, fixed)
+        else:
+            (outcome,) = fixed
+        completed.append(outcome)
+    assert 1 <= tried <= 4096
+    root = _declared(p, years, month, kind)
+    expected = _completion_rule(root, completed) if opened else completed[0]
+    assert _outcome(p, years, month, kind) == expected
+    return root, expected, set(completed)
+
+
+@settings(max_examples=16, deadline=None, derandomize=True)
+@example(case="prior", opened=1, amount=0, extra=4)
+@example(case="later", opened=1, amount=0, extra=0)
+@example(case="special", opened=1, amount=0, extra=0)
+@example(case="deferred", opened=0, amount=1, extra=0)
+@example(case="plain", opened=2, amount=1, extra=0)
+@example(case="conflict", opened=0, amount=0, extra=4)
+@example(case="middle", opened=1, amount=1, extra=2)
+@example(case="conflict", opened=0, amount=1, extra=4)
+@example(case="error", opened=2, amount=2, extra=0)
+@example(case="error", opened=2, amount=0, extra=0)
+@example(case="ordinary", opened=2, amount=0, extra=4)
+@given(
+    case=st.sampled_from(("prior", "middle", "conflict", "error", "ordinary")),
+    opened=st.integers(0, 2),
+    amount=st.integers(0, 3),
+    extra=st.integers(0, 4),
+)
+def test_status_and_input_error_hold_on_every_completion(
+    case, opened, amount, extra
+):
+    p, years, month, kind = _record_for(case, opened, amount, extra)
+    _, root, seen = _enumerate(p, years, month, kind)
+    if (case, opened, amount, extra) == ("prior", 1, 0, 4):
+        # Q1 and Q2 of 1949 leave 19 at the start, then 20 in 1956.
+        pair = _outcome(p, {**years, 1949: _placed((0, 1))}, month, kind)
+        assert pair[:2] == ("refusal", REASON.DISABILITY_BEFORE_1956)
+        assert root[:2] == pair[:2]
+    if (case, opened, amount, extra) == ("conflict", 0, 0, 4):
+        assert root == ("status", True)
+    if root[0] != "refusal":
+        assert seen == {root}
+    # Prevent a blanket refusal from satisfying either side of the test.
+    if case == "ordinary" and len(seen) == 1:
+        assert root[0] == "status"
+    if case == "error" and not amount:
+        assert root == ERROR
+
+
+def _ordinary_record(region, data):
+    draw = data.draw
+    kind = draw(
+        st.sampled_from(
+            (i.InsuredTest.FULLY, i.InsuredTest.CURRENTLY)
+            if region == "pre1951"
+            else tuple(i.InsuredTest)
+        )
+    )
+    recent = kind in (DISABILITY, i.InsuredTest.ALL)
+    known = recent or draw(st.booleans())
+    established_known = recent or draw(st.booleans())
+    birth = 1935 if region == "pre1951" else draw(st.integers(1938, 1950))
+    query = (
+        draw(st.integers(1981, 1986))
+        if region == "counts"
+        else draw(st.integers(1968, 1980))
+    )
+    month = date(query, 12, 1)
+    p = i.Person(
+        date(birth, 2, 2),
+        sex=i.Sex.FEMALE,
+        disability_onset=date(query, draw(st.sampled_from((2, 8, 11))), 1),
+        prior_disability_periods_provenance=OBSERVED if known else UNKNOWN,
+        current_disability_period_established=(
+            False if established_known else None
+        ),
+        current_disability_period_provenance=(
+            OBSERVED if established_known else UNKNOWN
+        ),
+        sspa211_applies=False,
+        sspa211_provenance=OBSERVED,
+    )
+    # Put ordinary credits near the recent-work and lifetime thresholds.
+    recent_counts = draw(st.lists(st.integers(0, 4), min_size=10, max_size=10))
+    years = history(
+        p,
+        month,
+        dict(zip(range(query - 9, query + 1), recent_counts, strict=True)),
+    )
+    if region == "early":
+        n = draw(st.integers(1, 3))
+        # A full year has 16 flag sets plus, from 1955, 16 agricultural
+        # placements. Three years fit only with the earlier flag sets.
+        last = 1954 if n == 3 else min(1977, query)
+        opened = draw(
+            st.lists(
+                st.integers(1951, last), min_size=n, max_size=n, unique=True
+            )
+        )
+        years.update(dict.fromkeys(opened, UNKNOWN_YEAR))
+    elif region == "farm":
+        n = draw(st.integers(1, 7))
+        farm = draw(
+            st.lists(
+                st.integers(1955, min(query, 1977)),
+                min_size=n,
+                max_size=n,
+                unique=True,
+            )
+        )
+        for index, y in enumerate(farm):
+            # At most four years with six choices each. Exercise both
+            # sides of the $400 ceiling in the remaining years.
+            cash = draw(
+                st.integers(0, 550)
+                if index < 4
+                else st.sampled_from((0, 99, 400, 550))
+            )
+            years[y] = i.CoverageYear(
+                OBSERVED, agricultural_wages=Fraction(cash)
+            )
+    elif region == "pre1951":
+        years[1949] = draw(
+            st.sampled_from(
+                (
+                    i.CoverageYear(OBSERVED, self_employment=Fraction(400)),
+                    i.CoverageYear(
+                        OBSERVED, quarterly_wages=(Fraction(150),) * 4
+                    ),
+                    UNKNOWN_YEAR,
+                )
+            )
+        )
+        years[query - 1] = UNKNOWN_YEAR
+    else:
+        for y in range(query - draw(st.integers(1, 3)), query):
+            years[y] = UNKNOWN_YEAR
+    return p, years, month, kind
+
+
+@pytest.mark.parametrize("region", ["early", "farm", "pre1951", "counts"])
+@settings(max_examples=16, deadline=None)
+@given(data=st.data())
+def test_ordinary_bounds_match_fixed_declarations(region, data):
+    p, years, month, kind = _ordinary_record(region, data)
+    root, expected, completed = _enumerate(p, years, month, kind)
+    assert root == expected
+    if root[:2] == ("refusal", REASON.UNKNOWN_EARNINGS):
+        assert len(completed) > 1 or all(
+            out[0] == "refusal" for out in completed
+        )
+
+
+def _placement_class(out):
+    if out in (NO_COMMON, UNBEGUN):
+        return "U"
+    if out == ERROR:
+        return "E"
+    if out[0] == "refusal" and out[1] in DISPUTES:
+        return "D"
+    return out
+
+
+def _check_annual(p, years, month, kind, classes, expected):
+    fixed = [_outcome(p, rows, month, kind) for rows in _placements(years)]
+    actual = Counter(map(_placement_class, fixed))
+    assert actual == classes
+    root = _declared(p, years, month, kind)
+    answer = _placement_rule(root, fixed)
+    assert answer[: len(expected)] == expected
+    assert _outcome(p, years, month, kind) == answer
+
+
+@pytest.mark.parametrize("ordinary", [True, False])
+def test_a_late_farm_qc_wins_when_every_placement_begins_the_prior(ordinary):
+    p, years, _ = _record(y1955=_pay(1), qcs_1940=(not ordinary,) * 4)
+    if ordinary:
+        years[1949] = _placed(range(4))
+    best = ("status", True, False, True)
+    _check_annual(
+        p,
+        years,
+        QUERY,
+        i.InsuredTest.ALL,
+        {("status", True, False, False): 3, best: 1},
+        best,
+    )
+
+
+def test_two_farm_qcs_can_begin_the_prior_and_insure_the_worker():
+    p, years, _ = _record(y1955=_pay(2), qcs_1940=(True,) * 4)
+    _check_annual(
+        p,
+        years,
+        QUERY,
+        DISABILITY,
+        {("status", False): 3, ("status", True): 3},
+        ("status", True),
+    )
+
+
+def test_an_insured_first_quarter_beats_a_disputed_fourth_quarter():
+    p, years, _ = _record(y1955=_pay(1))
+    p = replace(
+        p,
+        current_disability_period_established=None,
+        current_disability_period_provenance=UNKNOWN,
+    )
+    years[1949] = _placed((0, 1, 2))
+    years[1960] = _placed((3,))
+    _check_annual(
+        p,
+        years,
+        QUERY,
+        DISABILITY,
+        {("status", True): 1, "U": 2, "D": 1},
+        ("status", True),
+    )
+
+
+def test_only_the_first_and_last_quarters_begin_both_priors():
+    p, years, _ = _two_priors(_pay(2))
+    assert (
+        _outcome(
+            p, {**years, 1955: _placed((0, 3))}, TWO_PRIOR_QUERY, DISABILITY
+        )
+        == ERROR
+    )
+    _check_annual(
+        p, years, TWO_PRIOR_QUERY, DISABILITY, {"E": 1, "U": 5}, ERROR
+    )
+
+
+def test_a_disputed_exclusion_prevents_the_annual_error():
+    p, years, _ = _agricultural_pair()
+    _check_annual(
+        p,
+        years,
+        TWO_PRIOR_QUERY,
+        DISABILITY,
+        {"E": 3, "D": 3, "U": 10},
+        ("refusal", REASON.DISABILITY_BEFORE_1956),
+    )
+
+
+def test_a_placement_can_begin_the_prior_but_contradict_establishment():
+    p, years, _ = _record(y1955=_pay(1), qcs_1940=(False,) * 4)
+    years[1949] = _placed(range(4))
+    # Ordinary coverage begins the prior on every placement. Only Q4
+    # supplies 20 of 40 at the established period's July 1965 onset.
+    p = replace(
+        p,
+        current_disability_period_established=True,
+        current_disability_period_end=date(1966, 6, 30),
+        current_disability_period_end_provenance=OBSERVED,
+    )
+    _check_annual(
+        p,
+        years,
+        QUERY,
+        DISABILITY,
+        {"E": 3, ("status", True): 1},
+        ("status", True),
+    )
+
+
+@pytest.mark.parametrize("year", [1970, 1974])
+def test_direct_flags_after_the_query_are_errors_not_disputes(year):
+    # The two invented probe records. Include even the direct declarations
+    # that the annual assignment would exclude as not yet begun.
+    if year == 1970:
+        birth, onset, query = (
+            date(1943, 1, 2),
+            date(1970, 8, 15),
+            date(1970, 9, 1),
+        )
+        farm = {1960: 2, 1970: 1}
+        flags = {
+            1959: "1234",
+            1961: "14",
+            1962: "2",
+            1963: "124",
+            1964: "34",
+            1966: "24",
+            1967: "23",
+            1968: "123",
+            1969: "1234",
+        }
+        valid, invalid = 18, 6
+    else:
+        birth, onset, query = (
+            date(1947, 3, 2),
+            date(1974, 5, 15),
+            date(1974, 6, 1),
+        )
+        farm = {1964: 2, 1974: 2}
+        flags = {
+            1963: "1234",
+            1965: "13",
+            1966: "13",
+            1967: "24",
+            1968: "14",
+            1969: "14",
+            1970: "3",
+            1971: "234",
+            1972: "13",
+            1973: "23",
+        }
+        valid, invalid = 6, 30
+    p = i.Person(
+        birth,
+        sex=i.Sex.FEMALE,
+        disability_onset=onset,
+        prior_disability_periods_provenance=OBSERVED,
+        current_disability_period_established=False,
+        current_disability_period_provenance=OBSERVED,
+        sspa211_applies=False,
+        sspa211_provenance=OBSERVED,
+    )
+    years = history(p, query)
+    for y, qs in flags.items():
+        years[y] = _placed({int(q) - 1 for q in qs})
+    years.update({y: _pay(n) for y, n in farm.items()})
+    _check_annual(
+        p,
+        years,
+        query,
+        DISABILITY,
+        {("status", True): valid, "E": invalid},
+        ("status", True),
+    )

@@ -2028,7 +2028,7 @@ def _prior_basis(
             )
     _refuse(
         InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
-        "No annual placement supports a listed prior's first insured quarter",
+        _NO_PRIOR_START,
     )
 
 
@@ -2213,7 +2213,7 @@ def _refuse_incoherent_priors(
         )
     _refuse(
         InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
-        "No one annual placement begins every listed prior",
+        _NO_COMMON_START,
     )
 
 
@@ -3538,6 +3538,333 @@ def insured_status(
     _validate_history(
         person, years, month, coverage_end_month, totalization_credits
     )
+    options = person, month, test, coverage_end_month, totalization_credits
+    opened = [
+        y
+        for y in sorted(years)
+        if years[y].provenance is EarningsProvenance.UNKNOWN
+    ]
+    annual = {
+        y: _agricultural_choices(y, r, person, month)
+        for y, r in years.items()
+        if _annual_pay(y, r)
+    }
+    if (not annual and not opened) or _ordinary_bounds(
+        person, years, test, totalization_credits
+    ):
+        return _one_record(years, *options)
+
+    # The declaration as given can reveal a dispute that disappears with
+    # fixed QCs, or an automatic route that direct QCs do not represent.
+    original = _try_record(years, options)
+    direct_only = person.conditions & _RAW_EARNINGS_CONDITIONS and all(
+        r.provenance is EarningsProvenance.UNKNOWN
+        or r.qc_quarters is not None
+        or r.qc_count is not None
+        for r in years.values()
+    )
+    last = min(
+        _qid(d)
+        for d in (month, coverage_end_month, person.death_date)
+        if d is not None
+    )
+    size = 1
+    choices = {}
+    reasons = InsuredUnsupportedReason
+    for y in opened:
+        choices[y] = _year_choices(y, person, last, direct_only)
+        size *= len(choices[y])
+        if size > 4096:
+            _check_conversion(years)
+            if isinstance(original, InsuredConfigurationUnsupported):
+                raise original
+            _refuse(
+                reasons.UNKNOWN_EARNINGS,
+                "Checking earnings needs more than 4096 completions",
+            )
+
+    # One joint budget over the Cartesian product. An already fixed
+    # completion has one placement, evaluated only once.
+    placements = prod(len(c) for c in annual.values()) * prod(
+        sum(
+            (
+                len(_agricultural_choices(y, r, person, month))
+                if _annual_pay(y, r)
+                else 1
+            )
+            for r in rows
+        )
+        for y, rows in choices.items()
+    )
+    if placements > 4096:
+        _check_conversion(years)
+        if isinstance(original, InsuredConfigurationUnsupported):
+            raise original
+        _refuse(
+            reasons.ASSIGNMENT_COMPLEXITY,
+            "More than 4096 annual placements across completions",
+        )
+
+    completed = {}
+    for values in product(*choices.values()):
+        patch = dict(zip(opened, values, strict=True))
+        rows = {**years, **patch}
+        declared = _try_record(rows, options) if opened else original
+        movable = {
+            **annual,
+            **{
+                y: _agricultural_choices(y, r, person, month)
+                for y, r in patch.items()
+                if _annual_pay(y, r)
+            },
+        }
+        if movable:
+            declared = _placement_outcome(
+                declared,
+                _placed_outcomes(rows, movable, options),
+            )
+        completed.setdefault(_signature(declared), declared)
+    outcome = (
+        _agreement(original, completed.values())
+        if opened
+        else next(iter(completed.values()))
+    )
+    if isinstance(outcome, InsuredConfigurationUnsupported):
+        _check_conversion(years)
+    if isinstance(outcome, Exception):
+        raise outcome
+    return outcome
+
+
+def _ordinary_bounds(person, years, test, totalization_credits):
+    """When lower and upper credits suffice across completions.
+
+    With no listed or established period, extra credits preserve successful
+    assignments. Farm QCs can meet a recent window without reducing lifetime
+    credits (404.141(c)(2), RS 00301.325 A). For disability, exclude unknown
+    histories and the alternate routes that fixed flags need not represent.
+    Conversion and coverage refusals still belong to the declaration.
+    """
+    if (
+        person.prior_disability_periods
+        or person.current_disability_period_established
+        or person.conditions
+        or totalization_credits
+        or person.sspa211_applies is not False
+    ):
+        return False
+    if test in (InsuredTest.FULLY, InsuredTest.CURRENTLY):
+        return True
+    return (
+        person.prior_disability_periods_provenance
+        is not EarningsProvenance.UNKNOWN
+        and not _current_period_establishment_unknown(person)
+        and (
+            person.disability_onset is None
+            or person.disability_onset.year >= 1956
+        )
+        and all(
+            row.provenance is not EarningsProvenance.UNKNOWN
+            and row.quarterly_wages is None
+            for year, row in years.items()
+            if year < 1951
+        )
+    )
+
+
+def _check_conversion(years):
+    # Even an unplaced input error can have masked a deferred conversion.
+    for year, row in sorted(years.items()):
+        _credits(year, row, False)
+
+
+def _annual_pay(y, row):
+    return 1955 <= y <= 1977 and row.agricultural_wages is not None
+
+
+def _fixed_year(y, quarters):
+    return CoverageYear(
+        EarningsProvenance.OBSERVED,
+        qc_quarters=tuple(y * 4 + q in quarters for q in range(4)),
+    )
+
+
+def _year_choices(y, person, last, direct_only):
+    observed = EarningsProvenance.OBSERVED
+    if y >= 1978:
+        return [CoverageYear(observed, qc_count=n) for n in range(5)]
+    qs = [
+        q
+        for q in range(4 * y, 4 * y + 4)
+        if _qid(person.birth_date) <= q <= last
+    ]
+    rows = [
+        _fixed_year(y, c)
+        for n in range(len(qs) + 1)
+        for c in combinations(qs, n)
+    ]
+    if y >= 1955 and not direct_only:
+        rows.extend(
+            CoverageYear(observed, agricultural_wages=Fraction(100 * n))
+            for n in range(5)
+        )
+    return rows
+
+
+def _agricultural_choices(y, row, person, month):
+    # Fix a legal annual assignment before applying period exclusions, as
+    # in _placements. Birth and exit constrain direct declarations only.
+    fixed, flexible = _credits(y, row, False)
+    allowed = _allowed_quarters(
+        y,
+        through_quarter=_qid(month),
+        death_quarter=_qid(person.death_date) if person.death_date else None,
+    )
+    return tuple(
+        _fixed_year(y, c)
+        for c in _assignment_candidates(fixed, flexible, allowed)
+    )
+
+
+def _placed_outcomes(rows, movable, options):
+    for c in product(*movable.values()):
+        yield _try_record(
+            {**rows, **dict(zip(movable, c, strict=True))}, options
+        )
+
+
+def _try_record(rows, options):
+    try:
+        return _one_record(rows, *options)
+    except (InvalidFamilyInput, InsuredConfigurationUnsupported) as error:
+        return error.with_traceback(None)
+
+
+def _signature(out):
+    if isinstance(out, InvalidFamilyInput):
+        return InvalidFamilyInput
+    if isinstance(out, InsuredConfigurationUnsupported):
+        return out.reason
+    return tuple(
+        d.insured
+        for d in (out.fully, out.currently, out.disability)
+        if d is not None
+    )
+
+
+_NO_PRIOR_START = (
+    "No annual placement supports a listed prior's first insured quarter"
+)
+_NO_COMMON_START = "No one annual placement begins every listed prior"
+
+
+def _placement_outcome(root, results):
+    """Keep the declaration only if a coherent placement justifies it.
+
+    SSA can move agricultural QCs to meet insured status (404.141(c)(2),
+    RS 00301.325 A). A placement contradicting the established periods or
+    another declared fact cannot constrain that choice. A single placement
+    must attain the best result across all requested tests.
+    """
+    reasons = InsuredUnsupportedReason
+    statuses = set()
+    invalid = False
+    disputes = {}
+    cap = other = None
+    for out in results:
+        if isinstance(out, InvalidFamilyInput):
+            invalid = True
+        elif not isinstance(out, InsuredConfigurationUnsupported):
+            statuses.add(_signature(out))
+        elif out.reason is reasons.ASSIGNMENT_COMPLEXITY and out.detail in (
+            _NO_PRIOR_START,
+            _NO_COMMON_START,
+        ):
+            continue
+        elif out.reason in (
+            reasons.SUBSEQUENT_LONG_PERIOD,
+            reasons.DISABILITY_BEFORE_1956,
+        ):
+            disputes.setdefault(out.reason, out)
+        elif "more than 4096" in out.detail.lower():
+            cap = cap or out
+        else:
+            other = other or out
+
+    dispute = disputes.get(reasons.SUBSEQUENT_LONG_PERIOD) or disputes.get(
+        reasons.DISABILITY_BEFORE_1956
+    )
+    if isinstance(root, InsuredConfigurationUnsupported):
+        # As across completions, a disputed start overrides a definite
+        # no-common-start conclusion, but no other declaration refusal.
+        if (
+            root.reason is reasons.ASSIGNMENT_COMPLEXITY
+            and root.detail == _NO_COMMON_START
+            and dispute
+        ):
+            return dispute
+        return root
+
+    unresolved = dispute or cap or other
+    best = tuple(map(any, zip(*statuses, strict=True)))
+    if unresolved and (best not in statuses or not all(best)):
+        return unresolved
+    if not statuses and not invalid:
+        return _computed(
+            InsuredConfigurationUnsupported,
+            reasons.ASSIGNMENT_COMPLEXITY,
+            _NO_COMMON_START,
+        )
+    if statuses:
+        if best in statuses and best == _signature(root):
+            return root
+    elif isinstance(root, InvalidFamilyInput):
+        return root
+
+    return _computed(
+        InsuredConfigurationUnsupported,
+        reasons.ASSIGNMENT_COMPLEXITY,
+        "Annual placements do not establish one outcome",
+    )
+
+
+def _agreement(root, results):
+    """UNKNOWN earnings require unanimity across completed declarations."""
+    reasons = InsuredUnsupportedReason
+    # Consume the entire iterator, retaining just one example per outcome.
+    found = {}
+    for out in results:
+        found.setdefault(_signature(out), out)
+    keys = found.keys()
+    if keys == {_signature(root)}:
+        return root
+    if isinstance(root, InsuredConfigurationUnsupported):
+        if (
+            root.reason is not reasons.ASSIGNMENT_COMPLEXITY
+            or root.detail != _NO_COMMON_START
+        ):
+            return root
+    # Do not call a disputed prior a definite placement failure.
+    for reason in (
+        reasons.SUBSEQUENT_LONG_PERIOD,
+        reasons.DISABILITY_BEFORE_1956,
+    ):
+        if reason in keys and InvalidFamilyInput not in keys:
+            return found[reason]
+    if isinstance(root, InsuredConfigurationUnsupported):
+        return root
+    if len(keys) == 1 and isinstance(next(iter(keys)), reasons):
+        return next(iter(found.values()))
+    return _computed(
+        InsuredConfigurationUnsupported,
+        reasons.UNKNOWN_EARNINGS,
+        "No common outcome across earnings completions",
+    )
+
+
+def _one_record(
+    years, person, month, test, coverage_end_month, totalization_credits
+):
     lower, upper, deferred = {}, {}, {}
     for year, row in sorted(years.items()):
         try:
@@ -3604,7 +3931,7 @@ def insured_status(
                 ):
                     _refuse(
                         InsuredUnsupportedReason.ASSIGNMENT_COMPLEXITY,
-                        "No one annual placement begins every listed prior",
+                        _NO_COMMON_START,
                     )
                 raise
             _refuse_boundary_completions(person, lower, upper)

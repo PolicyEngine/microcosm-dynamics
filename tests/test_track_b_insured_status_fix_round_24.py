@@ -262,10 +262,12 @@ def test_more_completions_than_the_cap_refuse_by_their_number():
 
 def test_years_after_a_pre1956_start_count_at_their_upper_credits():
     # Plain arithmetic: a 1953Q1 QC brings the 40 quarters ending 1953Q1 to
-    # 20, so 404.130(b) supports the prior on every completion. QCs from
-    # 1956 to 1959 can only add to a later 20 of 40, so their upper credits
-    # speak for their 65,536 completions, and the rule lists none of them.
-    _invalid(*_pre1956((True, False, False, False), range(1956, 1960)))
+    # 20, so 404.130(b) supports the prior on every completion. The four
+    # later years still admit 21**4 declarations, above the completion cap.
+    record = _pre1956((True, False, False, False), range(1956, 1960))
+    assert _refused(Reason.UNKNOWN_EARNINGS, *record) == (
+        "Checking earnings needs more than 4096 completions"
+    )
 
 
 def test_a_prior_before_july_1952_rests_on_lower_credits():

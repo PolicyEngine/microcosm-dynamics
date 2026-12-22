@@ -178,6 +178,10 @@ def _long_period_split(counts, age_21, start, last):
     generated ages, 20 credits always clear the fully insured requirement.
     """
     for at in range(last, age_21 + 40, -1):
+        # Disregarding the period always remains an option. An ordinary
+        # pass on every placement stops the DLI scan even for this ending.
+        if _fewest_recent_qcs(counts, at) >= 20:
+            return False
         for end in range(start - 1, last + 2):
             # end before start disregards the period. last + 1 continues it.
             edges = {start // 4, end // 4}
@@ -230,6 +234,21 @@ def test_sixteen_lifetime_qcs_cannot_split_the_long_period_readings(
     monkeypatch,
 ):
     case = {**LONG_PERIOD_DRAW, "annual_counts": [0] * 8 + [4] * 4 + [0] * 4}
+    _reject_injected_refusal(monkeypatch, case)
+
+
+def test_dli_stops_before_an_earlier_long_period_split(monkeypatch):
+    case = {
+        "birth_year": 1991,
+        "onset_age": 30,
+        "onset_quarter": 0,
+        "elapsed_quarters": 10,
+        "annual_counts": [0, 0, 0, 0, 3, 0, 4, 4, 4, 4, 0, 0, 0, 0, 1, 4],
+    }
+    _reject_injected_refusal(monkeypatch, case)
+
+
+def _reject_injected_refusal(monkeypatch, case):
     prop = test_continuous_onset_status_and_dli_equal_plain_quarter_scan
     check = prop.hypothesis.inner_test
     check(**case)
