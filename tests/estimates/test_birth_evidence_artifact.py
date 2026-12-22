@@ -290,6 +290,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/group_breakdowns/compared_tables.py"),
         Path("src/populace_dynamics/group_breakdowns/cola.py"),
         Path("src/populace_dynamics/group_breakdowns/fra68.py"),
+        Path("src/populace_dynamics/group_breakdowns/source_groups.py"),
         Path("src/populace_dynamics/group_breakdowns/uniform_cut.py"),
         Path("src/populace_dynamics/group_breakdowns/min_benefit.py"),
         Path("src/populace_dynamics/mortality_ses/__init__.py"),
