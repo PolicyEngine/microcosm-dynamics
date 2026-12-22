@@ -259,6 +259,15 @@ hash.
 
 ## The d1408 diagnostic
 
+**As of 16 October 2026**, when #538 merged this section (line added 18
+December 2026; no figure changed): microcosm-dynamics at each result's
+recorded code commit, with policyengine-us parameters at commit
+`a03e82e503` (pyproject 1.822.5) for Track M, Track A COLA and FRA 68 and
+at `bf71be3b` (1.756.8) for R7 and its cost ordering; first estimates
+records a verified parameter bundle instead. Data: local PSID files.
+`2026-10-11-delayed-credit-window-diagnostic.json` lists each result's
+commits and the files it read.
+
 **Verification class: labelled diagnostic under ruling d1408; no registered
 artifact rerun or replaced.** On 12 October 2026 Max ruled (d1408): "run the
 #494 erratum diagnostic as a labelled diagnostic (affected people, weights
