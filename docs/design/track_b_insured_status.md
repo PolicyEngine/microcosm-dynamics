@@ -593,7 +593,7 @@ configuration receives `ongoing_disability_period_dli_horizon_unsupported`.
 | Pre-1978 wages | $50 in a quarter; maximum taxable wages or qualifying combined wages/SE give four gift QCs (213(a); 404.141; RS .310/.345). |
 | Calendar-year SE | At least $400 gives four QCs from 1951; below $400 contributes only to the applicable maximum-earnings rule (RS .340/.345). |
 | Agriculture | 1955–77 annual $100 increments, up to four, added to uncredited quarters. Covered 1951–54 agricultural wages must already be included in quarterly covered wages (RS .320/.325). |
-| Flexible assignment | Assign annual credits to whichever allowed quarters favor each test. Distinct tests expose distinct witnesses (404.143/.145; RS .230). |
+| Flexible assignment | Assign annual credits to whichever allowed quarters favor each test. Distinct tests expose distinct witnesses (404.143/.145; RS .230). For 1955–77 agricultural QCs, one placement must attain every requested result (audit of `ecbee31e`). |
 | Fully insured | One QC per elapsed year after 1950 or age 21 year, minimum six, maximum 40; stop before query, age 62, or death. Exclude only years partially or wholly in an established period; medical onset alone never caps elapsed years (214(a);404.110;RS .105). |
 | Early male retirement cohorts | Before January 2, 1911 use age 65; January 2, 1911–January 1, 1913 use 1975 (404.110(b)(2)(iii)–(iv); RS .105). Before 62 the query year ends a living man's count; from the year he reaches 62 it runs to that retirement year whatever the query, and a death year ends it if earlier (404.110(b)(3); round 23). |
 | Early male disability prerequisite | For every man born before January 2, 1913, the disability-specific fully insured elapsed-year endpoint is 1975 or the earlier relevant disability year (404.132(b)). It can differ from the retirement fully insured decision. |
@@ -4435,6 +4435,83 @@ side of the line above and gaps in the tests.
   confirms 4,096 calls (`test_the_joint_search_reaches_filling_4096`). Round
   3's 30th failure depended on a random draw, so seed 94 is now an explicit
   example beside 4 and 23.
+
+### One farm placement decides the record
+
+The sections above ask whether a placement begins the listed priors. The rest
+of the rule still chose a farm QC's quarter separately for each test, so a
+record could draw a status that no single assignment gives. SSA assigns each
+QC to one quarter. For 1955 through 1977 it moves agricultural QCs only where
+that lets the worker meet a requirement (404.141(c)(2); RS 00301.325 A). A
+placement that leaves an established period without its start can't be the one
+SSA made.
+
+`insured_status` now fixes each year of agricultural pay from 1955 through
+1977 in every quarter set the year allows and decides each fixed record
+(`_placed_outcomes`). `_placement_outcome` combines those answers with the
+declaration's own:
+
+1. It drops a placement that leaves a listed prior unbegun, and one that
+   raises `InvalidFamilyInput`, since each contradicts a declared fact.
+   Dropping them is an inference from the two sources above. Neither says it.
+2. The best status is the one that is insured on every requested test that any
+   remaining placement meets. One placement has to attain it.
+3. If a remaining placement draws a refusal (a disputed reading, a cap or
+   another reason), the best status stands only where every requested test is
+   insured, because nothing can then beat it. Otherwise the rule gives that
+   refusal, disputed readings first.
+4. If placements split with no best status, the rule refuses by
+   `disability_boundary_assignments_unsupported`. If none gives a status and
+   one errs, the record is an input error.
+5. The declaration's own refusals keep their precedence, and a status or error
+   is returned only where the declaration gives the same one. So every answer
+   is the declaration's own or a named refusal that keeps the row.
+
+Across UNKNOWN years, each completion takes these steps, and a status or an
+input error needs every completion to agree (`_agreement`). One budget of
+4,096 covers placements across all completions.
+
+Two outcomes change from the sections above. An input error no longer needs
+every placement to err. The two-prior record whose later QC falls in 1958,
+1959 or 1960 has sixteen placements: three err, twelve leave a prior unbegun
+and one only disputes B.1. The dispute decides, so the rule refuses by
+`disability_before_1956_unsupported`, where it raised the input error before
+(`test_each_year_through_1960_is_fixed_in_the_joint_search`). In the other
+direction, a placement that leaves a prior unbegun no longer blocks a status
+that another placement attains.
+
+**When the declaration alone is enough.** With no listed or established
+period, more credits never hurt, so upper and lower credits decide the record
+without trying placements (`_ordinary_bounds`). That holds for one test at a
+time. ALL also needs one placement that is both currently and disability
+insured. Take a worker born February 2, 1925 with onset on August 15, 1967, a
+December 1970 query and one farm QC in 1967. The 40 quarters that end at onset
+need it in 1967Q1, Q2 or Q3, and the 13 quarters that end at the query start in
+1967Q4. The declaration says both tests are met, and no placement meets both,
+so ALL refuses, while each test alone is insured
+(`test_one_farm_qc_cannot_meet_both_recent_windows`). With two farm QCs, one
+goes on each side and ALL is insured. Moving a QC changes the 13-quarter test
+only in a year that an end of its window divides, so
+`_one_placement_meets_both` fixes only those years
+(`test_two_farm_qcs_can_meet_both_recent_windows`).
+
+**A disputed start isn't an unbegun prior.** `_joint_placements` counted a
+filling as failing to begin a prior whenever that prior's check refused, unless
+the refusal was the pre-1956 one. The cap on a long subsequent-special period
+(round 17) is also a disputed reading, and past 4,096 fillings a check has
+settled nothing. In both cases the placement was dropped, and the record could
+come out as an input error and lose its row. Take a worker born February 10,
+1957 with a flagged prior in early 1980, a second prior in early 1990, an
+established period from January 2005 and $100 of 1977 agricultural pay. With
+the QC in 1977Q1 the 1990 prior turns on the disputed cap, and in any other
+quarter the record errs. The rule now refuses by
+`subsequent_special_long_period_unsupported`
+(`test_a_disputed_start_is_not_an_unbegun_prior`). Only the refusal "No annual
+placement supports a listed prior's first insured quarter" now counts as a
+prior that can't begin.
+
+The rule still refuses records that a wider search would settle, and #612
+tracks that search.
 
 ### Mutations
 
