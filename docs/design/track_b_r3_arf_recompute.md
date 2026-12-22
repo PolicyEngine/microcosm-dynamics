@@ -473,6 +473,10 @@ gross. Subtract any remaining deductions from `worker_benefit` or
 
 Subtract the two July amounts to measure what the correction adds. If it
 adds less than $1, pay zero, even if another change raised July's benefit.
+C.3 sets this test: "Does the 07/01 COLA increase the beneficiary's Monthly
+Benefit Credited (MBC) by at least $1". C.3 doesn't say how to separate the
+COLA's increase from another July change. Comparing July at the two rates,
+with everything else the same, is the model's reading.
 Otherwise subtract June from corrected July and multiply by seven, even
 when another change supplies part of the difference. If another change leaves
 corrected July no higher than June, refuse with
@@ -525,7 +529,9 @@ The model takes five readings.
     says how the automated run of that date treated such cases, or what SSA
     issued in one. The model applies C.3 to everyone.
   - C.3 doesn't say what to pay when the correction adds at least $1 but
-    another change leaves July no higher than June, so the model refuses.
+    another change leaves July no higher than June. Its first question is
+    then answered yes, yet seven times the difference is zero or negative.
+    The model refuses instead of paying zero or the correction's own share.
 - `us:oasdi-cpi-1999-chart-75-percent-spouse` reads row 3 as the mother or
   father caring for a child. That survivor's original benefit (OB) equals
   75% of the PIA. No spouse benefit has that share.
