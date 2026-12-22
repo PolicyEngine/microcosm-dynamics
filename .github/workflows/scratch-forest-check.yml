@@ -1,0 +1,35 @@
+name: Forest check on invented people
+on:
+  push:
+    branches: ["scratch/forest-check-*"]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      FOREST: git+https://github.com/PolicyEngine/microcosm@b538d8a4ecac9f0bad33c4f8d27acc453e280624
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv venv --python 3.14.7 .venv
+      - run: >-
+          uv pip install numpy==2.5.5 pandas==3.1.1 scipy==1.18.1
+          scikit-learn==1.8.0 quantile-forest==1.4.2 joblib==1.6.0
+          threadpoolctl==3.8.0
+          "populace-frame @ $FOREST#subdirectory=packages/populace-frame"
+          "populace-fit @ $FOREST#subdirectory=packages/populace-fit"
+      - run: uv pip check
+      - run: .venv/bin/python scratch_checks/forest_check.py one a.json
+      - run: .venv/bin/python scratch_checks/forest_check.py one b.json
+      - run: .venv/bin/python scratch_checks/forest_check.py compare a.json b.json
+      - name: Install the project beside it
+        run: |
+          uv pip install --no-deps -e .
+          .venv/bin/python -c "import populace_dynamics"
