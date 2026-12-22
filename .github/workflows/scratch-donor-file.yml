@@ -1,0 +1,23 @@
+name: Donor file checks on invented files
+on:
+  push:
+    branches: ["scratch/donor-file-*"]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.job.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(matrix.job.minutes) }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        job: [{"name": "module", "minutes": "30", "run": "env -u PYTHONDONTWRITEBYTECODE python -m pytest -q --durations=5 tests/test_build_gate_h1_donor_file.py"}]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14.7"
+      - run: pip install -q -e . numpy==2.5.5 pandas==3.1.1 scipy==1.18.1 pytest==9.2.0 hypothesis==6.170.17
+      - run: ${{ matrix.job.run }}
