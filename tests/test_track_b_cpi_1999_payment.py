@@ -794,11 +794,12 @@ def test_family_maximum_loosens_for_widow_in_july():
 
 
 def test_recompute_1334_witness():
-    """Invented male born July 2, 1929, entitled from July 1999.
+    """Compare R3 with ANYPIA's rows for invented worker w1334.
 
-    ANYPIA printed three PIAs, for July 1999, January 2000 and
-    December 2000, and the test compares only those. It printed no
-    AIME, and no ANYPIA run covers June or July 2001.
+    The extract has one row each for July 1999, January 2000 and December
+    2000. It has no column labels, no AIME and no row for June or July
+    2001. The test reads each row's fourth field as the PIA, as the file's
+    header explains, and supplies its own earnings and entitlement month.
     """
     params = ssa_params(
         wage_base={1951: 1_000_000, 1990: 51_300, 1991: 1_000_000}

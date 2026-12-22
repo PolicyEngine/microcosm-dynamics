@@ -1,9 +1,9 @@
-# SSA ANYPIA output lines for invented worker w1334 (born 2 July 1929),
-# one run per step, as the calculator printed them. 999-99-9999 is the
-# placeholder number the inputs carried. The column names are read from
-# the values, not printed by ANYPIA: number, birth date, PIA, family
-# maximum, worker benefit, the worker's age at the step's date, and two
-# codes, L and T, that this file doesn't interpret.
+# These lines come from SSA's ANYPIA calculator for invented worker w1334,
+# as the build record supplies them. The extract has no column labels, no
+# AIME and no rows for June or July 2001. The author inferred the column
+# meanings from the values: step date, number, birth date, PIA, family
+# maximum, worker benefit, age at the step date, and the codes L and T,
+# which the author did not interpret.
 
 1999-07-01: 999-99-9999 07/02/1929  612.20  956.10  701.00  70 and  0 months L T
 2000-01-01: 999-99-9999 07/02/1929  627.80  981.50  719.00  70 and  6 months L T

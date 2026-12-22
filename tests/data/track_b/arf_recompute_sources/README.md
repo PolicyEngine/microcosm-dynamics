@@ -36,7 +36,7 @@ Railroad Retirement Board's account of SSA's payments (RCM 6.8.65).
 | RS 00615.590, .595, .598 | Disability-widow variants and deceased worker adjustment |
 | RS 00601.122 | December 1999 COLA paid at 2.4% before July 2001, corrected to 2.5% from then |
 | RS 00601.123 | The special one-time payment for 12/99 to 6/01: a fixed 2000 amount by benefit type and 11/99 PIA, and, if the July COLA increases the monthly benefit credited by at least $1, seven times the June-to-July 2001 difference after dropping cents |
-| Pub. L. 106-554 sec. 308 | Agencies target each beneficiary's shortfall and disregard the payment when determining income under title VIII of the Social Security Act or any applicable federal benefit program that is means-tested. |
+| Pub. L. 106-554 sec. 308 | (a) The Director of OMB directs the head of each agency that administers an applicable program to make payments that, insofar as the Director finds practicable and feasible, are targeted to the amount of the shortfall experienced by individual beneficiaries and compensate for it. (d) disregards the payment in determining income under title VIII of the Social Security Act or any applicable federal benefit program that is means-tested. |
 | 66 FR 28589 | SSA's approved plan: title II benefits paid in August 2001 and later at a 2.5% December 1999 COLA; December 2000 stays 3.5% |
 | SSA CPI-error questions and answers (2001) | The general distribution: $1 to $4 for each month of 2000, and the 2001 difference for seven months; SSI disregard |
 | SSA release, 2001-07-12 | Lump sums scheduled for delivery on July 16, 2001 |
