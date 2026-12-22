@@ -13,10 +13,9 @@ its E-chart parser is shared with G.
 Three capture formats are used:
 
 - `http_body`: the complete decoded HTTP response body, unmodified. All
-  POMS sections (`secure.ssa.gov`) were fetched this way on 2026-09-29,
-  except RS 00615.801 and RS 00630.400, fetched at 2026-09-30T00:25:16Z
-  for the 403(a)(5) review fix. Claude Code fetched the eCFR's
-  point-in-time XML for 20 CFR part 404, subpart D (as in force on
+  POMS sections (`secure.ssa.gov`) were fetched this way, on several dates;
+  the manifest gives each one's retrieval time. Claude Code fetched the
+  eCFR's point-in-time XML for 20 CFR part 404, subpart D (as in force on
   2026-10-07) this way on 2026-12-17 for the insured-status-at-death rule.
 - `browser_text`: `www.ssa.gov` answered `curl` with HTTP 403 on
   2026-09-29, so those pages were opened in the Claude desktop in-app

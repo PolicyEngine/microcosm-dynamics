@@ -610,7 +610,9 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
     or marked unavailable. The function returns the rates it needs in
     calendar order, whatever order the history lists them in: reversed,
     the even years first, or calendar order with 1996 to 1999 in each of
-    their 24 orders.
+    their 24 orders. It does so too for a history written in one type
+    throughout, Decimals, strings or ints, reversed and with its even
+    years first.
 
     For eligibility from 1996 and a last December no later than 2000, a
     history of 1996 to 2000 alone gives the same rates in each of its 120
@@ -644,6 +646,20 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
     colas = {year: F(year - 1980, 10) for year in range(1983, 2003)}
     backwards = dict(reversed(colas.items()))
     interleaved = _even_years_first(colas)
+    tenths = {year: Decimal(year - 1980) / 10 for year in colas}
+    # Each history in one type, with what multiplies the rates above.
+    one_type = [
+        (order(written), scale)
+        for written, scale in (
+            (tenths, 1),
+            ({year: str(rate) for year, rate in tenths.items()}, 1),
+            ({year: year - 1980 for year in colas}, 10),
+        )
+        for order in (
+            _even_years_first,
+            lambda rates: dict(reversed(rates.items())),
+        )
+    ]
     late_orders = list(_with_1996_to_1999_in_every_order(colas))
     for cohort, month in _COHORT_MONTHS:
         last = month.year - (month.month != 12)
@@ -651,6 +667,9 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
         assert r._colas(colas, cohort, month) == needed
         assert r._colas(backwards, cohort, month) == needed
         assert r._colas(interleaved, cohort, month) == needed
+        for listed, scale in one_type:
+            expected = tuple(rate * scale for rate in needed)
+            assert r._colas(listed, cohort, month) == expected, listed
         for listed in late_orders:
             assert r._colas(listed, cohort, month) == needed, tuple(listed)
         for missing in colas:
@@ -744,7 +763,9 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
     with 1996 to 1999 in each of their 24 orders. It returns it too for a
     history that leaves out December 1990's rate and marks December 1985's
     unavailable, Decembers before any eligibility year here, in each of
-    those 24 orders and each of them reversed.
+    those 24 orders and each of them reversed. Where the payment carries
+    no December after 1999, it returns it for a history of 1996 to 1999
+    alone, in each of its 24 orders.
     """
     year = max(year, eligibility_year)
     if death is not None and year < eligibility_year + 3:
@@ -797,6 +818,10 @@ def test_the_dollar_test_takes_the_colas_paid_in_the_effective_month(
         assert recompute(listed) == result
         assert recompute(dict(reversed(listed.items()))) == result
     last = month.year - (month.month != 12)
+    if last <= 1999:
+        short = {key: colas[key] for key in range(1996, 2000)}
+        for listed in _with_1996_to_1999_in_every_order(short):
+            assert recompute(listed) == result, tuple(listed)
     for missing in range(eligibility_year - 1, 2004):
         absent = {key: colas[key] for key in colas if key != missing}
         for rates in (absent, absent | {missing: r.UNAVAILABLE}):

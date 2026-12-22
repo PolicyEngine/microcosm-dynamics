@@ -39,7 +39,7 @@ def _state(status, built, *, conditions=()):
         state = g.RecordState(
             g.FamilyKind.SURVIVOR,
             F(1000),
-            F(1750),
+            F(1500),
             eligibility_year=2020,
             **fields,
         )
@@ -284,7 +284,7 @@ def test_missing_status_cannot_be_deferred(kind, status):
         g.RecordState(
             kind,
             1000,
-            1750,
+            1500,
             worker=worker,
             insured_at_death=status,
             deferred_refusal=(MISSING, "invented"),
@@ -325,7 +325,7 @@ def test_status_between_deferred_and_month_or_member_refusals(
         state = g.RecordState(
             g.FamilyKind.SURVIVOR,
             1000,
-            1750,
+            1500,
             insured_at_death=status,
             deferred_refusal=deferred,
         )
@@ -817,13 +817,15 @@ def test_ret_status_conflict_across_an_omitted_status(built, first, last):
 @pytest.mark.parametrize(
     "months", [(1, 2), (2, 1)], ids=["in_order", "reversed"]
 )
+@pytest.mark.parametrize("declaring", [1, 2], ids=["january", "february"])
 @pytest.mark.parametrize("status", [CURRENTLY_ONLY, FULLY])
 def test_ret_keeps_a_declared_status_past_an_omitted_one(
-    built, months, status
+    built, months, declaring, status
 ):
-    """January declares a status, February omits it and March, the widow's
-    month, has no G context. RET applies January's status to March whichever
-    context the caller lists first.
+    """January or February declares a status, the other omits it, and March,
+    the widow's month, has no G context. RET applies the declared status to
+    March whichever month declares it and whichever context the caller lists
+    first.
     """
     rates = (750, 750, *(0,) * 10)
     people = [
@@ -838,7 +840,7 @@ def test_ret_keeps_a_declared_status_past_an_omitted_one(
             "w", r.BenefitType.WIDOW, 1000, 1000, month=3, fra_month=0
         ),
     ]
-    declared = {1: status, 2: None}
+    declared = {1: None, 2: None, declaring: status}
     contexts = {
         month: _context(
             _state(declared[month], built),
