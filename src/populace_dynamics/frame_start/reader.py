@@ -10,6 +10,12 @@ of a registered entry point. ``REGISTERED_ENTRY_POINTS`` starts empty, so
 today every read of the real file refuses. A later, registered run adds its
 name here by pull request.
 
+A read made with a token takes the pinned release and nothing else. For any
+other file ``read_frame`` raises :class:`NotThePinnedFrame`, whatever the
+token is. A run that means to read the release passes its token, so a file
+of the same name from another build can't load in its place. Any other file
+reads with no token.
+
 Library failures become :class:`FrameReadError` with a stage or field
 description. Validation errors report counts without including cell values.
 """
@@ -70,6 +76,10 @@ class FrameError(Exception):
 
 class RealFrameRefused(FrameError, PermissionError):
     """The file is the pinned release, and no registered token came with it."""
+
+
+class NotThePinnedFrame(FrameError, PermissionError):
+    """A token came with the read, and the file is not the pinned release."""
 
 
 class UnregisteredEntryPoint(FrameError, LookupError):
@@ -793,8 +803,10 @@ def read_frame(
 
     It hashes the file first. If the hash equals ``FRAME_PIN["sha256"]``, it
     raises :class:`RealFrameRefused` unless ``token`` is the token of a
-    registered entry point. A file with any other hash reads without one,
-    and a token passed with such a file is not checked.
+    registered entry point. A file with any other hash reads only when
+    ``token`` is ``None``: anything else, a valid token included, raises
+    :class:`NotThePinnedFrame`. So a read made with a token returns the
+    pinned frame or raises. Both refusals come before the file is parsed.
 
     The whole file, including every column, stays in memory during the
     call. HDF5 decodes only the requested fields. Peak memory is the
@@ -805,7 +817,8 @@ def read_frame(
     up to ``MAX_FRAME_BYTES``. Both tables must be stored in those bytes.
     Concurrent writes during the initial read can yield a mixed snapshot.
     The digest identifies bytes only. A modified copy of the pinned file
-    has a different digest and is outside the refusal.
+    has a different digest, so it counts as any other file: it reads with
+    no token and is refused with one.
 
     Integer amounts must be within ±2**53 for exact conversion to float64.
     Each code must fit in a signed 64-bit integer because the reader
@@ -836,6 +849,11 @@ def read_frame(
                 "read_frame refuses the pinned frame without the token of a "
                 "registered entry point"
             )
+    elif token is not None:
+        raise NotThePinnedFrame(
+            "read_frame reads only the pinned frame when it is passed a "
+            "token, and this file is not the pinned frame"
+        )
 
     h5py = _import_h5py()
     ok, opened = _attempt(h5py.File, io.BytesIO(data), "r")
