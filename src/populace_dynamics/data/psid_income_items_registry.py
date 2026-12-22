@@ -24,10 +24,13 @@ Invariants
   apart. PSID's note at ER78001 says a 2021 telephone interview records
   DK and NA; refused alike, so outside the four items PSID corrected, the
   registry files both as unanswered, and no other wave does. Adjudicating
-  an unverified answer raises. Every named meaning checks the answer's own
-  text. A missing answer, an answer in words in a numeric field, or a
-  corrected wild code takes only a meaning that fits its text, so none of
-  them passes as a number. The digest in _REVIEW binds each answer to its
+  an unverified answer raises. Every meaning except reported checks the
+  answer's own text. The registry also checks each text against the rules
+  for MISSING, SPECIAL and corrected. If any rule matches, the registry
+  requires one of the matching meanings, even after someone recomputes the
+  wave's digest. The rule doesn't cover other answers. With the digest
+  recomputed, an edit could file a top code as unverified, and the reader
+  would return null for it. The digest in _REVIEW binds each answer to its
   question, so any edit to either refuses until someone recomputes it.
 * Where the codebook says what a wild code should have been, the code
   takes that answer from the same item. Other wild codes stay unverified.
@@ -449,8 +452,9 @@ _MONTHS = (
     "November December"
 )
 # A single code in a numeric field stands for its own number only if its
-# answer names that number in the field's unit. Anything else is an answer
-# in words.
+# answer names that number in the field's unit. No other single code can
+# be reported there. A top or bottom code keeps its number under its own
+# meaning.
 _NUMBER_WORDS = {
     "month": {word: n for n, word in enumerate(_MONTHS.split(), 1)},
     "months": {

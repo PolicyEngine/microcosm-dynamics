@@ -1130,7 +1130,7 @@ def test_no_wave_refiles_an_answer_its_text_settles():
                     with pytest.raises(reg.ItemError):
                         reg._validate_item(replace(item, codes=codes))
                     refiled += 1
-    assert refiled > 20_000
+    assert refiled == 23_546
 
 
 def test_only_reported_answers_go_without_a_text_check():
