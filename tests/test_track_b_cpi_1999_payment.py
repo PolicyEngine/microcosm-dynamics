@@ -273,8 +273,8 @@ def assert_mbc_refusal(amounts, **overrides):
         assert reason is Reason.MBC_DIFFERENCE_NOT_POSITIVE
         assert reason.value == "cpi_1999_mbc_difference_not_positive"
         assert error.value.detail == (
-            "RS 00601.123 C.3 gives no payment for a July MBC that the "
-            "correction raises but that is no higher than June's."
+            "RS 00601.123 C.3 does not specify a positive amount when the "
+            "correction raises July's MBC but July does not exceed June."
         )
 
 

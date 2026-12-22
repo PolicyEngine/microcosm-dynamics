@@ -508,13 +508,16 @@ The model takes five readings.
   in both months, all three MBCs round down to $797 and the worker gets
   $12 in all. Before whole-dollar rounding, no such PIA below $812 gives
   a $1 increase.
-- `us:oasdi-cpi-1999-mbc-difference` follows C.3's formula for every
+- `us:oasdi-cpi-1999-mbc-difference` applies once the correction itself adds
+  at least $1 in July. The model then follows C.3's formula for the whole
   increase from June to July. C.3 says "the difference between the 06/01 and
   07/01 benefits is always multiplied by seven" and makes no exception for
   another change in July. It adds "This will result in payments of $7, $14,
   or $21." The model reads that as a description, not a cap, because SSA's
-  2001 Q&A says a very few individuals received $4 a month less. A $4
-  difference pays $28.
+  2001 Q&A says a very few individuals received $4 a month less. So MBCs of
+  $500, $503 and $504 (June, July before the correction, July after it) pay
+  $28, for the $4 from June to July. MBCs of $550, $554 and $554 also rise by
+  $4 but pay nothing for 2001, because the correction adds nothing in July.
   - Another July change can supply part of the difference. For a retiree
     whose reduction factor SSA adjusts in July, $500.90 in June, $503.90
     before the correction and $504.30 after it round down to MBCs of $500,
@@ -529,9 +532,9 @@ The model takes five readings.
     says how the automated run of that date treated such cases, or what SSA
     issued in one. The model applies C.3 to everyone.
   - C.3 doesn't say what to pay when the correction adds at least $1 but
-    another change leaves July no higher than June. Its first question is
-    then answered yes, yet seven times the difference is zero or negative.
-    The model refuses instead of paying zero or the correction's own share.
+    another change leaves July no higher than June. The model answers yes to
+    C.3's first question, yet seven times the difference is zero or negative.
+    It refuses instead of paying zero or the correction's own share.
 - `us:oasdi-cpi-1999-chart-75-percent-spouse` reads row 3 as the mother or
   father caring for a child. That survivor's original benefit (OB) equals
   75% of the PIA. No spouse benefit has that share.

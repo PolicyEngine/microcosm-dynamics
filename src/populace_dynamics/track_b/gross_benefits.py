@@ -1234,8 +1234,8 @@ def cola_percents_as_paid(
 ) -> tuple[Fraction, ...]:
     """Return the COLAs SSA paid for this benefit month (RS 00601.122 A–B).
 
-    Supply the due series from :func:`applicable_cola_percents`, including
-    zero increases. For eligibility before 2000, SSA used 2.4% in place of
+    Supply the corrected series from :func:`applicable_cola_percents`,
+    including zero increases. For eligibility before 2000, SSA used 2.4% in place of
     December 1999's corrected 2.5% from December 1999 through June 2001.
     Keep every other rate as given, including a different rate for 1999.
     """
