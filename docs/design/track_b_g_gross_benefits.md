@@ -288,6 +288,64 @@ and `test_evaluator_counts_reraised_genuine_refusal_with_its_own_reason`
 pin both genuine-precomputed composition behaviors. These boundary
 properties supplement, rather than replace, the statutory invariants below.
 
+## Insured status at death
+
+Only a `SURVIVOR` record accepts `insured_at_death`. The caller declares the
+worker's status on `WorkerRecord` or directly on `RecordState`. G checks the
+declaration against every beneficiary's role.
+
+| Role on the death record | Status the worker needed at death | Authority |
+|---|---|---|
+| `WIDOW`, `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW`, `PARENT` | Fully insured | 42 U.S.C. 402(e)(1), (f)(1), (h)(1); 20 CFR 404.335, 404.336, 404.370; POMS RS 00301.101 |
+| `CHILD`, `MOTHER_FATHER` | Fully or currently insured | 42 U.S.C. 402(d)(1), (g)(1); 20 CFR 404.339, 404.340, and 404.350 with 404.101(a); POMS RS 00301.101 |
+
+20 CFR 404.350 sets the insured-status condition for a child's benefit
+on the earnings record of "an insured person". Under 20 CFR 404.101(a),
+if the worker was neither fully nor currently insured, SSA pays no
+benefits on that record. The tests quote the captured rules.
+
+If any role requires full insurance, G applies the following rule.
+
+| Declaration | What G does |
+|---|---|
+| `FULLY` | G computes benefits if no other refusal applies. |
+| `CURRENTLY_ONLY` | G raises `InvalidFamilyInput` and names the role and its requirement. |
+| `None` | For an otherwise valid family, G refuses with `INSURED_STATUS_AT_DEATH_UNDECLARED`, names the role and keeps the row and weight. |
+
+For these roles, `FULLY` is the only declaration under which the family
+can be valid. An input invalid under `FULLY` is therefore an input error
+whatever the record declares. Three checks follow this rule: G's checks
+of the family's inputs, which run before any refusal; G's deduction
+check; and RET's comparison with G's rates. When missing status would
+stop the deduction check or the rate comparison, G or RET repeats that
+computation with `FULLY` to check the inputs. If the repeated
+computation succeeds or refuses coverage, the original missing-status
+refusal stands. The savings-clause guard's checks of a callback's PIA
+and month are outside the rule: the guard can make them only when the
+callback returns benefits, so a missing-status refusal leaves them
+unmade. A caller that needs them checks the record and month before
+calling the guard.
+
+Within a record year, RET requires every declared status for one
+deceased worker to agree; a month with no declaration doesn't count as
+disagreeing. If any month declares `CURRENTLY_ONLY`, RET also raises
+`InvalidFamilyInput` for a widow(er)'s or disabled widow(er)'s benefit
+in an entitled month that has no G context. Otherwise, RET takes the
+supplied rates of a month with no G context as its baseline. It can
+still require a G context to readjust benefits after a deduction.
+
+A family with only `CHILD` or `MOTHER_FATHER` claims needs no declaration.
+Either status gives the same amounts. A widow(er) who qualifies through
+care of the worker's child can claim as `MOTHER_FATHER` when the worker
+had only current insurance.
+
+G checks all inputs before any refusal. It rejects a declaration on a
+living worker's record and any contradiction between status and role.
+After household checks, G applies the record refusals in order of
+eligibility year, record conditions, initial DIB entitlement and any
+remaining deferred refusal. It then checks for missing insured status
+before any family refusal, including `PARENT_BENEFIT`.
+
 ## What it computes, in statutory order
 
 For one worker's record and one benefit month:
@@ -666,7 +724,7 @@ no beneficiary is reduced for age. "Operational saving clause, October 23,
 | --- | --- |
 | Retirement (living worker on RIB, with any reduction or credits) | Aged spouse, spouse with child in care, divorced spouse with settled current care or aged history, child |
 | Disability (worker on DIB, entitled after June 1980) | The same |
-| Survivor | Aged widow(er), disabled widow(er) from January 1984, surviving divorced spouse, mother or father, child, one or two parents |
+| Survivor | Mother or father and child under either status. With `FULLY`, also aged widow(er), disabled widow(er) from January 1984, surviving divorced spouse and one or two parents |
 | Retirement, eligible living worker not entitled (from January 1985) | Independently entitled divorced spouses only; no worker payment |
 
 These role families are supported when inputs are valid and none of the
@@ -678,6 +736,7 @@ G never falls back to a single-worker computation.
 | Reason | Trigger |
 | --- | --- |
 | `eligibility_before_1983` | Pre-June-1982 maximums rounded up (RS 00615.736B.3); pre-1979 table maximums |
+| `insured_status_at_death_undeclared` | A survivor record with no `insured_at_death` declaration and a `WIDOW`, `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW` or `PARENT` claim |
 | `payment_month_before_1983` | Months outside the post-May-1982 rounding rules |
 | `di_entitlement_before_july_1980` | The pre-1980 disability maximum |
 | `combined_family_maximum` | A child entitled on another record (403(a)(3)(A)), declared or found by the household check |
@@ -1254,9 +1313,10 @@ whole excess under either reading.
 ## Disabled widow(er) benefits
 
 402(e)(1)(B)(ii) and (f)(1)(B)(ii) provide disabled widow(er) entitlement
-at 50-59. The caller attests that entitlement; G does not adjudicate medical
-or insured status. RS 00615.310B.1 says "DWB are reduced by 28.5 percent.
-No additional reduction applies for the period before age 60." B.3
+at 50-59. The caller attests medical eligibility and declares the worker's
+insured status at death, which must be full insurance. RS 00615.310B.1
+says "DWB are reduced by 28.5 percent. No additional reduction applies for
+the period before age 60." B.3
 recalculates earlier entitlements effective January 1984 without the pre-60
 reduction. G therefore supports payment months from January 1984 and refuses
 prior months as `disabled_widow_before_1984`.
@@ -1435,7 +1495,7 @@ child is invalid, and unknown care with an entitled child refuses. Cells
 without these roles still retain all three care choices in the denominator.
 
 There are 356,400 cells: 8,831 supported, 60,775 refused and 286,794 invalid.
-All cells stay in the denominator. Twenty-eight named invented witnesses form
+All cells stay in the denominator. Forty named invented witnesses form
 a separate denominator, one executed refusal for every retained reason,
 including historical, multi-record and protected-path cases absent from the
 lattice. The `own_rib_history_before_1978` witness retains the cohort-1912,

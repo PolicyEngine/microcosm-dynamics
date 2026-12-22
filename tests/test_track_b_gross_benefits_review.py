@@ -336,7 +336,11 @@ def test_review_year_decided_widow_periods_must_match_the_birth_year(
         return _family(state, [widow])
 
     state = g.RecordState(
-        g.FamilyKind.SURVIVOR, F(1000), F(1750), widow_drc_savings_clause=False
+        g.FamilyKind.SURVIVOR,
+        F(1000),
+        F(1750),
+        insured_at_death=g.InsuredAtDeath.FULLY,
+        widow_drc_savings_clause=False,
     )
     if supplied == expected:
         compute()
@@ -363,7 +367,13 @@ def test_review_child_departure_six_months_after_cola_refuses_later_widow():
     later governed month after the family returns to a larger total.
     """
     state = g.record_state(
-        g.WorkerRecord(g.FamilyKind.SURVIVOR, 2020, F(1500)), PARAMS
+        g.WorkerRecord(
+            g.FamilyKind.SURVIVOR,
+            2020,
+            F(1500),
+            insured_at_death=g.InsuredAtDeath.FULLY,
+        ),
+        PARAMS,
     )
     assert state.family_maximum == F("2584.20")
     members = [

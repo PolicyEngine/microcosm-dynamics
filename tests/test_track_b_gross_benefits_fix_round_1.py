@@ -50,11 +50,16 @@ def _state(prebuilt, pia=F(1000), refused=False):
             g.FamilyKind.SURVIVOR,
             pia,
             pia * F(3, 2),
+            insured_at_death=g.InsuredAtDeath.FULLY,
             conditions=conditions,
         )
     return g.record_state(
         g.WorkerRecord(
-            g.FamilyKind.SURVIVOR, 2020, pia, conditions=conditions
+            g.FamilyKind.SURVIVOR,
+            2020,
+            pia,
+            insured_at_death=g.InsuredAtDeath.FULLY,
+            conditions=conditions,
         ),
         PARAMS,
     )
@@ -182,7 +187,12 @@ def test_review_1940_cohort_legal_period_pays_exact_counterexample_reference(
 
 @pytest.mark.parametrize("maximum", [F(700), F("704.20")])
 def test_review_712_unattested_master_record_refuses_published_case(maximum):
-    state = g.RecordState(g.FamilyKind.SURVIVOR, F(400), maximum)
+    state = g.RecordState(
+        g.FamilyKind.SURVIVOR,
+        F(400),
+        maximum,
+        insured_at_death=g.InsuredAtDeath.FULLY,
+    )
     members = [
         g.Beneficiary(
             "w",
@@ -209,6 +219,7 @@ def test_review_712_protected_child_refuses_both_published_maxima(
         g.FamilyKind.SURVIVOR,
         F(400),
         maximum,
+        insured_at_death=g.InsuredAtDeath.FULLY,
         widow_drc_savings_clause=declaration == "record",
     )
     conditions = (
@@ -311,7 +322,10 @@ def test_property_712_refusals_preserve_denominators_and_input_priority(
 
 @pytest.mark.parametrize("prebuilt", [False, True])
 def test_review_712_modern_eligibility_does_not_hide_known_prior_dib(prebuilt):
-    fields = dict(first_dib_entitlement=g.YearMonth(1978, 5))
+    fields = dict(
+        first_dib_entitlement=g.YearMonth(1978, 5),
+        insured_at_death=g.InsuredAtDeath.FULLY,
+    )
     state = (
         g.RecordState(
             g.FamilyKind.SURVIVOR,

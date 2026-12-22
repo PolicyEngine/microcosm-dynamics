@@ -15,7 +15,9 @@ Three capture formats are used:
 - `http_body`: the complete decoded HTTP response body, unmodified. All
   POMS sections (`secure.ssa.gov`) were fetched this way on 2026-09-29,
   except RS 00615.801 and RS 00630.400, fetched at 2026-09-30T00:25:16Z
-  for the 403(a)(5) review fix.
+  for the 403(a)(5) review fix. The eCFR's point-in-time XML for 20 CFR
+  part 404, subpart D (as in force on 2026-10-07) was fetched this way on
+  2026-12-17 for the insured-status-at-death rule.
 - `browser_text`: `www.ssa.gov` answered `curl` with HTTP 403 on
   2026-09-29, so those pages were opened in the Claude desktop in-app
   browser. The file holds the rendered text of the cited passages, each
@@ -28,7 +30,8 @@ Three capture formats are used:
   1.1 MB and 0.5 MB, so only the cited paragraphs are kept; `served_bodies`
   records each full body's byte count and SHA-256. The 402(w) excerpts
   were added from a re-fetch whose 402 body matched the pinned SHA-256
-  byte for byte.
+  byte for byte. The 402(d)(1), (e)(1), (f)(1), (g)(1) and (h)(1) opening
+  clauses were added on 2026-12-17 the same way.
 
 Section 203 of the Act is not duplicated here: R1 captured it in full
 (`../ret_sources/ssa_act_203.html`), and the manifest points to that file.
@@ -79,6 +82,7 @@ SHA-256 values. The existing manifest test continues checking every capture.
 | RS 00209.001, .015 | Parent entitlement, one/two-parent rates, maximum adjustment, and simultaneous own RIB/DIB entitlement |
 | GN 02608.100, RS 00605.360 | Social Security Fairness Act repeal of GPO/WEP for benefits payable after December 2023 |
 | RS 00615.340 (retrieved 2026-10-12) | Widow(er) child-in-care mother/father-rate minimum from January 1973, surviving divorced spouses, unchanged higher widow(er) amounts, and ARF credits for months raised to the minimum; both published examples |
+| 42 U.S.C. 402(d)(1)-(h)(1); 20 CFR 404.335, .336, .339, .340, .350, .370 (retrieved 2026-12-17) | The worker's insured status at death each survivor role needs |
 
 The GPO and WEP bodies contain the 2025 repeal instructions although their
 page dates remain 2022 and 2013 respectively. The manifest preserves those

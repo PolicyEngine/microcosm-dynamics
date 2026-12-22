@@ -168,6 +168,7 @@ CATALOG = {
         "worker_delayed_credit_months": MONTH_COUNT_ERRORS,
         "worker_birth_year": YEAR_ERRORS,
         "rib_lim_benefit": OPTIONAL_MONEY_ERRORS,
+        "insured_at_death": (g.FamilyKind.SURVIVOR, "fully_insured"),
         "conditions": (
             None,
             frozenset({g.BeneficiaryCondition.GOVERNMENT_PENSION_OFFSET}),
@@ -180,6 +181,7 @@ CATALOG = {
         "family_maximum": MONEY_ERRORS,
         "worker": (None, "worker"),
         "rib_lim_benefit": OPTIONAL_MONEY_ERRORS,
+        "insured_at_death": (g.FamilyKind.SURVIVOR, "fully_insured"),
         "conditions": (
             None,
             frozenset({g.BeneficiaryCondition.GOVERNMENT_PENSION_OFFSET}),
@@ -227,6 +229,7 @@ def _valid_inputs(pia, cohort, refusing, *, survivor=False):
         kind,
         cohort + 62,
         F(pia),
+        insured_at_death=g.InsuredAtDeath.FULLY if survivor else None,
         worker_birth_year=cohort,
         conditions=conditions,
     )
@@ -234,6 +237,7 @@ def _valid_inputs(pia, cohort, refusing, *, survivor=False):
         kind,
         F(pia),
         g.retirement_survivor_family_maximum(F(pia), cohort + 62, PARAMS),
+        insured_at_death=record.insured_at_death,
         worker=(
             None
             if survivor

@@ -362,7 +362,11 @@ def test_review_formula_cola_rounded_decline_exercises_property(witness):
         state = replace(
             g.record_state(
                 g.WorkerRecord(
-                    g.FamilyKind.SURVIVOR, year, pia, cola_percents=increases
+                    g.FamilyKind.SURVIVOR,
+                    year,
+                    pia,
+                    cola_percents=increases,
+                    insured_at_death=g.InsuredAtDeath.FULLY,
                 ),
                 PARAMS,
             ),

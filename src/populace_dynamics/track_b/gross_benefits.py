@@ -42,6 +42,13 @@ This contract does not cover access to private names, monkeypatching modules,
 or another thread mutating an input during the call. It admits no broader
 security or population claim.
 
+Only a survivor record can declare insured_at_death. A widow(er), surviving
+divorced spouse, disabled widow(er) or parent needs a worker who died fully
+insured. G rejects CURRENTLY_ONLY for these roles and refuses the family
+when the caller omits the status. A child or a mother or father caring for
+a child can qualify on either fully or currently insured records, so those
+roles alone need no declaration (42 U.S.C. 402(d)-(h), POMS RS 00301.101).
+
 What this layer computes, for one insured worker's record and one month:
 
 1. **Family maximum.** 42 U.S.C. 403(a)(1)-(2): 150/272/134/175 percent of
@@ -185,11 +192,13 @@ validates its arguments before a coverage refusal. Invalid
 outcome metadata is checked before invoking a computation; invalid monthly
 inputs leave every savings-clause guard unchanged. Built and direct records
 share refusal precedence: eligibility year, record conditions, initial DIB
-history, then any remaining deferred refusal. All supplied birth years for a person, including their own
-worker record, must agree; the household carries that cohort into every
-own and auxiliary check (402(q)(6); RS 00615.003/.010) using immutable
-copies. ``RecordState.worker_birth_year`` preserves the insured person's
-cohort for every record kind, independently of own-benefit entitlement.
+history, any remaining deferred refusal, then missing insured status at
+death before family refusals. All supplied birth years for a person,
+including their own worker record, must agree. The household carries that
+cohort into every own and auxiliary check (402(q)(6), RS 00615.003/.010)
+using immutable copies. ``RecordState.worker_birth_year`` preserves the
+insured person's cohort for every record kind, independently of own-benefit
+entitlement.
 :func:`evaluate_family`, :func:`count_family_outcomes` and
 the weighted aggregates keep unsupported rows in every denominator and
 block totals that would need them.
@@ -316,6 +325,7 @@ __all__ = [
     "FamilyTargetBlocked",
     "HouseholdBenefits",
     "HouseholdRecord",
+    "InsuredAtDeath",
     "InvalidFamilyInput",
     "OwnBenefit",
     "OwnBenefitKind",
@@ -459,6 +469,7 @@ class UnsupportedReason(Enum):
     DI_ENTITLEMENT_BEFORE_JULY_1980 = "di_entitlement_before_july_1980"
     COMBINED_FAMILY_MAXIMUM = "combined_family_maximum"
     DEEMED_SPOUSE = "deemed_or_putative_spouse"
+    INSURED_STATUS_AT_DEATH_UNDECLARED = "insured_status_at_death_undeclared"
     PARENT_BENEFIT = "parent_benefit"
     DISABLED_WIDOW_UNDER_60 = "disabled_widow_before_1984"
     DIB_GUARANTEE_PIA = "dib_guarantee_pia"
@@ -711,6 +722,14 @@ def _validate_input_fields(value) -> None:
         return
     if kind is WorkerRecord or kind is RecordState:
         _input_type(read("kind"), FamilyKind, "kind")
+        if read("insured_at_death") is not None:
+            _input_type(
+                read("insured_at_death"), InsuredAtDeath, "insured_at_death"
+            )
+            if read("kind") is not FamilyKind.SURVIVOR:
+                raise InvalidFamilyInput(
+                    "Only a survivor record can declare insured_at_death"
+                )
         if read("worker_birth_year") is not None:
             _input_year(read("worker_birth_year"), "worker_birth_year")
         if kind is WorkerRecord or read("eligibility_year") is not None:
@@ -772,6 +791,14 @@ def _validate_input_fields(value) -> None:
                 _input_type(
                     reason, UnsupportedReason, "deferred_refusal reason"
                 )
+                if (
+                    reason
+                    is UnsupportedReason.INSURED_STATUS_AT_DEATH_UNDECLARED
+                ):
+                    raise InvalidFamilyInput(
+                        "deferred_refusal cannot declare missing insured "
+                        "status at death"
+                    )
                 _input_text(detail, "deferred_refusal detail")
         return
     if kind is HouseholdRecord:
@@ -1601,6 +1628,13 @@ class FamilyKind(Enum):
     SURVIVOR = "survivor"
 
 
+class InsuredAtDeath(Enum):
+    """The worker's insured status when the worker died."""
+
+    FULLY = "fully_insured"
+    CURRENTLY_ONLY = "currently_insured_only"
+
+
 class Role(Enum):
     """The auxiliary or survivor benefit a beneficiary claims."""
 
@@ -1683,6 +1717,7 @@ _SPOUSE_ROLES = frozenset(
 )
 _AGED_WIDOW_ROLES = frozenset({Role.WIDOW, Role.SURVIVING_DIVORCED_SPOUSE})
 _WIDOW_ROLES = _AGED_WIDOW_ROLES | {Role.DISABLED_WIDOW}
+_FULLY_INSURED_ONLY_ROLES = _WIDOW_ROLES | {Role.PARENT}
 _AGE_REDUCED_ROLES = frozenset({Role.SPOUSE, Role.DIVORCED_SPOUSE}) | (
     _AGED_WIDOW_ROLES
 )
@@ -1814,6 +1849,8 @@ _PREFLIGHT_FACT_UNSETTLERS = {
     UnsupportedReason.DI_ENTITLEMENT_BEFORE_JULY_1980: frozenset(),
     UnsupportedReason.COMBINED_FAMILY_MAXIMUM: frozenset(),
     UnsupportedReason.DEEMED_SPOUSE: frozenset(),
+    # Completeness only. No preflight hold can carry this family refusal.
+    UnsupportedReason.INSURED_STATUS_AT_DEATH_UNDECLARED: frozenset(),
     UnsupportedReason.PARENT_BENEFIT: frozenset({"F4", "F6"}),
     UnsupportedReason.DISABLED_WIDOW_UNDER_60: frozenset(),
     UnsupportedReason.DIB_GUARANTEE_PIA: frozenset(),
@@ -2473,6 +2510,13 @@ class WorkerRecord:
     reduced RIB or DIB the deceased would receive if alive (402(e)(2)(D));
     None when the deceased never received a reduced benefit.
 
+    Only a SURVIVOR record accepts ``insured_at_death``. Declare FULLY for
+    WIDOW, SURVIVING_DIVORCED_SPOUSE, DISABLED_WIDOW or PARENT. G rejects
+    CURRENTLY_ONLY for these roles and refuses the family if the caller
+    omits the declaration. CHILD and MOTHER_FATHER accept either status or
+    None. Use MOTHER_FATHER for a widow(er) who qualifies through care on
+    a currently insured record (POMS RS 00301.101).
+
     WORKER_NOT_ENTITLED attests the living worker's eligibility and a
     divorce of at least two continuous years for every divorced spouse
     supplied. Only those beneficiaries are admitted; no worker is paid.
@@ -2489,6 +2533,7 @@ class WorkerRecord:
     worker_birth_year: int | None = None
     rib_lim_benefit: Fraction | None = None
     conditions: frozenset[RecordCondition] = field(default_factory=frozenset)
+    insured_at_death: InsuredAtDeath | None = None
 
     def __post_init__(self):
         _validate_input_fields(self)
@@ -2541,6 +2586,7 @@ class RecordState:
     when a published example (or SSA's master record) gives both amounts.
     For an entitled retirement worker ``worker`` is the worker's own RIB;
     it may be absent with WORKER_NOT_ENTITLED (IEDS, RS 00202.100).
+    Direct callers declare ``insured_at_death`` as on :class:`WorkerRecord`.
     ``worker_birth_year`` retains the insured person's SSA cohort even
     without own-benefit entitlement. It must agree with ``worker`` when
     both supply a cohort; either supplies the other's missing cohort.
@@ -2577,6 +2623,7 @@ class RecordState:
     deferred_refusal: tuple[UnsupportedReason, str] | None = None
     widow_drc_savings_clause: bool | None = None
     worker_birth_year: int | None = None
+    insured_at_death: InsuredAtDeath | None = None
 
     def __post_init__(self):
         _validate_input_fields(self)
@@ -2757,6 +2804,7 @@ def record_state(record: WorkerRecord, params: SSAParameters) -> RecordState:
         first_dib_entitlement=record.first_dib_entitlement,
         deferred_refusal=deferred,
         worker_birth_year=record.worker_birth_year,
+        insured_at_death=record.insured_at_death,
     )
 
 
@@ -3842,13 +3890,34 @@ def family_benefits(
     return _family_benefits(state, beneficiaries, payment_month, params)
 
 
+def _check_insured_at_death(
+    state: RecordState, beneficiaries: Sequence[Beneficiary]
+) -> Beneficiary | None:
+    """Reject contradictions now and defer a missing status."""
+    if (
+        state.kind is not FamilyKind.SURVIVOR
+        or state.insured_at_death is InsuredAtDeath.FULLY
+    ):
+        return None
+    for member in beneficiaries:
+        if member.role not in _FULLY_INSURED_ONLY_ROLES:
+            continue
+        if state.insured_at_death is InsuredAtDeath.CURRENTLY_ONLY:
+            raise InvalidFamilyInput(
+                f"{member.role.value} requires a fully insured worker "
+                "at death (POMS RS 00301.101)"
+            )
+        return member
+    return None
+
+
 def _check_family_inputs(
     state: RecordState,
     beneficiaries: Sequence[Beneficiary],
     payment_month: YearMonth,
     params: SSAParameters,
-) -> tuple[Beneficiary, ...]:
-    """Check every input before refusal; return copies with resolved cohorts."""
+) -> tuple[tuple[Beneficiary, ...], Beneficiary | None]:
+    """Return resolved members and the first who needs a missing status."""
     # Household paths check every record here before household refusals.
     _statutory_rates_validated(params)
     state = _checked_input(state, RecordState, "state")
@@ -3907,7 +3976,7 @@ def _check_family_inputs(
             "An eligible unclaimed worker record is retirement-only and "
             "admits only independently entitled divorced spouses"
         )
-    return beneficiaries
+    return beneficiaries, _check_insured_at_death(state, beneficiaries)
 
 
 def _parent_entitlement_thresholds(pia: Fraction) -> tuple[Fraction, Fraction]:
@@ -4265,13 +4334,21 @@ def _family_benefits(
 ) -> FamilyBenefits:
     state = _checked_input(state, RecordState, "state")
     rates = _statutory_rates_validated(params)
-    beneficiaries = _check_family_inputs(
+    beneficiaries, missing_status = _check_family_inputs(
         state, beneficiaries, payment_month, params
     )
     _refuse_record(state)
     if state.deferred_refusal is not None:
         raise _computed(
             FamilyConfigurationUnsupported, *state.deferred_refusal
+        )
+    if missing_status is not None:
+        raise _computed(
+            FamilyConfigurationUnsupported,
+            UnsupportedReason.INSURED_STATUS_AT_DEATH_UNDECLARED,
+            f"{missing_status.role.value} requires the worker's insured "
+            "status at death (POMS RS 00301.101)",
+            beneficiary_id=missing_status.beneficiary_id,
         )
     if (
         payment_month.year,
@@ -4733,7 +4810,7 @@ def family_benefits_after_deductions(
         raise InvalidFamilyInput(
             "Use household_benefits_after_deductions unless standalone=True"
         )
-    beneficiaries = _check_family_inputs(
+    beneficiaries, _ = _check_family_inputs(
         state, beneficiaries, payment_month, params
     )
     worker_deductions = {} if worker_deductions is None else worker_deductions
@@ -4764,7 +4841,38 @@ def family_benefits_after_deductions(
     )
 
 
+def _check_insured_completion(compute):
+    """Run remaining checks when missing insured status stops computation.
+
+    For a family that requires full insurance, FULLY is the only declaration
+    under which the family can be valid. An input invalid under FULLY is
+    therefore an input error whatever the record declares. Keep the original
+    refusal if the completed computation succeeds or refuses.
+    """
+
+    def checked(state, *args):
+        try:
+            return compute(state, *args)
+        except FamilyConfigurationUnsupported as error:
+            if (
+                error.reason
+                is not UnsupportedReason.INSURED_STATUS_AT_DEATH_UNDECLARED
+            ):
+                raise
+            completed = _replace_declared(
+                state, insured_at_death=InsuredAtDeath.FULLY
+            )
+            try:
+                compute(completed, *args)
+            except FamilyConfigurationUnsupported:
+                pass
+            raise
+
+    return checked
+
+
 @_care_scope
+@_check_insured_completion
 def _after_deductions(
     state,
     beneficiaries,

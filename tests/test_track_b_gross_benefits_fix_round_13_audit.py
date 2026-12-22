@@ -170,6 +170,7 @@ def test_cross_layer_public_names_and_members_have_explicit_audit_coverage():
             "UnsupportedReason",
             "FamilyTargetBlocked",
             "FamilyKind",
+            "InsuredAtDeath",
             "Role",
             "RecordCondition",
             "BeneficiaryCondition",
