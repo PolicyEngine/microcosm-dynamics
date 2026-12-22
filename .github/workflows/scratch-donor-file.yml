@@ -1,0 +1,23 @@
+name: Donor file checks on invented files
+on:
+  push:
+    branches: ["scratch/donor-file-*"]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.job.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(matrix.job.minutes) }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        job: [{"name": "reads-alone-demographic", "minutes": "38", "run": "python scratch_checks/reads_fields.py --mode alone --file demographic --seed 3 --fields 200000 --minutes 33"}, {"name": "reads-alone-annual", "minutes": "38", "run": "python scratch_checks/reads_fields.py --mode alone --file annual --seed 4 --fields 200000 --minutes 33"}, {"name": "reads-mixed-long", "minutes": "38", "run": "python scratch_checks/reads_fields.py --mode mixed long --seed 5 --fields 200000 --files 60 --minutes 32"}, {"name": "reads-layouts", "minutes": "38", "run": "python scratch_checks/reads_layouts.py --seed 6 --pairs 400000 --minutes 32"}, {"name": "reads-blocks", "minutes": "38", "run": "python scratch_checks/reads_blocks.py --seed 7 --texts 400000 --minutes 32"}, {"name": "reads-strict", "minutes": "10", "run": "python scratch_checks/reads_strict.py"}, {"name": "fails-interrupts", "minutes": "30", "run": "python scratch_checks/fails_interrupts.py --seed 1"}, {"name": "fails-outputs", "minutes": "15", "run": "python scratch_checks/fails_outputs.py --seed 2"}, {"name": "fails-double", "minutes": "30", "run": "python scratch_checks/fails_double.py --seed 3"}, {"name": "fails-mutants-1", "minutes": "40", "run": "python scratch_checks/fails_mutants.py --part 1 --parts 2"}, {"name": "fails-mutants-2", "minutes": "40", "run": "python scratch_checks/fails_mutants.py --part 2 --parts 2"}]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14.7"
+      - run: pip install -q -e . numpy==2.5.5 pandas==3.1.1 scipy==1.18.1 pytest==9.2.0 hypothesis==6.170.17
+      - run: ${{ matrix.job.run }}
