@@ -858,3 +858,40 @@ def test_two_farm_qcs_can_meet_both_recent_windows():
     years[1962] = _placed(range(4))
     years[1963] = _placed((0, 1))
     assert _outcome(p, years, query, i.InsuredTest.ALL) == best
+
+
+def _split_window_end(pay):
+    """A farm year that the end of the 13-quarter window divides.
+
+    DIB entitlement in March 1970 ends that window in 1970Q1. The query is
+    March 1980, so the 40-quarter window starts in 1970Q2. Fixed QCs leave
+    each test one short.
+    """
+    query = date(1980, 3, 1)
+    p = i.Person(
+        date(1930, 2, 2),
+        sex=i.Sex.FEMALE,
+        dib_entitlement_month=date(1970, 3, 1),
+        prior_disability_periods_provenance=OBSERVED,
+        current_disability_period_established=False,
+        current_disability_period_provenance=OBSERVED,
+        sspa211_applies=False,
+        sspa211_provenance=OBSERVED,
+    )
+    years = history(p, query)
+    years.update({y: _placed(range(4)) for y in range(1955, 1958)})
+    years[1968] = _placed(range(4))
+    years[1969] = _placed((0,))
+    years[1970] = _pay(pay)
+    years.update({y: _placed(range(4)) for y in range(1971, 1975)})
+    years[1975] = _placed((0, 1, 2))
+    return p, years, query
+
+
+def test_the_end_of_the_13_quarter_window_can_divide_a_farm_year():
+    best = ("status", True, True, True)
+    one = {("status", True, False, True): 3, ("status", True, True, False): 1}
+    two = {("status", True, False, True): 3, best: 3}
+    for pay, classes, expected in ((1, one, SPLIT), (2, two, best)):
+        p, years, query = _split_window_end(pay)
+        _check_annual(p, years, query, i.InsuredTest.ALL, classes, expected)
