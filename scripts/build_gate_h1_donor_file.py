@@ -89,13 +89,17 @@ immediately before asking for the first line after the header. It takes that
 back only if the file ends without a row and no file before it had one.
 
 Unless the process ignores interrupts, the first one stops the run, and any
-later one is ignored. The script marks the run over as it handles an interrupt
-or another error, or once it has its result to print. It ignores any interrupt
-after that. An interrupt can replace an earlier error until the script has
-marked the run over. One that comes while Python is cleaning up an object can
-be lost. The run then goes on, and ignores the later ones too. One that comes
-before the run starts ends in Python's own message. A run that the system kills
-can leave files behind.
+later one is ignored. The first-interrupt rule applies only when the script
+replaces Python's default interrupt handler in the main thread. The script
+marks the run over as it handles an interrupt or another error, or once it has
+its result to print. It ignores any interrupt after that. An interrupt can
+replace an earlier error until the script has marked the run over. One that
+comes while Python is cleaning up an object can be lost. The run then goes on,
+and ignores the later ones too. One that comes before the run starts ends in
+Python's own message. A run that the system kills can leave files behind.
+
+The script is made to be run from the command line, with Python's own output
+streams.
 
     python scripts/build_gate_h1_donor_file.py --epuf-dir DIR --out-dir DIR
 
@@ -849,9 +853,9 @@ def print_failure(text: str) -> None:
         try:
             stream.write(text + "\n")
             stream.flush()
-        except (Exception, KeyboardInterrupt):
+        except BaseException:
             # Python would flush it again as it exits, unless it is closed.
-            with contextlib.suppress(Exception, KeyboardInterrupt):
+            with contextlib.suppress(BaseException):
                 stream.close()
 
 
@@ -880,7 +884,7 @@ def run(
                 sys.stdout.write("\n".join(lines) + "\n")
                 sys.stdout.flush()
                 return 0
-            except (Exception, KeyboardInterrupt) as error:
+            except BaseException as error:
                 # This comes first, because Python takes a while to free what
                 # the run held, millions of ids among it, as the block ends.
                 progress.over = True

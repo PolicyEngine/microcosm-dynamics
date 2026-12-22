@@ -2151,6 +2151,76 @@ def test_result_that_cannot_be_printed(
     assert stream.closed
 
 
+class ExitingStream(io.StringIO):
+    """A caller's own stream, which raises ``SystemExit(0)`` at one step.
+
+    The script closes a stream only once it has failed. So one that is to
+    raise as it is closed first fails to write, with another error.
+    """
+
+    def __init__(self, step: str) -> None:
+        super().__init__()
+        self.step = step
+
+    def write(self, text: str) -> int:
+        if self.step == "write":
+            raise SystemExit(0)
+        if self.step == "close":
+            raise DISK_ERROR
+        return super().write(text)
+
+    def flush(self) -> None:
+        if self.step == "flush":
+            raise SystemExit(0)
+
+    def close(self) -> None:
+        super().close()
+        if self.step == "close":
+            raise SystemExit(0)
+
+
+@pytest.mark.parametrize("step", ["write", "flush", "close"])
+@pytest.mark.parametrize(
+    "spoiled, healthy", [("stderr", "stdout"), ("stdout", "stderr")]
+)
+def test_failed_run_on_a_stream_that_exits(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    spoiled: str,
+    healthy: str,
+    step: str,
+) -> None:
+    """The run returns 1, and the healthy stream has the whole text once."""
+    inputs = bench.write(make_town())
+    device = Device()
+    # Python flushes a stream that nothing refers to, so this one is kept.
+    kept = stream_on(device)
+    exiting = ExitingStream(step)
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, healthy, kept)
+        patch.setattr(sys, spoiled, exiting)
+        patch.setattr(os, "fsync", failing_sync())
+        code = bench.run(inputs).code
+        delivered = device.taken.decode()
+    assert code == 1
+    assert delivered == f"{NO_MEMORY} {ROWS_READ}\n"
+    assert exiting.closed
+    assert bench.files() == {} and not bench.out_dir.exists()
+
+
+@pytest.mark.parametrize("step", ["write", "flush"])
+def test_result_on_a_stream_that_exits(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    """The three files are whole, but the run can't print its result."""
+    inputs = bench.write(make_town())
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", ExitingStream(step))
+        outcome = bench.run(inputs)
+    assert outcome == Outcome(1, "", KEPT)
+    assert_kept(bench, inputs, 3)
+
+
 class Device(io.RawIOBase):
     """What a stream writes to in the end. It can fail, or take too little."""
 
@@ -2230,17 +2300,29 @@ SPOILED = {
 def test_a_spoiled_stream_does_not_touch_the_other(
     monkeypatch: pytest.MonkeyPatch, spoiled: str, healthy: str, fault: str
 ) -> None:
-    """The healthy one has the whole text, flushed, exactly once."""
+    """The healthy one has the whole text, flushed, exactly once.
+
+    So has a spoiled one that fails once and then works. The script writes the
+    text once. The stream still holds it then, and delivers it as it is closed.
+    """
     text = f"{NO_MEMORY} {ROWS_READ}\nThe output folder may still be there."
     device = Device()
+    # Python flushes a stream that nothing refers to, so this one is kept.
+    kept = stream_on(device)
+    bad = None if fault == "missing" else SPOILED[fault]()
+    recovers = fault.endswith(" once")
     with monkeypatch.context() as patch:
-        patch.setattr(sys, healthy, stream_on(device))
+        patch.setattr(sys, healthy, kept)
         if fault == "missing":
             patch.delattr(sys, spoiled)
         else:
-            patch.setattr(sys, spoiled, SPOILED[fault]())
+            patch.setattr(sys, spoiled, bad)
         donor.print_failure(text)
-    assert device.taken.decode() == text + "\n"
+        delivered = device.taken.decode()
+        recovered = bad.buffer.raw.taken.decode() if recovers else None
+    assert delivered == text + "\n"
+    if recovers:
+        assert recovered == text + "\n"
 
 
 @pytest.mark.parametrize("failures", [1, math.inf])
@@ -2725,6 +2807,23 @@ def test_clean_up_names_what_it_could_not_remove(
         said = donor.remove_output(out_dir)
     assert said == f"The output folder {there}"
     assert sorted(os.listdir(out_dir)) == sorted(stuck)
+
+
+def test_clean_up_names_every_file_though_the_folder_is_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The system refuses to remove each file, but removes the folder.
+
+    The script goes by each answer alone, so it names all six.
+    """
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", Mock(side_effect=PermissionError()))
+        said = donor.remove_output(out_dir)
+    named = ", ".join(OUTPUT_NAMES)
+    assert said == f"The output folder may still hold {named}."
+    assert not os.path.lexists(out_dir)
 
 
 @pytest.mark.parametrize("found", [False, True])
