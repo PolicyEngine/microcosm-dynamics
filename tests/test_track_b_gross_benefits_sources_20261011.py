@@ -383,6 +383,9 @@ def test_every_manifest_capture_has_a_quoted_rule_or_registered_figure():
     from tests.test_track_b_gross_benefits import (
         WORKED_EXAMPLE_QUOTES as original_figures,
     )
+    from tests.test_track_b_gross_benefits_insured_at_death import (
+        STATUTE_AND_REGULATION,
+    )
     from tests.test_track_b_gross_benefits_registry import REGISTRY
 
     quoted = (
@@ -390,6 +393,7 @@ def test_every_manifest_capture_has_a_quoted_rule_or_registered_figure():
         | set(original_figures)
         | {source_id for source_id, _ in RULE_QUOTES}
         | {source_id for source_id, _ in REFERENCE_RULE_QUOTES}
+        | {source_id for source_id, _ in STATUTE_AND_REGULATION}
         | {example["capture_id"] for example in REGISTRY["examples"]}
     )
     assert quoted == {source["id"] for source in manifest()["sources"]}

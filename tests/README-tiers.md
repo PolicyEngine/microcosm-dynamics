@@ -22,16 +22,32 @@ beyond pytest's normal collection. Classification uses this precedence:
 6. `unit`: all remaining tests.
 
 `tier_counts.json` holds each test module's tier and its number of tests, one
-line for each module. A full-suite collection checks it. When you add, move or
-drop tests, run this from the repository root and commit the file:
+line for each module. When you add, move or drop tests, run this and commit the
+file:
 
 ```sh
 python scripts/count_test_tiers.py
 ```
 
-Two branches that change different modules change different lines, so they
-usually merge without a recount. If the lines are neighbors, Git reports a
-conflict: take either side, run the script again and commit what it writes.
+Run it where `populace-fit` isn't installed, as on CI. Four modules skip
+themselves there while pytest collects them. The script names them and leaves
+them out, and the policy test expects the file without them.
+
+The policy test compares the file with the whole suite. Collecting the suite
+doesn't check it; the test has to run:
+
+```sh
+python -m pytest tests -k test__given_collected_suite__then_tiers_match
+```
+
+Branches that change modules far apart in the list merge without a recount.
+Run the script again and commit what it writes in two cases:
+
+- **Git reports a conflict.** It does when the two branches change lines next
+  to each other. Adding or dropping the last module also changes the line
+  before it. Take either side first.
+- **The policy test fails after a merge.** If both branches add tests to the
+  same module, Git can merge without a conflict and leave a wrong number.
 
 ## Totals and one tier at a time
 

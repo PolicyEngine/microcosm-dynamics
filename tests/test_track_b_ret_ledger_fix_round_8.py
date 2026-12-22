@@ -333,6 +333,7 @@ def test_a_deemed_pia_keeps_a_known_cohorts_history_open():
         g.FamilyKind.SURVIVOR,
         F(0),
         F(0),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         eligibility_year=1990,
         widow_drc_savings_clause=False,
     )

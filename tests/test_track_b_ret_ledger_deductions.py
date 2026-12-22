@@ -307,7 +307,11 @@ def test_rs_02501_155_nh_partial_month_preserves_nh_deductions(excess):
 def test_readjusted_deductions_flow_to_r3_without_household_delay_credits():
     params = ssa_params()
     state = g.RecordState(
-        g.FamilyKind.SURVIVOR, F(1000), F(1500), eligibility_year=YEAR
+        g.FamilyKind.SURVIVOR,
+        F(1000),
+        F(1500),
+        insured_at_death=g.InsuredAtDeath.FULLY,
+        eligibility_year=YEAR,
     )
     members = (
         g.Beneficiary(

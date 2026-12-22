@@ -22,22 +22,28 @@ def test__given_collected_suite__then_tiers_match_policy_manifest(
         nodeid: markers for nodeid, markers in inventory if len(markers) != 1
     }
     assert not invalid, f"Tests without exactly one tier marker: {invalid}"
-    assert {markers[0] for _, markers in inventory} == set(tier_names)
 
-    actual: dict[str, Counter] = {}
+    counts: dict[str, Counter] = {}
     for nodeid, markers in inventory:
         module = nodeid.split("::")[0]
-        actual.setdefault(module, Counter())[markers[0]] += 1
+        counts.setdefault(module, Counter())[markers[0]] += 1
+    collected = {module: dict(count) for module, count in counts.items()}
     committed = manifest["modules"]
     drift = {
         module: {
-            "collected": dict(actual.get(module, {})),
-            "committed": committed.get(module, {}),
+            "collected": collected.get(module),
+            "committed": committed.get(module),
         }
-        for module in sorted(actual.keys() | committed.keys())
-        if dict(actual.get(module, {})) != committed.get(module, {})
+        for module in sorted(collected.keys() | committed.keys())
+        if module not in collected
+        or collected[module] != committed.get(module)
     }
-    assert not drift, f"Run scripts/count_test_tiers.py: {drift}"
+    assert not drift, (
+        "If you meant to add, move or drop these tests, run "
+        "scripts/count_test_tiers.py where populace-fit isn't installed, "
+        f"as on CI: {drift}"
+    )
+    assert {markers[0] for _, markers in inventory} == set(tier_names)
 
     replay_module = "replay_amendment11" + "_no_movement.py"
     replay_markers = {

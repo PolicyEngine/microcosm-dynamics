@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "generated_utc": "2026-12-16T02:56:54.522984+00:00",
+  "generated_utc": "2026-12-22T18:03:32.271725+00:00",
   "rulespec_us_commit": "fe62a527af2315170d653c413345e27834a5d221",
   "rulespec_module_sha256": "502268310fe317b035772003201f91a2006fab334630e90ead5b2cc591433048",
-  "parameters_sha256": "3ea336e9d93dccc4ecf4eec86bce5b103f8cb13c3678a55fd155d890263ef948",
+  "parameters_sha256": "def7dcca3fc4ede55e8bb881f728540ec6ac0ad2ce04c6d9c6b650a1f13130f4",
   "generator_sha256": "bbf19c1f7fc6264d96d79abfc50fac47124ed676569458d0c968d7b984f46901",
   "generated_test_sha256": "f8387c71dc03e57575ed9990c9fc84fc1692590b1d5f4345124747b1274b3ee3",
   "generated_case_count": 251,
@@ -12,7 +12,7 @@
   "engine_commit": "ffd8213271947b0189a9dd61a055c1e0e78908a0",
   "engine_executable": "axiom-rules-engine",
   "engine_sha256": "674ca6e70afdccb59c3d6847933bc24b4590105e49db54790f2dcd0bdbbe32d7",
-  "axiom_encode_commit": "6bb247e2b11ded4e50c7004aa87199eb2273a576",
+  "axiom_encode_commit": "c08cb0c0b68eb898cc74f3ca596e019d4effcab1",
   "rulespec_toolchain_engine_commit": "89571cc2a938707fd60a5489b951135345697296",
   "toolchain_note": "The pinned engine ffd8213271947b0189a9dd61a055c1e0e78908a0 predates the engine commit 89571cc2a938707fd60a5489b951135345697296 pinned by rulespec-us. Agreement is diagnostic only.",
   "credential_environment_removed": true,
@@ -24,10 +24,10 @@
   ],
   "validator_result": {
     "return_code": 0,
-    "stdout": "{\n  \"file\": \"/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-20261106/.build/ssi1-rulespec-w9a7kvs1/us/statutes/42/1382f/a.yaml\",\n  \"ci_pass\": true,\n  \"scores\": {\n    \"rulespec_reviewer\": null,\n    \"formula_reviewer\": null,\n    \"parameter_reviewer\": null,\n    \"integration_reviewer\": null\n  },\n  \"oracle_scores\": null,\n  \"oracle_passed\": null,\n  \"oracle_issues\": null,\n  \"oracle_coverage\": null,\n  \"all_passed\": true,\n  \"errors\": [],\n  \"duration_ms\": 11107\n}\n",
+    "stdout": "{\n  \"file\": \"/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-review-20261222/.build/ssi1-rulespec-w8estkkg/us/statutes/42/1382f/a.yaml\",\n  \"ci_pass\": true,\n  \"scores\": {\n    \"rulespec_reviewer\": null,\n    \"formula_reviewer\": null,\n    \"parameter_reviewer\": null,\n    \"integration_reviewer\": null\n  },\n  \"oracle_scores\": null,\n  \"oracle_passed\": null,\n  \"oracle_issues\": null,\n  \"oracle_coverage\": null,\n  \"all_passed\": true,\n  \"errors\": [],\n  \"duration_ms\": 4670\n}\n",
     "stderr": "",
     "json": {
-      "file": "/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-20261106/.build/ssi1-rulespec-w9a7kvs1/us/statutes/42/1382f/a.yaml",
+      "file": "/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-review-20261222/.build/ssi1-rulespec-w8estkkg/us/statutes/42/1382f/a.yaml",
       "ci_pass": true,
       "scores": {
         "rulespec_reviewer": null,
@@ -41,15 +41,15 @@
       "oracle_coverage": null,
       "all_passed": true,
       "errors": [],
-      "duration_ms": 11107
+      "duration_ms": 4670
     }
   },
   "negative_control_result": {
     "return_code": 1,
-    "stdout": "{\n  \"file\": \"/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-20261106/.build/ssi1-rulespec-w9a7kvs1/us/statutes/42/1382f/a.yaml\",\n  \"ci_pass\": false,\n  \"scores\": {\n    \"rulespec_reviewer\": null,\n    \"formula_reviewer\": null,\n    \"parameter_reviewer\": null,\n    \"integration_reviewer\": null\n  },\n  \"oracle_scores\": null,\n  \"oracle_passed\": null,\n  \"oracle_issues\": null,\n  \"oracle_coverage\": null,\n  \"all_passed\": false,\n  \"errors\": [\n    \"ci: Test case `INVENTED_carryover` output `us:statutes/42/1382f/a#amount_after_subsection_a_increase` expected integer 1332, got decimal 1320.\"\n  ],\n  \"duration_ms\": 2184\n}\n",
+    "stdout": "{\n  \"file\": \"/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-review-20261222/.build/ssi1-rulespec-w8estkkg/us/statutes/42/1382f/a.yaml\",\n  \"ci_pass\": false,\n  \"scores\": {\n    \"rulespec_reviewer\": null,\n    \"formula_reviewer\": null,\n    \"parameter_reviewer\": null,\n    \"integration_reviewer\": null\n  },\n  \"oracle_scores\": null,\n  \"oracle_passed\": null,\n  \"oracle_issues\": null,\n  \"oracle_coverage\": null,\n  \"all_passed\": false,\n  \"errors\": [\n    \"ci: Test case `INVENTED_carryover` output `us:statutes/42/1382f/a#amount_after_subsection_a_increase` expected integer 1332, got decimal 1320.\"\n  ],\n  \"duration_ms\": 856\n}\n",
     "stderr": "",
     "json": {
-      "file": "/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-20261106/.build/ssi1-rulespec-w9a7kvs1/us/statutes/42/1382f/a.yaml",
+      "file": "/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-review-20261222/.build/ssi1-rulespec-w8estkkg/us/statutes/42/1382f/a.yaml",
       "ci_pass": false,
       "scores": {
         "rulespec_reviewer": null,
@@ -65,7 +65,7 @@
       "errors": [
         "ci: Test case `INVENTED_carryover` output `us:statutes/42/1382f/a#amount_after_subsection_a_increase` expected integer 1332, got decimal 1320."
       ],
-      "duration_ms": 2184
+      "duration_ms": 856
     },
     "case_name": "INVENTED_carryover",
     "generated_test_sha256": "65d0212bb113f256ec60b04e0658e778daf753b2db6479a29247838ddf1466b1",
@@ -75,10 +75,10 @@
   },
   "documented_difference_result": {
     "return_code": 1,
-    "stdout": "{\n  \"file\": \"/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-20261106/.build/ssi1-rulespec-w9a7kvs1/us/statutes/42/1382f/a.yaml\",\n  \"ci_pass\": false,\n  \"scores\": {\n    \"rulespec_reviewer\": null,\n    \"formula_reviewer\": null,\n    \"parameter_reviewer\": null,\n    \"integration_reviewer\": null\n  },\n  \"oracle_scores\": null,\n  \"oracle_passed\": null,\n  \"oracle_issues\": null,\n  \"oracle_coverage\": null,\n  \"all_passed\": false,\n  \"errors\": [\n    \"ci: Test case `INVENTED_zero_wage_positive_cpi` output `us:statutes/42/1382f/a#amount_after_subsection_a_increase` expected integer 1200, got decimal 1224.\"\n  ],\n  \"duration_ms\": 2871\n}\n",
+    "stdout": "{\n  \"file\": \"/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-review-20261222/.build/ssi1-rulespec-w8estkkg/us/statutes/42/1382f/a.yaml\",\n  \"ci_pass\": false,\n  \"scores\": {\n    \"rulespec_reviewer\": null,\n    \"formula_reviewer\": null,\n    \"parameter_reviewer\": null,\n    \"integration_reviewer\": null\n  },\n  \"oracle_scores\": null,\n  \"oracle_passed\": null,\n  \"oracle_issues\": null,\n  \"oracle_coverage\": null,\n  \"all_passed\": false,\n  \"errors\": [\n    \"ci: Test case `INVENTED_zero_wage_positive_cpi` output `us:statutes/42/1382f/a#amount_after_subsection_a_increase` expected integer 1200, got decimal 1224.\"\n  ],\n  \"duration_ms\": 851\n}\n",
     "stderr": "",
     "json": {
-      "file": "/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-20261106/.build/ssi1-rulespec-w9a7kvs1/us/statutes/42/1382f/a.yaml",
+      "file": "/Users/maxghenis/PolicyEngine/_clones/mdyn-ir-ssi1-review-20261222/.build/ssi1-rulespec-w8estkkg/us/statutes/42/1382f/a.yaml",
       "ci_pass": false,
       "scores": {
         "rulespec_reviewer": null,
@@ -94,7 +94,7 @@
       "errors": [
         "ci: Test case `INVENTED_zero_wage_positive_cpi` output `us:statutes/42/1382f/a#amount_after_subsection_a_increase` expected integer 1200, got decimal 1224."
       ],
-      "duration_ms": 2871
+      "duration_ms": 851
     },
     "case_name": "INVENTED_zero_wage_positive_cpi",
     "generated_test_sha256": "f36b1bf0570e5ef10812aad547a5eb61da5e3e6d2da08df71214106eed90b89c",
