@@ -732,6 +732,46 @@ def test_annual_cap_by_year():
     assert [row.weighted_taxable_payroll for row in annual] == [1, 2]
 
 
+def test_annual_missing_parameters_empty_mapping():
+    source = person([component(2, "covered_wage")], year=2030)
+    with pytest.raises(PayrollInputError, match=r"\b2030\b"):
+        build_annual_payroll([source], {})
+
+
+def test_annual_missing_parameters_before_computation(monkeypatch):
+    first = person([component(2, "covered_wage")], year=2030)
+    people = [first, replace(first, year=2031)]
+    compute = Mock(wraps=compute_person_year)
+    monkeypatch.setattr(
+        "populace_dynamics.covered_payroll.compute_person_year", compute
+    )
+    with pytest.raises(PayrollInputError) as exc:
+        build_annual_payroll(people, {2030: invented_parameters()})
+    assert str(exc.value) == "missing parameters for years [2031]"
+    compute.assert_not_called()
+
+
+def test_annual_missing_parameters_lists_each_year_once_in_order():
+    wages = [component(2, "covered_wage")]
+    people = [
+        person(wages, person_id="INVENTED first", year=2032),
+        person(wages, person_id="INVENTED second", year=2031),
+        person(wages, person_id="INVENTED third", year=2032),
+    ]
+    with pytest.raises(PayrollInputError) as exc:
+        build_annual_payroll(people, {})
+    assert str(exc.value) == "missing parameters for years [2031, 2032]"
+
+
+def test_annual_duplicate_person_year_before_missing_parameters():
+    # Put the INVENTED year with no parameters first.
+    duplicate = person([component(2, "covered_wage")], year=2030)
+    people = [replace(duplicate, year=2031), duplicate, duplicate]
+    with pytest.raises(PayrollInputError) as exc:
+        build_annual_payroll(people, {2030: invented_parameters()})
+    assert str(exc.value) == "duplicate person-year"
+
+
 def test_annual_self_employment_only():
     # INVENTED: 1/2 * 40000 * 1/10 * 3/2 = 3000 contribution cents.
     source = person(

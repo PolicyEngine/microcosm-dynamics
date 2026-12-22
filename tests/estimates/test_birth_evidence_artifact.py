@@ -103,7 +103,9 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/engine/entrant_schedule.py"),
         Path("src/populace_dynamics/engine/entrant_domains.py"),
         Path("src/populace_dynamics/open_population/__init__.py"),
+        Path("src/populace_dynamics/open_population/newborn.py"),
         Path("src/populace_dynamics/open_population/errors.py"),
+        Path("src/populace_dynamics/open_population/live_fertility.py"),
         Path("src/populace_dynamics/open_population/events.py"),
         Path("src/populace_dynamics/open_population/exits.py"),
         Path("src/populace_dynamics/open_population/exit_law.py"),
@@ -113,8 +115,10 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/open_population/schedule.py"),
         Path("src/populace_dynamics/open_population/inflow_controls.py"),
         Path("src/populace_dynamics/open_population/harness.py"),
+        Path("src/populace_dynamics/open_population/alignment.py"),
         Path("src/populace_dynamics/open_population/gates.py"),
         Path("src/populace_dynamics/open_population/streams.py"),
+        Path("src/populace_dynamics/open_population/relational.py"),
         Path("src/populace_dynamics/open_population/conventions.py"),
         Path("src/populace_dynamics/engine/accounting_history.py"),
         Path("src/populace_dynamics/person_identity.py"),
@@ -160,7 +164,13 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/uniform_cut_track_u/runner.py"),
         Path("src/populace_dynamics/ss/statutory_aime.py"),
         Path("src/populace_dynamics/ss/statutory_delayed_credit.py"),
+        Path("src/populace_dynamics/starting_stock/__init__.py"),
+        Path("src/populace_dynamics/starting_stock/_numbers.py"),
+        Path("src/populace_dynamics/starting_stock/claim_age.py"),
+        Path("src/populace_dynamics/starting_stock/limits.py"),
+        Path("src/populace_dynamics/starting_stock/pia.py"),
         Path("src/populace_dynamics/trust_fund_accounts.py"),
+        Path("src/populace_dynamics/trust_fund_summary.py"),
         Path("src/populace_dynamics/min_benefit_track_m/__init__.py"),
         Path("src/populace_dynamics/min_benefit_track_m/coverage.py"),
         Path("src/populace_dynamics/min_benefit_track_m/policy.py"),
@@ -242,6 +252,11 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/bridge/invented_population.py"),
         Path("src/populace_dynamics/bridge/population.py"),
         Path("src/populace_dynamics/bridge/population_summary.py"),
+        Path("src/populace_dynamics/frame_start/__init__.py"),
+        Path("src/populace_dynamics/frame_start/columns.py"),
+        Path("src/populace_dynamics/frame_start/invented.py"),
+        Path("src/populace_dynamics/frame_start/pin.py"),
+        Path("src/populace_dynamics/frame_start/reader.py"),
         Path("src/populace_dynamics/data/epuf.py"),
         Path("src/populace_dynamics/harness/epuf_operator.py"),
         Path("src/populace_dynamics/harness/epuf_cells.py"),
@@ -285,6 +300,11 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         # nothing in the historical projection imports them.
         Path("src/populace_dynamics/data/psid_income_wealth.py"),
         Path("src/populace_dynamics/data/psid_income_wealth_registry.py"),
+        Path("src/populace_dynamics/data/psid_setup_verifier.py"),
+        Path("src/populace_dynamics/data/psid_work_hours.py"),
+        Path("src/populace_dynamics/data/psid_work_hours_registry.py"),
+        Path("src/populace_dynamics/data/psid_worker_status.py"),
+        Path("src/populace_dynamics/data/psid_worker_status_registry.py"),
         # The income-and-resources aggregate-table readers (D4) are opt-in
         # source readers; nothing in the historical projection imports them.
         Path("src/populace_dynamics/income_resources/__init__.py"),
@@ -587,6 +607,18 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "the opt-in PolicyEngine-US bridge became reachable from the "
         f"birth-evidence reducer: {sorted(bridge_modules & reachable)}"
     )
+    frame_start_modules = {
+        "populace_dynamics.frame_start",
+        "populace_dynamics.frame_start.columns",
+        "populace_dynamics.frame_start.invented",
+        "populace_dynamics.frame_start.pin",
+        "populace_dynamics.frame_start.reader",
+    }
+    assert frame_start_modules.issubset(module_paths)
+    assert frame_start_modules.isdisjoint(reachable), (
+        "the opt-in frame reader became reachable from the birth-evidence "
+        f"reducer: {sorted(frame_start_modules & reachable)}"
+    )
     epuf_modules = {
         "populace_dynamics.data.epuf",
         "populace_dynamics.harness.epuf_operator",
@@ -603,6 +635,18 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "the opt-in EPUF modules became reachable from the birth-evidence "
         f"reducer: {sorted(epuf_modules & reachable)}"
     )
+    starting_stock_modules = {
+        "populace_dynamics.starting_stock",
+        "populace_dynamics.starting_stock._numbers",
+        "populace_dynamics.starting_stock.claim_age",
+        "populace_dynamics.starting_stock.limits",
+        "populace_dynamics.starting_stock.pia",
+    }
+    assert starting_stock_modules.issubset(module_paths)
+    assert starting_stock_modules.isdisjoint(reachable), (
+        "the opt-in starting-stock modules became reachable from the "
+        f"birth-evidence reducer: {sorted(starting_stock_modules & reachable)}"
+    )
     income_wealth_modules = {
         "populace_dynamics.data.psid_income_wealth",
         "populace_dynamics.data.psid_income_wealth_registry",
@@ -612,6 +656,19 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "the opt-in PSID income and wealth readers became reachable from "
         "the birth-evidence reducer: "
         f"{sorted(income_wealth_modules & reachable)}"
+    )
+    hours_worker_status_modules = {
+        "populace_dynamics.data.psid_setup_verifier",
+        "populace_dynamics.data.psid_work_hours",
+        "populace_dynamics.data.psid_work_hours_registry",
+        "populace_dynamics.data.psid_worker_status",
+        "populace_dynamics.data.psid_worker_status_registry",
+    }
+    assert hours_worker_status_modules.issubset(module_paths)
+    assert hours_worker_status_modules.isdisjoint(reachable), (
+        "the opt-in PSID hours and worker-status readers became "
+        "reachable from the birth-evidence reducer: "
+        f"{sorted(hours_worker_status_modules & reachable)}"
     )
     aggregate_table_modules = {
         "populace_dynamics.income_resources",
@@ -840,6 +897,11 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
     assert "populace_dynamics.trust_fund_accounts" in module_paths
     assert "populace_dynamics.trust_fund_accounts" not in reachable, (
         "the opt-in F4 trust-fund-accounts module became reachable "
+        "from the birth-evidence reducer"
+    )
+    assert "populace_dynamics.trust_fund_summary" in module_paths
+    assert "populace_dynamics.trust_fund_summary" not in reachable, (
+        "the opt-in F4 trust-fund-summary module became reachable "
         "from the birth-evidence reducer"
     )
     statutory_ss_modules = {

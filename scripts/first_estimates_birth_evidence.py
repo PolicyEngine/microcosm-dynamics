@@ -181,7 +181,9 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/engine/entrant_domains.py"),
     # OP1 wraps the sealed loop through an explicit opt-in package.
     Path("src/populace_dynamics/open_population/__init__.py"),
+    Path("src/populace_dynamics/open_population/newborn.py"),
     Path("src/populace_dynamics/open_population/errors.py"),
+    Path("src/populace_dynamics/open_population/live_fertility.py"),
     Path("src/populace_dynamics/open_population/events.py"),
     Path("src/populace_dynamics/open_population/exits.py"),
     Path("src/populace_dynamics/open_population/exit_law.py"),
@@ -191,8 +193,10 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/open_population/schedule.py"),
     Path("src/populace_dynamics/open_population/inflow_controls.py"),
     Path("src/populace_dynamics/open_population/harness.py"),
+    Path("src/populace_dynamics/open_population/alignment.py"),
     Path("src/populace_dynamics/open_population/gates.py"),
     Path("src/populace_dynamics/open_population/streams.py"),
+    Path("src/populace_dynamics/open_population/relational.py"),
     Path("src/populace_dynamics/open_population/conventions.py"),
     # The opt-in accounting-history validator is likewise unreachable.
     Path("src/populace_dynamics/engine/accounting_history.py"),
@@ -275,9 +279,20 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # beside the sealed ss.benefits and leaves its 48-month cap unchanged;
     # the historical ledger never imports the new convention selector.
     Path("src/populace_dynamics/ss/statutory_delayed_credit.py"),
+    # The opt-in starting-stock package (T7) holds pure functions for the
+    # PIA behind a benefit in payment; nothing in the historical projection
+    # imports it.
+    Path("src/populace_dynamics/starting_stock/__init__.py"),
+    Path("src/populace_dynamics/starting_stock/_numbers.py"),
+    Path("src/populace_dynamics/starting_stock/claim_age.py"),
+    Path("src/populace_dynamics/starting_stock/limits.py"),
+    Path("src/populace_dynamics/starting_stock/pia.py"),
     # The opt-in F4 trust-fund-accounts module is outside the
     # historical projection; nothing historical imports it.
     Path("src/populace_dynamics/trust_fund_accounts.py"),
+    # The opt-in F4 trust-fund-summary module measures those accounts;
+    # nothing historical imports it.
+    Path("src/populace_dynamics/trust_fund_summary.py"),
     # The opt-in Track M layer (DynaSim exercise 4, the minimum benefit)
     # calls the oracle but is never imported by the historical reducer;
     # the transitive reachability test guards it.
@@ -397,6 +412,13 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/bridge/invented_population.py"),
     Path("src/populace_dynamics/bridge/population.py"),
     Path("src/populace_dynamics/bridge/population_summary.py"),
+    # The opt-in frame reader (T1) reads the frame that later projections
+    # start from; nothing in the historical projection imports it.
+    Path("src/populace_dynamics/frame_start/__init__.py"),
+    Path("src/populace_dynamics/frame_start/columns.py"),
+    Path("src/populace_dynamics/frame_start/invented.py"),
+    Path("src/populace_dynamics/frame_start/pin.py"),
+    Path("src/populace_dynamics/frame_start/reader.py"),
     # The opt-in EPUF reader, measurement operator, cell statistics, gate
     # algebra and scoring path (the proposed EPUF gate) read SSA's public
     # earnings file after the fact; nothing historical imports them.
@@ -454,6 +476,14 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # nothing in the historical projection imports them.
     Path("src/populace_dynamics/data/psid_income_wealth.py"),
     Path("src/populace_dynamics/data/psid_income_wealth_registry.py"),
+    # The PSID hours and worker-status readers (T3) and their setup
+    # verifier are opt-in source readers; nothing in the historical
+    # projection imports them.
+    Path("src/populace_dynamics/data/psid_setup_verifier.py"),
+    Path("src/populace_dynamics/data/psid_work_hours.py"),
+    Path("src/populace_dynamics/data/psid_work_hours_registry.py"),
+    Path("src/populace_dynamics/data/psid_worker_status.py"),
+    Path("src/populace_dynamics/data/psid_worker_status_registry.py"),
     # The income-and-resources aggregate-table readers (D4) are opt-in
     # source readers; nothing in the historical projection imports them.
     Path("src/populace_dynamics/income_resources/__init__.py"),
