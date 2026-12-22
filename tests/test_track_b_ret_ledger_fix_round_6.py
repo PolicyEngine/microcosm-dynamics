@@ -53,8 +53,8 @@ RIB_UNSETTLING_REASONS = frozenset(
         UR.ADMINISTRATIVE_FINALITY,
     }
 )
-# A record can't defer missing insured status at death: G refuses it as
-# an input error (test_missing_status_cannot_be_deferred). The tests that
+# G raises InvalidFamilyInput if the caller puts missing insured status in
+# deferred_refusal (test_missing_status_cannot_be_deferred). The tests that
 # take every reason take every other one.
 DEFERRABLE_REASONS = tuple(
     reason

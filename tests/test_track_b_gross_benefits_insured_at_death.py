@@ -134,12 +134,19 @@ def test_full_insurance_required(route, built, status, role, amount):
 @pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
 @pytest.mark.parametrize("role", [g.Role.CHILD, g.Role.MOTHER_FATHER])
 def test_either_status_suffices(route, built, role):
-    members = [g.Beneficiary("claimant", role)]
+    """A caregiver needs an entitled child (20 CFR 404.339(e), .340(e))."""
+    members = [g.Beneficiary("child", g.Role.CHILD)]
+    if role is g.Role.MOTHER_FATHER:
+        members.append(g.Beneficiary("caregiver", role))
     results = [
         _family(_outcome(route, _state(status, built), members))
         for status in (FULLY, CURRENTLY_ONLY, None)
     ]
-    assert results[0].record_total == 750
+    assert {
+        row.beneficiary_id: row.auxiliary_payable
+        for row in results[0].by_id().values()
+    } == {member.beneficiary_id: 750 for member in members}
+    assert results[0].record_total == 750 * len(members)
     assert results[0] == results[1] == results[2]
 
 
@@ -804,6 +811,52 @@ def test_ret_status_conflict_across_an_omitted_status(built, first, last):
     }
     with pytest.raises(g.InvalidFamilyInput, match="insured_at_death differs"):
         _ret([child], contexts)
+
+
+@pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
+@pytest.mark.parametrize(
+    "months", [(1, 2), (2, 1)], ids=["in_order", "reversed"]
+)
+@pytest.mark.parametrize("status", [CURRENTLY_ONLY, FULLY])
+def test_ret_keeps_a_declared_status_past_an_omitted_one(
+    built, months, status
+):
+    """January declares a status, February omits it and March, the widow's
+    month, has no G context. RET applies January's status to March whichever
+    context the caller lists first.
+    """
+    rates = (750, 750, *(0,) * 10)
+    people = [
+        r.RETBeneficiary(
+            "c",
+            (r.BenefitType.CHILD,) * 12,
+            frozenset({1, 2}),
+            rates,
+            rates,
+        ),
+        _ret_person(
+            "w", r.BenefitType.WIDOW, 1000, 1000, month=3, fra_month=0
+        ),
+    ]
+    declared = {1: status, 2: None}
+    contexts = {
+        month: _context(
+            _state(declared[month], built),
+            [g.Beneficiary("c", g.Role.CHILD)],
+        )
+        for month in months
+    }
+    if status is CURRENTLY_ONLY:
+        with pytest.raises(
+            g.InvalidFamilyInput, match="widow requires a fully insured"
+        ):
+            _ret(people, contexts)
+    else:
+        assert _paid(_ret(people, contexts)) == [
+            (1, "c", 750),
+            (2, "c", 750),
+            (3, "w", 1000),
+        ]
 
 
 @pytest.mark.parametrize("built", [False, True], ids=["direct", "built"])
