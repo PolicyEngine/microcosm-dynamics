@@ -31,10 +31,12 @@ python scripts/count_test_tiers.py
 
 Run it where `populace-fit` isn't installed, as on CI. Four modules skip
 themselves there while pytest collects them. The script names them and leaves
-them out, and the policy test expects the file without them.
+them out, and the policy test expects the file without them. Where the package
+is installed, the script stops before it writes; `--totals` still works.
 
 The policy test compares the file with the whole suite. Collecting the suite
-doesn't check it; the test has to run:
+doesn't check it; the test has to run, also where `populace-fit` isn't
+installed:
 
 ```sh
 python -m pytest tests -k test__given_collected_suite__then_tiers_match
