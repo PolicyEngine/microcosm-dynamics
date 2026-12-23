@@ -271,6 +271,7 @@
     "tests/test_build_amendment12_tier2_targeted_sweeps.py": {"artifact": 22},
     "tests/test_build_amendment13_tier2_repairs.py": {"artifact": 75},
     "tests/test_build_covered_earnings_source_identity_evidence.py": {"artifact": 19},
+    "tests/test_build_gate_h1_donor_file.py": {"unit": 889},
     "tests/test_build_historical_coverage_rule_specs_unit.py": {"unit": 53},
     "tests/test_build_psid_questionnaire_corpus_authority_registration_unit.py": {"unit": 12},
     "tests/test_build_ssa_covered_earnings_calibration_targets.py": {"artifact": 28},
