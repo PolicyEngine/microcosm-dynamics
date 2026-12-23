@@ -281,8 +281,8 @@ def _survivor_and_two_children(
     """A survivor and two children with a $750 share each, on a $1,000 PIA.
 
     ``child`` and ``own`` are one child's and the survivor's own excess.
-    ``estimate`` is the child's estimated excess, zero unless given, so a
-    loss from actual earnings alone still needs the family facts.
+    ``estimate`` is the child's estimated excess. It is zero unless given,
+    so that the loss can come from actual earnings alone.
     If a surviving divorced caregiver has no deduction of their own, G
     raises them from $715 to $750 when that child loses the whole $750, and
     refuses after a partial loss. A caregiver with a deduction keeps the
