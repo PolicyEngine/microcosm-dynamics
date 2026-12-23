@@ -43,6 +43,7 @@ from populace_dynamics.group_breakdowns import (
 from populace_dynamics.group_breakdowns import (
     compared_run as cr,
 )
+from populace_dynamics.scenario_benefits import COLAReform
 from populace_dynamics.uniform_cut_track_u import runner
 
 SEED = 319027073
@@ -54,6 +55,9 @@ FIRST = 0
 # Report dates and earnings window from the registration.
 START, WAVE, END = 2010, 2011, 2030
 FIRST_AGE, INDEX_AGE, LAST_AGE = 22, 60, 62
+WINDOW = LAST_AGE - FIRST_AGE + 1
+# Tables use percentages and counts rounded to the nearest 50.
+PERCENT, ROUND_TO = 100, 50
 
 
 def random_stream(number):
@@ -98,16 +102,7 @@ def checked_document(results, register):
 
 def test_projection_copies_and_new_fifths(projected, register):
     config, parent, replay, pop = projected
-    settings = copy.deepcopy(cr.SETTINGS[replay.exercise])
-    if replay.exercise == "cola":
-        settings["model"] = dict(
-            start_year=cr.REGISTERED_ROWS[
-                "R0"
-            ].first_reduced_determination_year,
-            rate=config.annual_reduction,
-        )
-    else:
-        settings["model"] = dict(settings["report"])
+    settings = cr.SETTINGS[replay.exercise]
     cr.check_policy(settings, config)
     assert pop.frame.age.eq(END - pop.frame.birth_year).all()
     results = cr.tabulate(pop, settings, register)
@@ -120,6 +115,19 @@ def test_projection_copies_and_new_fifths(projected, register):
     document = checked_document(results, register)
     assert set(document["tables"]) == {cr.FIG2, cr.FIG3}
     assert parent["rows"].keys() == replay.benefit_rows.keys()
+    assert "timing" not in document
+    for table in document["tables"].values():
+        note = table["timing"]
+        assert (
+            f"Our {config.reference_year} is the year in which benefits are "
+            f'paid. The report says only "{END}".'
+        ) in note
+        if replay.exercise == "cola":
+            assert (
+                "year of determination, ours starts one year earlier." in note
+            )
+        else:
+            assert "Ours first rises for people turning 62" in note
     assert all(b.copied == (b.table == cr.FIG2) for b in results.blocks)
 
 
@@ -148,7 +156,6 @@ def test_projection_reader(projected, inputs, register, monkeypatch):
     config, parent, replay, pop = projected
     settings = cr.SETTINGS[replay.exercise]
     # Stand in for the registered file, sidecar, specification and loaders.
-    monkeypatch.setattr(cli.cr, "check_policy", lambda *a: None)
     monkeypatch.setattr(legacy, "_check_specification", lambda *a: None)
     monkeypatch.setattr(common, "assert_sha256", lambda *a: None)
     monkeypatch.setattr(legacy, "_parent", lambda test: (parent, {}, None))
@@ -180,6 +187,14 @@ def test_projection_reader(projected, inputs, register, monkeypatch):
         lambda name: None,
     )
     assert results.frame.equals(pop.frame)
+    wrong = copy.deepcopy(parent)
+    wrong["rows"].pop(settings["row"])
+    monkeypatch.setattr(legacy, "_parent", lambda test: (wrong, {}, None))
+    monkeypatch.setattr(
+        cr, "people", lambda *a, **kw: pytest.fail("attributes read")
+    )
+    with pytest.raises(common.ReproductionMismatch, match="reproduction"):
+        cli._projection(settings, state(), register, lambda name: None)
 
 
 @pytest.fixture(scope="module")
@@ -242,10 +257,19 @@ def poverty(cut, cut_inputs, inputs, register):
     return pop, results
 
 
-def test_poverty_both_tables(poverty, register):
+def test_poverty_both_tables(poverty, register, cut):
     pop, results = poverty
     doc = checked_document(results, register)
-    for table in (cr.T19, cr.T21):
+    frame = ut.tabulation_rows(cut.members, cut.adjusted)
+    pairs = ["stratum", "cluster"]
+    clusters = pd.MultiIndex.from_frame(cut.design[pairs].drop_duplicates())
+    assert "timing" not in doc
+    assert doc["people"] == "People is the count, to the nearest 50."
+    years = cut.members.income_year
+    for table, flag, statistic in (
+        (cr.T19, "poor_baseline", "poverty_rate_current_law"),
+        (cr.T21, "poor_reform", "poverty_rate_proposal"),
+    ):
         blocks = [
             b
             for b in results.blocks
@@ -254,7 +278,42 @@ def test_poverty_both_tables(poverty, register):
         # The registration identifies 15 copied and 21 new rows.
         assert sum(len(b.cells) for b in blocks if b.copied) == 15
         assert sum(len(b.cells) for b in blocks if not b.copied) == 21
-        assert table in doc["tables"]
+        entry = doc["tables"][table]
+        rate = cut_settings()["model"]["rate"] * PERCENT
+        assert entry["timing"] == (
+            "The report cuts benefits by 13 percent, beginning in 2004. "
+            f"We cut them by {rate:g} percent in one year for each person: "
+            "the year that their reported income is for. Those years run "
+            f"from {years.min()} to {years.max()}."
+        )
+        total = next(g for g in entry["groups"] if g["group"] == cr.TOTAL)
+        row = total["rows"][FIRST]
+
+        # The total is a weighted fraction. Sum the cluster residuals'
+        # sample variances times the number of clusters in each stratum.
+        def fraction(part, column=flag):
+            return np.average(part[column], weights=part.weight)
+
+        mean = fraction(frame)
+        residual = frame.weight * (frame[flag] - mean) / frame.weight.sum()
+        sums = frame.assign(z=residual).groupby(pairs).z.sum()
+        strata = sums.reindex(clusters, fill_value=FIRST).groupby(level=FIRST)
+        se = np.sqrt((strata.var() * strata.size()).sum())
+        # One observation per person, so families are the split units.
+        gaps = []
+        for seed in cut.result["tabulation"]["config"]["floor_seeds"]:
+            a, b = ut.split_panel_by_person(
+                frame, "family_unit_id", fraction=1 / HALVES, seed=seed
+            )
+            gaps.append(abs(fraction(a) - fraction(b)))
+        assert row["people"] == round(len(frame) / ROUND_TO) * ROUND_TO
+        assert row["results"] == {
+            statistic: {
+                "percent": round(PERCENT * mean, 1),
+                "design_se": round(PERCENT * se, 2),
+                "half_sample_gap": round(PERCENT * np.mean(gaps), 2),
+            }
+        }
     assert set(results.years) == set(pop.frame.income_year)
     assert {cr.COLLEGE, cr.BOUNDS, cr.ALL, cr.OWN_ONLY} <= {
         b.option for b in results.blocks
@@ -348,6 +407,11 @@ def test_option_by_number(minimum_parent, register):
         cr.Results(cr.SETTINGS["minimum_benefit"], blocks, None, {}), register
     )
     assert "is not equivalent" in report["receiving"]
+    income_year = cr.policy.SNAPSHOT_INCOME_YEAR
+    assert report["tables"][cr.T6]["timing"] == (
+        f"{income_year} incomes, three years before the table's "
+        f"{register.tables[cr.T6].period}"
+    )
     removed = cells.pop()
     with pytest.raises(common.GroupBreakdownRefusal):
         cr.minimum_blocks(document, register)
@@ -548,16 +612,57 @@ def test_blank_stops_before_preflight(monkeypatch, capsys):
     ]
 
 
-def test_start_year_order(monkeypatch):
-    # The two opening waves bracket the 2010 report start.
-    for year, word in (
-        (2009, "earlier"),
-        (START, "same year"),
-        (WAVE, "later"),
+def test_registered_policy_years():
+    settings = cr.SETTINGS["cola"]
+    row = cr.REGISTERED_ROWS["R0"]
+    config = projection.TrackAConfig()
+    cr.check_policy(settings, config)
+    year = row.first_reduced_determination_year
+    paid = COLAReform(
+        first_reduced_determination_year=year
+    ).first_reduced_payment_month
+    # R0 is determined a year before the report start and paid that January.
+    assert year + 1 == paid.year == START
+    assert cr.REGISTERED_ROWS["R1"].first_reduced_determination_year == START
+    assert row.tabulation_benefit_period == "calendar_year_payments"
+    note = cr.timing(settings)
+    assert (
+        f"is determined in {year}, takes effect in December {year} and is "
+        f"first paid in January {paid.year}. If the report means the year "
+        "of payment, ours starts in the same year. If it means the year of "
+        "determination, ours starts one year earlier."
+    ) in note
+    later = dict(settings, model=dict(settings["model"], start_year=WAVE))
+    assert "payment, ours starts two years later" in cr.timing(later)
+    assert "determination, ours starts one year later" in cr.timing(later)
+
+    settings = cr.SETTINGS["fra68"]
+    config = projection.FRA68Config()
+    cr.check_policy(settings, config)
+    schedule = cr.reform.SCHEDULES[config.row("F0").schedule_id]
+    start = cr.reform.FIRST_OPTION_YEAR
+    target = cr.reform.FINAL_YEAR_TURNING_62
+    months = schedule.months_by_year_turning_62
+    assert months[start] > cr.reform.BASE_FRA_MONTHS
+    assert months[target - 1] < months[target] == cr.reform.TARGET_FRA_MONTHS
+    assert f"turning 62 in {target}: the same year." in cr.timing(settings)
+    assert f"first rises for people turning 62 in {start}." in cr.timing(
+        settings
+    )
+    # F1 delays only the start, F2 advances only the target.
+    for name, first, last, start_gap, target_gap in (
+        ("F1", start + 1, target, "one year later", "the same year"),
+        ("F2", start, target - 1, "in the same year", "one year earlier"),
     ):
-        settings = copy.deepcopy(cr.SETTINGS["cola"])
-        settings["model"] = dict(settings["report"], start_year=year)
-        assert word in cr.timing(settings)
+        model = dict(settings["model"], start_year=first, target_year=last)
+        alternative = dict(settings, row=name, model=model)
+        cr.check_policy(alternative, config)
+        note = cr.timing(alternative)
+        assert f"turning 62 in {last}: {target_gap}." in note
+        assert f"ours starts {start_gap}." in note
+
+
+def test_cut_policy(monkeypatch):
     settings = cut_settings()
     monkeypatch.setattr(
         cr.rows, "specification_block", lambda: dict(cut=settings["report"])
@@ -658,15 +763,21 @@ def test_all_ages_keeps_main_and_zeros_gaps(inputs, monkeypatch):
         cr.lm, "report_average_indexed_earnings_22_62", inspect
     )
     all_ages = cr.averages(*args, cr.ALL, main=main)
-    assert all(
-        c.missing_spouse == cr.lm.MissingSpousePolicy.OWN_ONLY for c in calls
-    )
+    assert not calls
     assert main.shared.isna().equals(all_ages.shared.isna())
-    # One covered year, divided by the 41 ages in the report.
-    assert all_ages.loc[
-        all_ages.person_id == known, "shared"
-    ].item() == pytest.approx(
-        main.loc[main.person_id == known, "shared"].item() / 41
+    # One covered year. Ignore the spouse's following year in the gap.
+    careers, persons, params, _ = args
+    year = careers.year.min()
+    amounts = careers[careers.year == year].set_index("person_id").earnings
+    index = persons.birth_year.min() + INDEX_AGE
+    factor = params.nawi[index] / params.nawi[year]
+    shared = (amounts[known] + amounts[spouse]) / HALVES
+    target = all_ages.person_id == known
+    assert all_ages.shared[target].item() == pytest.approx(
+        shared * factor / WINDOW, rel=1e-12
+    )
+    assert all_ages.own[target].item() == pytest.approx(
+        amounts[known] * factor / WINDOW, rel=1e-12
     )
     assert spouse not in set(main.person_id)
 
@@ -685,8 +796,8 @@ def test_all_ages_extra_missing_index(inputs):
     )
     target = main.person_id == known
     assert main.shared[target].notna().all()
-    assert extended.shared[target].isna().all()
-    assert extended[cr.CASES[-1]][target].all()
+    assert extended.shared[target].notna().all()
+    assert not extended[cr.CASES[-1]][target].any()
 
 
 def test_separated_at_observation(inputs):
@@ -757,11 +868,11 @@ def test_secondary_suppression(register):
             ),
         )
         second = min((c for c in cells if c is not victim), key=lambda c: c.n)
-        assert cr.hide([block], sample) == {victim.key, second.key}
+        assert cr.hide([block], sample)[FIRST] == {victim.key, second.key}
         # More than half hidden closes the group.
         for cell in cells[: len(cells) // HALVES + 1]:
             cell.counts = victim.counts
-        assert cr.hide([block], sample) == {c.key for c in cells}
+        assert cr.hide([block], sample)[FIRST] == {c.key for c in cells}
 
 
 def test_alternative_differences(register):
@@ -778,7 +889,9 @@ def test_alternative_differences(register):
         row.mask[idx] = True
         row.counts = sample.counts(row.mask)
         marks = cr.suppress(cr.Results({}, [block, changed], sample, {}))
-        assert (cr.ALL in marks.dropped) == (FIRST < count < PEOPLE)
+        assert ((block.group, cr.ALL) in marks.dropped) == (
+            FIRST < count < PEOPLE
+        )
 
 
 def test_rank_rejects_reconstruction(register):
@@ -882,7 +995,7 @@ def test_both_poverty_columns_and_draw_minimum(register):
         cr.Counts(PEOPLE, FAMILIES),
         cr.Counts(PEOPLE, FAMILIES - 1),
     )
-    assert victim.key in cr.hide([other], sample)
+    assert victim.key in cr.hide([other], sample)[FIRST]
 
 
 def test_small_shares_and_few_fifths(register):
@@ -918,3 +1031,648 @@ def test_unexplained_missing_stops(inputs, monkeypatch):
     )
     with pytest.raises(common.GroupBreakdownRefusal):
         cr.averages(*args)
+
+
+@pytest.mark.skipif(
+    not os.environ.get("GITHUB_ACTIONS"), reason="runs on GitHub"
+)
+def test_cut_specification_on_github():
+    cut = cr.rows.specification_block()["cut"]
+    # Use a plain failure so assertion rewriting cannot show the settings.
+    if type(cut["rate"]) is not float or type(cut["start_year"]) is not int:
+        pytest.fail("unexpected cut specification types", pytrace=False)
+
+
+def test_cut_inputs_include_benefit_dates():
+    assert {"COLAs", "claiming ages"} <= cr.SETTINGS["uniform_cut"][
+        "inputs"
+    ].keys()
+
+
+def test_new_registration_required():
+    with pytest.raises(common.GroupBreakdownRefusal, match="registration"):
+        cli._binding(
+            cut_settings(),
+            dict(registration_pointer=POINTER),
+            state(),
+            DIGEST,
+            DIGEST,
+        )
+
+
+def test_changed_projection_policy(monkeypatch, register):
+    # The R1 determination date must not be accepted for R0.
+    settings = copy.deepcopy(cr.SETTINGS["cola"])
+    settings["model"]["start_year"] = cr.REGISTERED_ROWS[
+        "R1"
+    ].first_reduced_determination_year
+    monkeypatch.setattr(
+        legacy, "_check_specification", lambda *a: pytest.fail("policy passed")
+    )
+    with pytest.raises(common.GroupBreakdownRefusal, match="policy differs"):
+        cli._projection(settings, state(), register, lambda name: None)
+
+
+def test_wrong_income_digest(cut_inputs, monkeypatch):
+    parent = dict(
+        cohort_provenance=dict(input_frames_sha256=DIGEST),
+        registration_pointer=POINTER,
+        data_provenance=cr.gb.INVENTED,
+    )
+    monkeypatch.setattr(
+        uniform_cut,
+        "reexecute_track_u",
+        lambda *a, **kw: pytest.fail("replayed"),
+    )
+    with pytest.raises(common.GroupBreakdownRefusal, match="input digest"):
+        cr.checked_cut(cut_inputs, None, parent, cr.gb.INVENTED)
+
+
+def test_help(capsys):
+    assert cli.main(["--help"]) == 0
+    out, err = capsys.readouterr()
+    assert not err
+    assert "usage:" in out and "--test" in out and "--registered-commit" in out
+
+
+def test_final_check_before_write(monkeypatch, capsys):
+    monkeypatch.setitem(cr.SETTINGS, "uniform_cut", cut_settings())
+    monkeypatch.setattr(common, "preflight", lambda **kw: state())
+    # No main groups. Only the final coverage check can reject this file.
+    monkeypatch.setattr(
+        cli,
+        "_uniform_cut",
+        lambda settings, *a: (
+            cr.Results(settings, [], None, {}, (START,)),
+            {},
+        ),
+    )
+    monkeypatch.setattr(
+        common, "write_artifact_pair", lambda **kw: pytest.fail("wrote")
+    )
+    assert cli.main(command("uniform_cut")) == 1
+    assert capsys.readouterr().err.split() == [
+        "disclosure",
+        "GroupBreakdownRefusal",
+    ]
+
+
+def test_interrupted_write(poverty, monkeypatch, capsys, tmp_path):
+    _, results = poverty
+    run = state()
+    run.output_path = tmp_path / run.output_path
+    monkeypatch.setitem(cr.SETTINGS, "uniform_cut", cut_settings())
+    monkeypatch.setattr(common, "preflight", lambda **kw: run)
+    monkeypatch.setattr(cli, "_uniform_cut", lambda *a: (results, {}))
+    original = Path.open
+
+    def interrupt(path, *args, **kwargs):
+        if path == run.output_path.with_suffix(".env.json"):
+            raise KeyboardInterrupt(DIGEST)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", interrupt)
+    # Shell exit for SIGINT.
+    assert cli.main(command("uniform_cut")) == 130
+    out, err = capsys.readouterr()
+    assert err.split() == ["write", "KeyboardInterrupt"]
+    assert DIGEST not in out + err
+    assert not list(tmp_path.iterdir())
+
+
+def test_projection_career_cutoff(inputs):
+    data, raw = inputs
+    rng = random_stream(16)
+    cohort = data.cohort
+    person = rng.choice(list(cohort.careers))
+    careers = dict(cohort.careers)
+    careers[person] = {
+        **careers[person],
+        START: rng.random(),
+        WAVE: rng.random(),
+    }
+    extended = replace(data, cohort=replace(cohort, careers=careers))
+    replay = SimpleNamespace(
+        exercise="cola",
+        benefit_rows={"R0": cohort.persons},
+        result={"rows": {"R0": {"tabulation": {}}}},
+    )
+    pop = cr.people(
+        replay, extended, config=projection.TrackAConfig(), raw_inputs=raw
+    )
+    assert pop.careers.year.max() == START
+
+
+def test_future_spouse_record(inputs):
+    # The 1936 cohort's income year is at age 67. A spouse seen only
+    # later has no record as of that income year, so own pay counts in full.
+    args, person, spouse = example_careers(inputs[0].params)
+    careers, persons, params, marriages = args
+    pool = persons[persons.person_id == person].copy()
+    pool["income_year"] = pool.birth_year + 67
+    careers = careers[careers.person_id == person].copy()
+    year = pool.income_year.item()
+    future = careers.assign(person_id=spouse, year=year + 1)
+    pop = cr.Population(
+        pool, pool, pd.concat([careers, future]), marriages, params, {}
+    )
+    values = cr._averaged(pop, cr.OWN_ONLY, None)
+    base = params.nawi[pool.birth_year.item() + INDEX_AGE]
+    pay = careers.earnings.item() * base / params.nawi[careers.year.item()]
+    assert values.shared.item() == pytest.approx(pay)
+    assert values["spouse unknown or without a career"].item()
+    assert not values["spouse year missing"].item()
+
+
+def test_unindexed_gap_before_first_record(inputs):
+    # Born in 1925, married in 1946, with covered years at 60 and 62.
+    # No wage index is needed in early gaps or for the spouse's extra year.
+    rng = random_stream(17)
+    args, person, spouse = example_careers(inputs[0].params)
+    _, persons, params, (episodes, _) = args
+    birth = 1925
+    people = persons[persons.person_id == person].assign(birth_year=birth)
+    history = episodes[episodes.person_id == person].assign(start_year=1946)
+    years = [birth + INDEX_AGE, birth + LAST_AGE]
+    own, partner = rng.random((HALVES, len(years)))
+    careers = pd.DataFrame(
+        dict(
+            person_id=[person] * len(years) + [spouse] * (len(years) + 1),
+            year=years + years + [birth + FIRST_AGE],
+            earnings=[*own, *partner, rng.random()],
+        )
+    )
+    args = careers, people, params, (history, {person})
+    assert birth + FIRST_AGE not in params.nawi
+    for option, divisor in ((cr.MAIN, len(years)), (cr.ALL, WINDOW)):
+        values = cr.averages(*args, option)
+        assert not values[list(cr.CASES)].any().any()
+        # At and after age 60 pay is already in the index year's units.
+        assert values.own.item() == pytest.approx(
+            own.sum() / divisor, rel=1e-12
+        )
+        assert values.shared.item() == pytest.approx(
+            (own + partner).sum() / HALVES / divisor, rel=1e-12
+        )
+
+
+def test_weighted_fifths_and_pools(register):
+    rng = random_stream(18)
+    frame = pd.DataFrame(
+        dict(
+            person_id=rng.permutation(PEOPLE),
+            observation_id=rng.permutation(PEOPLE),
+            weight=rng.integers(1, PEOPLE, PEOPLE),
+            own=rng.random(PEOPLE),
+            shared=rng.random(PEOPLE),
+            # Distinct ten-year cohorts in the opening sample.
+            birth_cohort=rng.choice([1936, 1945], PEOPLE),
+        )
+    )
+
+    # Unique amounts: every fifth of the weight strictly below the
+    # person advances their rank by one, including exact fifths.
+    def expected(column, within):
+        values = frame[column]
+        fifths = len(register.groups[cr.SHARED].rows)
+        answer = []
+        for i, amount in values.items():
+            weights = frame.weight
+            if within:
+                weights = weights[frame.birth_cohort == frame.birth_cohort[i]]
+            below = weights[values.loc[weights.index] < amount].sum()
+            answer.append(1 + fifths * below // weights.sum())
+        return answer
+
+    for group, option, column, within in (
+        (cr.OWN, cr.MAIN, "own", False),
+        (cr.COUPLE, cr.MAIN, "shared", False),
+        (cr.SHARED, cr.MAIN, "shared", True),
+        (cr.SHARED, cr.POOLED, "shared", False),
+    ):
+        config = projection.TrackAConfig() if group == cr.SHARED else None
+        pop = cr.Population(frame, frame, None, (), None, {}, config=config)
+        builder = cr.Assignments(register, pop)
+        builder.pools[cr.MAIN] = frame
+        built = builder.build(group, option)
+        key = register.groups[group].inputs[FIRST]
+        assert built.frame[key].tolist() == expected(column, within)
+
+
+def test_some_college(poverty, register):
+    pop, _ = poverty
+    rng = random_stream(19)
+    # Both options agree below 13 and from 16. The register moves 13–15.
+    frame = pop.frame.assign(
+        education_years=rng.integers(13, 16, len(pop.frame))
+    )
+    builder = cr.Assignments(register, replace(pop, frame=frame))
+    for option, key in ((cr.MAIN, "high_school"), (cr.COLLEGE, "college")):
+        assignment = builder.assign(cr.T19, option)
+        np.testing.assert_array_equal(
+            assignment.mask(cr.EDUCATION, key), frame.sex.notna()
+        )
+
+
+def test_half_of_labor_years(register):
+    rng = random_stream(20)
+    # The last whole number below half of ages 22–62, and the first above.
+    birth = 1936
+    sizes = (WINDOW // HALVES, WINDOW // HALVES + 1)
+    people = pd.DataFrame(
+        dict(
+            person_id=rng.permutation(len(sizes)),
+            observation_id=rng.permutation(len(sizes)),
+            birth_year=birth,
+            last_year=birth + 67,
+        )
+    )
+    history = pd.DataFrame(
+        [
+            (p, birth + FIRST_AGE + i, rng.random())
+            for p, size in zip(people.person_id, sizes, strict=True)
+            for i in range(size)
+        ],
+        columns=["person_id", "year", "earnings"],
+    )
+    pop = cr.Population(people, people, history, (), None, {})
+    builder = cr.Assignments(register, pop)
+    low, high = register.groups[cr.LABOR].inputs
+    observed = builder.build(cr.LABOR, cr.MAIN).frame
+    bounds = builder.build(cr.LABOR, cr.BOUNDS).frame
+    for field in (low, high):
+        assert pd.isna(observed[field].iloc[FIRST])
+        assert observed[field].iloc[-1] == WINDOW
+    assert bounds[low].tolist() == list(sizes)
+    assert bounds[high].tolist() == [WINDOW] * len(sizes)
+
+
+def test_shared_coverage_and_own_only(register):
+    rng = random_stream(21)
+    sample, block = synthetic_group(register, rng)
+    frame = sample.frame.assign(
+        observation_id=sample.frame.person_id, sex="male"
+    )
+    sample = replace(sample, frame=frame)
+    pop = cr.Population(frame, frame, None, (), None, {})
+    builder = cr.Assignments(register, pop)
+    missing = np.logical_or.reduce([c.mask for c in block.cells[:-HALVES]])
+    # Only cases 3, 5 and 6 are retained, even though their flags remain set.
+    kept = {3, 5, 6}
+    for number, case in enumerate(cr.CASES, start=1):
+        frame[case] = ~missing if number in kept else missing
+    builder.pools[cr.OWN_ONLY] = frame
+    assignment = SimpleNamespace(unclassified_mask=lambda group: missing)
+    shares, low = cr._coverage(
+        cr.COUPLE, assignment, builder, cr.OWN_ONLY, sample
+    )
+    fraction = frame.weight[missing].sum() / frame.weight.sum()
+    assert 1 / HALVES < fraction < (EVENTS - 1) / EVENTS
+    assert low
+    assert shares["all left out"] == round(PERCENT * fraction)
+    for number, case in enumerate(cr.CASES, start=1):
+        assert shares[case] == (
+            FIRST if number in kept else round(PERCENT * fraction)
+        )
+    item = cr._public_block(
+        replace(block, left_out=shares, low_coverage=low, option=cr.OWN_ONLY),
+        set(),
+        register,
+    )
+    assert "Under half" in item["warning"]
+    assert item["left_out_percent"] == shares
+
+
+def figures(register, sample, masks, estimates):
+    blocks = []
+    for table, group in ((cr.FIG2, cr.AGE), (cr.FIG3, cr.SHARED)):
+        cells = [
+            cr.Cell(row.key, sample.counts(mask), estimates, mask)
+            for row, mask in zip(
+                register.groups[group].rows, masks, strict=True
+            )
+        ]
+        blocks.append(cr.Block(table, group, cr.MAIN, cells, {}))
+    return cr.Results(cr.SETTINGS["fra68"], blocks, sample, {})
+
+
+def test_projection_public_cells(register):
+    rng = random_stream(22)
+    # One reform-only recipient per group in the first draw. In the
+    # second, only reform loses recipients. The minimum rounds up.
+    size = rng.integers(PEOPLE + ROUND_TO // HALVES + 1, PEOPLE + ROUND_TO)
+    full = size + ROUND_TO * HALVES
+    groups = len(register.groups[cr.AGE].rows)
+    ids = rng.permutation(full * groups)
+    weights = rng.random(len(ids))
+    draws = tuple(range(HALVES))
+    config = cr.profile.ColaAgeProfileConfig(
+        draw_indices=draws, allow_membership_difference=True
+    )
+    rows = []
+    for draw in draws:
+        for pid in ids:
+            current = draw != FIRST or pid % full != FIRST
+            base = rng.random() if current else FIRST
+            receives = draw == FIRST or pid % full < size
+            reform = rng.random() if receives else FIRST
+            rows.append(
+                dict(
+                    draw=draw,
+                    person_id=pid,
+                    family_unit_id=pid,
+                    birth_year=END - LAST_AGE,
+                    weight=weights[pid],
+                    beneficiary_base=current,
+                    beneficiary_reform=receives,
+                    benefit_base=base,
+                    benefit_reform=reform,
+                    benefit_components={
+                        config.components[FIRST]: dict(
+                            base=base, reform=reform
+                        )
+                    },
+                )
+            )
+    frame = pd.DataFrame(rows)
+    sample = cr.Sample.from_population(
+        SimpleNamespace(frame=frame, config=config, projection=True)
+    )
+    masks = [(frame.person_id // full == i).to_numpy() for i in range(groups)]
+    # Check every contributing count, including the individual-change mask.
+    assert all(domain.sum() == len(ids) for domain in sample.recipients)
+    assert [c.people for c in sample.counts(masks[FIRST])] == [
+        full - 1,
+        full,
+        full - 1,
+        full,
+        size,
+        size,
+    ]
+    expected, estimates = {}, []
+    for statistic in ("ratio_of_scenario_means", "mean_of_individual_ratios"):
+        mean, sd, gap = rng.random(3)  # value, draw SD and half-sample gap
+        estimates.append(
+            cr._estimate(
+                SimpleNamespace(
+                    statistic=statistic,
+                    value=mean,
+                    uncertainty=dict(sample_sd=sd, floor=dict(mean=gap)),
+                )
+            )
+        )
+        expected[statistic] = dict(
+            percent=round(mean, 1),
+            draw_sd=round(sd, 2),
+            half_sample_gap=round(gap, 2),
+        )
+    results = figures(register, sample, masks, tuple(estimates))
+    results.blocks.append(replace(results.blocks[-1], option=cr.ALL))
+    doc = checked_document(results, register)
+    assert (
+        "smallest count in any draw and under either policy" in doc["people"]
+    )
+    assert "Every year after 2010 counts as zero." in doc["earnings"]
+    assert "times the years on record, divided by 41." in doc["earnings"]
+    for table, labels in (
+        (cr.FIG2, ["from the blind test"]),
+        (cr.FIG3, list(common.POST_HOC_LABELS)),
+    ):
+        block = doc["tables"][table]["groups"][FIRST]
+        assert block["labels"] == labels
+        row = block["rows"][FIRST]
+        assert row["people"] == PEOPLE + ROUND_TO
+        assert row["results"] == expected
+    assert (
+        doc["tables"][cr.FIG3]["groups"][-1]["missing_spouse"]
+        == "NOT_COMPUTED"
+    )
+
+
+def test_minimum_public_cells_and_complement(minimum_parent, register):
+    rng = random_stream(23)
+    document = copy.deepcopy(minimum_parent.document)
+    expected = {}
+    cells = document["rows"]["MS0"]["tabulation"]["cells"]
+    n = int(rng.integers(PEOPLE, PEOPLE + ROUND_TO))
+    for item in cells:
+        size = n * HALVES if item["row"] == "all" else n
+        share, error, gap = rng.random(3)  # percent, standard error and gap
+        item.update(
+            defined=True,
+            unweighted_n=size,
+            unweighted_receiving=size // HALVES,
+            share_percent=share,
+            design_se=dict(se=error),
+            floor=dict(mean=gap),
+        )
+        if item["row"] == "all":
+            expected[f"option_{item['option']}"] = dict(
+                percent=round(share, 1),
+                design_se=round(error, 2),
+                half_sample_gap=round(gap, 2),
+            )
+
+    def report():
+        blocks = cr.minimum_blocks(document, register)
+        results = cr.Results(cr.SETTINGS["minimum_benefit"], blocks, None, {})
+        return checked_document(results, register)["tables"][cr.T6]["groups"]
+
+    total, sexes = report()
+    assert total["rows"][FIRST]["results"] == expected
+    assert all("people" in r for r in sexes["rows"])
+    victim = next(c for c in cells if c["row"] != "all")
+    victim["unweighted_receiving"] = n - int(rng.integers(1, EVENTS))
+    _, hidden = report()
+    assert all("reason" in r for r in hidden["rows"])
+
+
+def change_members(cell, mask, sample):
+    cell.mask = mask
+    cell.counts = sample.counts(mask)
+
+
+def test_rank_checks_small_neighbors_and_copied_rows(register):
+    rng = random_stream(24)
+    sample, block = synthetic_group(register, rng)
+    masks = [c.mask for c in block.cells]
+    estimates = tuple(
+        cr.Estimate(s, *rng.random(3)) for s in cr.PROJECTION_STATS
+    )
+    # Both partitions have the same small first row. Though hidden here,
+    # the copied age row reveals the new fifth exactly.
+    first, second, *rest = masks
+    small = first & (sample.frame.person_id.to_numpy() < EVENTS)
+    assert small.sum() == EVENTS
+    masks = [small, second | (first & ~small), *rest]
+    results = figures(register, sample, masks, estimates)
+    with pytest.raises(common.GroupBreakdownRefusal, match="reconstructible"):
+        checked_document(results, register)
+
+    # Empty first fifth. The secondary row alone can be reconstructed
+    # from the copied age partition but meets all the limits.
+    results = figures(register, sample, [first, second, *rest], estimates)
+    cells = results.blocks[-1].cells
+    change_members(cells[FIRST], np.zeros_like(first), sample)
+    change_members(cells[-1], first | cells[-1].mask, sample)
+    doc = checked_document(results, register)
+    rows = doc["tables"][cr.FIG3]["groups"][FIRST]["rows"]
+    assert sum("reason" in r for r in rows) == HALVES
+
+
+def test_dropped_option_releases_only_notice(register):
+    rng = random_stream(25)
+    sample, block = synthetic_group(register, rng)
+    estimates = tuple(
+        cr.Estimate(s, *rng.random(3)) for s in cr.PROJECTION_STATS
+    )
+    results = figures(
+        register, sample, [c.mask for c in block.cells], estimates
+    )
+    changed = copy.deepcopy(results.blocks[-1])
+    changed.option = cr.ALL
+    row = changed.cells[FIRST]
+    # Only leavers. Leave just under 100 people and remove fewer than 100.
+    retained = rng.choice(
+        np.flatnonzero(row.mask), size=PEOPLE - 1, replace=False
+    )
+    mask = np.zeros_like(row.mask)
+    mask[retained] = True
+    change_members(row, mask, sample)
+    changed.left_out = {"all left out": cr.FEW}
+    results.blocks.append(changed)
+    doc = checked_document(results, register)
+    entry = doc["tables"][cr.FIG3]
+    assert [b["option"] for b in entry["groups"]] == [cr.MAIN]
+    assert all("results" in r for r in entry["groups"][FIRST]["rows"])
+    assert entry["not_printed"] == {
+        cr.SHARED: {
+            cr.ALL: (
+                "Not printed: beside the other results, this option could show "
+                "something about a small group."
+            )
+        }
+    }
+    assert (
+        "An alternative that isn't printed hides nothing."
+        in doc["small_groups"]
+    )
+    entry["not_printed"][cr.SHARED][cr.ALL] = dict(
+        left_out_percent=changed.left_out
+    )
+    with pytest.raises(common.GroupBreakdownRefusal):
+        cr.check_public(doc, results, register)
+
+
+def test_compare_each_kept_option_per_group(register):
+    rng = random_stream(26)
+    sample, main = synthetic_group(register, rng)
+    early, late = copy.deepcopy(main), copy.deepcopy(main)
+    early.option, late.option = cr.ALL, cr.OWN_ONLY
+    # Both lose at least 100 relative to main, but differ by one person.
+    row = max(main.cells, key=lambda c: c.n)
+    idx = rng.permutation(np.flatnonzero(row.mask))
+    for option, count in ((early, PEOPLE), (late, PEOPLE + 1)):
+        mask = row.mask.copy()
+        mask[idx[:count]] = False
+        cell = next(c for c in option.cells if c.key == row.key)
+        change_members(cell, mask, sample)
+    # Reverse input order. The plan settles ALL_AGES first in both tables.
+    blocks = [late, main, early]
+    blocks += [replace(b, table=cr.T21) for b in blocks]
+    # A separate group may drop ALL_AGES without affecting shared fifths.
+    own = replace(main, group=cr.OWN)
+    changed = copy.deepcopy(own)
+    changed.option = cr.ALL
+    cell = changed.cells[FIRST]
+    mask = cell.mask.copy()
+    mask[rng.choice(np.flatnonzero(mask))] = False
+    change_members(cell, mask, sample)
+    results = cr.Results({}, [*blocks, own, changed], sample, {})
+    marks = cr.suppress(results)
+    assert set(marks.dropped) == {(cr.COUPLE, cr.OWN_ONLY), (cr.OWN, cr.ALL)}
+    assert row.key in marks.hidden[cr.COUPLE]
+
+
+def test_few_nonpoor_in_either_direction(register):
+    rng = random_stream(27)
+    sample, main = synthetic_group(register, rng)
+    row = main.cells[FIRST]
+    for column in ("poor_baseline", "poor_reform"):
+        # Start with everyone poor. Exactly 1–9 of the 100 movers are
+        # nonpoor, so the change fails even though both size limits pass.
+        movers = rng.choice(
+            np.flatnonzero(row.mask), size=PEOPLE, replace=False
+        )
+        few = rng.choice(movers, size=rng.integers(1, EVENTS), replace=False)
+        sample.frame[column] = True
+        sample.frame.loc[few, column] = False
+        change_members(row, row.mask, sample)
+        assert row.key in cr.hide([main], sample)[FIRST]
+        changed = copy.deepcopy(main)
+        mask = row.mask.copy()
+        mask[movers] = False
+        change_members(changed.cells[FIRST], mask, sample)
+        for before, after in ((main, changed), (changed, main)):
+            _, dropped = cr.hide(
+                [before, replace(after, option=cr.ALL)], sample
+            )
+            assert cr.ALL in dropped
+        sample.frame[column] = True
+    for value in (FIRST, EVENTS, PEOPLE - EVENTS, PEOPLE):
+        assert not cr.Counts(PEOPLE, FAMILIES, (value,)).small()
+    for value in (EVENTS - 1, PEOPLE - EVENTS + 1):
+        assert cr.Counts(PEOPLE, FAMILIES, (value,)).small()
+
+
+def test_half_hidden_uses_smallest_draw(register):
+    rng = random_stream(28)
+    sample, block = synthetic_group(register, rng)
+    # Four rows, one too small. The second row has the smallest minimum
+    # and largest maximum. Exactly half the rows must remain visible.
+    block.cells = block.cells[: len(register.groups[cr.LABOR].rows)]
+    a, b, c, d = block.cells
+    low, middle, high = sorted(
+        rng.choice(np.arange(PEOPLE, PEOPLE + ROUND_TO), size=3, replace=False)
+    )
+    for cell, sizes in (
+        (a, (PEOPLE - 1, PEOPLE - 1)),
+        (b, (high, low)),
+        (c, (middle, middle)),
+        (d, (high, high)),
+    ):
+        cell.counts = tuple(cr.Counts(n, FAMILIES) for n in sizes)
+    assert cr.hide([block], sample)[FIRST] == {a.key, b.key}
+
+
+def test_next_hidden_across_options(register):
+    rng = random_stream(29)
+    sample, main = synthetic_group(register, rng)
+    # Use disjoint rows of increasing sizes. The smallest is just below
+    # the limit. Swap the second and last rows in a safe alternative.
+    sizes = [
+        PEOPLE - 1,
+        *sorted(
+            rng.choice(
+                np.arange(PEOPLE, PEOPLE + EVENTS),
+                size=len(main.cells) - 1,
+                replace=False,
+            )
+        ),
+    ]
+    ids = sample.frame.person_id.to_numpy()
+    assert sum(sizes) <= len(ids)
+    start = FIRST
+    for cell, size in zip(main.cells, sizes, strict=True):
+        change_members(cell, (start <= ids) & (ids < start + size), sample)
+        start += size
+    changed = copy.deepcopy(main)
+    changed.option = cr.ALL
+    first, second, *rest = main.cells
+    change_members(changed.cells[1], rest[-1].mask, sample)
+    change_members(changed.cells[-1], second.mask, sample)
+    # The second and last tie on minimum, so the earlier row wins.
+    # Their maxima both exceed the third row's count.
+    hidden, dropped = cr.hide([main, changed], sample)
+    assert not dropped
+    assert hidden == {first.key, second.key}

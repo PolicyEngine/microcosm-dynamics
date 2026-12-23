@@ -52,6 +52,11 @@ COPIED = {
     "minimum_benefit_sex",
 }
 PROJECTIONS = ("cola", "fra68")
+PROJECTION_YEAR = 2030
+DROPPED = (
+    "Not printed: beside the other results, this option could show "
+    "something about a small group."
+)
 MAIN = "main"
 ALL = "ALL_AGES"
 OWN_ONLY = "OWN_ONLY"
@@ -128,7 +133,8 @@ SETTINGS = {
         "R0",
         "May 2010",
         dict(start_year=2010, rate=0.01),
-        dict(start_year=None, rate=None),
+        # TrackAConfig.annual_reduction and R0's first determination year.
+        dict(start_year=2009, rate=0.01),
         _PROJECTION_INPUTS,
     ),
     "fra68": _settings(
@@ -137,7 +143,8 @@ SETTINGS = {
         "F0",
         "May 2010",
         dict(start_year=2010, target_year=2022, age=68),
-        dict(start_year=None, target_year=None, age=None),
+        # FRA68Config row F0 uses SCHEDULES["P3"], by year turning 62.
+        dict(start_year=2010, target_year=2022, age=68),
         _PROJECTION_INPUTS,
     ),
     "uniform_cut": _settings(
@@ -155,6 +162,8 @@ SETTINGS = {
             "race reports": (2023, "later reports unavailable"),
             "marriage histories": (None, "later reports unavailable"),
             "SSA parameters": (None, None),
+            "COLAs": (None, None),
+            "claiming ages": (None, None),
             "poverty lines": (None, None),
         },
     ),
@@ -208,7 +217,9 @@ def check_policy(settings, config=None):
         schedule = reform.SCHEDULES[config.row(row).schedule_id]
         months = schedule.months_by_year_turning_62
         actual = dict(
-            start_year=min(months),
+            start_year=min(
+                y for y, m in months.items() if m > reform.BASE_FRA_MONTHS
+            ),
             target_year=min(
                 y for y, m in months.items() if m == max(months.values())
             ),
@@ -219,39 +230,72 @@ def check_policy(settings, config=None):
     _require(actual == settings["model"], "policy differs from specification")
 
 
+def _difference(ours, theirs, *, starts=False, income=False):
+    offset = ours - theirs
+    if not offset:
+        if income:
+            return "the same year as"
+        return "in the same year" if starts else "the same year"
+    count = abs(offset)
+    number = {1: "one", 2: "two", 3: "three"}.get(count, str(count))
+    unit = "year" if count == 1 else "years"
+    if income:
+        direction = "after" if offset > 0 else "before"
+    else:
+        direction = "later" if offset > 0 else "earlier"
+    return f"{number} {unit} {direction}"
+
+
 def timing(settings, years=()):
     report, model = settings["report"], settings["model"]
-
-    def difference(field):
-        offset = model[field] - report[field]
-        if not offset:
-            return "same year"
-        unit = "year" if abs(offset) == 1 else "years"
-        return f"{abs(offset)} {unit} " + (
-            "later" if offset > 0 else "earlier"
-        )
-
+    start, ours = report["start_year"], model["start_year"]
     test = settings["test"]
     if test == "minimum_benefit":
-        return "2022 incomes, three years before the table's 2025"
-    start = (
-        f"starts {difference('start_year')}"
-        if model["start_year"] != report["start_year"]
-        else "starts in the same year"
-    )
-    if test == "fra68":
-        return (
-            f"Retirement age schedule {start}. Target age "
-            f"{model['age']:g} for people turning 62 from "
-            f"{model['target_year']} ({difference('target_year')})."
-        )
-    size = (
-        "same change" if report["rate"] == model["rate"] else "different size"
-    )
+        gap = _difference(ours, start, income=True)
+        return f"{ours} incomes, {gap} the table's {start}"
     if test == "uniform_cut":
-        observed = ", ".join(map(str, sorted(set(years))))
-        return f"{size}, {start}. Cut applied in the year seen ({observed})."
-    return f"{size}, {start}. Annual COLA reduction."
+        return (
+            f"The report cuts benefits by {100 * report['rate']:g} percent, "
+            f"beginning in {start}. We cut them by {100 * model['rate']:g} "
+            "percent in one year for each person: the year that their reported "
+            f"income is for. Those years run from {min(years)} to {max(years)}."
+        )
+    if test == "fra68":
+        target = model["target_year"]
+        note = (
+            'The report raises the full retirement age "beginning in '
+            f"{start} until it reaches {report['age']:g} for those turning "
+            f'62 in {report["target_year"]} and later". Ours reaches '
+            f"{model['age']:g} for people turning 62 in {target}: "
+            f"{_difference(target, report['target_year'])}. "
+            f"Ours first rises for people turning 62 in {ours}. "
+            f"The report doesn't say whether its {start} is also a year of "
+            "turning 62. If it is, ours starts "
+            f"{_difference(ours, start, starts=True)}."
+        )
+    else:
+        paid = ours + 1
+        note = (
+            f'The report says: "Reduce COLAs by {100 * report["rate"]:g} '
+            f'percentage point each year, starting in {start}". '
+            f"It doesn't say whether {start} is the year an increase is "
+            "determined or the year it's first paid. Our first lower increase "
+            f"is determined in {ours}, takes effect in December {ours} and "
+            f"is first paid in January {paid}. If the report means the year "
+            f"of payment, ours starts {_difference(paid, start, starts=True)}. "
+            "If it means the year of determination, ours starts "
+            f"{_difference(ours, start, starts=True)}. "
+            "The blind test's row R1 takes that second reading. "
+            "This file doesn't split R1 by group."
+        )
+        if model["rate"] != report["rate"]:
+            note += (
+                f" Our reduction is {100 * model['rate']:g} percentage points."
+            )
+    return (
+        f"{note} Our {PROJECTION_YEAR} is the year in which benefits are paid. "
+        f'The report says only "{PROJECTION_YEAR}".'
+    )
 
 
 @contextmanager
@@ -323,51 +367,22 @@ def checked_cut(inputs, parameters, committed, provenance, pointer=None):
     return headline
 
 
-def _paired_careers(careers, episodes):
-    """Give each spouse link a view restricted to the person's own years.
-
-    ALL_AGES normally credits half the spouse's pay even in a gap in
-    the person's own record. A private spouse key per link prevents that
-    transfer without changing the spouse's own career or the divisor.
-    """
-    links = (
-        episodes[["person_id", "spouse_person_id"]].dropna().drop_duplicates()
-    )
-    if links.empty:
-        return careers, episodes
-    first = min(
-        0,
-        careers.person_id.min(),
-        episodes.person_id.min(),
-        links.spouse_person_id.min(),
-    ) - len(links)
-    links["paired"] = pd.array(
-        range(int(first), int(first) + len(links)), dtype="Int64"
-    )
-    pairs = careers[["person_id", "year"]].merge(links, on="person_id")
-    pairs = pairs.merge(
-        careers.rename(columns={"person_id": "spouse_person_id"}),
-        on=["spouse_person_id", "year"],
-        validate="m:1",
-    )
-    extra = pairs[["paired", "year", "earnings"]].rename(
-        columns={"paired": "person_id"}
-    )
-    linked = episodes.merge(links, how="left", validate="m:1")
-    linked["spouse_person_id"] = linked.pop("paired")
-    return pd.concat([careers, extra], ignore_index=True), linked
-
-
 def averages(careers, persons, params, marriages, option=MAIN, *, main=None):
     """One own and shared average per person, with overlapping case flags."""
     _require(option in (MAIN, ALL, OWN_ONLY), "unknown average")
+    if option == ALL:
+        if main is None:
+            main = averages(careers, persons, params, marriages)
+        out = main[
+            ["person_id", "own", "shared", "n_ages_covered", *CASES]
+        ].copy()
+        for column in ("own", "shared"):
+            out[column] = out[column] * out.n_ages_covered / 41
+        return out
+
     episodes, history_ids = marriages
     conventions = lm.ReportEarningsConventions(
-        divisor=(
-            lm.AverageDivisor.ALL_AGES
-            if option == ALL
-            else lm.AverageDivisor.COVERED_AGES
-        ),
+        divisor=lm.AverageDivisor.COVERED_AGES,
         missing_spouse=(
             lm.MissingSpousePolicy.NOT_COMPUTED
             if option == MAIN
@@ -387,15 +402,12 @@ def averages(careers, persons, params, marriages, option=MAIN, *, main=None):
         ).frame.set_index("person_id")
 
     own = measure(careers)
-    if option == ALL:
-        if main is None:
-            main = averages(careers, persons, params, marriages)
-        careers, episodes = _paired_careers(careers, episodes)
     shared = measure(careers, episodes)
     out = pd.DataFrame(
         {
             "own": own.average_indexed_earnings,
             "shared": shared.average_indexed_earnings,
+            "n_ages_covered": own.n_ages_covered,
         }
     )
     no_career = "no_career_rows_at_ages_22_62"
@@ -403,27 +415,21 @@ def averages(careers, persons, params, marriages, option=MAIN, *, main=None):
     def missing_index(frame):
         return frame.reason.fillna("").str.startswith("nawi_unavailable")
 
-    if option == ALL:
-        out[list(CASES)] = main.set_index("person_id").loc[
-            out.index, list(CASES)
-        ]
-        out[CASES[-1]] |= missing_index(shared)
-    else:
-        out[CASES[0]] = shared.reason.eq(no_career)
-        out[CASES[1]] = shared.marriage_history_absent.astype(bool)
-        for case, field in zip(
-            CASES[2:7],
-            (
-                "years_marital_unknown",
-                "years_multiple_marriages_in_force",
-                "married_years_spouse_unavailable",
-                "married_years_spouse_year_absent",
-                "married_years_spouse_record_disagrees",
-            ),
-            strict=True,
-        ):
-            out[case] = shared[field].gt(0)
-        out[CASES[-1]] = missing_index(shared)
+    out[CASES[0]] = shared.reason.eq(no_career)
+    out[CASES[1]] = shared.marriage_history_absent.astype(bool)
+    for case, field in zip(
+        CASES[2:7],
+        (
+            "years_marital_unknown",
+            "years_multiple_marriages_in_force",
+            "married_years_spouse_unavailable",
+            "married_years_spouse_year_absent",
+            "married_years_spouse_record_disagrees",
+        ),
+        strict=True,
+    ):
+        out[case] = shared[field].gt(0)
+    out[CASES[-1]] = missing_index(shared)
     reasons = OWN_ONLY_EXCLUSIONS if option == OWN_ONLY else CASES
     excluded = out[list(reasons)].any(axis=1)
     out.loc[excluded, "shared"] = np.nan
@@ -547,7 +553,8 @@ def people(replay, inputs, *, config=None, raw_inputs=None, params=None):
     _require(
         row.anchor_wave == 2011
         and cohort.start_year == 2010
-        and config.reference_year == 2030,
+        and config.reference_year == PROJECTION_YEAR
+        and tab_config.benefit_period == "calendar_year_payments",
         "projection dates",
     )
     pool = cohort.persons[["person_id", "birth_year", "weight"]].copy()
@@ -735,7 +742,10 @@ class Counts:
         return (
             self.people < 100
             or (self.families is not None and self.families < 50)
-            or any(0 < value < 10 for value in self.events)
+            or any(
+                0 < value < 10 or 0 < self.people - value < 10
+                for value in self.events
+            )
         )
 
 
@@ -1124,8 +1134,8 @@ def _combined(cells, sample):
     )
 
 
-def hide(blocks, sample=None):
-    """Suppress a common set of row keys across tables and options."""
+def _hidden_rows(blocks, sample):
+    """Suppress the same row keys in every retained table and option."""
     keys = [cell.key for cell in blocks[0].cells]
     for block in blocks:
         _require([c.key for c in block.cells] == keys, "inconsistent groups")
@@ -1152,39 +1162,65 @@ def hide(blocks, sample=None):
     return set(keys) if len(hidden) * 2 > len(keys) else hidden
 
 
-def _changes(results):
-    mains = {(b.table, b.group): b for b in results.blocks if b.option == MAIN}
-    for block in results.blocks:
-        if block.option == MAIN:
-            continue
-        base = mains[block.table, block.group]
-        for before, after in zip(base.cells, block.cells, strict=True):
-            _require(before.key == after.key, "mismatched alternatives")
-            for mask in (before.mask & ~after.mask, after.mask & ~before.mask):
+def _changes(before, after):
+    """Yield leavers and joiners separately in every corresponding row."""
+    _require(before.keys() == after.keys(), "missing alternative table")
+    for table, block in after.items():
+        for old, new in zip(before[table].cells, block.cells, strict=True):
+            _require(old.key == new.key, "mismatched alternatives")
+            for mask in (old.mask & ~new.mask, new.mask & ~old.mask):
                 if mask.any():
-                    yield block.option, mask
+                    yield mask
 
 
 def _unsafe_difference(sample, mask):
     return any(c.people and c.small() for c in sample.counts(mask))
 
 
+def hide(blocks, sample=None):
+    """Settle alternatives for one group before marking any of its rows."""
+    options = {}
+    for block in blocks:
+        tables = options.setdefault(block.option, {})
+        _require(block.table not in tables, "duplicate group")
+        tables[block.table] = block
+    _require(options.keys() <= {MAIN, *ALTERNATIVES}, "unknown option")
+    kept = [options[MAIN]]
+    dropped = {}
+    for name in ALTERNATIVES:
+        if name not in options:
+            continue
+        candidate = options[name]
+        unsafe = [
+            mask
+            for previous in kept
+            for mask in _changes(previous, candidate)
+            if _unsafe_difference(sample, mask)
+        ]
+        if unsafe:
+            dropped[name] = unsafe
+        else:
+            kept.append(candidate)
+    retained = [block for tables in kept for block in tables.values()]
+    return _hidden_rows(retained, sample), dropped
+
+
 @dataclass
 class Marks:
     hidden: dict
-    dropped: set
+    # Each dropped (group, option) retains its unsafe differences for rank tests.
+    dropped: dict
 
 
 def suppress(results):
     grouped = {}
     for block in results.blocks:
         grouped.setdefault(block.group, []).append(block)
-    hidden = {g: hide(blocks, results.sample) for g, blocks in grouped.items()}
-    dropped = {
-        option
-        for option, mask in _changes(results)
-        if _unsafe_difference(results.sample, mask)
-    }
+    hidden, dropped = {}, {}
+    for group, blocks in grouped.items():
+        hidden[group], unsafe = hide(blocks, results.sample)
+        for name, masks in unsafe.items():
+            dropped[group, name] = masks
     return Marks(hidden, dropped)
 
 
@@ -1231,7 +1267,7 @@ def _public_block(block, hidden, register):
         )
         if group != OWN:
             item["missing_spouse"] = (
-                OWN_ONLY if block.option in (ALL, OWN_ONLY) else "NOT_COMPUTED"
+                OWN_ONLY if block.option == OWN_ONLY else "NOT_COMPUTED"
             )
         if block.low_coverage:
             item["warning"] = (
@@ -1257,20 +1293,20 @@ def public_document(results, marks, register, *, registration=None):
         blocks = [
             _public_block(b, marks.hidden[b.group], register)
             for b in results.blocks
-            if b.table == table and b.option not in marks.dropped
+            if b.table == table and (b.group, b.option) not in marks.dropped
         ]
-        entry = dict(groups=blocks, caption=register.tables[table].caption)
+        entry = dict(
+            caption=register.tables[table].caption,
+            timing=timing(settings, results.years),
+            groups=blocks,
+            not_printed={},
+        )
+        for group, name in marks.dropped:
+            if group in register.tables[table].groups:
+                entry["not_printed"].setdefault(group, {})[name] = DROPPED
         if not any("results" in row for b in blocks for row in b["rows"]):
             entry["reason"] = "too few people"
         tables[table] = entry
-    omitted = {
-        **results.omitted,
-        **{
-            name: "small membership change"
-            for name in ALTERNATIVES
-            if name in marks.dropped
-        },
-    }
     document = dict(
         test=test,
         row=settings["row"],
@@ -1283,7 +1319,17 @@ def public_document(results, marks, register, *, registration=None):
         inputs={k: dict(v) for k, v in settings["inputs"].items()},
         report=dict(settings["report"]),
         model=dict(settings["model"]),
-        timing=timing(settings, results.years),
+        people=(
+            "People is the smallest count in any draw and under either policy, "
+            "to the nearest 50. This includes the count receiving benefits "
+            "under both policies for the mean of individual changes."
+            if test in PROJECTIONS
+            else "People is the count, to the nearest 50."
+        ),
+        small_groups=(
+            "We first decide which alternatives can be printed, and only then "
+            "hide small rows. An alternative that isn't printed hides nothing."
+        ),
         interpretation=_LIMITS[test],
         uncertainty=(
             "Draw SD measures simulation variation only."
@@ -1292,7 +1338,7 @@ def public_document(results, marks, register, *, registration=None):
         )
         + " Half-sample gaps are unscaled mean absolute differences.",
         tables=tables,
-        not_computed=omitted,
+        not_computed=dict(results.omitted),
         closed=[
             dict(
                 table=row.table,
@@ -1319,12 +1365,33 @@ def public_document(results, marks, register, *, registration=None):
         }
         document["earnings"] = (
             "Lowest fifth first. Covered ages use own records at ages 22–62. "
-            "All ages use zero for both in gaps and keep main shared eligibility. "
             "A missing marriage history always excludes shared earnings. "
-            "OWN_ONLY keeps own pay for unknown status or unavailable spouse, "
-            "half for a missing year in an existing spouse record. "
             "Case shares overlap. Missing wage index reflects first refusal."
         )
+        printed = {b["option"] for t in tables.values() for b in t["groups"]}
+        if ALL in printed:
+            document["earnings"] += (
+                " All ages: the average is over all 41 years from age 22 to 62. "
+                "A year that the person has no earnings record for counts as "
+                "zero. The spouse's pay in that year counts as zero too, even "
+                "if the spouse's own record has some. So a person with gaps "
+                "can come out below their true average, but never above it. "
+                "The people are the same as in the main option."
+            )
+            if test in PROJECTIONS:
+                last = settings["inputs"]["earnings"]["latest"]
+                document[
+                    "earnings"
+                ] += f" Every year after {last} counts as zero."
+            document["earnings"] += (
+                " We work it out as the main option's average, times the "
+                "years on record, divided by 41."
+            )
+        if OWN_ONLY in printed:
+            document["earnings"] += (
+                " OWN_ONLY keeps own pay for unknown status or unavailable "
+                "spouse, half for a missing year in an existing spouse record."
+            )
         if test == "uniform_cut":
             document["labor_force"] = (
                 "Ages 22–62, at least 50 percent observed under OBSERVED_SHARE."
@@ -1364,8 +1431,24 @@ def check_public(document, results, register, *, registration=None):
     )
     for table, item in document["tables"].items():
         _require(
-            item.keys() <= {"groups", "caption", "reason"},
+            item.keys()
+            <= {"groups", "caption", "timing", "reason", "not_printed"},
             "unexpected table field",
+        )
+        withheld = item["not_printed"]
+        expected_drops = {
+            (group, name)
+            for group, name in marks.dropped
+            if group in register.tables[table].groups
+        }
+        _require(
+            set(withheld) == {g for g, _ in expected_drops}
+            and all(
+                names
+                == {name: DROPPED for g, name in expected_drops if g == group}
+                for group, names in withheld.items()
+            ),
+            "unexpected alternative disclosure",
         )
         groups = [b for b in item["groups"] if b["option"] == MAIN]
         _require(
@@ -1392,6 +1475,9 @@ def check_public(document, results, register, *, registration=None):
                 "unexpected case",
             )
             group = block["group"]
+            _require(
+                (group, block["option"]) not in marks.dropped, "dropped option"
+            )
             expected = _rows(register, group)
             _require(
                 [row["key"] for row in block["rows"]] == list(expected),
@@ -1436,23 +1522,25 @@ def check_public(document, results, register, *, registration=None):
                                 "unrounded result",
                             )
     for block in results.blocks:
-        if block.option in marks.dropped:
+        if (block.group, block.option) in marks.dropped:
             continue
         for cell in block.cells:
             shown = cell.key not in marks.hidden[block.group]
+            counts = (
+                cell.counts
+                if results.sample is None
+                else results.sample.counts(cell.mask)
+            )
+            small = any(c.small() for c in counts)
             if shown:
-                counts = (
-                    cell.counts
-                    if results.sample is None
-                    else results.sample.counts(cell.mask)
-                )
-                _require(not any(c.small() for c in counts), "small cell")
+                _require(not small, "small cell")
             if results.sample is not None:
-                (known if shown or block.copied else targets).append(cell.mask)
-    for option, mask in _changes(results):
-        if _unsafe_difference(results.sample, mask):
-            _require(option in marks.dropped, "unsafe alternative")
-            targets.append(mask)
+                if shown or block.copied:
+                    known.append(cell.mask)
+                elif small:
+                    targets.append(cell.mask)
+    for differences in marks.dropped.values():
+        targets.extend(differences)
     if results.sample is not None:
         for domain in np.unique(np.stack(results.sample.domains), axis=0):
             _check_span(

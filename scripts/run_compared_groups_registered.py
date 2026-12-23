@@ -186,7 +186,7 @@ def main(argv=None):
 
     try:
         with (
-            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stdout(io.StringIO()) as captured,
             contextlib.redirect_stderr(io.StringIO()),
         ):
             args = _arguments(argv)
@@ -230,8 +230,13 @@ def main(argv=None):
                     artifact=document,
                     environment=environment,
                 )
+    except KeyboardInterrupt as error:
+        print(current, type(error).__name__, file=sys.stderr)
+        return 130
     except (Exception, SystemExit) as error:
         if isinstance(error, SystemExit) and error.code == 0:
+            if current == "arguments":
+                screen.write(captured.getvalue())
             return 0
         print(current, type(error).__name__, file=sys.stderr)
         return 1
