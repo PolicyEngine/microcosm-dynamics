@@ -231,8 +231,10 @@ def _assign_qcs(
     """Maximize this window; otherwise keep ordinary agricultural order.
 
     Act 213(a)(2)(B)(iv) assigns pre-1978 agricultural credits to the last
-    uncredited quarters, with reassignment to meet the stated tests.
-    ``insured_status`` fixes those quarters before it calls this. The
+    uncredited quarters, with reassignment to meet the stated tests. Where
+    those credits could move, ``insured_status`` passes each candidate as
+    fixed quarters and compares the results. A year with one placement still
+    passes flexible credits, and they fill every free quarter. The
     post-1977 rule has no ordinary latest-quarter preference, so its ties
     use the earliest assignment deterministically.
     """

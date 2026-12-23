@@ -1206,6 +1206,22 @@ def _deferred_credit_bounds(year, row):
     return (fixed, flexible), (fixed, 4 - len(fixed))
 
 
+class _ExitYearCredits(tuple):
+    """The query year's credits once coverage has ended, farm QCs placed.
+
+    The date last insured looks past the query, so a farm QC can sit in a
+    later quarter. 404.146(a) bars a quarter not yet begun: until it begins,
+    the QC takes the last free quarter that has, at the query or after it.
+    """
+
+    def begun_by(self, qid):
+        quarters, first = self[0], self[0][0] // 4 * 4
+        begun = range(first, min(max(qid, self.query), first + 3) + 1)
+        kept = [quarter for quarter in quarters if quarter in begun]
+        free = [quarter for quarter in begun[::-1] if quarter not in kept]
+        return tuple(sorted(kept + free[: len(quarters) - len(kept)]))
+
+
 def _world(
     person,
     credits,
@@ -1232,9 +1248,12 @@ def _world(
     # person is born nor the year coverage ends adds a bar. The history stops
     # at the exit year (``_validate_history``), so the exit bars every later
     # year, and declared quarterly credits after it are input errors.
-    for year, (fixed, flexible) in credits.items():
+    for year, row in credits.items():
+        fixed, flexible = row
         if not include_zero and not fixed and not flexible:
             continue
+        if isinstance(row, _ExitYearCredits):
+            fixed = row.begun_by(qid)
         allowed = _allowed_quarters(
             year,
             through_quarter=qid,
@@ -3246,20 +3265,28 @@ def insured_status(
     its original conversion refusal, including its reason and detail.
     No entry date, imputation, or pre-entry zero convention exists.
     Agricultural QCs for 1955-77 that could occupy other quarters refuse
-    unless every lawful placement gives one result; no placement is chosen.
+    unless every candidate placement gives one result. Its quarters are then
+    an example, and not a finding that SSA would assign those quarters.
     """
     _validate_history(
         person, years, month, coverage_end_month, totalization_credits
     )
     options = person, month, test, coverage_end_month, totalization_credits
+    # Once coverage has ended, the date last insured looks past the query.
+    later = (
+        test in (InsuredTest.ALL, InsuredTest.DISABILITY)
+        and coverage_end_month is not None
+        and coverage_end_month <= month
+    )
+    # A year with one choice keeps its ordinary credits.
     farm = {
-        year: _farm_choices(year, row, person, month)
+        year: choices
         for year, row in sorted(years.items())
         if row.agricultural_wages is not None and 1955 <= year <= 1977
+        if len(choices := _farm_choices(year, row, person, month, later)) > 1
     }
-    count = prod(map(len, farm.values()))
-    if count == 1:
-        return _placed_status(years, *options)
+    if not farm:
+        return _placed_status({}, years, *options)
     if any(
         row.provenance is EarningsProvenance.UNKNOWN for row in years.values()
     ):
@@ -3267,49 +3294,54 @@ def insured_status(
             InsuredUnsupportedReason.FARM_QC_UNKNOWN_YEAR,
             "Agricultural QCs can move and another year is UNKNOWN",
         )
+    count = prod(map(len, farm.values()))
     if count > _FARM_PLACEMENT_LIMIT:
         _refuse(
             InsuredUnsupportedReason.FARM_QC_LIMIT,
             f"{count} placements of agricultural QCs; this module, not the "
             f"law, stops at {_FARM_PLACEMENT_LIMIT}",
         )
-    # The first placement is the Act's own, in the last quarters. SSA moves
-    # a QC only to meet a requirement, or to meet it earlier (404.141(c)(2)),
-    # so where every placement gives one result nothing moves.
-    first = None
+    # The search ends at the first two results that differ. Where none do,
+    # the result returned is an example: the first of those that show the
+    # most QCs, since a quarter inside a prior period in use shows none.
+    chosen = None
     for placed in product(*farm.values()):
         try:
             outcome = _placed_status(
-                {**years, **dict(zip(farm, placed, strict=True))}, *options
+                dict(zip(farm, placed, strict=True)), years, *options
             )
         except (InvalidFamilyInput, InsuredConfigurationUnsupported) as error:
             outcome = error
-        if first is None:
-            first = outcome
-        elif _reported(outcome) != _reported(first):
+        if chosen is None:
+            chosen = outcome
+        elif _reported(outcome) != _reported(chosen):
             _refuse(
                 InsuredUnsupportedReason.FARM_QC_PLACEMENT,
-                "Lawful placements of agricultural QCs give different results",
+                "Candidate placements of agricultural QCs give different "
+                "results",
             )
-    if isinstance(first, Exception):
-        raise first
-    return first
+        elif _shown(outcome) > _shown(chosen):
+            chosen = outcome
+    if isinstance(chosen, Exception):
+        raise chosen
+    return chosen
 
 
-def _farm_choices(year, row, person, month):
-    """Each way to place a year's agricultural QCs, the Act's own first.
+def _farm_choices(year, row, person, month, later):
+    """A year's credits for each candidate placement of its farm QCs.
 
     Act 213(a)(2)(B)(iv) assigns them to the last quarters that aren't
-    otherwise QCs. 404.146 bars a quarter not yet begun and one after death.
-    A quarter inside a prior disability period stays, because (d)(2) lets it
-    be a QC where the period isn't used, and ``_world`` drops it where it is.
+    otherwise QCs, so that choice comes first. 404.146 bars a quarter not
+    yet begun and one after death. A quarter inside a prior disability period
+    stays, because (d)(2) lets it be a QC where the period isn't used, and
+    ``_world`` drops it where it is. ``later`` adds quarters after the query.
     """
     fixed, flexible = _credits(year, row, False)
     free = [
         quarter
         for quarter in _allowed_quarters(
             year,
-            through_quarter=_qid(month),
+            through_quarter=year * 4 + 3 if later else _qid(month),
             death_quarter=(
                 _qid(person.death_date) if person.death_date else None
             ),
@@ -3317,17 +3349,24 @@ def _farm_choices(year, row, person, month):
         if quarter not in fixed
     ]
     # In reverse, ``combinations`` starts with the last quarters.
-    return [
-        CoverageYear(
-            row.provenance,
-            convention_id=row.convention_id,
-            qc_quarters=tuple(
-                quarter in {*fixed, *moved}
-                for quarter in range(4 * year, 4 * year + 4)
-            ),
-        )
+    choices = [
+        (tuple(sorted((*fixed, *moved))), 0)
         for moved in combinations(free[::-1], min(flexible, len(free)))
     ]
+    if later and year == month.year:
+        choices = list(map(_ExitYearCredits, choices))
+        for choice in choices:
+            choice.query = _qid(month)
+    return choices
+
+
+def _shown(outcome):
+    """How many QCs the quarters in a result show, over its whole report."""
+    if isinstance(outcome, Exception):
+        return 0
+    decisions = outcome.fully, outcome.currently, outcome.disability
+    shown = [d.assigned_quarters for d in decisions if d is not None]
+    return sum(map(len, (*shown, *outcome.assigned_quarters.values())))
 
 
 def _reported(outcome):
@@ -3345,11 +3384,24 @@ def _reported(outcome):
 
 
 def _placed_status(
-    years, person, month, test, coverage_end_month, totalization_credits
+    placed,
+    years,
+    person,
+    month,
+    test,
+    coverage_end_month,
+    totalization_credits,
 ):
-    """``insured_status`` for a validated history, as its QCs are placed."""
+    """``insured_status`` for a validated history.
+
+    ``placed`` replaces the credits of the farm years whose QCs can move.
+    ``years`` keeps every row as declared, for the checks that read it.
+    """
     lower, upper, deferred = {}, {}, {}
     for year, row in sorted(years.items()):
+        if year in placed:
+            lower[year] = upper[year] = placed[year]
+            continue
         try:
             lower[year] = _credits(year, row, False)
             upper[year] = _credits(year, row, True)

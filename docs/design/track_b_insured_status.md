@@ -592,7 +592,7 @@ configuration receives `ongoing_disability_period_dli_horizon_unsupported`.
 | QC index | $250 × NAWI(y−2)/$9,226.48, nearest $10, ties upward, no decrease from the previous amount (213(d); OACT). No float tolerance. |
 | Pre-1978 wages | $50 in a quarter; maximum taxable wages or qualifying combined wages/SE give four gift QCs (213(a); 404.141; RS .310/.345). |
 | Calendar-year SE | At least $400 gives four QCs from 1951; below $400 contributes only to the applicable maximum-earnings rule (RS .340/.345). |
-| Agriculture | 1955–77 annual $100 increments, up to four, added to uncredited quarters. Covered 1951–54 agricultural wages must already be included in quarterly covered wages (RS .320/.325). Where these QCs could occupy other quarters, a record answers only if every lawful placement gives one result ([below](#farm-pay-that-could-be-a-qc-in-more-than-one-quarter)). |
+| Agriculture | 1955–77 annual $100 increments, up to four, added to uncredited quarters. Covered 1951–54 agricultural wages must already be included in quarterly covered wages (RS .320/.325). Where these QCs could occupy other quarters, a record answers only if every candidate placement gives one result ([below](#farm-pay-that-could-be-a-qc-in-more-than-one-quarter)). |
 | Flexible assignment | Assign annual credits, other than 1955–77 agricultural QCs, to whichever allowed quarters favor each test. Distinct tests expose distinct witnesses (404.143/.145; RS .230). |
 | Fully insured | One QC per elapsed year after 1950 or age 21 year, minimum six, maximum 40; stop before query, age 62, or death. Exclude only years partially or wholly in an established period; medical onset alone never caps elapsed years (214(a);404.110;RS .105). |
 | Early male retirement cohorts | Before January 2, 1911 use age 65; January 2, 1911–January 1, 1913 use 1975 (404.110(b)(2)(iii)–(iv); RS .105). Before 62 the query year ends a living man's count; from the year he reaches 62 it runs to that retirement year whatever the query, and a death year ends it if earlier (404.110(b)(3); round 23). |
@@ -713,8 +713,8 @@ input. An input error propagates and creates no row.
 | Separate pre1955 agricultural annual wages | `pre1955_agricultural_allocation_unsupported` |
 | Pre1951 self-employment income | `pre1951_self_employment_unsupported` |
 | Earnings require an increment after 2027 | `qc_amount_year_unsupported` |
-| Lawful placements of 1955–77 agricultural QCs give different results | `agricultural_qc_placement_decides_result` |
-| More than 256 lawful placements of those QCs, a limit of this module and not of the law | `agricultural_qc_placements_past_limit` |
+| Candidate placements of 1955–77 agricultural QCs give different results | `agricultural_qc_placement_decides_result` |
+| More than 256 candidate placements of those QCs, a limit of this module and not of the law | `agricultural_qc_placements_past_limit` |
 | Those QCs can move and any other declared year is UNKNOWN | `unknown_year_beside_movable_agricultural_qcs` |
 | Query before 1968; blind query before 1973; a query before May 1983 for the holder of a flagged prior whose age-31 quarter begins before then (round 23: 404.130(c) still covers an onset before 31) | `entitlement_before_1968_unsupported`, `blindness_before_1973_unsupported`, `subsequent_special_before_1983_unsupported` |
 | A subsequent-special period past 40 counted quarters where half the whole period and 20 of the last 40 give different results | `subsequent_special_long_period_unsupported` |
@@ -4014,37 +4014,59 @@ This is a statutory reading, tested on invented declarations only.
 
 Act 213(a)(2)(B)(iv) turns covered farm pay for 1955 to 1977 into QCs: one for
 each $100, up to four. It assigns them to the last quarters that aren't
-otherwise QCs. The Act's last sentence in (B) and 404.141(c)(2) then let SSA
-move a QC, but only to meet a requirement or to meet it earlier. Each test used
-to place these QCs for itself. A result could therefore mix a count from one
-placement with a date from another, and #612 lists wrong answers that came from
-that.
+otherwise QCs. The sentence after (vii) assigns them to other quarters for a
+worker who has attained 62, died or is under a disability, where a named
+requirement isn't met otherwise. 404.141(c)(2) adds a move that meets a
+requirement earlier in the year. Each test used to place these QCs for itself.
+A result could therefore mix a count from one placement with a date from
+another, and #612 lists wrong answers that came from that.
 
 `insured_status` no longer chooses a placement for farm QCs that can move. It
-lists every lawful one, works out the whole result for each as an ordinary
-record, and answers only if all the results are the same.
+takes each set of quarters that could hold them as a candidate, and works out
+the whole result for one candidate after another. It answers only if all the
+results are the same, and stops at the first that differs. A candidate need not
+be a move that SSA could make: the module doesn't test the conditions for a
+move, so it can refuse a record whose QCs would stay where (iv) puts them. There
+the rule is stricter than the law.
 
 1. **The law can fix the quarters.** Four QCs fill the year. A quarter that
    already counts can't take another QC (iv), nor can one after the quarter of
    death ((i); 404.146(b)) or one that hasn't begun by the query ((v);
    404.146(a)). If the year has no more free quarters than QCs, there's one
    placement. The record then gets the answer it got before.
-2. **All results are the same.** The record gets that result, with the QCs in
-   the Act's last quarters. No placement meets a requirement that another
-   doesn't, or meets it earlier, so nothing can move. If every placement gives
-   the same refusal or input error, the record keeps it.
+2. **All results are the same.** The record gets that result. If every
+   placement gives the same refusal or input error, the record keeps it. The
+   comparison covers what was asked for at the query. It doesn't show that no
+   move would insure the worker earlier in the year.
 3. **Any two differ.** The record refuses. A refusal beside an answer counts as
    a difference. So does a different window, count or date with the same
    status.
 
 A "result" is everything the returned object reports except which quarters hold
-the QCs (`assigned_quarters` and `upper_assigned_quarters`).
+the QCs (`assigned_quarters` and `upper_assigned_quarters`). Those quarters are
+an example. They come from the placement that shows the most QCs and, among
+those, the one with the latest quarters. They aren't a finding that SSA would
+assign them there.
+
+Only the credits of a year whose QCs can move are replaced. The declared rows
+stay, because some checks read them: a railroad, fiscal-year or short-year flag
+can matter for a year of earnings and not for a year of declared QCs. A farm
+year with one placement keeps its ordinary credits.
 
 **A prior period of disability.** 404.146(d) bars a quarter inside a period but
 not its first or last one, and (d)(2) lifts the bar where the period isn't
 used. The list keeps these quarters. `_world` drops such a QC when it uses the
-period, so the lawful placement is always in the list, and the others can only
-add refusals.
+period. Every set of quarters that the law allows is then on the list, and the
+others can only add refusals.
+
+**After coverage ends.** The date last insured then looks past the query, and a
+farm QC of the query's own year can sit in a quarter that begins later. If that
+date is asked for, the list runs through the end of the year. Until such a
+quarter begins, its QC takes the last free quarter that has begun. This can
+decide the date. A worker has a prior period from 1976Q4 to 1977Q3, 18 QCs
+before it, $200 of farm pay in 1977 and coverage that ends in 1977Q3. Every pair
+of quarters begun by then gives 1981-12-31. The last two quarters of the year
+give 1982-09-30, so the record refuses.
 
 **UNKNOWN years.** If the farm QCs can move and any other declared year is
 UNKNOWN, before or after 1978, the record refuses without trying the ways to
@@ -4077,7 +4099,7 @@ If every placement gives one result, the old answer was that result. Otherwise
 the record now refuses. In the same run, all 2,763 records still answered keep
 their status, dates and counts.
 
-`tests/test_track_b_insured_status_farm_placement.py` lists the lawful quarters
+`tests/test_track_b_insured_status_farm_placement.py` lists the candidate quarters
 itself and writes each placement as an ordinary record with $50 of nonfarm
 wages in each QC's quarter.
 
