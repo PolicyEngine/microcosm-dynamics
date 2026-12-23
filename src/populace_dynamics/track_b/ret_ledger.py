@@ -668,6 +668,35 @@ class RecordYear:
                     month - 1
                 ] not in role_types.get(auxiliary.role, ()):
                     raise InvalidFamilyInput("G and RET benefit types differ")
+        # 42 U.S.C. 402(b)-(g): a spouse's benefit ends with the NH's death,
+        # a survivor's starts in that month, and a child has one on either
+        # side of it.
+        death = 1
+        for b in beneficiaries:
+            if b.beneficiary_id == self.nh_id:
+                death = b.death_month or 13
+        for month in range(1, 13):
+            allowed = {BenefitType.CHILD, BenefitType.CDB}
+            if month < death:
+                allowed |= {BenefitType.SPOUSE, BenefitType.DIVORCED_SPOUSE}
+            else:
+                allowed |= {
+                    BenefitType.WIDOW,
+                    BenefitType.MOTHER_FATHER,
+                    BenefitType.DWB,
+                }
+            for b in beneficiaries:
+                if (
+                    b.beneficiary_id == self.nh_id
+                    or month not in b.entitled_months
+                ):
+                    continue
+                benefit = b.benefit_types[month - 1]
+                if benefit not in allowed:
+                    raise InvalidFamilyInput(
+                        f"An auxiliary cannot receive {benefit.value} on a "
+                        f"{self.kind.value} record in month {month}"
+                    )
         if insured_at_death is g.InsuredAtDeath.CURRENTLY_ONLY:
             # G checks each role against the status in its own months. In
             # an entitled month with no G context, RET checks the declared
@@ -1193,8 +1222,6 @@ def _care_minimum_can_move(record, month, deductees):
     readjustment pays past an OB, so no minimum reaches a rate at or above
     a child's.
     """
-    if record.kind is not RecordKind.DECEASED:
-        return False
     context = record.family_months.get(month)
     if context is not None:
         return bool(g._current_caregivers(context.beneficiaries))

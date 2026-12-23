@@ -475,7 +475,10 @@ RIB FRA, even when their survivor-benefit FRA is earlier (RS
 disability record or a deceased record, all entitled and legally
 deemed-entitled beneficiaries, and months with a binding maximum or
 another deduction event. A living NH must be present and receive RIB or
-DIB in entitled months. A deceased NH must be absent. Deemed entitlement
+DIB in entitled months. A deceased NH must be absent. In entitled months,
+every other beneficiary's type must fit the record and the month (see
+["Benefit types and the record kind"](#benefit-types-and-the-record-kind)).
+Deemed entitlement
 asserts the married-person facts of Act 203(b)(1) and 20 CFR 404.420;
 an unmarried declaration under RS 02501.140's broader wording is an input
 error (that recipient is not on this NH's ledger). An ordinary deemed
@@ -2851,3 +2854,63 @@ comparison passes that call's month and parameters through unchanged, so every
 key in one cache carries the same month and parameters.
 `event_key_shares_the_ordinary_tag` changes none either: an events key has
 seven fields and an ordinary key five, so the tag never decides a match.
+
+## Benefit types and the record kind
+
+[Issue 641](https://github.com/PolicyEngine/microcosm-dynamics/issues/641):
+in a month with no G context, RET paid a spouse's, a retirement or a
+disability benefit to an auxiliary on a deceased record. It also paid a
+widow's benefit on a living worker's record. Months with a context already
+refused both, because G has no such role on either record.
+
+`RecordYear` now checks every entitled month, after the contexts' own checks:
+
+| Month | Types an auxiliary can receive | Source |
+| --- | --- | --- |
+| Before the worker's death | `SPOUSE`, `DIVORCED_SPOUSE`, `CHILD`, `CDB` | Act 202(b), (c), (d) |
+| From the month of death on | `CHILD`, `CDB`, `WIDOW`, `MOTHER_FATHER`, `DWB` | Act 202(d), (e), (f), (g) |
+
+Any other type raises `InvalidFamilyInput` before a coverage refusal. The two
+lists are the types that RET accepts for G's roles in a month with a context,
+and `test_allowed_types_follow_g_roles` compares them. On a deceased record,
+every month is after the death. A surviving divorced spouse uses `WIDOW` or
+`MOTHER_FATHER`. RET has no type for a parent's benefit under Act 202(h). It
+ignores the type of a month without entitlement, as before.
+
+**The year of death.** A retirement or disability record can give the worker's
+`death_month`. A spouse can then become a widow(er) on the same record, and
+one annual excess runs across both benefits. RET already computed this. The
+issue proposed one list for each kind of record, which would have refused it.
+The lists follow the month instead, and spouse's types now stop at the death.
+
+One more line depended on the kind of record. `_care_minimum_can_move` skipped
+every month of a living worker's record, so after a death in the year RET paid
+a reduced widow(er) beside a working child without asking for the family
+facts. That exit is gone. Before the death it isn't needed, because the
+function looks only for a widow(er).
+
+**What stays refused.** A context describes the record's own kind, so a
+living worker's record takes no survivor context after the death. A month that
+needs one there remains a `FAMILY_CONTEXT_REQUIRED` refusal.
+
+Four older test cases used impossible records. The widow on a living worker's
+record in round 9 is now a spouse. Two tests now put the disabled widow(er) on
+a deceased record. The DIB case is now the number holder on a disability
+record, and its test reads the whole deduction, because a number holder's
+`own_deduction` is always zero.
+
+| Invariant | Executing tests in `test_track_b_ret_ledger_benefit_types.py` |
+| --- | --- |
+| Every refused pair of type and record kind raises, in either month and for either auxiliary | `test_each_entitled_month_of_each_auxiliary`; `test_first_bad_month_in_calendar_order` |
+| A context excuses only its own month, where G's check comes first | `test_bad_month_beside_g_context`; `test_g_type_error_comes_first` |
+| Every accepted pair still pays, and months without entitlement are ignored | `test_ledger_pays_allowed_type`; `test_unentitled_month_ignores_type` |
+| The lists equal what RET accepts for G's roles | `test_allowed_types_follow_g_roles` |
+| The lists change in the worker's month of death, and no one else's death changes them | `test_survivors_types_start_in_the_month_of_death`; `test_types_change_neither_before_nor_after_the_month_of_death`; `test_an_auxiliarys_death_changes_no_ones_type` |
+| One own excess runs across the death | `test_own_excess_runs_across_the_month_of_death` |
+| After the death, a minimum that can move needs the family facts on every kind of record | `test_a_reduced_widow_after_the_death_needs_family_facts` |
+| A living worker's record takes no context after the death | `test_a_record_takes_no_context_after_the_death` |
+
+Thirty-two errors were planted in the check and in that function, one at a
+time. They skipped months or auxiliaries, moved or ignored the death, dropped
+or added each type on each side of it, and restored the old exit. Each failed
+at least one test in the new module.

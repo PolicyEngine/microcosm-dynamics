@@ -464,15 +464,16 @@ def test_disability_months_are_exempt_but_elected_rib_months_are_tested(
 def test_disabled_auxiliarys_own_excess_never_reduces_disabled_benefit(
     rate, excess, benefit_type
 ):
-    case = record(
-        beneficiary(),
-        beneficiary(
-            "disabled",
-            rate=rate,
-            benefit_type=benefit_type,
-            work=earnings(lower_earnings_for_excess(excess)),
-        ),
+    disabled = beneficiary(
+        "disabled",
+        rate=rate,
+        benefit_type=benefit_type,
+        work=earnings(lower_earnings_for_excess(excess)),
     )
+    if benefit_type is BenefitType.DWB:
+        case = record(disabled, kind=r.RecordKind.DECEASED)
+    else:
+        case = record(beneficiary(), disabled)
     result = _apply(case)
     assert all(
         row.deduction == 0 for row in result.for_beneficiary("disabled")
