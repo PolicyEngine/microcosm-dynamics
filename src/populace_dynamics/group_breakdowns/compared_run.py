@@ -1,0 +1,1460 @@
+"""Registered, report-only breakdowns of four completed policy tests.
+
+Keep the opening ranking pool separate from the observation rows. Membership
+masks, exact comparisons and disclosure counts stay in memory until the final
+release check. Only the public projection of a cell can be serialized.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from populace_dynamics.cohorts import age67, psid2010
+from populace_dynamics.cohorts import group_attributes as ga
+from populace_dynamics.cola_track_a.config import REGISTERED_ROWS
+from populace_dynamics.estimates import cola_age_profile as profile
+from populace_dynamics.estimates import group_breakdown as gb
+from populace_dynamics.estimates import lifetime_measures as lm
+from populace_dynamics.estimates import uniform_cut_tabulation as ut
+from populace_dynamics.fra68_track import reform
+from populace_dynamics.fra68_track.runner import _tabulation_config
+from populace_dynamics.group_breakdowns import common, uniform_cut
+from populace_dynamics.group_breakdowns import source_groups as sg
+from populace_dynamics.min_benefit_track_m import policy
+from populace_dynamics.uniform_cut_track_u import rows
+
+FIG2 = "details_matter_figure_2"
+FIG3 = "details_matter_figure_3"
+T19 = "boomers_table_19"
+T21 = "boomers_table_21"
+T6 = "minimum_benefit_table_6_2025"
+AGE = "details_matter_age"
+SHARED = "details_matter_shared_earnings"
+LABOR = "boomers_labor_force"
+EDUCATION = "boomers_education"
+OWN = "boomers_own_earnings"
+COUPLE = "boomers_shared_earnings"
+TOTAL = "total"
+COPIED = {
+    AGE,
+    TOTAL,
+    "boomers_gender",
+    "boomers_marital",
+    "boomers_gender_marital",
+    "minimum_benefit_sex",
+}
+PROJECTIONS = ("cola", "fra68")
+MAIN = "main"
+ALL = "ALL_AGES"
+OWN_ONLY = "OWN_ONLY"
+APART = "separated_in_total_only"
+POOLED = "POOLED_REGISTERED_SAMPLE"
+COLLEGE = "SC_IN_COLLEGE"
+BOUNDS = "BOUNDS"
+ALTERNATIVES = {
+    POOLED: (SHARED,),
+    COLLEGE: (EDUCATION,),
+    BOUNDS: (LABOR,),
+    ALL: (SHARED, OWN, COUPLE),
+    APART: (),
+    OWN_ONLY: (SHARED, COUPLE),
+}
+CHOICES = {
+    "shared_earnings_measure": "DM_OPENING_SHARED",
+    "fifth_population": "WITHIN_BIRTH_COHORT",
+    "education": "SC_IN_HS",
+    "labor_force_year": "LFE_POSITIVE_TOTAL_EARNINGS",
+    "missing_years": "OBSERVED_SHARE",
+}
+CASES = (
+    "no own record at ages 22–62",
+    "no marriage history",
+    "unknown marital status",
+    "multiple marriages in force",
+    "spouse unknown or without a career",
+    "spouse year missing",
+    "spouse record disagrees",
+    "wage index missing",
+)
+OWN_ONLY_EXCLUSIONS = (CASES[0], CASES[1], CASES[3], CASES[6], CASES[7])
+FEW = "fewer than 100 people"
+BLIND = "from the blind test"
+CLOSED = "Any table not named here is closed too."
+PROJECTION_STATS = (gb.RATIO_OF_SCENARIO_MEANS, gb.MEAN_OF_INDIVIDUAL_RATIOS)
+POVERTY_STATS = {
+    T19: (gb.POVERTY_RATE_CURRENT_LAW, "baseline_rate"),
+    T21: (gb.POVERTY_RATE_PROPOSAL, "reform_rate"),
+}
+
+
+def _settings(test, tables, row, published, report, model, inputs):
+    return dict(
+        test=test,
+        tables=tables,
+        row=row,
+        published=published,
+        report=report,
+        model=model,
+        parent_sha256=None,
+        environment_sha256=None,
+        inputs={
+            name: dict(latest=year, available=available, released=None)
+            for name, (year, available) in inputs.items()
+        },
+    )
+
+
+_PROJECTION_INPUTS = {
+    "people and opening weights": (2011, "no"),
+    "earnings": (2010, "last years unavailable"),
+    "Trustees Report and disability rates": (2008, "yes"),
+    "marriage histories": (None, "later reports unavailable"),
+    "COLAs": (None, None),
+    "claiming ages": (None, None),
+    "SSA parameters": (None, None),
+}
+SETTINGS = {
+    "cola": _settings(
+        "cola",
+        (FIG2, FIG3),
+        "R0",
+        "May 2010",
+        dict(start_year=2010, rate=0.01),
+        dict(start_year=None, rate=None),
+        _PROJECTION_INPUTS,
+    ),
+    "fra68": _settings(
+        "fra68",
+        (FIG2, FIG3),
+        "F0",
+        "May 2010",
+        dict(start_year=2010, target_year=2022, age=68),
+        dict(start_year=None, target_year=None, age=None),
+        _PROJECTION_INPUTS,
+    ),
+    "uniform_cut": _settings(
+        "uniform_cut",
+        (T19, T21),
+        "headline",
+        "May 2004",
+        dict(start_year=2004, rate=0.13),
+        dict(start_year=None, rate=None),
+        {
+            "people at 67, earnings and education": (
+                "about 2012",
+                "hardly any",
+            ),
+            "race reports": (2023, "later reports unavailable"),
+            "marriage histories": (None, "later reports unavailable"),
+            "SSA parameters": (None, None),
+            "poverty lines": (None, None),
+        },
+    ),
+    "minimum_benefit": _settings(
+        "minimum_benefit",
+        (T6,),
+        "MS0",
+        "August 2006",
+        dict(start_year=2025),
+        dict(start_year=2022),
+        {"2023 wave and 2022 benefits": (2023, "no")},
+    ),
+}
+
+
+def _require(condition, message):
+    if not condition:
+        raise common.GroupBreakdownRefusal(message)
+
+
+def check_settings(settings):
+    """Reject an incomplete registration before any data access."""
+
+    def filled(value):
+        if isinstance(value, dict):
+            return bool(value) and all(map(filled, value.values()))
+        if isinstance(value, (tuple, list)):
+            return bool(value) and all(map(filled, value))
+        return value is not None and value != ""
+
+    _require(filled(settings), "incomplete settings")
+    for name in ("parent_sha256", "environment_sha256"):
+        digest = settings[name]
+        _require(
+            len(digest) == 64 and all(c in "0123456789abcdef" for c in digest),
+            "invalid digest",
+        )
+
+
+def check_policy(settings, config=None):
+    test, row = settings["test"], settings["row"]
+    if test == "uniform_cut":
+        cut = rows.specification_block()["cut"]
+        actual = {k: cut[k] for k in ("rate", "start_year")}
+    elif test == "cola":
+        actual = dict(
+            start_year=REGISTERED_ROWS[row].first_reduced_determination_year,
+            rate=config.annual_reduction,
+        )
+    elif test == "fra68":
+        schedule = reform.SCHEDULES[config.row(row).schedule_id]
+        months = schedule.months_by_year_turning_62
+        actual = dict(
+            start_year=min(months),
+            target_year=min(
+                y for y, m in months.items() if m == max(months.values())
+            ),
+            age=max(months.values()) / 12,
+        )
+    else:
+        actual = dict(start_year=policy.SNAPSHOT_INCOME_YEAR)
+    _require(actual == settings["model"], "policy differs from specification")
+
+
+def timing(settings, years=()):
+    report, model = settings["report"], settings["model"]
+
+    def difference(field):
+        offset = model[field] - report[field]
+        if not offset:
+            return "same year"
+        unit = "year" if abs(offset) == 1 else "years"
+        return f"{abs(offset)} {unit} " + (
+            "later" if offset > 0 else "earlier"
+        )
+
+    test = settings["test"]
+    if test == "minimum_benefit":
+        return "2022 incomes, three years before the table's 2025"
+    start = (
+        f"starts {difference('start_year')}"
+        if model["start_year"] != report["start_year"]
+        else "starts in the same year"
+    )
+    if test == "fra68":
+        return (
+            f"Retirement age schedule {start}. Target age "
+            f"{model['age']:g} for people turning 62 from "
+            f"{model['target_year']} ({difference('target_year')})."
+        )
+    size = (
+        "same change" if report["rate"] == model["rate"] else "different size"
+    )
+    if test == "uniform_cut":
+        observed = ", ".join(map(str, sorted(set(years))))
+        return f"{size}, {start}. Cut applied in the year seen ({observed})."
+    return f"{size}, {start}. Annual COLA reduction."
+
+
+@contextmanager
+def guide_guard(root):
+    """Guard Python opens, including aliases of the guide, for this run."""
+    guide = (Path(root) / gb.MINT8_GUIDE_FILE).resolve()
+    active = True
+    attempted = False
+
+    def audit(event, args):
+        nonlocal attempted
+        if active and event == "open" and not isinstance(args[0], int):
+            if Path(os.fsdecode(args[0])).resolve() == guide:
+                attempted = True
+                raise PermissionError("guide access")
+
+    sys.addaudithook(audit)
+
+    def check():
+        _require(not attempted, "guide access attempted")
+
+    try:
+        yield check
+        check()
+    finally:
+        active = False
+
+
+def checked_cut(inputs, parameters, committed, provenance, pointer=None):
+    """Match the input, row and evidence gates of the Track U replay."""
+    digest = committed["cohort_provenance"]["input_frames_sha256"]
+    _require(age67.input_frames_sha256(inputs) == digest, "input digest")
+    _require(provenance == committed["data_provenance"], "input provenance")
+    if provenance == gb.REGISTERED_REAL:
+        _require(digest == uniform_cut.INPUT_FRAMES_SHA256, "unpinned inputs")
+        _require(
+            pointer
+            and common.REGISTRATION_POINTER.fullmatch(pointer)
+            and pointer != committed["registration_pointer"],
+            "registration",
+        )
+        common.assert_exact_cells(
+            uniform_cut.load_committed_artifact(), committed
+        )
+        common.assert_exact_cells(
+            committed["psid_files_sha256"],
+            inputs.provenance["psid_files_sha256"],
+        )
+    replay = uniform_cut.reexecute_track_u(
+        inputs,
+        parameters,
+        data_provenance=provenance,
+        original_pointer=committed["registration_pointer"],
+    )
+    _require(
+        set(replay.rows)
+        == set(uniform_cut.REGISTERED_ROWS)
+        == set(committed["rows"]),
+        "row manifest",
+    )
+    for name, row in replay.rows.items():
+        uniform_cut.check_observations(row.members)
+        common.assert_exact_cells(committed["rows"][name], row.result)
+    common.assert_exact_cells(
+        {k: committed[k] for k in replay.evidence}, replay.evidence
+    )
+    headline = replay.rows[committed["headline"]["row"]]
+    _require(headline.members.member_age.eq(67).all(), "headline age")
+    return headline
+
+
+def _paired_careers(careers, episodes):
+    """Give each spouse link a view restricted to the person's own years.
+
+    ALL_AGES normally credits half the spouse's pay even in a gap in
+    the person's own record. A private spouse key per link prevents that
+    transfer without changing the spouse's own career or the divisor.
+    """
+    links = (
+        episodes[["person_id", "spouse_person_id"]].dropna().drop_duplicates()
+    )
+    if links.empty:
+        return careers, episodes
+    first = min(
+        0,
+        careers.person_id.min(),
+        episodes.person_id.min(),
+        links.spouse_person_id.min(),
+    ) - len(links)
+    links["paired"] = pd.array(
+        range(int(first), int(first) + len(links)), dtype="Int64"
+    )
+    pairs = careers[["person_id", "year"]].merge(links, on="person_id")
+    pairs = pairs.merge(
+        careers.rename(columns={"person_id": "spouse_person_id"}),
+        on=["spouse_person_id", "year"],
+        validate="m:1",
+    )
+    extra = pairs[["paired", "year", "earnings"]].rename(
+        columns={"paired": "person_id"}
+    )
+    linked = episodes.merge(links, how="left", validate="m:1")
+    linked["spouse_person_id"] = linked.pop("paired")
+    return pd.concat([careers, extra], ignore_index=True), linked
+
+
+def averages(careers, persons, params, marriages, option=MAIN, *, main=None):
+    """One own and shared average per person, with overlapping case flags."""
+    _require(option in (MAIN, ALL, OWN_ONLY), "unknown average")
+    episodes, history_ids = marriages
+    conventions = lm.ReportEarningsConventions(
+        divisor=(
+            lm.AverageDivisor.ALL_AGES
+            if option == ALL
+            else lm.AverageDivisor.COVERED_AGES
+        ),
+        missing_spouse=(
+            lm.MissingSpousePolicy.NOT_COMPUTED
+            if option == MAIN
+            else lm.MissingSpousePolicy.OWN_ONLY
+        ),
+    )
+
+    def measure(frame, history=None):
+        return lm.report_average_indexed_earnings_22_62(
+            frame,
+            persons,
+            params,
+            shared=history is not None,
+            marriage_episodes=history,
+            marriage_history_person_ids=history_ids,
+            conventions=conventions,
+        ).frame.set_index("person_id")
+
+    own = measure(careers)
+    if option == ALL:
+        if main is None:
+            main = averages(careers, persons, params, marriages)
+        careers, episodes = _paired_careers(careers, episodes)
+    shared = measure(careers, episodes)
+    out = pd.DataFrame(
+        {
+            "own": own.average_indexed_earnings,
+            "shared": shared.average_indexed_earnings,
+        }
+    )
+    no_career = "no_career_rows_at_ages_22_62"
+
+    def missing_index(frame):
+        return frame.reason.fillna("").str.startswith("nawi_unavailable")
+
+    if option == ALL:
+        out[list(CASES)] = main.set_index("person_id").loc[
+            out.index, list(CASES)
+        ]
+        out[CASES[-1]] |= missing_index(shared)
+    else:
+        out[CASES[0]] = shared.reason.eq(no_career)
+        out[CASES[1]] = shared.marriage_history_absent.astype(bool)
+        for case, field in zip(
+            CASES[2:7],
+            (
+                "years_marital_unknown",
+                "years_multiple_marriages_in_force",
+                "married_years_spouse_unavailable",
+                "married_years_spouse_year_absent",
+                "married_years_spouse_record_disagrees",
+            ),
+            strict=True,
+        ):
+            out[case] = shared[field].gt(0)
+        out[CASES[-1]] = missing_index(shared)
+    reasons = OWN_ONLY_EXCLUSIONS if option == OWN_ONLY else CASES
+    excluded = out[list(reasons)].any(axis=1)
+    out.loc[excluded, "shared"] = np.nan
+    _require(out.shared.isna().equals(excluded), "unexplained shared average")
+    _require(
+        out.own.isna().equals(own.reason.eq(no_career) | missing_index(own)),
+        "unexplained own average",
+    )
+    return out.reset_index()
+
+
+@dataclass
+class Population:
+    frame: pd.DataFrame
+    pool: pd.DataFrame
+    careers: pd.DataFrame
+    marriages: tuple
+    params: Any
+    tabulation: dict
+    config: Any = None
+    design: pd.DataFrame | None = None
+    separated: np.ndarray | None = None
+
+    @property
+    def projection(self):
+        return self.config is not None
+
+    @property
+    def key(self):
+        return ("person_id",) if self.projection else ("observation_id",)
+
+
+def _cut_attributes(members):
+    common.assert_sha256(ga.SCHEMES_PATH, ga.SCHEMES_SHA256)
+    schemes = ga.load_schemes(ga.SCHEMES_PATH)
+    side_inputs = ga.load_group_attribute_inputs()
+
+    def loader(person_ids, *, anchor_waves):
+        return ga.build_group_attributes(
+            side_inputs, person_ids, anchor_waves=anchor_waves, schemes=schemes
+        )
+
+    return uniform_cut._attribute_frame(members, loader)[0]
+
+
+def _separated(frame, episodes):
+    """Only use a separation identified as of that observation's income year."""
+    by_person = dict(tuple(episodes.groupby("person_id")))
+    apart = np.zeros(len(frame), dtype=bool)
+    for i, person in enumerate(frame.itertuples()):
+        if person.marital_status_4 != "married":
+            continue
+        if person.person_id not in by_person:
+            return None
+        state = psid2010.marital_state_at(
+            by_person[person.person_id],
+            person.income_year,
+            separated_is_married=True,
+        )
+        if state["status"] != "married" or state["multiple_in_force"]:
+            return None
+        apart[i] = state["separated"]
+    return apart
+
+
+def people(replay, inputs, *, config=None, raw_inputs=None, params=None):
+    """Prepare one checked headline and its complete, pre-selection pool."""
+    if config is None:
+        members = replay.members
+        frame = ut.tabulation_rows(members, replay.adjusted)
+        attributes = _cut_attributes(members)
+        frame = uniform_cut._join(
+            frame,
+            attributes[
+                [
+                    "observation_id",
+                    "income_year",
+                    "race_ethnicity_report4",
+                    "education_years",
+                ]
+            ],
+            "observation_id",
+        )
+        frame["last_year"] = frame.income_year
+        frame["marital_status"] = frame.marital_status_4
+        frame["sex"] = frame.sex.mask(frame.sex.eq("unknown"))
+        history = inputs.marriage_history
+        episodes = psid2010._episodes_with_separation(history)
+        return Population(
+            frame,
+            frame,
+            inputs.observed_earnings[
+                ["person_id", "period", "earnings"]
+            ].rename(columns={"period": "year"}),
+            (episodes, set(history.person_id)),
+            params,
+            replay.result["tabulation"],
+            design=replay.design,
+            separated=_separated(frame, episodes),
+        )
+
+    name = SETTINGS[replay.exercise]["row"]
+    if replay.exercise == "cola":
+        row = REGISTERED_ROWS[name]
+        tab_config = profile.ColaAgeProfileConfig(
+            reference_year=config.reference_year,
+            components=row.components,
+            benefit_period=row.tabulation_benefit_period,
+            headline_statistic=row.headline_statistic,
+            draw_indices=config.draw_indices,
+            floor_seeds=config.floor_seeds,
+        )
+    else:
+        row = config.row(name)
+        tab_config = _tabulation_config(row, config)
+    cohort = next(
+        c
+        for c in (inputs.cohort, *inputs.additional_cohorts)
+        if c.anchor_wave == row.anchor_wave
+    )
+    _require(
+        row.anchor_wave == 2011
+        and cohort.start_year == 2010
+        and config.reference_year == 2030,
+        "projection dates",
+    )
+    pool = cohort.persons[["person_id", "birth_year", "weight"]].copy()
+    pool["birth_cohort"] = lm.ten_year_birth_cohort(pool.birth_year)
+    careers = pd.DataFrame(
+        [
+            (pid, y, v)
+            for pid, career in cohort.careers.items()
+            for y, v in career.items()
+            if y <= cohort.start_year
+        ],
+        columns=["person_id", "year", "earnings"],
+    )
+    history = raw_inputs[row.anchor_wave].marriage_history
+    frame = replay.benefit_rows[name].reset_index(drop=True).copy()
+    frame["age"] = config.reference_year - frame.birth_year
+    opening = pool.set_index("person_id").loc[frame.person_id]
+    for field in ("birth_year", "weight"):
+        _require(
+            np.array_equal(frame[field], opening[field]),
+            "opening cohort mismatch",
+        )
+    return Population(
+        frame,
+        pool,
+        careers,
+        (psid2010._episodes_with_separation(history), set(history.person_id)),
+        inputs.params,
+        replay.result["rows"][name]["tabulation"],
+        config=tab_config,
+    )
+
+
+def _averaged(pop, option, main):
+    parts = (
+        [(None, pop.pool)]
+        if pop.projection
+        else pop.pool.groupby("income_year")
+    )
+    frames = []
+    for year, part in parts:
+        careers = pop.careers
+        if year is not None:
+            careers = careers[careers.year <= year]
+        reference = None
+        if main is not None:
+            reference = (
+                main if year is None else main[main.income_year == year]
+            )
+        values = averages(
+            careers,
+            part[["person_id", "birth_year"]].drop_duplicates(),
+            pop.params,
+            pop.marriages,
+            option,
+            main=reference,
+        )
+        frames.append(uniform_cut._join(part, values, "person_id"))
+    return pd.concat(frames, ignore_index=True)
+
+
+def _choices(register, groups, option):
+    choices = dict(CHOICES)
+    if option == POOLED:
+        choices["fifth_population"] = POOLED
+    if option == COLLEGE:
+        choices["education"] = COLLEGE
+    if option == BOUNDS:
+        choices["missing_years"] = BOUNDS
+    return {c: choices[c] for g in groups for c in register.groups[g].choices}
+
+
+def _total_only(frame, built):
+    """Exclude these observations from every non-total dimension."""
+    excluded = frame.sex.isna()
+    if not excluded.any():
+        return frame, built
+    frame = frame.copy()
+    frame.loc[
+        excluded,
+        ["marital_status", "education_years", "race_ethnicity_report4"],
+    ] = pd.NA
+    result = []
+    for item in built:
+        data = item.frame.copy()
+        columns = data.columns.difference(item.key)
+        data.loc[
+            data.observation_id.isin(frame.loc[excluded, "observation_id"]),
+            columns,
+        ] = pd.NA
+        result.append(replace(item, frame=data))
+    return frame, result
+
+
+class Assignments:
+    """Reuse unchanged rankings and labor histories across tables and choices."""
+
+    def __init__(self, register, pop):
+        self.register = register
+        self.pop = pop
+        self.pools = {}
+        self.built = {}
+
+    def pool(self, option):
+        method = option if option in (ALL, OWN_ONLY) else MAIN
+        if method not in self.pools:
+            main = self.pool(MAIN) if method == ALL else None
+            self.pools[method] = _averaged(self.pop, method, main)
+        return self.pools[method]
+
+    def build(self, group, option):
+        pop = self.pop
+        if group not in ALTERNATIVES.get(option, ()):
+            option = MAIN
+        key = group, option
+        if key not in self.built:
+            choices = _choices(self.register, [group], option)
+            if group == LABOR:
+                rule = (
+                    sg.YearsRule(22, 62)
+                    if option == BOUNDS
+                    else sg.YearsRule(22, 62, 50)
+                )
+                item = sg.build_labor_force_years(
+                    self.register,
+                    group,
+                    pop.pool,
+                    pop.careers.rename(columns={"earnings": "total_earnings"}),
+                    key=pop.key,
+                    choices=choices,
+                    rule=rule,
+                )
+            else:
+                pool = self.pool(option)
+                value = "own" if group == OWN else "shared"
+                item = sg.build_fifths(
+                    self.register,
+                    group,
+                    pool,
+                    key=pop.key,
+                    value=value,
+                    weight="weight",
+                    choices=choices,
+                )
+                column = self.register.groups[group].inputs[0]
+                _require(
+                    np.array_equal(
+                        item.frame[column].isna(), pool[value].isna()
+                    ),
+                    "unexplained missing fifth",
+                )
+            self.built[key] = item
+        return self.built[key]
+
+    def assign(self, table, option):
+        groups = self.register.tables[table].groups
+        built = [
+            self.build(g, option)
+            for g in groups
+            if g == LABOR or self.register.groups[g].kind == "fifth"
+        ]
+        frame = self.pop.frame
+        if option == APART:
+            frame = frame.copy()
+            frame.loc[self.pop.separated, "sex"] = pd.NA
+        if not self.pop.projection:
+            frame, built = _total_only(frame, built)
+        return sg.assign_table(
+            self.register,
+            table,
+            frame,
+            key=("draw", "person_id") if self.pop.projection else self.pop.key,
+            choices=_choices(self.register, groups, option),
+            built=built,
+        ).assignment
+
+
+@dataclass(frozen=True)
+class Counts:
+    people: int
+    families: int | None
+    events: tuple = ()
+
+    def small(self):
+        return (
+            self.people < 100
+            or (self.families is not None and self.families < 50)
+            or any(0 < value < 10 for value in self.events)
+        )
+
+
+@dataclass
+class Sample:
+    """Masks for each draw and each population contributing to a statistic."""
+
+    frame: pd.DataFrame
+    domains: tuple
+    recipients: tuple
+
+    @classmethod
+    def from_population(cls, pop):
+        frame = pop.frame
+        _require(not frame.family_unit_id.isna().any(), "family missing")
+        if not pop.projection:
+            _require(frame.person_id.is_unique, "repeated headline person")
+            everyone = (np.ones(len(frame), bool),)
+            return cls(frame, everyone, everyone)
+        normalized = profile._normalize(frame, pop.config)
+        masks = profile._membership_masks(
+            normalized, pop.config.membership_basis
+        )
+        draws = [normalized.draw == d for d in pop.config.draw_indices]
+        return cls(
+            frame,
+            tuple(draw & m for draw in draws for m in masks),
+            tuple(draw & (masks[0] | masks[1]) for draw in draws),
+        )
+
+    def counts(self, mask):
+        result = []
+        for domain in self.domains:
+            selected = domain & mask
+            events = tuple(
+                int((selected & self.frame[name].to_numpy()).sum())
+                for name in ("poor_baseline", "poor_reform")
+                if name in self.frame
+            )
+            result.append(
+                Counts(
+                    int(selected.sum()),
+                    self.frame.family_unit_id[selected].nunique(),
+                    events,
+                )
+            )
+        return tuple(result)
+
+    def share(self, mask):
+        values = []
+        suppress_share = False
+        weights = self.frame.weight.to_numpy()
+        for domain in self.recipients:
+            selected = domain & mask
+            n = selected.sum()
+            if 0 < n < 100:
+                suppress_share = True
+            _require(weights[domain].sum() > 0, "empty population")
+            values.append(weights[selected].sum() / weights[domain].sum())
+        mean = float(np.mean(values))
+        return (FEW if suppress_share else round(100 * mean)), mean
+
+
+@dataclass(frozen=True)
+class Estimate:
+    statistic: str
+    value: float | None
+    spread: float | None
+    gap: float | None
+
+
+@dataclass
+class Cell:
+    key: str
+    counts: tuple[Counts, ...]
+    estimates: tuple[Estimate, ...]
+    mask: np.ndarray | None = None
+
+    @property
+    def n(self):
+        return min(count.people for count in self.counts)
+
+
+@dataclass
+class Block:
+    table: str
+    group: str
+    option: str
+    cells: list[Cell]
+    left_out: dict
+    low_coverage: bool = False
+
+    @property
+    def copied(self):
+        return self.option == MAIN and self.group in COPIED
+
+
+def _single(items, **criteria):
+    found = [
+        item
+        for item in items
+        if all(item[k] == v for k, v in criteria.items())
+    ]
+    _require(len(found) == 1, "missing or repeated cell")
+    return found[0]
+
+
+def _check_age(tabulation, row, cell):
+    original = _single(tabulation["groups"], lower=row.lower, upper=row.upper)
+    for statistic in PROJECTION_STATS:
+        result = cell.statistic(statistic)
+        info = result.uncertainty
+        summary = {
+            name: info[name]
+            for name in (
+                "per_draw",
+                "sample_sd",
+                "n_draws",
+                "n_defined_draws",
+                "undefined_draws",
+                "floor",
+            )
+        }
+        summary.update(defined=result.defined, mean=result.value)
+        common.assert_exact_cells(original[statistic], summary)
+    for scenario in ("base", "reform"):
+        for count, key in (("n", "unweighted"), ("weight", "weighted")):
+            common.assert_exact_cells(
+                [c[f"{count}_{scenario}"] for c in original["cells"]],
+                cell.counts[f"{key}_n_{scenario}_per_draw"],
+            )
+    common.assert_exact_cells(
+        [c["n_alternative"] for c in original["cells"]],
+        cell.statistic(gb.MEAN_OF_INDIVIDUAL_RATIOS).uncertainty[
+            "unweighted_n_per_draw"
+        ],
+    )
+
+
+def _check_poverty(pop, key, cell, mask):
+    name = key.replace("female", "women").replace("male", "men")
+    original = _single(
+        pop.tabulation["cells"], cell="all" if key == TOTAL else name
+    )
+    counts = dict(
+        n_observations=cell.counts["unweighted_n"],
+        n_persons=pop.frame.person_id[mask].nunique(),
+        n_family_units=pop.frame.family_unit_id[mask].nunique(),
+        weight_total=cell.counts["weighted_n"],
+    )
+    common.assert_exact_cells({k: original[k] for k in counts}, counts)
+    for stat, field in (
+        *POVERTY_STATS.values(),
+        (gb.POVERTY_RATE_CHANGE, "delta"),
+    ):
+        result = cell.statistic(stat)
+        common.assert_exact_cells(original["defined"], result.defined)
+        common.assert_exact_cells(
+            original["floor"][field], result.uncertainty["floor"]
+        )
+        if result.defined:
+            common.assert_exact_cells(original[field], result.value)
+            common.assert_exact_cells(
+                original["design_se"][field], result.uncertainty["design_se"]
+            )
+
+
+def _estimate(stat):
+    info = stat.uncertainty
+    if "sample_sd" in info:
+        spread = info["sample_sd"]
+    else:
+        spread = (info["design_se"] or {}).get("se")
+    return Estimate(stat.statistic, stat.value, spread, info["floor"]["mean"])
+
+
+def minimum_blocks(document, register):
+    tabulation = document["rows"]["MS0"]["tabulation"]
+    source = tabulation["cells"]
+    table = register.tables[T6]
+    blocks = []
+    for group, keys in (
+        (TOTAL, [TOTAL]),
+        (
+            table.groups[0],
+            [r.key for r in register.groups[table.groups[0]].rows],
+        ),
+    ):
+        cells = []
+        for key in keys:
+            counts, estimates = [], []
+            for column in table.columns:
+                option = column.option
+                item = _single(
+                    source, option=option, row="all" if key == TOTAL else key
+                )
+                if item["defined"]:
+                    counts.append(
+                        Counts(
+                            item["unweighted_n"],
+                            None,
+                            (item["unweighted_receiving"],),
+                        )
+                    )
+                    estimates.append(
+                        Estimate(
+                            f"option_{option}",
+                            item["share_percent"],
+                            item["design_se"]["se"],
+                            item["floor"]["mean"],
+                        )
+                    )
+                else:
+                    counts.append(Counts(0, None, (0,)))
+                    estimates.append(
+                        Estimate(f"option_{option}", None, None, None)
+                    )
+            cells.append(Cell(key, tuple(counts), tuple(estimates)))
+        shares = {}
+        if group != TOTAL:
+            counts = tabulation["n_column"]
+            missing = counts["all"]["unweighted"] - sum(
+                counts[key]["unweighted"] for key in keys
+            )
+            total = counts["all"]["weighted"]
+            _require(
+                missing >= 0 and total > 0, "inconsistent minimum population"
+            )
+            left = total - sum(counts[key]["weighted"] for key in keys)
+            shares["all left out"] = (
+                FEW if 0 < missing < 100 else round(100 * left / total)
+            )
+        blocks.append(Block(T6, group, MAIN, cells, shares))
+    return blocks
+
+
+def _coverage(group, assignment, builder, option, sample):
+    if group == TOTAL:
+        return {}, False
+    missing = assignment.unclassified_mask(group)
+    shares = {}
+    if group in (SHARED, COUPLE):
+        pop = builder.pop
+        values = (
+            builder.pool(option)
+            .set_index(pop.key[0])
+            .loc[sample.frame[pop.key[0]]]
+        )
+        for case in CASES:
+            excludes = option != OWN_ONLY or case in OWN_ONLY_EXCLUSIONS
+            shares[case] = sample.share(
+                values[case].to_numpy(bool) & excludes
+            )[0]
+        explained = values[list(CASES)].any(axis=1).to_numpy(copy=True)
+        if not pop.projection:
+            explained |= sample.frame.sex.isna().to_numpy()
+            if option == APART:
+                explained |= pop.separated
+        _require(
+            not (missing & ~explained).any(), "unexplained shared exclusion"
+        )
+    shares["all left out"], fraction = sample.share(missing)
+    low = builder.register.groups[group].kind == "fifth" and fraction > 0.5
+    return shares, low
+
+
+def _groups(register, table):
+    spec = register.tables[table]
+    return ((TOTAL,) if spec.total_label else ()) + spec.groups
+
+
+def _rows(register, group):
+    if group == TOTAL:
+        return {TOTAL: None}
+    return {r.key: r for r in register.groups[group].rows}
+
+
+@dataclass
+class Results:
+    settings: dict
+    blocks: list[Block]
+    sample: Sample | None
+    omitted: dict
+    years: tuple = ()
+
+
+def tabulate(pop, settings, register, *, registration_pointer=None):
+    builder = Assignments(register, pop)
+    sample = Sample.from_population(pop)
+    args = dict(
+        data_provenance=pop.tabulation["data_provenance"],
+        registration_pointer=registration_pointer,
+        labels=tuple(pop.tabulation["labels"]) + common.POST_HOC_LABELS,
+        post_hoc_labels=common.POST_HOC_LABELS,
+    )
+    if pop.projection:
+        omitted = {
+            "DM_BU_22_62_SHARED": "No earnings after 2010 in the opening careers."
+        }
+        years = ()
+    else:
+        omitted = {
+            "LFE_POSITIVE_COVERED_EARNINGS": "No covered earnings history."
+        }
+        years = tuple(sorted(map(int, pop.frame.income_year.unique())))
+    blocks = []
+    for option in (MAIN, *ALTERNATIVES):
+        if option == APART and not pop.projection:
+            if pop.separated is None:
+                omitted[APART] = (
+                    "Cannot distinguish separation for all married observations."
+                )
+                continue
+            if not pop.separated.any():
+                omitted[APART] = "No change in membership."
+                continue
+        for table in settings["tables"]:
+            groups = _groups(register, table)
+            if option != MAIN:
+                groups = [
+                    g
+                    for g in groups
+                    if g in ALTERNATIVES[option]
+                    or (option == APART and g.startswith("boomers_"))
+                ]
+            if not groups:
+                continue
+            assignment = builder.assign(table, option)
+            if pop.projection:
+                result = gb.tabulate_projection_breakdown(
+                    pop.frame, assignment, config=pop.config, **args
+                )
+                statistics = PROJECTION_STATS
+            else:
+                result = gb.tabulate_poverty_breakdown(
+                    pop.frame,
+                    assignment,
+                    design=pop.design,
+                    id_column="observation_id",
+                    floor_seeds=pop.tabulation["config"]["floor_seeds"],
+                    **args,
+                )
+                statistics = (POVERTY_STATS[table][0],)
+            for group in groups:
+                cells = []
+                for key, row in _rows(register, group).items():
+                    mask = assignment.mask(group, key)
+                    cell = result.cell(group, key)
+                    if option == MAIN and group in COPIED:
+                        if pop.projection:
+                            _check_age(pop.tabulation, row, cell)
+                        else:
+                            _check_poverty(pop, key, cell, mask)
+                    estimates = tuple(
+                        _estimate(cell.statistic(s)) for s in statistics
+                    )
+                    cells.append(
+                        Cell(key, sample.counts(mask), estimates, mask)
+                    )
+                shares, low = _coverage(
+                    group, assignment, builder, option, sample
+                )
+                blocks.append(Block(table, group, option, cells, shares, low))
+    return Results(settings, blocks, sample, omitted, years)
+
+
+def _small(cell):
+    return any(c.small() for c in cell.counts) or any(
+        e.value is None for e in cell.estimates
+    )
+
+
+def _combined(cells, sample):
+    if sample is not None:
+        return sample.counts(
+            np.logical_or.reduce([cell.mask for cell in cells])
+        )
+    # Table 6 gives counts only, and its sex rows are disjoint.
+    return tuple(
+        Counts(
+            sum(c.people for c in counts),
+            None,
+            tuple(map(sum, zip(*(c.events for c in counts), strict=True))),
+        )
+        for counts in zip(*(cell.counts for cell in cells), strict=True)
+    )
+
+
+def hide(blocks, sample=None):
+    """Suppress a common set of row keys across tables and options."""
+    keys = [cell.key for cell in blocks[0].cells]
+    for block in blocks:
+        _require([c.key for c in block.cells] == keys, "inconsistent groups")
+    hidden = {c.key for b in blocks for c in b.cells if _small(c)}
+
+    def safe(block):
+        together = _combined(
+            [c for c in block.cells if c.key in hidden], sample
+        )
+        return not any(c.small() for c in together)
+
+    order = sorted(
+        keys,
+        key=lambda key: min(
+            c.n for b in blocks for c in b.cells if c.key == key
+        ),
+    )
+    for key in order:
+        if not hidden or (len(hidden) >= 2 and all(map(safe, blocks))):
+            break
+        hidden.add(key)
+        if len(hidden) * 2 > len(keys):
+            break
+    return set(keys) if len(hidden) * 2 > len(keys) else hidden
+
+
+def _changes(results):
+    mains = {(b.table, b.group): b for b in results.blocks if b.option == MAIN}
+    for block in results.blocks:
+        if block.option == MAIN:
+            continue
+        base = mains[block.table, block.group]
+        for before, after in zip(base.cells, block.cells, strict=True):
+            _require(before.key == after.key, "mismatched alternatives")
+            for mask in (before.mask & ~after.mask, after.mask & ~before.mask):
+                if mask.any():
+                    yield block.option, mask
+
+
+def _unsafe_difference(sample, mask):
+    return any(c.people and c.small() for c in sample.counts(mask))
+
+
+@dataclass
+class Marks:
+    hidden: dict
+    dropped: set
+
+
+def suppress(results):
+    grouped = {}
+    for block in results.blocks:
+        grouped.setdefault(block.group, []).append(block)
+    hidden = {g: hide(blocks, results.sample) for g, blocks in grouped.items()}
+    dropped = {
+        option
+        for option, mask in _changes(results)
+        if _unsafe_difference(results.sample, mask)
+    }
+    return Marks(hidden, dropped)
+
+
+def _round(value, places):
+    return None if value is None else round(float(value), places)
+
+
+def _public_block(block, hidden, register):
+    group = block.group
+    rows_out = []
+    labels = _rows(register, group)
+    for cell in block.cells:
+        label = (
+            register.tables[block.table].total_label
+            if group == TOTAL
+            else labels[cell.key].label
+        )
+        row = dict(key=cell.key, label=label)
+        if cell.key in hidden:
+            row["reason"] = "suppressed"
+        else:
+            row["people"] = round(cell.n / 50) * 50
+            spread = "draw_sd" if block.table in (FIG2, FIG3) else "design_se"
+            row["results"] = {
+                e.statistic: {
+                    "percent": _round(e.value, 1),
+                    spread: _round(e.spread, 2),
+                    "half_sample_gap": _round(e.gap, 2),
+                }
+                for e in cell.estimates
+            }
+        rows_out.append(row)
+    item = dict(
+        group=group,
+        option=block.option,
+        rows=rows_out,
+        labels=[BLIND] if block.copied else list(common.POST_HOC_LABELS),
+        left_out_percent=dict(block.left_out),
+    )
+    if group in (SHARED, OWN, COUPLE):
+        divisor = ALL if block.option == ALL else "COVERED_AGES"
+        item["departure"] = (
+            f"{divisor} departs from the report's complete 41-year definition."
+        )
+        if group != OWN:
+            item["missing_spouse"] = (
+                OWN_ONLY if block.option in (ALL, OWN_ONLY) else "NOT_COMPUTED"
+            )
+        if block.low_coverage:
+            item["warning"] = (
+                "Under half get a fifth by weight. Draw no conclusion."
+            )
+    return item
+
+
+_LIMITS = {
+    "cola": "Losses by earnings fifth apply to this cohort. This post hoc exercise does not estimate national effects.",
+    "fra68": "Losses by earnings fifth apply to this cohort. Differences cannot identify which model is wrong.",
+    "uniform_cut": "Compare poverty at 67 and changes in these data. New rows use model definitions. Small headline counts are withheld.",
+    "minimum_benefit": "Restates the blind test's shares. The three-year gap and the meaning of receiving a minimum limit comparisons. Family counts unavailable.",
+}
+
+
+def public_document(results, marks, register, *, registration=None):
+    """Construct the only released fields, without exporting tabulator records."""
+    settings = results.settings
+    test = settings["test"]
+    tables = {}
+    for table in settings["tables"]:
+        blocks = [
+            _public_block(b, marks.hidden[b.group], register)
+            for b in results.blocks
+            if b.table == table and b.option not in marks.dropped
+        ]
+        entry = dict(groups=blocks, caption=register.tables[table].caption)
+        if not any("results" in row for b in blocks for row in b["rows"]):
+            entry["reason"] = "too few people"
+        tables[table] = entry
+    omitted = {
+        **results.omitted,
+        **{
+            name: "small membership change"
+            for name in ALTERNATIVES
+            if name in marks.dropped
+        },
+    }
+    document = dict(
+        test=test,
+        row=settings["row"],
+        register_sha256=register.sha256,
+        labels=list(common.POST_HOC_LABELS),
+        registration=dict(registration) if registration else None,
+        parent_sha256=settings["parent_sha256"],
+        environment_sha256=settings["environment_sha256"],
+        published=settings["published"],
+        inputs={k: dict(v) for k, v in settings["inputs"].items()},
+        report=dict(settings["report"]),
+        model=dict(settings["model"]),
+        timing=timing(settings, results.years),
+        interpretation=_LIMITS[test],
+        uncertainty=(
+            "Draw SD measures simulation variation only."
+            if test in PROJECTIONS
+            else "Survey-design standard error."
+        )
+        + " Half-sample gaps are unscaled mean absolute differences.",
+        tables=tables,
+        not_computed=omitted,
+        closed=[
+            dict(
+                table=row.table,
+                status=row.status,
+                reason=row.reason,
+                needs=row.needs,
+            )
+            for row in register.not_covered
+        ],
+        other_tables=CLOSED,
+    )
+    if test == "minimum_benefit":
+        document["receiving"] = next(
+            q.text
+            for q in register.tables[T6].quotes
+            if "is not equivalent" in q.text
+        )
+    else:
+        document["choices"] = {
+            k: CHOICES[k]
+            for t in settings["tables"]
+            for g in register.tables[t].groups
+            for k in register.groups[g].choices
+        }
+        document["earnings"] = (
+            "Lowest fifth first. Covered ages use own records at ages 22–62. "
+            "All ages use zero for both in gaps and keep main shared eligibility. "
+            "A missing marriage history always excludes shared earnings. "
+            "OWN_ONLY keeps own pay for unknown status or unavailable spouse, "
+            "half for a missing year in an existing spouse record. "
+            "Case shares overlap. Missing wage index reflects first refusal."
+        )
+        if test == "uniform_cut":
+            document["labor_force"] = (
+                "Ages 22–62, at least 50 percent observed under OBSERVED_SHARE."
+            )
+            document["marriage"] = (
+                "Separated counted as married. Unknown sex in Total only."
+            )
+    return document
+
+
+def _check_span(known, targets):
+    """Test the effect of appending each private membership vector on rank."""
+    if not known or not targets:
+        return
+    basis = np.unique(np.stack(known), axis=0).astype(float)
+    rank = np.linalg.matrix_rank(basis)
+    for vector in np.unique(np.stack(targets), axis=0):
+        if vector.any():
+            _require(
+                np.linalg.matrix_rank(np.vstack((basis, vector))) > rank,
+                "reconstructible membership",
+            )
+
+
+def check_public(document, results, register, *, registration=None):
+    """Check every published field, coverage, count and linear disclosure."""
+    marks = suppress(results)
+    # A fresh allowlisted projection also rejects extra fields nested in a cell.
+    common.assert_exact_cells(
+        public_document(results, marks, register, registration=registration),
+        document,
+    )
+    known, targets = [], []
+    _require(
+        set(document["tables"]) == set(results.settings["tables"]),
+        "table coverage",
+    )
+    for table, item in document["tables"].items():
+        _require(
+            item.keys() <= {"groups", "caption", "reason"},
+            "unexpected table field",
+        )
+        groups = [b for b in item["groups"] if b["option"] == MAIN]
+        _require(
+            [b["group"] for b in groups] == list(_groups(register, table)),
+            "missing group",
+        )
+        for block in item["groups"]:
+            _require(
+                block.keys()
+                <= {
+                    "group",
+                    "option",
+                    "rows",
+                    "labels",
+                    "left_out_percent",
+                    "departure",
+                    "missing_spouse",
+                    "warning",
+                },
+                "unexpected group field",
+            )
+            _require(
+                block["left_out_percent"].keys() <= {*CASES, "all left out"},
+                "unexpected case",
+            )
+            group = block["group"]
+            expected = _rows(register, group)
+            _require(
+                [row["key"] for row in block["rows"]] == list(expected),
+                "row coverage",
+            )
+            for row in block["rows"]:
+                _require(
+                    row.keys()
+                    <= {"key", "label", "reason", "people", "results"},
+                    "unexpected row field",
+                )
+                _require(
+                    ("results" in row) != ("reason" in row), "incomplete row"
+                )
+                if "results" in row:
+                    _require(row["people"] % 50 == 0, "unrounded count")
+                    if table == T6:
+                        columns = {
+                            f"option_{c.option}"
+                            for c in register.tables[table].columns
+                        }
+                    elif table in POVERTY_STATS:
+                        columns = {POVERTY_STATS[table][0]}
+                    else:
+                        columns = set(PROJECTION_STATS)
+                    _require(
+                        row["results"].keys() == columns, "column coverage"
+                    )
+                    spread = (
+                        "draw_sd" if table in (FIG2, FIG3) else "design_se"
+                    )
+                    for result in row["results"].values():
+                        _require(
+                            result.keys()
+                            == {"percent", spread, "half_sample_gap"},
+                            "unexpected statistic",
+                        )
+                        for key, value in result.items():
+                            _require(
+                                value
+                                == _round(value, 1 if key == "percent" else 2),
+                                "unrounded result",
+                            )
+    for block in results.blocks:
+        if block.option in marks.dropped:
+            continue
+        for cell in block.cells:
+            shown = cell.key not in marks.hidden[block.group]
+            if shown:
+                counts = (
+                    cell.counts
+                    if results.sample is None
+                    else results.sample.counts(cell.mask)
+                )
+                _require(not any(c.small() for c in counts), "small cell")
+            if results.sample is not None:
+                (known if shown or block.copied else targets).append(cell.mask)
+    for option, mask in _changes(results):
+        if _unsafe_difference(results.sample, mask):
+            _require(option in marks.dropped, "unsafe alternative")
+            targets.append(mask)
+    if results.sample is not None:
+        for domain in np.unique(np.stack(results.sample.domains), axis=0):
+            _check_span(
+                [m[domain] for m in known], [m[domain] for m in targets]
+            )
