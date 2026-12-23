@@ -118,6 +118,10 @@ MENTIONS = {
 }
 
 
+#: What the checks put in place of a mention.
+REWORDED = "requires a decision"
+
+
 def _note(name):
     path = ROOT / "docs" / "design" / NOTES[name]
     return path.read_text(encoding="utf-8")
@@ -128,23 +132,69 @@ def _blocks(text):
     return [" ".join(block.split()) for block in re.split(r"\n\s*\n", text)]
 
 
+def _spans(block, listed):
+    """Where each listed passage starts and ends in ``block``."""
+    return [
+        (start.start(), start.start() + len(passage))
+        for passage in listed
+        for start in re.finditer(f"(?={re.escape(passage)})", block)
+    ]
+
+
+def _first_reworded(text, listed):
+    """``text`` with its first mention reworded, and the passages it changes.
+
+    Each listed passage that holds or overlaps that mention comes back as it
+    now reads, from its own start or the new words, whichever is first, to
+    its own end or theirs, whichever is last.
+    """
+    blocks = _blocks(text)
+    for index, block in enumerate(blocks):
+        mention = PHRASE.search(block)
+        if mention is None:
+            continue
+        start, stop = mention.span()
+        blocks[index] = block[:start] + REWORDED + block[stop:]
+        shift = len(REWORDED) - (stop - start)
+        changed = tuple(
+            blocks[index][min(begin, start) : max(end, stop) + shift]
+            for begin, end in _spans(block, listed)
+            if begin < stop and start < end
+        )
+        return "\n\n".join(blocks), changed
+    return "\n\n".join(blocks), ()
+
+
+def _check_note(text, readings, listed):
+    """The note passes as written, and with its mentions reworded."""
+    blocks = _blocks(text)
+    mentions = sum(len(PHRASE.findall(block)) for block in blocks)
+    first, changed_passages = _first_reworded(text, listed)
+    every = "\n\n".join(PHRASE.sub(REWORDED, block) for block in blocks)
+    for changed, left, allowed in (
+        (text, mentions, listed),
+        (first, max(mentions - 1, 0), listed + changed_passages),
+        (every, 0, listed),
+    ):
+        found = sum(len(PHRASE.findall(b)) for b in _blocks(changed))
+        assert found == left
+        assert readings <= set(WHOLE_ID.findall(changed))
+        assert not _unlisted(changed, allowed)
+
+
 def _unlisted(text, listed):
     """The mentions of the ``PHRASE`` in ``text`` outside ``listed``.
 
     A mention counts as listed only if it lies wholly inside a listed
     passage within one block. A blank line inside a listed passage breaks
     it, and a whole phrase left in either block still needs its own
-    listing. The check finds mentions in the block as written, so the first
-    letter of a listed passage still continues the word just before it, and
-    a mention run into that word doesn't count.
+    listing. The check finds mentions in the original block. If a listed
+    passage starts with a letter or number, that character continues any
+    word it touches, and a mention run into that word doesn't count.
     """
     found = []
     for block in _blocks(text):
-        spans = [
-            (start.start(), start.start() + len(passage))
-            for passage in listed
-            for start in re.finditer(f"(?={re.escape(passage)})", block)
-        ]
+        spans = _spans(block, listed)
         found += [
             mention.group()
             for mention in PHRASE.finditer(block)
@@ -174,32 +224,11 @@ def test_each_note_names_its_readings_and_lists_its_judgment_mentions(name):
 
     So the note also passes with its first mention of the ``PHRASE``, or
     every one, reworded within the blocks the check reads. A passage may
-    hold two mentions, so the first of these checks also allows each
-    passage with its own first mention reworded.
+    hold two mentions, and two passages may overlap, so the first of these
+    checks also allows each passage that rewording changes, as it then
+    reads.
     """
-    text = _note(name)
-    blocks = _blocks(text)
-    mentions = sum(len(PHRASE.findall(block)) for block in blocks)
-    first = list(blocks)
-    for index, block in enumerate(blocks):
-        if PHRASE.search(block):
-            first[index] = PHRASE.sub("requires a decision", block, count=1)
-            break
-    every = [PHRASE.sub("requires a decision", block) for block in blocks]
-    listed = MENTIONS[name]
-    reworded = tuple(
-        PHRASE.sub("requires a decision", passage, count=1)
-        for passage in listed
-    )
-    for changed, left, allowed in (
-        (text, mentions, listed),
-        ("\n\n".join(first), max(mentions - 1, 0), listed + reworded),
-        ("\n\n".join(every), 0, listed),
-    ):
-        found = sum(len(PHRASE.findall(b)) for b in _blocks(changed))
-        assert found == left
-        assert READINGS[name] <= set(WHOLE_ID.findall(changed))
-        assert not _unlisted(changed, allowed)
+    _check_note(_note(name), READINGS[name], MENTIONS[name])
 
 
 def test_only_a_listed_passage_may_mention_the_phrase():
@@ -247,7 +276,7 @@ def test_only_a_listed_passage_may_mention_the_phrase():
         before = f"This needs Max's {form}"
         assert not _unlisted(before + listed[0], listed), form
         assert _unlisted(f"{before} {listed[0]}", listed), form
-        assert _unlisted(before + quoted, (quoted,)), form
+        assert _unlisted(before + quoted, (quoted,)) == [f"needs Max's {form}"]
     # A mention that runs past either edge of a listed passage isn't wholly
     # inside it.
     for passage in ("The rate needs", "Max's judgment."):
@@ -261,6 +290,37 @@ def test_only_a_listed_passage_may_mention_the_phrase():
     text = "A needs Max's judgment A needs Max's judgment A"
     assert not _unlisted(text, overlapping)
     assert len(_unlisted(f"{text} needs Max's judgment", overlapping)) == 1
+
+
+TWICE = "A needs Max's judgment. B needs Max's judgment."
+QUOTED = '"Needs Max\'s judgment" was the old heading.'
+OVERLAP = (
+    "The prior Needs Max's judgment items remain.",
+    "Max's judgment items remain. B needs Max's judgment.",
+)
+
+
+@pytest.mark.parametrize(
+    "text,listed",
+    [
+        (TWICE, (TWICE,)),
+        (QUOTED, (QUOTED,)),
+        (f"{OVERLAP[0]} B needs Max's judgment.", OVERLAP),
+    ],
+    ids=["two_mentions", "quoted", "overlapping"],
+)
+def test_a_note_may_open_with_any_listed_passage(text, listed):
+    """No note has these shapes yet, but a later listing may add one.
+
+    The third text's first mention sits in one passage and runs into the
+    start of the other.
+    """
+    _check_note(text, set(), listed)
+    for gap in (" ", "\n\n"):
+        with pytest.raises(AssertionError):
+            _check_note(f"{text}{gap}C needs Max's judgment.", set(), listed)
+        with pytest.raises(AssertionError):
+            _check_note(f"C needs Max's judgment.{gap}{text}", set(), listed)
 
 
 def test_a_comment_can_use_a_marker_word_without_a_marker():

@@ -619,7 +619,11 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
     orders. So does each of the 720 orders of that history with one
     December added that the payment doesn't carry: 2002's rate, which
     leaves 2001 out; 2001's marked unavailable; or 2002's marked
-    unavailable.
+    unavailable. So does a history of any of the Decembers from 1996 to
+    1999 alone, in each of its orders, for every payment from December 1996
+    to November 2000 that carries at least one December and only those.
+    Try those orders with both invented rates and the historical 1.3%
+    for 1998 and 2.5% for 1999.
 
     The test also draws 10,000 histories from a random generator seeded
     at 634. For each, it picks an eligibility year from 1983 to 2030 and a
@@ -640,14 +644,15 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
     listings must give the carried rates in calendar order, and none for
     a month whose payment carries no December.
 
-    Outside the random draws each December has its own invented rate, so a
+    Outside the random draws each December has a distinct rate, so a
     wrong order shows.
     """
     colas = {year: F(year - 1980, 10) for year in range(1983, 2003)}
     backwards = dict(reversed(colas.items()))
     interleaved = _even_years_first(colas)
     tenths = {year: Decimal(year - 1980) / 10 for year in colas}
-    # Each history in one type, with what multiplies the rates above.
+    # Each history uses one type. Integer histories use ten times the rates
+    # in colas.
     one_type = [
         (order(written), scale)
         for written, scale in (
@@ -699,11 +704,50 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
             listed = {year: history[year] for year in order}
             for cohort, month, needed in cases:
                 assert r._colas(listed, cohort, month) == needed, order
+    late = [
+        (tuple(range(cohort, last + 1)), YearMonth(year, month))
+        for last in range(1996, 2000)
+        for cohort in range(1996, last + 1)
+        for year, month in [(last, 12)] + [(last + 1, m) for m in range(1, 12)]
+    ]
+    corrected = colas | {1998: F("1.3"), 1999: F("2.5")}
+    for size in range(1, 5):
+        for order in itertools.permutations(range(1996, 2000), size):
+            covered = [case for case in late if set(case[0]) <= set(order)]
+            assert covered, order
+            for rates in (colas, corrected):
+                listed = {year: rates[year] for year in order}
+                for carried, month in covered:
+                    needed = tuple(rates[year] for year in carried)
+                    assert r._colas(listed, carried[0], month) == needed, order
     draw = random.Random(634)
     for _ in range(10_000):
         listed, backwards, cohort, month, needed = _drawn_history(draw)
         for each in (listed, backwards):
             assert r._colas(each, cohort, month) == needed, tuple(each)
+
+
+def test_january_2000_recomputation_with_only_two_december_rates():
+    """At or after the 1996 index year, earnings enter at face value.
+
+    $44,100 / 420 = $105 AIME. Another $420 raises it to $106. Both fall
+    below 1998's $477 and $2,875 bends, so 90% gives $94.50 and $95.40.
+    Truncate after 1.3% and again after 2.4% (1999's 2.5% as paid then).
+    $94.50 -> $95.70 -> $97.90 and $95.40 -> $96.60 -> $98.90.
+    """
+    original, history = early_worker(1998, 1996, 1997)
+    history.update({1996: 22_050, 1997: 22_050, 1999: 420})
+    rates = {1998: F("1.3"), 1999: F("2.5")}
+    for listed in (rates, dict(reversed(rates.items()))):
+        result = r.annual_recomputation(
+            original, history, 1999, F("94.50"), PARAMS, listed
+        )
+        assert result.effective_month == YearMonth(2000, 1)
+        assert result.aime == 106
+        assert result.candidate_eligibility_pia == F("95.40")
+        assert result.decision.pia_of_record == F("97.90")
+        assert result.decision.candidate_pia == F("98.90")
+        assert result.decision.applied
 
 
 @settings(deadline=None)

@@ -209,8 +209,8 @@ def _mbc_payment(cola_increase: int, difference: int) -> int:
         raise _computed(
             OneTimePaymentUnsupported,
             OneTimePaymentUnsupportedReason.MBC_DIFFERENCE_NOT_POSITIVE,
-            "RS 00601.123 C.3 gives no payment for a July MBC that the "
-            "correction raises but that is no higher than June's.",
+            "RS 00601.123 C.3 does not specify a positive amount when the "
+            "correction raises July's MBC but July does not exceed June.",
         )
     return 7 * difference
 

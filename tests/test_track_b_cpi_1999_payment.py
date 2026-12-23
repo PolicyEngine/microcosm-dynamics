@@ -273,8 +273,8 @@ def assert_mbc_refusal(amounts, **overrides):
         assert reason is Reason.MBC_DIFFERENCE_NOT_POSITIVE
         assert reason.value == "cpi_1999_mbc_difference_not_positive"
         assert error.value.detail == (
-            "RS 00601.123 C.3 gives no payment for a July MBC that the "
-            "correction raises but that is no higher than June's."
+            "RS 00601.123 C.3 does not specify a positive amount when the "
+            "correction raises July's MBC but July does not exceed June."
         )
 
 
@@ -448,6 +448,24 @@ def test_2001_part_needs_no_chart_row(kind, role, amounts):
         row=None, due_december_1999_to_november_2000=False, **mbcs(*amounts)
     )
     assert (result.part_2000, result.part_2001, result.total) == (0, 7, 7)
+
+
+def test_no_month_due_and_no_chart_row_pays_nothing():
+    """A child first entitled in July 2001 was due no month before it.
+
+    So June is $0 and July $435. Without the due month C.3 asks for, seven
+    times that difference isn't owed.
+    """
+    late = partial(
+        payment,
+        row=None,
+        due_december_1999_to_november_2000=False,
+        **mbcs(0, 434, 435),
+    )
+    result = late(due_december_2000_to_june_2001=False)
+    assert (result.part_2000, result.part_2001, result.total) == (0, 0, 0)
+    # With the same amounts and one qualifying month, the model pays $3,045.
+    assert late(due_december_2000_to_june_2001=True).total == 7 * 435
 
 
 def test_2000_part_needs_a_chart_row():
