@@ -24,11 +24,12 @@ Before the NH's death, a spouse's or child's benefit needs the NH's own
 entitlement that month (20 CFR 404.330, .350(a)); an independently entitled
 divorced spouse's doesn't (404.331). An ordinary mother's or father's
 benefit needs a listed child, and a record without one keeps its row as a
-refusal. A deemed benefit is on this record for the earnings test only (Act
+refusal. A deemed benefit is on this record for deductions only (Act
 203(b)(1); CFR .420), so in a deemed month its recipient is outside this
 family's maximum and G context.
 G's declared monthly own-benefit facts establish two-record entitlement;
-an optional annual declaration must agree with those facts. Actual or
+an optional annual declaration must agree with those facts, except that a
+deemed month can hold an own benefit that no context shows. Actual or
 estimated excess on two records remains refused (RS 02501.145-.150).
 Supplied G cohorts constrain the RET FRA declaration to the whole possible
 attainment-month interval, for the NH and every auxiliary. The old-age FRA
@@ -290,8 +291,12 @@ class RETBeneficiary:
     ``two_record_entitlement=None`` derives entitlement from supplied G
     monthly own-benefit facts, or asserts no known two-record entitlement
     without context. An explicit boolean must agree with those G facts.
-    A G context leaves out a deemed person, so nothing is derived for one:
-    declare that person's own entitlement here.
+    A G context leaves a person out of a deemed month, so nothing is derived
+    from one. The caller must declare an own entitlement held then as
+    ``True``, which stands even if the contexts for the person's other months
+    show none. Left ``None``, RET charges own excess as if there were no
+    second record: $100 against a June benefit of $250 pays $150, where the
+    two records need coordinated charging.
     ``own_work_exempt_months`` must stay empty: Act 203(f)(1)(C) reaches
     only a child under a disability that month or three months before
     (202(s)(3)), and (D)'s widow(er) entitled before 60 is a disabled
@@ -794,11 +799,13 @@ class RecordYear:
                         )
         for beneficiary in beneficiaries:
             key = beneficiary.beneficiary_id
+            declared = beneficiary.two_record_entitlement
             if (
                 key in contextual_people
-                and beneficiary.two_record_entitlement is not None
-                and beneficiary.two_record_entitlement
-                != (key in contextual_two_records)
+                and declared is not None
+                and declared != (key in contextual_two_records)
+                # No context shows an own benefit held in a deemed month.
+                and not (declared and _deemed_months(beneficiary))
             ):
                 raise InvalidFamilyInput(
                     "G and RET two-record entitlement facts differ"

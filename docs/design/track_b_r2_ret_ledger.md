@@ -462,10 +462,17 @@ own-work protections or entitlement on two records. The optional
 monthly own-benefit facts establish two-record entitlement, while an
 explicit boolean must agree with the contextual facts for that person
 over the year. With no supplied G context, `None` retains the absence of
-a declared second entitlement. A context leaves out a deemed person, so that
-person's own entitlement needs the explicit flag. An own benefit present in any supplied
-month establishes the annual exposure; a later cessation does not erase
-it. Own actual or estimated excess remains refused because RS
+a declared second entitlement. A context leaves a person out of a deemed
+month, so RET can't see an own benefit held then. The caller must declare it
+with `True`, which stands even if the contexts for that person's other months
+show no own benefit. `False` still can't contradict a context that shows one.
+Take a disabled woman married to the worker. To May she has her own DIB and a
+CDB on a third record, and both end in May. From June she and the worker's
+child each get $250 on this record. She has $100 of excess. With `True`, RET
+refuses the record. With the flag unset, it pays her $150 and the child $350
+in June, as if there were no second record. An own benefit present in any
+supplied month establishes the annual exposure; a later cessation does not
+erase it. Own actual or estimated excess remains refused because RS
 02501.145-.150 require charging across both records. For ledger inputs,
 `fra_month=None` means FRA after the year, `0` means FRA before the year,
 and `1` through `12` identifies the attainment month. Survivors use the
@@ -831,7 +838,7 @@ not a reconstruction of monetary RET under pre-1978 law.
 | Three-or-more-beneficiary partial pools with a sub-$1 capped overflow | Supported with the mandatory stop and an explicit undistributed residual | 20 CFR 404.440; RS 02501.110B.2 |
 | Qualifying divorced spouse | Excluded from NH charging; own earnings still tested | Act 203(b)(2); RS 02501.021B.5.b |
 | Legally married deemed-entitled CDB or mother/father recipient | Supported against NH excess when the legal facts are asserted; outside this record's family maximum and its G contexts | Act 203(a), (b)(1); 20 CFR 404.420 |
-| Living NH who moves from DIB to RIB in the year | Supported on either living record kind; NH excess starts with the RIB | Act 203(b)(1), (f)(1); 20 CFR 404.435 |
+| Living NH who moves from DIB to RIB in the year | Supported on either living record kind; NH excess never reaches a DIB month, and reaches a RIB month only before FRA and outside grace | Act 203(b)(1), (f)(1); 20 CFR 404.435 |
 | Spouse, child or CDB month without a living NH's entitlement | `InvalidFamilyInput`: no lawful record holds it | 20 CFR 404.330, .350(a) |
 | Mother/father month that isn't deemed, with no entitled child listed on the record | `PARENT_WITHOUT_LISTED_CHILD` / `mother_father_benefit_without_a_listed_child` | 20 CFR 404.339(e), .340(e), .341(b)(2); RS 00615.770B.8 disregards a child paid on another record, so a caller can leave one off |
 | Two-record entitlement with no actual or estimated excess | Supported; no coordinated charging is needed | RS 02501.145-.150 |
@@ -916,7 +923,7 @@ In the table, unqualified property test names are in
 | The default statutory monthly limit is exactly annual/12, with zero tolerance; wages above it cannot protect a grace month | `test_r1_differential_statutory_default_is_exactly_one_twelfth`; readings `test_property_default_monthly_limit_is_exact_twelfth_and_controls_grace_wages`; unit `test_act_203_f_8_d_vi_exact_limit_is_not_chart_ceiling`; source `test_act_203_f_8_d_v_vi_monthly_amounts_are_quoted_and_equal_annual_twelfths` |
 | Missing R1 years raise rather than substitute | `test_r1_differential_missing_year_raises_without_substitution`; unit `test_missing_parameter_year_is_not_carried_forward` |
 | G monthly own-benefit facts establish annual two-record exposure, including own-benefit onset or cessation between supplied months, independently of month, beneficiary and household order; an omitted flag cannot admit actual or estimated excess | review `test_contextual_own_rib_requires_two_record_refusal`; property `test_two_record_derivation_is_order_independent` |
-| A declared two-record flag contradicting supplied G facts is an input error and creates no outcome or denominator row | review `test_declared_two_record_contradiction_is_input_error` |
+| A declared two-record flag contradicting supplied G facts is an input error and creates no outcome or denominator row. `True` beside a deemed month isn't a contradiction | review `test_declared_two_record_contradiction_is_input_error` |
 | Missing supported R1 years precede held G coverage refusals and create no outcome or denominator row | review `test_missing_r1_parameter_precedes_held_g_refusal`; property `test_unavailable_supported_r1_year_is_never_a_coverage_row` |
 | R2 emits G own-work events only for positive actual deductions; a person with zero excess never becomes a deductee in either actual or estimated runs | review property `test_r2_emits_only_positive_actual_deduction_events` |
 | Every outcome row and weight stays in the coverage denominator; any refusal blocks an aggregate | `test_coverage_denominators_keep_every_supported_or_refused_row`; unit `test_coverage_denominator_keeps_refusals_and_blocks_aggregate` |
@@ -2251,7 +2258,7 @@ caller declarations.
 | `_check_fra_facts`: cohort/FRA interval has no intersection; own DRCs require FRA by the snapshot | No. These are the same person's dated age facts, not rate protection; Act 203(f)(9), RS 02501.021B.3 and Act 202(w)(2) still govern | Keep unchanged before every refusal; inherited credits and age reductions still prove no current FRA |
 | `RecordYear`: one person's explicit/own-benefit cohorts disagree within or across months | No. One identifier and the same SSA cohort convention describe one birth cohort | Keep unchanged, including missing-cohort uncertainty |
 | G versus RET NH entitlement, record kind, monthly auxiliary roster and role/type | No. These are opposite declarations of one person's same-month entitlement/type | Keep unchanged before all monetary computation; zero cash remains entitled |
-| Explicit two-record boolean disagrees with G own-benefit presence | No. The fields declare whether own entitlement exists; offsets/finality do not delete that declaration | Keep unchanged; actual or estimated two-record earnings remain the existing named refusal |
+| Explicit two-record boolean disagrees with G own-benefit presence | No, unless the person has a deemed month, which no context covers. The fields declare whether own entitlement exists; offsets/finality do not delete that declaration | Keep unchanged except for `True` beside a deemed month; actual or estimated two-record earnings remain the existing named refusal |
 | Nonzero gross without declared entitlement, or positive gross with a zero declared original share | No. These compare the person's own entitlement and actual declared rate basis, including any protected basis. Protection may change the PIA used for that original share; it cannot produce a positive benefit from a zero original share | Keep unchanged in the beneficiary declaration; this does not compare either rate to `state.pia` |
 | Deduction keys/household identities; missing own benefit for a dual marker; no-care role, age, under-FRA status or current-care contradictions; negative reservations/payables | No. These are schema, event-kind and dated factual contradictions independent of the disputed monetary basis | Keep unchanged before coverage; a supported no-care attestation never overrides supplied cohort/credit facts |
 | Exact scalar/enum/container schemas, raw month memberships, one-time snapshots and sealed result provenance | No. A statutory condition does not change the API's declaration or provenance contract | Keep unchanged; validation still runs once per public call |
@@ -2961,13 +2968,18 @@ Before the death, `RecordYear` raises `InvalidFamilyInput` for an ordinary
 `SPOUSE`, `CHILD` or `CDB` month without the worker's entitlement. A divorced
 spouse can be independently entitled (404.331(f)), so `DIVORCED_SPOUSE` stays
 accepted. The caller answers for that section's two-year and age facts, as
-G's caller does. From the month of death on, the survivors' rules apply. In
-one month the type check comes first, and across months the first bad month
-is reported.
+G's caller does. From the month of death on, the survivors' rules apply. These
+two checks, of the type and of the worker's entitlement, run month by month.
+The first bad month is reported, and in one month the type comes first. The
+checks of the deemed facts and of the G contexts run before them.
 
-**The child behind a mother or father.** A mother or father needs the worker's
-entitled child in care (404.339(e), .340(e), .341(b)(2)). A lawful record can
-still show none: a child entitled on two records is paid on one, and RS
+**The child behind a mother or father.** To become entitled, a mother or father
+needs the worker's entitled child in care (404.339(e), .340(e)). The
+entitlement ends when no child of the worker is left who is under 16 or
+disabled and entitled (.341(b)(2)). If such a child is left but isn't in the
+parent's care, the entitlement goes on and the month has a deduction
+(404.421(b)). Either way, a child is entitled. A lawful record can still show
+none: a child entitled on two records is paid on one, and RS
 00615.770B.8 says "Disregard the simultaneously entitled child when determining
 rates for the other beneficiaries." A caller can therefore leave that child
 off. RET refuses such a record with `PARENT_WITHOUT_LISTED_CHILD` and asks the
@@ -2988,22 +3000,25 @@ the same shares (404.439).
 **A worker who moves from DIB to RIB.** Either living record kind can hold both
 benefits. RET matches each context to the worker's benefit that month:
 `DISABILITY` for a DIB month and `RETIREMENT` for any other. A deemed benefit
-needs a RIB month, and the worker's excess starts with the RIB.
+needs a RIB month. The worker's excess never reaches a DIB month. It reaches a
+RIB month only before full retirement age and outside grace. A worker whose
+DIB becomes a RIB at full retirement age is never charged (404.434(c),
+.435(a)(3)-(4)).
 
 | Rule | Tests in `test_track_b_ret_ledger_entitlement.py` |
 | --- | --- |
-| A spouse, child or CDB needs the living worker's entitlement, and stops with it | `test_a_living_workers_family_waits_for_the_workers_entitlement`; `test_a_living_workers_family_stops_with_the_workers_entitlement` |
+| A spouse, child or CDB needs the living worker's entitlement, and stops with it | `test_a_living_workers_family_waits_for_the_workers_entitlement`; `test_a_living_workers_family_stops_with_the_workers_entitlement`; `test_a_gap_in_the_workers_entitlement_is_a_gap_for_the_family`; `test_a_zero_rate_needs_the_worker_too` |
 | A divorced spouse and a survivor don't | `test_a_divorced_spouse_needs_no_entitled_worker`; `test_a_survivors_benefit_needs_no_entitled_worker` |
 | The first bad month is reported, its type first | `test_the_first_bad_month_wins_and_its_type_comes_first` |
 | A mother without a listed child is refused, and her row and weight stay | `test_a_mother_without_a_listed_child_is_refused`; `test_a_refused_mother_keeps_her_row_and_weight` |
-| Any ordinary child counts in its own months; no parent or widow(er) does | `test_a_listed_child_supports_the_mother_at_any_rate`; `test_the_child_must_be_listed_in_each_of_the_mothers_months`; `test_another_parent_or_widow_is_no_child` |
+| Any ordinary child counts in its own months; no parent or widow(er) does | `test_a_listed_child_supports_the_mother_at_any_rate`; `test_the_child_must_be_listed_in_each_of_the_mothers_months`; `test_a_mother_in_december_alone_needs_the_child_then`; `test_another_parent_or_widow_is_no_child` |
 | The refusal comes after the year and scope refusals and before the deemed child's | `test_earlier_refusals_come_before_the_mothers`; `test_a_mothers_refusal_comes_before_a_deemed_childs` |
 | Beside a G context, a child paid elsewhere needs G's own condition | `test_a_child_paid_elsewhere_beside_a_g_context` |
-| A deemed parent needs no child here | `test_a_deemed_parent_needs_no_child_on_this_record` |
+| A deemed parent needs no child here | `test_a_deemed_parent_needs_no_child_on_this_record`; `test_a_deemed_parent_needs_a_child_once_the_worker_dies` |
 | A context leaves out a deemed recipient, month by month | `test_a_g_context_names_everybody_but_the_deemed`; `test_a_person_deemed_for_part_of_the_year` |
 | No deduction for an auxiliary's own work moves money between a deemed recipient and the family | `test_a_deemed_parents_deduction_frees_nothing_for_the_children`; `test_a_childs_deduction_goes_to_the_other_child_and_not_the_deemed`; `test_a_deemed_recipient_is_nobody_who_could_gain` |
 | The worker's excess still reaches a deemed benefit | `test_the_workers_excess_still_reaches_a_deemed_benefit`; `test_the_workers_partial_month_beside_a_childs_own_excess` |
-| A deemed person's own entitlement needs the explicit flag | `test_a_deemed_persons_own_record_needs_the_flag` |
+| An own entitlement held in a deemed month needs the explicit flag, which later contexts can't contradict | `test_a_deemed_persons_own_record_needs_the_flag`; `test_an_own_benefit_held_only_in_deemed_months` |
 | Each context follows the worker's benefit that month | `test_each_months_context_follows_the_workers_benefit`; `test_an_unentitled_workers_month_takes_a_retirement_context` |
 | A deemed benefit needs the RIB of a different, living worker | `test_a_deemed_benefit_still_needs_the_workers_rib`; `test_a_deemed_benefit_starts_with_the_workers_rib`; `test_a_deemed_benefit_needs_a_living_worker_and_another_person` |
-| The worker's excess starts with the RIB and ends with the entitlement | `test_the_workers_excess_starts_with_the_rib`; `test_the_workers_excess_ends_with_the_entitlement` |
+| The worker's excess skips the DIB months, never reaches a RIB that starts at full retirement age, and ends with the entitlement | `test_the_workers_excess_skips_the_dib_months`; `test_a_rib_from_full_retirement_age_is_never_charged`; `test_the_workers_excess_ends_with_the_entitlement` |

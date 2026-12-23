@@ -158,9 +158,26 @@ def test_a_living_workers_family_stops_with_the_workers_entitlement(
     assert paid(result, "child") == [500] * 3 + [0] * 9
 
 
+def test_a_gap_in_the_workers_entitlement_is_a_gap_for_the_family():
+    worker_ = nh(MONTHS - {7})
+    with pytest.raises(g.InvalidFamilyInput, match="child in month 7 without"):
+        record(worker_, child())
+    result = r.apply_ret_year(record(worker_, child(months=MONTHS - {7})))
+    assert paid(result, "child") == [500] * 6 + [0] + [500] * 5
+
+
+@pytest.mark.parametrize("benefit", [T.SPOUSE, T.CHILD, T.CDB])
+def test_a_zero_rate_needs_the_worker_too(benefit):
+    with pytest.raises(g.InvalidFamilyInput, match="in month 5 without"):
+        record(nh(JUNE_ON), child(0, MONTHS - {1, 2, 3, 4}, benefit=benefit))
+
+
 @pytest.mark.parametrize("kind", LIVING)
 def test_a_divorced_spouse_needs_no_entitled_worker(kind):
-    divorced = child(key="divorced", benefit=T.DIVORCED_SPOUSE)
+    # The divorce is at least two years old in every month (404.331(f)).
+    divorced = child(
+        key="divorced", benefit=T.DIVORCED_SPOUSE, divorced_months=MONTHS
+    )
     result = r.apply_ret_year(record(nh(()), divorced, kind=kind))
     assert paid(result, "divorced") == [500] * 12
 
@@ -306,6 +323,14 @@ def test_the_child_must_be_listed_in_each_of_the_mothers_months():
     assert paid(result, "mother") == [750] * 12
 
 
+def test_a_mother_in_december_alone_needs_the_child_then():
+    error = refusal(
+        record(mother([12]), survivor_child(range(1, 12)), kind=DECEASED)
+    )
+    assert error.reason is REASON.PARENT_WITHOUT_LISTED_CHILD
+    assert "month 12 lists none" in str(error)
+
+
 def test_another_parent_or_widow_is_no_child():
     for other in (
         mother(key="other"),
@@ -319,6 +344,23 @@ def test_another_parent_or_widow_is_no_child():
 def test_a_deemed_parent_needs_no_child_on_this_record():
     result = r.apply_ret_year(record(nh(), deemed(T.MOTHER_FATHER, 750)))
     assert paid(result, "deemed") == [750] * 12
+
+
+def test_a_deemed_parent_needs_a_child_once_the_worker_dies():
+    """Paid on an earlier record to May, then as this worker's widow."""
+    parent = person(
+        "parent",
+        (T.MOTHER_FATHER, MONTHS, 750),
+        **DEEMED,
+        deemed_months=JANUARY_TO_MAY,
+    )
+    worker_ = nh(JANUARY_TO_MAY, death_month=6)
+    error = refusal(record(worker_, parent))
+    assert error.reason is REASON.PARENT_WITHOUT_LISTED_CHILD
+    assert error.beneficiary_id == "parent"
+    assert "month 6 lists none" in str(error)
+    result = r.apply_ret_year(record(worker_, parent, survivor_child(JUNE_ON)))
+    assert paid(result, "parent") == [750] * 12
 
 
 @pytest.mark.parametrize("benefit", [T.CHILD, T.CDB])
@@ -399,6 +441,74 @@ def test_a_deemed_persons_own_record_needs_the_flag():
     for flag in (None, False):
         result = r.apply_ret_year(case(flag))
         assert paid(result, "deemed")[:3] == [0, 500, 750]
+
+
+def test_an_own_benefit_held_only_in_deemed_months():
+    """A disabled child on a third record, then the worker's own wife.
+
+    To May she has $100 of her own DIB and $400 of a $500 CDB. Both end when
+    she recovers. From June she and the child share $500.
+    """
+
+    def case(flag, wages=0, own=None):
+        # An own $100 from June leaves her 150 of the 250, and the child
+        # takes the $100 (402(k)(3)(A); the maximum is still $500).
+        hers, childs = (250, 250) if own is None else (150, 350)
+        wife = person(
+            "wife",
+            (T.CDB, JANUARY_TO_MAY, 400, 500),
+            (T.SPOUSE, JUNE_ON, hers, 500),
+            **DEEMED,
+            deemed_months=JANUARY_TO_MAY,
+            two_record_entitlement=flag,
+            **(excess(wages) if wages else {}),
+        )
+        young = person(
+            "child",
+            (T.CHILD, JANUARY_TO_MAY, 500),
+            (T.CHILD, JUNE_ON, childs, 500),
+        )
+        june = context(CHILD_ROLE, ("wife", g.Role.SPOUSE_CHILD_IN_CARE))
+        if own is not None:
+            listed, wife_ = june.beneficiaries
+            wife_ = dataclasses.replace(wife_, own_benefit=own)
+            june = dataclasses.replace(june, beneficiaries=(listed, wife_))
+        return record(
+            nh(),
+            young,
+            wife,
+            family_maximum_binding_months=JUNE_ON,
+            family_months=dict.fromkeys(JUNE_ON, june),
+        )
+
+    for flag in (None, False, True):
+        result = r.apply_ret_year(case(flag))
+        assert paid(result, "wife") == year(400, 250)
+        assert paid(result, "child") == year(500, 250)
+    # Two records with excess earnings are refused, and the row stays. Unset,
+    # nobody has told RET. No excess is charged to a disabled child's month
+    # (404.435(a)(5)), so June takes the $100 and pays her 150 and the child
+    # 350.
+    result = r.apply_ret_year(case(None, wages=100))
+    assert (paid(result, "wife")[5], paid(result, "child")[5]) == (150, 350)
+    error = refusal(case(True, wages=100))
+    assert error.reason is REASON.TWO_RECORD_EARNINGS
+    assert error.beneficiary_id == "wife"
+    # Only a context can show that False is wrong.
+    dib = g.OwnBenefit(g.OwnBenefitKind.DISABILITY, 100)
+    with pytest.raises(g.InvalidFamilyInput, match="two-record entitlement"):
+        case(False, own=dib)
+    assert refusal(case(None, wages=100, own=dib)).reason is (
+        REASON.TWO_RECORD_EARNINGS
+    )
+
+
+def test_true_without_a_deemed_month_still_contradicts_the_contexts():
+    case = record(nh(), child(), family_months={1: context(CHILD_ROLE)})
+    worker_, listed = case.beneficiaries
+    listed = dataclasses.replace(listed, two_record_entitlement=True)
+    with pytest.raises(g.InvalidFamilyInput, match="two-record entitlement"):
+        dataclasses.replace(case, beneficiaries=(worker_, listed))
 
 
 def two_children(**kwargs):
@@ -582,7 +692,11 @@ def test_an_unentitled_workers_month_takes_a_retirement_context(kind):
     own = T.RIB if kind is r.RecordKind.RETIREMENT else T.DIB
     case = record(
         dataclasses.replace(nh(()), benefit_types=(own,) * 12),
-        child(key="divorced", benefit=T.DIVORCED_SPOUSE),
+        child(
+            key="divorced",
+            benefit=T.DIVORCED_SPOUSE,
+            divorced_months=MONTHS,
+        ),
         kind=kind,
         family_months={
             1: context(
@@ -627,7 +741,7 @@ def test_a_deemed_benefit_needs_a_living_worker_and_another_person():
 
 @pytest.mark.parametrize("kind", LIVING)
 @pytest.mark.parametrize("with_context", [False, True])
-def test_the_workers_excess_starts_with_the_rib(kind, with_context):
+def test_the_workers_excess_skips_the_dib_months(kind, with_context):
     contexts = {}
     if with_context:
         contexts = dict.fromkeys(JANUARY_TO_MAY, dib_month())
@@ -644,6 +758,19 @@ def test_the_workers_excess_starts_with_the_rib(kind, with_context):
     # shared 1,000:500 by original benefit.
     assert paid(result, "nh") == [1000] * 5 + [0, 400] + [800] * 5
     assert paid(result, "child") == [500] * 5 + [0, 200] + [500] * 5
+
+
+def test_a_rib_from_full_retirement_age_is_never_charged():
+    # DIB becomes a RIB in June, the month of full retirement age. January's
+    # wages of 65,160 + 3 x 1,000 give $1,000 of excess at the higher limit.
+    result = r.apply_ret_year(
+        record(
+            dib_then_rib(1000, earnings=earnings(68160), fra_month=6), child()
+        )
+    )
+    assert paid(result, "nh") == [1000] * 12
+    assert paid(result, "child") == [500] * 12
+    assert (worker(result).charged, worker(result).uncharged) == (0, 1000)
 
 
 def test_the_workers_excess_ends_with_the_entitlement():
