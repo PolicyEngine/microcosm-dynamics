@@ -1171,6 +1171,19 @@ def _guarded(name):
         month = date(1968, 3, 1)
         years = {y: row for y, row in years.items() if y <= 1968}
         return p, {**years, 1955: _pay(1)}, month, i.InsuredTest.ALL
+    if name == "onset before 1956, insured in 1967":
+        # From Q2 on, the farm QC is her 20th of 40 at 1967Q1. In Q1 it falls
+        # out of that window, and only the disputed RS 00301.480 route is left.
+        # She isn't currently insured in 1971, so that dispute stands.
+        p, years = _invented(
+            1915,
+            date(1955, 1, 15),
+            [((1940, 1), (1940, 4)), ((1951, 1), (1954, 4))]
+            + [((1962, 3), (1967, 1))],
+        )
+        month = date(1971, 3, 1)
+        years = {y: row for y, row in years.items() if y <= 1971}
+        return p, {**years, 1957: _pay(1)}, month, i.InsuredTest.ALL
     if name == "quarterly wages before 1951":
         p, _ = _invented(1925, None, [])
         month = date(1980, 10, 1)
@@ -1190,6 +1203,7 @@ def _guarded(name):
 
 GUARDED = {
     "onset before 1956": REASON.DISABILITY_BEFORE_1956,
+    "onset before 1956, insured in 1967": REASON.DISABILITY_BEFORE_1956,
     "quarterly wages before 1951": REASON.UNKNOWN_EARNINGS,
     "established period": REASON.SUBSEQUENT_LONG_PERIOD,
 }
@@ -1227,6 +1241,65 @@ def test_the_fills_that_dispute_each_guarded_record():
     ]
     long = REASON.SUBSEQUENT_LONG_PERIOD
     assert [out[1] for out in got] == [True, long, long, long, True]
+
+
+# 1970 is open here. Each case says when she is not currently insured, first
+# with the farm QC in Q1, which insures a disability earliest, and then with
+# it in Q2 to Q4.
+SERVING = {
+    "Q1 loses one completion": (lambda n: n == 1, lambda n: False, 4),
+    "Q1 loses the open record": (lambda n: n is None, lambda n: False, 4),
+    "Q1 serves them all": (lambda n: False, lambda n: n == 0, 1),
+    "none serves them all": (lambda n: n == 1, lambda n: n == 0, None),
+}
+
+
+@pytest.mark.parametrize("case", SERVING)
+def test_the_reported_placement_serves_every_completion(monkeypatch, case):
+    """An invented table stands in for the decisions on each fixed record.
+
+    No record in this module needs this refusal, or tells the open record
+    from its completions, so the table does.
+    """
+    first_falls, later_falls, quarter = SERVING[case]
+
+    def decided(rows, *options):
+        opened, farm = rows[1970], rows[1967].qc_quarters
+        n = None
+        if opened.provenance is OBSERVED:
+            n = sum(opened.qc_quarters or ())
+            n += int((opened.agricultural_wages or 0) // 100)
+        q = farm and farm.index(True)
+        falls = farm and (later_falls if q else first_falls)(n)
+        return SimpleNamespace(
+            fully=SimpleNamespace(insured=True),
+            currently=SimpleNamespace(insured=not falls),
+            disability=SimpleNamespace(
+                insured=True,
+                qualifying_quarter=date(1967, 7 if q else 4, 1),
+            ),
+            quarter=farm and q + 1,
+        )
+
+    p, years = _invented(
+        1925,
+        date(1967, 2, 15),
+        [],
+        prior_disability_periods_provenance=UNKNOWN,
+    )
+    years = {y: row for y, row in years.items() if y <= 1972}
+    years.update({1967: _pay(1), 1970: UNKNOWN_YEAR})
+    monkeypatch.setattr(i, "_one_record", decided)
+    if quarter:
+        out = i.insured_status(p, years, date(1972, 6, 1))
+        assert (out.currently.insured, out.quarter) == (True, quarter)
+        return
+    with pytest.raises(i.InsuredConfigurationUnsupported) as refused:
+        i.insured_status(p, years, date(1972, 6, 1))
+    assert refused.value.reason is REASON.UNKNOWN_EARNINGS
+    assert refused.value.detail == (
+        "Unknown earnings decide which quarters hold farm QCs"
+    )
 
 
 # Refusal wording, written out here rather than read from the module.
