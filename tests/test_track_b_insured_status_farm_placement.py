@@ -572,6 +572,29 @@ def test_a_refusal_beside_an_answer_gives_the_placement_reason(
     assert error.reason is Reason.FARM_QC_PLACEMENT
 
 
+def test_two_different_refusals_give_the_placement_reason(monkeypatch):
+    person, years, month = _wide(y1962=_farm(100))
+    reasons = iter((Reason.UNKNOWN_PERIODS, Reason.UNKNOWN_CURRENT_PERIOD))
+
+    def refuse(*args):
+        i._refuse(next(reasons), "the same words")
+
+    monkeypatch.setattr(i, "_placed_status", refuse)
+    error = _refused(person, years, month, FULLY)
+    assert error.reason is Reason.FARM_QC_PLACEMENT
+
+
+@pytest.mark.parametrize("year", (1955, 1977))
+def test_the_first_and_last_farm_years_are_listed(year):
+    """Before 1955 farm pay has its own refusal, and after 1977 it's wages."""
+    person, month = _person(date(1925, 2, 2)), date(1980, 1, 1)
+    years = _history(person, month, ((1956, 1), (1965, 4)))
+    years[year] = _farm(100)
+    years[1970] = i.CoverageYear(UNKNOWN)
+    error = _refused(person, years, month, FULLY)
+    assert error.reason is Reason.FARM_QC_UNKNOWN_YEAR
+
+
 def test_the_new_refusals_keep_their_row():
     person, years, month = _wide(y1962=_farm(100))
     years[1970] = i.CoverageYear(UNKNOWN)

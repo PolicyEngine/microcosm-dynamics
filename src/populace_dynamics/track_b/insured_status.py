@@ -61,7 +61,8 @@ entitlement month; a declared one replaces it for currently insured status,
 even where the worker has earned QCs since. Neither is medical or
 administrative adjudication. Annual QC assignment is favorable and
 retrospective; callers must supply only information available at their
-decision time. Each test returns its own assignment witness.
+decision time. Each test returns its own assignment witness, except that
+agricultural QCs for 1955-77 share one placement across every test.
 
 All public declarations use the shared exact-type schema. Ordered sequences
 retain multiplicity; conditions are membership collections. Computed values,
@@ -109,7 +110,7 @@ from populace_dynamics.track_b.gross_benefits import (
 )
 
 VERSION = "track-b-insured-v1"
-# This module's own limit, not the law's: it keeps one record to seconds.
+# This module's own limit, not the law's. One placement can take seconds.
 _FARM_PLACEMENT_LIMIT = 256
 
 

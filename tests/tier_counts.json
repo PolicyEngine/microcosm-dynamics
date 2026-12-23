@@ -609,7 +609,7 @@
     "tests/test_track_b_insured_status.py": {"unit": 49},
     "tests/test_track_b_insured_status_classification_oracle.py": {"unit": 202},
     "tests/test_track_b_insured_status_contract.py": {"unit": 26},
-    "tests/test_track_b_insured_status_farm_placement.py": {"unit": 41},
+    "tests/test_track_b_insured_status_farm_placement.py": {"unit": 44},
     "tests/test_track_b_insured_status_fix_round_10.py": {"unit": 43},
     "tests/test_track_b_insured_status_fix_round_10_proof.py": {"unit": 10},
     "tests/test_track_b_insured_status_fix_round_11.py": {"unit": 136},
