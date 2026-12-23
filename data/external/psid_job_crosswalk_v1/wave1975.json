@@ -2619,6 +2619,117 @@
       ]
     },
     {
+      "row_id": "1975:head:previous_job_unemployed_original_coding:employee_self_or_mixed:V4026",
+      "role": "head",
+      "slot": "previous_job_unemployed_original_coding",
+      "item": "employee_self_or_mixed",
+      "variable": "V4026",
+      "label": "WHAT HAPND JOB  (U)",
+      "start": 465,
+      "end": 465,
+      "codebook_page": 61,
+      "question": "E9",
+      "frame": "wave_questionnaire_employee_self_or_mixed",
+      "frame_text": "E9. What happened to that job--did the company fold, were you laid off, or what?",
+      "universe": "E9. What happened to that job--did the company fold, were you laid off, or what?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: not in labor force; employed; retired, housewife, student; V3967 = 1, 3 - 6",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Company folded/changed hands/moved out of town; employer died/went out of business",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Strike; lockout",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Laid off; fired",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Quit; resigned; retired; pregnant; just wanted to change jobs",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Wasn't working before this",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_not_working_before"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "6",
+          "source_text": "Was self-employed before",
+          "disposition": "substantive",
+          "meaning": "self",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other - (including drafted into service or any mention of service)",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "Job was completed; seasonal work",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
       "row_id": "1975:head:main_job_source_question_d6:government_level:V3971",
       "role": "head",
       "slot": "main_job_source_question_d6",
@@ -2646,7 +2757,9 @@
           "source_text": "Yes",
           "disposition": "substantive",
           "meaning": "government_unspecified",
-          "alternatives": [],
+          "alternatives": [
+            "government_level_not_distinguished_by_this_response"
+          ],
           "facts": {}
         },
         {
@@ -2655,7 +2768,7 @@
           "disposition": "substantive",
           "meaning": "other",
           "alternatives": [
-            "not_the_government_employer_group_named_in_the_question"
+            "not_government_on_this_question_universe"
           ],
           "facts": {}
         },
@@ -2697,7 +2810,9 @@
           "source_text": "Yes",
           "disposition": "substantive",
           "meaning": "government_unspecified",
-          "alternatives": [],
+          "alternatives": [
+            "government_level_not_distinguished_by_this_response"
+          ],
           "facts": {}
         },
         {
@@ -2706,7 +2821,7 @@
           "disposition": "substantive",
           "meaning": "other",
           "alternatives": [
-            "not_the_government_employer_group_named_in_the_question"
+            "not_government_on_this_question_universe"
           ],
           "facts": {}
         },
@@ -2954,6 +3069,246 @@
       "slot": null,
       "item": "employee_self_or_mixed",
       "statement": "No separate family employee_self_or_mixed field was located in the pinned setup and codebook. This statement describes those sources and does not assert whether a questionnaire ever asked the item."
+    },
+    {
+      "role": "head",
+      "slot": "extra_job_1_original_coding",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "extra_job_1_original_coding",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "extra_job_1_original_coding",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "extra_job_1_original_coding",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "first_job_history_original_coding",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "first_job_history_original_coding",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "first_job_history_original_coding",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "first_job_history_original_coding",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "job_sought_original_coding",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "job_sought_original_coding",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "job_sought_original_coding",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "job_sought_original_coding",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d10",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d10",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d10",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d10",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d11",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d11",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d11",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d11",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d6",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d6",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d6",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d6",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d7",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d7",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d7",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_job_source_question_d7",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_or_last_job_original_coding",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_or_last_job_original_coding",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_or_last_job_retrospective_1970_coding",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_or_last_job_retrospective_1970_coding",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_or_last_job_retrospective_1970_coding",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "previous_job_retired_or_other_nonworker_original_coding",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "previous_job_retired_or_other_nonworker_original_coding",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "previous_job_retired_or_other_nonworker_original_coding",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "previous_job_unemployed_original_coding",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "previous_job_unemployed_original_coding",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "family",
+      "slot": "current_residence",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "family",
+      "slot": "family_businesses",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     }
   ]
 }

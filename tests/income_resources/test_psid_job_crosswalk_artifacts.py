@@ -569,26 +569,99 @@ def test_no_service_rests_on_a_first_job_or_a_job_sought():
     assert {"historical_job", "prospective_job_sought"} <= attachments
 
 
+# Every field about a first job or a job around arrival in the United States,
+# and every one about a job sought. We read them from the setup labels and
+# the codebook questions, not from the registry. In 1978 neither the label nor
+# the question of V5930 says "first": the label is misprinted, and the question
+# before it names the job.
+HISTORICAL_FIELDS = {
+    ("head", "occupation"): (
+        "1970:V1459 1971:V2171 1972:V2797 1973:V3223 1974:V3645 1975:V4120 "
+        "1976:V4664 1977:V5584 1978:V5930 1978:V5974 1978:V6133 1979:V6730 "
+        "1980:V7363 1981:V8015 1982:V8639 1983:V9325 1984:V10972 "
+        "1985:V11912 1986:V13539 1987:V14586 1988:V16060 1989:V17457 "
+        "1990:V18788 1991:V20088 1992:V21394 1993:V23251 1994:ER4088 "
+        "1995:ER6928 1996:ER9179 1997:ER12168 1999:ER15981 1999:ER15986 "
+        "1999:ER16002 2001:ER20042 2003:ER23478 2005:ER27446 2007:ER40618 "
+        "2009:ER46596 2011:ER51957 2013:ER57713 2015:ER64873 2017:ER70945 "
+        "2019:ER76963 2021:ER81191 2023:ER85168"
+    ),
+    ("head", "industry"): (
+        "1997:ER12169 1999:ER15982 1999:ER15987 1999:ER16003 2001:ER20043 "
+        "2003:ER23479 2005:ER27447 2007:ER40619 2009:ER46597 2011:ER51958 "
+        "2013:ER57714 2015:ER64874 2017:ER70946 2019:ER76964 2021:ER81192 "
+        "2023:ER85169"
+    ),
+    ("head", "employee_self_or_mixed"): ("1997:ER11907 1999:ER15992"),
+    ("head", "state_of_residence"): ("1997:ER11917 1999:ER16004"),
+    ("spouse", "occupation"): (
+        "1976:V4993 1985:V12267 1997:ER12159 1999:ER15888 1999:ER16073 "
+        "1999:ER16089 2001:ER19949 2003:ER23386 2005:ER27350 2007:ER40525 "
+        "2009:ER46502 2011:ER51863 2013:ER57603 2015:ER64734 2017:ER70807 "
+        "2019:ER76818 2021:ER81064 2023:ER85041"
+    ),
+    ("spouse", "industry"): (
+        "1997:ER12160 1999:ER15889 1999:ER16074 1999:ER16090 2001:ER19950 "
+        "2003:ER23387 2005:ER27351 2007:ER40526 2009:ER46503 2011:ER51864 "
+        "2013:ER57604 2015:ER64735 2017:ER70808 2019:ER76819 2021:ER81065 "
+        "2023:ER85042"
+    ),
+    ("spouse", "employee_self_or_mixed"): ("1997:ER11989 1999:ER16079"),
+    ("spouse", "state_of_residence"): ("1997:ER11999 1999:ER16091"),
+}
+SOUGHT_FIELDS = {
+    ("head", "occupation"): (
+        "1970:V1326 1970:V1356 1971:V2031 1972:V2631 1973:V3148 1974:V3563 "
+        "1975:V4018 1976:V4542 1977:V5441 1978:V5958 1979:V6545 1980:V7148 "
+        "1981:V7799 1982:V8461 1983:V9098 1984:V10598 1985:V11745 "
+        "1986:V13141 1987:V14239"
+    ),
+    ("spouse", "occupation"): (
+        "1976:V4925 1979:V6624 1980:V7226 1981:V7915 1982:V8570 1983:V9229 "
+        "1984:V10800 1985:V12108 1986:V13311 1987:V14405"
+    ),
+}
+
+
+def listed(table):
+    """List the wave, role, item and variable of each field in a table."""
+    return {
+        (int(wave), role, item, variable)
+        for (role, item), fields in table.items()
+        for wave, variable in (field.split(":") for field in fields.split())
+    }
+
+
 def test_every_first_job_and_job_sought_keeps_its_attachment():
-    found = Counter()
-    for _, row in every_row():
+    expected = {
+        "historical_job": listed(HISTORICAL_FIELDS),
+        "prospective_job_sought": listed(SOUGHT_FIELDS),
+    }
+    assert {name: len(rows) for name, rows in expected.items()} == {
+        "historical_job": 103,
+        "prospective_job_sought": 29,
+    }
+    found = {name: set() for name in expected}
+    identifiers = {}
+    for wave, row in every_row():
+        key = wave, row["role"], row["item"], row["variable"]
+        identifiers[wave, row["row_id"]] = key
         attachment = registry._job_attachment(row)
-        found[attachment, row["item"]] += 1
-        if attachment in ("historical_job", "prospective_job_sought"):
+        if attachment in found:
+            found[attachment].add(key)
             for value in row["values"]:
                 assert "establishes" not in value["facts"].values()
-        if row["item"] == "occupation" and re.search(
-            r"first (?:regular |full.time )?(?:job|occupation)|1st (?:ft|full)",
-            row["label"],
-            re.IGNORECASE,
-        ):
-            assert attachment == "historical_job", row["row_id"]
-    assert found["historical_job", "employee_self_or_mixed"] == 4
-    assert found["historical_job", "state_of_residence"] == 4
-    assert found["historical_job", "industry"] == 32
-    for wave, variable in ((1970, "V1356"), (1974, "V3563")):
-        (row,) = field_rows(wave, variable)
-        assert registry._job_attachment(row) == "prospective_job_sought"
+    assert found == expected
+    # The evidence gives each of these rows that attachment and no other.
+    attachments = {}
+    for (wave, _), fact in committed_facts().items():
+        for case in fact["cases"] + fact["candidates"]:
+            attachments.setdefault(
+                identifiers[wave, case["row_id"]], set()
+            ).add(case["job_attachment"])
+    for name, rows in expected.items():
+        assert {key for key in attachments if name in attachments[key]} == rows
+        assert all(attachments[key] == {name} for key in rows)
 
 
 @pytest.mark.parametrize("wave", [1994, 1995, 1996])
@@ -620,17 +693,51 @@ def test_one_mixed_job_is_a_case_and_two_jobs_are_not(wave, asked):
     assert listed[follow_up["row_id"], "2"] == ("candidates", "ambiguous")
 
 
-def test_the_joint_farmer_checkpoint_answers_for_each_worker():
-    rows = {row["role"]: row for row in field_rows(2023, "ER83044")}
+JOINT_CHECKPOINTS = {
+    2015: "ER60917",
+    2017: "ER66969",
+    2019: "ER72992",
+    2021: "ER79069",
+    2023: "ER83044",
+}
+
+
+@pytest.mark.parametrize("wave", JOINT_CHECKPOINTS)
+def test_the_joint_farmer_checkpoint_answers_for_each_worker(wave):
+    rows = {
+        row["role"]: row for row in field_rows(wave, JOINT_CHECKPOINTS[wave])
+    }
     assert set(rows) == {"head", "spouse"}
+    evidence_row = committed_facts()[wave, "agricultural_service"]
     farmers = {"head": (1, 3), "spouse": (2, 3)}
+    first = "head" if wave == 2015 else "reference person"
     for role, row in rows.items():
+        texts = {
+            int(value["code"]): answer_text(value)
+            for value in row["values"]
+            if value["disposition"] == "substantive"
+        }
+        assert set(texts) == {1, 2, 3, 5}
+        assert texts[1].startswith(f"{first} only is a farmer")
+        assert texts[2].startswith("spouse/partner only is a farmer")
         for code in (1, 2, 3, 5):
             assert reading(row, code)["facts"] == (
                 {"agricultural_service": "candidate_only"}
                 if code in farmers[role]
                 else {}
             )
+        listed_codes = {
+            kind: {
+                int(case["code"])
+                for case in evidence_row[kind]
+                if case["row_id"] == row["row_id"]
+            }
+            for kind in ("cases", "candidates")
+        }
+        assert listed_codes == {
+            "cases": set(),
+            "candidates": set(farmers[role]),
+        }
 
 
 def test_farmer_checkpoints_never_establish_and_refuse_wild_codes():
@@ -664,6 +771,10 @@ def test_farmer_checkpoints_never_establish_and_refuse_wild_codes():
     [
         (1976, "V4460", "head", "universe_source_questionnaire_main_job"),
         (1978, "V5930", "head", "universe_e_first_job_as_labeled"),
+        (1979, "V6596", "spouse", "universe_e_main_job"),
+        (1979, "V6597", "spouse", "universe_e_main_job"),
+        (1980, "V7198", "spouse", "universe_e_main_job"),
+        (1980, "V7199", "spouse", "universe_e_main_job"),
         (1985, "V11648", "head", "universe_e_main_job"),
         (1988, "V15158", "head", "universe_e_main_job"),
         (1988, "V15159", "head", "universe_e_main_job"),
@@ -796,13 +907,13 @@ def test_a_first_job_that_prints_the_main_jobs_exclusions_says_so():
 UNRESOLVED_FIELDS = {
     1969: ("V640"),
     1976: (
-        "V4461 V4462 V4472 V4475 V4578 V4579 V4605 V4606 V4844 V4845 "
-        "V4855 V4858 V4962 V4963"
+        "V4461 V4462 V4472 V4475 V4578 V4579 V4584 V4605 V4606 V4844 "
+        "V4845 V4855 V4858 V4962 V4963 V4968"
     ),
     1977: ("V5376 V5377 V5482 V5483 V5507 V5508"),
     1978: ("V5875 V5876 V6018 V6019 V6039 V6040"),
-    1979: ("V6493 V6494 V6578 V6579 V6592 V6593 V6596 V6597 V6650 V6651"),
-    1980: ("V7096 V7097 V7180 V7181 V7194 V7195 V7198 V7199 V7252 V7253"),
+    1979: ("V6493 V6494 V6578 V6579 V6592 V6593 V6650 V6651"),
+    1980: ("V7096 V7097 V7180 V7181 V7194 V7195 V7252 V7253"),
     1981: ("V7707 V7708 V7866 V7867 V7880 V7881 V7943 V7944"),
     1982: ("V8375 V8376 V8526 V8527 V8539 V8540 V8594 V8595"),
     1983: ("V9006 V9007 V9176 V9177 V9189 V9190 V9267 V9268"),
@@ -828,7 +939,159 @@ def test_only_the_listed_fields_have_an_unresolved_job():
         for variable in variables.split()
     }
     # Four fields hold both a government and an employment answer.
-    assert len(found) == 91
+    assert len(found) == 89
+
+
+# Each field asks how a job ended and prints "was self-employed" as an answer
+# of its own. Other fields print it beside quitting, in one answer. From 1977
+# the retired section asks this only of people who have stopped working, and
+# its labels say "last" or "previous" job.
+JOB_ENDED_FIELDS = {
+    ("head", "previous_or_last_job_original_coding"): ("1968:V201"),
+    ("head", "previous_job_employed_original_coding"): (
+        "1969:V643 1970:V1282 1971:V1988 1972:V2586 1973:V3119 1974:V3534"
+    ),
+    ("head", "previous_job_unemployed_original_coding"): (
+        "1969:V651 1970:V1332 1971:V2038 1972:V2638 1973:V3155 1974:V3571 "
+        "1975:V4026"
+    ),
+    ("head", "universe_source_questionnaire_last_job"): ("1976:V4556"),
+    (
+        "head",
+        "universe_source_questionnaire_unresolved_job_scope_question_f4",
+    ): ("1976:V4584"),
+    ("spouse", "universe_source_questionnaire_last_job"): ("1976:V4940"),
+    (
+        "spouse",
+        "universe_source_questionnaire_unresolved_job_scope_question_f4",
+    ): ("1976:V4968"),
+    ("head", "universe_u_last_job"): (
+        "1977:V5458 1978:V5986 1979:V6559 1980:V7161 1981:V7809 1982:V8470 "
+        "1983:V9107"
+    ),
+    ("head", "universe_r_last_job"): (
+        "1977:V5487 1978:V6023 1979:V6583 1980:V7185 1981:V7871 1982:V8531 "
+        "1983:V9181 1984:V10664"
+    ),
+    ("spouse", "universe_u_last_job"): (
+        "1979:V6631 1980:V7233 1981:V7922 1982:V8577 1983:V9236"
+    ),
+    ("spouse", "universe_r_last_job"): (
+        "1979:V6655 1980:V7257 1981:V7948 1982:V8599 1983:V9272 1984:V10861"
+    ),
+    ("head", "universe_u_last_job_question_d13"): ("1984:V10609"),
+    ("spouse", "universe_u_last_job_question_g11"): ("1984:V10809"),
+    ("head", "universe_u_last_job_question_c25"): ("1985:V11764"),
+}
+
+
+def test_how_a_job_ended_names_the_self_employed_only():
+    expected = {
+        (int(wave), role, slot, variable)
+        for (role, slot), fields in JOB_ENDED_FIELDS.items()
+        for wave, variable in (field.split(":") for field in fields.split())
+    }
+    assert len(expected) == 47
+    found = set()
+    for wave, row in every_row():
+        texts = {value["code"]: answer_text(value) for value in row["values"]}
+        if not {"was self-employed", "was self-employed before"}.intersection(
+            texts.values()
+        ):
+            continue
+        found.add((wave, row["role"], row["slot"], row["variable"]))
+        fact = committed_facts()[wave, "employee_self_or_mixed"]
+        readings = {code: reading(row, code)["meaning"] for code in texts}
+        assert readings.pop("0") == "not_applicable"
+        assert readings.pop("9") == "missing"
+        cases, candidates = (
+            {
+                case["code"]: case["meaning"]
+                for case in fact[kind]
+                if case["row_id"] == row["row_id"]
+            }
+            for kind in ("cases", "candidates")
+        )
+        assert cases == {"6": readings.pop("6")} == {"6": "self"}
+        assert candidates == readings
+        assert set(readings) - {"5"} == {"1", "2", "3", "4", "7", "8"}
+        assert set(readings.values()) == {"other"}
+    assert found == expected
+
+
+def test_the_same_employer_means_an_employee():
+    """Self-employment is a separate answer to each of these questions."""
+    rows = [
+        (wave, row)
+        for (_, slot) in ADDED_FIELDS["employee_self_or_mixed"]
+        if re.search(r"previous_job|_e_last_job", slot)
+        for wave, row in added("employee_self_or_mixed", slot)
+    ]
+    rows = {(wave, row["variable"]): row for wave, row in rows}
+    assert len(rows) == 28
+    for (wave, _), row in rows.items():
+        texts = {value["code"]: answer_text(value) for value in row["values"]}
+        different = "2" if "just before" in row["frame_text"] else "5"
+        assert texts["1"] in ("same", "same employer")
+        assert texts[different] in ("different", "different employer")
+        assert texts["3"] == "self-employed"
+        fact = committed_facts()[wave, "employee_self_or_mixed"]
+        assert {
+            case["code"]: case["meaning"]
+            for case in fact["cases"]
+            if case["row_id"] == row["row_id"]
+        } == {"1": "employee", "3": "self", different: "employee"}
+        assert reading(row, 1)["alternatives"] == []
+
+
+def test_a_yes_or_no_about_government_work_reads_alike_in_every_wave():
+    """These questions name the federal, state and local levels together."""
+    expected = {
+        "yes": (
+            "government_unspecified",
+            ["government_level_not_distinguished_by_this_response"],
+        ),
+        "no": ("other", ["not_government_on_this_question_universe"]),
+    }
+    found = Counter()
+    for wave, row in every_row():
+        if row["item"] != "government_level":
+            continue
+        for value in row["values"]:
+            text = answer_text(value)
+            if text in expected:
+                reading = value["meaning"], value["alternatives"]
+                assert reading == expected[text], row["row_id"]
+                found[wave, text] += 1
+    assert found == {
+        (wave, text): 4 if wave == 1976 else 2
+        for wave in range(1975, 1983)
+        for text in expected
+    }
+
+
+@pytest.mark.parametrize("wave", STAGED_INTERVIEW_WAVES)
+def test_each_slot_has_a_row_or_a_statement_for_every_item(wave):
+    rows = {
+        (row["role"], row["slot"], row["item"])
+        for row in committed_wave(wave)["rows"]
+    }
+    absences = [
+        (absence["role"], absence["slot"], absence["item"])
+        for absence in committed_wave(wave)["absences"]
+    ]
+    stated = set(absences)
+    assert len(stated) == len(absences)
+    assert not rows & stated
+    # A statement without a slot covers the role, so the role has no row.
+    wide = {(role, item) for role, slot, item in stated if slot is None}
+    assert not wide & {(role, item) for role, _, item in rows}
+    assert {
+        (role, slot, item)
+        for role, slot in {(role, slot) for role, slot, _ in rows}
+        for item in registry.ITEMS
+        if (role, slot, item) not in rows | stated and (role, item) not in wide
+    } == set()
 
 
 # Each service's own words in a printed answer, after the phrases that
@@ -855,22 +1118,167 @@ EXCLUDED_WORDS = re.compile(
 )
 
 
-def category_values():
+def category_values(joint=False):
     for wave, row in every_row():
-        joint = row["slot"] == "farmer_checkpoint" and wave >= 2015
-        if row["item"] in ("industry", "occupation") and not joint:
+        skipped = row["variable"] == JOINT_CHECKPOINTS.get(wave) and not joint
+        if row["item"] in ("industry", "occupation") and not skipped:
             for value in row["values"]:
                 if value["disposition"] == "substantive":
                     yield wave, row, value
 
 
+FARM_WORK = {"agricultural_service": "establishes"}
+FARM_CANDIDATE = {"agricultural_service": "candidate_only"}
+HOUSEHOLD_WORK = {"domestic_service": "establishes"}
+HOUSEHOLD_CANDIDATE = {"domestic_service": "candidate_only"}
+# The occupations that make a claim for one kind of work and another claim,
+# or none, elsewhere. Only a question about work the person did can establish a
+# service, and one about a first job, a job around arrival or a job sought
+# can't.
+CLAIMS_THAT_DIFFER = {
+    "farm laborers and farm foremen": {
+        "work done": FARM_WORK,
+        "first job": FARM_CANDIDATE,
+    },
+    "farm laborers and foremen": {
+        "work done": FARM_WORK,
+        "first job": FARM_CANDIDATE,
+        "job sought": FARM_CANDIDATE,
+    },
+    "laborers: farm laborers and foremen": {
+        "work done": FARM_WORK,
+        "job sought": FARM_CANDIDATE,
+    },
+    "laborers: farm laborers and foremen (821-824)": {
+        "work done": FARM_WORK,
+        "job sought": FARM_CANDIDATE,
+    },
+    "private household workers": {
+        "work done": HOUSEHOLD_WORK,
+        "first job": HOUSEHOLD_CANDIDATE,
+        "job sought": HOUSEHOLD_CANDIDATE,
+    },
+    "service workers: private household workers": {
+        "work done": HOUSEHOLD_WORK,
+        "job sought": HOUSEHOLD_CANDIDATE,
+    },
+    "service workers: private household workers (980-984)": {
+        "work done": HOUSEHOLD_WORK,
+        "job sought": HOUSEHOLD_CANDIDATE,
+    },
+    # One checkpoint answers for both workers.
+    "head only is a farmer or rancher on cmj": {
+        "head at a joint checkpoint": FARM_CANDIDATE,
+        "spouse at a joint checkpoint": {},
+    },
+    "reference person only is a farmer or rancher on cmj": {
+        "head at a joint checkpoint": FARM_CANDIDATE,
+        "spouse at a joint checkpoint": {},
+    },
+    "spouse/partner only is a farmer or rancher on cmj": {
+        "head at a joint checkpoint": {},
+        "spouse at a joint checkpoint": FARM_CANDIDATE,
+    },
+}
+
+
+def kind_of_work(wave, row):
+    """Sort a row by its question, using the tables above."""
+    if row["variable"] == JOINT_CHECKPOINTS.get(wave):
+        return f"{row['role']} at a joint checkpoint"
+    key = wave, row["role"], row["item"], row["variable"]
+    if key in listed(HISTORICAL_FIELDS):
+        return "first job"
+    return "job sought" if key in listed(SOUGHT_FIELDS) else "work done"
+
+
 def test_an_answer_carries_the_same_claims_wherever_it_is_printed():
-    """Named alternatives set an answer apart from its plain reading."""
+    """Compare each fact with its strength, so a case isn't a candidate.
+
+    Named alternatives set an answer apart from its plain reading.
+    """
+    kinds = {
+        (wave, row["row_id"]): kind_of_work(wave, row)
+        for wave, row in every_row()
+    }
     claims = {}
-    for _, row, value in category_values():
+    for wave, row, value in category_values(joint=True):
         key = row["item"], answer_text(value), tuple(value["alternatives"])
-        claims.setdefault(key, set()).add(frozenset(value["facts"]))
-    assert {key for key, seen in claims.items() if len(seen) > 1} == set()
+        by_kind = claims.setdefault(key, {})
+        by_kind.setdefault(kinds[wave, row["row_id"]], set()).add(
+            frozenset(value["facts"].items())
+        )
+    assert {
+        (key, kind)
+        for key, by_kind in claims.items()
+        for kind, seen in by_kind.items()
+        if len(seen) > 1
+    } == set()
+    single = {
+        key: {kind: dict(next(iter(seen))) for kind, seen in by_kind.items()}
+        for key, by_kind in claims.items()
+    }
+    assert {
+        key: by_kind
+        for key, by_kind in single.items()
+        if len({tuple(claim.items()) for claim in by_kind.values()}) > 1
+    } == {
+        ("occupation", text, ()): by_kind
+        for text, by_kind in CLAIMS_THAT_DIFFER.items()
+    }
+    # Two spellings of one group make a claim only where code 600 names two
+    # readings of its own.
+    readings = {}
+    for item, text, alternatives in claims:
+        readings.setdefault((item, text), set()).add(alternatives)
+    assert {
+        key
+        for key, named in readings.items()
+        if len(named) > 1
+        and len(
+            {
+                tuple(claim.items())
+                for alternatives in named
+                for claim in single[(*key, alternatives)].values()
+            }
+        )
+        > 1
+    } == {
+        ("occupation", "craftsman and kindred workers"),
+        ("occupation", "craftsmen and kindred workers"),
+    }
+    # No other answer establishes a service.
+    assert {
+        key[1]
+        for key, by_kind in single.items()
+        if any("establishes" in claim.values() for claim in by_kind.values())
+    } == {
+        text
+        for text, by_kind in CLAIMS_THAT_DIFFER.items()
+        if "work done" in by_kind
+    }
+
+
+def test_the_evidence_keeps_the_strength_of_every_service_claim():
+    expected = {}
+    for wave, row in every_row():
+        for value in row["values"]:
+            for fact, strength in value["facts"].items():
+                expected.setdefault((wave, fact, strength), set()).add(
+                    (row["row_id"], value["code"])
+                )
+    found = {}
+    for (wave, fact), row in committed_facts().items():
+        if fact in registry.FACTS:
+            for kind, strength in (
+                ("cases", "establishes"),
+                ("candidates", "candidate_only"),
+            ):
+                if row[kind]:
+                    found[wave, fact, strength] = {
+                        (case["row_id"], case["code"]) for case in row[kind]
+                    }
+    assert found == expected
 
 
 def test_a_claim_and_the_services_own_words_come_together():
@@ -985,7 +1393,7 @@ def test_every_committed_row_equals_its_pin():
         for wave in STAGED_INTERVIEW_WAVES
         for row in committed_wave(wave)["rows"]
     ]
-    assert len(rows) == 2509
+    assert len(rows) == 2556
     for row in rows:
         registry._require_pinned_row(row)
         registry._require_pinned_row(dict(reversed(row.items())))

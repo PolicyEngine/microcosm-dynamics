@@ -2253,6 +2253,117 @@
       ]
     },
     {
+      "row_id": "1976:head:universe_source_questionnaire_last_job:employee_self_or_mixed:V4556",
+      "role": "head",
+      "slot": "universe_source_questionnaire_last_job",
+      "item": "employee_self_or_mixed",
+      "variable": "V4556",
+      "label": "HOW LOST THAT JOB    E15",
+      "start": 596,
+      "end": 596,
+      "codebook_page": 72,
+      "question": "E15",
+      "frame": "psid_wave_1976_questionnaire_employee_self_or_mixed",
+      "frame_text": "E15. What happened to that job--did the company go out of business, were you laid off, or what?",
+      "universe": "E15. What happened to that job--did the company go out of business, were you laid off, or what?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: not in labor force; employed; permanently disabled, retired, housewife, student; never worked; V4458 = 1 - 2, 4 - 8 or V4552 = 5, 9",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Company folded/changed hands/moved out of town; employer died/went out of business",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Strike; lockout",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Laid off; fired",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Quit, resigned; retired; pregnant; just wanted to change jobs",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Wasn't working before this",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_not_working_before"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "6",
+          "source_text": "Was self-employed before",
+          "disposition": "substantive",
+          "meaning": "self",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other (including drafted into service or any mention of service)",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "Job was completed; seasonal work",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
       "row_id": "1976:head:universe_source_questionnaire_unresolved_job_scope_question_f4:occupation:V4578",
       "role": "head",
       "slot": "universe_source_questionnaire_unresolved_job_scope_question_f4",
@@ -2805,6 +2916,117 @@
         },
         {
           "code": "99",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
+      "row_id": "1976:head:universe_source_questionnaire_unresolved_job_scope_question_f4:employee_self_or_mixed:V4584",
+      "role": "head",
+      "slot": "universe_source_questionnaire_unresolved_job_scope_question_f4",
+      "item": "employee_self_or_mixed",
+      "variable": "V4584",
+      "label": "HOW LOST THAT JOB F11F12",
+      "start": 639,
+      "end": 639,
+      "codebook_page": 81,
+      "question": "F11; F12",
+      "frame": "psid_wave_1976_questionnaire_employee_self_or_mixed",
+      "frame_text": "F11, F12. What happened to that job--did the company go out of business, were you laid off, or what? why are you no longer working?",
+      "universe": "F11, F12. What happened to that job--did the company go out of business, were you laid off, or what? why are you no longer working?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: not in labor force in 1975; employed; unemployed V4458 = 1 - 3 or V4576 = 1, 5, 9",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Company folded/changed hands/moved out of town; employer died/ went out of business;",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Strike; lockout",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Laid off; fired",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Quit; resigned; retired; pregnant; just wanted to change jobs",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Wasn't working before this",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_not_working_before"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "6",
+          "source_text": "Was self-employed before",
+          "disposition": "substantive",
+          "meaning": "self",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other (including drafted into service or any mention of service)",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "Job completed, seasonal work",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
           "source_text": "NA; DK",
           "disposition": "missing",
           "meaning": "missing",
@@ -5738,6 +5960,117 @@
       ]
     },
     {
+      "row_id": "1976:spouse:universe_source_questionnaire_last_job:employee_self_or_mixed:V4940",
+      "role": "spouse",
+      "slot": "universe_source_questionnaire_last_job",
+      "item": "employee_self_or_mixed",
+      "variable": "V4940",
+      "label": "WHAT HAPPENED JOB?(U)E16",
+      "start": 1232,
+      "end": 1232,
+      "codebook_page": 195,
+      "question": "E16",
+      "frame": "psid_wave_1976_questionnaire_employee_self_or_mixed",
+      "frame_text": "E16. What happened to that job--did the company go out of business, were you laid off, or what?",
+      "universe": "E16. What happened to that job--did the company go out of business, were you laid off, or what?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife's interview; not in labor force; employed; retired; permanently disabled; housewife; student; never worked; V4841 = 1 - 2, 4 - 8 or V4936 = 5, 9",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Company folded/changed hands/moved out of town; employer died/went out of business",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Strike; lockout",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Laid off; fired",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Quit; resigned; retired; pregnant; just wanted to change jobs",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Wasn't working before this",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_not_working_before"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "6",
+          "source_text": "Was self-employed before",
+          "disposition": "substantive",
+          "meaning": "self",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other - (including drafted into service or any mention of service)",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "Job was completed; seasonal work",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
       "row_id": "1976:spouse:universe_source_questionnaire_unresolved_job_scope_question_f4:occupation:V4962",
       "role": "spouse",
       "slot": "universe_source_questionnaire_unresolved_job_scope_question_f4",
@@ -6299,6 +6632,117 @@
       ]
     },
     {
+      "row_id": "1976:spouse:universe_source_questionnaire_unresolved_job_scope_question_f4:employee_self_or_mixed:V4968",
+      "role": "spouse",
+      "slot": "universe_source_questionnaire_unresolved_job_scope_question_f4",
+      "item": "employee_self_or_mixed",
+      "variable": "V4968",
+      "label": "WHY NOT WRK NOW  F11,F12",
+      "start": 1275,
+      "end": 1275,
+      "codebook_page": 205,
+      "question": "F11; F12",
+      "frame": "psid_wave_1976_questionnaire_employee_self_or_mixed",
+      "frame_text": "F11, F12. What happened to that job--did the company go out of business, were you laid off, or what? Why are you no longer working?",
+      "universe": "F11, F12. What happened to that job--did the company go out of business, were you laid off, or what? Why are you no longer working?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: no Wife's interview; not in labor force in 1975; employed; unemployed; V4841 = 1 - 3 or V4960 = 1, 5, 9",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Company folded/changed hands/moved out of town; employer died/went out of business;",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Strike; lockout",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Laid off; fired",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Quit; resigned; retired; pregnant; just wanted to change jobs",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "Wasn't working before this",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_not_working_before"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "6",
+          "source_text": "Was self-employed before",
+          "disposition": "substantive",
+          "meaning": "self",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other (including drafted into service or any mention of service)",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "Job completed, seasonal work",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
       "row_id": "1976:spouse:universe_source_questionnaire_first_job_as_labeled:occupation:V4993",
       "role": "spouse",
       "slot": "universe_source_questionnaire_first_job_as_labeled",
@@ -6709,12 +7153,6 @@
     {
       "role": "head",
       "slot": "universe_source_questionnaire_last_job",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_source_questionnaire_last_job",
       "item": "incorporation",
       "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
@@ -6913,12 +7351,6 @@
     {
       "role": "head",
       "slot": "universe_source_questionnaire_unresolved_job_scope_question_f4",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "head",
-      "slot": "universe_source_questionnaire_unresolved_job_scope_question_f4",
       "item": "incorporation",
       "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
@@ -6944,7 +7376,7 @@
       "role": "head",
       "slot": "universe_source_questionnaire_unresolved_job_scope_question_f5",
       "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+      "statement": "Questions F11 and F12 ask how this job ended. The slot universe_source_questionnaire_unresolved_job_scope_question_f4 holds that field's employment answer. No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
@@ -7141,12 +7573,6 @@
     {
       "role": "spouse",
       "slot": "universe_source_questionnaire_last_job",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_source_questionnaire_last_job",
       "item": "incorporation",
       "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
@@ -7285,12 +7711,6 @@
     {
       "role": "spouse",
       "slot": "universe_source_questionnaire_unresolved_job_scope_question_f4",
-      "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
-    },
-    {
-      "role": "spouse",
-      "slot": "universe_source_questionnaire_unresolved_job_scope_question_f4",
       "item": "incorporation",
       "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
@@ -7316,7 +7736,7 @@
       "role": "spouse",
       "slot": "universe_source_questionnaire_unresolved_job_scope_question_f5",
       "item": "employee_self_or_mixed",
-      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+      "statement": "Questions F11 and F12 ask how this job ended. The slot universe_source_questionnaire_unresolved_job_scope_question_f4 holds that field's employment answer. No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "spouse",

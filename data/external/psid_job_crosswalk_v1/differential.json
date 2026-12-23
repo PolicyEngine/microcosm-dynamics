@@ -614,6 +614,14 @@
     },
     {
       "wave": 1968,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1968:head:previous_or_last_job_original_coding:employee_self_or_mixed:V201",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1968.json",
+      "variable": "V201",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1968,
       "item": "occupation",
       "registry_row_id": "1968:spouse:main_or_last_job_original_coding:occupation:V243",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1968.json",
@@ -682,6 +690,22 @@
       "registry_row_id": "1969:head:main_or_last_job_retrospective_1970_coding:occupation:V640_A",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1969.json",
       "variable": "V640_A",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1969,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1969:head:previous_job_employed_original_coding:employee_self_or_mixed:V643",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1969.json",
+      "variable": "V643",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1969,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1969:head:previous_job_unemployed_original_coding:employee_self_or_mixed:V651",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1969.json",
+      "variable": "V651",
       "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
     },
     {
@@ -806,10 +830,26 @@
     },
     {
       "wave": 1970,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1970:head:previous_job_employed_original_coding:employee_self_or_mixed:V1282",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1970.json",
+      "variable": "V1282",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1970,
       "item": "occupation",
       "registry_row_id": "1970:head:previous_job_retired_or_other_nonworker_original_coding:occupation:V1352",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1970.json",
       "variable": "V1352",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1970,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1970:head:previous_job_unemployed_original_coding:employee_self_or_mixed:V1332",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1970.json",
+      "variable": "V1332",
       "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
     },
     {
@@ -926,6 +966,14 @@
     },
     {
       "wave": 1971,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1971:head:previous_job_employed_original_coding:employee_self_or_mixed:V1988",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1971.json",
+      "variable": "V1988",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1971,
       "item": "industry",
       "registry_row_id": "1971:head:previous_job_retired_or_other_nonworker_original_coding:industry:V2059",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1971.json",
@@ -938,6 +986,14 @@
       "registry_row_id": "1971:head:previous_job_retired_or_other_nonworker_original_coding:occupation:V2058",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1971.json",
       "variable": "V2058",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1971,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1971:head:previous_job_unemployed_original_coding:employee_self_or_mixed:V2038",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1971.json",
+      "variable": "V2038",
       "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
     },
     {
@@ -1070,6 +1126,14 @@
     },
     {
       "wave": 1972,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1972:head:previous_job_employed_original_coding:employee_self_or_mixed:V2586",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1972.json",
+      "variable": "V2586",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1972,
       "item": "industry",
       "registry_row_id": "1972:head:previous_job_retired_or_other_nonworker_original_coding:industry:V2657",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1972.json",
@@ -1082,6 +1146,14 @@
       "registry_row_id": "1972:head:previous_job_retired_or_other_nonworker_original_coding:occupation:V2656",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1972.json",
       "variable": "V2656",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1972,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1972:head:previous_job_unemployed_original_coding:employee_self_or_mixed:V2638",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1972.json",
+      "variable": "V2638",
       "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
     },
     {
@@ -1230,6 +1302,14 @@
     },
     {
       "wave": 1973,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1973:head:previous_job_employed_original_coding:employee_self_or_mixed:V3119",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1973.json",
+      "variable": "V3119",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1973,
       "item": "industry",
       "registry_row_id": "1973:head:previous_job_retired_or_other_nonworker_original_coding:industry:V3170",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1973.json",
@@ -1242,6 +1322,14 @@
       "registry_row_id": "1973:head:previous_job_retired_or_other_nonworker_original_coding:occupation:V3169",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1973.json",
       "variable": "V3169",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1973,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1973:head:previous_job_unemployed_original_coding:employee_self_or_mixed:V3155",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1973.json",
+      "variable": "V3155",
       "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
     },
     {
@@ -1382,6 +1470,14 @@
     },
     {
       "wave": 1974,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1974:head:previous_job_employed_original_coding:employee_self_or_mixed:V3534",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1974.json",
+      "variable": "V3534",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1974,
       "item": "occupation",
       "registry_row_id": "1974:head:previous_job_retired_or_other_nonworker_census_1970_coding:occupation:V3585",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1974.json",
@@ -1410,6 +1506,14 @@
       "registry_row_id": "1974:head:previous_job_unemployed_census_1970_coding:occupation:V3568",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1974.json",
       "variable": "V3568",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1974,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1974:head:previous_job_unemployed_original_coding:employee_self_or_mixed:V3571",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1974.json",
+      "variable": "V3571",
       "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
     },
     {
@@ -1598,6 +1702,14 @@
     },
     {
       "wave": 1975,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1975:head:previous_job_unemployed_original_coding:employee_self_or_mixed:V4026",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1975.json",
+      "variable": "V4026",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json"
+    },
+    {
+      "wave": 1975,
       "item": "industry",
       "registry_row_id": "1975:head:previous_job_unemployed_original_coding:industry:V4024",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1975.json",
@@ -1694,6 +1806,14 @@
     },
     {
       "wave": 1976,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1976:head:universe_source_questionnaire_last_job:employee_self_or_mixed:V4556",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1976.json",
+      "variable": "V4556",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1975_1977_spouse_concept_seam_v1.json"
+    },
+    {
+      "wave": 1976,
       "item": "industry",
       "registry_row_id": "1976:head:universe_source_questionnaire_last_job:industry:V4554",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1976.json",
@@ -1762,6 +1882,14 @@
       "registry_row_id": "1976:head:universe_source_questionnaire_unresolved_job_scope_question_d6:government_level:V4462",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1976.json",
       "variable": "V4462",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1975_1977_spouse_concept_seam_v1.json"
+    },
+    {
+      "wave": 1976,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1976:head:universe_source_questionnaire_unresolved_job_scope_question_f4:employee_self_or_mixed:V4584",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1976.json",
+      "variable": "V4584",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1975_1977_spouse_concept_seam_v1.json"
     },
     {
@@ -1838,6 +1966,14 @@
     },
     {
       "wave": 1976,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1976:spouse:universe_source_questionnaire_last_job:employee_self_or_mixed:V4940",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1976.json",
+      "variable": "V4940",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1975_1977_spouse_concept_seam_v1.json"
+    },
+    {
+      "wave": 1976,
       "item": "industry",
       "registry_row_id": "1976:spouse:universe_source_questionnaire_last_job:industry:V4938",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1976.json",
@@ -1890,6 +2026,14 @@
       "registry_row_id": "1976:spouse:universe_source_questionnaire_unresolved_job_scope_question_d6:government_level:V4845",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1976.json",
       "variable": "V4845",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1975_1977_spouse_concept_seam_v1.json"
+    },
+    {
+      "wave": 1976,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1976:spouse:universe_source_questionnaire_unresolved_job_scope_question_f4:employee_self_or_mixed:V4968",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1976.json",
+      "variable": "V4968",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1975_1977_spouse_concept_seam_v1.json"
     },
     {
@@ -1998,6 +2142,14 @@
     },
     {
       "wave": 1977,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1977:head:universe_r_last_job:employee_self_or_mixed:V5487",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1977.json",
+      "variable": "V5487",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1975_1977_spouse_concept_seam_v1.json"
+    },
+    {
+      "wave": 1977,
       "item": "occupation",
       "registry_row_id": "1977:head:universe_r_unresolved_job_scope_question_f6:occupation:V5482",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1977.json",
@@ -2042,6 +2194,14 @@
       "registry_row_id": "1977:head:universe_u_job_sought:occupation:V5441",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1977.json",
       "variable": "V5441",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1975_1977_spouse_concept_seam_v1.json"
+    },
+    {
+      "wave": 1977,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1977:head:universe_u_last_job:employee_self_or_mixed:V5458",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1977.json",
+      "variable": "V5458",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1975_1977_spouse_concept_seam_v1.json"
     },
     {
@@ -2182,6 +2342,14 @@
     },
     {
       "wave": 1978,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1978:head:universe_r_last_job:employee_self_or_mixed:V6023",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1978.json",
+      "variable": "V6023",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1975_1977_spouse_concept_seam_v1.json"
+    },
+    {
+      "wave": 1978,
       "item": "occupation",
       "registry_row_id": "1978:head:universe_r_unresolved_job_scope_question_f16:occupation:V6018",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1978.json",
@@ -2218,6 +2386,14 @@
       "registry_row_id": "1978:head:universe_u_job_sought:occupation:V5958",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1978.json",
       "variable": "V5958",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1975_1977_spouse_concept_seam_v1.json"
+    },
+    {
+      "wave": 1978,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1978:head:universe_u_last_job:employee_self_or_mixed:V5986",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1978.json",
+      "variable": "V5986",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1975_1977_spouse_concept_seam_v1.json"
     },
     {
@@ -2342,6 +2518,14 @@
     },
     {
       "wave": 1979,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1979:head:universe_r_last_job:employee_self_or_mixed:V6583",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1979.json",
+      "variable": "V6583",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1979,
       "item": "occupation",
       "registry_row_id": "1979:head:universe_r_unresolved_job_scope_question_e4:occupation:V6578",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1979.json",
@@ -2378,6 +2562,14 @@
       "registry_row_id": "1979:head:universe_u_job_sought:occupation:V6545",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1979.json",
       "variable": "V6545",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1979,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1979:head:universe_u_last_job:employee_self_or_mixed:V6559",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1979.json",
+      "variable": "V6559",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -2422,6 +2614,22 @@
     },
     {
       "wave": 1979,
+      "item": "industry",
+      "registry_row_id": "1979:spouse:universe_e_main_job:industry:V6597",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1979.json",
+      "variable": "V6597",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1979,
+      "item": "occupation",
+      "registry_row_id": "1979:spouse:universe_e_main_job:occupation:V6596",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1979.json",
+      "variable": "V6596",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1979,
       "item": "employee_self_or_mixed",
       "registry_row_id": "1979:spouse:universe_e_unresolved_job_scope_question_f3:employee_self_or_mixed:V6592",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1979.json",
@@ -2438,18 +2646,10 @@
     },
     {
       "wave": 1979,
-      "item": "occupation",
-      "registry_row_id": "1979:spouse:universe_e_unresolved_job_scope_question_f7:occupation:V6596",
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1979:spouse:universe_r_last_job:employee_self_or_mixed:V6655",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1979.json",
-      "variable": "V6596",
-      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
-    },
-    {
-      "wave": 1979,
-      "item": "industry",
-      "registry_row_id": "1979:spouse:universe_e_unresolved_job_scope_question_f9:industry:V6597",
-      "registry_path": "data/external/psid_job_crosswalk_v1/wave1979.json",
-      "variable": "V6597",
+      "variable": "V6655",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -2474,6 +2674,14 @@
       "registry_row_id": "1979:spouse:universe_u_job_sought:occupation:V6624",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1979.json",
       "variable": "V6624",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1979,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1979:spouse:universe_u_last_job:employee_self_or_mixed:V6631",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1979.json",
+      "variable": "V6631",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -2566,6 +2774,14 @@
     },
     {
       "wave": 1980,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1980:head:universe_r_last_job:employee_self_or_mixed:V7185",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1980.json",
+      "variable": "V7185",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1980,
       "item": "occupation",
       "registry_row_id": "1980:head:universe_r_unresolved_job_scope_question_e4:occupation:V7180",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1980.json",
@@ -2602,6 +2818,14 @@
       "registry_row_id": "1980:head:universe_u_job_sought:occupation:V7148",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1980.json",
       "variable": "V7148",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1980,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1980:head:universe_u_last_job:employee_self_or_mixed:V7161",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1980.json",
+      "variable": "V7161",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -2646,6 +2870,22 @@
     },
     {
       "wave": 1980,
+      "item": "industry",
+      "registry_row_id": "1980:spouse:universe_e_main_job:industry:V7199",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1980.json",
+      "variable": "V7199",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1980,
+      "item": "occupation",
+      "registry_row_id": "1980:spouse:universe_e_main_job:occupation:V7198",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1980.json",
+      "variable": "V7198",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1980,
       "item": "employee_self_or_mixed",
       "registry_row_id": "1980:spouse:universe_e_unresolved_job_scope_question_f3:employee_self_or_mixed:V7194",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1980.json",
@@ -2662,18 +2902,10 @@
     },
     {
       "wave": 1980,
-      "item": "occupation",
-      "registry_row_id": "1980:spouse:universe_e_unresolved_job_scope_question_f7:occupation:V7198",
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1980:spouse:universe_r_last_job:employee_self_or_mixed:V7257",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1980.json",
-      "variable": "V7198",
-      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
-    },
-    {
-      "wave": 1980,
-      "item": "industry",
-      "registry_row_id": "1980:spouse:universe_e_unresolved_job_scope_question_f9:industry:V7199",
-      "registry_path": "data/external/psid_job_crosswalk_v1/wave1980.json",
-      "variable": "V7199",
+      "variable": "V7257",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -2698,6 +2930,14 @@
       "registry_row_id": "1980:spouse:universe_u_job_sought:occupation:V7226",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1980.json",
       "variable": "V7226",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1980,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1980:spouse:universe_u_last_job:employee_self_or_mixed:V7233",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1980.json",
+      "variable": "V7233",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -2774,6 +3014,14 @@
     },
     {
       "wave": 1981,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1981:head:universe_r_last_job:employee_self_or_mixed:V7871",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1981.json",
+      "variable": "V7871",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1981,
       "item": "occupation",
       "registry_row_id": "1981:head:universe_r_unresolved_job_scope_question_e4:occupation:V7866",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1981.json",
@@ -2810,6 +3058,14 @@
       "registry_row_id": "1981:head:universe_u_job_sought:occupation:V7799",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1981.json",
       "variable": "V7799",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1981,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1981:head:universe_u_last_job:employee_self_or_mixed:V7809",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1981.json",
+      "variable": "V7809",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -2870,6 +3126,14 @@
     },
     {
       "wave": 1981,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1981:spouse:universe_r_last_job:employee_self_or_mixed:V7948",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1981.json",
+      "variable": "V7948",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1981,
       "item": "occupation",
       "registry_row_id": "1981:spouse:universe_r_unresolved_job_scope_question_h4:occupation:V7943",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1981.json",
@@ -2890,6 +3154,14 @@
       "registry_row_id": "1981:spouse:universe_u_job_sought:occupation:V7915",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1981.json",
       "variable": "V7915",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1981,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1981:spouse:universe_u_last_job:employee_self_or_mixed:V7922",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1981.json",
+      "variable": "V7922",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -2966,6 +3238,14 @@
     },
     {
       "wave": 1982,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1982:head:universe_r_last_job:employee_self_or_mixed:V8531",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1982.json",
+      "variable": "V8531",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1982,
       "item": "occupation",
       "registry_row_id": "1982:head:universe_r_unresolved_job_scope_question_e4:occupation:V8526",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1982.json",
@@ -3002,6 +3282,14 @@
       "registry_row_id": "1982:head:universe_u_job_sought:occupation:V8461",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1982.json",
       "variable": "V8461",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1982,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1982:head:universe_u_last_job:employee_self_or_mixed:V8470",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1982.json",
+      "variable": "V8470",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -3062,6 +3350,14 @@
     },
     {
       "wave": 1982,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1982:spouse:universe_r_last_job:employee_self_or_mixed:V8599",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1982.json",
+      "variable": "V8599",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1982,
       "item": "occupation",
       "registry_row_id": "1982:spouse:universe_r_unresolved_job_scope_question_h4:occupation:V8594",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1982.json",
@@ -3082,6 +3378,14 @@
       "registry_row_id": "1982:spouse:universe_u_job_sought:occupation:V8570",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1982.json",
       "variable": "V8570",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1982,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1982:spouse:universe_u_last_job:employee_self_or_mixed:V8577",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1982.json",
+      "variable": "V8577",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -3158,6 +3462,14 @@
     },
     {
       "wave": 1983,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1983:head:universe_r_last_job:employee_self_or_mixed:V9181",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1983.json",
+      "variable": "V9181",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1983,
       "item": "occupation",
       "registry_row_id": "1983:head:universe_r_unresolved_job_scope_question_e4:occupation:V9176",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1983.json",
@@ -3202,6 +3514,14 @@
       "registry_row_id": "1983:head:universe_u_job_sought:occupation:V9098",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1983.json",
       "variable": "V9098",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1983,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1983:head:universe_u_last_job:employee_self_or_mixed:V9107",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1983.json",
+      "variable": "V9107",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -3262,6 +3582,14 @@
     },
     {
       "wave": 1983,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1983:spouse:universe_r_last_job:employee_self_or_mixed:V9272",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1983.json",
+      "variable": "V9272",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1983,
       "item": "occupation",
       "registry_row_id": "1983:spouse:universe_r_unresolved_job_scope_question_h4:occupation:V9267",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1983.json",
@@ -3290,6 +3618,14 @@
       "registry_row_id": "1983:spouse:universe_u_job_sought:occupation:V9229",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1983.json",
       "variable": "V9229",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1983,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1983:spouse:universe_u_last_job:employee_self_or_mixed:V9236",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1983.json",
+      "variable": "V9236",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -3422,6 +3758,14 @@
     },
     {
       "wave": 1984,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1984:head:universe_r_last_job:employee_self_or_mixed:V10664",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1984.json",
+      "variable": "V10664",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1984,
       "item": "occupation",
       "registry_row_id": "1984:head:universe_r_unresolved_job_scope_question_e4:occupation:V10659",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1984.json",
@@ -3506,6 +3850,14 @@
       "registry_row_id": "1984:head:universe_u_last_job:occupation:V10605",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1984.json",
       "variable": "V10605",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1984,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1984:head:universe_u_last_job_question_d13:employee_self_or_mixed:V10609",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1984.json",
+      "variable": "V10609",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -3598,6 +3950,14 @@
     },
     {
       "wave": 1984,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1984:spouse:universe_r_last_job:employee_self_or_mixed:V10861",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1984.json",
+      "variable": "V10861",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1984,
       "item": "occupation",
       "registry_row_id": "1984:spouse:universe_r_unresolved_job_scope_question_h4:occupation:V10856",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1984.json",
@@ -3666,6 +4026,14 @@
       "registry_row_id": "1984:spouse:universe_u_last_job:occupation:V10805",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1984.json",
       "variable": "V10805",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1984,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1984:spouse:universe_u_last_job_question_g11:employee_self_or_mixed:V10809",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1984.json",
+      "variable": "V10809",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -3898,6 +4266,14 @@
       "registry_row_id": "1985:head:universe_u_last_job:occupation:V11758",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1985.json",
       "variable": "V11758",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
+    },
+    {
+      "wave": 1985,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1985:head:universe_u_last_job_question_c25:employee_self_or_mixed:V11764",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1985.json",
+      "variable": "V11764",
       "comparison_path": "data/external/psid_codebook_field_evidence/ry1978_1992_pre_er_totals_v1.json"
     },
     {
@@ -24426,6 +24802,17 @@
       "comparison_value": "INDUSTRY   OF HEAD          75"
     },
     {
+      "wave": 1975,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1975:head:previous_job_unemployed_original_coding:employee_self_or_mixed:V4026",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1975.json",
+      "variable": "V4026",
+      "comparison_path": "data/external/psid_codebook_field_evidence/wave1968_ry1968_1974_early_totals_v1.json",
+      "field": "label",
+      "registry_value": "WHAT HAPND JOB  (U)",
+      "comparison_value": "WHAT HAPND JOB (U)"
+    },
+    {
       "wave": 1976,
       "item": "industry",
       "registry_row_id": "1976:head:retrospectively_recoded_main_or_last_job:industry:V4460_A",
@@ -24504,6 +24891,17 @@
     },
     {
       "wave": 1976,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1976:spouse:universe_source_questionnaire_unresolved_job_scope_question_f4:employee_self_or_mixed:V4968",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1976.json",
+      "variable": "V4968",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1975_1977_spouse_concept_seam_v1.json",
+      "field": "label",
+      "registry_value": "WHY NOT WRK NOW  F11,F12",
+      "comparison_value": "WHY NOT WRK NOW F11,F12"
+    },
+    {
+      "wave": 1976,
       "item": "government_level",
       "registry_row_id": "1976:spouse:universe_source_questionnaire_work_for_others_question_d11:government_level:V4850",
       "registry_path": "data/external/psid_job_crosswalk_v1/wave1976.json",
@@ -24545,6 +24943,17 @@
       "field": "label",
       "registry_value": "OCCUPATION  (R)       F6",
       "comparison_value": "OCCUPATION (R)        F6"
+    },
+    {
+      "wave": 1977,
+      "item": "employee_self_or_mixed",
+      "registry_row_id": "1977:head:universe_u_last_job:employee_self_or_mixed:V5458",
+      "registry_path": "data/external/psid_job_crosswalk_v1/wave1977.json",
+      "variable": "V5458",
+      "comparison_path": "data/external/psid_codebook_field_evidence/ry1975_1977_spouse_concept_seam_v1.json",
+      "field": "label",
+      "registry_value": "WHAT HAPND JOB (U)  E18",
+      "comparison_value": "WHAT HAPND JOB (U) E18"
     },
     {
       "wave": 1981,

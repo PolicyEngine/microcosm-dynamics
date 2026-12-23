@@ -978,6 +978,117 @@
       ]
     },
     {
+      "row_id": "1968:head:previous_or_last_job_original_coding:employee_self_or_mixed:V201",
+      "role": "head",
+      "slot": "previous_or_last_job_original_coding",
+      "item": "employee_self_or_mixed",
+      "variable": "V201",
+      "label": "HPND PREVC JOB",
+      "start": 391,
+      "end": 391,
+      "codebook_page": 61,
+      "question": "F7; G5",
+      "frame": "wave_questionnaire_employee_self_or_mixed",
+      "frame_text": "F7. What happened to the job you had before - did the company fold, were you laid off, or what?\nG5. Did the company you worked for fold, were you laid off, or what?",
+      "universe": "F7. What happened to the job you had before - did the company fold, were you laid off, or what?\nG5. Did the company you worked for fold, were you laid off, or what?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: not asked of retired",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Company folded, changed hands, moved out of town; employer died, went out of business",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Strike or lockout",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Laid off; fired",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Quit or resigned, retired, pregnant",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "5",
+          "source_text": "First full time or permanent job I ever had; wasn't working before this",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_not_working_before"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "6",
+          "source_text": "Was self-employed before",
+          "disposition": "substantive",
+          "meaning": "self",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other; drafted (in service) and did not come back to same job after service; just wanted a change in job; needed more money; was in service, any mention of service, seasonal work, job ended",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "Job stopped; work was seasonal",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
       "row_id": "1968:family:family_businesses:incorporation:V250",
       "role": "family",
       "slot": "family_businesses",
@@ -1109,6 +1220,60 @@
       "slot": null,
       "item": "employee_self_or_mixed",
       "statement": "No separate family employee_self_or_mixed field was located in the pinned setup and codebook. This statement describes those sources and does not assert whether a questionnaire ever asked the item."
+    },
+    {
+      "role": "head",
+      "slot": "extra_job_1_original_coding",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "extra_job_1_original_coding",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_or_last_job_original_coding",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "main_or_last_job_retrospective_1970_coding",
+      "item": "employee_self_or_mixed",
+      "statement": "No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "previous_or_last_job_original_coding",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "previous_or_last_job_original_coding",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "spouse",
+      "slot": "main_or_last_job_original_coding",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "family",
+      "slot": "current_residence",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "family",
+      "slot": "family_businesses",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     }
   ]
 }

@@ -569,11 +569,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -667,11 +664,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -2784,11 +2778,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -2882,11 +2873,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -4808,11 +4796,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -4906,11 +4891,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -7023,11 +7005,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -7121,11 +7100,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {

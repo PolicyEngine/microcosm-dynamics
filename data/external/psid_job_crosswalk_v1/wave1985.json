@@ -569,11 +569,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -667,11 +664,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -2758,6 +2752,107 @@
       ]
     },
     {
+      "row_id": "1985:head:universe_u_last_job_question_c25:employee_self_or_mixed:V11764",
+      "role": "head",
+      "slot": "universe_u_last_job_question_c25",
+      "item": "employee_self_or_mixed",
+      "variable": "V11764",
+      "label": "C25 WHY LAST POS END H-U",
+      "start": 1264,
+      "end": 1264,
+      "codebook_page": 213,
+      "question": "C25",
+      "frame": "psid_wave_1985_questionnaire_employee_self_or_mixed",
+      "frame_text": "C25. What happened to that job--did the company go out of business, were you laid off, or what?",
+      "universe": "C25. What happened to that job--did the company go out of business, were you laid off, or what?",
+      "values": [
+        {
+          "code": "0",
+          "source_text": "Inap.: working now or only temporarily laid off (V11637=1 or 2); working for money now (V11639=1); never worked (V11751=5 or 9); last worked before 1984 (V11753=01-83, 97-99)",
+          "disposition": "not_applicable",
+          "meaning": "not_applicable",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "1",
+          "source_text": "Company folded/changed hands/moved out of town; employer died/went out of business",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "2",
+          "source_text": "Strike; lockout",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "3",
+          "source_text": "Laid off; fired",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "4",
+          "source_text": "Quit; resigned; retired; pregnant",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "6",
+          "source_text": "Was self-employed",
+          "disposition": "substantive",
+          "meaning": "self",
+          "alternatives": [],
+          "facts": {}
+        },
+        {
+          "code": "7",
+          "source_text": "Other; transfer; any mention of armed services",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "8",
+          "source_text": "Job completed; seasonal work; temporary job",
+          "disposition": "substantive",
+          "meaning": "other",
+          "alternatives": [
+            "source_reason_names_no_employment_status"
+          ],
+          "facts": {}
+        },
+        {
+          "code": "9",
+          "source_text": "NA; DK",
+          "disposition": "missing",
+          "meaning": "missing",
+          "alternatives": [],
+          "facts": {}
+        }
+      ]
+    },
+    {
       "row_id": "1985:head:universe_u_previous_job:employee_self_or_mixed:V11774",
       "role": "head",
       "slot": "universe_u_previous_job",
@@ -2784,11 +2879,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -2882,11 +2974,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -5327,11 +5416,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -5425,11 +5511,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -7542,11 +7625,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -7640,11 +7720,8 @@
           "code": "1",
           "source_text": "Same employer",
           "disposition": "substantive",
-          "meaning": "ambiguous",
-          "alternatives": [
-            "employee",
-            "self"
-          ],
+          "meaning": "employee",
+          "alternatives": [],
           "facts": {}
         },
         {
@@ -9679,6 +9756,36 @@
     {
       "role": "head",
       "slot": "universe_u_last_job",
+      "item": "state_of_residence",
+      "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_last_job_question_c25",
+      "item": "government_level",
+      "statement": "No separate government_level field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_last_job_question_c25",
+      "item": "industry",
+      "statement": "No separate industry field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_last_job_question_c25",
+      "item": "occupation",
+      "statement": "No separate occupation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_last_job_question_c25",
+      "item": "incorporation",
+      "statement": "No separate incorporation field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+    },
+    {
+      "role": "head",
+      "slot": "universe_u_last_job_question_c25",
       "item": "state_of_residence",
       "statement": "No separate state_of_residence field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },

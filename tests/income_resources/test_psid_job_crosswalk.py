@@ -1179,7 +1179,7 @@ INVENTED_READINGS = {
         "Were you working for the same employer as you have now, a different "
         "one, or were you self-employed?",
     ): {
-        "Same": "ambiguous",
+        "Same": "employee",
         "Different employer": "employee",
         "Self-employed": "self",
         "Someone else": None,
@@ -1192,12 +1192,36 @@ INVENTED_READINGS = {
         "temporarily laid off, working for a different employer, "
         "self-employed, or what?",
     ): {
-        "Same employer": "ambiguous",
+        "Same employer": "employee",
         "Different employer": "employee",
         "Self-employed": "self",
         "Unemployed and looking for work": "other",
         "Temporarily laid off": "other",
         "Both": None,
+    },
+    (
+        "employee_self_or_mixed",
+        "What happened to that job--did the company go out of business, were "
+        "you laid off, or what?",
+    ): {
+        "Was self-employed": "self",
+        "Was self-employed before": "self",
+        "Laid off; fired": "other",
+        "Wasn't working before this": "other",
+        # An answer that pools self-employment with quitting has no reading.
+        "Quit; resigned; retired; pregnant; was self-employed before": None,
+        "Someone else": None,
+    },
+    (
+        "employee_self_or_mixed",
+        "What happened to the job you had before--did the company fold, were "
+        "you laid-off or what? (for those looking for work or unemployed) "
+        "(1969) See V643 for code for those currently working or not in the "
+        "labor force on this variable.",
+    ): {
+        "Was self-employed before": "self",
+        "Laid off, fired": "other",
+        "Self only": None,
     },
 }
 
@@ -1236,6 +1260,68 @@ def test_a_two_part_question_reads_only_its_own_printed_answers(
     if reading not in (None, "ambiguous"):
         with pytest.raises(
             registry.CrosswalkError, match="exact source meaning"
+        ):
+            registry.validate_row(row)
+
+
+JOB_ENDED_QUESTIONS = (
+    "What happened to that job--did the company go out of business, was she "
+    "laid off, or what?",
+    "What happened to the job you had before - did the company fold, were "
+    "you laid off, or what?",
+)
+
+
+@pytest.mark.parametrize(
+    "asked,text,reads",
+    [
+        ("Q1", f"Q1. {JOB_ENDED_QUESTIONS[0]}", True),
+        # One 1968 entry and two of 1976 print two questions.
+        (
+            "Q1; G5",
+            f"Q1. {JOB_ENDED_QUESTIONS[1]} G5. Did the company you worked "
+            "for fold, were you laid off, or what?",
+            True,
+        ),
+        (
+            "Q1; Q2",
+            f"Q1, Q2. {JOB_ENDED_QUESTIONS[0]} Why are you no longer "
+            "working?",
+            True,
+        ),
+        ("Q1; Q3", f"Q1. {JOB_ENDED_QUESTIONS[0]}", False),
+        ("Q2", f"Q1. {JOB_ENDED_QUESTIONS[0]}", False),
+        ("Q2; Q1", f"Q1, Q2. {JOB_ENDED_QUESTIONS[0]}", False),
+        ("Q1", f"Q1. {JOB_ENDED_QUESTIONS[0]} Did you mind?", False),
+    ],
+)
+def test_a_row_names_only_the_questions_its_text_prints(asked, text, reads):
+    row = deepcopy(INVENTED_ROW)
+    row.update(role="spouse", question=asked, frame_text=text)
+    row["values"][0].update(
+        source_text="Was self-employed before", meaning="self"
+    )
+    if reads:
+        assert registry.adjudicate_code(row, b"0001")["meaning"] == "self"
+        return
+    with pytest.raises(registry.CrosswalkError, match="exact source meaning"):
+        registry.validate_row(row)
+
+
+def test_only_a_reviewed_phrase_may_mention_a_search_for_work():
+    row = deepcopy(INVENTED_ROW)
+    question = f"Q1. {JOB_ENDED_QUESTIONS[1]}"
+    reviewed = " (for those looking for work or unemployed)"
+    row["frame_text"] = question + reviewed
+    assert registry._job_attachment(row) == "source_context"
+    for note in (
+        " (for those looking for work)",
+        " (for those looking for a better job)",
+        reviewed + " Q2. Are you looking for work?",
+    ):
+        row["frame_text"] = question + note
+        with pytest.raises(
+            registry.CrosswalkError, match="Unreviewed question"
         ):
             registry.validate_row(row)
 

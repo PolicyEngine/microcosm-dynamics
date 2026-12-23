@@ -30,7 +30,8 @@ Invariants (the reader module supplies the record-attachment checks):
 * Every government, employment and incorporation meaning, "other" and
   "both" included, must equal the reading of its exact answer under a
   reviewed question. Postal identity requires a reviewed code mapping for
-  that frame.
+  that frame. The reason a job ended gives employment status only where the
+  answer says that the worker was self-employed.
 * Only supported items and phrases can establish service, and only under a
   reviewed question about work performed. A job sought never does. Neither
   does a first job, or a job held around arrival in the United States,
@@ -137,26 +138,26 @@ DIRECT_MEANINGS = {
 # SHA-256 of each wave file's JSON with its keys sorted. A change to a
 # wave file refuses until someone changes its pin here too.
 _WAVE_PINS = {
-    1968: "a30faad93690b2f5df687d1e4fae4fe7d0b1be82eb0f10035d654645ea9d0fa3",
-    1969: "2ba5753a725a15624c6a366c57d548ca7b9299c0f20ba0362dbd71f21a69fb9f",
-    1970: "f9ebb3e556d8cd3720208a8802bfbb7f1c10bd466190ba79155a18ef33951662",
-    1971: "93248dca9335897e2adb1e60c4189949a2452939a7924c2089604e7219aa421d",
-    1972: "bfdffd62d09292fb7cd270a0b4acf61b95352fead95e1fa7f4dd15baf1a7f9e4",
-    1973: "7cd5b4cafe288e5b6ad85afe7ce7f1442691f4c26b4b14ea2a9d9e168f75d556",
-    1974: "cbc5ab074339126f160122ffbd4c36f200cbfb31e67f961296e52df45071a714",
-    1975: "dd5f77f6aec363524dd0fcff4a7bdad1bf14eaf0875ea6e0adbf14863f9a172c",
-    1976: "ac35c00b49185d0e4671fcb8aec745be59303d5c4e37df2cb89bee466fadd6c8",
-    1977: "6d500cd86ed4cd660985b20580628e9d4167771b86018471ca7936baa746a087",
-    1978: "da3f30f1202c7c6794cbe83c08146f2a7e89d6eb6fca7714fad080915f66e164",
-    1979: "126d99a10d962cbed768dded2abb3f346fd5e1d7ab6aa0917f6928c20dacaad0",
-    1980: "3a7324fb25fbd2792dd55de235fb8efc01c849e937827cd9bed884d9c3ba19e9",
-    1981: "7c6cff79f40de8fe6a9a748074750b32b0508198192479a743eee8560c2219d9",
-    1982: "4f82986bcb8eae71d0f0858381e42c5b6f9a6372d242c08e63c3fc3ff8612877",
-    1983: "a2c42b9c02ec0a32ddedfcabd6e5dcc3e7c1dd12c8a01c8965b4e9a56de6726a",
-    1984: "edac7b288365ce044164256c83773955d54e2ed5c77d464ee6acbefd99c2dfce",
-    1985: "7c57747877b31a93fdda9e9c9fc5af3702bfdff7045b6127bc2974da8a7f93c2",
-    1986: "5a9962717152ff20f701203abb8ad7be0bbcaa517cc510b2d54ae2cd2b4f9757",
-    1987: "bfa4d913b32303df573eb47283b08dbbd207ae63c3c44f7d536d9d31325d35bc",
+    1968: "151fd45925c8c9d2b20c09178375fbe0ea3361c4f783815ff61f263f52756fa2",
+    1969: "4e2c9585b785cc6ca6607fb362fb9aa4c94deb8bbf7f4b7636e899922838752e",
+    1970: "632134fcee2d987859b52bdff07c2f5e9831cd281d1abc6d6b6eb6cdf4cfe22b",
+    1971: "0395e680ea15104e4eb78eb892865b8cf032afff9287e4255b4db077fca540b5",
+    1972: "dc516a2b7c3991e6b6783b540de147ddc664e37b418758b6a643fcdf0ee7c1f7",
+    1973: "a0689138a269f0866200925ed0130902880063252509daf1346b03cda3eb5537",
+    1974: "c3738b80622213237351a0709d5eb49aaad61ab81144752798038852b388801d",
+    1975: "b2f3fa0c406cbea720cff0cc3448d43578b6d2aaebee4f6d59c3311ba7bd2b9a",
+    1976: "c23dd6b3bd0761c2e47b1be12cb3498384aeadc3dad1e92c59cf2d34f6d3d186",
+    1977: "4b97544818fdc7b1389c6dc350274761fee8ec58ad026443c219abe11740727a",
+    1978: "63cd111ef135030e396577699fb1745831424b63ced3934ab1053d87dadcc39a",
+    1979: "3f8216070d5abc6e7f16ce97ebba2ab165520437ae8fed188c3127ae31929672",
+    1980: "2c1c6a859589ef9fdf031be147f9e68a25a60642416dd02aebf6f4f6cb96c788",
+    1981: "d51d629b6e4b0d00b6153cf71cbeb957edf7f76279ccc0324308d0916dab35d8",
+    1982: "05616fc4cb26998d1fe04d371e73e048a5b00a785409f919106a578d4275c9f1",
+    1983: "c574e5a12bf20fbd2656d115aaac8b1d4d4cb5fba7d8589ce56edf47ed810be0",
+    1984: "8753aa8a2ce4607a38ee47bb8b7c5aec3b8b5a8fff9917f93ef5140a0757930e",
+    1985: "c92545c19d4079e5833f25e9f52854a1f0745025ba3a8c29f91229f74c4d6078",
+    1986: "81676b59bebbfcfa3f069c3f9b03ff765d839496d9eb7c45e46c7057ee13657a",
+    1987: "e4acfe564b94fab1ece6af58a0a6eb56c069c48d0bd6b35574aeabec344724ea",
     1988: "0ab52e634acf5268e12e0625f52be2916e10c41000cd4167264412ff87c53df1",
     1989: "dc2e7dfd2ad59fd9304ea049c74dc159f9c2242ab012c024a2e142cfc2c6d033",
     1990: "5060f53947995149b932940ea7f897709bad090d9ee7066b95b258154d1594a9",
@@ -513,6 +514,12 @@ _JOB_NUMBER = re.compile(
 )
 _ORDINALS = {"first": "1", "second": "2", "third": "3", "fourth": "4"}
 _SOUGHT = re.compile("sought|seek|looking", re.IGNORECASE)
+# These phrases say who answers, or offer an answer. They ask about no job
+# sought.
+_NOT_ABOUT_A_JOB_SOUGHT = (
+    "unemployed and looking for work",
+    "(for those looking for work or unemployed)",
+)
 # A first job, or one held around arrival in the United States. The source
 # asks about it whatever the year.
 _HISTORICAL = re.compile(r"first_(?:full_time_)?job|last_job_before_us")
@@ -639,6 +646,105 @@ _BEFORE_ARRIVAL = re.compile(
     r"|was she self-employed or working for someone else at that time\?"
     r"--wife/\"wife\""
 )
+# What happened to the job named by an earlier question. Three entries print a
+# second question, and four of 1969 and 1970 print a note. The answer "was
+# self-employed" gives that job's status. The other printed answers give the
+# reason it ended, or say that there was no such job.
+_JOB_ENDED = re.compile(
+    r"what happened to (?:the job you had before|that job) ?--? ?"
+    r"did the company (?:fold|go out of business), "
+    r"(?:were you|was she) laid[ -]off(?:,| -)? or what\?"
+    r"(?: g5\. did the company you worked for fold, were you laid off, "
+    r"or what\?"
+    r"| why are you no longer working\?"
+    r"|(?: \(unemployed\))? \(1970 question\)"
+    r"| \(1969 question\) see variable 651 for those currently unemployed\."
+    r"| \(for those looking for work or unemployed\) \(1969\) see v643 for "
+    r"code for those currently working or not in the labor force on this "
+    r"variable\.)?"
+)
+_JOB_ENDED_REASONS = (
+    (
+        "company folded, changed hands, moved out of town, employer died, "
+        "went out of business"
+    ),
+    (
+        "company folded, changed hands, moved out of town; employer died, "
+        "went out of business"
+    ),
+    (
+        "company folded/changed hands/moved out of town; employer died/ went "
+        "out of business;"
+    ),
+    (
+        "company folded/changed hands/moved out of town; employer died/went "
+        "out of business"
+    ),
+    (
+        "company folded/changed hands/moved out of town; employer died/went "
+        "out of business;"
+    ),
+    (
+        "first full time or permanent job head ever had; wasn't working "
+        "before this"
+    ),
+    "first full time or permanent job i ever had, wasn't working before this",
+    "first full time or permanent job i ever had; wasn't working before this",
+    "job completed, seasonal work",
+    "job completed; seasonal work",
+    "job completed; seasonal work; temporary job",
+    "job stopped; work was seasonal",
+    "job was completed, seasonal work",
+    "job was completed; seasonal work",
+    "job was completed; seasonal work; was a temporary job",
+    "laid off, fired",
+    "laid off; fired",
+    "other (including drafted into service or any mention of service)",
+    "other (transfer; any mention of armed services)",
+    "other (transfer; any mention of armed services) mention of service)",
+    "other - (including drafted into service or any mention of service)",
+    "other - including drafted into service (or any mention of service)",
+    "other -- including drafted into service (or any mention of service)",
+    "other--(including drafted into service or any mention of service)",
+    "other--(transfers; any mention of armed services)",
+    (
+        "other; drafted (in service) and did not come back to same job after "
+        "service; just wanted a change in job; needed more money; was in "
+        "service, any mention of service, seasonal work, job ended"
+    ),
+    "other; transfer; any mention of armed services",
+    "quit or resigned, retired, pregnant",
+    "quit, resigned, retired, became pregnant, just wanted to change jobs",
+    (
+        "quit, resigned, retired, became pregnant, needed more money, just "
+        "wanted a change in jobs"
+    ),
+    "quit, resigned; retired; pregnant; just wanted to change jobs",
+    "quit; resigned; retired; pregnant",
+    (
+        "quit; resigned; retired; pregnant, needed more money; just wanted a "
+        "change in jobs; has taken a second job; promotion"
+    ),
+    "quit; resigned; retired; pregnant; just want to change jobs",
+    "quit; resigned; retired; pregnant; just wanted to change jobs",
+    (
+        "quit; resigned; retired; pregnant; needed more money; just wanted a "
+        "change in jobs; has taken a second job; promotion"
+    ),
+    (
+        "quit; resigned; retired; pregnant; needed more money; just wanted a "
+        "change in jobs; promotion; still has previous job (in addition to "
+        "the job in d2)"
+    ),
+    (
+        "quit; resigned; retired; pregnant; needed more money; just wanted to"
+        " change jobs"
+    ),
+    "strike or lockout",
+    "strike, lockout",
+    "strike; lockout",
+    "wasn't working before this",
+)
 _REVIEWED_ENTRIES = (
     (
         "employee_self_or_mixed",
@@ -670,8 +776,8 @@ _REVIEWED_ENTRIES = (
             "different": "employee",
             "different employer": "employee",
             "self-employed": "self",
-            "same": "ambiguous",
-            "same employer": "ambiguous",
+            "same": "employee",
+            "same employer": "employee",
             "unemployed and looking for work": "other",
             "temporarily laid off": "other",
             "not working and not looking": "other",
@@ -679,6 +785,15 @@ _REVIEWED_ENTRIES = (
             "other: out of labor force (housewife, student, retired, etc.)": (
                 "other"
             ),
+        },
+    ),
+    (
+        "employee_self_or_mixed",
+        _JOB_ENDED,
+        {
+            "was self-employed": "self",
+            "was self-employed before": "self",
+            **dict.fromkeys(_JOB_ENDED_REASONS, "other"),
         },
     ),
 )
@@ -846,7 +961,9 @@ def _job_attachment(row: dict) -> str:
     clauses = _question_clauses(row)
     sought = [c for c in clauses if _SOUGHT_QUESTION.fullmatch(c)]
     printed = " ".join(row["frame_text"].split()).casefold()
-    asked = printed.replace("unemployed and looking for work", "")
+    asked = printed
+    for phrase in _NOT_ABOUT_A_JOB_SOUGHT:
+        asked = asked.replace(phrase, "")
     if len(re.findall("looking for|have in mind", asked)) != len(sought):
         raise CrosswalkError("Unreviewed question about a job sought")
     if "unresolved_" in slot:
@@ -909,6 +1026,20 @@ def _government_meaning(row: dict, text: str) -> str | None:
     return _GOVERNMENT_ANSWERS.get(text)
 
 
+def _question_prefix(question: str, frame: str) -> str | None:
+    """Return the question ID, or the list of IDs, that opens the text.
+
+    A row that names several questions needs each ID printed in its text.
+    """
+    first, *others = question.split("; ")
+    if any(f" {other}. " not in frame for other in others):
+        return None
+    for prefix in (f"{first}. ", ", ".join((first, *others)) + ". "):
+        if frame.startswith(prefix):
+            return prefix
+    return None
+
+
 def _question_meaning(row: dict, text: str) -> str | None:
     """Resolve only reviewed answer and question pairs."""
     frame = " ".join(row["frame_text"].split())
@@ -920,8 +1051,8 @@ def _question_meaning(row: dict, text: str) -> str | None:
         if item == "employee_self_or_mixed" and frame == _DERIVED_EMPLOYMENT:
             return _DERIVED_EMPLOYMENT_ANSWERS.get(text)
         return None
-    prefix = row["question"] + ". "
-    if not frame.startswith(prefix):
+    prefix = _question_prefix(row["question"], frame)
+    if prefix is None:
         return None
     question = frame[len(prefix) :].casefold()
     for entry_item, entry, answers in _REVIEWED_ENTRIES:
