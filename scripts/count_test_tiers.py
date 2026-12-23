@@ -11,18 +11,23 @@ PYTEST_PLUGINS and pyproject.toml's addopts don't apply, and it writes nothing
 unless it can count every test that pytest collected.
 
 Run it where populace-fit isn't installed, as on CI. Four modules skip
-themselves there, and the policy test expects the file without them.
+themselves there, and the policy test expects the file without them. Where it
+is installed, the script stops at once, unless you ask for --totals.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
 from collections import Counter
+from importlib.util import find_spec
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import pytest
+if TYPE_CHECKING:
+    import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "tests/tier_counts.json"
@@ -83,7 +88,34 @@ def render(counts: dict[str, Counter[str]]) -> str:
     return head + ",\n".join(rows) + "\n  }\n}\n"
 
 
+def fit_installed() -> bool:
+    """Whether Python finds populace.fit, the module in populace-fit."""
+    try:
+        return find_spec("populace.fit") is not None
+    except ModuleNotFoundError:
+        return False
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
+    )
+    parser.add_argument(
+        "--totals", action="store_true", help="print totals, write nothing"
+    )
+    args = parser.parse_args()
+    if not args.totals and fit_installed():
+        print(
+            "Nothing written: populace-fit is installed. Run this where it "
+            "isn't, as on CI.",
+            file=sys.stderr,
+        )
+        return 1
+
+    import pytest
+
     os.chdir(ROOT)
     os.environ.pop("PYTEST_ADDOPTS", None)
     os.environ.pop("PYTEST_PLUGINS", None)
@@ -98,7 +130,7 @@ def main() -> int:
     if recorder.problems:
         print("Nothing written:", *recorder.problems[:20], sep="\n  ")
         return 1
-    if "--totals" not in sys.argv[1:]:
+    if not args.totals:
         MANIFEST.write_text(render(recorder.counts), encoding="utf-8")
     for module in recorder.skipped:
         print(f"skipped while collecting, so not counted: {module}")

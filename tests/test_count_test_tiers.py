@@ -41,7 +41,12 @@ WRITTEN = """{
 
 @pytest.fixture
 def suite(tmp_path):
-    """Five tests in two modules, one of which holds two tiers."""
+    """Five tests in two modules, one of which holds two tiers.
+
+    Its populace package has no fit module, so populace-fit isn't installed.
+    """
+    (tmp_path / "populace").mkdir()
+    (tmp_path / "populace/__init__.py").touch()
     (tmp_path / "scripts").mkdir()
     shutil.copy(SCRIPT, tmp_path / "scripts")
     (tmp_path / "pytest.ini").write_text("[pytest]\n")
@@ -65,7 +70,7 @@ def count(suite, *args, **env):
     done = subprocess.run(
         [sys.executable, str(suite / "scripts/count_test_tiers.py"), *args],
         cwd=suite.parent,
-        env=os.environ | env,
+        env=os.environ | {"PYTHONPATH": str(suite)} | env,
         capture_output=True,
         text=True,
     )
