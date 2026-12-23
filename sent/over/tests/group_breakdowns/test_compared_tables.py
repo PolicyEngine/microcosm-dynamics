@@ -1,0 +1,736 @@
+"""The register of compared tables: what its loader takes and refuses.
+
+Every invented value is drawn from one generator. The other numbers are the
+register's own, or limits that the loader states, and a comment says which.
+"""
+
+import json
+import re
+from collections.abc import Mapping
+from copy import deepcopy
+from dataclasses import FrozenInstanceError, is_dataclass
+from hashlib import sha256
+
+import numpy as np
+import pytest
+
+from populace_dynamics.group_breakdowns import compared_tables as ct
+
+RNG = np.random.default_rng([2376621269, 1])
+RAW = json.loads(ct.REGISTER_FILE.read_bytes())
+# The digest of the committed register. A new register needs a new digest.
+PINNED = "af2e75eb792b682ee2113f35f6a5ce5d59b74d5fc037a0eef00d15ca4eadf546"
+FIGURE = "details_matter_figure_2"
+BOOMERS = ("boomers_table_19", "boomers_table_21")
+MINIMUM = "minimum_benefit_table_6_2025"
+AGE, SHARED = "details_matter_age", "details_matter_shared_earnings"
+SEX, MARITAL = "boomers_gender", "boomers_marital"
+SCHOOL, LABOR = "boomers_education", "boomers_labor_force"
+FIFTHS, MEN = "boomers_own_earnings", "minimum_benefit_sex"
+BOUNDS = "choices.education.options.SC_IN_HS.bounds"
+# The fields that an entry may leave out: they apply to some entries only.
+OPTIONAL = {"option", "codes", "lower", "upper", "rank", "bounds", "refused"}
+DROP = object()
+
+
+def word():
+    """Ten to fifteen drawn letters: longer than chance could repeat."""
+    letters = list("abcdefghijklmnopqrstuvwxyz")
+    return "".join(RNG.choice(letters, RNG.integers(10, 16)))
+
+
+def number():
+    """A drawn whole number above 0, past every line of the register."""
+    return int(RNG.integers(1_000, 1_000_000))
+
+
+def altered(text):
+    """The text with one drawn letter changed for another."""
+    at = int(RNG.choice([i for i, c in enumerate(text) if c.isalpha()]))
+    others = sorted(set("abcdefghijklmnopqrstuvwxyz") - {text[at].lower()})
+    return text[:at] + str(RNG.choice(others)) + text[at + 1 :]
+
+
+def find(raw, path):
+    for step in path.split(".") if path else ():
+        raw = raw[int(step) if isinstance(raw, list) else step]
+    return raw
+
+
+def edited(*changes, raw=RAW):
+    """A copy of the register's JSON with the value at each path changed."""
+    raw = deepcopy(raw)
+    for path, change in changes:
+        above, _, last = path.rpartition(".")
+        holder = find(raw, above)
+        last = int(last) if isinstance(holder, list) else last
+        if change is DROP:
+            del holder[last]
+        else:
+            new = change(holder[last]) if callable(change) else change
+            holder[last] = new
+    return raw
+
+
+def load(raw, tmp_path):
+    path = tmp_path / "register.json"
+    text = raw if isinstance(raw, str) else json.dumps(raw)
+    path.write_text(text, encoding="utf-8")
+    return ct.load_register(path)
+
+
+def spoken(path):
+    """A path as the loader's messages print it."""
+    steps = path.split(".") if path else ()
+    return "register" + "".join(
+        f"[{s}]" if s.isdigit() else f".{s}" for s in steps
+    )
+
+
+def refused(call, where, says):
+    with pytest.raises(ct.RegisterError) as caught:
+        call()
+    assert str(caught.value).startswith(f"{where}: "), caught.value
+    assert says in str(caught.value)
+
+
+def plain(value):
+    """A register or its JSON as dicts and lists, without the nulls."""
+    if is_dataclass(value):
+        value = vars(value)
+    if isinstance(value, Mapping):
+        return {k: plain(v) for k, v in value.items() if v is not None}
+    if isinstance(value, list | tuple):
+        return [plain(v) for v in value]
+    return value
+
+
+def test_the_committed_register_is_the_pinned_one():
+    assert sha256(ct.REGISTER_FILE.read_bytes()).hexdigest() == PINNED
+    assert ct.load_register().sha256 == PINNED
+
+
+def test_the_register_keeps_every_word_of_its_file_and_cannot_change():
+    register = ct.load_register(str(ct.REGISTER_FILE))
+    assert plain(register) == plain(RAW | {"sha256": PINNED})
+    table, group = register.tables[MINIMUM], register.groups[SEX]
+    choice = register.choices["education"]
+    parts = [register, table, group, choice, *register.not_covered]
+    parts += [*table.columns, *table.quotes, *table.gaps, *group.rows]
+    parts += [*choice.options.values(), *register.sources.values()]
+    for part in parts:
+        with pytest.raises(FrozenInstanceError):
+            setattr(part, next(iter(vars(part))), word())
+    for name in ("sources", "tables", "groups", "choices"):
+        with pytest.raises(TypeError):
+            getattr(register, name)[word()] = word()
+    with pytest.raises(TypeError):
+        choice.options[word()] = word()
+
+
+ENTRIES = (
+    "",
+    "sources.boomers_2004",
+    f"tables.{FIGURE}",
+    f"tables.{MINIMUM}",
+    f"tables.{MINIMUM}.columns.0",
+    f"tables.{MINIMUM}.quotes.0",
+    f"tables.{MINIMUM}.gaps.0",
+    f"groups.{AGE}",
+    f"groups.{AGE}.rows.0",
+    f"groups.{SEX}.rows.0",
+    f"groups.{FIFTHS}.rows.0",
+    "choices.education",
+    "choices.education.options.SC_IN_HS",
+    "choices.education.options.DEGREE_REQUIRED",
+    "not_covered.0",
+)
+
+
+@pytest.mark.parametrize("path", ENTRIES)
+def test_every_field_is_there_with_its_own_type(path, tmp_path):
+    def expect(name, change, place, says):
+        raw = edited((f"{path}.{name}".strip("."), change))
+        refused(lambda: load(raw, tmp_path), place, says)
+
+    here = spoken(path)
+    wrong = {
+        str: (number(), True, [word()]),
+        int: (word(), True, number() + float(RNG.random()), [number()]),
+        list: (word(), {word(): word()}, number()),
+        dict: (word(), [word()], number()),
+    }
+    for name, value in find(RAW, path).items():
+        inside = spoken(f"{path}.{name}".strip("."))
+        if name not in OPTIONAL:
+            expect(name, DROP, here, f"missing {name}")
+        elif name not in ("lower", "upper"):
+            expect(name, None, here, f"null {name}")
+        if name not in OPTIONAL | {"total_label", "line"}:
+            expect(name, None, inside, "expected")
+        # The one null among these entries is Figure 2's total label.
+        for bad in wrong[str if value is None else type(value)]:
+            expect(name, bad, inside, "expected")
+        if isinstance(value, str) and name != "heading":
+            blank = " " * int(RNG.integers(1, 9))
+            expect(name, blank, inside, "blank text")
+    new = word()
+    expect(new, word(), here, new)
+
+
+MAPPINGS = ("sources", "tables", "groups", "choices")
+MAPPINGS += ("choices.education.options",)
+
+
+@pytest.mark.parametrize("path", [*ENTRIES, *MAPPINGS])
+def test_a_name_written_twice_in_one_object_is_refused(path, tmp_path):
+    text, entry = json.dumps(RAW), find(RAW, path)
+    name, value = next(iter(entry.items()))
+    part = json.dumps(entry)
+    twice = f"{{{json.dumps(name)}: {json.dumps(value)}, {part[1:]}"
+    text = text.replace(part, twice, 1)
+    refused(lambda: load(text, tmp_path), spoken(path), f"['{name}']")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        json.dumps(RAW).encode()[: int(RNG.integers(1, 1_000))],
+        json.dumps(RAW).encode() + b"\xff",  # never a byte of UTF-8
+        json.dumps([RAW]).encode(),
+        json.dumps(word()).encode(),
+        json.dumps(RAW | {"sha256": word()}).encode(),
+    ],
+    ids=["cut short", "not text", "a list", "a word", "its own digest"],
+)
+def test_a_file_that_is_no_register_is_refused(content, tmp_path):
+    path = tmp_path / "register.json"
+    path.write_bytes(content)
+    refused(lambda: ct.load_register(path), "register", "")
+
+
+def more(step=1):
+    return lambda value: value + step
+
+
+def less(step=1):
+    return lambda value: value - step
+
+
+def first_again(items):
+    return [*items, items[0]]
+
+
+def backwards(items):
+    return items[::-1]
+
+
+def renamed(old, new):
+    return lambda entries: {
+        new if k == old else k: v for k, v in entries.items()
+    }
+
+
+ROWS = f"groups.{AGE}.rows"
+OPTIONS = "choices.education.options"
+ORDER = "overlap, gap or wrong order"
+NEW = word()
+# Where the message says that it is, what it says, and the changes.
+DAMAGE = [
+    ("schema_version", "unknown", ("schema_version", word())),
+    # What the register leaves out.
+    (RAW["not_covered"][0]["table"], "status", ("not_covered.0.status", NEW)),
+    ("not_covered", "repeated table", ("not_covered", first_again)),
+    # Names.
+    ("choices", "bad key", ("choices", renamed("education", NEW.upper()))),
+    (f"_{NEW}", "bad key", ("tables", renamed(FIGURE, f"_{NEW}"))),
+    (f"{NEW}-", "bad key", ("groups", renamed(AGE, f"{NEW}-"))),
+    (f"{AGE}.0{NEW}", "bad key", (f"{ROWS}.0.key", f"0{NEW}")),
+    # Choices.
+    (
+        "missing_years",
+        "too few",
+        ("choices.missing_years.options.BOUNDS", DROP),
+    ),
+    (
+        "missing_years",
+        "no usable option",
+        ("choices.missing_years.options.BOUNDS.refused", word()),
+        ("choices.missing_years.options.OBSERVED_SHARE.refused", word()),
+    ),
+    (
+        "education.DEGREE_REQUIRED",
+        "bounds on a refused option",
+        (f"{OPTIONS}.DEGREE_REQUIRED.bounds", [[None, number()]]),
+    ),
+    # Sources, quotes and gaps, of a table and of a group.
+    *(
+        damage
+        for key, path in ((MINIMUM, "tables"), (SHARED, "groups"))
+        for damage in (
+            (key, f"bad source {NEW}", (f"{path}.{key}.source", NEW)),
+            (
+                key,
+                "no quote or gap",
+                (f"{path}.{key}.quotes", []),
+                (f"{path}.{key}.gaps", []),
+            ),
+            (key, "bad quote line", (f"{path}.{key}.quotes.0.line", 0)),
+            (
+                key,
+                "bad quote line",
+                (f"{path}.{key}.quotes.0.line", -number()),
+            ),
+            (key, "bad gap origin", (f"{path}.{key}.gaps.0.origin", NEW)),
+            (key, "bad gap line", (f"{path}.{key}.gaps.0.line", None)),
+            (key, "bad gap line", (f"{path}.{key}.gaps.0.line", 0)),
+            (key, "bad gap line", (f"{path}.{key}.gaps.0.line", -number())),
+        )
+    ),
+    (AGE, "bad gap line", (f"groups.{AGE}.gaps.1.line", 0)),
+    # Tables.
+    (FIGURE, "invalid table", (f"tables.{FIGURE}.columns", [])),
+    (FIGURE, "invalid table", (f"tables.{FIGURE}.groups", [])),
+    (FIGURE, "invalid table", (f"tables.{FIGURE}.label_line", 0)),
+    (FIGURE, "invalid table", (f"tables.{FIGURE}.label_line", -number())),
+    (FIGURE, "bad scenario", (f"tables.{FIGURE}.columns.1.scenario", NEW)),
+    (FIGURE, "bad option", (f"tables.{FIGURE}.columns.1.option", number())),
+    (MINIMUM, "bad option", (f"tables.{MINIMUM}.columns.1.option", DROP)),
+    (
+        MINIMUM,
+        "repeated option",
+        (
+            f"tables.{MINIMUM}.columns.1.option",
+            RAW["tables"][MINIMUM]["columns"][0]["option"],
+        ),
+    ),
+    (FIGURE, "repeated column", (f"tables.{FIGURE}.columns", first_again)),
+    (FIGURE, "repeated group", (f"tables.{FIGURE}.groups", first_again)),
+    (FIGURE, f"unknown group {NEW}", (f"tables.{FIGURE}.groups.0", NEW)),
+    (FIGURE, f"wrong source for {SEX}", (f"tables.{FIGURE}.groups.0", SEX)),
+    # Groups.
+    (AGE, "unknown kind", (f"groups.{AGE}.kind", NEW)),
+    (AGE, "empty inputs", (f"groups.{AGE}.inputs", [])),
+    (AGE, "empty rows", (f"groups.{AGE}.rows", [])),
+    (AGE, f"unknown choice {NEW}", (f"groups.{AGE}.choices", [NEW])),
+    (LABOR, "repeated choice", (f"groups.{LABOR}.choices", first_again)),
+    (AGE, "repeated row key", (f"{ROWS}.0.key", "age_62_64")),
+    (AGE, "repeated label", (f"{ROWS}.0.label", "62-64")),
+    (SEX, "repeated code", (f"groups.{SEX}.rows.0.codes", ["male"])),
+    (SEX, "repeated code", (f"groups.{SEX}.rows.0.codes", first_again)),
+    (SEX, "repeated code", (f"groups.{SEX}.unclassified", ["male"])),
+    (MARITAL, "repeated", (f"groups.{MARITAL}.unclassified", first_again)),
+    (f"{SEX}.female", "empty codes", (f"groups.{SEX}.rows.0.codes", [])),
+    # A row carries the rule of its group's kind, and no other.
+    *(
+        (f"{group}.{RAW['groups'][group]['rows'][0]['key']}", "wrong row rule")
+        + ((f"groups.{group}.rows.0.{field}", change),)
+        for group, field, change in (
+            (AGE, "lower", DROP),
+            (AGE, "upper", DROP),
+            (AGE, "rank", number()),
+            (AGE, "codes", [word()]),
+            (SEX, "codes", DROP),
+            (SEX, "lower", number()),
+            (FIFTHS, "rank", DROP),
+            (FIFTHS, "upper", number()),
+            (SCHOOL, "lower", number()),
+        )
+    ),
+    # Fifths are ranked from 1 to 5, in order.
+    (FIFTHS, "bad fifths", (f"groups.{FIFTHS}.rows", backwards)),
+    (FIFTHS, "bad fifths", (f"groups.{FIFTHS}.rows.4", DROP)),
+    (FIFTHS, "bad fifths", (f"groups.{FIFTHS}.rows.4.rank", more())),
+    # Bands, whose limits stand in the rows or in a choice.
+    (AGE, "reversed band 0", (f"{ROWS}.0.lower", more(number()))),
+    (AGE, ORDER, (f"{ROWS}.1.lower", more())),
+    (AGE, ORDER, (f"{ROWS}.1.lower", less())),
+    (AGE, ORDER, (f"{ROWS}.1.lower", None)),
+    (AGE, ORDER, (f"{ROWS}.1.upper", None)),
+    (AGE, ORDER, (f"{ROWS}.4.lower", more(number()))),
+    (AGE, ORDER, (f"{ROWS}", backwards)),
+    *(
+        (f"{SCHOOL}.education.SC_IN_HS", says, change)
+        for says, change in (
+            (ORDER, (f"{BOUNDS}.1.0", more())),
+            (ORDER, (f"{BOUNDS}.1.0", less())),
+            (ORDER, (f"{BOUNDS}.0.1", None)),
+            (ORDER, (BOUNDS, backwards)),
+            ("reversed band 1", (f"{BOUNDS}.1.1", less(number()))),
+            ("wrong number of bounds", (f"{BOUNDS}.2", DROP)),
+            ("wrong number of bounds", (BOUNDS, first_again)),
+            ("wrong number of bounds", (BOUNDS, DROP)),
+        )
+    ),
+    (spoken(BOUNDS) + "[0]", "a pair", (f"{BOUNDS}.0", [number()])),
+    (spoken(BOUNDS) + "[0]", "a pair", (f"{BOUNDS}.0", [None] * 3)),
+    (
+        SHARED,
+        "unexpected choice bounds",
+        (
+            "choices.fifth_population.options.WITHIN_BIRTH_COHORT.bounds",
+            [[None, number()]],
+        ),
+    ),
+    # Entries that nothing uses.
+    *(
+        ("register", f"unused entries {{'{NEW}'}}")
+        + ((f"{part}.{NEW}", entry),)
+        for part, entry in (
+            ("sources", RAW["sources"]["boomers_2004"]),
+            ("groups", RAW["groups"][AGE]),
+            ("choices", RAW["choices"]["education"]),
+        )
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("where", "says", "changes"),
+    [(where, says, changes) for where, says, *changes in DAMAGE],
+)
+def test_each_kind_of_damage_is_refused_where_it_is(
+    where, says, changes, tmp_path
+):
+    refused(lambda: load(edited(*changes), tmp_path), where, says)
+
+
+ALLOWED = {
+    "the first line of an extract": [
+        (f"tables.{FIGURE}.label_line", 1),
+        (f"tables.{FIGURE}.quotes.0.line", 1),
+        (f"tables.{FIGURE}.gaps.0.line", 1),
+    ],
+    "a quote without a gap": [(f"tables.{MINIMUM}.gaps", [])],
+    "a gap without a quote": [(f"tables.{MINIMUM}.quotes", [])],
+    "a model gap with a line": [(f"groups.{AGE}.gaps.1.line", number())],
+    "open and closed ends": [
+        (f"{ROWS}.0.lower", None),
+        (f"{ROWS}.4.upper", more(number())),
+    ],
+    "a band of one age": [
+        (f"{ROWS}.3.lower", RAW["groups"][AGE]["rows"][2]["lower"] + 1),
+        (f"{ROWS}.2.upper", RAW["groups"][AGE]["rows"][2]["lower"]),
+    ],
+    "a key with digits and lines": [(f"{ROWS}.0.key", f"{NEW}_{number()}")],
+    "a heading and a total": [
+        (f"groups.{AGE}.heading", word()),
+        (f"tables.{FIGURE}.total_label", word()),
+    ],
+    "one usable option": [
+        ("choices.missing_years.options.BOUNDS.refused", word())
+    ],
+    "every status": [
+        ("not_covered.0.status", "withheld"),
+        ("not_covered.1.status", "baseline_supplement"),
+        ("not_covered.2.status", "unsupported"),
+    ],
+}
+
+
+@pytest.mark.parametrize("changes", ALLOWED.values(), ids=ALLOWED)
+def test_what_the_rules_allow_is_kept_as_written(changes, tmp_path):
+    raw = edited(*changes)
+    digest = sha256(json.dumps(raw).encode()).hexdigest()
+    assert plain(load(raw, tmp_path)) == plain(raw | {"sha256": digest})
+
+
+# Invented extracts: drawn words, with what the register cites on its lines.
+
+
+def widened(text):
+    """The text with each space drawn out to one, two or three."""
+    return re.sub(" ", lambda _: " " * int(RNG.integers(1, 4)), text)
+
+
+def of_source(raw, source):
+    """The source's tables and groups, in the order they are checked."""
+    items = (*raw["tables"].items(), *raw["groups"].items())
+    return {k: v for k, v in items if v["source"] == source}
+
+
+def cited(item):
+    """The lines that an entry cites, each with words that stand there."""
+    lines = [(q["line"], q["text"]) for q in item["quotes"]]
+    if "label_line" in item:
+        lines.append((item["label_line"], item["caption"]))
+    return lines
+
+
+def label_line(raw, table):
+    """A table's labels as an extract prints them.
+
+    The columns and the year that the register leaves out are there too.
+    """
+    groups = [raw["groups"][g] for g in table["groups"]]
+    blocks = [(g["heading"], [r["label"] for r in g["rows"]]) for g in groups]
+    columns = [word()]
+    for column in table["columns"]:
+        columns += [column["label"], word()]
+    total = table["total_label"]
+    if total and blocks[0][0]:
+        columns = [{"labels": columns}]
+        blocks.insert(0, (total, []))
+    elif total:
+        blocks = [(table["period"], [total, *blocks[0][1]])]
+        blocks.append((word(), [total, word(), word()]))
+    return {
+        "caption": table["caption"],
+        "columns": columns,
+        "groups": [{"group": h, "labels": rows} for h, rows in blocks],
+    }
+
+
+def statements(table):
+    return {n: table[n] for n in ("statistic", "unit", "population")}
+
+
+def extract(raw, source, **labels):
+    """The lines of an invented extract that says all the register cites."""
+    items = of_source(raw, source)
+    size = max(line for i in items.values() for line, _ in cited(i))
+    lines = [word() for _ in range(size + int(RNG.integers(1, 9)))]
+    tables = {k: t for k, t in items.items() if "columns" in t}
+    said = [text for t in tables.values() for text in statements(t).values()]
+    for i, text in enumerate(dict.fromkeys(said)):
+        lines[i] = f"{word()} {text} {word()}"
+    for item in items.values():
+        for quote in item["quotes"]:
+            lines[quote["line"] - 1] += f" {quote['text']} {word()}"
+    for key, table in tables.items():
+        block = labels.get(key) or label_line(raw, table)
+        lines[table["label_line"] - 1] = json.dumps(block)
+    return lines
+
+
+def check(tmp_path, raw, source, content):
+    """Check an extract against a register that holds its digest."""
+    if isinstance(content, list):
+        content = "\n".join(content).encode()
+    digest = sha256(content).hexdigest()
+    raw = edited((f"sources.{source}.sha256", digest), raw=raw)
+    register = load(raw, tmp_path)
+    assert ct.check_against_extract(register, source, content) is None
+
+
+@pytest.mark.parametrize("source", RAW["sources"])
+def test_an_extract_passes_however_wide_its_spaces_are(source, tmp_path):
+    lines = extract(RAW, source)
+    check(tmp_path, RAW, source, lines)
+    check(tmp_path, RAW, source, [widened(line) for line in lines])
+    texts = [
+        *(
+            f"tables.{key}.{field}"
+            for key in RAW["tables"]
+            for field in ("caption", "period", *statements(RAW["tables"][key]))
+        ),
+        *(
+            f"tables.{key}.columns.{i}.label"
+            for key, table in RAW["tables"].items()
+            for i in range(len(table["columns"]))
+        ),
+        *(f"groups.{key}.heading" for key in RAW["groups"]),
+        *(
+            f"groups.{key}.{part}.{i}.{field}"
+            for key, group in RAW["groups"].items()
+            for part, field in (("rows", "label"), ("quotes", "text"))
+            for i in range(len(group[part]))
+        ),
+    ]
+    check(tmp_path, edited(*((t, widened) for t in texts)), source, lines)
+
+
+def test_an_extract_of_another_digest_or_source_is_refused(tmp_path):
+    register = ct.load_register()
+    for source in RAW["sources"]:
+        content = "\n".join(extract(RAW, source)).encode()
+        refused(
+            lambda s=source, c=content: ct.check_against_extract(
+                register, s, c
+            ),
+            source,
+            "hash mismatch",
+        )
+    name = word()
+    refused(
+        lambda: ct.check_against_extract(register, name, b""),
+        name,
+        "unknown source",
+    )
+
+
+@pytest.mark.parametrize("damage", ["missing", "changed", "doubled"])
+@pytest.mark.parametrize("source", RAW["sources"])
+def test_a_line_missing_changed_or_doubled_is_refused_by_name(
+    source, damage, tmp_path
+):
+    """A line too few or too many moves every later line from its place."""
+    items = {k: cited(item) for k, item in of_source(RAW, source).items()}
+    for number_, text in {x for lines in items.values() for x in lines}:
+        lines, at = extract(RAW, source), number_ - 1
+        assert text in lines[at]
+        if damage == "missing":
+            del lines[at]
+        elif damage == "changed":
+            lines[at] = lines[at].replace(text, altered(text))
+        else:
+            lines.insert(at, lines[at])
+        hit = {
+            "missing": lambda n, _, here=number_: n >= here,
+            "changed": lambda n, t, here=(number_, text): (n, t) == here,
+            "doubled": lambda n, _, here=number_: n > here,
+        }[damage]
+        wrong = [k for k, x in items.items() if any(hit(n, t) for n, t in x)]
+        if wrong:
+            refused(
+                lambda x=lines: check(tmp_path, RAW, source, x), wrong[0], ""
+            )
+        else:
+            # Nothing cited stands after the doubled line.
+            check(tmp_path, RAW, source, lines)
+
+
+@pytest.mark.parametrize("key", RAW["tables"])
+def test_a_statement_that_the_extract_lacks_is_refused(key, tmp_path):
+    source = RAW["tables"][key]["source"]
+    for text in statements(RAW["tables"][key]).values():
+        lines = [x.replace(text, word()) for x in extract(RAW, source)]
+        where, name = next(
+            (k, name)
+            for k, table in RAW["tables"].items()
+            if table["source"] == source
+            for name, said in statements(table).items()
+            if not any(said in line for line in lines)
+        )
+        refused(
+            lambda x=lines: check(tmp_path, RAW, source, x),
+            where,
+            f"missing {name}",
+        )
+
+
+def columns_of(block):
+    first = block["columns"][0]
+    return first["labels"] if isinstance(first, dict) else block["columns"]
+
+
+def longest(block):
+    """The labels of the block with the most rows, which is always checked."""
+    return max((g["labels"] for g in block["groups"]), key=len)
+
+
+def respelled(items, at):
+    items[at] = altered(items[at])
+
+
+FIRST, LAST = 1, -2  # the places of the register's columns in label_line
+LABEL_DAMAGE = {
+    "caption": lambda b: b.update(caption=altered(b["caption"])),
+    "first column": lambda b: respelled(columns_of(b), FIRST),
+    "last column": lambda b: respelled(columns_of(b), LAST),
+    "heading": lambda b: b["groups"][0].update(group=word()),
+    "row": lambda b: respelled(longest(b), int(RNG.integers(2))),
+    "rows backwards": lambda b: longest(b).reverse(),
+    "a row too few": lambda b: longest(b).pop(),
+    "a row too many": lambda b: longest(b).append(word()),
+    "a row too many at the top": lambda b: b["groups"][0]["labels"].append(
+        word()
+    ),
+    "first group left out": lambda b: b["groups"].pop(0),
+    "first group doubled": lambda b: b["groups"].insert(0, b["groups"][0]),
+}
+OF_MANY_GROUPS = {
+    "groups backwards": lambda b: b["groups"].reverse(),
+    "last group left out": lambda b: b["groups"].pop(),
+    "a group too many": lambda b: b["groups"].append(
+        {"group": word(), "labels": [word()]}
+    ),
+}
+# Another year's block, and columns that the register leaves out.
+LEFT_OUT = {
+    "another year": lambda b: b["groups"][-1]["labels"].append(word()),
+    "years backwards": lambda b: b["groups"].reverse(),
+    "another year left out": lambda b: b["groups"].pop(),
+    "one more column": lambda b: columns_of(b).insert(FIRST, word()),
+}
+
+
+@pytest.mark.parametrize("key", RAW["tables"])
+def test_labels_that_differ_are_refused_by_line(key, tmp_path):
+    table = RAW["tables"][key]
+    source, line = table["source"], table["label_line"]
+    damage = LABEL_DAMAGE | (OF_MANY_GROUPS if key in BOOMERS else {})
+    if len(table["columns"]) > 1:
+        damage["columns backwards"] = lambda b: columns_of(b).reverse()
+    for change in damage.values():
+        block = label_line(RAW, table)
+        change(block)
+        lines = extract(RAW, source, **{key: block})
+        refused(
+            lambda x=lines: check(tmp_path, RAW, source, x),
+            key,
+            f"labels differ on line {line}",
+        )
+
+
+def test_columns_and_years_that_the_register_leaves_out_may_differ(tmp_path):
+    table = RAW["tables"][MINIMUM]
+    for change in LEFT_OUT.values():
+        block = label_line(RAW, table)
+        change(block)
+        lines = extract(RAW, table["source"], **{MINIMUM: block})
+        check(tmp_path, RAW, table["source"], lines)
+
+
+def test_a_block_headed_by_its_year_holds_one_group_without_a_heading(
+    tmp_path,
+):
+    table = RAW["tables"][MINIMUM]
+    block = label_line(RAW, table)
+    other = word()
+    for changes in (
+        [(f"groups.{MEN}.heading", word())],
+        [
+            (f"groups.{other}", RAW["groups"][MEN]),
+            (f"tables.{MINIMUM}.groups", [MEN, other]),
+        ],
+    ):
+        raw = edited(*changes)
+        lines = extract(raw, table["source"], **{MINIMUM: block})
+        refused(
+            lambda r=raw, x=lines: check(tmp_path, r, table["source"], x),
+            MINIMUM,
+            "labels differ",
+        )
+
+
+@pytest.mark.parametrize("key", RAW["tables"])
+def test_an_extract_that_cannot_be_read_is_refused_by_name(key, tmp_path):
+    table = RAW["tables"][key]
+    source, at = table["source"], table["label_line"] - 1
+    good = label_line(RAW, table)
+    for bad in (
+        word(),
+        json.dumps(good)[: int(RNG.integers(1, 99))],
+        json.dumps([good]),
+        json.dumps({k: v for k, v in good.items() if k != "caption"}),
+        json.dumps({k: v for k, v in good.items() if k != "groups"}),
+        json.dumps(good | {"columns": []}),
+    ):
+        lines = extract(RAW, source)
+        lines[at] = bad
+        refused(
+            lambda x=lines: check(tmp_path, RAW, source, x),
+            key,
+            "invalid extract",
+        )
+    lines = extract(RAW, source)[:at]
+    refused(
+        lambda: check(tmp_path, RAW, source, lines), key, "invalid extract"
+    )
+    content = "\n".join(extract(RAW, source)).encode() + b"\xff"  # not UTF-8
+    refused(
+        lambda: check(tmp_path, RAW, source, content),
+        source,
+        "invalid extract",
+    )
