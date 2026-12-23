@@ -619,7 +619,9 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
     orders. So does each of the 720 orders of that history with one
     December added that the payment doesn't carry: 2002's rate, which
     leaves 2001 out; 2001's marked unavailable; or 2002's marked
-    unavailable.
+    unavailable. So does a history of any of the Decembers from 1996 to
+    1999 alone, in each of its orders, for every payment from December 1996
+    to November 2000 that carries at least one December and only those.
 
     The test also draws 10,000 histories from a random generator seeded
     at 634. For each, it picks an eligibility year from 1983 to 2030 and a
@@ -647,7 +649,8 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
     backwards = dict(reversed(colas.items()))
     interleaved = _even_years_first(colas)
     tenths = {year: Decimal(year - 1980) / 10 for year in colas}
-    # Each history in one type, with what multiplies the rates above.
+    # Each history uses one type. Integer histories use ten times the rates
+    # in colas.
     one_type = [
         (order(written), scale)
         for written, scale in (
@@ -699,6 +702,20 @@ def test_a_payment_needs_the_rates_of_the_decembers_it_carries():
             listed = {year: history[year] for year in order}
             for cohort, month, needed in cases:
                 assert r._colas(listed, cohort, month) == needed, order
+    late = [
+        (tuple(range(cohort, last + 1)), YearMonth(year, month))
+        for last in range(1996, 2000)
+        for cohort in range(1996, last + 1)
+        for year, month in [(last, 12)] + [(last + 1, m) for m in range(1, 12)]
+    ]
+    for size in range(1, 5):
+        for order in itertools.permutations(range(1996, 2000), size):
+            listed = {year: colas[year] for year in order}
+            covered = [case for case in late if set(case[0]) <= set(order)]
+            assert covered, order
+            for carried, month in covered:
+                needed = tuple(colas[year] for year in carried)
+                assert r._colas(listed, carried[0], month) == needed, order
     draw = random.Random(634)
     for _ in range(10_000):
         listed, backwards, cohort, month, needed = _drawn_history(draw)

@@ -10,6 +10,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from populace_dynamics.track_b import cpi_1999_payment as cpi
 from populace_dynamics.track_b import gross_benefits as g
 from populace_dynamics.track_b import insured_status as insured
 from tests.test_track_b_gross_benefits_fix_round_12_contract import (
@@ -70,6 +71,8 @@ def _layer(module_name):
     name = module_name.rsplit(".", 1)[-1]
     return {
         "gross_benefits": "g",
+        # The standalone CPI calculation shares G's input boundary.
+        "cpi_1999_payment": "g",
         "ret_ledger": "ret",
         "ret_grace": "ret",
     }.get(name, name)
@@ -130,3 +133,25 @@ def test_every_declaration_field_rejects_genuine_refusal_hooks(
     arguments = {item.name: getattr(sample, item.name) for item in fields(cls)}
     arguments[name] = Foreign(refusal, calls, lie=lie)
     _reject_without_row(layer, calls, lambda: cls(**arguments))
+
+
+def test_mbc_difference_refusal_counts_only_for_valid_inputs(public_world):
+    arguments = _arguments(cpi, "one_time_payment", public_world)
+
+    def compute():
+        cpi.one_time_payment(**arguments)
+        return COMPUTE["g"]()
+
+    arguments["mbc_july_2001_before_correction"] = 1059
+    assert g.evaluate_family("valid july", 1, compute).supported
+    arguments["mbc_june_2001"] = 1060  # July's $1 COLA, no monthly change.
+    row = g.evaluate_family("july", 1, compute)
+    reason = cpi.OneTimePaymentUnsupportedReason.MBC_DIFFERENCE_NOT_POSITIVE
+    assert g.count_family_outcomes([row]).unsupported_by_reason == {
+        reason: (1, 1)
+    }
+    arguments["mbc_july_2001_before_correction"] = -1
+    with pytest.raises(
+        g.InvalidFamilyInput, match="Monthly benefits must be nonnegative"
+    ):
+        g.evaluate_family("invalid july", 1, compute)

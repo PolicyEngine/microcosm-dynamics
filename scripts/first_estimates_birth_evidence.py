@@ -363,6 +363,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # Track B R3 is a statutory reference, with no historical projection use.
     Path("src/populace_dynamics/track_b/arf.py"),
     Path("src/populace_dynamics/track_b/recompute.py"),
+    Path("src/populace_dynamics/track_b/cpi_1999_payment.py"),
     # Track B B2 (the 2010-2014 transport gate's shared rules) is used only
     # by B2's floor builder, comparator and scorer; nothing in the
     # historical projection imports it.
@@ -463,8 +464,10 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/estimates/lifetime_measures.py"),
     Path("src/populace_dynamics/group_breakdowns/__init__.py"),
     Path("src/populace_dynamics/group_breakdowns/common.py"),
+    Path("src/populace_dynamics/group_breakdowns/compared_tables.py"),
     Path("src/populace_dynamics/group_breakdowns/cola.py"),
     Path("src/populace_dynamics/group_breakdowns/fra68.py"),
+    Path("src/populace_dynamics/group_breakdowns/source_groups.py"),
     Path("src/populace_dynamics/group_breakdowns/uniform_cut.py"),
     Path("src/populace_dynamics/group_breakdowns/min_benefit.py"),
     # SM1 is opt-in and absent from the historical projection call graph.

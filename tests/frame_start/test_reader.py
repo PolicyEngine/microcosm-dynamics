@@ -19,7 +19,7 @@ from decimal import Decimal
 from fractions import Fraction
 from itertools import combinations
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, ModuleType
 
 import h5py
 import numpy as np
@@ -32,6 +32,7 @@ from populace_dynamics.frame_start import (
     FrameReadError,
     FrameValueError,
     MissingFrameColumn,
+    NotThePinnedFrame,
     RealFrameRefused,
     UnregisteredEntryPoint,
     columns,
@@ -176,6 +177,19 @@ def test_package_keeps_h5py_lazy_and_reader_uses_one_helper():
                 assert module.split(".")[0] != "h5py", source.name
 
 
+def test_all_lists_every_public_name():
+    # ``annotations`` is the name the ``__future__`` import leaves behind.
+    public = {
+        name
+        for name, value in vars(frame_start).items()
+        if not name.startswith("_")
+        and name != "annotations"
+        and not isinstance(value, ModuleType)
+    }
+    assert "NotThePinnedFrame" in frame_start.__all__
+    assert sorted(frame_start.__all__) == sorted(public)
+
+
 # --------------------------------------------------------------------------
 # The pin and the entry points
 # --------------------------------------------------------------------------
@@ -286,10 +300,133 @@ def test_frame_structure_runs_on_the_pinned_frame_with_no_token(pinned_path):
     assert structure.tables["person"].rows > 0
 
 
-def test_other_files_read_without_a_token(invented_path):
-    frame = read_frame(invented_path)
+@pytest.mark.parametrize("arguments", [{}, {"token": None}])
+def test_other_files_read_without_a_token(invented_path, arguments):
+    frame = read_frame(invented_path, **arguments)
     assert frame.provenance["matches_pin"] is False
     assert frame.provenance["entry_point"] is None
+
+
+# Stands for the token of "a-run", which differs in every process.
+A_RUNS_TOKEN = object()
+
+
+@pytest.mark.parametrize("registered", [(), ("a-run",)])
+@pytest.mark.parametrize(
+    "token",
+    [
+        pytest.param(A_RUNS_TOKEN, id="a-runs-token"),
+        "",
+        "wrong",
+        "0" * 64,
+        b"bytes",
+        7,
+        0,
+        False,
+    ],
+)
+def test_other_files_are_refused_with_any_token(
+    invented_path, monkeypatch, token, registered
+):
+    if token is A_RUNS_TOKEN:
+        token = reader._token_for("a-run")
+    monkeypatch.setattr(
+        reader, "REGISTERED_ENTRY_POINTS", frozenset(registered)
+    )
+    with pytest.raises(NotThePinnedFrame) as caught:
+        read_frame(invented_path, token=token)
+    assert isinstance(caught.value, PermissionError)
+
+
+def test_both_refusals_come_before_the_file_is_parsed(tmp_path, monkeypatch):
+    path = tmp_path / "frame.h5"
+    path.write_bytes(b"not an HDF5 file")
+    with pytest.raises(FrameReadError):
+        read_frame(path)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("a refused file reached HDF5")
+
+    monkeypatch.setattr(h5py, "File", unexpected)
+    with pytest.raises(NotThePinnedFrame):
+        read_frame(path, token="wrong")
+    # The same bytes, once their digest is the pin's.
+    monkeypatch.setattr(pin, "FRAME_PIN", {"sha256": sha256_of(path)})
+    for token in (None, "wrong"):
+        with pytest.raises(RealFrameRefused):
+            read_frame(path, token=token)
+
+
+def test_a_token_reads_only_the_pinned_one_of_two_files_of_one_name(
+    tmp_path, monkeypatch
+):
+    paths = []
+    for folder, weight in (("pinned", 10), ("another-build", 31)):
+        (tmp_path / folder).mkdir()
+        paths.append(
+            write_tables(
+                tmp_path / folder / "frame.h5",
+                person_table([{}]),
+                household_table([1], [weight]),
+            )
+        )
+    pinned, other = paths
+    monkeypatch.setattr(pin, "FRAME_PIN", {"sha256": sha256_of(pinned)})
+    monkeypatch.setattr(
+        reader, "REGISTERED_ENTRY_POINTS", frozenset({"a-run"})
+    )
+    token = entry_point_token("a-run")
+    frame = read_frame(pinned, token=token)
+    assert frame.provenance["matches_pin"] is True
+    assert frame.households.household_weight.tolist() == [10]
+    with pytest.raises(NotThePinnedFrame):
+        read_frame(other, token=token)
+    # With no token the other file reads, under the same name.
+    frame = read_frame(other)
+    assert frame.provenance["file_name"] == pinned.name
+    assert frame.households.household_weight.tolist() == [31]
+
+
+def test_the_refusal_of_another_file_has_a_fixed_message(
+    tmp_path, monkeypatch
+):
+    message = (
+        "read_frame reads only the pinned frame when it is passed a token, "
+        "and this file is not the pinned frame"
+    )
+    monkeypatch.setattr(
+        reader, "REGISTERED_ENTRY_POINTS", frozenset({"a-run"})
+    )
+    texts = (entry_point_token("a-run"), "an-invented-secret")
+    tokens = (*texts, b"invented-secret-bytes", False)
+    paths = [
+        write_tables(
+            tmp_path / f"{name}.h5",
+            person_table([{}]),
+            household_table([1], [weight]),
+        )
+        for name, weight in (("first", 10), ("second", 31))
+    ]
+    digests = [sha256_of(path) for path in paths]
+    assert digests[0] != digests[1]
+    private = [*texts, "invented-secret-bytes", "False"]
+    private += [*digests, pin.FRAME_PIN["sha256"], str(tmp_path)]
+    private += [path.name for path in paths]
+    for path in paths:
+        for token in tokens:
+            with pytest.raises(NotThePinnedFrame) as caught:
+                read_frame(path, token=token)
+            error = caught.value
+            assert str(error) == message
+            _assert_no_chained_exception(error)
+            for detail in (
+                str(error),
+                repr(error),
+                error.args,
+                getattr(error, "__notes__", ()),
+            ):
+                for text in private:
+                    assert text not in repr(detail)
 
 
 def test_the_hash_is_recomputed_when_a_file_is_rewritten(tmp_path):
@@ -427,6 +564,8 @@ def test_shared_mapping_cannot_hide_a_pinned_frame(tmp_path, monkeypatch):
             == hashlib.sha256(first).hexdigest()
         )
         assert frame_start.frame_sha256(path) != digest
+        with pytest.raises(NotThePinnedFrame):
+            read_frame(path, token=entry_point_token("run"))
         shared[:] = second
         with pytest.raises(RealFrameRefused):
             read_frame(path)
@@ -1074,15 +1213,16 @@ def test_error_categories_are_builtin_only(
         assert marker not in repr(detail)
 
 
-@pytest.mark.parametrize("refused", [True, False])
-def test_reader_errors_release_internal_data(tmp_path, monkeypatch, refused):
+@pytest.mark.parametrize(
+    "expected", [RealFrameRefused, NotThePinnedFrame, FrameValueError]
+)
+def test_reader_errors_release_internal_data(tmp_path, monkeypatch, expected):
     path = write_tables(tmp_path / "frame.h5", person_table([{"age": 81}]))
-    if refused:
+    if expected is RealFrameRefused:
         monkeypatch.setattr(pin, "FRAME_PIN", {"sha256": sha256_of(path)})
-    with pytest.raises(
-        RealFrameRefused if refused else FrameValueError
-    ) as caught:
-        read_frame(path)
+    token = "wrong" if expected is NotThePinnedFrame else None
+    with pytest.raises(expected) as caught:
+        read_frame(path, token=token)
     error = caught.value
     _assert_no_chained_exception(error)
     tb = error.__traceback__
