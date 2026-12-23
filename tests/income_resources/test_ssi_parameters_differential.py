@@ -251,6 +251,7 @@ def test_captured_companion_format_has_four_original_cases():
 def test_case_generation_is_deterministic():
     assert generated_cases() == generated_cases()
     assert generated_test_bytes() == generated_test_bytes()
+    assert generated_test_bytes() == generated_test_bytes(generated_cases())
 
 
 @given(st.integers(min_value=-10000000, max_value=10000000))
@@ -389,7 +390,7 @@ def invented_warning(status):
 
 
 def invented_stdout(status):
-    """Print the reply as the encoder does, over several lines."""
+    """Format the reply with the encoder's indentation and final newline."""
     return json.dumps(status, indent=2) + "\n"
 
 
@@ -1170,23 +1171,24 @@ def test_invented_bisection_finds_the_failing_case(tmp_path, position):
     halves = [generated_test_bytes(half) for half in (cases[:2], cases[2:])]
     singles = [generated_test_bytes((case,)) for case in cases]
     side = position // 2
-    result, attempted = invented_bisection(
-        tmp_path,
-        cases,
-        full,
-        {
-            halves[side]: (1, None),
-            singles[position]: (1, INVENTED_FAILURE),
-        },
-    )
     tried = halves[: side + 1] + singles[2 * side : position + 1]
-    assert attempted[: len(tried)] == tried
-    assert result == {
-        "original_case_yaml": singles[position].decode(),
-        "minimised_case_yaml": singles[position].decode(),
-        "encoder_result": invented_result(1, INVENTED_FAILURE),
-        "method": SHRUNK,
-    }
+    for i, half_status in enumerate((None, dict(INVENTED_FAILURE, cases=2))):
+        result, attempted = invented_bisection(
+            tmp_path / str(i),
+            cases,
+            full,
+            {
+                halves[side]: (1, half_status),
+                singles[position]: (1, INVENTED_FAILURE),
+            },
+        )
+        assert attempted[: len(tried)] == tried
+        assert result == {
+            "original_case_yaml": singles[position].decode(),
+            "minimised_case_yaml": singles[position].decode(),
+            "encoder_result": invented_result(1, INVENTED_FAILURE),
+            "method": SHRUNK,
+        }
 
 
 def test_invented_bisection_counts_every_case_in_a_half(tmp_path):
