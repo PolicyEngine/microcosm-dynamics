@@ -464,8 +464,10 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/estimates/lifetime_measures.py"),
     Path("src/populace_dynamics/group_breakdowns/__init__.py"),
     Path("src/populace_dynamics/group_breakdowns/common.py"),
+    Path("src/populace_dynamics/group_breakdowns/compared_tables.py"),
     Path("src/populace_dynamics/group_breakdowns/cola.py"),
     Path("src/populace_dynamics/group_breakdowns/fra68.py"),
+    Path("src/populace_dynamics/group_breakdowns/source_groups.py"),
     Path("src/populace_dynamics/group_breakdowns/uniform_cut.py"),
     Path("src/populace_dynamics/group_breakdowns/min_benefit.py"),
     # SM1 is opt-in and absent from the historical projection call graph.
