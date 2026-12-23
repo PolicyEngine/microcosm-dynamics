@@ -144,7 +144,7 @@
     "tests/frame_start/test_reader_properties.py": {"unit": 15},
     "tests/group_breakdowns/test_cola.py": {"unit": 6},
     "tests/group_breakdowns/test_common.py": {"artifact": 82},
-    "tests/group_breakdowns/test_compared_run.py": {"unit": 78},
+    "tests/group_breakdowns/test_compared_run.py": {"artifact": 78},
     "tests/group_breakdowns/test_compared_tables.py": {"unit": 48},
     "tests/group_breakdowns/test_fra68.py": {"unit": 5},
     "tests/group_breakdowns/test_min_benefit_common.py": {"unit": 39},
