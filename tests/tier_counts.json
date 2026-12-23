@@ -548,6 +548,7 @@
     "tests/test_track_b_b2_threads.py": {"unit": 7},
     "tests/test_track_b_cpi_1999_payment.py": {"unit": 184},
     "tests/test_track_b_equality.py": {"unit": 35},
+    "tests/test_track_b_exposure_inventory.py": {"artifact": 387},
     "tests/test_track_b_gross_benefits.py": {"unit": 319},
     "tests/test_track_b_gross_benefits_conformance_report.py": {"unit": 56},
     "tests/test_track_b_gross_benefits_deduction_age_inputs.py": {"unit": 25},
