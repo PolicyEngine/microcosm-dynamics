@@ -115,14 +115,15 @@
     },
     {
      "unit_key": "psid:1969-2023:ind2023er:demographics",
-     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It gives each person the latest weight above zero, which also decides who is in the panel, and the waves a person was present. It also gives the ages in the mortality fit, on side B.",
+     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It has two uses. The panel takes each person's latest weight above zero, which also decides who is in it, and the waves a person was present. The mortality fit, on side B, takes each wave's own age and own weight: they are the ages in the mortality fit and the weights beside them, and the latest weight has no part in it.",
      "cites": {
       "source": [
        "scripts/build_gate2_floors.py:155-164",
        "src/populace_dynamics/data/transitions.py:256-277",
        "scripts/run_gate2_candidate16.py:410-440",
-       "scripts/run_gate2_candidate1.py:417-418",
-       "scripts/build_mortality_floors.py:168-194"
+       "scripts/run_gate2_candidate1.py:417-422",
+       "scripts/build_mortality_floors.py:168-200",
+       "scripts/build_mortality_floors.py:228-241"
       ],
       "years": ["src/populace_dynamics/data/panels.py:261-270"],
       "partition": ["gates.yaml:870-885", "scripts/build_gate2_floors.py:207-209"]
@@ -130,12 +131,14 @@
     },
     {
      "unit_key": "psid:1968-2023:ind2023er:death_censoring",
-     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. A death year ends a history.",
+     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It has two uses. In the panel, a death year ends a history. The mortality fit, on side B, takes the sexes and the death years from the death records.",
      "cites": {
       "source": [
        "gates.yaml:686-688",
        "scripts/build_gate2_floors.py:153",
-       "src/populace_dynamics/data/transitions.py:245-254"
+       "src/populace_dynamics/data/transitions.py:245-254",
+       "scripts/run_gate2_candidate1.py:417-422",
+       "scripts/build_mortality_floors.py:168-200"
       ],
       "years": ["src/populace_dynamics/data/deaths.py:3-9"],
       "partition": ["gates.yaml:870-885", "scripts/build_gate2_floors.py:207-209"]
@@ -144,12 +147,16 @@
    ],
    "notes": [
     {
-     "note": "Report-only: the NCHS national fertility rates by age and the NCHS national marriage and divorce rates, which the floors file sets beside the PSID's and which are never gated.",
+     "note": "Report-only: the NCHS national fertility rates by age, which are nchs_natality:2016-2024:asfr, and the NCHS national marriage and divorce rates for 2023, whose source the registry doesn't list, which the floors file sets beside the PSID's and which are never gated.",
      "cites": [
       "gates.yaml:909-910",
       "gates.yaml:1294-1311",
       "gates.yaml:1321-1324",
+      "scripts/fetch_nchs_asfr.py:52-62",
+      "scripts/fetch_nchs_asfr.py:319-320",
       "scripts/build_gate2_floors.py:78-79",
+      "scripts/build_gate2_floors.py:693-695",
+      "scripts/build_gate2_floors.py:791-794",
       "scripts/build_gate2_floors.py:1140"
      ]
     }
@@ -188,11 +195,14 @@
     },
     {
      "unit_key": "psid:1969-2023:ind2023er:demographics",
-     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It gives the age and the weight at each wave, and so who is in the panel.",
+     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It gives the household panel the age and the weight at each wave, and so who is in it. It gives the marital histories each person's latest weight above zero, and the waves a person was present, which the marital simulation uses for each person of side A.",
      "cites": {
       "source": [
        "scripts/run_gate2b_candidate1.py:265-272",
-       "src/populace_dynamics/data/household_composition.py:396-409"
+       "scripts/run_gate2b_candidate1.py:276-283",
+       "src/populace_dynamics/data/household_composition.py:396-409",
+       "src/populace_dynamics/models/family_transitions/components/initial_states.py:119-142",
+       "src/populace_dynamics/models/family_transitions/components/initial_states.py:163-185"
       ],
       "years": ["src/populace_dynamics/data/panels.py:261-270"],
       "partition": ["gates.yaml:1477-1489", "scripts/build_gate2b_floors.py:283-285"]
@@ -200,7 +210,7 @@
     },
     {
      "unit_key": "psid:1968-2023:ind2023er:sex_and_death",
-     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It gives the sexes, and the death years that end the marital histories the simulation starts from.",
+     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It gives the sexes in the household panel, and the death years that end the marital histories the simulation starts from.",
      "cites": {
       "source": [
        "scripts/run_gate2b_candidate1.py:266-268",
@@ -277,7 +287,7 @@
    "units": [
     {
      "unit_key": "psid:1985-2023:mh85_23",
-     "partition": "Side A of each seed's half split of the couple graph's connected components; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. The placebo drift deflators, and the sexes on the frozen earnings axis, also use everyone.",
+     "partition": "Side A of each seed's half split of the couple graph's connected components; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. The sexes on the frozen earnings axis come from everyone. The placebo drift deflators take the sexes, and the years of marriages and divorces to keep away from, for everyone whose earnings history qualifies for them.",
      "cites": {
       "source": ["gates.yaml:2057", "scripts/run_gate2c_candidate1.py:285"],
       "years": ["src/populace_dynamics/data/marriage.py:3-4"],
@@ -285,6 +295,7 @@
        "gates.yaml:2243-2254",
        "scripts/build_gate2c_floors.py:209-211",
        "scripts/run_gate2c_candidate1.py:131-138",
+       "src/populace_dynamics/data/couple_earnings.py:669-695",
        "src/populace_dynamics/data/couple_earnings.py:783-785",
        "src/populace_dynamics/models/couple_formation_sim_v1.py:169-173"
       ]
@@ -292,7 +303,7 @@
     },
     {
      "unit_key": "psid:1969-2023:family_earnings",
-     "partition": "Side A of each seed's half split of the couple graph's connected components; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. The tercile cuts, the decile edges, the pools of spouse values and the placebo drift deflators are fixed once on the full real earnings supply, which is everyone, and serve every seed and draw.",
+     "partition": "Side A of each seed's half split of the couple graph's connected components; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. Two sets of quantities are also fixed once, across both sides, and serve every seed and draw, and they come from different people. The tercile cuts, the decile edges and the pools of spouse values come from everyone admitted to the earnings axis: the persons whose indexing year falls within the wage series and who have enough years with earnings. The placebo drift deflators come from every history that qualifies for the placebo, admitted to the axis or not: the persons with a known sex, a weight above zero and at least one window that has earnings before and after it and lies far enough from their own marriages and divorces.",
      "cites": {
       "source": ["gates.yaml:2057", "scripts/run_gate2c_candidate1.py:296-303"],
       "years": ["gates.yaml:2059-2062", "src/populace_dynamics/data/family.py:795-796"],
@@ -301,19 +312,23 @@
        "scripts/build_gate2c_floors.py:209-211",
        "scripts/run_gate2c_candidate1.py:131-138",
        "src/populace_dynamics/models/couple_formation_sim_v1.py:152-167",
+       "src/populace_dynamics/data/couple_earnings.py:350-385",
        "src/populace_dynamics/data/couple_earnings.py:753-764",
+       "src/populace_dynamics/data/couple_earnings.py:669-695",
        "src/populace_dynamics/data/couple_earnings.py:783-785"
       ]
      }
     },
     {
      "unit_key": "psid:1969-2023:ind2023er:demographics",
-     "partition": "Side A of each seed's half split of the couple graph's connected components; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It gives the weights, the ages behind the birth years on the full earnings supply, and who was present as head or spouse. The placebo drift deflators use its weights for everyone.",
+     "partition": "Side A of each seed's half split of the couple graph's connected components; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It gives each person's latest weight above zero, who was present as head or spouse, and the waves a person was present, which the marital simulation uses for each person of side A. It gives the ages behind the birth years, which help decide, across both sides, who is admitted to the earnings axis. The placebo drift deflators use its latest weights for every history that qualifies for them, across both sides.",
      "cites": {
       "source": [
        "scripts/run_gate2c_candidate1.py:288-306",
        "src/populace_dynamics/data/family.py:813-830",
-       "src/populace_dynamics/data/couple_earnings.py:316-324"
+       "src/populace_dynamics/data/couple_earnings.py:316-324",
+       "src/populace_dynamics/models/family_transitions/components/initial_states.py:119-142",
+       "src/populace_dynamics/models/family_transitions/components/initial_states.py:163-185"
       ],
       "years": ["src/populace_dynamics/data/panels.py:261-270"],
       "partition": [
@@ -321,6 +336,8 @@
        "scripts/build_gate2c_floors.py:209-211",
        "scripts/run_gate2c_candidate1.py:131-138",
        "src/populace_dynamics/models/couple_formation_sim_v1.py:152-167",
+       "src/populace_dynamics/data/couple_earnings.py:350-385",
+       "src/populace_dynamics/data/couple_earnings.py:669-695",
        "src/populace_dynamics/data/couple_earnings.py:783-785"
       ]
      }
@@ -346,14 +363,19 @@
    ],
    "notes": [
     {
-     "note": "Both runners also load the PSID births file, psid:1985-2023:cah85_23, and fit births on side B from it, but they throw the simulated births away, so no scored cell uses the file.",
+     "note": "Both runners also load the PSID births file, psid:1985-2023:cah85_23, and fit births on side B from it, but they throw the simulated births away, so no scored cell uses the file. Report-only: two sets of published figures, which the anchor file sets beside the PSID's and which are never gated. One is the correlation of spouses' earnings from the CPS, for 1967-2005. The other is the sorting of spouses by education from the Census and the ACS, for 1960-2005. Both come from research papers, and no unit key covers them.",
      "cites": [
       "scripts/run_gate2c_candidate1.py:287",
       "scripts/run_gate2c_candidate1.py:394-403",
       "scripts/run_gate2c_candidate2.py:349",
       "src/populace_dynamics/models/couple_formation_sim_v1.py:643-645",
       "src/populace_dynamics/models/couple_formation_sim_v2.py:553-555",
-      "src/populace_dynamics/models/family_transitions/registry.py:424-431"
+      "src/populace_dynamics/models/family_transitions/registry.py:424-431",
+      "gates.yaml:2275-2276",
+      "gates.yaml:2645-2659",
+      "scripts/gate2c_anchor_decomposition.py:3-15",
+      "scripts/gate2c_anchor_decomposition.py:56-57",
+      "scripts/gate2c_anchor_decomposition.py:249-278"
      ]
     }
    ],
@@ -631,6 +653,8 @@
      "scripts/select_m6_remarriage_round2.py:7-8",
      "scripts/select_m6_remarriage_round3.py:8-9",
      "scripts/select_m6_rhostar_train_only.py:5-8",
+     "scripts/select_m6_rhostar_train_only.py:1939-1940",
+     "scripts/select_m6_rhostar_train_only.py:2065-2066",
      "docs/design/m6_candidate3_lock_addendum.md:193-194",
      "docs/design/m6_candidate3_lock_addendum.md:201-203"
     ]
