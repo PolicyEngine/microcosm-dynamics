@@ -26,6 +26,7 @@ from populace_dynamics.frame_start import (
     FrameReadError,
     FrameValueError,
     MissingFrameColumn,
+    NotThePinnedFrame,
     RealFrameRefused,
     entry_point_token,
     frame_structure,
@@ -487,12 +488,42 @@ def test_the_pinned_frame_is_refused_without_a_registered_token(
         assert frame.provenance["matches_pin"] is True
         assert len(frame.persons) == len(tables["person"])
 
+        # Move the pin to another digest, then put it back.
+        moved = MappingProxyType({**pinned, "sha256": "0" * 64})
+        patch.setattr(pin, "FRAME_PIN", moved)
+        with pytest.raises(NotThePinnedFrame):
+            read_frame(path, token=token)
+        patch.setattr(pin, "FRAME_PIN", MappingProxyType(pinned))
+
         patch.setattr(reader, "REGISTERED_ENTRY_POINTS", frozenset())
         for refused in (None, wrong, token):
             with pytest.raises(RealFrameRefused):
                 read_frame(path, token=refused)
         structure = frame_structure(path)
         assert structure.tables["person"].rows == len(tables["person"])
+
+
+tokens = st.one_of(
+    st.text(max_size=80),
+    st.binary(max_size=40),
+    st.integers(),
+    st.booleans(),
+)
+
+
+@LIGHT
+@given(frame_options, tokens)
+def test_any_other_frame_is_refused_with_a_token(options, token):
+    tables = invented.draw_invented_frame(**options)
+    with scratch_dir() as folder:
+        path = folder / "frame.h5"
+        invented.write_frame_tables(path, tables)
+        with pytest.raises(NotThePinnedFrame):
+            read_frame(path, token=token)
+        frame = read_frame(path)
+    assert frame.provenance["matches_pin"] is False
+    assert frame.provenance["entry_point"] is None
+    assert len(frame.persons) == len(tables["person"])
 
 
 # --------------------------------------------------------------------------

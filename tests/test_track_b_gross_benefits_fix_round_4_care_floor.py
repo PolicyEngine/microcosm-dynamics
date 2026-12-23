@@ -25,6 +25,7 @@ def _family(pia, maximum, members):
             g.FamilyKind.SURVIVOR,
             pia,
             maximum,
+            insured_at_death=g.InsuredAtDeath.FULLY,
             widow_drc_savings_clause=False,
         ),
         members,

@@ -20,6 +20,7 @@ from hypothesis import strategies as st
 
 from populace_dynamics.track_b import _provenance as provenance
 from populace_dynamics.track_b import arf as a
+from populace_dynamics.track_b import cpi_1999_payment as cpi
 from populace_dynamics.track_b import gross_benefits as g
 from populace_dynamics.track_b import insured_status as insured
 from populace_dynamics.track_b import recompute as r
@@ -421,7 +422,7 @@ def test_valid_review_controls_keep_their_original_refusal_and_money(layer):
         )
 
 
-MODULES = (g, grace, ret, a, r, insured)
+MODULES = (g, grace, ret, a, r, insured, cpi)
 GUARD_PROPERTIES = tuple(
     name
     for name, descriptor in vars(g.SavingsClauseGuard).items()
@@ -496,6 +497,19 @@ def public_world():
 
     return {
         g: g_world,
+        cpi: {
+            "kind": g.FamilyKind.RETIREMENT,
+            "role": None,
+            "has_delayed_retirement_credits": False,
+            "eligibility_year": 1999,
+            "row": cpi.ChartRow.WORKER_OR_WIDOW,
+            "pia_november_1999": F(1000),
+            "due_december_1999_to_november_2000": True,
+            "due_december_2000_to_june_2001": True,
+            "mbc_june_2001": 1059,
+            "mbc_july_2001_before_correction": 1059,
+            "mbc_july_2001": 1060,
+        },
         grace: {
             "year": 2026,
             "state": grace.GraceYearState(),
@@ -1294,6 +1308,9 @@ def test_all_valid_public_argument_controls_still_compute(pia):
     protocol_values["PartialPaymentAllocation"] = ret.partial_payments(
         **_arguments(ret, "partial_payments", world)
     )
+    with pytest.raises(cpi.OneTimePaymentUnsupported) as error:
+        cpi.payment_for_2000(cpi.ChartRow.HALF, F("0.90"))
+    protocol_values["OneTimePaymentUnsupported"] = error.value
     assert set(protocol_values) == set(INHERITED_METHOD_ARGUMENTS)
     for cls_name, readers in INHERITED_METHOD_ARGUMENTS.items():
         for name, arguments in readers.items():

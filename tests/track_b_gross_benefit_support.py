@@ -185,7 +185,7 @@ def source_text(source_id: str) -> str:
     """Whitespace-normalized text of a captured source, by manifest id."""
     entry = next(s for s in manifest()["sources"] if s["id"] == source_id)
     raw = (SOURCES / entry["file"]).read_bytes().decode("utf-8")
-    if entry["file"].endswith(".html"):
+    if entry["file"].endswith((".html", ".xml")):
         raw = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", raw)
         raw = re.sub(r"<[^>]+>", " ", raw)
         raw = html.unescape(raw)

@@ -27,6 +27,7 @@ from hypothesis import strategies as st
 
 from populace_dynamics.track_b import _provenance as provenance
 from populace_dynamics.track_b import arf as a
+from populace_dynamics.track_b import cpi_1999_payment as cpi
 from populace_dynamics.track_b import gross_benefits as g
 from populace_dynamics.track_b import insured_status as insured
 from populace_dynamics.track_b import recompute as c
@@ -53,6 +54,16 @@ from tests.track_b_gross_benefit_support import ssa_params
 # inventory has its own argument/field-level assertions in the round-10 API
 # file. New R2/R3 functions or classes must be added here deliberately.
 PUBLIC_NAMES = {
+    cpi: {
+        "ChartRow",
+        "OneTimePayment",
+        "OneTimePaymentUnsupported",
+        "OneTimePaymentUnsupportedReason",
+        "chart_row",
+        "one_time_payment",
+        "payment_for_2000",
+        "payment_for_2001",
+    },
     grace: {
         "BenefitType",
         "GraceKind",
@@ -132,6 +143,7 @@ PUBLIC_MEMBERS = {
     "RecomputationOutcome": {"supported"},
 }
 SURFACE_TESTS = {
+    cpi: ("test_track_b_cpi_1999_payment.py",),
     grace: ("test_track_b_ret_grace.py", "test_track_b_r3_fix_round_13.py"),
     ret: ("test_track_b_ret_ledger.py", "test_track_b_r3_fix_round_13.py"),
     a: ("test_track_b_arf.py", "test_track_b_r3_fix_round_13.py"),
@@ -158,6 +170,7 @@ def test_cross_layer_public_names_and_members_have_explicit_audit_coverage():
             "UnsupportedReason",
             "FamilyTargetBlocked",
             "FamilyKind",
+            "InsuredAtDeath",
             "Role",
             "RecordCondition",
             "BeneficiaryCondition",
@@ -166,6 +179,7 @@ def test_cross_layer_public_names_and_members_have_explicit_audit_coverage():
             "DeductionReason",
         }
     )
+    assert sorted(cpi.__all__) == sorted(PUBLIC_NAMES[cpi])
     for module, names in PUBLIC_NAMES.items():
         assert _public_definitions(module) == names
         assert all(
@@ -262,6 +276,7 @@ G_NUMERIC_ARGUMENTS = (
     ("disability_family_maximum", "aime"),
     ("increase_by_colas", "amount"),
     ("applicable_cola_percents", "eligibility_year"),
+    ("cola_percents_as_paid", "eligibility_year"),
     ("worker_reduction_fraction", "months"),
     ("spouse_reduction_fraction", "months"),
     ("survivor_reduction_fraction", "months"),
@@ -499,6 +514,19 @@ def _sealed_samples():
         2026, grace.GraceYearState(), [grace.GraceMonth()] * 12
     )
     samples["RecomputationDecision"] = c.recomputation_decision(1, 2)
+    samples["OneTimePayment"] = cpi.one_time_payment(
+        eligibility_year=1999,
+        row=cpi.ChartRow.WORKER_OR_WIDOW,
+        pia_november_1999=1000,
+        due_december_1999_to_november_2000=True,
+        due_december_2000_to_june_2001=True,
+        mbc_june_2001=1059,
+        mbc_july_2001_before_correction=1059,
+        mbc_july_2001=1060,
+    )
+    with pytest.raises(cpi.OneTimePaymentUnsupported) as error:
+        cpi.payment_for_2000(cpi.ChartRow.HALF, F("0.90"))
+    samples["OneTimePaymentUnsupported"] = error.value
     person = insured.Person(
         date(2026, 1, 2),
         prior_disability_periods_provenance=insured.EarningsProvenance.OBSERVED,
@@ -556,6 +584,8 @@ SEALED_NAMES = (
     "RecomputationDecision",
     "RecomputationResult",
     "RecomputationOutcome",
+    "OneTimePayment",
+    "OneTimePaymentUnsupported",
     "InsuredConfigurationUnsupported",
     "StatusDecision",
     "DLIRange",

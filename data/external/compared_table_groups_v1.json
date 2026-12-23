@@ -1,0 +1,1255 @@
+{
+  "schema_version": "populace_dynamics.compared_table_groups.v1",
+  "sources": {
+    "details_matter_2010": {
+      "citation": "Urban Institute Retirement Policy Program. May 2010. \"Distributional Effects of Alternative Social Security Reforms: Details Matter.\" Fact Sheet on Retirement Policy. Washington, DC: The Urban Institute. No named authors on the sheet (PDF metadata author: \"The Retirement Policy Program\"). Supported by the Rockefeller Foundation (p. 6).",
+      "extract": "details-matter2010-labels-cleared-20261024.md",
+      "sha256": "587c943c4ad12e83bb8619ca46215933ed4d66f0336818d50ce8259217b843e0"
+    },
+    "boomers_2004": {
+      "citation": "Butrica, Barbara, and Cori Uccello. 2004. How Will Boomers Fare at Retirement? AARP Public Policy Institute #2004-05 (May 2004). Washington, DC: AARP. Authors at The Urban Institute; John R. Gist, Project Manager (title page, PDF p. 1).",
+      "extract": "boomers2004-labels-cleared-20261024.md",
+      "sha256": "e3609eeb985a7526e1f400153e466d4dc83ffe21364c68d035297df59ad46c03"
+    },
+    "minimum_benefits_2006": {
+      "citation": "Favreault, Melissa M., Gordon B. T. Mermin, and C. Eugene Steuerle. August 2006. \"Minimum Benefits in Social Security.\" Washington, DC: The Urban Institute. Supported by AARP Public Policy Institute (title page).",
+      "extract": "minimum-benefits2006-labels-cleared-20261024.md",
+      "sha256": "549ae529b77981554c0d44f5c2913a59798ff4713b6a2d741a4e6096d4932140"
+    }
+  },
+  "tables": {
+    "details_matter_figure_2": {
+      "source": "details_matter_2010",
+      "label_line": 152,
+      "caption": "Figure 2. Benefit Reduction by Age, 2030",
+      "period": "2030",
+      "columns": [
+        {
+          "test": "exercise_1",
+          "label": "Reduce COLA 1%",
+          "scenario": "reform"
+        },
+        {
+          "test": "exercise_3",
+          "label": "Increase FRA to 68",
+          "scenario": "reform"
+        }
+      ],
+      "statistic": "y-axis title: \"Change in Adult Benefits as Percent of Current Law (Scheduled)\"",
+      "unit": "percent of current-law scheduled benefits (per the y-axis title); axis tick labels withheld",
+      "population": "beneficiaries: \"varies by the age and lifetime earnings of beneficiaries\" (p. 3); the y-axis names \"Adult Benefits\"",
+      "denominator": "benefits scheduled under current law",
+      "total_label": null,
+      "groups": [
+        "details_matter_age"
+      ],
+      "quotes": [
+        {
+          "text": "the impact on average benefits in 2030 and 2050 by age and lifetime earnings",
+          "line": 137
+        }
+      ],
+      "gaps": [
+        {
+          "text": "The figure doesn't say whether the statistic is a mean.",
+          "line": 137,
+          "origin": "source"
+        }
+      ]
+    },
+    "details_matter_figure_3": {
+      "source": "details_matter_2010",
+      "label_line": 195,
+      "caption": "Figure 3. Benefit Reduction by Lifetime Earnings, 2030",
+      "period": "2030",
+      "columns": [
+        {
+          "test": "exercise_1",
+          "label": "Reduce COLA 1%",
+          "scenario": "reform"
+        },
+        {
+          "test": "exercise_3",
+          "label": "Increase FRA to 68",
+          "scenario": "reform"
+        }
+      ],
+      "statistic": "y-axis title: \"Change in Adult Benefits as Percent of Current Law (Scheduled)\"",
+      "unit": "percent of current-law scheduled benefits (per the y-axis title); axis tick labels withheld",
+      "population": "beneficiaries: \"varies by the age and lifetime earnings of beneficiaries\" (p. 3)",
+      "denominator": "benefits scheduled under current law",
+      "total_label": null,
+      "groups": [
+        "details_matter_shared_earnings"
+      ],
+      "quotes": [
+        {
+          "text": "the impact on average benefits in 2030 and 2050 by age and lifetime earnings",
+          "line": 137
+        }
+      ],
+      "gaps": [
+        {
+          "text": "The note that the figure doesn't say whether the statistic is a mean was written about Figure 2. Figure 3 has the same y-axis title (line 161).",
+          "line": 137,
+          "origin": "source"
+        }
+      ]
+    },
+    "boomers_table_19": {
+      "source": "boomers_2004",
+      "label_line": 333,
+      "caption": "Table 19. Adjusted Poverty Rates at Age 67",
+      "period": "born 1936-45, at 67",
+      "columns": [
+        {
+          "test": "exercise_2",
+          "label": "1936-45",
+          "scenario": "baseline"
+        }
+      ],
+      "statistic": "Adjusted Poverty Rates (title)",
+      "unit": "percent (poverty rate); whole numbers; [withheld: per-cell symbol placement.]",
+      "population": "Individuals at age 67 (title wording \"at Age 67\"); results reported at the individual level, with each individual's wealth and income reflecting own plus spouse's if married (D4a, D5a-D5b, pp. 25-26)",
+      "denominator": "not stated explicitly; the title gives the population as \"at Age 67\"; read as all individuals in the row",
+      "total_label": "Total",
+      "groups": [
+        "boomers_gender",
+        "boomers_marital",
+        "boomers_gender_marital",
+        "boomers_race",
+        "boomers_education",
+        "boomers_labor_force",
+        "boomers_own_earnings",
+        "boomers_shared_earnings"
+      ],
+      "quotes": [],
+      "gaps": [
+        {
+          "text": "Whether co-resident income counts toward the poverty measure isn't stated.",
+          "line": 309,
+          "origin": "source"
+        }
+      ]
+    },
+    "boomers_table_21": {
+      "source": "boomers_2004",
+      "label_line": 401,
+      "caption": "Table 21. Adjusted Poverty Rates at Age 67, Assuming 13 Percent Reduction in Social Security Benefits",
+      "period": "born 1936-45, at 67",
+      "columns": [
+        {
+          "test": "exercise_2",
+          "label": "1936-45",
+          "scenario": "reform"
+        }
+      ],
+      "statistic": "Adjusted Poverty Rates (title)",
+      "unit": "percent (poverty rate); whole numbers; [withheld: per-cell symbol placement.]",
+      "population": "Individuals at age 67 (title wording \"at Age 67\"); results reported at the individual level, with each individual's wealth and income reflecting own plus spouse's if married (D4a, D5a-D5b, pp. 25-26)",
+      "denominator": "not stated explicitly; the title gives the population as \"at Age 67\"; read as all individuals in the row",
+      "total_label": "Total",
+      "groups": [
+        "boomers_gender",
+        "boomers_marital",
+        "boomers_gender_marital",
+        "boomers_race",
+        "boomers_education",
+        "boomers_labor_force",
+        "boomers_own_earnings",
+        "boomers_shared_earnings"
+      ],
+      "quotes": [],
+      "gaps": [
+        {
+          "text": "Whether co-resident income counts toward the poverty measure isn't stated.",
+          "line": 309,
+          "origin": "source"
+        }
+      ]
+    },
+    "minimum_benefit_table_6_2025": {
+      "source": "minimum_benefits_2006",
+      "label_line": 282,
+      "caption": "Table 6. Percentage of OASDI Beneficiaries Age 62 and Older Receiving a Minimum Benefit under Four Alternative Specifications, 2025 and 2050",
+      "period": "2025",
+      "columns": [
+        {
+          "test": "exercise_4",
+          "label": "Standard Wage-Indexed",
+          "scenario": "reform",
+          "option": 3
+        },
+        {
+          "test": "exercise_4",
+          "label": "Standard Price-Indexed",
+          "scenario": "reform",
+          "option": 2
+        },
+        {
+          "test": "exercise_4",
+          "label": "Generous Wage-Indexed",
+          "scenario": "reform",
+          "option": 5
+        },
+        {
+          "test": "exercise_4",
+          "label": "Generous Price-Indexed",
+          "scenario": "reform",
+          "option": 4
+        }
+      ],
+      "statistic": "\"Percentage of OASDI Beneficiaries Age 62 and Older Receiving a Minimum Benefit\" (title); text: \"Table 6 presents the fraction of beneficiaries age 62 and older who receive the minimum benefit under each scenario in 2025 and 2050.\" (PDF p. 17, printed p. 16)",
+      "unit": "N column: whole numbers with comma separators; option columns: percent, one decimal place with a percent sign",
+      "population": "OASDI beneficiaries age 62 and older (title); see the universe sentences under Table 9",
+      "denominator": "OASDI beneficiaries age 62 and older; read as those in the row",
+      "total_label": "All",
+      "groups": [
+        "minimum_benefit_sex"
+      ],
+      "quotes": [
+        {
+          "text": "This measure is a complex one. For each formula change, it identifies the people who receive the minimum. This is not equivalent to the number of people receiving higher benefits than under our current law baseline",
+          "line": 267
+        }
+      ],
+      "gaps": [
+        {
+          "text": "The quoted sentence continues; its last clause is withheld from the extract.",
+          "line": 267,
+          "origin": "source"
+        },
+        {
+          "text": "The model's test uses 2022 incomes, three years before the table's 2025.",
+          "line": null,
+          "origin": "model"
+        }
+      ]
+    }
+  },
+  "groups": {
+    "details_matter_age": {
+      "source": "details_matter_2010",
+      "heading": "",
+      "kind": "band",
+      "inputs": [
+        "age"
+      ],
+      "rows": [
+        {
+          "key": "age_50_61",
+          "label": "50-61",
+          "lower": 50,
+          "upper": 61
+        },
+        {
+          "key": "age_62_64",
+          "label": "62-64",
+          "lower": 62,
+          "upper": 64
+        },
+        {
+          "key": "age_65_69",
+          "label": "65-69",
+          "lower": 65,
+          "upper": 69
+        },
+        {
+          "key": "age_70_79",
+          "label": "70-79",
+          "lower": 70,
+          "upper": 79
+        },
+        {
+          "key": "age_80_plus",
+          "label": "80+",
+          "lower": 80,
+          "upper": null
+        }
+      ],
+      "unclassified": [],
+      "choices": [],
+      "quotes": [
+        {
+          "text": "disabled beneficiaries age 50 to 61",
+          "line": 136
+        }
+      ],
+      "gaps": [
+        {
+          "text": "The date at which age is measured isn't stated beyond the title's year, 2030.",
+          "line": 136,
+          "origin": "source"
+        },
+        {
+          "text": "Age is 2030 minus birth year.",
+          "line": null,
+          "origin": "model"
+        }
+      ]
+    },
+    "details_matter_shared_earnings": {
+      "source": "details_matter_2010",
+      "heading": "",
+      "kind": "fifth",
+      "inputs": [
+        "shared_earnings_fifth"
+      ],
+      "rows": [
+        {
+          "key": "fifth_1",
+          "label": "Lowest",
+          "rank": 1
+        },
+        {
+          "key": "fifth_2",
+          "label": "Second",
+          "rank": 2
+        },
+        {
+          "key": "fifth_3",
+          "label": "Middle",
+          "rank": 3
+        },
+        {
+          "key": "fifth_4",
+          "label": "Fourth",
+          "rank": 4
+        },
+        {
+          "key": "fifth_5",
+          "label": "Highest",
+          "rank": 5
+        }
+      ],
+      "unclassified": [],
+      "choices": [
+        "shared_earnings_measure",
+        "fifth_population"
+      ],
+      "quotes": [
+        {
+          "text": "We classify beneficiaries on the basis of shared family earnings, whereas the PPI proposal would use individual earnings.",
+          "line": 178
+        },
+        {
+          "text": "the bottom quintile of family earnings",
+          "line": 178
+        }
+      ],
+      "gaps": [
+        {
+          "text": "The population that is ranked isn't stated.",
+          "line": 179,
+          "origin": "source"
+        },
+        {
+          "text": "The ages or years of earnings aren't stated.",
+          "line": 179,
+          "origin": "source"
+        },
+        {
+          "text": "How a couple's earnings are combined isn't stated beyond \"shared family earnings\".",
+          "line": 179,
+          "origin": "source"
+        }
+      ]
+    },
+    "boomers_gender": {
+      "source": "boomers_2004",
+      "heading": "Gender",
+      "kind": "codes",
+      "inputs": [
+        "sex"
+      ],
+      "rows": [
+        {
+          "key": "female",
+          "label": "Female",
+          "codes": [
+            "female"
+          ]
+        },
+        {
+          "key": "male",
+          "label": "Male",
+          "codes": [
+            "male"
+          ]
+        }
+      ],
+      "unclassified": [],
+      "choices": [],
+      "quotes": [],
+      "gaps": [
+        {
+          "text": "Not defined beyond the labels.",
+          "line": 301,
+          "origin": "source"
+        }
+      ]
+    },
+    "boomers_marital": {
+      "source": "boomers_2004",
+      "heading": "Marital Status",
+      "kind": "codes",
+      "inputs": [
+        "marital_status"
+      ],
+      "rows": [
+        {
+          "key": "married",
+          "label": "Married",
+          "codes": [
+            "married"
+          ]
+        },
+        {
+          "key": "widowed",
+          "label": "Widowed",
+          "codes": [
+            "widowed"
+          ]
+        },
+        {
+          "key": "divorced",
+          "label": "Divorced",
+          "codes": [
+            "divorced"
+          ]
+        },
+        {
+          "key": "never_married",
+          "label": "Never married",
+          "codes": [
+            "never_married"
+          ]
+        }
+      ],
+      "unclassified": [
+        "unclassified",
+        "separated",
+        "unknown",
+        "no_marriage_history"
+      ],
+      "choices": [],
+      "quotes": [],
+      "gaps": [
+        {
+          "text": "Whether separated people count as married isn't stated.",
+          "line": 302,
+          "origin": "source"
+        },
+        {
+          "text": "The date at which marital status is measured isn't stated beyond the tables' title, \"at Age 67\", and a clause of the text about marital status, \"On reaching age 67\".",
+          "line": 302,
+          "origin": "source"
+        },
+        {
+          "text": "The model's opening rule counts separated people as married. A run that keeps them apart gives them the code separated, which no row takes, so they are in Total only.",
+          "line": null,
+          "origin": "model"
+        }
+      ]
+    },
+    "boomers_gender_marital": {
+      "source": "boomers_2004",
+      "heading": "Gender and Marital Status",
+      "kind": "codes",
+      "inputs": [
+        "sex",
+        "marital_status"
+      ],
+      "rows": [
+        {
+          "key": "female_married",
+          "label": "Female: Married",
+          "codes": [
+            "female:married"
+          ]
+        },
+        {
+          "key": "female_widowed",
+          "label": "Female: Widowed",
+          "codes": [
+            "female:widowed"
+          ]
+        },
+        {
+          "key": "female_divorced",
+          "label": "Female: Divorced",
+          "codes": [
+            "female:divorced"
+          ]
+        },
+        {
+          "key": "female_never_married",
+          "label": "Female: Never married",
+          "codes": [
+            "female:never_married"
+          ]
+        },
+        {
+          "key": "male_married",
+          "label": "Male: Married",
+          "codes": [
+            "male:married"
+          ]
+        },
+        {
+          "key": "male_widowed",
+          "label": "Male: Widowed",
+          "codes": [
+            "male:widowed"
+          ]
+        },
+        {
+          "key": "male_divorced",
+          "label": "Male: Divorced",
+          "codes": [
+            "male:divorced"
+          ]
+        },
+        {
+          "key": "male_never_married",
+          "label": "Male: Never married",
+          "codes": [
+            "male:never_married"
+          ]
+        }
+      ],
+      "unclassified": [
+        "unclassified",
+        "separated",
+        "unknown",
+        "no_marriage_history"
+      ],
+      "choices": [],
+      "quotes": [],
+      "gaps": [
+        {
+          "text": "The model's opening rule counts separated people as married. A run that keeps them apart gives them the code separated, which no row takes, so they are in Total only.",
+          "line": null,
+          "origin": "model"
+        },
+        {
+          "text": "The crossed rows aren't separately defined.",
+          "line": 303,
+          "origin": "source"
+        }
+      ]
+    },
+    "boomers_race": {
+      "source": "boomers_2004",
+      "heading": "Race/Ethnicity",
+      "kind": "codes",
+      "inputs": [
+        "race_ethnicity_report4"
+      ],
+      "rows": [
+        {
+          "key": "white_non_hispanic",
+          "label": "White, non-hispanic",
+          "codes": [
+            "White, non-hispanic"
+          ]
+        },
+        {
+          "key": "black_non_hispanic",
+          "label": "Black, non-hispanic",
+          "codes": [
+            "Black, non-hispanic"
+          ]
+        },
+        {
+          "key": "hispanic",
+          "label": "Hispanic",
+          "codes": [
+            "Hispanic"
+          ]
+        },
+        {
+          "key": "other",
+          "label": "Other",
+          "codes": [
+            "Other"
+          ]
+        }
+      ],
+      "unclassified": [],
+      "choices": [],
+      "quotes": [
+        {
+          "text": "other minority (including Asian and Native American)",
+          "line": 80
+        },
+        {
+          "text": "other minority groups (including Asians and Native Americans)",
+          "line": 81
+        }
+      ],
+      "gaps": [
+        {
+          "text": "The groups aren't defined, and whether Hispanic is of any race isn't stated.",
+          "line": 304,
+          "origin": "source"
+        },
+        {
+          "text": "Hispanic comes first, whatever the race. More than one race is Other.",
+          "line": null,
+          "origin": "model"
+        }
+      ]
+    },
+    "boomers_education": {
+      "source": "boomers_2004",
+      "heading": "Education",
+      "kind": "band",
+      "inputs": [
+        "education_years"
+      ],
+      "rows": [
+        {
+          "key": "dropout",
+          "label": "High school dropout"
+        },
+        {
+          "key": "high_school",
+          "label": "High school graduate"
+        },
+        {
+          "key": "college",
+          "label": "College graduate"
+        }
+      ],
+      "unclassified": [],
+      "choices": [
+        "education"
+      ],
+      "quotes": [],
+      "gaps": [
+        {
+          "text": "The categories aren't defined. Whether High school graduate includes people with some college but no degree isn't stated.",
+          "line": 305,
+          "origin": "source"
+        }
+      ]
+    },
+    "boomers_labor_force": {
+      "source": "boomers_2004",
+      "heading": "Labor Force Experience",
+      "kind": "band",
+      "inputs": [
+        "labor_force_years_low",
+        "labor_force_years_high"
+      ],
+      "rows": [
+        {
+          "key": "years_under_20",
+          "label": "Less than 20 years",
+          "lower": null,
+          "upper": 19
+        },
+        {
+          "key": "years_20_29",
+          "label": "20 to 29 years",
+          "lower": 20,
+          "upper": 29
+        },
+        {
+          "key": "years_30_34",
+          "label": "30 to 34 years",
+          "lower": 30,
+          "upper": 34
+        },
+        {
+          "key": "years_35_plus",
+          "label": "35 or more years",
+          "lower": 35,
+          "upper": null
+        }
+      ],
+      "unclassified": [
+        "history_incomplete"
+      ],
+      "choices": [
+        "labor_force_year",
+        "missing_years"
+      ],
+      "quotes": [],
+      "gaps": [
+        {
+          "text": "What counts as a year in the labor force isn't stated.",
+          "line": 306,
+          "origin": "source"
+        },
+        {
+          "text": "The report never defines this measure, so the ages over which years are counted aren't given.",
+          "line": 306,
+          "origin": "source"
+        }
+      ]
+    },
+    "boomers_own_earnings": {
+      "source": "boomers_2004",
+      "heading": "Lifetime Earnings (Own)",
+      "kind": "fifth",
+      "inputs": [
+        "own_earnings_fifth"
+      ],
+      "rows": [
+        {
+          "key": "fifth_1",
+          "label": "1st Quintile",
+          "rank": 1
+        },
+        {
+          "key": "fifth_2",
+          "label": "2nd Quintile",
+          "rank": 2
+        },
+        {
+          "key": "fifth_3",
+          "label": "3rd Quintile",
+          "rank": 3
+        },
+        {
+          "key": "fifth_4",
+          "label": "4th Quintile",
+          "rank": 4
+        },
+        {
+          "key": "fifth_5",
+          "label": "5th Quintile",
+          "rank": 5
+        }
+      ],
+      "unclassified": [],
+      "choices": [],
+      "quotes": [
+        {
+          "text": "Own lifetime earnings is the average of an individual’s wage-indexed earnings between ages 22 and 62",
+          "line": 316
+        },
+        {
+          "text": "This measure, unlike the AIME, includes Social Security uncovered earnings and earnings above the Social Security taxable maximum.",
+          "line": 75
+        },
+        {
+          "text": "our measure of average lifetime earnings is based on 41 years of earnings for all individuals",
+          "line": 76
+        }
+      ],
+      "gaps": [
+        {
+          "text": "The population that is ranked isn't stated.",
+          "line": 307,
+          "origin": "source"
+        },
+        {
+          "text": "The register reads the 1st Quintile as the lowest; the cleared extract doesn't say so.",
+          "line": null,
+          "origin": "model"
+        },
+        {
+          "text": "The source averages 41 years of earnings for everyone.",
+          "line": 76,
+          "origin": "source"
+        },
+        {
+          "text": "The model's careers leave missing ages unfilled and stop at the observation year, and a run must name any average over fewer than 41 years.",
+          "line": null,
+          "origin": "model"
+        },
+        {
+          "text": "The cleared definitions name no base year.",
+          "line": 75,
+          "origin": "source"
+        },
+        {
+          "text": "Indexing each person to their own year could change ranks.",
+          "line": null,
+          "origin": "model"
+        }
+      ]
+    },
+    "boomers_shared_earnings": {
+      "source": "boomers_2004",
+      "heading": "Lifetime Earnings (Shared)",
+      "kind": "fifth",
+      "inputs": [
+        "shared_earnings_fifth"
+      ],
+      "rows": [
+        {
+          "key": "fifth_1",
+          "label": "1st Quintile",
+          "rank": 1
+        },
+        {
+          "key": "fifth_2",
+          "label": "2nd Quintile",
+          "rank": 2
+        },
+        {
+          "key": "fifth_3",
+          "label": "3rd Quintile",
+          "rank": 3
+        },
+        {
+          "key": "fifth_4",
+          "label": "4th Quintile",
+          "rank": 4
+        },
+        {
+          "key": "fifth_5",
+          "label": "5th Quintile",
+          "rank": 5
+        }
+      ],
+      "unclassified": [],
+      "choices": [],
+      "quotes": [
+        {
+          "text": "Shared lifetime earnings is the average of wage-indexed per capita shared earnings between ages 22 and 62, where shared earnings are computed by assigning each individual half the total earnings of the couple in the years when the individual is married and his or her own earnings in years when nonmarried.",
+          "line": 317
+        }
+      ],
+      "gaps": [
+        {
+          "text": "The population that is ranked isn't stated.",
+          "line": 308,
+          "origin": "source"
+        },
+        {
+          "text": "The register reads the 1st Quintile as the lowest; the cleared extract doesn't say so.",
+          "line": null,
+          "origin": "model"
+        },
+        {
+          "text": "The source averages shared earnings over ages 22 to 62, which make 41 years. Its footnote on 41 years (line 76) is about own earnings.",
+          "line": 317,
+          "origin": "source"
+        },
+        {
+          "text": "The model's careers leave missing ages unfilled and stop at the observation year, and a run must name any average over fewer than 41 years.",
+          "line": null,
+          "origin": "model"
+        },
+        {
+          "text": "The cleared definitions name no base year.",
+          "line": 75,
+          "origin": "source"
+        },
+        {
+          "text": "Indexing each person to their own year could change ranks.",
+          "line": null,
+          "origin": "model"
+        },
+        {
+          "text": "The shared average is blank, so the person is in no fifth, when there's no marriage history or when the averaging function reports it as not computed. One year of any of these is also enough: unknown marital status, more than one marriage at once, or a married year in which the person's own record is missing, the spouse's record is missing, or the spouse's record disagrees.",
+          "line": null,
+          "origin": "model"
+        }
+      ]
+    },
+    "minimum_benefit_sex": {
+      "source": "minimum_benefits_2006",
+      "heading": "",
+      "kind": "codes",
+      "inputs": [
+        "sex"
+      ],
+      "rows": [
+        {
+          "key": "men",
+          "label": "Men",
+          "codes": [
+            "male"
+          ]
+        },
+        {
+          "key": "women",
+          "label": "Women",
+          "codes": [
+            "female"
+          ]
+        }
+      ],
+      "unclassified": [
+        "unknown"
+      ],
+      "choices": [],
+      "quotes": [],
+      "gaps": [
+        {
+          "text": "Men and Women aren't defined beyond the labels.",
+          "line": 268,
+          "origin": "source"
+        },
+        {
+          "text": "People whose sex is unknown are in All only.",
+          "line": null,
+          "origin": "model"
+        }
+      ]
+    }
+  },
+  "choices": {
+    "education": {
+      "question": "Where do people with some college but no degree go?",
+      "options": {
+        "SC_IN_HS": {
+          "text": "Some college counts as High school graduate. The name shows where some-college years go and doesn't prove a degree.",
+          "bounds": [
+            [
+              null,
+              11
+            ],
+            [
+              12,
+              15
+            ],
+            [
+              16,
+              null
+            ]
+          ]
+        },
+        "SC_IN_COLLEGE": {
+          "text": "Some college counts as College graduate. The name shows where some-college years go and doesn't prove a degree.",
+          "bounds": [
+            [
+              null,
+              11
+            ],
+            [
+              12,
+              12
+            ],
+            [
+              13,
+              null
+            ]
+          ]
+        },
+        "DEGREE_REQUIRED": {
+          "text": "Only people with a degree are College graduates.",
+          "refused": "The model has years of school, not degrees."
+        }
+      }
+    },
+    "labor_force_year": {
+      "question": "What counts as a year in the labor force?",
+      "options": {
+        "LFE_POSITIVE_TOTAL_EARNINGS": {
+          "text": "A year with positive total earnings."
+        },
+        "LFE_POSITIVE_COVERED_EARNINGS": {
+          "text": "A year with positive earnings covered by Social Security."
+        },
+        "LFE_HOURS_OR_QUARTERS": {
+          "text": "A year with enough hours or quarters of work.",
+          "refused": "The model has no such data."
+        }
+      }
+    },
+    "missing_years": {
+      "question": "How are years with no observed earnings treated?",
+      "options": {
+        "BOUNDS": {
+          "text": "A person is classified only if the fewest and the most possible years fall in one band."
+        },
+        "OBSERVED_SHARE": {
+          "text": "The share of observed years that were worked is applied to every year."
+        }
+      }
+    },
+    "shared_earnings_measure": {
+      "question": "Which shared-earnings average is ranked?",
+      "options": {
+        "DM_BU_22_62_SHARED": {
+          "text": "The Boomers rule: the average over ages 22 to 62 of wage-indexed earnings, counting half the couple's total in married years and the person's own in other years."
+        },
+        "DM_OPENING_SHARED": {
+          "text": "The Boomers rule, cut off at the projection's opening year."
+        },
+        "DM_SOURCE_UNRESOLVED": {
+          "text": "The rule Figure 3 used.",
+          "refused": "The source doesn't state it."
+        }
+      }
+    },
+    "fifth_population": {
+      "question": "Among whom are the fifths cut?",
+      "options": {
+        "POOLED_REGISTERED_SAMPLE": {
+          "text": "Everyone in the registered sample together."
+        },
+        "WITHIN_BIRTH_COHORT": {
+          "text": "Each ten-year birth cohort separately."
+        }
+      }
+    }
+  },
+  "not_covered": [
+    {
+      "table": "Details Matter Figure 4. Benefit Reduction by Age, 2050",
+      "status": "unsupported",
+      "reason": "It's for 2050, outside the tests' years.",
+      "needs": "A new registration and a projection to 2050."
+    },
+    {
+      "table": "Details Matter Figure 5. Benefit Reduction by Lifetime Earnings, 2050",
+      "status": "unsupported",
+      "reason": "It's for 2050, outside the tests' years.",
+      "needs": "A new registration and a projection to 2050."
+    },
+    {
+      "table": "Details Matter Figure 6. Returns under Benefit Reduction Policy Options by Lifetime Earnings, 1965-72 Birth Cohort",
+      "status": "unsupported",
+      "reason": "No test computes a lifetime benefit-to-contribution ratio.",
+      "needs": "A new registration, and projected lifetime benefits and contributions."
+    },
+    {
+      "table": "Details Matter Figure 7. Returns under Revenue Enhancement Policy Options by Lifetime Earnings, 1965-72 Birth Cohort",
+      "status": "unsupported",
+      "reason": "No test computes a lifetime benefit-to-contribution ratio.",
+      "needs": "A new registration, and projected lifetime benefits and contributions."
+    },
+    {
+      "table": "Details Matter Figures 2 and 3, the PPI column",
+      "status": "unsupported",
+      "reason": "No test runs this policy.",
+      "needs": "A new registration of the policy."
+    },
+    {
+      "table": "Boomers Table 13. Median Replacement Rates at Age 67",
+      "status": "unsupported",
+      "reason": "No test computes replacement rates.",
+      "needs": "A new registration, and projected incomes."
+    },
+    {
+      "table": "Boomers Table 15. Median Replacement Rates at Age 67, Assuming 13 Percent Reduction in Social Security Benefits",
+      "status": "unsupported",
+      "reason": "No test computes replacement rates.",
+      "needs": "A new registration, and projected incomes."
+    },
+    {
+      "table": "Boomers Tables 19 and 21, births 1926-35, 1946-55 and 1956-65",
+      "status": "unsupported",
+      "reason": "The test holds births 1936-45 only.",
+      "needs": "A new registration with the other cohorts."
+    },
+    {
+      "table": "Boomers Table 1. Projected Characteristics of Individuals at Age 67",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Table 2. Mean Household Wealth of Individuals at Age 67 (in thousands, $2003)",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Table 3. Median Household Wealth of Individuals at Age 67 (in thousands, $2003)",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Table 8. Mean Household Income at Age 67 (in thousands, $2003)",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Table 9. Median Household Income at Age 67 (in thousands, $2003)",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Table 20. Composition of Population in Poverty (Using Adjusted Poverty Rates) at Age 67",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Table 22. Percent with Income at Age 67 Less than 200 Percent of the Federal Poverty Line",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Table 23. Percent with Per Capita Income at Age 67 Less than 45 Percent of the National Average Wage",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 2. Projected Characteristics of Individuals at Age 67, by Gender and Marital Status",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 3. Mean Household Wealth at Age 67, by Gender and Marital Status (in thousands, $2003)",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 4. Median Household Wealth at Age 67, by Gender and Marital Status (in thousands, $2003)",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 10. Mean Household Income at Age 67, by Gender and Marital Status (in thousands, $2003)",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 11. Median Household Income at Age 67, by Gender and Marital Status (in thousands, $2003)",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 17. Adjusted Poverty Rates at Age 67, by Gender and Marital Status",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 18. Percent with Per Capita Income at Age 67 Less than 45 Percent of the National Average Wage, by Gender and Marital Status",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Table 14. Distribution of Replacement Rates at Age 67",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Table 16. Sensitivity Analysis of Replacement Rates at Age 67, by Income Source",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Table 17. Sensitivity Analysis of Replacement Rates at Age 67 by Denominator",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 5. Percent with Wealth Source at Age 67, by Gender and Marital Status",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 6. Mean Household Wealth at Age 67, by Source, Gender, and Marital Status (in thousands, $2003)",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 7. Share of Mean Household Wealth at Age 67, by Source, Gender, and Marital Status",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 8. Mean Household Wealth of the Median 10% of Wealth Holders at Age 67, by Source, Gender, and Marital Status (in thousands, $2003)",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 9. Share of Mean Household Wealth of the Median 10% of Weath Holders at Age 67, by Source, Gender, and Marital Status",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 12. Percent with Income Source at Age 67, by Gender and Marital Status",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 13. Mean Household Income at Age 67, by Source, Gender, and Marital Status (in thousands, $2003)",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 14. Share of Mean Household Income at Age 67, by Source, Gender, and Marital Status",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 15. Mean Household Income of the Median 10% of Income Recipients, by Source, Gender and Martial Status",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Boomers Appendix Table 16. Share of Mean Household Income of the Median 10% of Income Recipients, by Source, Gender, and Marital Status",
+      "status": "baseline_supplement",
+      "reason": "It's a baseline table, with no reform to compare.",
+      "needs": "A new registration, and projected incomes or wealth where the outcome uses them."
+    },
+    {
+      "table": "Minimum Benefits Table 6, the 2050 block and the N column",
+      "status": "unsupported",
+      "reason": "The test holds one year, and no test compares the N column.",
+      "needs": "A new registration, and a projection to 2050."
+    },
+    {
+      "table": "Minimum Benefits Table 7. Share of OASDI Benefits Received by Different Groups at Age 62 and Older under Four Alternative Minimum Benefit Specifications, 2050",
+      "status": "unsupported",
+      "reason": "No test computes shares of total benefits in 2050.",
+      "needs": "A new registration, and projected payments."
+    },
+    {
+      "table": "Minimum Benefits Table 8. Share of OASDI Benefits Received by Different Groups at Age 62 and Older under Wage-Indexed Standard Minimum Benefit Specification and Three Alternatives, 2050",
+      "status": "unsupported",
+      "reason": "No test computes shares of total benefits in 2050.",
+      "needs": "A new registration, and projected payments."
+    },
+    {
+      "table": "Minimum Benefits Table 9. Share and Number of Social Security Beneficiaries in Poverty under the Options at Age 62 and Older, 2050",
+      "status": "unsupported",
+      "reason": "It isn't split by group.",
+      "needs": "A new registration."
+    },
+    {
+      "table": "Minimum Benefits Table 10. Time Paths of the Alternatives: Expenditures as a Percentage of Current Law Benefits under Each of the Options, 2010 to 2050",
+      "status": "unsupported",
+      "reason": "It isn't split by group.",
+      "needs": "A new registration."
+    },
+    {
+      "table": "Urban Brief 11 Table 1",
+      "status": "unsupported",
+      "reason": "It needs projected poverty in 2025 and 2050.",
+      "needs": "A new registration, and projected incomes."
+    },
+    {
+      "table": "Actuaries' Note 162",
+      "status": "withheld",
+      "reason": "The people who build this register may not open the source.",
+      "needs": "A decision to open it."
+    }
+  ]
+}

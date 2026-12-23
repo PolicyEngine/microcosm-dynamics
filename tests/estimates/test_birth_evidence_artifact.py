@@ -166,6 +166,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/ss/statutory_delayed_credit.py"),
         Path("src/populace_dynamics/starting_stock/__init__.py"),
         Path("src/populace_dynamics/starting_stock/_numbers.py"),
+        Path("src/populace_dynamics/starting_stock/assembly.py"),
         Path("src/populace_dynamics/starting_stock/claim_age.py"),
         Path("src/populace_dynamics/starting_stock/limits.py"),
         Path("src/populace_dynamics/starting_stock/pia.py"),
@@ -217,6 +218,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/track_b/ret_ledger.py"),
         Path("src/populace_dynamics/track_b/arf.py"),
         Path("src/populace_dynamics/track_b/recompute.py"),
+        Path("src/populace_dynamics/track_b/cpi_1999_payment.py"),
         Path("src/populace_dynamics/track_b/b2.py"),
         Path("src/populace_dynamics/track_b/holdout_registry.py"),
         Path("src/populace_dynamics/engine/forward_earnings_s1_v1.py"),
@@ -287,8 +289,10 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/estimates/lifetime_measures.py"),
         Path("src/populace_dynamics/group_breakdowns/__init__.py"),
         Path("src/populace_dynamics/group_breakdowns/common.py"),
+        Path("src/populace_dynamics/group_breakdowns/compared_tables.py"),
         Path("src/populace_dynamics/group_breakdowns/cola.py"),
         Path("src/populace_dynamics/group_breakdowns/fra68.py"),
+        Path("src/populace_dynamics/group_breakdowns/source_groups.py"),
         Path("src/populace_dynamics/group_breakdowns/uniform_cut.py"),
         Path("src/populace_dynamics/group_breakdowns/min_benefit.py"),
         Path("src/populace_dynamics/mortality_ses/__init__.py"),
@@ -345,6 +349,11 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/income_resources/pension_cola.py"),
         Path("src/populace_dynamics/income_resources/retirement_resources.py"),
         Path("src/populace_dynamics/income_resources/retirement_rules.py"),
+        Path("src/populace_dynamics/data/psid_income_items.py"),
+        Path("src/populace_dynamics/data/psid_income_items_registry.py"),
+        Path("src/populace_dynamics/data/psid_job_crosswalk.py"),
+        Path("src/populace_dynamics/data/psid_job_crosswalk_evidence.py"),
+        Path("src/populace_dynamics/data/psid_job_crosswalk_registry.py"),
     )
     assert reducer.POST_REVIEW_SHARED_SOURCE_BLOBS == {
         Path(
@@ -466,6 +475,9 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "populace_dynamics.data.psid_covered_earnings_registry",
         "populace_dynamics.data.psid_job_context",
         "populace_dynamics.data.psid_job_context_registry",
+        "populace_dynamics.data.psid_job_crosswalk",
+        "populace_dynamics.data.psid_job_crosswalk_evidence",
+        "populace_dynamics.data.psid_job_crosswalk_registry",
         "populace_dynamics.data.psid_missing_reason_authority",
         "populace_dynamics.data.psid_questionnaire_inventory",
     }
@@ -486,6 +498,7 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
         "populace_dynamics.track_b.ret_ledger",
         "populace_dynamics.track_b.arf",
         "populace_dynamics.track_b.recompute",
+        "populace_dynamics.track_b.cpi_1999_payment",
         "populace_dynamics.track_b.b2",
         "populace_dynamics.track_b.holdout_registry",
         "populace_dynamics.engine.forward_earnings_s1_v1",
@@ -638,6 +651,7 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
     starting_stock_modules = {
         "populace_dynamics.starting_stock",
         "populace_dynamics.starting_stock._numbers",
+        "populace_dynamics.starting_stock.assembly",
         "populace_dynamics.starting_stock.claim_age",
         "populace_dynamics.starting_stock.limits",
         "populace_dynamics.starting_stock.pia",
@@ -650,6 +664,8 @@ def test_post_review_exclusions_are_unreachable_from_birth_evidence():
     income_wealth_modules = {
         "populace_dynamics.data.psid_income_wealth",
         "populace_dynamics.data.psid_income_wealth_registry",
+        "populace_dynamics.data.psid_income_items",
+        "populace_dynamics.data.psid_income_items_registry",
     }
     assert income_wealth_modules.issubset(module_paths)
     assert income_wealth_modules.isdisjoint(reachable), (
