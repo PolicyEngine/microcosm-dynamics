@@ -2,20 +2,24 @@
 
 The recorded run binds the engine executable, exact step, generator and
 generated cases, including the separate zero-wage run. Each saved verdict
-must agree with the encoder's stdout. Invented subprocess results exercise
-the verdict checks and failure minimisation without starting the engine.
+must agree with the encoder's stdout. Invented Git and encoder replies
+exercise the command, the files it reads, the verdict checks and failure
+minimisation without starting the engine.
 """
 
+import hashlib
 import json
 import os
 import runpy
 import subprocess
 import sys
+import time
 from dataclasses import replace
+from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from types import ModuleType
+from tempfile import TemporaryDirectory, gettempdir
+from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -72,6 +76,14 @@ def recorded_run(recorded, name):
     return run
 
 
+def check_toolchain_note(note):
+    assert (
+        f"The pinned engine {PINNED_ENGINE_COMMIT} comes after the engine "
+        f"commit {RULESPEC_TOOLCHAIN_ENGINE_COMMIT} "
+    ) in note
+    assert "diagnostic" in note
+
+
 def test_recorded_real_engine_differential_matches_current_inputs():
     recorded = json.loads(ARTIFACT_PATH.read_text())
     assert recorded["rulespec_module_sha256"] == sha256(pinned_module_bytes())
@@ -83,6 +95,7 @@ def test_recorded_real_engine_differential_matches_current_inputs():
     assert recorded["generated_test_sha256"] == sha256(generated_test_bytes())
     assert recorded["generated_case_count"] == len(generated_cases())
     assert recorded["random_case_count"] == RANDOM_CASE_COUNT >= 200
+    assert recorded["random_seed"] == differential.RANDOM_SEED
     assert recorded["engine_commit"] == PINNED_ENGINE_COMMIT
     assert recorded["engine_executable"] == ENGINE_NAME
     assert recorded["engine_sha256"] == differential.PINNED_ENGINE_SHA256
@@ -92,10 +105,7 @@ def test_recorded_real_engine_differential_matches_current_inputs():
         recorded["rulespec_toolchain_engine_commit"]
         == RULESPEC_TOOLCHAIN_ENGINE_COMMIT
     )
-    assert "comes after" in recorded["toolchain_note"]
-    assert "diagnostic" in recorded["toolchain_note"]
-    assert recorded["engine_commit"] in recorded["toolchain_note"]
-    assert RULESPEC_TOOLCHAIN_ENGINE_COMMIT in recorded["toolchain_note"]
+    check_toolchain_note(recorded["toolchain_note"])
     assert recorded["credential_environment_removed"] is True
     assert recorded["schema_version"] == 2
     arguments = recorded["encoder_arguments"]
@@ -122,8 +132,8 @@ def test_recorded_negative_control_reports_real_engine_value():
         generated_test_bytes((first,), corrupt_first=True)
     )
     assert negative["case_name"] == first.name
-    assert negative["expected_engine_output"] == first.expected()
-    assert negative["corrupted_expected_output"] == first.expected() + 12
+    assert negative["expected_engine_output"] == first.expected() == 1320
+    assert negative["corrupted_expected_output"] == 1332
     assert negative["engine_value_reported"] is True
     assert control_passed(negative, first)
 
@@ -298,6 +308,10 @@ INVENTED_MISMATCH = {
 }
 
 
+def without(status, field):
+    return {name: value for name, value in status.items() if name != field}
+
+
 def invented_pass(cases):
     return {
         "success": True,
@@ -333,19 +347,24 @@ INVENTED_DIFFERENCE = dict(
 )
 
 
+INVENTED_WRONG_FAILURE = dict(INVENTED_FAILURE, failures=[INVENTED_UNRELATED])
+INVENTED_WARNING = "INVENTED warning\n"
+
+
 def invented_process(code, status):
     return subprocess.CompletedProcess(
-        ["INVENTED"], code, json.dumps(status), ""
+        ["INVENTED"], code, json.dumps(status), INVENTED_WARNING
     )
 
 
 def invented_result(code, status):
-    with patch.object(
-        subprocess, "run", return_value=invented_process(code, status)
-    ):
-        return differential._run_cases(
-            ["INVENTED_encode"], Path("."), {}, float("inf")
-        )
+    """Write out the record that such a process should leave."""
+    return {
+        "return_code": code,
+        "stdout": json.dumps(status),
+        "stderr": INVENTED_WARNING,
+        "json": status,
+    }
 
 
 @pytest.fixture
@@ -362,6 +381,8 @@ def make_invented_environment(tmp_path):
     return {
         "AXIOM_ENCODE_BIN": str(encode),
         "AXIOM_RULES_ENGINE_BIN_DIR": str(directory),
+        "INVENTED_API_KEY": "INVENTED_SECRET",
+        "PATH": "/INVENTED/other",
     }
 
 
@@ -384,7 +405,7 @@ def test_invented_engine_executable_refuses(invented_environment, problem):
 def test_engine_outside_a_release_folder_refuses(
     invented_environment, tmp_path, folder
 ):
-    """The encoder would run the checkout's release build instead."""
+    """The encoder prefers target/release when that build exists."""
     directory = tmp_path / "INVENTED_other" / folder
     directory.mkdir(parents=True)
     engine = directory / ENGINE_NAME
@@ -395,11 +416,14 @@ def test_engine_outside_a_release_folder_refuses(
         executable_paths(invented_environment)
 
 
+INVENTED_ENGINE = b"INVENTED engine"
+
+
 def invented_engine(invented_environment, root):
     engine = (
         Path(invented_environment["AXIOM_RULES_ENGINE_BIN_DIR"]) / ENGINE_NAME
     )
-    engine.write_bytes(b"INVENTED engine")
+    engine.write_bytes(INVENTED_ENGINE)
     engine.chmod(0o700)
     (root / differential.MODULE_NAME).write_bytes(pinned_module_bytes())
     return engine
@@ -510,63 +534,255 @@ def test_invented_stale_bytecode_never_supplies_the_step(monkeypatch):
     assert case.expected() == 1224
 
 
-@pytest.mark.parametrize("success,counted", [(True, 2), (False, 2), (True, 1)])
+INVENTED_ENCODE_COMMIT = "a" * 40
+
+
+def invented_machine(root, environment, replies):
+    """Answer Git and the encoder, and note what each encoder run reads.
+
+    Each expected folder, command and variable is built here from the
+    invented paths. The files are read during the run, because the script
+    rewrites the cases between runs and deletes the tree at the end.
+    """
+    root = root.resolve()
+    checkout = root / "INVENTED_engine"
+    release = str(checkout / "target/release")
+    git = {
+        ("git", "-C", folder, "rev-parse", "HEAD"): commit
+        for folder, commit in (
+            (release, PINNED_ENGINE_COMMIT),
+            (str(root), INVENTED_ENCODE_COMMIT),
+        )
+    }
+    encoder = [
+        str(root / "INVENTED_encode"),
+        "test",
+        "--json",
+        "--root",
+        "rulespec-us/us",
+        "--axiom-rules-engine-path",
+        str(checkout),
+        "statutes/42/1382f/a.test.yaml",
+    ]
+    variables = {
+        "AXIOM_ENCODE_BIN": environment["AXIOM_ENCODE_BIN"],
+        "AXIOM_RULES_ENGINE_BIN_DIR": release,
+        "PATH": release + os.pathsep + "/INVENTED/other",
+    }
+    replies = iter(replies)
+    noted = []
+
+    def invented_run(command, *, env, timeout=None, cwd=None, **kwargs):
+        assert env == variables
+        if tuple(command) in git:
+            # A hung Git lookup must not hold up the run.
+            assert timeout == 20
+            return subprocess.CompletedProcess(
+                command, 0, git[tuple(command)] + "\n", ""
+            )
+        assert command == encoder
+        # The encoder refuses a scratch tree inside another repository.
+        assert cwd.resolve().parent == Path(gettempdir()).resolve()
+        folder = cwd / "rulespec-us/us/statutes/42/1382f"
+        assert (folder / "a.yaml").read_bytes() == pinned_module_bytes()
+        noted.append(
+            SimpleNamespace(
+                cases=(folder / "a.test.yaml").read_bytes(),
+                scratch=cwd,
+                timeout=timeout,
+            )
+        )
+        return next(replies)
+
+    return encoder, noted, invented_run
+
+
+@pytest.mark.parametrize(
+    "success,counted,reported",
+    [(True, 2, True), (False, 2, True), (True, 1, True), (True, 2, False)],
+)
 def test_invented_engine_identity_binds_the_run(
-    invented_environment, tmp_path, monkeypatch, success, counted
+    invented_environment, tmp_path, monkeypatch, success, counted, reported
 ):
+    """The saved record names what ran, what it read and what it answered."""
     engine = invented_engine(invented_environment, tmp_path).resolve()
     monkeypatch.chdir(tmp_path)
     cases = generated_cases()[:2]
     monkeypatch.setattr(differential, "generated_cases", lambda: cases)
     monkeypatch.setattr(
-        differential,
-        "PINNED_ENGINE_SHA256",
-        sha256(engine.read_bytes()),
-        raising=False,
+        differential, "PINNED_ENGINE_SHA256", sha256(INVENTED_ENGINE)
     )
     invented_environment["AXIOM_RULES_ENGINE_BIN_DIR"] = str(
         engine.parent.relative_to(tmp_path.resolve())
     )
+    corpus = dict(invented_pass(counted), success=success)
+    control = INVENTED_FAILURE if reported else INVENTED_WRONG_FAILURE
+    difference = INVENTED_DIFFERENCE if reported else INVENTED_WRONG_FAILURE
     replies = [
-        subprocess.CompletedProcess(["git"], 0, PINNED_ENGINE_COMMIT, ""),
-        subprocess.CompletedProcess(["git"], 0, "a" * 40, ""),
-        invented_process(0, dict(invented_pass(counted), success=success)),
-        invented_process(1, INVENTED_FAILURE),
-        invented_process(1, INVENTED_DIFFERENCE),
+        invented_process(0, corpus),
+        invented_process(1, control),
+        invented_process(1, difference),
     ]
+    written = [
+        generated_test_bytes(cases),
+        generated_test_bytes(cases[:1], corrupt_first=True),
+        generated_test_bytes((differential.zero_wage_case(),)),
+    ]
+    digests = [sha256(data) for data in written]
     passed = success and counted == len(cases)
     if not passed:
         replies.extend([invented_process(0, INVENTED_PASS)] * 2)
-    with patch.object(subprocess, "run", side_effect=replies) as run:
+        written.extend(generated_test_bytes((case,)) for case in cases)
+    encoder, noted, invented_run = invented_machine(
+        tmp_path, invented_environment, replies
+    )
+    began = datetime.now(timezone.utc)
+    with patch.object(subprocess, "run", side_effect=invented_run):
         record = differential.run_differential(
             capture_root=tmp_path, environ=invented_environment
         )
-    assert ("disagreement" in record) == (not passed)
-    checkout = Path(record["encoder_arguments"][5])
-    assert checkout / "target/release" / ENGINE_NAME == engine
-    for (command,), kwargs in run.call_args_list[2:]:
-        assert command[1:] == record["encoder_arguments"]
-        # The encoder refuses a scratch tree inside another repository.
-        scratch = kwargs["cwd"].resolve()
-        assert differential.REPOSITORY_ROOT not in scratch.parents
-        env = kwargs["env"]
-        assert env["PATH"].split(os.pathsep)[0] == str(engine.parent)
-        assert env["AXIOM_RULES_ENGINE_BIN_DIR"] == str(engine.parent)
-    assert record["parameters_sha256"] == sha256(PARAMETERS_PATH.read_bytes())
-    assert record["engine_sha256"] == sha256(engine.read_bytes())
-    assert record["engine_executable"] == engine.name
-    assert record["engine_commit"] == PINNED_ENGINE_COMMIT
-    assert PINNED_ENGINE_COMMIT in record["toolchain_note"]
-    assert record["negative_control_result"]["engine_value_reported"] is True
+    assert [run.cases for run in noted] == written
+    assert not any(run.scratch.exists() for run in noted)
+    saved = json.loads((tmp_path / ARTIFACT_PATH.name).read_text())
+    assert saved == record
+    generated = datetime.fromisoformat(saved.pop("generated_utc"))
+    assert began <= generated <= datetime.now(timezone.utc)
+    check_toolchain_note(saved.pop("toolchain_note"))
+    if not passed:
+        # Neither half failed, so the whole corpus stays the witness.
+        assert "neither half" in saved["disagreement"].pop("method")
+        assert saved.pop("disagreement") == {
+            "corpus_yaml": written[0].decode(),
+            "encoder_result": invented_result(0, corpus),
+        }
+    expected = {
+        "schema_version": 2,
+        "rulespec_us_commit": RULESPEC_COMMIT,
+        "rulespec_module_sha256": MODULE_SHA256,
+        "parameters_sha256": sha256(PARAMETERS_PATH.read_bytes()),
+        "generator_sha256": sha256(SCRIPT_PATH.read_bytes()),
+        "generated_test_sha256": digests[0],
+        "generated_case_count": 2,
+        "random_seed": differential.RANDOM_SEED,
+        "random_case_count": RANDOM_CASE_COUNT,
+        "engine_commit": PINNED_ENGINE_COMMIT,
+        "engine_executable": "axiom-rules-engine",
+        "engine_sha256": sha256(INVENTED_ENGINE),
+        "axiom_encode_commit": INVENTED_ENCODE_COMMIT,
+        "rulespec_toolchain_engine_commit": RULESPEC_TOOLCHAIN_ENGINE_COMMIT,
+        "credential_environment_removed": True,
+        "encoder_arguments": encoder[1:],
+        "corpus_result": invented_result(0, corpus),
+        "negative_control_result": {
+            **invented_result(1, control),
+            "case_name": "INVENTED_carryover",
+            "generated_test_sha256": digests[1],
+            "corrupted_expected_output": 1332,
+            "expected_engine_output": 1320,
+            "engine_value_reported": reported,
+        },
+        "documented_difference_result": {
+            **invented_result(1, difference),
+            "case_name": "INVENTED_zero_wage_positive_cpi",
+            "generated_test_sha256": digests[2],
+            "ssi1_expected_output": 1200,
+            "expected_engine_output": 1224,
+            "engine_value_reported": reported,
+        },
+    }
+    # Python counts 1 == True, so compare the JSON text.
+    assert json.dumps(saved, sort_keys=True) == json.dumps(
+        expected, sort_keys=True
+    )
+
+
+def test_invented_timeout_keeps_all_three_runs(
+    invented_environment, tmp_path, monkeypatch
+):
+    """The encoder runs share nine minutes, and bisection can use them up."""
+    invented_engine(invented_environment, tmp_path)
+    monkeypatch.setattr(
+        differential, "PINNED_ENGINE_SHA256", sha256(INVENTED_ENGINE)
+    )
+    clock = [1000]
+    monkeypatch.setattr(
+        differential, "time", SimpleNamespace(monotonic=lambda: clock[0])
+    )
+
+    def slow_replies():
+        for status in (
+            INVENTED_WRONG_FAILURE,
+            INVENTED_FAILURE,
+            INVENTED_DIFFERENCE,
+        ):
+            clock[0] += 180
+            yield invented_process(1, status)
+
+    _, noted, invented_run = invented_machine(
+        tmp_path, invented_environment, slow_replies()
+    )
+    with patch.object(subprocess, "run", side_effect=invented_run):
+        with pytest.raises(TimeoutError, match="nine-minute"):
+            differential.run_differential(
+                capture_root=tmp_path, environ=invented_environment
+            )
+    assert [run.timeout for run in noted] == [540, 360, 180]
+    saved = json.loads((tmp_path / ARTIFACT_PATH.name).read_text())
+    assert saved["corpus_result"]["json"] == INVENTED_WRONG_FAILURE
+    assert saved["negative_control_result"]["engine_value_reported"] is True
+    assert (
+        saved["documented_difference_result"]["engine_value_reported"] is True
+    )
+    assert "disagreement" not in saved
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_commit_is_git_reply_or_an_error(tmp_path, code):
+    """A real process prints an invented commit, then succeeds or fails."""
+    git = tmp_path / "git"
+    git.write_text(f"#!/bin/sh\necho INVENTED_commit\nexit {code}\n")
+    git.chmod(0o700)
+    env = {"PATH": str(tmp_path)}
+    if code:
+        with pytest.raises(subprocess.CalledProcessError):
+            differential._commit(tmp_path, env)
+    else:
+        assert differential._commit(tmp_path, env) == "INVENTED_commit"
+
+
+@pytest.mark.parametrize(
+    "text,parsed", [('{"cases": 1}', {"cases": 1}), ("INVENTED crash", None)]
+)
+def test_encoder_reply_is_recorded_as_printed(tmp_path, text, parsed):
+    """A real process shows which folder, variables and streams it gets."""
+    program = 'pwd -P >&2; echo "$INVENTED_TEXT"; exit 3'
+    record = differential._run_cases(
+        ["/bin/sh", "-c", program],
+        tmp_path,
+        {"INVENTED_TEXT": text},
+        time.monotonic() + 60,
+    )
+    assert record == {
+        "return_code": 3,
+        "stdout": text + "\n",
+        "stderr": f"{tmp_path.resolve()}\n",
+        "json": parsed,
+    }
 
 
 @pytest.mark.parametrize(
     "code,status",
     [
         (1, INVENTED_PASS),
+        (2, INVENTED_PASS),
+        (-9, INVENTED_PASS),
         (0, None),
         (0, {}),
-        (0, {"success": True, "test_files": 1, "cases": 1}),
+        (0, without(INVENTED_PASS, "success")),
+        (0, without(INVENTED_PASS, "test_files")),
+        (0, without(INVENTED_PASS, "cases")),
+        (0, without(INVENTED_PASS, "compiled_programs")),
+        (0, without(INVENTED_PASS, "failures")),
         (0, dict(INVENTED_PASS, success=False)),
         (0, dict(INVENTED_PASS, success=1)),
         (0, dict(INVENTED_PASS, failures="")),
@@ -574,6 +790,9 @@ def test_invented_engine_identity_binds_the_run(
         (0, dict(INVENTED_PASS, test_files=2)),
         (0, dict(INVENTED_PASS, test_files=True)),
         (0, dict(INVENTED_PASS, cases=True)),
+        (0, dict(INVENTED_PASS, compiled_programs=0)),
+        (0, dict(INVENTED_PASS, compiled_programs=2)),
+        (0, dict(INVENTED_PASS, compiled_programs=True)),
     ],
 )
 def test_invented_positive_requires_clean_pass(code, status):
@@ -594,6 +813,8 @@ def test_invented_positive_requires_every_written_case(counted, written):
     [
         (None, INVENTED_FAILURE),
         (0, INVENTED_FAILURE),
+        (2, INVENTED_FAILURE),
+        (-9, INVENTED_FAILURE),
         (1, None),
         (1, {}),
         (1, dict(INVENTED_FAILURE, success=True)),
@@ -607,6 +828,9 @@ def test_invented_positive_requires_every_written_case(counted, written):
         (1, dict(INVENTED_FAILURE, cases=0)),
         (1, dict(INVENTED_FAILURE, cases=2)),
         (1, dict(INVENTED_FAILURE, cases=True)),
+        (1, dict(INVENTED_FAILURE, compiled_programs=0)),
+        (1, dict(INVENTED_FAILURE, compiled_programs=True)),
+        (1, dict(INVENTED_FAILURE, root="/INVENTED/elsewhere")),
     ],
 )
 def test_invented_control_requires_specific_failure(code, status):
@@ -679,38 +903,29 @@ def test_invented_difference_requires_exact_mismatch(reported):
         )
 
 
-def test_invented_zero_wage_run(invented_environment, tmp_path):
-    engine = invented_engine(invented_environment, tmp_path)
-    attempted = []
-    replies = iter(
-        [
-            invented_process(0, invented_pass(len(generated_cases()))),
-            invented_process(1, INVENTED_FAILURE),
-            invented_process(1, INVENTED_DIFFERENCE),
-        ]
-    )
+class InventedDigest:
+    """Give the invented engine the pinned build's digest, and no other."""
 
-    def invented_run(*args, cwd, **kwargs):
-        attempted.append((cwd / TEST_RELATIVE_PATH).read_bytes())
-        return next(replies)
+    real = staticmethod(hashlib.sha256)
 
-    with (
-        patch.object(
-            differential,
-            "PINNED_ENGINE_SHA256",
-            sha256(engine.read_bytes()),
-            create=True,
-        ),
-        patch.object(
-            differential, "_commit", return_value=PINNED_ENGINE_COMMIT
-        ),
-        patch.object(subprocess, "run", side_effect=invented_run),
-    ):
-        record = differential.run_differential(
-            capture_root=tmp_path, environ=invented_environment
-        )
-    assert len(attempted) == 3
-    case = differential.zero_wage_case()
+    def __init__(self, data=b""):
+        self.data = data
+
+    def update(self, block):
+        self.data += block
+
+    def hexdigest(self):
+        if self.data == INVENTED_ENGINE:
+            return differential.PINNED_ENGINE_SHA256
+        return self.real(self.data).hexdigest()
+
+
+@pytest.mark.parametrize("passed", [True, False])
+def test_invented_command_line_run(
+    invented_environment, tmp_path, monkeypatch, passed
+):
+    """Start the script as the shell does, and read each file it writes."""
+    invented_engine(invented_environment, tmp_path)
     reference = differential.InventedCase(
         "INVENTED_zero_wage_positive_cpi",
         "generic",
@@ -719,11 +934,40 @@ def test_invented_zero_wage_run(invented_environment, tmp_path):
         differential.COLABasis.WAGE,
         Fraction(2),
     )
-    assert case == reference
-    assert case.expected() == reference.expected() == 1200
-    assert attempted[2] == generated_test_bytes((reference,))
+    assert differential.zero_wage_case() == reference
+    assert reference.expected() == 1200
+    difference = INVENTED_DIFFERENCE if passed else INVENTED_FAILURE
+    _, noted, invented_run = invented_machine(
+        tmp_path,
+        invented_environment,
+        [
+            invented_process(0, invented_pass(251)),
+            invented_process(1, INVENTED_FAILURE),
+            invented_process(1, difference),
+        ],
+    )
+    name = differential.statutory_step.__module__
+    monkeypatch.setitem(sys.modules, name, sys.modules[name])
+    monkeypatch.setattr(hashlib, "sha256", InventedDigest)
+    monkeypatch.setattr(
+        sys, "argv", ["INVENTED", "--capture-root", str(tmp_path)]
+    )
+    with (
+        patch.dict(os.environ, invented_environment, clear=True),
+        patch.object(subprocess, "run", side_effect=invented_run),
+        pytest.raises(SystemExit) as stopped,
+    ):
+        runpy.run_path(str(SCRIPT_PATH), run_name="__main__")
+    assert stopped.value.code == (0 if passed else 1)
+    assert [run.cases for run in noted] == [
+        generated_test_bytes(),
+        generated_test_bytes(generated_cases()[:1], corrupt_first=True),
+        generated_test_bytes((reference,)),
+    ]
+    saved = json.loads((tmp_path / ARTIFACT_PATH.name).read_text())
     assert (
-        record["documented_difference_result"]["engine_value_reported"] is True
+        saved["documented_difference_result"]["engine_value_reported"]
+        is passed
     )
 
 
@@ -744,13 +988,13 @@ def test_invented_case_refuses_the_installed_basis(basis):
 @pytest.mark.parametrize(
     "invalid", [None, "positive", "count", "control", "difference"]
 )
-def test_invented_cli_rejects_invalid_verdicts(invalid, monkeypatch):
-    written = len(generated_cases())
+def test_invented_cli_rejects_invalid_verdicts(invalid, monkeypatch, capsys):
+    written = 251
     status = invented_pass(written - 1 if invalid == "count" else written)
     positive = invented_result(0, {} if invalid == "positive" else status)
     failure = INVENTED_FAILURE
     if invalid == "control":
-        failure = dict(failure, failures=[INVENTED_UNRELATED])
+        failure = INVENTED_WRONG_FAILURE
     negative = invented_result(1, failure)
     negative["engine_value_reported"] = True
     difference = invented_result(
@@ -764,20 +1008,49 @@ def test_invented_cli_rejects_invalid_verdicts(invalid, monkeypatch):
         "negative_control_result": negative,
     }
     monkeypatch.setattr(sys, "argv", ["INVENTED"])
-    with patch.object(differential, "run_differential", return_value=artifact):
+    with patch.object(
+        differential, "run_differential", return_value=artifact
+    ) as run:
         assert differential.main() == (0 if invalid is None else 1)
+    run.assert_called_once_with(capture_root=ARTIFACT_PATH.parent)
+    assert json.loads(capsys.readouterr().out) == {
+        "generated_case_count": written,
+        "positive_passed": invalid not in ("positive", "count"),
+        "negative_control_passed": invalid != "control",
+        "documented_difference_passed": invalid != "difference",
+    }
 
 
-def invented_bisection(tree, cases, full_result, failing_half=None):
+@pytest.mark.parametrize(
+    "error",
+    [
+        subprocess.CalledProcessError(128, ["INVENTED"]),
+        subprocess.TimeoutExpired(["INVENTED"], 20),
+        TimeoutError("INVENTED"),
+    ],
+)
+def test_invented_cli_reports_an_unfinished_run(error, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["INVENTED"])
+    with patch.object(differential, "run_differential", side_effect=error):
+        with pytest.raises(SystemExit) as stopped:
+            differential.main()
+    assert stopped.value.code == 2
+    printed = capsys.readouterr()
+    assert printed.out == "" and str(error) in printed.err
+
+
+def invented_bisection(tree, cases, full_result, answers):
+    """Bisect with an encoder that passes any file not in ``answers``."""
     path = tree / TEST_RELATIVE_PATH
     path.parent.mkdir(parents=True)
     attempted = []
 
     def invented_run(*args, **kwargs):
         attempted.append(path.read_bytes())
-        if attempted[-1] == failing_half:
-            return invented_process(0, INVENTED_FAILURE)
-        return invented_process(0, INVENTED_PASS)
+        written = len(yaml.safe_load(attempted[-1]))
+        return invented_process(
+            *answers.get(attempted[-1], (0, invented_pass(written)))
+        )
 
     with patch.object(subprocess, "run", side_effect=invented_run):
         result = differential._minimise_disagreement(
@@ -794,25 +1067,103 @@ def invented_bisection(tree, cases, full_result, failing_half=None):
 def test_invented_bisection_keeps_full_failure(tmp_path):
     cases = generated_cases()[:2]
     full = invented_result(1, dict(INVENTED_FAILURE, cases=2))
-    result, attempted = invented_bisection(tmp_path, cases, full)
+    result, attempted = invented_bisection(tmp_path, cases, full, {})
     assert attempted == [generated_test_bytes((case,)) for case in cases]
     assert result["corpus_yaml"] == generated_test_bytes(cases).decode()
     assert result["encoder_result"] == full
     assert "minimised_case_yaml" not in result
 
 
-def test_invented_bisection_verifies_the_right_half(tmp_path):
-    cases = tuple(reversed(generated_cases()[:2]))
-    full = invented_result(1, dict(INVENTED_FAILURE, cases=2))
-    right = generated_test_bytes(cases[1:])
-    result, attempted = invented_bisection(tmp_path, cases, full, right)
-    assert attempted[:2] == [generated_test_bytes(cases[:1]), right]
+@pytest.mark.parametrize("position", range(4))
+def test_invented_bisection_finds_the_failing_case(tmp_path, position):
+    cases = generated_cases()[:4]
+    full = invented_result(1, dict(INVENTED_FAILURE, cases=4))
+    halves = [generated_test_bytes(half) for half in (cases[:2], cases[2:])]
+    singles = [generated_test_bytes((case,)) for case in cases]
+    side = position // 2
+    result, attempted = invented_bisection(
+        tmp_path,
+        cases,
+        full,
+        {
+            halves[side]: (1, dict(INVENTED_FAILURE, cases=2)),
+            singles[position]: (1, INVENTED_FAILURE),
+        },
+    )
+    tried = halves[: side + 1] + singles[2 * side : position + 1]
+    assert attempted[: len(tried)] == tried
     assert (
         result["original_case_yaml"]
         == result["minimised_case_yaml"]
-        == right.decode()
+        == singles[position].decode()
     )
-    assert result["encoder_result"] == invented_result(0, INVENTED_FAILURE)
+    assert result["encoder_result"] == invented_result(1, INVENTED_FAILURE)
+
+
+def test_invented_bisection_counts_every_case_in_a_half(tmp_path):
+    """Two passing cases clear the left pair. One doesn't clear the right."""
+    cases = generated_cases()[:4]
+    full = invented_result(1, dict(INVENTED_FAILURE, cases=4))
+    right = generated_test_bytes(cases[2:])
+    result, attempted = invented_bisection(
+        tmp_path, cases, full, {right: (0, invented_pass(1))}
+    )
+    assert attempted == [
+        generated_test_bytes(cases[:2]),
+        right,
+        generated_test_bytes(cases[2:3]),
+        generated_test_bytes(cases[3:]),
+    ]
+    assert result["corpus_yaml"] == right.decode()
+    assert result["encoder_result"] == invented_result(0, invented_pass(1))
+
+
+def test_invented_failure_shrinks_to_smaller_amounts(tmp_path):
+    """Keep each smaller amount that still fails, with its own reply."""
+    case = differential.InventedCase(
+        "INVENTED_shrunk",
+        "generic",
+        Fraction(1207),
+        Fraction(1),
+        differential.COLABasis.WAGE,
+        Fraction(8),
+    )
+    cent = Fraction(1, 100)
+    twelve = replace(case, annual_unrounded=Fraction(12))
+    smallest = replace(twelve, cpi_percentage=cent)
+    first, last = (
+        (1, dict(INVENTED_FAILURE, failures=[f"INVENTED {name}"]))
+        for name in ("first", "last")
+    )
+    result, attempted = invented_bisection(
+        tmp_path,
+        (case,),
+        invented_result(1, INVENTED_FAILURE),
+        {
+            generated_test_bytes((twelve,)): first,
+            generated_test_bytes((smallest,)): last,
+        },
+    )
+    # 0, 0.01, 1 and 12 are tried only while below the current value.
+    assert attempted == [
+        generated_test_bytes((tried,))
+        for tried in (
+            replace(case, annual_unrounded=Fraction(0)),
+            replace(case, annual_unrounded=cent),
+            replace(case, annual_unrounded=Fraction(1)),
+            twelve,
+            replace(twelve, percentage=Fraction(0)),
+            replace(twelve, percentage=cent),
+            replace(twelve, cpi_percentage=Fraction(0)),
+            smallest,
+        )
+    ]
+    assert "shrinking" in result.pop("method")
+    assert result == {
+        "original_case_yaml": generated_test_bytes((case,)).decode(),
+        "minimised_case_yaml": generated_test_bytes((smallest,)).decode(),
+        "encoder_result": invented_result(*last),
+    }
 
 
 def test_engine_environment_removes_credentials_and_prepends_engine():
@@ -823,6 +1174,7 @@ def test_engine_environment_removes_credentials_and_prepends_engine():
             "ANTHROPIC_API_KEY": "INVENTED_SECRET",
             "AXIOM_APIKEY": "INVENTED_SECRET",
             "INVENTED_TOKEN": "INVENTED_SECRET",
+            "invented_token_in_lower_case": "INVENTED_SECRET",
             "INVENTED_SECRET": "INVENTED_SECRET",
             "INVENTED_ORDINARY": "retained",
         },

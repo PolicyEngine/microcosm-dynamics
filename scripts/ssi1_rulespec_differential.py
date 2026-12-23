@@ -13,18 +13,19 @@ recorded artifact without requiring Axiom or access to its repositories.
 Run with AXIOM_ENCODE_BIN and AXIOM_RULES_ENGINE_BIN_DIR explicitly set. The
 second must be the target/release folder of an engine checkout. The encoder's
 test command compiles the module and runs its companion cases on the real
-engine, with no API-key variables and no paid API calls. It does not validate
-the module.
+engine, with no paid API calls. It does not validate the module. Environment
+variables whose names contain KEY, TOKEN or SECRET never reach it.
 
 The 251 cases exclude a zero wage increase with positive CPI. Under
 42 U.S.C. 1382f(a), the adjustment applies when Title II benefits increase.
 A zero wage increase leaves those benefits unchanged, so SSI1 keeps $1,200
 even with 2% CPI. A separate run checks whether RuleSpec reports $1,224.
 
-Success requires a clean JSON pass that counts every case in the corpus, and
-the exact mismatch as the only failure in each of the corrupted control and
-the separate zero-wage run. Each control must count one case. Bisection
-retains a witnessed failure even when it needs a whole group of cases.
+Success requires exit 0 and a clean JSON pass that counts every case in the
+corpus. The corrupted control and the separate zero-wage run must each exit 1,
+count one case and report the exact mismatch as the only failure. All three
+runs must count one test file and one compiled program. Bisection retains a
+witnessed failure even when it needs a whole group of cases.
 """
 
 from __future__ import annotations
@@ -306,7 +307,11 @@ def pinned_module_bytes(capture_root: Path = CAPTURE_ROOT) -> bytes:
 def engine_environment(
     environ: dict[str, str], engine_dir: Path
 ) -> dict[str, str]:
-    """Place the engine first on PATH and omit credential variables."""
+    """Put the engine first on PATH and omit variables by name.
+
+    Omit each variable whose name contains KEY, TOKEN or SECRET, ignoring
+    case. Keep every other variable, even one that holds a credential.
+    """
     clean = {
         name: value
         for name, value in environ.items()
@@ -402,14 +407,22 @@ def _run_cases(
 
 
 def _counted(result: dict[str, Any], cases: int) -> bool:
-    """Require one test file and this many cases, as integers."""
-    counts = (result.get("test_files"), result.get("cases"))
+    """Require one test file, this many cases and one compiled program."""
+    counts = (
+        result.get("test_files"),
+        result.get("cases"),
+        result.get("compiled_programs"),
+    )
     # Python counts 1 == True, so check the types too.
-    return all(type(count) is int for count in counts) and counts == (1, cases)
+    return all(type(count) is int for count in counts) and counts == (
+        1,
+        cases,
+        1,
+    )
 
 
 def positive_passed(record: dict[str, Any], cases: int) -> bool:
-    """Require a successful run of every written case without failures."""
+    """Require exit 0 and every written case run without failures."""
     result = record.get("json")
     code = record.get("return_code")
     return (
@@ -429,10 +442,13 @@ def mismatch_reported(
     expected: int,
     reported: int,
 ) -> bool:
-    """Require one case run, and its amount error as the only failure."""
+    """Require exit 1, one case run and its amount error as the only failure.
+
+    The encoder exits 1 when it completes a run that has failures.
+    """
     result = record.get("json")
     code = record.get("return_code")
-    if type(code) is not int or code == 0 or not isinstance(result, dict):
+    if type(code) is not int or code != 1 or not isinstance(result, dict):
         return False
     output = output_name(case)
     # The encoder prints the engine's answer as a Python dict.
