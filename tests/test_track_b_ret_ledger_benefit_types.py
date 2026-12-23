@@ -281,8 +281,12 @@ def _survivor_and_two_children(
     """A survivor and two children with a $750 share each, on a $1,000 PIA.
 
     ``child`` and ``own`` are one child's and the survivor's own excess.
-    When that child loses the whole $750, G raises a surviving divorced
-    caregiver from $715 to $750. After a partial loss G refuses.
+    ``estimate`` is the child's estimated excess, zero unless given, so a
+    loss from actual earnings alone still needs the family facts.
+    If a surviving divorced caregiver has no deduction of their own, G
+    raises them from $715 to $750 when that child loses the whole $750, and
+    refuses after a partial loss. A caregiver with a deduction keeps the
+    ordinary minimum.
     """
     options = {"entitled": (month,)}
     survivor = beneficiary(
@@ -295,7 +299,11 @@ def _survivor_and_two_children(
     )
     options["benefit_type"] = T.CHILD
     working = beneficiary(
-        "b", 750, work=_excess(child), estimate=_excess(estimate), **options
+        "b",
+        750,
+        work=_excess(child),
+        estimate=_excess(estimate) or earnings(0),
+        **options,
     )
     people = (survivor, working, beneficiary("c", 750, **options))
     if kind is r.RecordKind.DECEASED:
@@ -324,15 +332,22 @@ def test_a_reduced_widow_after_the_death_needs_family_facts(
 
 
 @pytest.mark.parametrize("kind", r.RecordKind)
-def test_a_widow_with_a_deduction_of_their_own_has_no_minimum(kind):
-    """The disabled widow(er)'s own work takes no deduction."""
-    work = {"child": 100, "own": 100}
+@pytest.mark.parametrize("child", [100, 750])
+def test_a_childs_deduction_cannot_raise_a_deducted_widows_minimum(
+    kind, child
+):
+    """The widow(er)'s rate stays $715, and their own work takes $100 of it.
+
+    A disabled widow(er)'s own work takes no deduction, so the child's can
+    still raise that minimum, and the record needs the family facts.
+    """
+    work = {"child": child, "own": 100}
     record = _survivor_and_two_children(kind, T.WIDOW, 715, 7, **work)
     july = [
         r.apply_ret_year(record).for_beneficiary(key)[6].payment
         for key in ("a", "b")
     ]
-    assert july == [615, 650]
+    assert july == [615, 750 - child]
     _assert_needs_family_facts(
         _survivor_and_two_children(kind, T.DWB, 715, 7, **work)
     )
@@ -495,6 +510,58 @@ def test_only_the_named_months_are_deemed_while_the_worker_lives():
     named = {**DEEMED, "deemed_months": frozenset(range(1, 6))}
     with pytest.raises(g.InvalidFamilyInput, match="mother_father .*month 6$"):
         _deemed_then(T.MOTHER_FATHER, 750, **named)
+
+
+@pytest.mark.parametrize(
+    "deemed,own",
+    [(T.MOTHER_FATHER, [0, 250, 150, 0]), (T.CDB, [0, 250, 0, 150])],
+)
+def test_deemed_months_need_not_run_together(deemed, own):
+    """January and March are deemed, February and April a spouse's.
+
+    The worker's $2,500 excess takes both January benefits and half of
+    February's $1,500. The other person's own $400 then takes the $250 left
+    of February. The last $150 comes from March, or from April where March
+    is a disabled child's month, which own work can't reduce.
+    """
+    nh = beneficiary("nh", 1000, work=_excess(2500))
+    person = beneficiary(
+        "a",
+        (750, 500, 750, 500) + (0,) * 8,
+        entitled=range(1, 5),
+        work=_excess(400),
+    )
+    person = dataclasses.replace(
+        person,
+        benefit_types=(deemed, T.SPOUSE, deemed) + (T.SPOUSE,) * 9,
+        **DEEMED,
+        deemed_months=frozenset({1, 3}),
+    )
+    record = r.RecordYear(2026, "nh", r.RecordKind.RETIREMENT, (person, nh))
+    rows = r.apply_ret_year(record).for_beneficiary("a")[:4]
+    assert [row.nh_deduction for row in rows] == [750, 250, 0, 0]
+    assert [row.own_deduction for row in rows] == own
+
+
+def test_a_named_deemed_month_needs_the_workers_benefit_too():
+    """The worker's own benefit stops with the June death."""
+    named = {**DEEMED, "deemed_months": frozenset(range(1, 7))}
+    with pytest.raises(g.InvalidFamilyInput, match="NH's RIB entitlement"):
+        _deemed_then(T.MOTHER_FATHER, 750, death=6, **named)
+
+
+@pytest.mark.parametrize("age_facts", [frozenset(), frozenset({2})])
+def test_an_ordinary_child_month_needs_no_deemed_childs_facts(age_facts):
+    """Only January is deemed, so the age facts are not read for February."""
+    person = dataclasses.replace(
+        beneficiary("a", 500, entitled=(1, 2)),
+        benefit_types=(T.CDB,) + (T.CHILD,) * 11,
+        **DEEMED,
+        deemed_months=frozenset({1}),
+        deemed_child_age_18_months=age_facts,
+    )
+    record = _record(r.RecordKind.RETIREMENT, person)
+    assert _payments(record)[:2] == [500, 500]
 
 
 def test_deemed_months_must_be_entitled_months():

@@ -257,9 +257,10 @@ class RETBeneficiary:
     ``deemed_married_to_nh`` assert the married recipient in Act 203(b)(1)
     / CFR .420; both require the marriage, so an unmarried deemed recipient
     (RS 02501.140's broader wording) is an input error: that person is not
-    on this NH's ledger. ``deemed_months`` names the deemed months when the
-    person also has a benefit on this record, and ``None`` means every
-    entitled month. An ordinary child's Act 203(b)(1) age facts need
+    on this NH's ledger. No month is deemed without both flags. With them,
+    ``deemed_months`` names the deemed months when the person also has a
+    benefit on this record, and ``None`` means every entitled month.
+    An ordinary child's Act 203(b)(1) age facts need
     explicit ``deemed_child_age_18_months``; such a married non-disabled
     child is entitled only if 402(d)(5) kept the benefit through a marriage
     in whose month, or in the third month before which, the child was

@@ -2882,7 +2882,8 @@ the benefit paid on an earlier record (20 CFR 404.341(b)(3)). The earnings
 test counts it on the new spouse's ledger (404.420), so a deemed
 `MOTHER_FATHER` is allowed there. `deemed_months` names the deemed months of a
 person who also gets a benefit on this record in the year, such as the
-worker's widow(er) after the death.
+worker's widow(er) after the death. No month is deemed unless `deemed_entitled`
+and `deemed_married_to_nh` are both set.
 
 **Surviving divorced spouses.** They use `WIDOW`, `MOTHER_FATHER` or, when
 disabled, `DWB` (20 CFR 404.336(c)). G has no role for the last
@@ -2896,9 +2897,10 @@ The lists follow the month instead, and spouse's types now stop at the death.
 
 One more line depended on the kind of record. `_care_minimum_can_move` skipped
 every month of a living worker's record. After a death in the year, a child's
-own-work deduction can raise a reduced widow(er)'s child-in-care minimum, and
-RET paid without asking for the family facts. That exit is gone. Before the
-death it isn't needed, because the function looks only for a widow(er).
+own-work deduction can raise the child-in-care minimum of a reduced widow(er)
+who has no deduction of their own, and RET paid without asking for the family
+facts. That exit is gone. Before the death it isn't needed, because the
+function looks only for a widow(er).
 
 Round 9's mutation record `round9-can_move_any_record` removes the same exit.
 A test caught it then, on a widow's benefit before the worker's death, which
@@ -2923,11 +2925,11 @@ number holder's
 | December, a zero rate and a fiscal year excuse no type | `test_nothing_else_excuses_a_type` |
 | Each G role accepts its own types, and together they give the lists | `test_allowed_types_follow_g_roles` |
 | A deemed mother's or father's benefit is paid, charged and refused as before | `test_a_deemed_parent_stays_on_the_new_spouses_ledger`; `test_a_deemed_parent_keeps_coverage_refusals`; `test_a_deemed_recipients_own_work`; `test_a_deemed_benefit_needs_the_worker_on_a_retirement_record` |
-| Deemed months are exact, and one excess runs into the benefit that follows them | `test_a_deemed_parent_moves_to_a_benefit_on_this_record`; `test_deemed_months_are_declared_exactly`; `test_deemed_months_must_be_entitled_months`; `test_only_the_named_months_are_deemed_while_the_worker_lives` |
+| Deemed months are exact, and one excess runs into the benefit that follows them | `test_a_deemed_parent_moves_to_a_benefit_on_this_record`; `test_deemed_months_need_not_run_together`; `test_a_named_deemed_month_needs_the_workers_benefit_too`; `test_an_ordinary_child_month_needs_no_deemed_childs_facts`; `test_deemed_months_are_declared_exactly`; `test_deemed_months_must_be_entitled_months`; `test_only_the_named_months_are_deemed_while_the_worker_lives` |
 | The lists change in the worker's month of death, wherever the worker is listed, and no one else's death changes them | `test_survivors_types_start_in_the_month_of_death`; `test_types_change_neither_before_nor_after_the_month_of_death`; `test_a_spouses_types_end_with_a_january_death`; `test_an_auxiliarys_death_changes_no_ones_type` |
 | One own excess runs across the death | `test_own_excess_runs_across_the_month_of_death` |
-| After the death, a minimum that can move needs the family facts on every kind of record | `test_a_reduced_widow_after_the_death_needs_family_facts`; `test_a_widow_at_the_childs_rate_needs_no_family_facts`; `test_a_widow_with_a_deduction_of_their_own_has_no_minimum` |
+| After the death, a minimum that can move needs the family facts on every kind of record | `test_a_reduced_widow_after_the_death_needs_family_facts`; `test_a_widow_at_the_childs_rate_needs_no_family_facts`; `test_a_childs_deduction_cannot_raise_a_deducted_widows_minimum` |
 | A living worker's record takes no survivor context | `test_a_survivors_month_takes_no_context_on_a_living_record` |
 
-Fifty-five errors were planted in the changed code, one at a time. Each failed
-at least one test in the new module.
+Sixty-two errors were planted in `ret_ledger.py`, one at a time. Each failed at
+least one test in the new module.
