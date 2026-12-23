@@ -525,7 +525,7 @@
     "tests/test_tax_on_benefits.py": {"unit": 77},
     "tests/test_tax_on_benefits_oracle.py": {"oracle_policyengine": 13},
     "tests/test_tax_on_benefits_oracle_worker.py": {"unit": 8},
-    "tests/test_tier_policy.py": {"unit": 1},
+    "tests/test_tier_policy.py": {"unit": 13},
     "tests/test_tr2008_parameters.py": {"artifact": 61},
     "tests/test_track_b_arf.py": {"unit": 974},
     "tests/test_track_b_arf_properties.py": {"unit": 15},
