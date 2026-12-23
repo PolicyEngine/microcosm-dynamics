@@ -20,10 +20,11 @@ from joined_run_invented.families import (  # noqa: E402
     invented_lives,
     todays_law,
 )
-from joined_run_invented.price import Priced, price  # noqa: E402
+from joined_run_invented.price import START, Priced, price  # noqa: E402
 
 MOST_SECONDS, MOST_BYTES = 180, 2e9
-FIRST, LAST = month(2025, 1), month(2034, 12)
+FIRST, LAST = START, month(2034, 12)
+LAWS = {"today": todays_law, "changed": changed_law, "again": todays_law}
 
 
 def three_runs(
@@ -31,30 +32,43 @@ def three_runs(
 ) -> dict[str, Priced]:
     """Today's law, the changed one and today's again, from one book."""
     before, priced = lives.digest(), {}
-    laws = (todays_law(), changed_law(), todays_law())
-    for name, law in zip(("today", "changed", "again"), laws, strict=True):
-        dates = event_dates(lives, law)
-        priced[name] = price(lives, dates, law, increases(), first, last)
+    for name, law in LAWS.items():
+        priced[name] = price(lives, law(), increases(), first, last)
         assert lives.digest() == before, "a run has changed the book"
     return priced
 
 
-def yearly_dollars(priced: dict[str, Priced]) -> pd.DataFrame:
-    """By law, family and role; a star marks a year with refused months."""
-    paid = pd.concat({law: priced[law].paid for law in ("today", "changed")})
-    paid = paid.rename_axis(["law", None]).reset_index("law")
-    paid["family"], paid["year"] = paid["group"] // 10, paid["month"] // 12
-    keys = ["family", "law", "role"]
-    refused = paid["role"].eq("refused")
-    gaps = {tuple(r) for r in paid[refused][["family", "law", "year"]].values}
-    sums = paid[~refused].groupby([*keys, "year"])["dollars"].sum()
-    table = sums.unstack("year", fill_value=0).astype(object)
-    for family, law, role in table.index:
-        for year in table.columns:
-            star = "*" if (family, law, year) in gaps else ""
-            value = table.at[(family, law, role), year]
-            table.at[(family, law, role), year] = f"{value}{star}"
-    return table.reset_index()
+def cell(paid: pd.DataFrame, role: str) -> str:
+    """A role's dollars in a family's year, given all of its rows.
+
+    The number of refused months stands beside the sum of the others. If all
+    were refused, no amount is known, and the cell says so.
+    """
+    refused = paid["role"] == "refused"
+    months = paid.loc[refused, "month"].nunique()
+    if months and refused.all():
+        return "refused"
+    dollars = paid.loc[paid["role"] == role, "dollars"].sum(skipna=False)
+    return f"{dollars} ({months})" if months else f"{dollars}"
+
+
+def yearly_dollars(
+    lives: Lives, priced: dict[str, Priced], first: int, last: int
+) -> pd.DataFrame:
+    """By family, law and role, with every family and year of the window.
+
+    A family without any known amount has one line, for the role "all".
+    """
+    lines, years = [], range(first // 12, last // 12 + 1)
+    for family in sorted(set(lives.people["person_id"] // 10)):
+        for law in ("changed", "today"):
+            paid = priced[law].paid
+            paid = paid[paid["group"] // 10 == family]
+            of = {year: paid[paid["month"] // 12 == year] for year in years}
+            for role in sorted(set(paid["role"]) - {"refused"}) or ["all"]:
+                cells = [cell(of[year], role) for year in years]
+                lines.append((family, law, role, *cells))
+    return pd.DataFrame(lines, columns=["family", "law", "role", *years])
 
 
 def refusals(priced: dict[str, Priced]) -> pd.DataFrame:
@@ -76,16 +90,17 @@ def main(last: int = LAST) -> None:
     print(HEADING, end="\n\n")
     lives = invented_lives()
     priced = three_runs(lives, last=last)
-    for law in priced.values():
-        checks.rows_add_up(law)
-        checks.refused_months_have_rows(law)
+    for name, law in LAWS.items():
+        given = lives, law(), increases(), FIRST, last
+        checks.accounts(priced[name], *given)
     checks.same_result(priced["today"], priced["again"])
     checks.older_groups_match(lives, priced["today"], priced["changed"])
     for law, year in ((todays_law(), 2032), (changed_law(), 2031)):
         checks.conversion_year(lives, event_dates(lives, law), year)
     print("Every check passed. Book", lives.digest()[:16], end="\n\n")
-    print("Dollars a year (* some months of that year were refused)")
-    print(yearly_dollars(priced).to_string(index=False), end="\n\n")
+    print("Dollars a year (in brackets: how many months were refused)")
+    table = yearly_dollars(lives, priced, FIRST, last)
+    print(table.to_string(index=False), end="\n\n")
     print("Months that the payment rules refused")
     print(refusals(priced).to_string(index=False), end="\n\n")
     seconds = perf_counter() - clock

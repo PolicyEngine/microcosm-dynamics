@@ -1,21 +1,22 @@
 """Pays every family month by month with ``track_b.gross_benefits``.
 
 This file works out who is on whose record, in which role and from when. The
-amounts, the family maximum and the refusals are ``gross_benefits``'s own.
+amounts, the family maximum and the refusals are ``gross_benefits``'s own,
+except for one refusal, ``RECORD_WOULD_CHANGE``.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from time import perf_counter
 from typing import NamedTuple
 
 import pandas as pd
-from joined_run_invented.book import Lives, month, need
-from joined_run_invented.dates import known
+from joined_run_invented.book import Lives, month, month_text, need
+from joined_run_invented.dates import event_dates, known
 
 from populace_dynamics.claiming import months_early
 from populace_dynamics.ss.benefits import pia
@@ -23,6 +24,7 @@ from populace_dynamics.ss.params import SSAParameters
 from populace_dynamics.ss.statutory_aime import aime
 from populace_dynamics.track_b.gross_benefits import (
     Beneficiary,
+    FamilyConfigurationUnsupported,
     FamilyKind,
     FamilyOutcome,
     HouseholdRecord,
@@ -33,22 +35,29 @@ from populace_dynamics.track_b.gross_benefits import (
     WorkerRecord,
     YearMonth,
     applicable_cola_percents,
+    family_benefits,
     household_month_outcome,
     record_state,
     widow_reduction_period_months,
     worker_age_adjusted,
 )
 
+#: No month before this one has left an amount that 42 U.S.C. 403(a)(5)
+#: protects.
+START = month(2025, 1)
 #: Ages in months. A child counts until 18 and as in care until 16, 42 U.S.C.
 #: 402(d)(1) and (s)(1); widows from 60, 402(e)(1); retirement from 62.
 AGE_16, AGE_18, AGE_60, AGE_62 = 16 * 12, 18 * 12, 60 * 12, 62 * 12
 #: 416(d): how long a divorced spouse has to have been married.
 TEN_YEARS = 120
 WIDOWS = (Role.WIDOW, Role.SURVIVING_DIVORCED_SPOUSE)
+MARRIED = (Role.SPOUSE, Role.SPOUSE_CHILD_IN_CARE)
 OWN_ROLE = {
     FamilyKind.RETIREMENT: "retired_worker",
     FamilyKind.DISABILITY: "disabled_worker",
 }
+#: This program's own reason to refuse a month, see ``pick_record``.
+RECORD_WOULD_CHANGE = "former_spouse_record_would_change"
 PAID = {
     "month": "int64",
     "group": "int64",
@@ -112,6 +121,9 @@ class Person:
         dates = (self.disable, self.retire, self.death)
         return min((d for d in dates if d is not None), default=None)
 
+    def begun(self, now: int) -> bool:
+        return self.first_date is not None and self.first_date <= now
+
     @property
     def early_end(self) -> tuple[str, int] | None:
         """The award or, without one, a death before 62, with its year."""
@@ -142,6 +154,40 @@ class Basis(NamedTuple):
     pia: float
 
 
+class Start(NamedTuple):
+    """What the month in which a role starts fixes for good."""
+
+    reduction: int
+    child_in_care: bool
+
+
+class Place(NamedTuple):
+    """A person's benefit on a worker's record, or a worker's own one."""
+
+    worker: int
+    role: Role | FamilyKind
+    child: int | None = None
+    start: Start = Start(0, False)
+
+    @property
+    def name(self) -> str:
+        return OWN_ROLE.get(self.role) or self.role.value
+
+
+@dataclass(frozen=True)
+class Case:
+    """The people of a book under one law, and what their records rest on."""
+
+    people: Mapping[int, Person]
+    bases: Mapping[int, Basis]
+    law: SSAParameters
+    increases: Mapping[int, object]
+
+    def record(self, worker: int, now: int) -> tuple[RecordState, object]:
+        person, basis = self.people[worker], self.bases[worker]
+        return record_at(person, basis, now, self.law, self.increases)
+
+
 def pay_by_person(lives: Lives) -> dict[int, dict[int, float]]:
     careers = lives.careers.groupby("person_id")
     return {
@@ -150,7 +196,7 @@ def pay_by_person(lives: Lives) -> dict[int, dict[int, float]]:
     }
 
 
-def people_of(lives: Lives, dates: pd.DataFrame) -> dict[int, Person]:
+def people_of(lives: Lives, law: SSAParameters) -> dict[int, Person]:
     pay, marriages = pay_by_person(lives), {}
     for row in lives.marriages.itertuples(index=False):
         marriages.setdefault(row.person_id, []).append(
@@ -162,7 +208,9 @@ def people_of(lives: Lives, dates: pd.DataFrame) -> dict[int, Person]:
             )
         )
     people = {}
-    for row in lives.people.merge(dates, on="person_id").itertuples():
+    dates = event_dates(lives, law)
+    both = lives.people.merge(dates, on="person_id", validate="one_to_one")
+    for row in both.itertuples():
         parents = (row.parent_person_id, row.second_parent_person_id)
         people[row.person_id] = Person(
             id=row.person_id,
@@ -213,6 +261,9 @@ def first_amount(person: Person, law: SSAParameters) -> Basis | None:
         return None
     last = last_counted_year(person)
     pay = {y: v for y, v in person.pay.items() if y <= last}
+    # Pay is indexed up to the second year before, 42 U.S.C. 415(b)(3)(A).
+    for needed in sorted({1977, year - 2, *(y for y in pay if y < year - 2)}):
+        need(needed in law.nawi, f"wage index: none for {needed}")
     dated = [person.early_end] if person.early_end else []
     average = aime(pay, birth_year, law, **dict(dated))
     return Basis(year, average, pia(average, year, law))
@@ -315,40 +366,6 @@ def adult_role(
     return Role.MOTHER_FATHER if child is not None else None
 
 
-def roles_at(
-    people: Mapping[int, Person], bases: Mapping[int, Basis], now: int
-) -> dict[tuple[int, int], tuple[Role, int | None]]:
-    """(worker, person) to the person's role and their child in care."""
-    pays = {w for w in bases if record_kind(people[w], now)}
-    roles = {}
-    for person in people.values():
-        if not person.lives(now):
-            continue
-        if now - person.born < AGE_18:
-            for parent in person.parents:
-                if parent in pays:
-                    roles[parent, person.id] = Role.CHILD, None
-            continue
-        if record_kind(person, now) is FamilyKind.DISABILITY:
-            continue
-        for link in marriages_to_try(person, now):
-            if link.spouse not in pays:
-                continue
-            child = care_child(people, person.id, link.spouse, now)
-            role = adult_role(person, people[link.spouse], link, child, now)
-            if role is not None:
-                roles[link.spouse, person.id] = role, child
-                break
-    return roles
-
-
-class Start(NamedTuple):
-    """What the month in which a role starts fixes for good."""
-
-    reduction: int
-    child_in_care: bool
-
-
 def widow_reduction_months(age: int, period: int) -> int:
     """Months before survivor full retirement age, counted from 60."""
     return max(0, period - (age - AGE_60))
@@ -371,28 +388,153 @@ def role_start(
     return Start(months, child is not None)
 
 
-def keep_or_start(
-    before: Mapping[tuple, Start], key: tuple, start: Start
-) -> Start:
+def goes_on(before: Place | None, place: Place) -> bool:
+    return before is not None and before.role is place.role
+
+
+def keep_or_start(before: Place | None, place: Place) -> Place:
     """A role that goes on keeps what its first month fixed."""
-    return before.get(key, start)
+    if goes_on(before, place):
+        return place._replace(start=before.start)
+    return place
+
+
+def options_for(
+    case: Case, person: Person, pays: set[int], now: int
+) -> list[Place]:
+    """What the person's marriages give, in the order to try."""
+    found = []
+    for link in marriages_to_try(person, now):
+        if link.spouse not in pays:
+            continue
+        child = care_child(case.people, person.id, link.spouse, now)
+        role = adult_role(person, case.people[link.spouse], link, child, now)
+        if role is not None:
+            start = role_start(role, person, child, now, case.law)
+            found.append(Place(link.spouse, role, child, start))
+    return found
+
+
+def entitled(case: Case, person: Person, place: Place, now: int) -> bool:
+    """Whether ``gross_benefits`` calls the person entitled on this record.
+
+    It compares the basic amount with the person's own benefit, so nobody
+    else on the record counts here, nor a child in care or a reduction. A
+    record that it refuses counts as one that pays: then the month's own call
+    refuses the family.
+    """
+    states = {
+        w: case.record(w, now)
+        for w in (place.worker, person.id)
+        if w in case.bases and record_kind(case.people[w], now)
+    }
+    alone = place._replace(child=None, start=Start(0, False))
+    try:
+        result = family_benefits(
+            states[place.worker][0],
+            [beneficiary(alone, person, states)],
+            payment_month=year_month(now),
+            params=case.law,
+            standalone=True,
+        )
+    except FamilyConfigurationUnsupported:
+        return True
+    return result.beneficiaries[0].entitled
+
+
+def pick_record(
+    case: Case,
+    person: Person,
+    options: list[Place],
+    before: Mapping[tuple[int, int], Place],
+    now: int,
+) -> tuple[Place | None, bool]:
+    """The record that a person uses, and whether it would have to change.
+
+    A current spouse leaves no choice. Among former spouses it's the latest
+    marriage's on which ``gross_benefits`` calls the person entitled, picked
+    in the month when the role starts. The role then keeps its record, unless
+    the start of the person's own benefit ends it. If an increase ends it and
+    another record would pay, the record would have to change. This program
+    doesn't cover that.
+    """
+    if not options or options[0].role in MARRIED:
+        return next(iter(options), None), False
+    kept = next(
+        (o for o in options if goes_on(before.get((o.worker, person.id)), o)),
+        None,
+    )
+    own_starts = person.retired(now) and not person.retired(now - 1)
+    if kept and not own_starts and len(options) == 1:
+        return kept, False
+    paying = [o for o in options if entitled(case, person, o, now)]
+    if kept and (kept in paying or not own_starts):
+        return kept, kept not in paying and bool(paying)
+    return next(iter(paying), None), False
+
+
+def places_at(
+    case: Case, now: int, before: Mapping[tuple[int, int], Place]
+) -> tuple[dict[tuple[int, int], Place], set[int]]:
+    """The month's places by (worker, person), given the month before's.
+
+    The second value holds the people whose record would have to change.
+    """
+    kinds = {w: record_kind(case.people[w], now) for w in case.bases}
+    pays = {w for w, kind in kinds.items() if kind}
+    places, changing = {}, set()
+    for person in case.people.values():
+        if not person.lives(now):
+            continue
+        if person.id in pays:
+            own = Place(person.id, kinds[person.id])
+            places[person.id, person.id] = own
+        if now - person.born < AGE_18:
+            for parent in person.parents:
+                if parent in pays:
+                    places[parent, person.id] = Place(parent, Role.CHILD)
+            continue
+        if record_kind(person, now) is FamilyKind.DISABILITY:
+            continue
+        options = options_for(case, person, pays, now)
+        place, changes = pick_record(case, person, options, before, now)
+        if place:
+            key = place.worker, person.id
+            places[key] = keep_or_start(before.get(key), place)
+        if changes:
+            changing.add(person.id)
+    return places, changing
+
+
+def follow(
+    case: Case, last: int
+) -> Iterator[tuple[int, dict[tuple[int, int], Place], set[int]]]:
+    """Each month's places, from the first record on.
+
+    The month in which a role starts can lie before ``START``. The third
+    value holds the people whose family is refused from then on, because
+    their record would have to change.
+    """
+    places, refused = {}, set()
+    dates = (case.people[w].first_date for w in case.bases)
+    for now in range(min([START, *dates]), last + 1):
+        places, changing = places_at(case, now, places)
+        refused = refused | changing
+        yield now, places, refused
 
 
 def beneficiary(
-    role: Role,
-    child: int | None,
+    place: Place,
     person: Person,
-    active: Mapping[tuple, Start],
-    worker: int,
     states: Mapping[int, tuple[RecordState, object]],
 ) -> Beneficiary:
     """One person on a record, with only the facts that the role takes."""
-    facts, start = {}, active[worker, person.id, role]
+    facts, role, start = {}, place.role, place.start
     own = states[person.id][0].worker if person.id in states else None
-    care = str(child) if child is not None else False
+    care = str(place.child) if place.child is not None else False
     if role in WIDOWS:
         facts["reduction_period_months"] = widow_period(person)
-        facts["original_benefit_basis"] = states[worker][1]
+        facts["original_benefit_basis"] = states[place.worker][1]
         facts["child_in_care"] = care
     elif role is Role.DIVORCED_SPOUSE:
         facts["child_in_care"] = care
@@ -410,6 +552,14 @@ def beneficiary(
     )
 
 
+def on_records(places: Iterable[tuple[int, int]]) -> dict[int, set[int]]:
+    """Each worker's record to the living people who are on it."""
+    members = {}
+    for worker, person in places:
+        members.setdefault(worker, set()).add(person)
+    return members
+
+
 def linked(members: Mapping[int, set[int]]) -> list[list[int]]:
     """Workers whose records share a person, wherever they live."""
     groups: list[tuple[set[int], list[int]]] = []
@@ -424,19 +574,22 @@ def linked(members: Mapping[int, set[int]]) -> list[list[int]]:
 
 
 def read_outcome(
-    now: int, group: int, outcome: FamilyOutcome, living: Mapping[int, int]
+    now: int,
+    group: int,
+    outcome: FamilyOutcome,
+    living: Mapping[int, int],
+    reason: str | None,
 ) -> tuple[list, tuple, list]:
     """The rows of ``paid``, ``outcomes`` and ``records`` for one call.
 
-    ``living`` maps each living member to a record that they are on. A
-    refused month gives each of them a row without an amount.
+    ``living`` maps each living member to a record that they are on. A month
+    that is refused for a ``reason`` gives each a row without an amount.
     """
-    if outcome.unsupported is not None:
+    if reason is not None:
         rows = [
             (now, group, worker, person, "refused", None)
             for person, worker in sorted(living.items())
         ]
-        reason = outcome.unsupported.reason.value
         return rows, (now, group, len(living), None, reason), []
     rows, records = [], []
     for key, result in outcome.benefits.records.items():
@@ -456,18 +609,19 @@ def read_outcome(
 
 
 def new_guards() -> dict[int, SavingsClauseGuard]:
-    """No month before the first one priced has left a protected amount."""
     return {}
 
 
 def check_reach(
     people: Mapping[int, Person],
     lives: Lives,
-    law: SSAParameters,
     increases: Mapping[int, object],
+    first: int,
     last: int,
 ) -> None:
     """Stops, and names what is too short, instead of extending it."""
+    span = f"{month_text(first)} to {month_text(last)}"
+    need(START <= first <= last, f"window: {span} is no stretch after 2024")
     need(last <= lives.known_through, "known_through: the book ends earlier")
     year = last // 12
     for p in people.values():
@@ -476,67 +630,59 @@ def check_reach(
             end < p.born // 12 + 22 or end in p.pay,
             f"careers: person {p.id} has none for {end}",
         )
-    begun = [p for p in people.values() if (p.first_date or last + 1) <= last]
-    years = sorted({p.eligibility_year for p in begun})
-    for needed in {1977, *(y - 2 for y in years)} if years else ():
-        need(needed in law.nawi, f"wage index: none for {needed}")
-    decembers = range(years[0], (last + 1) // 12) if years else ()
-    for needed in decembers:
-        need(needed in increases, f"increases: none for December {needed}")
+        if p.begun(last):
+            for needed in range(p.eligibility_year, (last + 1) // 12):
+                found = needed in increases
+                need(found, f"increases: none for December {needed}")
+
+
+def case_of(
+    lives: Lives,
+    law: SSAParameters,
+    increases: Mapping[int, object],
+    first: int,
+    last: int,
+) -> Case:
+    people = people_of(lives, law)
+    check_reach(people, lives, increases, first, last)
+    begun = [p for p in people.values() if p.begun(last)]
+    bases = {p.id: basis for p in begun if (basis := first_amount(p, law))}
+    return Case(people, bases, law, increases)
 
 
 def price(
     lives: Lives,
-    dates: pd.DataFrame,
     law: SSAParameters,
     increases: Mapping[int, object],
-    first: int = month(2025, 1),
+    first: int = START,
     last: int = month(2034, 12),
 ) -> Priced:
     """Every family's benefits for each month from ``first`` to ``last``.
 
-    Roles are followed from the first record on, also before ``first``,
-    because the month in which a role starts fixes its reduction.
+    A later ``first`` changes no row: the months from ``START`` on are priced
+    all the same, because 42 U.S.C. 403(a)(5) can carry an amount from one
+    month into the next.
     """
-    people = people_of(lives, dates)
-    check_reach(people, lives, law, increases, last)
-    begun = {w: p.first_date or last + 1 for w, p in people.items()}
-    bases = {
-        w: basis
-        for w, start in begun.items()
-        if start <= last and (basis := first_amount(people[w], law))
-    }
-    guards, active = new_guards(), {}
+    case, guards = case_of(lives, law, increases, first, last), new_guards()
     paid, outcomes, records, calls = [], [], [], Counter()
     clock, first_100 = perf_counter(), 0.0
-    for now in range(min([first, *(begun[w] for w in bases)]), last + 1):
-        roles, before, active = roles_at(people, bases, now), active, {}
-        for (w, p), (role, child) in roles.items():
-            start = role_start(role, people[p], child, now, law)
-            active[w, p, role] = keep_or_start(before, (w, p, role), start)
-        if now < first:
+    for now, places, changing in follow(case, last):
+        if now < START:
             continue
-        paying = (w for w in bases if record_kind(people[w], now))
-        members = {w: {w} for w in paying if people[w].lives(now)}
-        for w, p in roles:
-            members.setdefault(w, {w}).add(p)
-        states = {
-            w: record_at(people[w], bases[w], now, law, increases)
-            for w in members
-        }
+        members = on_records(places)
+        states = {w: case.record(w, now) for w in members}
         for old in set(guards) - set(members):
             del guards[old]
         for workers in linked(members):
             asked, living = {}, {}
             for w in workers:
                 others = [
-                    beneficiary(*roles[w, p], people[p], active, w, states)
+                    beneficiary(places[w, p], case.people[p], states)
                     for p in sorted(members[w] - {w})
                 ]
                 asked[str(w)] = HouseholdRecord(str(w), states[w][0], others)
                 for p in members[w]:
-                    if people[p].lives(now):
-                        living.setdefault(p, p if p in members else w)
+                    living.setdefault(p, p if p in members else w)
                 if w not in guards:
                     guards[w] = SavingsClauseGuard(
                         year_month(now), earlier_months_unknown=False
@@ -547,10 +693,17 @@ def price(
                 params=law,
                 guards={str(w): guards[w] for w in workers},
             )
-            calls["paid" if outcome.unsupported is None else "refused"] += 1
+            if now < first:
+                continue
+            reason = None
+            if outcome.unsupported is not None:
+                reason = outcome.unsupported.reason.value
+            elif changing & living.keys():
+                reason = RECORD_WOULD_CHANGE
+            calls["paid" if reason is None else "refused"] += 1
             if calls.total() == 100:
                 first_100 = perf_counter() - clock
-            rows = read_outcome(now, workers[0], outcome, living)
+            rows = read_outcome(now, workers[0], outcome, living, reason)
             paid += rows[0]
             outcomes.append(rows[1])
             records += rows[2]

@@ -2,40 +2,81 @@
 
 from __future__ import annotations
 
+from collections import Counter
+
 import pandas as pd
-from joined_run_invented.book import Lives
-from joined_run_invented.price import Priced
+from joined_run_invented.book import Lives, month_text
+from joined_run_invented.price import (
+    Priced,
+    case_of,
+    follow,
+    linked,
+    on_records,
+)
 
 
-def rows_add_up(priced: Priced) -> None:
-    """Persons add up to each record, group and month, as G gives them."""
-    paid = priced.paid[priced.paid["role"] != "refused"]
-    outcomes = priced.outcomes
-    for keys, totals in (
-        (["month", "worker_id"], priced.records),
-        (["month", "group"], outcomes[outcomes["dollars"].notna()]),
-        (["month"], outcomes),
-    ):
-        rows = paid.groupby(keys)["dollars"].sum()
-        given = totals.groupby(keys)["dollars"].sum()
-        both = pd.concat([rows, given], axis=1).fillna(0)
-        assert (
-            both.iloc[:, 0] == both.iloc[:, 1]
-        ).all(), f"the rows don't add up by {keys}"
-    found = outcomes["dollars"].notna()
-    assert found.sum() == priced.calls["paid"], "paid months got lost"
-    assert (~found).sum() == priced.calls["refused"], "refusals got lost"
+def expected_rows(*given) -> dict[tuple[int, int], list[tuple]]:
+    """(month, group) to every (worker, person, role) that belongs there.
+
+    This follows the book and the law again and prices nothing.
+    """
+    case, found, (first, last) = case_of(*given), {}, given[-2:]
+    for now, places, _ in follow(case, last):
+        members = on_records(places)
+        for workers in linked(members) if now >= first else ():
+            found[now, workers[0]] = sorted(
+                (w, p, places[w, p].name) for w in workers for p in members[w]
+            )
+    return found
 
 
-def refused_months_have_rows(priced: Priced) -> None:
-    """Each member of a refused month has one row, without an amount."""
-    refused = priced.outcomes[priced.outcomes["dollars"].isna()]
-    rows = priced.paid[priced.paid["role"] == "refused"]
-    assert rows["dollars"].isna().all(), "a refused month with an amount"
-    counted = rows.groupby(["month", "group"])["person_id"].nunique()
-    asked = refused.set_index(["month", "group"])["people"]
-    assert len(rows) == asked.sum(), "a refused month without all its rows"
-    assert counted.equals(asked.rename("person_id")), "a member is missing"
+def accounts(priced: Priced, *given) -> None:
+    """Each benefit has one row, and the rows add up to what G gives.
+
+    ``given`` is what ``price`` got, with the first and last month. A benefit
+    of zero has a row too. In a refused month each living member has one row,
+    without an amount.
+    """
+    paid, outcomes, want = priced.paid, priced.outcomes, expected_rows(*given)
+    keys = ["month", "group"]
+    counted = outcomes[[*keys, "people"]].itertuples(index=False, name=None)
+    assert sorted(counted) == sorted(
+        (*key, len({person for _, person, _ in rows}))
+        for key, rows in want.items()
+    ), "the months or the number of people differ from the book"
+    gone = outcomes["dollars"].isna()
+    refused = set(outcomes.loc[gone, keys].itertuples(index=False, name=None))
+    calls = Counter(paid=len(outcomes) - len(refused), refused=len(refused))
+    assert priced.calls == calls, "paid or refused months got lost"
+    assert (
+        paid["dollars"].isna() == paid["role"].eq("refused")
+    ).all(), "an amount is missing, or a refused month has one"
+
+    found = {}
+    for now, group, worker, *row, _ in paid.itertuples(index=False):
+        # Which of their records a refused person's row names is open.
+        worker = None if (now, group) in refused else worker
+        found.setdefault((now, group), []).append((worker, *row))
+    records = []
+    for key, rows in want.items():
+        if key in refused:
+            people = sorted({person for _, person, _ in rows})
+            rows = [(None, person, "refused") for person in people]
+        else:
+            records += sorted({(key[0], worker) for worker, _, _ in rows})
+        got = sorted(found.pop(key, []))
+        where = f"{month_text(key[0])}, group {key[1]}"
+        assert got == rows, f"{where} has the rows {got}, not {rows}"
+    assert not found, f"rows of no group: {found}"
+
+    by_record = ["month", "worker_id"]
+    counted = priced.records[by_record].itertuples(index=False, name=None)
+    assert sorted(counted) == sorted(records), "the records differ"
+    paid = paid[paid["role"] != "refused"]
+    for by, totals in ((by_record, priced.records), (keys, outcomes[~gone])):
+        sums = paid.groupby(by)["dollars"].sum().to_dict()
+        given_ = totals.set_index(by)["dollars"].to_dict()
+        assert sums == given_, f"the rows don't add up by {by}"
 
 
 def same_result(one: Priced, other: Priced) -> None:
