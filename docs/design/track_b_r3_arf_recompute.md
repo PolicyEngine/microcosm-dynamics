@@ -514,10 +514,11 @@ The model takes five readings.
   07/01 benefits is always multiplied by seven" and makes no exception for
   another change in July. It adds "This will result in payments of $7, $14,
   or $21." The model reads that as a description, not a cap, because SSA's
-  2001 Q&A says a very few individuals received $4 a month less. So MBCs of
-  $500, $503 and $504 (June, July before the correction, July after it) pay
-  $28, for the $4 from June to July. MBCs of $550, $554 and $554 also rise by
-  $4 but pay nothing for 2001, because the correction adds nothing in July.
+  2001 Q&A says a very few individuals received $4 a month less. So for MBCs
+  of $500, $503 and $504 (June, July before the correction, July after it),
+  the model pays $28 for the $4 rise from June to July. For $550, $554 and
+  $554, which also rise by $4, it pays $0 for 2001, because the correction
+  adds nothing in July.
   - Another July change can supply part of the difference. For a retiree
     whose reduction factor SSA adjusts in July, $500.90 in June, $503.90
     before the correction and $504.30 after it round down to MBCs of $500,
@@ -538,8 +539,8 @@ The model takes five readings.
 - `us:oasdi-cpi-1999-chart-75-percent-spouse` reads row 3 as the mother or
   father caring for a child. That survivor's original benefit (OB) equals
   75% of the PIA. No spouse benefit has that share.
-- `us:oasdi-cpi-1999-chart-unnamed-roles` refuses spouses with a child
-  in care and parents. RS 00615.010 lists B2/BY separately from aged
+- `us:oasdi-cpi-1999-chart-unnamed-roles` refuses the 2000 part for spouses
+  with a child in care and for parents. RS 00615.010 lists B2/BY separately from aged
   spouses. The chart gives parents no row.
 
 Pub. L. 106-554 sec. 308(d) disregards the payment when determining income
