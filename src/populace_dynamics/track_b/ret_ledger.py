@@ -257,7 +257,10 @@ class RETBeneficiary:
     ``deemed_married_to_nh`` assert the married recipient in Act 203(b)(1)
     / CFR .420; both require the marriage, so an unmarried deemed recipient
     (RS 02501.140's broader wording) is an input error: that person is not
-    on this NH's ledger. An ordinary child's Act 203(b)(1) age facts need
+    on this NH's ledger. No month is deemed without both flags. With them,
+    ``deemed_months`` names the deemed months when the person also has a
+    benefit on this record, and ``None`` means every entitled month.
+    An ordinary child's Act 203(b)(1) age facts need
     explicit ``deemed_child_age_18_months``; such a married non-disabled
     child is entitled only if 402(d)(5) kept the benefit through a marriage
     in whose month, or in the third month before which, the child was
@@ -295,6 +298,7 @@ class RETBeneficiary:
     death_month: int | None = None
     own_work_exempt_months: frozenset[int] = field(default_factory=frozenset)
     two_record_entitlement: bool | None = None
+    deemed_months: frozenset[int] | None = None
 
     def __post_init__(self):
         _identity(self.beneficiary_id, "A beneficiary")
@@ -370,7 +374,23 @@ class RETBeneficiary:
                 "Act 203(f)(1)(C)-(D) exempt only disability-based months "
                 "(202(s)(3); 402(e)(1)); declare them as CDB or DWB"
             )
+        if self.deemed_months is not None:
+            deemed = _months(self.deemed_months, "deemed_months")
+            if not self.deemed_entitled:
+                raise InvalidFamilyInput(
+                    "Deemed months require deemed_entitled=True"
+                )
+            if not deemed:
+                raise InvalidFamilyInput(
+                    "Name at least one deemed month, or leave deemed_months out"
+                )
+            if not deemed <= entitled:
+                raise InvalidFamilyInput(
+                    "Every deemed month must be an entitled month"
+                )
+            object.__setattr__(self, "deemed_months", deemed)
         if self.deemed_entitled:
+            deemed = entitled if self.deemed_months is None else deemed
             # Act 203(b)(1) and 20 CFR 404.420 deem only a recipient married
             # to the NH; RS 02501.140's broader wording yields to them.
             # Source conflict us:oasdi-ret-deemed-entitlement-basis
@@ -386,7 +406,7 @@ class RETBeneficiary:
                     BenefitType.CDB,
                     BenefitType.MOTHER_FATHER,
                 )
-                for m in entitled
+                for m in deemed
             ):
                 raise InvalidFamilyInput(
                     "Deemed entitlement requires child or mother/father benefits"
@@ -394,7 +414,7 @@ class RETBeneficiary:
             if any(
                 types[m - 1] is BenefitType.CHILD
                 and m not in self.deemed_child_age_18_months
-                for m in entitled
+                for m in deemed
             ):
                 raise InvalidFamilyInput(
                     "Deemed child's age 18 facts must be explicit"
@@ -403,6 +423,12 @@ class RETBeneficiary:
         object.__setattr__(self, "entitled_months", entitled)
         object.__setattr__(self, "gross_rates", gross)
         object.__setattr__(self, "original_rates", original)
+
+
+def _deemed_months(b: RETBeneficiary) -> frozenset[int]:
+    if not b.deemed_entitled:
+        return frozenset()
+    return b.entitled_months if b.deemed_months is None else b.deemed_months
 
 
 @_declared_input
@@ -551,7 +577,7 @@ class RecordYear:
                 if any(
                     m not in nh.entitled_months
                     or nh.benefit_types[m - 1] is not BenefitType.RIB
-                    for m in b.entitled_months
+                    for m in _deemed_months(b)
                 ):
                     raise InvalidFamilyInput(
                         "Deemed entitlement requires the NH's RIB entitlement"
@@ -668,6 +694,38 @@ class RecordYear:
                     month - 1
                 ] not in role_types.get(auxiliary.role, ()):
                     raise InvalidFamilyInput("G and RET benefit types differ")
+        # A spouse's benefit ends the month before the NH's death (20 CFR
+        # 404.332(b)(5)). A survivor's can start in the month of death
+        # (404.337(a), .341(a)), and a child can have one on either side
+        # (404.352(a)).
+        death = 1
+        for b in beneficiaries:
+            if b.beneficiary_id == self.nh_id:
+                death = b.death_month or 13
+        for month in range(1, 13):
+            allowed = {BenefitType.CHILD, BenefitType.CDB}
+            if month < death:
+                allowed |= {BenefitType.SPOUSE, BenefitType.DIVORCED_SPOUSE}
+            else:
+                allowed |= {
+                    BenefitType.WIDOW,
+                    BenefitType.MOTHER_FATHER,
+                    BenefitType.DWB,
+                }
+            for b in beneficiaries:
+                if (
+                    b.beneficiary_id == self.nh_id
+                    or month not in b.entitled_months
+                ):
+                    continue
+                benefit = b.benefit_types[month - 1]
+                # A deemed benefit is paid on an earlier record. Marriage to
+                # this NH puts it on this ledger (20 CFR 404.341(b)(3), .420).
+                if benefit not in allowed and month not in _deemed_months(b):
+                    raise InvalidFamilyInput(
+                        f"An auxiliary cannot receive {benefit.value} on a "
+                        f"{self.kind.value} record in month {month}"
+                    )
         if insured_at_death is g.InsuredAtDeath.CURRENTLY_ONLY:
             # G checks each role against the status in its own months. In
             # an entitled month with no G context, RET checks the declared
@@ -1193,8 +1251,6 @@ def _care_minimum_can_move(record, month, deductees):
     readjustment pays past an OB, so no minimum reaches a rate at or above
     a child's.
     """
-    if record.kind is not RecordKind.DECEASED:
-        return False
     context = record.family_months.get(month)
     if context is not None:
         return bool(g._current_caregivers(context.beneficiaries))
@@ -1491,7 +1547,7 @@ def apply_ret_year(
         # Source conflict us:oasdi-ret-deemed-entitlement-basis
         if b.deemed_entitled and any(
             b.benefit_types[m - 1] is BenefitType.CHILD
-            for m in b.entitled_months
+            for m in _deemed_months(b)
         ):
             raise _computed(
                 RETConfigurationUnsupported,

@@ -205,6 +205,7 @@ def mutation_cases():
             "death_month": 0,
             "own_work_exempt_months": {1},
             "two_record_entitlement": 1,
+            "deemed_months": {13},
         },
     )
     add(

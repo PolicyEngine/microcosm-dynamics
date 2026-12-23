@@ -9,8 +9,8 @@ every build, whatever inventories the build names.
 
 The record listed two files before they existed: the counts the frozen
 protocol writes, committed after its one run on 2026-10-29, and B0.2's
-exposure inventory, still to come. Every other B0.2 file in the
-repository must be listed, so a new one cannot reach master unlisted:
+exposure inventory, committed with its dispositions in December 2026.
+Every B0.2 file must be listed, so a new one cannot reach master unlisted:
 a file named as B0.2's, or any file in a folder so named, such as the
 evidence folder (review round 4 found its files left in review roots).
 Both the rule and the exclusions read full paths, so a file elsewhere
@@ -34,14 +34,11 @@ import track_b_b0_1_review_root as review_root  # noqa: E402
 
 RECORD_PATH = "docs/design/track_b_b0_2_exclusions.json"
 RECORD = ROOT / RECORD_PATH
-#: Listed ahead of its arrival.
-NOT_YET_COMMITTED = {
-    "docs/design/track_b_b0_2_exposure_inventory.json",
-}
-B0_2_FILES = NOT_YET_COMMITTED | {
+B0_2_FILES = {
     "docs/design/track_b_b0_2_counts.json",
     "docs/design/track_b_b0_2_counts_mutations.json",
     "docs/design/track_b_b0_2_counts_report.txt",
+    "docs/design/track_b_b0_2_dispositions.json",
     "docs/design/track_b_b0_2_evidence/calibrate.py",
     "docs/design/track_b_b0_2_evidence/calibration.txt",
     "docs/design/track_b_b0_2_evidence/exhaust_closure.py",
@@ -56,6 +53,7 @@ B0_2_FILES = NOT_YET_COMMITTED | {
     "docs/design/track_b_b0_2_evidence/search.txt",
     "docs/design/track_b_b0_2_evidence/singleton.py",
     "docs/design/track_b_b0_2_evidence/singleton.txt",
+    "docs/design/track_b_b0_2_exposure_inventory.json",
     "docs/design/track_b_b0_2_landscape.md",
     "docs/design/track_b_b0_2_plan.md",
     "docs/design/track_b_b0_2_protocol.md",
@@ -109,7 +107,7 @@ def test_every_b0_2_file_in_the_repository_is_listed():
     ).stdout.decode()
     named = {path for path in tracked.split("\0") if b0_2_named(path)}
     assert named - NOT_EXCLUDED <= B0_2_FILES
-    for relative in B0_2_FILES - NOT_YET_COMMITTED:
+    for relative in B0_2_FILES:
         assert relative in named, relative
 
 
