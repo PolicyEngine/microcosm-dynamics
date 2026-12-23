@@ -668,9 +668,10 @@ class RecordYear:
                     month - 1
                 ] not in role_types.get(auxiliary.role, ()):
                     raise InvalidFamilyInput("G and RET benefit types differ")
-        # 42 U.S.C. 402(b)-(g): a spouse's benefit ends with the NH's death,
-        # a survivor's starts in that month, and a child has one on either
-        # side of it.
+        # A spouse's benefit ends the month before the NH's death (20 CFR
+        # 404.332(b)(5)). A survivor's can start in the month of death
+        # (404.337(a), .341(a)), and a child can have one on either side
+        # (404.352(a)).
         death = 1
         for b in beneficiaries:
             if b.beneficiary_id == self.nh_id:
@@ -692,7 +693,9 @@ class RecordYear:
                 ):
                     continue
                 benefit = b.benefit_types[month - 1]
-                if benefit not in allowed:
+                # A deemed benefit is paid on an earlier record. Marriage to
+                # this NH puts it on this ledger (20 CFR 404.341(b)(3), .420).
+                if benefit not in allowed and not b.deemed_entitled:
                     raise InvalidFamilyInput(
                         f"An auxiliary cannot receive {benefit.value} on a "
                         f"{self.kind.value} record in month {month}"

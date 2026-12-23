@@ -665,7 +665,7 @@
     "tests/test_track_b_ret_grace_differential.py": {"unit": 9},
     "tests/test_track_b_ret_grace_provenance.py": {"unit": 24},
     "tests/test_track_b_ret_ledger.py": {"unit": 140},
-    "tests/test_track_b_ret_ledger_benefit_types.py": {"unit": 256},
+    "tests/test_track_b_ret_ledger_benefit_types.py": {"unit": 524},
     "tests/test_track_b_ret_ledger_deductions.py": {"unit": 17},
     "tests/test_track_b_ret_ledger_fix_round_10.py": {"unit": 37},
     "tests/test_track_b_ret_ledger_fix_round_2.py": {"unit": 20},
