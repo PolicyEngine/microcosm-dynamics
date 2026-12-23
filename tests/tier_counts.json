@@ -533,7 +533,7 @@
     "tests/test_track_b_b0_1_review_root.py": {"unit": 141},
     "tests/test_track_b_b0_1_revision1_tools.py": {"unit": 36},
     "tests/test_track_b_b0_1_ruled_power.py": {"unit": 24},
-    "tests/test_track_b_b0_2_counts.py": {"unit": 248},
+    "tests/test_track_b_b0_2_counts.py": {"unit": 282},
     "tests/test_track_b_b0_2_exclusions.py": {"unit": 4},
     "tests/test_track_b_b2_compare_floor.py": {"unit": 7},
     "tests/test_track_b_b2_design.py": {"unit": 19},
