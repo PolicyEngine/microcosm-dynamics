@@ -226,6 +226,42 @@ def _outcome(p, years, month, kind):
     return ("status", *(d.insured for d in decisions if d is not None))
 
 
+NO_ONE_PLACEMENT = (
+    "refusal",
+    i.InsuredUnsupportedReason.UNKNOWN_EARNINGS,
+    "Unknown earnings decide which quarters hold farm QCs",
+)
+
+
+def _whole(p, years, month, kind, answers, completions):
+    """The one placement whose own result a status on farm pay reports.
+
+    It gives the same answers on every completion. No other one that does
+    insures a disability earlier, and on a tie the farm QCs sit in the last
+    quarters (RS 00301.320 A, .325 A). None may serve every completion.
+    """
+    farm = [
+        y
+        for y, row in sorted(years.items())
+        if 1955 <= y < 1978 and row.agricultural_wages is not None
+    ]
+    kept = []
+    for rows in _placements(years):
+        if all(
+            _outcome(p, {**rows, **fill}, month, kind) == answers
+            for fill in ({}, *completions)
+        ):
+            placed = i.insured_status(p, rows, month, test=kind)
+            decision = placed.disability
+            start = decision and decision.qualifying_quarter
+            last = [
+                [-q for q in (3, 2, 1, 0) if rows[y].qc_quarters[q]]
+                for y in farm
+            ]
+            kept.append((start or date.max, last, placed))
+    return min(kept, key=lambda row: row[:2])[2] if kept else None
+
+
 def _declared(p, years, month, kind):
     """The two witnesses on the declaration, before any outer search."""
     try:
@@ -348,6 +384,14 @@ def _enumerate(p, years, month, kind):
     assert 1 <= tried <= 4096
     root = _declared(p, years, month, kind)
     expected = _completion_rule(root, completed) if opened else completed[0]
+    if expected[0] == "status":
+        fills = product(*map(_options, opened))
+        completions = [dict(zip(opened, f, strict=True)) for f in fills]
+        whole = _whole(p, years, month, kind, expected, completions)
+        if whole is None:
+            expected = NO_ONE_PLACEMENT
+        elif any(r.agricultural_wages is not None for r in years.values()):
+            assert i.insured_status(p, years, month, test=kind) == whole
     assert _outcome(p, years, month, kind) == expected
     return root, expected, set(completed)
 
@@ -663,6 +707,9 @@ def _check_annual(p, years, month, kind, classes, expected):
     answer = _placement_rule(root, fixed)
     assert answer[: len(expected)] == expected
     assert _outcome(p, years, month, kind) == answer
+    if answer[0] == "status":
+        whole = _whole(p, years, month, kind, answer, [])
+        assert i.insured_status(p, years, month, test=kind) == whole
 
 
 @pytest.mark.parametrize("ordinary", [True, False])
@@ -957,3 +1004,252 @@ def test_the_end_of_the_13_quarter_window_can_divide_a_farm_year():
     for pay, classes, expected in ((1, one, SPLIT), (2, two, best)):
         p, years, query = _split_window_end(pay)
         _check_annual(p, years, query, i.InsuredTest.ALL, classes, expected)
+
+
+def _invented(birth, onset, qcs, **facts):
+    """A woman with no listed prior and QCs in the named quarters."""
+    p = i.Person(
+        date(birth, 2, 2),
+        sex=i.Sex.FEMALE,
+        disability_onset=onset,
+        **{
+            "prior_disability_periods_provenance": OBSERVED,
+            "current_disability_period_established": False,
+            "current_disability_period_provenance": OBSERVED,
+            "sspa211_applies": False,
+            "sspa211_provenance": OBSERVED,
+            **facts,
+        },
+    )
+    quarters = {
+        q
+        for (y0, q0), (y1, q1) in qcs
+        for q in range(4 * y0 + q0 - 1, 4 * y1 + q1)
+    }
+    flags = {
+        y: _placed([q for q in range(4) if 4 * y + q in quarters])
+        for y in range(1937, 1978)
+    }
+    return p, flags
+
+
+def test_one_placement_gives_the_date_and_the_date_last_insured():
+    """The QCs of 1958Q1-1962Q3 are one short of 20 at a 1967Q3 onset.
+
+    With the farm QC by 1967Q3 she is insured from July 1967, and nothing
+    before 1973 extends that past 1967. In Q4 it insures her from October, and
+    with 1973Q1-1977Q3 she is still insured at the query. No one placement
+    gives both the July start and the later date last insured.
+    """
+    month = date(1977, 9, 1)
+    p, years = _invented(
+        1925,
+        date(1967, 8, 15),
+        [((1958, 1), (1962, 3)), ((1973, 1), (1977, 3))],
+    )
+    years = {y: row for y, row in years.items() if y <= 1977}
+    seen = []
+    for row in (*(_placed((q,)) for q in range(4)), _pay(1)):
+        out = i.insured_status(p, {**years, 1967: row}, month, test=DISABILITY)
+        seen.append(
+            (
+                out.disability.qualifying_quarter,
+                out.dli.lower,
+                out.dli.right_censored,
+                out.assigned_quarters[1967],
+            )
+        )
+    july, october = date(1967, 7, 1), date(1967, 10, 1)
+    first = 1967 * 4
+    assert seen == [
+        (july, date(1967, 12, 31), False, (first,)),
+        (july, date(1967, 12, 31), False, (first + 1,)),
+        (july, date(1967, 12, 31), False, (first + 2,)),
+        (october, date(1977, 9, 30), True, (first + 3,)),
+        # The third quarter is the last that gives the earlier start.
+        (july, date(1967, 12, 31), False, (first + 2,)),
+    ]
+
+
+def test_two_farm_qcs_are_counted_in_one_placement():
+    # Q4 meets the 13-quarter window, so only one of the two farm QCs can
+    # fall by onset: 20 QCs, though Q2 and Q3 alone would give 21.
+    p, years, query = _split_window(2)
+    for change in ({}, {1950: _zero_wages()}):
+        out = i.insured_status(p, {**years, **change}, query)
+        assert out.currently.insured
+        assert out.disability.qc_count_lower == 20
+        assert out.disability.qualifying_quarter == date(1967, 7, 1)
+        assert out.assigned_quarters[1967] == (1967 * 4 + 2, 1967 * 4 + 3)
+
+
+def _zero_wages():
+    # Quarterly wages before 1951 send DISABILITY and ALL to the search.
+    return i.CoverageYear(OBSERVED, quarterly_wages=(Fraction(0),) * 4)
+
+
+@pytest.mark.parametrize("searched", [False, True])
+def test_a_convention_year_keeps_its_id_when_its_qcs_are_placed(searched):
+    p, years, query = _split_window(2)
+    years[1967] = i.CoverageYear(
+        i.EarningsProvenance.CONVENTION_FILLED,
+        convention_id="invented-rule",
+        agricultural_wages=Fraction(200),
+    )
+    if searched:
+        years[1950] = _zero_wages()
+    out = i.insured_status(p, years, query, test=DISABILITY)
+    assert out.disability.insured
+    assert dict(out.convention_years) == {1967: "invented-rule"}
+
+
+TWO_EVENTS = {
+    "unknown priors": {"prior_disability_periods_provenance": UNKNOWN},
+    "unknown current period": {
+        "current_disability_period_established": None,
+        "current_disability_period_provenance": UNKNOWN,
+    },
+    "section 211 settled by an old number": {
+        "prior_disability_periods_provenance": UNKNOWN,
+        "alien_worker": True,
+        "ssn_assignment_date": date(1960, 7, 1),
+        "sspa211_applies": None,
+        "sspa211_provenance": UNKNOWN,
+    },
+}
+
+
+@pytest.mark.parametrize("facts", TWO_EVENTS)
+def test_a_credit_can_switch_the_event_currently_insured_rests_on(facts):
+    """Currently insured status can rest on DIB in 1968 or RIB in 1971.
+
+    With no 1970 QC it rests on DIB. One QC ties the two and switches the
+    choice to RIB, whose window takes in the farm year 1971, and the farm QC's
+    quarter then decides. The two bounds, no QC and four, both say insured.
+    """
+    p, years = _invented(
+        1907,
+        date(1965, 7, 15) if facts == "unknown current period" else None,
+        [((1965, 2), (1966, 3)), ((1968, 2), (1968, 4))],
+        dib_entitlement_month=date(1968, 1, 1),
+        rib_entitlement_month=date(1971, 1, 1),
+        **TWO_EVENTS[facts],
+    )
+    month = date(1971, 12, 1)
+    years = {y: row for y, row in years.items() if y <= 1971}
+    years[1969] = _placed((0,))
+    years[1971] = _pay(1)
+    # Listed here, not taken from the search: every way to fill 1970.
+    fills = {
+        **{q: _placed(q) for n in range(5) for q in combinations(range(4), n)},
+        **{f"${100 * n}": _pay(n) for n in range(5)},
+    }
+    assert len(fills) == 21
+    kind = i.InsuredTest.CURRENTLY
+    refused = {
+        name
+        for name, row in fills.items()
+        if _outcome(p, {**years, 1970: row}, month, kind) != ("status", True)
+    }
+    assert refused == {(0,), (1,), (2,), (3,), "$100"}
+    assert _outcome(p, {**years, 1970: UNKNOWN_YEAR}, month, kind) == (
+        "refusal",
+        REASON.UNKNOWN_EARNINGS,
+        "No common outcome across earnings completions",
+    )
+
+
+def _guarded(name):
+    """Records that the lower and upper credits alone would misreport."""
+    if name == "onset before 1956":
+        p, years = _invented(
+            1915,
+            date(1955, 1, 15),
+            [((1940, 1), (1940, 1)), ((1945, 2), (1945, 4))]
+            + [((1951, 1), (1954, 4))],
+        )
+        month = date(1968, 3, 1)
+        years = {y: row for y, row in years.items() if y <= 1968}
+        return p, {**years, 1955: _pay(1)}, month, i.InsuredTest.ALL
+    if name == "quarterly wages before 1951":
+        p, _ = _invented(1925, None, [])
+        month = date(1980, 10, 1)
+        years = history(p, month, dict.fromkeys(range(1964, 1968), 4))
+        years[1968] = _placed((0, 1, 2))
+        years[1949] = i.CoverageYear(
+            OBSERVED, quarterly_wages=tuple(map(Fraction, (800, 0, 0, 0)))
+        )
+        return p, {**years, 1972: UNKNOWN_YEAR}, month, DISABILITY
+    p, _ = _invented(
+        1991, date(2021, 1, 15), [], current_disability_period_established=True
+    )
+    month = date(2023, 7, 1)
+    years = history(p, month, {2012: 3, **dict.fromkeys(range(2014, 2018), 4)})
+    return p, {**years, 2022: UNKNOWN_YEAR}, month, DISABILITY
+
+
+GUARDED = {
+    "onset before 1956": REASON.DISABILITY_BEFORE_1956,
+    "quarterly wages before 1951": REASON.UNKNOWN_EARNINGS,
+    "established period": REASON.SUBSEQUENT_LONG_PERIOD,
+}
+
+
+@pytest.mark.parametrize("name", GUARDED)
+def test_facts_that_the_two_bounds_miss_need_the_search(name):
+    p, years, month, kind = _guarded(name)
+    assert _declared(p, years, month, kind)[0] == "status"
+    assert _outcome(p, years, month, kind)[:2] == ("refusal", GUARDED[name])
+
+
+def test_the_fills_that_dispute_each_guarded_record():
+    p, years, month, kind = _guarded("quarterly wages before 1951")
+    got = [
+        _outcome(p, {**years, 1972: _pay(n)}, month, kind) for n in range(5)
+    ]
+    # One or two QCs leave the 1949 wages to decide the date last insured.
+    assert [out[1] for out in got] == [
+        False,
+        REASON.SIMPLIFIED_PRE1951,
+        REASON.SIMPLIFIED_PRE1951,
+        False,
+        False,
+    ]
+    p, years, month, kind = _guarded("established period")
+    got = [
+        _outcome(
+            p,
+            {**years, 2022: i.CoverageYear(OBSERVED, qc_count=n)},
+            month,
+            kind,
+        )
+        for n in range(5)
+    ]
+    long = REASON.SUBSEQUENT_LONG_PERIOD
+    assert [out[1] for out in got] == [True, long, long, long, True]
+
+
+# Refusal wording, written out here rather than read from the module.
+def test_refusal_wording():
+    p, years = _invented(1930, date(1967, 4, 15), [((1969, 1), (1969, 4))])
+    month = date(1970, 12, 1)
+    years = {y: row for y, row in years.items() if y <= 1970}
+    years.update({1967: _pay(1), 1970: UNKNOWN_YEAR})
+    unknown = "refusal", REASON.UNKNOWN_EARNINGS
+    assert _outcome(p, years, month, i.InsuredTest.CURRENTLY) == (
+        *unknown,
+        "currently differs across unknown years (1970,)",
+    )
+    # One of three later QCs in the 13-quarter window is not enough; two are.
+    counts = [
+        _outcome(p, {**years, 1970: _pay(n)}, month, i.InsuredTest.CURRENTLY)
+        for n in range(5)
+    ]
+    assert counts[0] == ("status", False)
+    assert counts[4] == ("status", True)
+    p, years, query = _split_window(1)
+    assert _outcome(p, years, query, i.InsuredTest.ALL) == (
+        "refusal",
+        REASON.ASSIGNMENT_COMPLEXITY,
+        "Annual placements do not establish one outcome",
+    )

@@ -155,17 +155,18 @@ def _plain_quarter_predicate(person, counts, quarter):
     return False
 
 
-def _fewest_recent_qcs(counts, quarter):
+def _fewest_recent_qcs(counts, quarter, last):
     """The fewest QCs any placement leaves in the 40 quarters through one.
 
     A year partly outside the window puts as many QCs outside as fit there.
+    No QC can sit after ``last``, the query's quarter.
     """
-    first = quarter - 39
     fewest = 0
     for earnings_year, count in counts.items():
         start = earnings_year * 4
-        inside = len(range(max(first, start), min(quarter, start + 3) + 1))
-        fewest += max(0, count - (4 - inside)) if inside else 0
+        slots = range(start, min(last, start + 3) + 1)
+        inside = sum(quarter - 39 <= q <= quarter for q in slots)
+        fewest += max(0, min(count, len(slots)) - (len(slots) - inside))
     return fewest
 
 
@@ -180,7 +181,7 @@ def _long_period_split(counts, age_21, start, last):
     for at in range(last, age_21 + 40, -1):
         # Disregarding the period always remains an option. An ordinary
         # pass on every placement stops the DLI scan even for this ending.
-        if _fewest_recent_qcs(counts, at) >= 20:
+        if _fewest_recent_qcs(counts, at, last) >= 20:
             return False
         for end in range(start - 1, last + 2):
             # end before start disregards the period. last + 1 continues it.
@@ -237,13 +238,18 @@ def test_sixteen_lifetime_qcs_cannot_split_the_long_period_readings(
     _reject_injected_refusal(monkeypatch, case)
 
 
-def test_dli_stops_before_an_earlier_long_period_split(monkeypatch):
+@pytest.mark.parametrize("last_count", [3, 4])
+def test_dli_stops_before_an_earlier_long_period_split(
+    monkeypatch, last_count
+):
+    # Three quarters of 2023 have passed, and three QCs fill them.
     case = {
         "birth_year": 1991,
         "onset_age": 30,
         "onset_quarter": 0,
         "elapsed_quarters": 10,
-        "annual_counts": [0, 0, 0, 0, 3, 0, 4, 4, 4, 4, 0, 0, 0, 0, 1, 4],
+        "annual_counts": [0, 0, 0, 0, 3, 0, *[4] * 4, 0, 0, 0, 0]
+        + [1, last_count],
     }
     _reject_injected_refusal(monkeypatch, case)
 
@@ -375,7 +381,7 @@ def test_continuous_onset_status_and_dli_equal_plain_quarter_scan(
                 age_21 = _quarter(date(birth_year + 21, 2, 1))
                 age_31 = _quarter(date(birth_year + 31, 2, 1))
                 assert quarters[0] < age_31 <= last
-                assert _fewest_recent_qcs(counts, quarters[0]) < 20
+                assert _fewest_recent_qcs(counts, quarters[0], last) < 20
                 assert last - age_21 > 40
                 assert _long_period_split(counts, age_21, quarters[0], last)
                 return

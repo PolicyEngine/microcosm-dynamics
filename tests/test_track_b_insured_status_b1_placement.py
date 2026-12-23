@@ -221,6 +221,11 @@ def test_unknown_establishment_needs_the_prior_on_lower_credits():
     assert count_family_outcomes((row,)).weight == Fraction(5, 2)
     assert row.unsupported and row.unsupported.reason is BEFORE_1956
     assert _declaration(person, years, QUERY, options)[0] is BEFORE_1956
+    # Two more open years pass the 4,096 limit, so the declaration answers.
+    years.update({1941: UNKNOWN_YEAR, 1942: UNKNOWN_YEAR})
+    row = _row(person, years, options, i.InsuredTest.DISABILITY)
+    assert count_family_outcomes((row,)).weight == Fraction(5, 2)
+    assert row.unsupported and row.unsupported.reason is BEFORE_1956
 
 
 def _fixed_outcome(person, years, options):
@@ -670,7 +675,7 @@ def test_the_third_prior_can_decide_the_joint_placement(variant):
     )
     assert _declaration(person, years, TWO_PRIOR_QUERY, options) == (
         ASSIGNMENT,
-        i._NO_COMMON_START,
+        "No one annual placement begins every listed prior",
     )
 
 
@@ -682,8 +687,13 @@ def test_past_the_limit_the_declaration_names_the_conflict():
     years.update({year: _pay(2) for year in range(1967, 1972)})
     assert _late_outcome((person, years, TWO_PRIOR_QUERY)) == (
         ASSIGNMENT,
-        i._NO_COMMON_START,
+        "No one annual placement begins every listed prior",
     )
+    # A disputed B.1 start is named instead of the conflict.
+    person, years, _ = _agricultural_pair()
+    years[1956] = _placed((0,))
+    years.update({year: _pay(2) for year in range(1967, 1972)})
+    assert _late_outcome((person, years, TWO_PRIOR_QUERY))[0] is BEFORE_1956
 
 
 # Where UNKNOWN earnings are left to decide the current period, the rule has
@@ -934,6 +944,42 @@ def test_one_special_prior_needs_one_placement_across_bounds(count):
         fixed = {**years, 1955: _placed(choice)}
         assert _pair_outcome(person, fixed) == expected
     assert _pair_outcome(person, years) == expected
+
+
+def _deferred_after_1977(count_2030):
+    """Two priors after 1977, with one year's QC amount not yet captured.
+
+    On no 2029 credit the 2030 special prior needs its 2030 QC in Q1. On four,
+    Q1 reaches 20 of 40, which contradicts the special flag.
+    """
+    person = i.Person(
+        date(2008, 2, 2),
+        sex=i.Sex.FEMALE,
+        disability_onset=date(2047, 7, 15),
+        prior_disability_periods=(
+            i.DisabilityPeriod(date(2030, 1, 1), date(2030, 9, 30), True),
+            i.DisabilityPeriod(date(2032, 1, 1), date(2032, 9, 30)),
+        ),
+        prior_disability_periods_provenance=OBSERVED,
+        current_disability_period_established=True,
+        current_disability_period_provenance=OBSERVED,
+        sspa211_applies=False,
+        sspa211_provenance=OBSERVED,
+    )
+    counts = {**dict.fromkeys(range(2024, 2028), 4), 2028: 2, 2030: count_2030}
+    years = {
+        y: i.CoverageYear(OBSERVED, qc_count=counts.get(y, 0))
+        for y in range(2008, 2049)
+    }
+    years[2029] = i.CoverageYear(OBSERVED, wages=Fraction(1970))
+    return person, years, date(2048, 3, 1)
+
+
+def test_an_uncaptured_qc_amount_keeps_the_row():
+    assert _late_outcome(_deferred_after_1977(1)) == (
+        i.InsuredUnsupportedReason.QC_YEAR,
+        "No captured QC increment for 2029",
+    )
 
 
 def test_one_special_prior_does_not_read_later_open_years():

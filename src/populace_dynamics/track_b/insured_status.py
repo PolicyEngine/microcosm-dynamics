@@ -3545,6 +3545,9 @@ def insured_status(
     Each status then reports the best count and assignment that start
     allows, and the year counts and top-level assignment describe the
     returned filling. An UNKNOWN fact keeps its envelope instead.
+    A 1955-77 farm year holds its QCs in the same quarters throughout one
+    result: those that insure a disability earliest (RS 00301.325 A), or
+    else the last available ones (RS 00301.320 A).
     The pre1956 flag adds no route beyond the automatic alternate. A flag's
     own conditions remain declared facts and are not tested.
     History validation runs first. Uncomputable QC rows use bounded
@@ -3563,11 +3566,22 @@ def insured_status(
     ]
     annual = {
         y: _agricultural_choices(y, r, person, month)
-        for y, r in years.items()
+        for y, r in sorted(years.items())
         if _annual_pay(y, r)
     }
-    if (not annual and not opened) or _ordinary_bounds(years, *options):
+    if not annual and not opened:
         return _one_record(years, *options)
+    if _ordinary_bounds(years, person, month, test, totalization_credits):
+        outcome = _one_record(years, *options)
+        if not annual:
+            return outcome
+        # Each test reports its best answer over every placement, so an
+        # ordinary assignment that matches them all is a favorable one.
+        ordinary = {y: choices[0] for y, choices in annual.items()}
+        placed = _try_record({**years, **ordinary}, options)
+        if _signature(placed) == _signature(outcome):
+            if _qualifying(placed) == _qualifying(outcome):
+                return placed
 
     # The declaration as given can reveal a dispute that disappears with
     # fixed QCs, or an automatic route that direct QCs do not represent.
@@ -3621,6 +3635,7 @@ def insured_status(
         )
 
     completed = {}
+    favorable = None
     for values in product(*choices.values()):
         patch = dict(zip(opened, values, strict=True))
         rows = {**years, **patch}
@@ -3634,10 +3649,19 @@ def insured_status(
             },
         }
         if movable:
-            declared = _placement_outcome(
-                declared,
-                _placed_outcomes(rows, movable, options),
-            )
+            results = list(_placed_outcomes(rows, movable, options))
+            declared = _placement_outcome(declared, (r for _, r in results))
+            best = _signature(declared)
+            attained = {
+                tuple(placed[y] for y in annual): out
+                for placed, out in results
+                if _signature(out) == best
+            }
+            favorable = {
+                key: out
+                for key, out in attained.items()
+                if favorable is None or key in favorable
+            }
         completed.setdefault(_signature(declared), declared)
     outcome = (
         _agreement(original, completed.values())
@@ -3648,35 +3672,68 @@ def insured_status(
         _check_conversion(years)
     if isinstance(outcome, Exception):
         raise outcome
-    return outcome
+    if not annual:
+        return outcome
+    # Report one placement whole. It has to serve every completion.
+    if opened:
+        favorable = {
+            key: out
+            for key in favorable
+            if _signature(
+                out := _try_record(
+                    {**years, **dict(zip(annual, key, strict=True))}, options
+                )
+            )
+            == _signature(outcome)
+        }
+        if not favorable:
+            _refuse(
+                reasons.UNKNOWN_EARNINGS,
+                "Unknown earnings decide which quarters hold farm QCs",
+            )
+    return min(favorable.values(), key=_qualifying)
 
 
-def _ordinary_bounds(
-    years, person, month, test, coverage_end_month, totalization_credits
-):
+def _qualifying(out):
+    """When a disability is first insured, the date RS 00301.325 A favors.
+
+    The other two tests are asked at given dates, so no placement can meet
+    them earlier.
+    """
+    decision = getattr(out, "disability", None)
+    return decision and decision.qualifying_quarter or date.max
+
+
+def _ordinary_bounds(years, person, month, test, totalization_credits):
     """When lower and upper credits suffice across completions.
 
     With no listed or established period, extra credits preserve successful
     assignments. Farm QCs can meet a recent window without reducing lifetime
-    credits (404.141(c)(2), RS 00301.325 A). For disability, exclude unknown
-    histories and the alternate routes that fixed flags need not represent.
-    ALL also needs one placement that meets both recent windows.
-    Conversion and coverage refusals still belong to the declaration.
+    credits (404.141(c)(2), RS 00301.325 A). An unknown history can change
+    which of several events currently insured status rests on, and the
+    credits between the bounds can then leave it undecided. For disability,
+    exclude unknown histories and the alternate routes that fixed flags need
+    not represent. Conversion, coverage and section 211 refusals still
+    belong to the declaration.
     """
     if (
         person.prior_disability_periods
         or person.current_disability_period_established
         or person.conditions
         or totalization_credits
-        or person.sspa211_applies is not False
     ):
         return False
-    if test in (InsuredTest.FULLY, InsuredTest.CURRENTLY):
-        return True
-    if (
+    unknown_history = (
         person.prior_disability_periods_provenance
         is EarningsProvenance.UNKNOWN
         or _current_period_establishment_unknown(person)
+    )
+    if test is InsuredTest.FULLY:
+        return True
+    if test is InsuredTest.CURRENTLY:
+        return not unknown_history or len(_events(person, month, test)) == 1
+    return not (
+        unknown_history
         or person.disability_onset is not None
         and person.disability_onset.year < 1956
         or any(
@@ -3685,47 +3742,6 @@ def _ordinary_bounds(
             for year, row in years.items()
             if year < 1951
         )
-    ):
-        return False
-    return test is InsuredTest.DISABILITY or _one_placement_meets_both(
-        years,
-        person,
-        month,
-        test,
-        coverage_end_month,
-        totalization_credits,
-    )
-
-
-def _one_placement_meets_both(years, person, month, *options):
-    """Whether one farm placement attains both recent-work answers.
-
-    The declaration places a farm QC separately for the currently insured
-    and disability windows. Moving one changes currently insured status only
-    in a year that an edge of a 13-quarter window divides. Fixing those years
-    settles that status and leaves the others to the disability search.
-    """
-
-    def recent(rows):
-        out = _try_record(rows, (person, month, *options))
-        return not isinstance(out, Exception) and (
-            out.currently.insured and out.disability.insured
-        )
-
-    ends = {_qid(e) for e in _events(person, month, InsuredTest.CURRENTLY)}
-    edges = [
-        y
-        for y in sorted({q // 4 for end in ends for q in (end - 12, end)})
-        if y in years and _annual_pay(y, years[y])
-    ]
-    if not edges or not recent(years):
-        return True
-    choices = [
-        _agricultural_choices(y, years[y], person, month) for y in edges
-    ]
-    return prod(map(len, choices)) <= 4096 and any(
-        recent({**years, **dict(zip(edges, placed, strict=True))})
-        for placed in product(*choices)
     )
 
 
@@ -3739,9 +3755,10 @@ def _annual_pay(y, row):
     return 1955 <= y <= 1977 and row.agricultural_wages is not None
 
 
-def _fixed_year(y, quarters):
+def _fixed_year(y, quarters, provenance, convention_id=None):
     return CoverageYear(
-        EarningsProvenance.OBSERVED,
+        provenance,
+        convention_id=convention_id,
         qc_quarters=tuple(y * 4 + q in quarters for q in range(4)),
     )
 
@@ -3756,7 +3773,7 @@ def _year_choices(y, person, last, direct_only):
         if _qid(person.birth_date) <= q <= last
     ]
     rows = [
-        _fixed_year(y, c)
+        _fixed_year(y, c, observed)
         for n in range(len(qs) + 1)
         for c in combinations(qs, n)
     ]
@@ -3771,6 +3788,8 @@ def _year_choices(y, person, last, direct_only):
 def _agricultural_choices(y, row, person, month):
     # Fix a legal annual assignment before applying period exclusions, as
     # in _placements. Birth and exit constrain direct declarations only.
+    # The ordinary assignment, to the last quarters, comes first
+    # (404.141(c)(1), RS 00301.320 A).
     fixed, flexible = _credits(y, row, False)
     allowed = _allowed_quarters(
         y,
@@ -3778,16 +3797,19 @@ def _agricultural_choices(y, row, person, month):
         death_quarter=_qid(person.death_date) if person.death_date else None,
     )
     return tuple(
-        _fixed_year(y, c)
-        for c in _assignment_candidates(fixed, flexible, allowed)
+        _fixed_year(y, c, row.provenance, row.convention_id)
+        for c in sorted(
+            _assignment_candidates(fixed, flexible, allowed),
+            key=lambda c: c[::-1],
+            reverse=True,
+        )
     )
 
 
 def _placed_outcomes(rows, movable, options):
     for c in product(*movable.values()):
-        yield _try_record(
-            {**rows, **dict(zip(movable, c, strict=True))}, options
-        )
+        placed = dict(zip(movable, c, strict=True))
+        yield placed, _try_record({**rows, **placed}, options)
 
 
 def _try_record(rows, options):
