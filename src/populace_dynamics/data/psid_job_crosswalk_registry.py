@@ -150,7 +150,7 @@ _WAVE_PINS = {
     1977: "4b97544818fdc7b1389c6dc350274761fee8ec58ad026443c219abe11740727a",
     1978: "63cd111ef135030e396577699fb1745831424b63ced3934ab1053d87dadcc39a",
     1979: "3f8216070d5abc6e7f16ce97ebba2ab165520437ae8fed188c3127ae31929672",
-    1980: "2c1c6a859589ef9fdf031be147f9e68a25a60642416dd02aebf6f4f6cb96c788",
+    1980: "20c107a2ea4522d40b9004514e9a2a84280e03e595353c59c9caab844a49ede7",
     1981: "d51d629b6e4b0d00b6153cf71cbeb957edf7f76279ccc0324308d0916dab35d8",
     1982: "05616fc4cb26998d1fe04d371e73e048a5b00a785409f919106a578d4275c9f1",
     1983: "c574e5a12bf20fbd2656d115aaac8b1d4d4cb5fba7d8589ce56edf47ed810be0",
@@ -648,8 +648,10 @@ _BEFORE_ARRIVAL = re.compile(
 )
 # What happened to the job named by an earlier question. Three entries print a
 # second question, and four of 1969 and 1970 print a note. The answer "was
-# self-employed" gives that job's status. The other printed answers give the
-# reason it ended, or say that there was no such job.
+# self-employed" gives that job's status, and no other printed answer does.
+# Most of the others list reasons the job ended. Some say that there was no
+# such job. One each in 1970 and 1971 includes taking a second job, and one
+# each in 1972, 1973 and 1974 includes still holding the previous job.
 _JOB_ENDED = re.compile(
     r"what happened to (?:the job you had before|that job) ?--? ?"
     r"did the company (?:fold|go out of business), "

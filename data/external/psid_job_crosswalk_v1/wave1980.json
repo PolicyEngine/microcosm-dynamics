@@ -6136,7 +6136,7 @@
       "role": "head",
       "slot": "universe_r_unresolved_job_scope_question_e4",
       "item": "employee_self_or_mixed",
-      "statement": "Question E9 asks people who have stopped working how this job ended. The slot universe_r_last_job holds that field's employment answer. No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+      "statement": "Question E9 (V7185) asks how this job ended. The slot universe_r_last_job holds that field's employment answer. Code 0 of V7185 prints \"V7185=1 or 9\", its own number. We infer that this means V7184 (E8), \"Are you still working?\", and that only people who have stopped working were asked. No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",
@@ -6166,7 +6166,7 @@
       "role": "head",
       "slot": "universe_r_unresolved_job_scope_question_e5",
       "item": "employee_self_or_mixed",
-      "statement": "Question E9 asks people who have stopped working how this job ended. The slot universe_r_last_job holds that field's employment answer. No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
+      "statement": "Question E9 (V7185) asks how this job ended. The slot universe_r_last_job holds that field's employment answer. Code 0 of V7185 prints \"V7185=1 or 9\", its own number. We infer that this means V7184 (E8), \"Are you still working?\", and that only people who have stopped working were asked. No separate employee_self_or_mixed field was located for this registered source context in the pinned setup and codebook. This does not establish that a questionnaire never asked it or that differently named source contexts refer to different jobs."
     },
     {
       "role": "head",

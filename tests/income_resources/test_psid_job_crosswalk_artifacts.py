@@ -943,9 +943,11 @@ def test_only_the_listed_fields_have_an_unresolved_job():
 
 
 # Each field asks how a job ended and prints "was self-employed" as an answer
-# of its own. Other fields print it beside quitting, in one answer. From 1977
-# the retired section asks this only of people who have stopped working, and
-# its labels say "last" or "previous" job.
+# of its own. Other fields print it beside quitting and retiring, in one
+# answer. From 1977 the retired section's labels say "last" or "previous"
+# job. Its code 0 covers people who are still working, so only people who have
+# stopped were asked. For the 1980 head we infer that, because the entry cites
+# itself: see RETIRED_SECTION.
 JOB_ENDED_FIELDS = {
     ("head", "previous_or_last_job_original_coding"): ("1968:V201"),
     ("head", "previous_job_employed_original_coding"): (
@@ -1017,6 +1019,93 @@ def test_how_a_job_ended_names_the_self_employed_only():
         assert set(readings) - {"5"} == {"1", "2", "3", "4", "7", "8"}
         assert set(readings.values()) == {"other"}
     assert found == expected
+
+
+# Each question about how a job ended in the retired section from 1977: its
+# ID, its variable, the variable whose answers 1 and 9 its code 0 cites, and
+# the IDs of the two slots whose statements name it. The cited variable asks
+# whether the person is still working, except that the 1980 head's entry cites
+# itself.
+RETIRED_SECTION = {
+    (1977, "head"): "F11 V5487 V5486 f6 f7",
+    (1978, "head"): "F21 V6023 V6022 f16 f17",
+    (1979, "head"): "E9 V6583 V6582 e4 e5",
+    (1979, "spouse"): "H9 V6655 V6654 h4 h5",
+    (1980, "head"): "E9 V7185 V7185 e4 e5",
+    (1980, "spouse"): "H9 V7257 V7256 h4 h5",
+    (1981, "head"): "E9 V7871 V7870 e4 e5",
+    (1981, "spouse"): "H9 V7948 V7947 h4 h5",
+    (1982, "head"): "E9 V8531 V8530 e4 e5",
+    (1982, "spouse"): "H9 V8599 V8598 h4 h5",
+    (1983, "head"): "E10 V9181 V9180 e4 e6",
+    (1983, "spouse"): "H10 V9272 V9271 h4 h6",
+    (1984, "head"): "E11 V10664 V10663 e4 e6",
+    (1984, "spouse"): "H11 V10861 V10860 h4 h6",
+}
+# Three more statements name such a question. They don't say who was asked.
+NO_SCREEN_CLAIMED = {
+    (1974, "head", "previous_job_unemployed_census_1970_coding"): (
+        "Question E8 asks how this job ended. The slot "
+        "previous_job_unemployed_original_coding holds"
+    ),
+    **{
+        (
+            1976,
+            role,
+            "universe_source_questionnaire_unresolved_job_scope_question_f5",
+        ): (
+            "Questions F11 and F12 ask how this job ended. The slot "
+            "universe_source_questionnaire_unresolved_job_scope_question_f4 "
+            "holds"
+        )
+        for role in ("head", "spouse")
+    },
+}
+
+
+def test_a_statement_says_if_its_screen_is_printed_or_inferred():
+    """A linked statement claims a screen only as its codebook prints it."""
+    answer = " that field's employment answer."
+    expected = {key: text + answer for key, text in NO_SCREEN_CLAIMED.items()}
+    for (wave, role), entry in RETIRED_SECTION.items():
+        question, variable, cited, *slots = entry.split()
+        (row,) = field_rows(wave, variable)
+        assert (row["role"], row["slot"]) == (role, "universe_r_last_job")
+        assert identifiers(row) == [question]
+        (reason,) = (
+            answer_text(value)
+            for value in row["values"]
+            if value["disposition"] == "not_applicable"
+        )
+        screens = re.findall(r"(v\d+) ?= ?1(?:,| or )9", reason)
+        assert screens == [cited.casefold()]
+        asked = "asks people who have stopped working how this job ended"
+        inferred = ""
+        if cited == variable:
+            asked = f"({variable}) asks how this job ended"
+            inferred = (
+                ' Code 0 of V7185 prints "V7185=1 or 9", its own number. We '
+                'infer that this means V7184 (E8), "Are you still working?", '
+                "and that only people who have stopped working were asked."
+            )
+        for slot in slots:
+            expected[
+                wave, role, f"universe_r_unresolved_job_scope_question_{slot}"
+            ] = (
+                f"Question {question} {asked}. The slot universe_r_last_job "
+                f"holds{answer}{inferred}"
+            )
+    assert len(expected) == 31
+    found = {
+        (wave, absence["role"], absence["slot"]): absence["statement"]
+        for wave in STAGED_INTERVIEW_WAVES
+        for absence in committed_wave(wave)["absences"]
+        if "how this job ended" in absence["statement"]
+    }
+    assert {
+        key: statement.split(" No separate ")[0]
+        for key, statement in found.items()
+    } == expected
 
 
 def test_the_same_employer_means_an_employee():
