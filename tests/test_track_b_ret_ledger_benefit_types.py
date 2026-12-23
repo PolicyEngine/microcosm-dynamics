@@ -146,11 +146,18 @@ def test_g_type_error_comes_first():
 
 @pytest.mark.parametrize("kind", r.RecordKind)
 def test_allowed_types_follow_g_roles(kind):
-    """RET takes no type for a parent, the one role missing above."""
+    """RET takes no type for a parent, whom G admits on a survivor record."""
+    roles = {
+        role
+        for role, rule in g._ROLE_COMPATIBILITY.items()
+        if FAMILY_KIND[kind] in rule.record_kinds
+    }
+    expected = {k for k, types in ROLE_TYPES.items() if types <= ALLOWED[kind]}
+    if kind is r.RecordKind.DECEASED:
+        expected.add(g.Role.PARENT)
+    assert roles == expected
     accepted = set()
-    for role, rule in g._ROLE_COMPATIBILITY.items():
-        if FAMILY_KIND[kind] not in rule.record_kinds:
-            continue
+    for role in roles:
         contexts = {1: _context(kind, role)}
         by_role = set()
         for benefit in T:
@@ -258,44 +265,71 @@ def test_own_excess_runs_across_the_month_of_death():
     assert _payments(record) == [0] * 6 + [500] + [1000] * 5
 
 
-def _survivor_and_two_children(kind, benefit, rate, month):
-    """A survivor and two children, each $750, one of whom works.
+def _excess(amount):
+    return earnings(lower_earnings_for_excess(amount)) if amount else None
 
-    G leaves a surviving divorced caregiver outside a $1,500 maximum, so on a
-    $1,000 PIA they get $715 and each child $750. The working child's
-    deduction then raises the caregiver's minimum to $750.
+
+def _survivor_and_two_children(
+    kind, benefit, rate, month, *, child=750, own=0, estimate=0
+):
+    """A survivor and two children with a $750 share each, on a $1,000 PIA.
+
+    ``child`` and ``own`` are one child's and the survivor's own excess.
+    When that child loses the whole $750, G raises a surviving divorced
+    caregiver from $715 to $750. After a partial loss G refuses.
     """
+    options = {"entitled": (month,)}
     survivor = beneficiary(
-        "a", rate, benefit_type=benefit, entitled=(month,), original_rate=1000
+        "a",
+        rate,
+        benefit_type=benefit,
+        original_rate=1000,
+        work=_excess(own),
+        **options,
     )
-    children = [
-        beneficiary(
-            key,
-            750,
-            benefit_type=T.CHILD,
-            entitled=(month,),
-            work=work,
-        )
-        for key, work in (
-            ("b", earnings(lower_earnings_for_excess(100))),
-            ("c", None),
-        )
-    ]
+    options["benefit_type"] = T.CHILD
+    working = beneficiary(
+        "b", 750, work=_excess(child), estimate=_excess(estimate), **options
+    )
+    people = (survivor, working, beneficiary("c", 750, **options))
     if kind is r.RecordKind.DECEASED:
-        return _record(kind, survivor, *children)
-    return _death_year(kind, survivor, *children)
+        return _record(kind, *people)
+    return _death_year(kind, *people)
+
+
+def _assert_needs_family_facts(record):
+    with pytest.raises(r.RETConfigurationUnsupported) as caught:
+        r.apply_ret_year(record)
+    assert caught.value.reason is r.UnsupportedReason.FAMILY_CONTEXT_REQUIRED
 
 
 @pytest.mark.parametrize("kind", r.RecordKind)
 @pytest.mark.parametrize("benefit", [T.WIDOW, T.DWB])
 @pytest.mark.parametrize("month", [6, 7])
+@pytest.mark.parametrize(
+    "work", [{"child": 750}, {"child": 100}, {"child": 0, "estimate": 750}]
+)
 def test_a_reduced_widow_after_the_death_needs_family_facts(
-    kind, benefit, month
+    kind, benefit, month, work
 ):
-    record = _survivor_and_two_children(kind, benefit, 715, month)
-    with pytest.raises(r.RETConfigurationUnsupported) as caught:
-        r.apply_ret_year(record)
-    assert caught.value.reason is r.UnsupportedReason.FAMILY_CONTEXT_REQUIRED
+    _assert_needs_family_facts(
+        _survivor_and_two_children(kind, benefit, 715, month, **work)
+    )
+
+
+@pytest.mark.parametrize("kind", r.RecordKind)
+def test_a_widow_with_a_deduction_of_their_own_has_no_minimum(kind):
+    """The disabled widow(er)'s own work takes no deduction."""
+    work = {"child": 100, "own": 100}
+    record = _survivor_and_two_children(kind, T.WIDOW, 715, 7, **work)
+    july = [
+        r.apply_ret_year(record).for_beneficiary(key)[6].payment
+        for key in ("a", "b")
+    ]
+    assert july == [615, 650]
+    _assert_needs_family_facts(
+        _survivor_and_two_children(kind, T.DWB, 715, 7, **work)
+    )
 
 
 @pytest.mark.parametrize("kind", r.RecordKind)
@@ -367,3 +401,95 @@ def test_a_deemed_parent_keeps_coverage_refusals(declared, reason):
 def test_no_deemed_month_follows_the_death():
     with pytest.raises(g.InvalidFamilyInput, match="NH's RIB entitlement"):
         _deemed_parent(death=2, nh_first=True, entitled=(1, 2))
+
+
+@pytest.mark.parametrize(
+    "benefit,july", [(T.MOTHER_FATHER, 650), (T.CDB, 750)]
+)
+def test_a_deemed_recipients_own_work(benefit, july):
+    """A mother's own work takes $100. A disabled child's takes nothing."""
+    record = _deemed_parent(death=8, nh_first=True, entitled=(7,))
+    nh, mother = record.beneficiaries
+    recipient = dataclasses.replace(
+        mother, benefit_types=(benefit,) * 12, earnings=_excess(100)
+    )
+    record = dataclasses.replace(record, beneficiaries=(nh, recipient))
+    assert _payments(record)[6] == july
+
+
+def _deemed_then(benefit, rate, *, death=13, work=None, **deemed):
+    """$750 a month on an earlier record to May, then this record's benefit."""
+    nh = beneficiary("nh", 1000, entitled=range(1, death))
+    if death <= 12:
+        nh = dataclasses.replace(nh, death_month=death)
+    person = beneficiary("a", (750,) * 5 + (rate,) * 7, work=work)
+    person = dataclasses.replace(
+        person,
+        benefit_types=(T.MOTHER_FATHER,) * 5 + (benefit,) * 7,
+        **deemed,
+    )
+    people = (nh, person)
+    if benefit is T.MOTHER_FATHER:
+        # That benefit needs an entitled child of this worker.
+        months = range(6, 13)
+        people += (
+            beneficiary("c", 500, benefit_type=T.CHILD, entitled=months),
+        )
+    return r.RecordYear(2026, "nh", r.RecordKind.RETIREMENT, people)
+
+
+DEEMED = {"deemed_entitled": True, "deemed_married_to_nh": True}
+
+
+@pytest.mark.parametrize(
+    "benefit,rate,death",
+    [(T.WIDOW, 1000, 6), (T.MOTHER_FATHER, 800, 6), (T.SPOUSE, 500, 13)],
+)
+def test_a_deemed_parent_moves_to_a_benefit_on_this_record(
+    benefit, rate, death
+):
+    options = {**DEEMED, "deemed_months": frozenset(range(1, 6))}
+    record = _deemed_then(benefit, rate, death=death, **options)
+    assert _payments(record) == [750] * 5 + [rate] * 7
+    # One $4,000 excess takes five $750 months and $250 of June.
+    work = _excess(4000)
+    record = _deemed_then(benefit, rate, death=death, work=work, **options)
+    assert _payments(record) == [0] * 5 + [rate - 250] + [rate] * 6
+
+
+@pytest.mark.parametrize(
+    "deemed,message",
+    [
+        ({}, "receive mother_father .* month 1$"),
+        (
+            {**DEEMED, "deemed_months": frozenset({1, 2, 3, 4})},
+            "receive mother_father .* month 5$",
+        ),
+        (DEEMED, "child or mother/father"),
+        (
+            {**DEEMED, "deemed_months": frozenset({5, 6})},
+            "child or mother/father",
+        ),
+        ({"deemed_months": frozenset({1})}, "Deemed months must"),
+        ({**DEEMED, "deemed_months": frozenset()}, "Deemed months must"),
+        ({**DEEMED, "deemed_months": (1, True)}, "deemed_months"),
+        ({**DEEMED, "deemed_months": 1}, "deemed_months"),
+    ],
+)
+def test_deemed_months_are_declared_exactly(deemed, message):
+    with pytest.raises(g.InvalidFamilyInput, match=message):
+        _deemed_then(T.WIDOW, 1000, death=6, **deemed)
+
+
+def test_deemed_months_must_be_entitled_months():
+    record = _deemed_parent(death=13, nh_first=True)
+    with pytest.raises(g.InvalidFamilyInput, match="Deemed months must"):
+        dataclasses.replace(
+            record.beneficiaries[1], deemed_months=frozenset({1, 2})
+        )
+
+
+def test_a_deemed_benefit_needs_the_worker_on_a_retirement_record():
+    _, mother = _deemed_parent(death=13, nh_first=True).beneficiaries
+    with pytest.raises(g.InvalidFamilyInput, match="different living RIB NH"):
+        _record(r.RecordKind.DISABILITY, mother)

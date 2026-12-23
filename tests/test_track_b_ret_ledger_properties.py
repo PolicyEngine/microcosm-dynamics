@@ -803,6 +803,7 @@ MONTH_SET_FIELDS = (
     "substantial_service_months",
     "entitled_months",
     "divorced_months",
+    "deemed_months",
     "deemed_child_age_18_months",
     "own_work_exempt_months",
     "family_maximum_binding_months",
@@ -829,6 +830,13 @@ def _month_set_case(field, values, month):
         "other_deduction_months",
     ):
         return record(**{field: values})
+    if field == "deemed_months":
+        return dataclasses.replace(
+            beneficiary(benefit_type=BenefitType.MOTHER_FATHER),
+            deemed_entitled=True,
+            deemed_married_to_nh=True,
+            deemed_months=values,
+        )
     benefit_type = (
         BenefitType.DIVORCED_SPOUSE
         if field == "divorced_months"

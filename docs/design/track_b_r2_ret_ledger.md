@@ -260,7 +260,7 @@ completion report records the executed and reverted deliberate mutations, includ
 | `WorkEarnings.wages`; `RETBeneficiary.benefit_types`, `gross_rates`, `original_rates`; `grace_year.months` | Ordered twelve-month arrays. Position identifies the calendar month; repeated equal values remain twelve entries. In particular, `benefit_types` is a monthly array, not role membership. |
 | `RecordYear.beneficiaries`; `grace_year.termination_events` | Ordered declarations and dated events. Preserve every element so duplicate identities and contradictory histories still reach their validation. |
 | `count_ret_outcomes.outcomes`; `weighted_ret_total.outcomes` | Ordered observations. Preserve every row and its duplicate-key checks; distinct keys retain every count, weight and payment contribution. |
-| `WorkEarnings.self_employment_months`, `substantial_service_months`; `RETBeneficiary.entitled_months`, `divorced_months`, `deemed_child_age_18_months`, `own_work_exempt_months`; `RecordYear.family_maximum_binding_months`, `other_deduction_months` | Month membership. Exact integers identify months 1 through 12; repeated declarations of a month do not create an additional month. |
+| `WorkEarnings.self_employment_months`, `substantial_service_months`; `RETBeneficiary.entitled_months`, `divorced_months`, `deemed_months`, `deemed_child_age_18_months`, `own_work_exempt_months`; `RecordYear.family_maximum_binding_months`, `other_deduction_months` | Month membership. Exact integers identify months 1 through 12; repeated declarations of a month do not create an additional month. |
 | `GraceMonth.entitled_types`, `received_types`; `GraceYearState.previous_entitled_types`, `previous_section_202_types` | Membership of canonical benefit-type enums. Grace rules test which types are present, never how many times each was supplied. |
 | `GraceYearDecision.kinds`, `met_eligible_months`, `protected_months`; values of `RETLedger.crediting_months` (computed outputs) | Membership of canonical grace kinds or exact months; no amounts are stored in these sets. |
 | `RETLedger.months`, `workers` (computed outputs) | Ordered monthly and worker rows. Every computed row is retained. |
@@ -2863,7 +2863,8 @@ disability benefit to an auxiliary on a deceased record. It also paid a
 widow's benefit on a living worker's record. Months with a context already
 refused both, because G has no such role on either record.
 
-`RecordYear` now checks every entitled month, after the contexts' own checks:
+`RecordYear` now checks every entitled month, after it compares each context's
+roles with the declared types:
 
 | Month | Types an auxiliary can receive | Source |
 | --- | --- | --- |
@@ -2874,37 +2875,30 @@ Any other type raises `InvalidFamilyInput` before a coverage refusal. The two
 lists are the types that RET accepts for G's roles in a month with a context,
 and `test_allowed_types_follow_g_roles` compares them. On a deceased record,
 every month is after the death. RET has no type for a parent's benefit under
-Act 202(h). This check ignores the type of a month without entitlement. A
-declared divorce-exception month still needs `DIVORCED_SPOUSE`.
+Act 202(h). This check ignores the type of a month without entitlement.
 
 **Deemed benefits.** A mother or father can marry a retired worker and keep
 the benefit paid on an earlier record (20 CFR 404.341(b)(3)). The earnings
-test counts it on the new spouse's ledger (Act 203(b)(1); 20 CFR 404.420), so
-a deemed `MOTHER_FATHER` stays valid on a living worker's record. The other
-checks on deemed entitlement still apply. One of them needs the worker's `RIB`
-in each month, so no deemed month follows the death.
+test counts it on the new spouse's ledger (404.420), so a deemed
+`MOTHER_FATHER` is allowed there. `deemed_months` names the deemed months of a
+person who also gets a benefit on this record in the year, such as the
+worker's widow(er) after the death.
 
-**Surviving divorced spouses.** They use `WIDOW` from age 60, `DWB` when
-disabled (20 CFR 404.336(c)) or `MOTHER_FATHER`. G's
-`SURVIVING_DIVORCED_SPOUSE` role takes only `WIDOW`. Its `DISABLED_WIDOW` role
-counts toward the family maximum, and RS 00615.682 leaves a disabled surviving
-divorced spouse outside it. No G context can describe that person yet.
+**Surviving divorced spouses.** They use `WIDOW`, `MOTHER_FATHER` or, when
+disabled, `DWB` (20 CFR 404.336(c)). G has no role for the last
+([issue 660](https://github.com/PolicyEngine/microcosm-dynamics/issues/660)).
 
 **The year of death.** A retirement or disability record can give the worker's
 `death_month`. A spouse can then become a widow(er) on the same record, and
 one annual excess runs across both benefits. RET already computed this. The
 issue proposed one list for each kind of record, which would have refused it.
 The lists follow the month instead, and spouse's types now stop at the death.
-Survivor's types can start in the month of death.
 
 One more line depended on the kind of record. `_care_minimum_can_move` skipped
-every month of a living worker's record, so after a death in the year RET paid
-a reduced widow(er) without asking for the family facts, even when a child's
-own work deduction could raise the widow(er)'s child-in-care minimum. That exit
-is gone. RET asks when the widow(er)'s rate is below both their own original
-rate and a child's, and another auxiliary takes an own-work deduction. Before
-the death the exit isn't needed, because the function looks only for a
-widow(er).
+every month of a living worker's record. After a death in the year, a child's
+own-work deduction can raise a reduced widow(er)'s child-in-care minimum, and
+RET paid without asking for the family facts. That exit is gone. Before the
+death it isn't needed, because the function looks only for a widow(er).
 
 Round 9's mutation record `round9-can_move_any_record` removes the same exit.
 A test caught it then, on a widow's benefit before the worker's death, which
@@ -2924,18 +2918,16 @@ number holder's
 | Invariant | Executing tests in `test_track_b_ret_ledger_benefit_types.py` |
 | --- | --- |
 | Every refused pair of type and record kind raises, in either month and for either auxiliary | `test_each_entitled_month_of_each_auxiliary`; `test_first_bad_month_in_calendar_order` |
-| A context excuses only its own month, where RET's comparison with G's role comes first | `test_bad_month_beside_g_context`; `test_g_type_error_comes_first` |
+| A month without a context is checked beside one with a context, and a mismatch with G's role is reported first | `test_bad_month_beside_g_context`; `test_g_type_error_comes_first` |
 | Every accepted pair still pays, and months without entitlement are ignored | `test_ledger_pays_allowed_type`; `test_unentitled_month_ignores_type` |
 | December, a zero rate and a fiscal year excuse no type | `test_nothing_else_excuses_a_type` |
 | Each G role accepts its own types, and together they give the lists | `test_allowed_types_follow_g_roles` |
-| A deemed mother's or father's benefit is paid, charged and refused as before | `test_a_deemed_parent_stays_on_the_new_spouses_ledger`; `test_a_deemed_parent_keeps_coverage_refusals` |
+| A deemed mother's or father's benefit is paid, charged and refused as before | `test_a_deemed_parent_stays_on_the_new_spouses_ledger`; `test_a_deemed_parent_keeps_coverage_refusals`; `test_a_deemed_recipients_own_work`; `test_a_deemed_benefit_needs_the_worker_on_a_retirement_record` |
+| Deemed months are exact, and one excess runs into the benefit that follows them | `test_a_deemed_parent_moves_to_a_benefit_on_this_record`; `test_deemed_months_are_declared_exactly`; `test_deemed_months_must_be_entitled_months` |
 | The lists change in the worker's month of death, wherever the worker is listed, and no one else's death changes them | `test_survivors_types_start_in_the_month_of_death`; `test_types_change_neither_before_nor_after_the_month_of_death`; `test_a_spouses_types_end_with_a_january_death`; `test_an_auxiliarys_death_changes_no_ones_type` |
 | One own excess runs across the death | `test_own_excess_runs_across_the_month_of_death` |
-| After the death, a minimum that can move needs the family facts on every kind of record | `test_a_reduced_widow_after_the_death_needs_family_facts`; `test_a_widow_at_the_childs_rate_needs_no_family_facts` |
+| After the death, a minimum that can move needs the family facts on every kind of record | `test_a_reduced_widow_after_the_death_needs_family_facts`; `test_a_widow_at_the_childs_rate_needs_no_family_facts`; `test_a_widow_with_a_deduction_of_their_own_has_no_minimum` |
 | A living worker's record takes no survivor context | `test_a_survivors_month_takes_no_context_on_a_living_record` |
 
-Forty-three errors were planted in the check, in G's role map and in that
-function, one at a time. They skipped months, auxiliaries, zero rates or
-coverage refusals, moved or ignored the death, dropped or added each type on
-each side of it, refused the deemed benefit, and moved the minimum's limits.
-Each failed at least one test in the new module.
+Fifty-five errors were planted in the changed code, one at a time. Each failed
+at least one test in the new module.
