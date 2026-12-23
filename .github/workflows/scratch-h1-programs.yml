@@ -1,0 +1,23 @@
+name: H1 program checks on invented files
+on:
+  push:
+    branches: ["scratch/h1-programs-*"]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.job.name }}
+    runs-on: ${{ matrix.job.os }}
+    timeout-minutes: ${{ fromJSON(matrix.job.minutes) }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        job: [{"name": "bite-faults-1", "os": "ubuntu-latest", "minutes": "40", "run": "python scratch_checks/bite_faults.py --part 1 --parts 3"}, {"name": "bite-faults-2", "os": "ubuntu-latest", "minutes": "40", "run": "python scratch_checks/bite_faults.py --part 2 --parts 3"}, {"name": "bite-faults-3", "os": "ubuntu-latest", "minutes": "40", "run": "python scratch_checks/bite_faults.py --part 3 --parts 3"}]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14.7"
+      - run: pip install -q -e . numpy==2.5.5 pandas==3.1.1 scipy==1.18.1 scikit-learn==1.8.0 quantile-forest==1.4.2 pytest==9.2.0 hypothesis==6.170.17
+      - run: ${{ matrix.job.run }}
