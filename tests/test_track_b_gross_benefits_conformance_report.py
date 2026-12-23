@@ -188,11 +188,11 @@ def test_every_retained_refusal_has_an_executed_named_witness(reason):
 
 def test_named_witness_denominator_is_separate_from_the_lattice(regenerated):
     witnesses = regenerated["supplemental_refusal_witnesses"]
-    assert len(g.UnsupportedReason) == 39
+    assert len(g.UnsupportedReason) == 40
     assert witnesses["denominator"] == {
-        "rows": 39,
+        "rows": 40,
         "supported": 0,
-        "refused": 39,
+        "refused": 40,
         "invalid": 0,
     }
     expected = {reason.value for reason in g.UnsupportedReason}

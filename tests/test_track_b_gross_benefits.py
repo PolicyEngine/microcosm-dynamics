@@ -92,7 +92,7 @@ def test_manifest_pins_every_capture():
         assert hashlib.sha256(data).hexdigest() == source["sha256"]
         assert source["url"].startswith("https://")
         assert re.fullmatch(
-            r"2026-(?:09-(?:2\d|30)|10-(?:11|12))T\d\d:\d\d:\d\dZ",
+            r"2026-(?:09-(?:2\d|30)|10-(?:11|12)|12-17)T\d\d:\d\d:\d\dZ",
             source["retrieved_at_utc"],
         )
         assert source["capture"] in document["capture_formats"]
@@ -799,6 +799,7 @@ def test_poms_756_widow_and_seven_children():
         g.FamilyKind.SURVIVOR,
         F("492.90"),
         F("862.60"),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         widow_drc_savings_clause=False,
     )
     children = [g.Beneficiary(f"C{i}", g.Role.CHILD) for i in range(7)]
@@ -820,7 +821,11 @@ def test_poms_756_widow_and_seven_children():
 
 def test_poms_756_windexed_widow_and_child():
     state = g.RecordState(
-        g.FamilyKind.SURVIVOR, F(300), F(450), widow_drc_savings_clause=False
+        g.FamilyKind.SURVIVOR,
+        F(300),
+        F(450),
+        insured_at_death=g.InsuredAtDeath.FULLY,
+        widow_drc_savings_clause=False,
     )
     nora = g.Beneficiary(
         "Nora",
@@ -835,7 +840,11 @@ def test_poms_756_windexed_widow_and_child():
 
 def test_poms_710_widow_delayed_credits_share_the_maximum():
     state = g.RecordState(
-        g.FamilyKind.SURVIVOR, F(400), F(700), widow_drc_savings_clause=False
+        g.FamilyKind.SURVIVOR,
+        F(400),
+        F(700),
+        insured_at_death=g.InsuredAtDeath.FULLY,
+        widow_drc_savings_clause=False,
     )
     widow = g.Beneficiary(
         "W", g.Role.WIDOW, original_benefit_basis=F(410), child_in_care=False
@@ -849,6 +858,7 @@ def test_poms_682_surviving_divorced_spouse_paid_outside_the_maximum():
         g.FamilyKind.SURVIVOR,
         F("203.90"),
         F("305.90"),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         widow_drc_savings_clause=False,
     )
     children = [g.Beneficiary(f"C{i}", g.Role.CHILD) for i in (1, 2)]
@@ -942,6 +952,7 @@ def test_poms_320_rib_lim():
         g.FamilyKind.SURVIVOR,
         F("374.90"),
         F("600"),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         widow_drc_savings_clause=False,
         rib_lim_benefit=F(350),
     )
@@ -954,6 +965,7 @@ def test_poms_320_rib_lim():
         g.FamilyKind.SURVIVOR,
         F("374.90"),
         F("600"),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         widow_drc_savings_clause=False,
         rib_lim_benefit=F(300),
     )
@@ -1123,7 +1135,11 @@ def test_spouse_not_entitled_when_own_pia_reaches_half():
 
 def test_widow_entitlement_compares_own_rib_with_the_deemed_pia():
     state = g.RecordState(
-        g.FamilyKind.SURVIVOR, F(1000), F(1500), widow_drc_savings_clause=False
+        g.FamilyKind.SURVIVOR,
+        F(1000),
+        F(1500),
+        insured_at_death=g.InsuredAtDeath.FULLY,
+        widow_drc_savings_clause=False,
     )
     own = g.OwnBenefit(OLD_AGE, F(1050))
     plain = g.Beneficiary(
@@ -1152,7 +1168,11 @@ def test_widow_entitlement_compares_own_rib_with_the_deemed_pia():
 def test_widow_dual_entitlement_is_method_b():
     # RS 00615.020A.3 method B: both reduced independently, then offset.
     state = g.RecordState(
-        g.FamilyKind.SURVIVOR, F(1000), F(1500), widow_drc_savings_clause=False
+        g.FamilyKind.SURVIVOR,
+        F(1000),
+        F(1500),
+        insured_at_death=g.InsuredAtDeath.FULLY,
+        widow_drc_savings_clause=False,
     )
     widow = g.Beneficiary(
         "W",
@@ -1523,6 +1543,7 @@ def test_savings_clause_admits_months_the_guarantee_cannot_change():
             g.FamilyKind.SURVIVOR,
             F(1000),
             F(1200),
+            insured_at_death=g.InsuredAtDeath.FULLY,
             widow_drc_savings_clause=False,
         ),
         widow,
@@ -1533,6 +1554,7 @@ def test_savings_clause_admits_months_the_guarantee_cannot_change():
             g.FamilyKind.SURVIVOR,
             F("1000.10"),
             F("1199.90"),
+            insured_at_death=g.InsuredAtDeath.FULLY,
             widow_drc_savings_clause=False,
         ),
         widow,
@@ -1721,7 +1743,11 @@ def test_savings_clause_guard_needs_every_month_in_order():
 # ===========================================================================
 def _survivor_state():
     return g.RecordState(
-        g.FamilyKind.SURVIVOR, F(1000), F(1750), widow_drc_savings_clause=False
+        g.FamilyKind.SURVIVOR,
+        F(1000),
+        F(1750),
+        insured_at_death=g.InsuredAtDeath.FULLY,
+        widow_drc_savings_clause=False,
     )
 
 
@@ -1773,6 +1799,10 @@ def _unsupported_cases():
                     },
                 )
             ],
+        ),
+        g.UnsupportedReason.INSURED_STATUS_AT_DEATH_UNDECLARED: lambda: _family(
+            g.RecordState(g.FamilyKind.SURVIVOR, F(1000), F(1750)),
+            [g.Beneficiary("w", g.Role.WIDOW)],
         ),
         g.UnsupportedReason.PARENT_BENEFIT: lambda: _family(
             _survivor_state(),

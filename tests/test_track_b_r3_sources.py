@@ -79,6 +79,17 @@ def test_source_conflict_markers_are_adjacent_to_runtime_decisions(
     )
 
 
+JOINED_2026_12_16 = {
+    "poms_rs_00601_122",
+    "poms_rs_00601_123",
+    "fr_66_28589",
+    "ssa_cpi_error_qa_2001",
+    "ssa_release_2001_07_12",
+    "pl_106_554_sec308",
+    "rrb_rcm_6_8_65",
+}
+
+
 def test_manifest_pins_every_capture():
     document = manifest()
     assert document["schema_version"] == 1
@@ -94,8 +105,13 @@ def test_manifest_pins_every_capture():
         assert len(data) == entry["bytes"], entry["id"]
         assert hashlib.sha256(data).hexdigest() == entry["sha256"]
         assert entry["url"].startswith("https://")
+        # RS 00601.122, .123 and the COLA-correction sources joined on
+        # 2026-12-16; every other capture is R3's.
+        day = (
+            "2026-12-16" if entry["id"] in JOINED_2026_12_16 else "2026-10-11"
+        )
         assert re.fullmatch(
-            r"2026-10-11T\d\d:\d\d:\d\dZ", entry["retrieved_at_utc"]
+            day + r"T\d\d:\d\d:\d\dZ", entry["retrieved_at_utc"]
         )
         assert entry["capture"] in document["capture_formats"]
         if entry["id"].startswith("poms_"):
@@ -185,6 +201,41 @@ RULE_QUOTES = {
     ],
     "poms_rs_00605_407": [
         "A recomputation of the PIA can result in a decrease in total family benefits."
+    ],
+    "poms_rs_00601_122": [
+        "resulted in SSA establishing a COLA of 2.4% effective 12/99.",
+        "If not for this error SSA's COLA for 12/99 would have been 2.5%.",
+        "All payments made before 7/01 were based on the 2.4% increase and are considered to be correct.",
+        "The 7/01 COLA affects only those with an eligibility year prior to 2000.",
+    ],
+    "poms_rs_00601_123": [
+        "Special payments were made to make up for any shortfall in benefits for months from 12/99 through 6/01.",
+        "If the award was processed after 6/22/01 and the eligibility year is before 2000 a one-time payment may be due.",
+        "The chart is based on the 11/99 PIA.",
+        "they will receive a fixed rate of $12, $24, $36 or $48 based solely on the PIA amount.",
+        "The amount payable is determined by taking the difference between the MBC for 06/2001 and 07/2001.",
+        "Truncate at the decimal (drop the cents) and multiply by seven.",
+    ],
+    "pl_106_554_sec308": [
+        "(1) are targeted to the amount of the shortfall experienced by individual beneficiaries, and (2) compensate for the shortfall.",
+        "be disregarded in determining income under title VIII of the Social Security Act or any applicable Federal benefit program that is means-tested.",
+    ],
+    "fr_66_28589": [
+        "we will calculate title II benefits, to be paid in August 2001 and later, as if the December 1999 cost-of-living increase had been 2.5 percent.",
+        "Thus, the cost-of-living increase for December 2000 remains 3.5 percent, unchanged from the value previously promulgated.",
+    ],
+    "ssa_cpi_error_qa_2001": [
+        "Everyone who was eligible for Social Security before January 2000 and who received benefits during 2000 will receive $1, $2, $3, or $4 (depending on their monthly benefit level) for each of the 12 months in 2000, or $12, $24, $36, or $48.",
+        "for each of the seven months between January 2001 and July 2001.",
+        "will not count as income for SSI.",
+    ],
+    "ssa_release_2001_07_12": [
+        "Lump-sum retroactive payments are scheduled for delivery on July 16"
+    ],
+    "rrb_rcm_6_8_65": [
+        "SSA based the approximation on ranges of PIA values and paid $12, $24, $36, or $48.",
+        "SSA assumed the beneficiary was entitled for all months in 2000.",
+        "SSA computed the accrual due for January 2001 through June 2001 using the net increase in the July benefit.",
     ],
     "poms_rs_00605_501": [
         "If the increase over the PIA of record after considering all applicable COLAs up to the effective date of the recomputation is less than $1.00, a recomputation is not due.",

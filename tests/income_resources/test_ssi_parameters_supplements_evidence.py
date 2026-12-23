@@ -86,7 +86,28 @@ def test_published_d4_cells_are_preserved_including_open_choices(
 
 
 @pytest.mark.parametrize("claimant_type", ["individual", "couple"])
-def test_iowa_2000_charts_first_effective_in_2001_refuse(claimant_type):
+def test_iowa_2000_charts_refuse_on_their_d4_registry_date(claimant_type):
+    """D4 dates both charts January 1, 2001, from the 2000 page's heading.
+
+    The test follows that date and doesn't settle when the charts' amounts
+    took effect.
+    """
+    (entry,) = (
+        entry
+        for entry in json.loads(REGISTRY.read_text())
+        if entry["selector"].get("state") == "Iowa"
+        and entry["selector"].get("nominal_year") == 2000
+        and entry["selector"].get("claimant_type") == claimant_type
+    )
+    assert entry["parser"] == "poms"
+    assert entry["selector"]["effective_from"] == "2001-01-01"
+    # The chart has code A, so a missing code can't explain the refusal.
+    for key in ("units", "years", "geography"):
+        entry[key] = tuple(entry[key])
+    assert any(
+        "State OS code=A" in cell.row_key.split(" | ")
+        for cell in parse_table(TableSpec(**entry), ROOT)
+    )
     with pytest.raises(ParameterError) as exc:
         frozen_state_supplements(
             last_realized_year=2000,

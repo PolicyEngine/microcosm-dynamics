@@ -67,6 +67,10 @@ def records(draw, kind=None):
                 st.integers(0, window)
             )
             extra["worker_birth_year"] = birth
+    if kind is g.FamilyKind.SURVIVOR:
+        # Invented survivor records declare a fully insured worker, as
+        # widow(er), surviving divorced spouse and parent roles require.
+        extra["insured_at_death"] = g.InsuredAtDeath.FULLY
     record = g.WorkerRecord(
         kind, year, pia, cola_percents=tuple(draw(cola_lists)), **extra
     )
@@ -588,6 +592,7 @@ def test_widow_benefit_matches_the_oracle_within_rounding(
         g.FamilyKind.SURVIVOR,
         deceased_pia,
         g.floor_dime(F(188, 100) * deceased_pia),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         widow_drc_savings_clause=False,
         rib_lim_benefit=deceased_rib if deceased_early else None,
     )
@@ -893,6 +898,8 @@ def test_formula_maximum_colas_preserve_available_room_and_guard_contract(
     if kind is g.FamilyKind.DISABILITY:
         extra["aime"] = data.draw(st.integers(0, 20_000))
         extra["first_dib_entitlement"] = g.YearMonth(year, 1)
+    if kind is g.FamilyKind.SURVIVOR:
+        extra["insured_at_death"] = g.InsuredAtDeath.FULLY
 
     def state(increases):
         record = g.WorkerRecord(
@@ -1051,6 +1058,7 @@ def test_savings_clause_guard_along_month_paths(path):
             g.FamilyKind.SURVIVOR,
             F(2),
             F("3.30"),
+            insured_at_death=g.InsuredAtDeath.FULLY,
             widow_drc_savings_clause=False,
         ),
         [

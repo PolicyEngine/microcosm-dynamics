@@ -142,6 +142,7 @@ def _direct_state(record):
         record.kind,
         pia,
         maximum,
+        insured_at_death=record.insured_at_death,
         worker=worker,
         eligibility_year=record.eligibility_year,
         worker_birth_year=record.worker_birth_year,
@@ -163,6 +164,9 @@ def _family_cases(draw):
         ),
         eligibility,
         F(draw(st.integers(0, 20000)), 10),
+        insured_at_death=(
+            g.InsuredAtDeath.FULLY if mode == "deceased" else None
+        ),
         cola_percents=(F(draw(st.integers(0, 10))),),
         worker_birth_year=worker_year if known_worker else None,
         worker_reduction_months=(

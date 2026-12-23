@@ -597,9 +597,20 @@ class RecordYear:
                 )
             cohorts[person] = cohort
 
+        insured_at_death = None
         for month, context in self.family_months.items():
             if context.state.kind is not expected_kind:
                 raise InvalidFamilyInput("G and RET record kinds differ")
+            status = context.state.insured_at_death
+            if status is not None:
+                if (
+                    insured_at_death is not None
+                    and status is not insured_at_death
+                ):
+                    raise InvalidFamilyInput(
+                        "insured_at_death differs across monthly contexts"
+                    )
+                insured_at_death = status
             auxiliary_ids = {
                 b.beneficiary_id
                 for b in beneficiaries
@@ -657,6 +668,23 @@ class RecordYear:
                     month - 1
                 ] not in role_types.get(auxiliary.role, ()):
                     raise InvalidFamilyInput("G and RET benefit types differ")
+        if insured_at_death is g.InsuredAtDeath.CURRENTLY_ONLY:
+            # G checks each role against the status in its own months. In
+            # an entitled month with no G context, RET checks the declared
+            # benefit against the year's status: a widow(er)'s benefit
+            # needs a fully insured worker (402(e)(1), (f)(1)).
+            needs_fully = {
+                BenefitType.WIDOW: "widow",
+                BenefitType.DWB: "disabled_widow",
+            }
+            for beneficiary in beneficiaries:
+                for month in sorted(beneficiary.entitled_months):
+                    kind = beneficiary.benefit_types[month - 1]
+                    if month not in self.family_months and kind in needs_fully:
+                        raise InvalidFamilyInput(
+                            f"{needs_fully[kind]} requires a fully insured "
+                            "worker at death (POMS RS 00301.101)"
+                        )
         for beneficiary in beneficiaries:
             key = beneficiary.beneficiary_id
             if (
@@ -1335,6 +1363,47 @@ def _check_settled_family_facts(record: RecordYear) -> None:
                 raise InvalidFamilyInput("G context does not match RET rates")
 
 
+@g._check_insured_completion
+def _check_family_baseline(
+    state: g.RecordState,
+    record: RecordYear,
+    month: int,
+    context: RETFamilyMonth,
+) -> None:
+    """Compare RET's monthly declarations with G's full allocation."""
+    baseline = g._family_benefits_validated(
+        state,
+        context.beneficiaries,
+        payment_month=_construct_declared(g.YearMonth, record.year, month),
+        params=context.params,
+        standalone=context.standalone,
+    )
+    baseline_rows = {b.beneficiary_id: b for b in baseline.beneficiaries}
+    if baseline.family_maximum_binding != (
+        month in record.family_maximum_binding_months
+    ):
+        raise InvalidFamilyInput("G and RET binding maximum facts differ")
+    for beneficiary in record.beneficiaries:
+        key = beneficiary.beneficiary_id
+        if month not in beneficiary.entitled_months:
+            continue
+        if key == record.nh_id:
+            gross = baseline.worker_benefit
+            original = baseline.pia
+        else:
+            if not baseline_rows[key].entitled:
+                raise InvalidFamilyInput(
+                    "G and RET auxiliary entitlement facts differ"
+                )
+            gross = baseline_rows[key].auxiliary_payable
+            original = baseline_rows[key].original_benefit
+        if (
+            gross != beneficiary.gross_rates[month - 1]
+            or original != beneficiary.original_rates[month - 1]
+        ):
+            raise InvalidFamilyInput("G context does not match RET rates")
+
+
 @_validated_entry
 def apply_ret_year(
     record: RecordYear,
@@ -1367,42 +1436,9 @@ def apply_ret_year(
     held_family_refusals = []
     for month, context in sorted(record.family_months.items()):
         try:
-            baseline = g._family_benefits_validated(
-                context.state,
-                context.beneficiaries,
-                payment_month=_construct_declared(
-                    g.YearMonth, record.year, month
-                ),
-                params=context.params,
-                standalone=context.standalone,
-            )
+            _check_family_baseline(context.state, record, month, context)
         except FamilyConfigurationUnsupported as error:
             held_family_refusals.append(error)
-            continue
-        baseline_rows = {b.beneficiary_id: b for b in baseline.beneficiaries}
-        if baseline.family_maximum_binding != (
-            month in record.family_maximum_binding_months
-        ):
-            raise InvalidFamilyInput("G and RET binding maximum facts differ")
-        for beneficiary in record.beneficiaries:
-            key = beneficiary.beneficiary_id
-            if month not in beneficiary.entitled_months:
-                continue
-            if key == record.nh_id:
-                gross = baseline.worker_benefit
-                original = baseline.pia
-            else:
-                if not baseline_rows[key].entitled:
-                    raise InvalidFamilyInput(
-                        "G and RET auxiliary entitlement facts differ"
-                    )
-                gross = baseline_rows[key].auxiliary_payable
-                original = baseline_rows[key].original_benefit
-            if (
-                gross != beneficiary.gross_rates[month - 1]
-                or original != beneficiary.original_rates[month - 1]
-            ):
-                raise InvalidFamilyInput("G context does not match RET rates")
     # R1 availability is an input requirement, so a held G coverage
     # refusal cannot turn a missing supported year into a denominator row.
     year = None

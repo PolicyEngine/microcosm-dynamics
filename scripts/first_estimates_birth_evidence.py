@@ -279,11 +279,12 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # beside the sealed ss.benefits and leaves its 48-month cap unchanged;
     # the historical ledger never imports the new convention selector.
     Path("src/populace_dynamics/ss/statutory_delayed_credit.py"),
-    # The opt-in starting-stock package (T7) holds pure functions for the
-    # PIA behind a benefit in payment; nothing in the historical projection
-    # imports it.
+    # The opt-in starting-stock package holds the PIA arithmetic behind a
+    # benefit in payment and assembles the stock from the frame's person
+    # table; nothing in the historical projection imports it.
     Path("src/populace_dynamics/starting_stock/__init__.py"),
     Path("src/populace_dynamics/starting_stock/_numbers.py"),
+    Path("src/populace_dynamics/starting_stock/assembly.py"),
     Path("src/populace_dynamics/starting_stock/claim_age.py"),
     Path("src/populace_dynamics/starting_stock/limits.py"),
     Path("src/populace_dynamics/starting_stock/pia.py"),
@@ -362,6 +363,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # Track B R3 is a statutory reference, with no historical projection use.
     Path("src/populace_dynamics/track_b/arf.py"),
     Path("src/populace_dynamics/track_b/recompute.py"),
+    Path("src/populace_dynamics/track_b/cpi_1999_payment.py"),
     # Track B B2 (the 2010-2014 transport gate's shared rules) is used only
     # by B2's floor builder, comparator and scorer; nothing in the
     # historical projection imports it.
@@ -412,7 +414,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/bridge/invented_population.py"),
     Path("src/populace_dynamics/bridge/population.py"),
     Path("src/populace_dynamics/bridge/population_summary.py"),
-    # The opt-in frame reader (T1) reads the frame that later projections
+    # The opt-in frame reader reads the frame that later projections
     # start from; nothing in the historical projection imports it.
     Path("src/populace_dynamics/frame_start/__init__.py"),
     Path("src/populace_dynamics/frame_start/columns.py"),
@@ -462,8 +464,10 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/estimates/lifetime_measures.py"),
     Path("src/populace_dynamics/group_breakdowns/__init__.py"),
     Path("src/populace_dynamics/group_breakdowns/common.py"),
+    Path("src/populace_dynamics/group_breakdowns/compared_tables.py"),
     Path("src/populace_dynamics/group_breakdowns/cola.py"),
     Path("src/populace_dynamics/group_breakdowns/fra68.py"),
+    Path("src/populace_dynamics/group_breakdowns/source_groups.py"),
     Path("src/populace_dynamics/group_breakdowns/uniform_cut.py"),
     Path("src/populace_dynamics/group_breakdowns/min_benefit.py"),
     # SM1 is opt-in and absent from the historical projection call graph.
@@ -476,7 +480,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # nothing in the historical projection imports them.
     Path("src/populace_dynamics/data/psid_income_wealth.py"),
     Path("src/populace_dynamics/data/psid_income_wealth_registry.py"),
-    # The PSID hours and worker-status readers (T3) and their setup
+    # The PSID hours and worker-status readers and their setup
     # verifier are opt-in source readers; nothing in the historical
     # projection imports them.
     Path("src/populace_dynamics/data/psid_setup_verifier.py"),
@@ -529,6 +533,10 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/income_resources/pension_cola.py"),
     Path("src/populace_dynamics/income_resources/retirement_resources.py"),
     Path("src/populace_dynamics/income_resources/retirement_rules.py"),
+    # The PSID pension, withdrawal and income item registry and reader (D1)
+    # are opt-in; nothing in the historical projection imports them.
+    Path("src/populace_dynamics/data/psid_income_items.py"),
+    Path("src/populace_dynamics/data/psid_income_items_registry.py"),
 )
 POST_REVIEW_SHARED_SOURCE_BLOBS = {
     Path(

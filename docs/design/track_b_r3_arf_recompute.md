@@ -366,6 +366,19 @@ flooring each increase to a dime (415(i); existing G capture). A complete
 COLA history must report zero increases explicitly. The $1 rule compares
 actual dime PIAs after those COLAs; whole-dollar check amounts and
 eligibility-level differences cannot substitute (415(f)(4); RS 00605.501).
+The COLAs are the ones paid in the effective month. SSA paid the December
+1999 COLA at 2.4% until July 2001 and at the corrected 2.5% from then (RS
+00601.122 A), so the function tests a recomputation effective from December
+1999 through June 2001 on 2.4%. The COLA history the caller supplies holds
+the corrected rate, so G's `cola_percents_as_paid`, which the function
+calls, replaces only a December 1999 rate of exactly 2.5%, found by its
+year; an invented rate stands as given, and so does a 2.5% for any other
+December. The swap reaches only eligibility years of 1999 or earlier, since
+the July 2001 increase "affects only those with an eligibility year prior
+to 2000" (RS 00601.122 B). The swap can change the decision, and so the
+amount carried: the function carries the candidate PIA before COLAs if the
+increase reaches $1 and the worker had earnings, and otherwise keeps the
+previous base.
 
 An ordinary recomputation takes effect in January after the earnings year.
 Death-year earnings take effect in the death month when death is at or
@@ -376,6 +389,162 @@ A sequence carries only accepted eligibility-level PIAs forward. A sub-$1
 candidate remains pending; later positive earnings can produce an increase
 against the PIA then in force. A year with zero earnings cannot trigger
 reconsideration solely because additional COLAs have accrued (RS 00605.501).
+
+## Amounts paid for December 1999 to June 2001
+
+R1's `december_cola_percent` gives the corrected history. For amounts at
+the corrected rates, use `gross_benefits.applicable_cola_percents` to select
+each December from the eligibility year through the benefit month. For
+amounts paid, pass that tuple to `gross_benefits.cola_percents_as_paid`.
+Supply the chosen series in `WorkerRecord.cola_percents`. The $1
+recomputation test also calls `cola_percents_as_paid`.
+
+The corrected series doesn't measure what SSA owed month by month. RS
+00601.122 A says SSA considers the earlier payments correct and leaves them
+posted as paid. SSA made up the shortfall with the one-time payment below.
+The corrected series also doesn't rerun a $1 test that R3 decided at the
+rates paid.
+
+For eligibility in 1999 or earlier and benefit months from December 1999
+through June 2001, G replaces December 1999's 2.5% with 2.4%. G keeps any
+other rate the caller supplies. December 2000 stays at 3.5%. The series
+agree again from July 2001, the benefit month SSA paid in August
+(66 FR 28589). `test_paid_and_due_agree_except_for_december_1999` checks
+the two series inside and outside the window.
+
+SSA's July 12, 2001 release scheduled delivery of the one-time payment for
+July 16. The model computes the amount and the scheduled month, July 2001.
+It does not model holds for certain LAF statuses (RS 00601.123 C.4-5).
+The caller must limit each beneficiary to one payment across records
+(RS 00601.123 B, NOTE). For eligibility after 1999, `cpi_1999_payment`
+returns zero. For earlier eligibility, it adds two parts under section C.
+One month due or paid in either window qualifies the beneficiary for that
+window's calculation, regardless of how many months qualify.
+
+**2000 part.** For December 1999 through November 2000, use the November
+1999 primary insurance amount (PIA) and the beneficiary's chart row.
+The PIA advances in dimes. Each upper limit includes the printed dollar
+amount. The chart starts at $1.
+
+| Row | Beneficiary | $12 | $24 | $36 | $48 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Disabled worker, retired worker or widow(er) without delayed retirement credits (DRCs) | $1–1,000.00 | $1,000.10–2,000 | Over $2,000 | None |
+| 2 | Retired worker or widow(er) with DRCs | $1–800.00 | $800.10–1,600.00 | $1,600.10–2,400 | Over $2,400 |
+| 3 | Surviving child or spouse (75% OB) | $1–1,333.00 | $1,333.10–2,667 | Over $2,667 | None |
+| 4 | Child or aged spouse (50% OB) | $1–2,000 | Over $2,000 | N/A | None |
+
+| G role | Record | Row |
+| --- | --- | --- |
+| Worker (`None`) | `RETIREMENT` | 1 without DRCs, 2 with |
+| Worker (`None`) | `DISABILITY` | 1 |
+| `WIDOW`, `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW` | `SURVIVOR` | 1 without DRCs, 2 with |
+| `CHILD` | `SURVIVOR` | 3 |
+| `MOTHER_FATHER` | `SURVIVOR` | 3 |
+| `CHILD`, `SPOUSE`, `DIVORCED_SPOUSE` | `RETIREMENT` or `DISABILITY` | 4 |
+| `SPOUSE_CHILD_IN_CARE` | `RETIREMENT` or `DISABILITY` | Refuse |
+| `PARENT` | `SURVIVOR` | Refuse |
+
+G's record and role restrictions apply. A survivor record has no worker
+benefit. Only a retired worker or a widow(er) can claim DRCs here.
+
+RS 00615.010 includes divorced spouses (B6/BR) among aged spouses.
+RS 00615.301 A covers all D and W widow(er)s, and A.3 includes the
+deceased worker's DRCs. RS 00615.682 identifies divorced spouses (B6/BR),
+surviving divorced spouses (D6/DC) and disabled surviving divorced
+spouses (W6/WR).
+
+**2001 part.** For December 2000 through June 2001, supply three
+whole-dollar amounts for the monthly benefit credited (MBC).
+
+- `mbc_june_2001` gives June as SSA paid it.
+- `mbc_july_2001_before_correction` uses July's circumstances with the
+  2.4% rate for December 1999.
+- `mbc_july_2001` uses the same circumstances with the corrected 2.5%.
+
+For each MBC, round down to whole dollars after the reductions and
+deductions in section 215(g), including earnings-test deductions under
+203(b) and Medicare premiums under 1840(a)(1). Use G's ordinary
+`whole_dollar_worker` or `whole_dollar_auxiliary` only for a month with
+no such deduction. G's `family_benefits_after_deductions` and
+`household_benefits_after_deductions` give `whole_dollar_auxiliary` when
+they account for all deductions. They leave the worker's own benefit
+gross. Subtract any remaining deductions from `worker_benefit` or
+`auxiliary_payable` and call `whole_dollars`.
+
+Subtract the two July amounts to measure what the correction adds. If it
+adds less than $1, pay zero, even if another change raised July's benefit.
+C.3 sets this test: "Does the 07/01 COLA increase the beneficiary's Monthly
+Benefit Credited (MBC) by at least $1". C.3 doesn't say how to separate the
+COLA's increase from another July change. Comparing July at the two rates,
+with everything else the same, is the model's reading.
+Otherwise subtract June from corrected July and multiply by seven, even
+when another change supplies part of the difference. If another change leaves
+corrected July no higher than June, refuse with
+`MBC_DIFFERENCE_NOT_POSITIVE`.
+
+C.2 needs a chart row only for a beneficiary due or paid a month from
+December 1999 through November 2000. It sends anyone else straight to the
+2001 part. For them, pass `row=None`. That lets the model compute the 2001
+part for a role the chart doesn't name.
+
+Check the eligibility year and the amounts for both qualifying windows
+before any refusal. If both parts would refuse, report the 2000 refusal.
+After checking types, ignore amounts for a window with no month due or
+paid and all amounts for eligibility after 1999.
+
+The model takes five readings.
+
+- `us:oasdi-cpi-1999-automated-run-chart` applies section C's chart to
+  everyone. Neither RRB RCM 6.8.65 nor SSA's 2001 Q&A gives the automated
+  run's exact breakpoints.
+- `us:oasdi-cpi-1999-mbc-whole-dollars` reads MBC as the amount after
+  whole-dollar rounding. C.3 drops cents but does not define MBC.
+  RS 00605.407 B distinguishes the monthly benefit amount from the
+  MBC and attributes an MBC decrease to rounding. SSA's Q&A links equal
+  checks to whole-dollar rounding and calls $19 the most common payment.
+  For example, at a November PIA of $800 an unreduced worker goes from
+  $847.80 to $848.70. Without deductions the three MBCs are $847, $847
+  and $848, so $12 plus $7 gives $19. With an invented $50.80 deduction
+  in both months, all three MBCs round down to $797 and the worker gets
+  $12 in all. Before whole-dollar rounding, no such PIA below $812 gives
+  a $1 increase.
+- `us:oasdi-cpi-1999-mbc-difference` follows C.3's formula for every
+  increase from June to July. C.3 says "the difference between the 06/01 and
+  07/01 benefits is always multiplied by seven" and makes no exception for
+  another change in July. It adds "This will result in payments of $7, $14,
+  or $21." The model reads that as a description, not a cap, because SSA's
+  2001 Q&A says a very few individuals received $4 a month less. A $4
+  difference pays $28.
+  - Another July change can supply part of the difference. For a retiree
+    whose reduction factor SSA adjusts in July, $500.90 in June, $503.90
+    before the correction and $504.30 after it round down to MBCs of $500,
+    $503 and $504. The model pays $28 for 2001. For a widow whose family
+    maximum loosens in July because a child's entitlement ends, MBCs of
+    $460, $536 and $537 give $539.
+  - The Q&A describes the 2001 amount as the difference between the "old"
+    and "new" benefit for each of seven months. It doesn't define "old". If
+    "old" means July without the correction, both cases would pay $7. That
+    is an inference, and the model follows C.3 instead.
+  - C.3 covers awards that SSA processed after June 22, 2001. No capture
+    says how the automated run of that date treated such cases, or what SSA
+    issued in one. The model applies C.3 to everyone.
+  - C.3 doesn't say what to pay when the correction adds at least $1 but
+    another change leaves July no higher than June. Its first question is
+    then answered yes, yet seven times the difference is zero or negative.
+    The model refuses instead of paying zero or the correction's own share.
+- `us:oasdi-cpi-1999-chart-75-percent-spouse` reads row 3 as the mother or
+  father caring for a child. That survivor's original benefit (OB) equals
+  75% of the PIA. No spouse benefit has that share.
+- `us:oasdi-cpi-1999-chart-unnamed-roles` refuses spouses with a child
+  in care and parents. RS 00615.010 lists B2/BY separately from aged
+  spouses. The chart gives parents no row.
+
+Pub. L. 106-554 sec. 308(d) disregards the payment when determining income
+under title VIII of the Social Security Act or any applicable federal
+means-tested benefit program. The model keeps it separate from monthly
+benefits. None of the captured sources says whether the payment counts
+against the family maximum or the earnings test, or whether SSA reports it
+on Form SSA-1099. The model excludes it from all three.
 
 ## Supported and refused configurations
 
@@ -509,9 +678,10 @@ changes do not alter any supported amount or coverage reason.
 
 ## Executed invariants
 
-Each row has a Hypothesis property test beside the example tests.
+Each row's test is a Hypothesis property, except the last two, which check
+every eligibility year and month they name. Example tests sit beside them.
 
-| Invariant | Property test |
+| Invariant | Test |
 | --- | --- |
 | ARF is idempotent, deterministic and retains the original claim | `test_arf_is_idempotent_deterministic_and_preserves_original_claim` |
 | Repeated evaluation of any supported or refused built-in collection ARF claim preserves results, reasons and denominator weights; result credits remain immutable on repeated inspection; immutable-set and list inputs agree exactly | `test_collection_claim_evaluation_preserves_results_and_refusals` |
@@ -547,6 +717,9 @@ Each row has a Hypothesis property test beside the example tests.
 | Refusals retain every row and weight and block a PIA target | `test_refusals_retained_in_weighted_denominator` |
 | Invalid histories are never counted as coverage gaps | `test_input_error_is_never_classified_as_coverage` |
 | Death-month effectiveness excludes later COLAs | `test_death_effective_month_excludes_later_cola` |
+| The $1 test applies the COLAs paid in the effective month: for an eligibility year of 1999 or earlier and an effective month from December 1999 through June 2001, December 1999's corrected 2.5% at the 2.4% then paid; every other rate as given. The property checks each decision against an independent month-by-month reading of RS 00601.122, and that the decision needs the rate of each December the payment carries and of no other | `test_the_dollar_test_takes_the_colas_paid_in_the_effective_month` |
+| For every eligibility year from 1983 through 2001 and every month from 1998 through 2002, the COLAs the function takes equal that reading. December 1999's rate runs from 0% to 3%, with two rates 10^-17 from 2.5%; every other December's is 1.3% or 2.5% | `test_every_cohort_and_month_takes_the_colas_ssa_paid` |
+| Over the same eligibility years and months, a payment needs the rate of each December it carries and of no other: an absent or unavailable rate it needs is an input error that names the December. The history's order doesn't matter | `test_a_payment_needs_the_rates_of_the_decembers_it_carries` |
 
 Exact ARF comparisons against G have zero tolerance. Published-source
 parameters are reused rather than fit. Deliberate rule mutations and their
@@ -608,6 +781,52 @@ $100.80/$101.80, so the $0.90 eligibility increase meets the actual $1 rule.
 Other invented cases write every intermediate figure in their test
 docstrings, including preserved 2020 bend points $960/$5,785 versus later
 2021 points $996/$6,002 (AIME 1000: $876.80 versus $897.60).
+
+Twelve tests pin the December 1999 COLA as paid (RS 00601.122) on invented
+workers. Their docstrings give the inputs and the PIAs the function
+compares. Two workers born 2 January 1937, eligible in 1999, differ only in
+1998 pay, $7,780 or $8,200. For January 2000 the function tests on 2.4%,
+refusing $109.60 to $110.50 and applying $110.50 to $111.50; in July 2001
+SSA applies 2.5% and then 3.5% to the base in force, giving $113.50 and
+$115.50
+(`test_december_1999_cola_as_paid_decides_the_dollar_test`). For the $8,200
+worker a 1999 rate of 2.4% or 2.5% gives the same decision, and invented
+rates of 0%, 2.45%, 2.51% and 3%, and rates 10^-17 below and above 2.5%,
+stand
+(`test_only_the_corrected_1999_cola_is_swapped`). For a 1936 birth
+eligible in 1998 with an invented 2.5% for December 1998, the function
+replaces December 1999's rate, found by its year, and accepts $112.30 to
+$113.30; if it replaced December 1998's rate, it would compare $112.30
+with $113.20 and refuse the increase
+(`test_the_swap_finds_december_1999_by_its_year`). The same $7,780 worker
+entitled in January 2000 keeps eligibility year 1999, so the function
+uses 2.4% for January 2001 whatever the entitlement month
+(`test_the_swap_follows_eligibility_not_entitlement`). Three tests check
+the history the function needs: it refuses a recomputation effective
+January 2000 for a worker eligible in 1999 when the history lacks
+December 1999 or marks it unavailable, and needs no December 1999 rate
+for a worker eligible in 2000 or for a recomputation effective November
+1999 (`test_a_missing_december_1999_rate_is_an_input_error`,
+`test_eligibility_in_2000_needs_no_december_1999_rate`,
+`test_a_november_1999_death_needs_no_december_1999_rate`).
+For a 1935 birth who dies in June 2001 the function uses 2.4% ($96.40 to
+$106.30), and for one who dies in July 2001 it uses 2.5% ($96.50 to
+$106.50) (`test_the_1999_cola_as_paid_ends_with_june_2001`). For a 1934
+birth who dies in December 1999 it uses 2.4% and refuses $109.60 to
+$110.50 where 2.5% would apply; for one who dies in November 1999 it
+applies no December 1999 COLA ($107.10 to $108.00)
+(`test_the_1999_cola_as_paid_starts_with_december_1999`). With $420 in
+2000 instead and a December 2000 death, December 1999's rate is the second
+to last of five; the function uses 2.4% and refuses $113.40 to $114.30
+where 2.5% would apply $113.50 to $114.50
+(`test_the_1999_cola_as_paid_holds_in_december_2000`). For a worker
+eligible in 2000 an invented 2.5% December 2000 rate stands, and the
+function applies $109.70 to $110.70
+(`test_the_1999_cola_as_paid_skips_eligibility_in_2000`). For the $7,780
+worker with $1 of pay in 2000 and in 2001, the function refuses in January
+2000 and January 2001 and applies in January 2002, at the corrected rate,
+$116.40 to $117.40; the carried base stays $107.10 until then and becomes
+$108.00 (`test_the_1999_cola_as_paid_follows_each_year_of_a_sequence`).
 
 CFR 404.284's 1979 example uses historical upward dime rounding. AIME 911
 has raw PIA $395.92, rounded to $396.00; successive historical COLAs
