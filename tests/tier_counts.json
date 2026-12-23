@@ -199,7 +199,7 @@
     "tests/income_resources/test_ssi_engine.py": {"oracle_policyengine": 25},
     "tests/income_resources/test_ssi_inventory.py": {"unit": 729},
     "tests/income_resources/test_ssi_parameters.py": {"unit": 229},
-    "tests/income_resources/test_ssi_parameters_differential.py": {"artifact": 58},
+    "tests/income_resources/test_ssi_parameters_differential.py": {"artifact": 106},
     "tests/income_resources/test_ssi_parameters_evidence.py": {"artifact": 43},
     "tests/income_resources/test_ssi_parameters_supplements.py": {"unit": 19},
     "tests/income_resources/test_ssi_parameters_supplements_evidence.py": {"artifact": 6},
