@@ -537,6 +537,12 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     # are opt-in; nothing in the historical projection imports them.
     Path("src/populace_dynamics/data/psid_income_items.py"),
     Path("src/populace_dynamics/data/psid_income_items_registry.py"),
+    # The PSID job-crosswalk registry, reader and fact evidence (CE2a) are
+    # opt-in metadata tools; nothing in the historical projection imports
+    # them.
+    Path("src/populace_dynamics/data/psid_job_crosswalk.py"),
+    Path("src/populace_dynamics/data/psid_job_crosswalk_evidence.py"),
+    Path("src/populace_dynamics/data/psid_job_crosswalk_registry.py"),
 )
 POST_REVIEW_SHARED_SOURCE_BLOBS = {
     Path(
