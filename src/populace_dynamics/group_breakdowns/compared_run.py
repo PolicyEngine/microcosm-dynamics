@@ -100,7 +100,7 @@ POVERTY_STATS = {
 }
 
 
-def _settings(test, tables, row, published, report, model, inputs):
+def _settings(test, tables, row, published, report, model, digests, inputs):
     return dict(
         test=test,
         tables=tables,
@@ -108,23 +108,73 @@ def _settings(test, tables, row, published, report, model, inputs):
         published=published,
         report=report,
         model=model,
-        parent_sha256=None,
-        environment_sha256=None,
+        parent_sha256=digests[0],
+        environment_sha256=digests[1],
         inputs={
-            name: dict(latest=year, available=available, released=None)
-            for name, (year, available) in inputs.items()
+            name: dict(latest=latest, available=available, released=released)
+            for name, (latest, available, released) in inputs.items()
         },
     )
 
 
+# From the registrations' tables: latest data, whether it was out before the
+# report, and the first date on which somebody could have had it.
 _PROJECTION_INPUTS = {
-    "people and opening weights": (2011, "no"),
-    "earnings": (2010, "last years unavailable"),
-    "Trustees Report and disability rates": (2008, "yes"),
-    "marriage histories": (None, "later reports unavailable"),
-    "COLAs": (None, None),
-    "claiming ages": (None, None),
-    "SSA parameters": (None, None),
+    "People and weights, 2011 wave": (
+        2011,
+        "No",
+        "We didn't find the release date. Interviews from 2011 can't have been out before 2011.",
+    ),
+    "Earnings through 2010": (
+        2010,
+        "Not the last years",
+        "We didn't find the release dates. Pay for all of 2010 can't have been known before the end of 2010.",
+    ),
+    "Marriage histories": (
+        2023,
+        "Not this file. Some of the reports in it are older.",
+        "We didn't find the release date. A file with reports from 2023 can't have been out before 2023.",
+    ),
+    "Trustees Report 2008": (
+        2008,
+        "Yes",
+        "We didn't find the release date. The next year's report is dated 12 May 2009.",
+    ),
+    "SSA's 2004 period life table": (
+        2004,
+        "We can't show it",
+        "We didn't find the release date. A table of deaths in 2004 can't have been complete before the end of 2004.",
+    ),
+    "Life table for the disability rates (NCHS, 2000)": (
+        2000,
+        "Yes",
+        "19 December 2002",
+    ),
+    "Other data for the disability rates": (
+        2008,
+        "We can't show it",
+        "We didn't find the release date. Statistics for 2008 can't have been out before 2008.",
+    ),
+    "Past COLAs, through 2007": (
+        2007,
+        "Yes",
+        "25 October 2007. Later COLAs come from the Trustees Report 2008.",
+    ),
+    "Claiming ages, through 2008": (
+        2008,
+        "Not this edition",
+        "We didn't find the release date. Our copy is from the 2014 edition of SSA's statistical supplement, which can't have been out before 2014.",
+    ),
+    "SSA parameters: wages": (
+        2008,
+        "Yes",
+        "They come from the Trustees Report 2008.",
+    ),
+    "SSA parameters: benefit formula, retirement ages, reductions and credits": (
+        "Laws of 1977 and 1983",
+        "Yes",
+        "1983 at the latest. Our copy is in newer software.",
+    ),
 }
 SETTINGS = {
     "cola": _settings(
@@ -135,6 +185,10 @@ SETTINGS = {
         dict(start_year=2010, rate=0.01),
         # TrackAConfig.annual_reduction and R0's first determination year.
         dict(start_year=2009, rate=0.01),
+        (
+            "270acf292682b8111133f9047f366c93173e713bc422cb7e108bd064ac33d53e",
+            "a79b54ec5d3aadaacee41e8877e5a985821fbd3bba82b97fe8fa962d8aa8e6f9",
+        ),
         _PROJECTION_INPUTS,
     ),
     "fra68": _settings(
@@ -145,6 +199,10 @@ SETTINGS = {
         dict(start_year=2010, target_year=2022, age=68),
         # FRA68Config row F0 uses SCHEDULES["P3"], by year turning 62.
         dict(start_year=2010, target_year=2022, age=68),
+        (
+            "9c768fff17bfd828d16bdca738f92d8487f082ec99cd94ee0c73959bb050746e",
+            "8c04da45818cc88ece6693b12fd630b624c3c8d6843829ed92dec258af81fab6",
+        ),
         _PROJECTION_INPUTS,
     ),
     "uniform_cut": _settings(
@@ -153,18 +211,62 @@ SETTINGS = {
         "headline",
         "May 2004",
         dict(start_year=2004, rate=0.13),
-        dict(start_year=None, rate=None),
+        dict(start_year=2004, rate=0.13),
+        (
+            "48fb6cb108b09e19ed10c32586bd1b0d9521ec7746f693ba0241963ac24a4de3",
+            "4041a19ada1cb4c05628cf31bf10cbfdb364bdd2d5d62455a3121143913e0ed9",
+        ),
         {
-            "people at 67, earnings and education": (
-                "about 2012",
-                "hardly any",
+            "People seen at 67, their income, wealth and weights": (
+                "Interviews to 2013, incomes to about 2012",
+                "No",
+                "We didn't find the release dates. The first of these interviews are from 2005, so none can have been out before 2005.",
             ),
-            "race reports": (2023, "later reports unavailable"),
-            "marriage histories": (None, "later reports unavailable"),
-            "SSA parameters": (None, None),
-            "COLAs": (None, None),
-            "claiming ages": (None, None),
-            "poverty lines": (None, None),
+            "Earnings through the income year": (
+                "About 2012",
+                "Not the years from 2004 on",
+                "We didn't find the release dates. Pay for all of 2004 can't have been known before the end of 2004.",
+            ),
+            "Education, as of the year seen": (
+                2013,
+                "Not the later reports",
+                "We didn't find the release dates. Interviews from 2005 can't have been out before 2005.",
+            ),
+            "Race reports, all years": (
+                2023,
+                "Not the later reports",
+                "We didn't find the release dates. Interviews from 2023 can't have been out before 2023.",
+            ),
+            "Marriage histories": (
+                2023,
+                "Not this file. Some of the reports in it are older.",
+                "We didn't find the release date. A file with reports from 2023 can't have been out before 2023.",
+            ),
+            "Poverty lines for the income years": (
+                "About 2012",
+                "No",
+                "September 2013 for the lines of 2012. The lines of 2004 can't have been final before the end of 2004.",
+            ),
+            "Life table (NCHS, 2000)": (
+                2000,
+                "Yes",
+                "19 December 2002",
+            ),
+            "SSA's 2004 period life table": (
+                2004,
+                "No",
+                "We didn't find the release date. A table of deaths in 2004 can't have been complete before the end of 2004.",
+            ),
+            "Wage index, for the new rows": (
+                2005,
+                "Not the years from 2004 on",
+                "We didn't find the release date. The index for 2005 can't have been known before the end of 2005.",
+            ),
+            "Supplemental Security Income (SSI) amounts for the income years": (
+                "About 2012",
+                "Not those of later years",
+                "We didn't find the release dates.",
+            ),
         },
     ),
     "minimum_benefit": _settings(
@@ -174,7 +276,17 @@ SETTINGS = {
         "August 2006",
         dict(start_year=2025),
         dict(start_year=2022),
-        {"2023 wave and 2022 benefits": (2023, "no")},
+        (
+            "b2c2806254618bc8c4cf6c20e652ec2a06ce8a7c05de01a82c151a5d7921cafc",
+            "e40f10bb025734a7dfa91476a851d06efeffa9fe7ab24adaff3dc22f0c9f7107",
+        ),
+        {
+            "The 2023 wave and its 2022 incomes": (
+                2023,
+                "No",
+                "We didn't find the release date. Interviews from 2023 can't have been out before 2023.",
+            ),
+        },
     ),
 }
 
@@ -1317,8 +1429,13 @@ def public_document(results, marks, register, *, registration=None):
         environment_sha256=settings["environment_sha256"],
         published=settings["published"],
         inputs={k: dict(v) for k, v in settings["inputs"].items()},
-        report=dict(settings["report"]),
-        model=dict(settings["model"]),
+        # The note under each table gives the start years with their kind.
+        **{
+            name: {
+                k: v for k, v in settings[name].items() if k != "start_year"
+            }
+            for name in ("report", "model")
+        },
         people=(
             "People is the smallest count in any draw and under either policy, "
             "to the nearest 50. This includes the count receiving benefits "
@@ -1379,7 +1496,7 @@ def public_document(results, marks, register, *, registration=None):
                 "The people are the same as in the main option."
             )
             if test in PROJECTIONS:
-                last = settings["inputs"]["earnings"]["latest"]
+                last = settings["inputs"]["Earnings through 2010"]["latest"]
                 document[
                     "earnings"
                 ] += f" Every year after {last} counts as zero."
@@ -1424,7 +1541,7 @@ def check_public(document, results, register, *, registration=None):
         public_document(results, marks, register, registration=registration),
         document,
     )
-    known, targets = [], []
+    known, small_rows, targets = [], [], []
     _require(
         set(document["tables"]) == set(results.settings["tables"]),
         "table coverage",
@@ -1521,6 +1638,12 @@ def check_public(document, results, register, *, registration=None):
                                 == _round(value, 1 if key == "percent" else 2),
                                 "unrounded result",
                             )
+    copied = {
+        (b.group, c.key): c.mask
+        for b in results.blocks
+        if b.copied
+        for c in b.cells
+    }
     for block in results.blocks:
         if (block.group, block.option) in marks.dropped:
             continue
@@ -1537,12 +1660,18 @@ def check_public(document, results, register, *, registration=None):
             if results.sample is not None:
                 if shown or block.copied:
                     known.append(cell.mask)
-                elif small:
-                    targets.append(cell.mask)
+                elif small and not np.array_equal(
+                    cell.mask, copied.get((block.group, cell.key))
+                ):
+                    small_rows.append(cell.mask)
     for differences in marks.dropped.values():
         targets.extend(differences)
     if results.sample is not None:
         for domain in np.unique(np.stack(results.sample.domains), axis=0):
+            # A row needs protection only in the draws in which it's small.
+            draw = replace(results.sample, domains=(domain,))
+            rows_here = [m for m in small_rows if _unsafe_difference(draw, m)]
             _check_span(
-                [m[domain] for m in known], [m[domain] for m in targets]
+                [m[domain] for m in known],
+                [m[domain] for m in targets + rows_here],
             )
