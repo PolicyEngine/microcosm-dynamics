@@ -1389,8 +1389,8 @@ RULE = {
         "a target is wide when two exactly verified integer points give it"
         " sizes at least 4 apart under this release's published counts, the"
         " least counts its effective sizes allow, B0.1's published counts,"
-        " the guaranteed cross-type relations and every target the release"
-        " discloses to lie outside 1 to 9"
+        " the guaranteed cross-type relations and every target that an"
+        " earlier round of tests disclosed to lie outside 1 to 9"
     ),
     "irrelevant": (
         "it is irrelevant when proven unable to take a size from 1 to 9"
@@ -1401,18 +1401,10 @@ RULE = {
         " under those are proven to be the ones B0.1's published counts"
         " alone give it"
     ),
-    "narrow": (
-        "any other target is narrow, including one whose programs prove"
-        " nothing within 300 seconds each"
-    ),
     "disclosed": (
-        "a narrow target of true size outside 1 to 9 is disclosed to lie"
-        " outside 1 to 9, and every target neither disclosed nor irrelevant"
-        " is then tested again, until none is newly disclosed"
-    ),
-    "start": (
-        "the counts are withheld when no program finds an integer point to"
-        " start from"
+        "a release discloses that every other target lies outside 1 to 9,"
+        " and every target of true size 1 to 9 is wide or exempt under those"
+        " disclosures too"
     ),
     "truth": (
         "no program is given a true size that neither release published"
@@ -1469,10 +1461,18 @@ def test_the_public_rule_names_the_audits_targets():
     """The audit's targets are the claim's, worked out from the sets alone.
     The five groups of persons hold 1, 2, 4, 8 and 16, so a target's size
     says which groups it joins. B0.1's set of 1 splits a class, which stays
-    one target, and B0.1's own difference, of 16, is none."""
+    one target, and B0.1's own differences, of 14 and 16, are none. The
+    difference of 11 is of two sets that both releases published, and no
+    class holds the same units."""
     counts, registry = _prior_table(
         {"all": (0, 1, 2, 3), "part": (0, 1), "big": (2, 3), "small": (2,)},
-        {"split": (0,), "outer": (0, 4), "big_0_1": (2, 3), "small_0_1": (2,)},
+        {
+            "split": (0,),
+            "outer": (0, 4),
+            "all_0_1": (0, 1, 2, 3),
+            "big_0_1": (2, 3),
+            "small_0_1": (2,),
+        },
         [1, 2, 4, 8, 16],
     )
     registry.add(("homes",), "households_2011", {(0, 0)})
@@ -1499,7 +1499,7 @@ def test_the_public_rule_names_the_audits_targets():
     )
     assert found == sorted((kind, len(units)) for kind, units in expected)
     assert found == [("households_2011", 1)] + [
-        ("persons", size) for size in (2, 3, 4, 8, 11, 12, 14)
+        ("persons", size) for size in (2, 3, 4, 8, 11, 12)
     ]
 
 
@@ -1577,9 +1577,9 @@ def test_the_public_rule_calls_a_target_irrelevant_or_exempt():
     assert audit["targets"][0]["result"] == "narrow"
 
 
-def test_the_public_rule_calls_an_unanswered_target_narrow(monkeypatch):
+def test_an_unanswered_target_is_narrow_and_withholds(monkeypatch):
     """The first seed program is answered and no other: the pair that a
-    full audit releases withholds. Every program has the claim's limit."""
+    full audit releases withholds. Every program has 300 seconds."""
     limits = []
     real_milp = script.milp
 
@@ -1594,10 +1594,10 @@ def test_the_public_rule_calls_an_unanswered_target_narrow(monkeypatch):
     assert disclosure["status"] == "withheld"
     assert private["audit"]["targets"][0]["result"] == "narrow"
     assert len(limits) > 1 + script.POOL_DIRECTIONS
-    assert set(limits) == set(_numbers("narrow"))
+    assert set(limits) == {300}
 
 
-def test_the_public_rule_discloses_narrow_targets_and_tests_the_rest_again():
+def test_the_public_rule_tests_the_rest_under_what_a_release_discloses():
     counts, registry = _prior_registry(
         [(0, 1), (0, 2), (1, 2)], ["both", "current", "current"], [1, 2, 10]
     )
@@ -1612,7 +1612,7 @@ def test_the_public_rule_discloses_narrow_targets_and_tests_the_rest_again():
     assert {t["round"] for t in audit["targets"] if t is not target} == {2}
 
 
-def test_the_public_rule_withholds_when_no_program_finds_a_point(monkeypatch):
+def test_an_audit_with_no_point_to_start_from_withholds(monkeypatch):
     """Even with no target of true size 1 to 9."""
     counts, registry = _table_registry({"all": range(12)})
     assert script.audit_counts(counts, registry, 10)["status"] == "released"
@@ -1683,6 +1683,19 @@ def test_the_class_sizes_are_this_releases_classes_alone():
 @given(_atom_tables())
 @example(([(0, 1), (0,), (1,)], [9, 7]))
 @example(([(0, 1), (0,), (1,)], [10, 1]))
+# Withheld after a disclosure. a+b, a+c, a+d and the whole are 10 to 14, and
+# b, c and d are 1 to 9 each. So a is at most 14 - 3 = 11. Each of b, c and d
+# is at least 10 - a, so the whole is at least 30 - 2a, and a at least 8. The
+# range 8 to 11 is narrow, and a is 10: disclosed. With a at 9, c and d can
+# both be 1, which leaves b at most 14 - 11 = 3; with a at 8 they are at least
+# 2, and b at most 2; with a at 10 or 11, b is at most 2. The range 1 to 3 is
+# narrow, and b is 1: withheld, with c and d unreached.
+@example(
+    (
+        [(0, 1), (0, 2), (0, 3), (0, 1, 2, 3), (1,), (2,), (3,)],
+        [10, 1, 1, 1],
+    )
+)
 def test_audit_agrees_with_an_exhaustive_reader(table):
     """The integer-program audit and the enumeration oracle reach the same
     decision and disclosures, withheld or released, and every other verdict
@@ -3532,6 +3545,146 @@ def test_a_missing_identifier_on_a_unit_no_set_counts_is_no_stop():
     assert _counts(inputs) == before
 
 
+@pytest.mark.parametrize("wave", [2013, 2015])
+def test_an_unnamed_later_row_is_no_stop_when_nobody_is_in_b2(wave):
+    """A weightless row with no person number could be any R_B2 person's.
+    With nobody in R_B2 no set counts it, whoever's it is; with one head
+    there, the check stops, though the row is another person's."""
+    rows = [
+        _row(1, relationship=30),
+        _row(1, wave, 64, relationship=30, weight=0, interview=201),
+    ]
+    for head in (False, True):
+        inputs = _inputs(rows + [_row(2)] * head)
+        people, labor, anchor, design = inputs
+        frames = (people, _validity(labor), anchor, design)
+        whole = script.structural_counts(*frames)
+        sets = script.disclosure_registry(*frames).sets
+        assert whole["rosters"]["R_B2"]["overall"]["persons"] == head
+        people["person_id"] = people["person_id"].astype(float)
+        people.loc[people["period"] == wave, "person_id"] = np.nan
+        if head:
+            with pytest.raises(ValueError, match="can count a B2 household"):
+                script._require_unit_identifiers(*frames)
+            continue
+        script._require_unit_identifiers(*frames)
+        assert script.structural_counts(*frames) == whole
+        assert script.disclosure_registry(*frames).sets == sets
+
+
+def _release_files(inputs, record):
+    """Both files' bytes, for inputs that pass the identifier check."""
+    people, labor, anchor, design = inputs
+    frames = (people, _validity(labor), anchor, design)
+    script._require_unit_identifiers(*frames)
+    return script.release_outputs(*frames, record, {})
+
+
+@pytest.mark.parametrize("wave", [2009, 2013, 2015])
+@pytest.mark.parametrize(
+    "other",
+    [
+        ((1, 30), (1, 30)),
+        ((1, 10), (1, 10)),
+        ((1, 30), (81, 30)),
+        ((81, 30), (81, 30)),
+    ],
+    ids=["no head", "two heads", "one above 20", "both above 20"],
+)
+def test_two_unnamed_rows_in_one_wave_change_no_byte(other, wave):
+    """A row no set counts may lack its person number (protocol, "Tests"),
+    and so may two in one wave. Nobody is in R_B2, so no set counts either
+    person's other row, which has no weight and whose sequence and
+    relationship are given."""
+    rows = [_row(person, relationship=30) for person in (1, 2)]
+    for person, (sequence, relationship) in enumerate(other, 1):
+        rows.append(
+            _row(
+                person,
+                wave,
+                64,
+                sequence=sequence,
+                relationship=relationship,
+                weight=0,
+            )
+        )
+    people, labor, anchor, design = _inputs(rows)
+    record = _b01_record(people, _validity(labor))
+    whole = _release_files((people, labor, anchor, design), record)
+    unnamed = people.astype({"person_id": float})
+    unnamed.loc[unnamed["period"] == wave, "person_id"] = np.nan
+    assert _release_files((unnamed, labor, anchor, design), record) == whole
+
+
+def test_two_unnamed_design_rows_change_no_byte():
+    """The same for the design rows of two persons with no present row,
+    beside an R_B2 head's."""
+    people, labor, anchor, design = _inputs(
+        [_row(1), _row(2, weight=0), _row(3, weight=0)]
+    )
+    record = _b01_record(people, _validity(labor))
+    whole = _release_files((people, labor, anchor, design), record)
+    unnamed = design.astype({"person_id": float})
+    unnamed.loc[unnamed["person_id"] > 1, "person_id"] = np.nan
+    assert _release_files((people, labor, anchor, unnamed), record) == whole
+
+
+def test_a_row_without_an_interview_number_stays_in_the_release():
+    """Such a row still names its person. B0.1 counts an R_B2 head's death
+    by 2013 from a row above sequence 20, with an interview number or
+    without."""
+    people, labor, anchor, design = _inputs(
+        [_row(1), _row(1, 2013, 64, sequence=81)]
+    )
+    record = _b01_record(people, _validity(labor))
+    assert record["counts"]["domain_dispositions"]["2012"]["died"] == 1
+    whole = _release_files((people, labor, anchor, design), record)
+    lacking = people.astype({"interview": float})
+    lacking.loc[lacking["period"] == 2013, "interview"] = np.nan
+    assert _release_files((lacking, labor, anchor, design), record) == whole
+
+
+@pytest.mark.parametrize(
+    ("column", "asked"), [(None, 0), ("interview", 1), ("person_id", 2)]
+)
+def test_the_identifier_check_builds_no_roster(column, asked, monkeypatch):
+    """Reading builds no set. Five heads are in R_B2 and another person is
+    not; the last head's 2015 row has no weight. When it lacks a number, the
+    check puts R_B2's conditions to one 2011 row at a time, and stops at the
+    first that meets them: that head's own when the row names its person,
+    and otherwise the second of the six. When no row lacks one, it asks
+    nothing about 2011."""
+    rows = [_row(1, relationship=30), *(_row(p) for p in range(2, 7))]
+    rows.append(_row(6, 2015, 66, weight=0, interview=201))
+    people, labor, anchor, design = _inputs(rows)
+    validity = _validity(labor)
+    assert len(script._b2_roster(people, validity)) == 5
+    if column is not None:
+        people[column] = people[column].astype(float)
+        people.loc[people["period"] == 2015, column] = np.nan
+    seen = {"_full": [], "valid_rows": [], "earnings_rows": []}
+
+    def watched(name, function):
+        def watching(frame, *rest):
+            seen[name].append(len(frame))
+            return function(frame, *rest)
+
+        return watching
+
+    monkeypatch.delattr(script, "_b2_roster")
+    for name in seen:
+        monkeypatch.setattr(script, name, watched(name, getattr(script, name)))
+    stops = (
+        nullcontext()
+        if column is None
+        else pytest.raises(ValueError, match="can count a B2 household")
+    )
+    with stops:
+        script._require_unit_identifiers(people, validity, anchor, design)
+    ones = [1] * asked
+    assert seen == {"_full": [], "valid_rows": ones, "earnings_rows": ones}
+
+
 @pytest.mark.parametrize("column", ["interview", "person_id"])
 @pytest.mark.parametrize("wave", [2013, 2015])
 def test_a_weightless_row_that_counts_a_household_needs_its_identifiers(
@@ -3885,6 +4038,48 @@ def test_b0_1_sets_are_the_sets_b0_1_counts(frames):
     )
 
 
+@settings(max_examples=60, deadline=None)
+@given(_b01_frames(), st.data())
+def test_the_identifier_check_and_the_b2_roster_agree(frames, data):
+    """The check's conditions are the counting code's: on invented panels,
+    ``_in_b2`` picks out R_B2 row by row. And a weightless 2013 or 2015 row
+    without a number stops the run when it could be an R_B2 person's: its
+    own person's when it names one, anybody's when it names none."""
+    people, validity = frames
+    roster = set(script._b2_roster(people, validity)["person_id"])
+    at_2011 = people[people["period"] == 2011]
+    assert roster == {
+        person
+        for position, person in enumerate(at_2011["person_id"])
+        if script._in_b2(at_2011.iloc[[position]], validity)
+    }
+    event(f"R_B2 persons: {len(roster)}")
+    late = people.index[
+        people["period"].isin((2013, 2015))
+        & people["sequence"].between(1, 20)
+        & (people["weight"] <= 0)
+    ]
+    if late.empty:
+        return
+    index = data.draw(st.sampled_from(list(late)))
+    column = data.draw(st.sampled_from(["interview", "person_id"]))
+    person = people.loc[index, "person_id"]
+    ids = sorted(people["person_id"].unique())
+    design = pd.DataFrame({"person_id": ids, "stratum": 1, "cluster": ids})
+    changed = people.astype({column: float})
+    changed.loc[index, column] = np.nan
+    stops = bool(roster) if column == "person_id" else person in roster
+    event(f"{column}: {'stops' if stops else 'no stop'}")
+    with (
+        pytest.raises(ValueError, match="can count a B2 household")
+        if stops
+        else nullcontext()
+    ):
+        script._require_unit_identifiers(
+            changed, validity, at_2011.drop(columns="period"), design
+        )
+
+
 def _b01_example():
     rows = [
         _row(1, 2011, 40),
@@ -4233,6 +4428,191 @@ def _second_round_with(kind):
     return [*rows, (7,)], [*kinds, kind], [*sizes, 12]
 
 
+def _prior_script_atoms(rows, atoms, registry):
+    """The atom behind each of the script's columns, by the rows it is in."""
+    model = script.build_model(registry)
+    matrix = model["matrix"].toarray()
+    held = [
+        {j for j, row in enumerate(rows) if a in row} for a in range(atoms)
+    ]
+    return [
+        held.index(
+            {
+                int(path[0].split("_")[1])
+                for path, r in model["path_rows"].items()
+                if matrix[r, c]
+            }
+        )
+        for c in range(matrix.shape[1])
+    ]
+
+
+#: B0.1 fixes a0 + a1 at 3. The first round discloses a2, at 9 to 12.
+PAIRS = ([(0, 1), (0, 2), (1, 2)], ["both", "current", "current"], [1, 2, 10])
+#: A table for each way an audit can end. Then the points that its pool is
+#: seeded with, seeding by seeding, or None for the script's own seeds; its
+#: status; and the true sizes that each of its rounds discloses.
+ENDINGS = {
+    "released in one round": (
+        ([(0, 1, 2), (0,), (1,)], ["both", "both", "current"], [1, 2, 4]),
+        None,
+        "released",
+        [[]],
+    ),
+    "released after a disclosure": (PAIRS, None, "released", [[10], []]),
+    "released after a second seeding": (
+        PAIRS,
+        [[(1, 2, 9)], [(1, 2, 10)]],
+        "released",
+        [[10], []],
+    ),
+    "withheld in the round of a disclosure": (
+        ([(0, 1), (1,), (1, 2)], ["both", "current", "prior"], [10, 1, 1]),
+        None,
+        "withheld",
+        [[10]],
+    ),
+    # The round finds a1 wide, at 1 to 6, before a0's disclosure counts.
+    # With a0 outside 1 to 9, a1 is 1 to 4.
+    "withheld with a wide target": (
+        (
+            [(0, 1), (1,), (0, 2), (2, 3), (2,)],
+            ["current", "current", "prior", "prior", "current"],
+            [10, 2, 1, 2],
+        ),
+        None,
+        "withheld",
+        [[10]],
+    ),
+    "withheld in the second round": (
+        SECOND_ROUND,
+        None,
+        "withheld",
+        [[10, 10], []],
+    ),
+    "withheld with no point to start from": (PAIRS, [[]], "withheld", []),
+    "withheld with no point left": (
+        PAIRS,
+        [[(1, 2, 9)], []],
+        "withheld",
+        [[10], []],
+    ),
+    "released with no target": (([()], ["current"], []), None, "released", []),
+    # B0.1 published the empty set too.
+    "released with no unit in either release": (
+        ([(), ()], ["current", "both"], []),
+        None,
+        "released",
+        [],
+    ),
+}
+
+
+@pytest.mark.parametrize("ending", ENDINGS)
+def test_the_public_rule_holds_however_the_audit_ends(ending, monkeypatch):
+    """Each claim about a verdict or a disclosure, checked against every
+    atom-size vector with the table's publication. What the audit says of a
+    target is compared with the sizes it can take under the disclosures of
+    the rounds before its own."""
+    (rows, kinds, sizes), seeds, status, disclosed = ENDINGS[ending]
+    counts, registry = _prior_registry(rows, kinds, sizes)
+    atoms = _prior_script_atoms(rows, len(sizes), registry)
+    if seeds is not None:
+        seedings = iter(seeds)
+
+        def seed_pool(system, pool, *, seconds):
+            for point in next(seedings):
+                pool.add(np.array(point)[atoms])
+
+        monkeypatch.setattr(script, "seed_pool", seed_pool)
+    audits = []
+    audit_counts = script.audit_counts
+
+    def recording(*arguments, **keywords):
+        audits.append(audit_counts(*arguments, **keywords))
+        return audits[-1]
+
+    monkeypatch.setattr(script, "audit_counts", recording)
+    published, disclosure, _ = script.release_counts(counts, registry)
+    (audit,) = audits
+    targets = audit["targets"]
+    results = [target["result"] for target in targets]
+    rounds = [record["disclosed"] for record in audit["rounds"]]
+    released = disclosure["status"] == "released"
+    assert (disclosure["status"], bool(published)) == (status, released)
+    assert [
+        [targets[index]["true_size"] for index in found] for found in rounds
+    ] == disclosed
+
+    grid = _oracle_prior_candidates(rows, kinds, sizes)
+    names = [tuple(sorted(atoms[c] for c in t["columns"])) for t in targets]
+    earlier = _oracle_earlier_ranges(rows, kinds, sizes, names)
+    values = [grid[:, list(name)].sum(axis=1) for name in names]
+    (width, *_), (low, high) = _numbers("wide"), _numbers("release")
+
+    def verdicts(index, given):
+        """Those that hold of a target when no target in ``given`` has 1 to
+        9 units."""
+        kept = np.ones(len(grid), dtype=bool)
+        for other in given:
+            kept &= (values[other] < low) | (values[other] > high)
+        here = values[index][kept]
+        holding = set()
+        if here.max() - here.min() >= width:
+            holding.add("wide")
+        if not np.any((here >= low) & (here <= high)):
+            holding.add("irrelevant")
+        if not holding and earlier.get(names[index]) == (
+            here.min(),
+            here.max(),
+        ):
+            holding.add("exempt")
+        return holding
+
+    tested = {
+        index: verdicts(index, sum(rounds[: target["round"] - 1], []))
+        for index, target in enumerate(targets)
+        if target["result"] != "unreached"
+    }
+
+    def agrees(verdict):
+        # A target can be both wide and irrelevant; the audit says one.
+        return all(
+            (
+                verdict in holding
+                if results[index] == verdict
+                else verdict not in holding or results[index] in holding
+            )
+            for index, holding in tested.items()
+        )
+
+    small = [i for i, t in enumerate(targets) if low <= t["true_size"] <= high]
+    others = [
+        index
+        for index, result in enumerate(results)
+        if result not in ("wide", "irrelevant", "exempt")
+    ]
+    holds = {
+        RULE["release"]: not released
+        or all(results[index] in ("wide", "exempt") for index in small),
+        RULE["wide"]: agrees("wide"),
+        RULE["irrelevant"]: agrees("irrelevant"),
+        RULE["exempt"]: agrees("exempt"),
+        RULE["disclosed"]: not released
+        or (
+            sorted(audit["disclosed"]) == others
+            and not set(others) & set(small)
+            and all(
+                verdicts(index, others) & {"wide", "exempt"} for index in small
+            )
+        ),
+    }
+    claims = set(disclosure["protection_rule"].split("; "))
+    # Neither of these two is about a verdict or a disclosure.
+    for claim in claims - {RULE["target"], RULE["truth"]}:
+        assert holds[claim], claim
+
+
 def test_the_wide_and_irrelevant_example_has_these_ranges():
     """The counts put the whole at 25 to 34, a0 at 1 to 9 and a1 + a2 at 15
     to 24, and B0.1's fixes a1 at 10. Together they leave a1 + a2 at 16 to
@@ -4272,6 +4652,12 @@ def test_the_wide_and_irrelevant_example_has_these_ranges():
 @example(([(0, 1), (1,), (1, 2)], ["both", "current", "prior"], [10, 1, 1]))
 # Withheld before a target that would be exempt is reached.
 @example(([(0,), (1,), (0, 2)], ["current", "both", "prior"], [1, 3, 1]))
+# Released. Both releases published A = a+b+c and B = a, at 7 and 1, and this
+# one published b too. A less B is b+c, of 6. It is a target, although B0.1
+# fixes it, since both sets are this release's too; and it is no class, since
+# b is a set. B0.1's counts alone fix a at 1 and b+c at 6, so both are exempt.
+# That leaves b at 1 to 6, c at 0 to 5 and A less b, a+c, at 1 to 6: all wide.
+@example(([(0, 1, 2), (0,), (1,)], ["both", "both", "current"], [1, 2, 4]))
 def test_audit_with_earlier_counts_agrees_with_an_exhaustive_reader(table):
     """With an earlier release's exact counts among the constraints, the
     audit and the enumeration oracle reach the same targets, decision,

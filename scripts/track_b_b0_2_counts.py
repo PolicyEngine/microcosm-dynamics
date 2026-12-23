@@ -91,17 +91,14 @@ PROTECTION_RULE = (
     "exactly verified integer points give it sizes at least 4 apart under "
     "this release's published counts, the least counts its effective sizes "
     "allow, B0.1's published counts, the guaranteed cross-type relations "
-    "and every target the release discloses to lie outside 1 to 9; it is "
-    "irrelevant when proven unable to take a size from 1 to 9 under those; "
-    "it is exempt when shown neither and its least and greatest sizes under "
-    "those are proven to be the ones B0.1's published counts alone give it; "
-    "any other target is narrow, including one whose programs prove nothing "
-    "within 300 seconds each; a narrow target of true size outside 1 to 9 "
-    "is disclosed to lie outside 1 to 9, and every target neither disclosed "
-    "nor irrelevant is then tested again, until none is newly disclosed; "
-    "the counts are withheld when no program finds an integer point to "
-    "start from; no program is given a true size that neither release "
-    "published"
+    "and every target that an earlier round of tests disclosed to lie "
+    "outside 1 to 9; it is irrelevant when proven unable to take a size "
+    "from 1 to 9 under those; it is exempt when shown neither and its least "
+    "and greatest sizes under those are proven to be the ones B0.1's "
+    "published counts alone give it; a release discloses that every other "
+    "target lies outside 1 to 9, and every target of true size 1 to 9 is "
+    "wide or exempt under those disclosures too; no program is given a true "
+    "size that neither release published"
 )
 CellPath = tuple[str, ...]
 WAVES = tuple(range(1999, 2024, 2))
@@ -238,6 +235,14 @@ def _b2_roster(
     rows = valid_rows(person_wave, validity_by_wave)
     ids = rows.loc[rows["period"] == ANCHOR_WAVE, "person_id"]
     return full[full["person_id"].isin(ids)].copy()
+
+
+def _in_b2(
+    row: pd.DataFrame, validity_by_wave: Mapping[int, pd.DataFrame]
+) -> bool:
+    """Whether one 2011 row puts its person in R_B2: ``_b2_roster``'s
+    conditions, since a valid row is a present one."""
+    return not valid_rows(row, validity_by_wave).empty
 
 
 def roster_counts(
@@ -1085,7 +1090,6 @@ def audit_counts(
     model = build_model(registry)
     lower, upper = published_bounds(counts, registry, model, base)
     relations = model_relations(registry, model)
-    earlier = earlier_counts_system(registry, model, before_program)
     targets = model["targets"]
     truth = model["sizes"]
     disclosed: list[int] = []
@@ -1094,6 +1098,7 @@ def audit_counts(
     status = "released"
     pool = WitnessPool(len(truth))
     if targets:
+        earlier = earlier_counts_system(registry, model, before_program)
         system = AuditSystem(
             model, lower, upper, relations, [], before_program
         )
@@ -1855,8 +1860,10 @@ def _require_unit_identifiers(
     The 2013 and 2015 households that hold an R_B2 person are counted
     whatever that person's weight there, so an R_B2 person's row at
     sequence 1 to 20 needs its interview number at any weight. A row
-    there with no person number could be an R_B2 person's, so it stops
-    the run too. R_B2's rows are picked out from the 2011 rows alone."""
+    there with no person number could be any R_B2 person's, so it stops
+    the run if there is one; if there is none, no set counts it. Reading
+    builds no set, so the check starts from the rows that lack a number
+    and puts R_B2's conditions to one 2011 row at a time (``_in_b2``)."""
     rows = {"person-wave": _present(person_wave), "anchor": _present(anchor)}
     for name, present in rows.items():
         if present[["person_id", "interview"]].isna().any(axis=None):
@@ -1867,16 +1874,20 @@ def _require_unit_identifiers(
     persons = pd.concat([present["person_id"] for present in rows.values()])
     if not persons.isin(complete["person_id"]).all():
         raise ValueError("a present person has no design stratum or cluster")
-    domain = _b2_roster(
-        person_wave[person_wave["period"] == ANCHOR_WAVE], validity_by_wave
-    )
-    unnamed = person_wave["person_id"].isna()
-    later = person_wave[
+    lacking = person_wave[
         person_wave["period"].isin((2013, 2015))
         & person_wave["sequence"].between(1, 20)
-        & (unnamed | person_wave["person_id"].isin(domain["person_id"]))
+        & person_wave[["person_id", "interview"]].isna().any(axis=1)
     ]
-    if later[["person_id", "interview"]].isna().any(axis=None):
+    if lacking.empty:
+        return
+    at_2011 = person_wave[person_wave["period"] == ANCHOR_WAVE]
+    if lacking["person_id"].notna().all():
+        at_2011 = at_2011[at_2011["person_id"].isin(lacking["person_id"])]
+    if any(
+        _in_b2(at_2011.iloc[[position]], validity_by_wave)
+        for position in range(len(at_2011))
+    ):
         raise ValueError(
             "a 2013 or 2015 row that can count a B2 household lacks its"
             " person or interview number"
@@ -2306,6 +2317,14 @@ def release_outputs(
     release's counts (exact in the local copy, coarsened in the published
     file when released), the audit's decisions (``local_audit``) and the
     disclosure block."""
+    # Leave out the rows without a person number, however many there are
+    # (protocol, "Reduction at read time"). No count loses one: such a row
+    # matches no person, and the identifier check has stopped the run where
+    # a set of this release could count it. B0.1's counts pass the rerun
+    # gate below. pandas reads two blanks as one key, and the merges on the
+    # person number refuse a key that comes twice.
+    person_wave = person_wave[person_wave["person_id"].notna()]
+    design = design[design["person_id"].notna()]
     counts = structural_counts(person_wave, validity_by_wave, anchor, design)
     domain_size = counts["rosters"]["R_B2"]["overall"]["persons"]
     if domain_size != committed["counts"]["domain_persons"]:
