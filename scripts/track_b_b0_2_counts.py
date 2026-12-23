@@ -82,14 +82,26 @@ COARSENING_RULE = (
     "halves up; effective sizes alike, from their own values"
 )
 PROTECTION_RULE = (
-    "every atom and published-set difference of true size 1-9 has an "
-    "integer range of width >= 4, shown by two exactly verified integer "
-    "points, under the published values, the guaranteed cross-type "
-    "relations and every target the release discloses to lie outside 1-9, "
-    "or is exempt: its proven least and greatest sizes under those are "
-    "the ones B0.1's published counts alone give it; every program is set "
-    "from the publications alone, and a target not shown wide or exempt "
-    "within 300 seconds per program is narrow"
+    "the counts are released only if every target of true size 1 to 9 is "
+    "wide or exempt; a target is a class of units of one type that this "
+    "release counts in exactly the same published sets, or the difference "
+    "between a published set, this release's or B0.1's, and a nonempty "
+    "published proper subset of it of the same type, unless B0.1 published "
+    "both and they are not both this release's; a target is wide when two "
+    "exactly verified integer points give it sizes at least 4 apart under "
+    "this release's published counts, the least counts its effective sizes "
+    "allow, B0.1's published counts, the guaranteed cross-type relations "
+    "and every target the release discloses to lie outside 1 to 9; it is "
+    "irrelevant when proven unable to take a size from 1 to 9 under those; "
+    "it is exempt when shown neither and its least and greatest sizes under "
+    "those are proven to be the ones B0.1's published counts alone give it; "
+    "any other target is narrow, including one whose programs prove nothing "
+    "within 300 seconds each; a narrow target of true size outside 1 to 9 "
+    "is disclosed to lie outside 1 to 9, and every target neither disclosed "
+    "nor irrelevant is then tested again, until none is newly disclosed; "
+    "the counts are withheld when no program finds an integer point to "
+    "start from; no program is given a true size that neither release "
+    "published"
 )
 CellPath = tuple[str, ...]
 WAVES = tuple(range(1999, 2024, 2))
@@ -1825,7 +1837,10 @@ def read_inputs(
 
 
 def _require_unit_identifiers(
-    person_wave: pd.DataFrame, anchor: pd.DataFrame, design: pd.DataFrame
+    person_wave: pd.DataFrame,
+    validity_by_wave: Mapping[int, pd.DataFrame],
+    anchor: pd.DataFrame,
+    design: pd.DataFrame,
 ) -> None:
     """Every unit a published set counts has its identifiers: each present
     row (sequence 1 to 20, positive weight) its person and interview
@@ -1835,7 +1850,13 @@ def _require_unit_identifiers(
     bounds and stop the audit. ``panels.ind_person_period`` passes each
     wave's interview number through as read, and a blank field reads as
     missing, so the check can fire on the real files; it stops the run
-    while reading, before any set is built, rather than in the release."""
+    while reading, before any set is built, rather than in the release.
+
+    The 2013 and 2015 households that hold an R_B2 person are counted
+    whatever that person's weight there, so an R_B2 person's row at
+    sequence 1 to 20 needs its interview number at any weight. A row
+    there with no person number could be an R_B2 person's, so it stops
+    the run too. R_B2's rows are picked out from the 2011 rows alone."""
     rows = {"person-wave": _present(person_wave), "anchor": _present(anchor)}
     for name, present in rows.items():
         if present[["person_id", "interview"]].isna().any(axis=None):
@@ -1846,6 +1867,20 @@ def _require_unit_identifiers(
     persons = pd.concat([present["person_id"] for present in rows.values()])
     if not persons.isin(complete["person_id"]).all():
         raise ValueError("a present person has no design stratum or cluster")
+    domain = _b2_roster(
+        person_wave[person_wave["period"] == ANCHOR_WAVE], validity_by_wave
+    )
+    unnamed = person_wave["person_id"].isna()
+    later = person_wave[
+        person_wave["period"].isin((2013, 2015))
+        & person_wave["sequence"].between(1, 20)
+        & (unnamed | person_wave["person_id"].isin(domain["person_id"]))
+    ]
+    if later[["person_id", "interview"]].isna().any(axis=None):
+        raise ValueError(
+            "a 2013 or 2015 row that can count a B2 household lacks its"
+            " person or interview number"
+        )
 
 
 def _sha256_file(path: Path) -> str:
@@ -2108,23 +2143,25 @@ class _Host:
             self.iokit.IOPMAssertionRelease(assertion)
 
     def qos_class(self) -> int:
-        """The calling thread's QoS class."""
+        """The calling thread's QoS class, or -1, which is no class and
+        fails ``qos``, when the call fails."""
         qos, relative = ctypes.c_uint(0), ctypes.c_int(0)
-        self.libc.pthread_get_qos_class_np(
+        status = self.libc.pthread_get_qos_class_np(
             self.libc.pthread_self(), ctypes.byref(qos), ctypes.byref(relative)
         )
-        return qos.value
+        return qos.value if status == 0 else -1
 
 
 def _host_state(host: _Host) -> tuple[int, int, int, float, int]:
     """This process's niceness and Darwin priority, the calling thread's
-    QoS class, the five-minute load average and the number of CPUs."""
+    QoS class, the five-minute load average and the number of CPUs, or 0,
+    which no load is below, when the number can't be read."""
     return (
         os.getpriority(os.PRIO_PROCESS, 0),
         os.getpriority(PRIO_DARWIN_PROCESS, 0),
         host.qos_class(),
         os.getloadavg()[1],
-        os.cpu_count() or 1,
+        os.cpu_count() or 0,
     )
 
 
@@ -2138,8 +2175,8 @@ class RunConditions:
     ``main()`` checks them before the attempt record, where a failure
     refuses the run, and the audit before every program, where a failure
     is waited out between programs. The sleep assertions are taken at
-    construction, and one that has lapsed, or is no longer at the on
-    level, is given back and taken again before each check.
+    construction. A check that finds one lapsed, or no longer at the on
+    level, fails, and that one is given back and taken again.
     Waiting delays a program and changes nothing it is given, so it
     cannot change an answer."""
 
@@ -2149,19 +2186,21 @@ class RunConditions:
 
     def failing(self) -> str | None:
         """The fixed name of the first condition that does not hold, or
-        None when all hold."""
-        for kind, assertion in self.assertions.items():
-            if not self.host.held(assertion):
-                # One that exists at the off level is given back first.
-                self.host.release(assertion)
-                self.assertions[kind] = self.host.hold(kind)
+        None when all hold. Taking a lost sleep assertion again readies
+        the next check; it does not make this one pass."""
         niceness, background, qos, load, cpus = _host_state(self.host)
+        lost = [
+            kind
+            for kind, assertion in self.assertions.items()
+            if not self.host.held(assertion)
+        ]
+        for kind in lost:
+            # One that exists at the off level is given back first.
+            self.host.release(self.assertions[kind])
+            self.assertions[kind] = self.host.hold(kind)
         holds = {
             "ac_power": self.host.power_source() == AC_POWER,
-            "sleep_assertions": all(
-                self.host.held(assertion)
-                for assertion in self.assertions.values()
-            ),
+            "sleep_assertions": not lost,
             "nice": niceness == 0,
             "background": background == 0,
             "qos": qos == QOS_CLASS_UNSPECIFIED or qos >= QOS_CLASS_DEFAULT,
@@ -2444,7 +2483,7 @@ def main(argv: list[str] | None = None) -> int:
             person_wave, validity, anchor, design, allowlist = read_inputs(
                 data_dir
             )
-        _require_unit_identifiers(person_wave, anchor, design)
+        _require_unit_identifiers(person_wave, validity, anchor, design)
         committed = json.loads(B0_1_COUNTS.read_text(encoding="utf-8"))
         provenance = {
             "schema": SCHEMA,

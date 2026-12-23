@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import socket
 import sqlite3
 import subprocess
@@ -783,12 +784,15 @@ def _oracle_class(values):
 
 def _verdict_holds(verdict, oracle, values):
     """Whether the script's final verdict on one target agrees with the
-    oracle's. Narrow, a disclosure, and exempt must match exactly. A
-    target whose final candidates ``values`` span 4 or more and stay out
-    of 1 to 9 is wide and irrelevant at once, and the script may prove
-    either, so a wide or irrelevant verdict must hold of those
-    candidates."""
-    if {"narrow", "exempt"} & {verdict, oracle}:
+    oracle's. Narrow, a disclosure, exempt and unreached must match
+    exactly. A target whose final candidates ``values`` span 4 or more and
+    stay out of 1 to 9 is wide and irrelevant at once, and the script may
+    prove either, so a wide or irrelevant verdict must hold of those
+    candidates. When an earlier round found that and the last one did not
+    reach the target, the script keeps a proof that it is irrelevant."""
+    if oracle == "unreached or irrelevant":
+        return verdict in ("unreached", "irrelevant")
+    if {"narrow", "exempt", "unreached"} & {verdict, oracle}:
         return verdict == oracle
     if verdict == "wide":
         return values.max() - values.min() >= 4
@@ -798,35 +802,53 @@ def _verdict_holds(verdict, oracle, values):
 
 
 def _oracle_release(rows, sizes, grid, targets, earlier=None):
-    """The rule by enumeration: status, disclosed targets, the final
-    candidate mask and each target's final classification. ``earlier``
-    maps a target to its least and greatest size under an earlier
-    release's exact counts alone; a narrow target whose candidates give
-    the same two is exempt, neither withholding nor disclosed."""
+    """The rule by enumeration, taking ``targets`` in the order given,
+    which must be the registry's: status, disclosed targets, the mask of
+    the last round's candidates and each target's final classification. A
+    withheld audit stops at its first sensitive narrow target, so it has
+    disclosed only the narrow targets before that one and has not reached
+    those after it. ``earlier`` maps a target to its least and greatest
+    size under an earlier release's exact counts alone; a narrow target
+    whose candidates give the same two is exempt, neither withholding nor
+    disclosed."""
     values = {t: grid[:, list(t)].sum(axis=1) for t in targets}
     mask = np.ones(len(grid), dtype=bool)
     disclosed = []
+    # What each target reads when the last round stops before it.
+    unreached = dict.fromkeys(targets, "unreached")
     while True:
-        classes = {
-            t: _oracle_class(values[t][mask])
-            for t in targets
-            if t not in disclosed
-        }
-        for t, result in classes.items():
+        classes = {t: "narrow" for t in disclosed}
+        added = []
+        for t in targets:
+            if t in disclosed:
+                continue
             here = values[t][mask]
-            if result == "narrow" and (earlier or {}).get(t) == (
+            classes[t] = _oracle_class(here)
+            if classes[t] == "narrow" and (earlier or {}).get(t) == (
                 int(here.min()),
                 int(here.max()),
             ):
                 classes[t] = "exempt"
-        narrow = [t for t, result in classes.items() if result == "narrow"]
-        if any(1 <= sum(sizes[a] for a in t) <= 9 for t in narrow):
-            return "withheld", disclosed, mask, classes
-        if not narrow:
-            classes.update({t: "narrow" for t in disclosed})
+            if classes[t] != "narrow":
+                continue
+            if 1 <= sum(sizes[a] for a in t) <= 9:
+                classes = {**unreached, **classes}
+                return "withheld", disclosed + added, mask, classes
+            added.append(t)
+        if not added:
             return "released", disclosed, mask, classes
-        disclosed.extend(narrow)
-        for t in narrow:
+        for t, result in classes.items():
+            here = values[t][mask]
+            if not np.any((here >= 1) & (here <= 9)):
+                # The script keeps a proof that a target is irrelevant; it
+                # may have shown this one wide instead.
+                unreached[t] = (
+                    result
+                    if result == "irrelevant"
+                    else "unreached or irrelevant"
+                )
+        disclosed.extend(added)
+        for t in added:
             mask &= ~((values[t] >= 1) & (values[t] <= 9))
 
 
@@ -1348,6 +1370,278 @@ def test_disclosure_public_block_holds_only_base_rules_and_status():
     assert "atom_sizes" not in private["audit"]
 
 
+#: The public protection rule, claim by claim. Each test below named
+#: ``test_the_public_rule_...`` checks one or more of them against the
+#: audit, taking the numbers it uses from the claim.
+RULE = {
+    "release": (
+        "the counts are released only if every target of true size 1 to 9"
+        " is wide or exempt"
+    ),
+    "target": (
+        "a target is a class of units of one type that this release counts"
+        " in exactly the same published sets, or the difference between a"
+        " published set, this release's or B0.1's, and a nonempty published"
+        " proper subset of it of the same type, unless B0.1 published both"
+        " and they are not both this release's"
+    ),
+    "wide": (
+        "a target is wide when two exactly verified integer points give it"
+        " sizes at least 4 apart under this release's published counts, the"
+        " least counts its effective sizes allow, B0.1's published counts,"
+        " the guaranteed cross-type relations and every target the release"
+        " discloses to lie outside 1 to 9"
+    ),
+    "irrelevant": (
+        "it is irrelevant when proven unable to take a size from 1 to 9"
+        " under those"
+    ),
+    "exempt": (
+        "it is exempt when shown neither and its least and greatest sizes"
+        " under those are proven to be the ones B0.1's published counts"
+        " alone give it"
+    ),
+    "narrow": (
+        "any other target is narrow, including one whose programs prove"
+        " nothing within 300 seconds each"
+    ),
+    "disclosed": (
+        "a narrow target of true size outside 1 to 9 is disclosed to lie"
+        " outside 1 to 9, and every target neither disclosed nor irrelevant"
+        " is then tested again, until none is newly disclosed"
+    ),
+    "start": (
+        "the counts are withheld when no program finds an integer point to"
+        " start from"
+    ),
+    "truth": (
+        "no program is given a true size that neither release published"
+    ),
+}
+
+
+def _numbers(claim):
+    """The numbers a claim of the public rule gives, B0.1's name aside."""
+    return [int(n) for n in re.findall(r"(?<![\w.])\d+", RULE[claim])]
+
+
+def _split_pair(total):
+    """Two sets of this release, each under 10, whose sum B0.1 published:
+    either can be 1 to ``total`` - 1. One holds 2 units."""
+    return _prior_table(
+        {"left": (0,), "right": (1,)}, {"pair": (0, 1)}, [2, total - 2]
+    )
+
+
+def test_the_public_rule_is_the_claims_checked_below():
+    _, disclosure, _ = script.release_counts(
+        *_table_registry({"all": range(12)})
+    )
+    assert disclosure["protection_rule"] == "; ".join(RULE.values())
+
+
+def test_the_public_rule_releases_only_when_sensitive_targets_are_protected(
+    monkeypatch,
+):
+    """One target of each size at the claim's bounds, given each verdict."""
+
+    def status(size, verdict):
+        result = "narrow" if verdict == "exempt" else verdict
+        monkeypatch.setattr(
+            script,
+            "classify",
+            lambda *_, **__: ({"programs": [], "result": result}, None),
+        )
+        monkeypatch.setattr(
+            script, "exempt", lambda *_, **__: verdict == "exempt"
+        )
+        counts, registry = _table_registry({"all": range(size)})
+        return script.audit_counts(counts, registry, 10)["status"]
+
+    low, high = _numbers("release")
+    for size in (low, high):
+        assert status(size, "wide") == status(size, "exempt") == "released"
+        assert status(size, "narrow") == "withheld"
+    assert status(high + 1, "narrow") == "released"
+
+
+def test_the_public_rule_names_the_audits_targets():
+    """The audit's targets are the claim's, worked out from the sets alone.
+    The five groups of persons hold 1, 2, 4, 8 and 16, so a target's size
+    says which groups it joins. B0.1's set of 1 splits a class, which stays
+    one target, and B0.1's own difference, of 16, is none."""
+    counts, registry = _prior_table(
+        {"all": (0, 1, 2, 3), "part": (0, 1), "big": (2, 3), "small": (2,)},
+        {"split": (0,), "outer": (0, 4), "big_0_1": (2, 3), "small_0_1": (2,)},
+        [1, 2, 4, 8, 16],
+    )
+    registry.add(("homes",), "households_2011", {(0, 0)})
+    registry.add(("none",), "persons", ())
+    own = list(registry.sets.values())
+    earlier = [(kind, units) for kind, units, _ in registry.prior.values()]
+    expected = set()
+    for kind in ("persons", "households_2011"):
+        classes = {}
+        for unit in frozenset().union(*(u for k, u in own if k == kind)):
+            holders = tuple(k == kind and unit in units for k, units in own)
+            classes.setdefault(holders, set()).add(unit)
+        expected |= {(kind, frozenset(units)) for units in classes.values()}
+    for one in {*own, *earlier}:
+        for other in {*own, *earlier}:
+            if one[0] != other[0] or not other[1] or not other[1] < one[1]:
+                continue
+            both_earlier = one in earlier and other in earlier
+            if not both_earlier or (one in own and other in own):
+                expected.add((one[0], one[1] - other[1]))
+    found = sorted(
+        (target["unit_type"], target["true_size"])
+        for target in script.build_model(registry)["targets"]
+    )
+    assert found == sorted((kind, len(units)) for kind, units in expected)
+    assert found == [("households_2011", 1)] + [
+        ("persons", size) for size in (2, 3, 4, 8, 11, 12, 14)
+    ]
+
+
+def test_the_public_rule_calls_a_target_wide_at_its_width():
+    """A pair whose sum B0.1 fixes spans the claim's width, or one less."""
+    width = _numbers("wide")[0]
+    audit = script.audit_counts(*_split_pair(width + 2), 10)
+    assert audit["status"] == "released"
+    assert {t["result"] for t in audit["targets"]} == {"wide"}
+    audit = script.audit_counts(*_split_pair(width + 1), 10)
+    assert audit["status"] == "withheld"
+    assert audit["targets"][0]["result"] == "narrow"
+    assert audit["targets"][0]["range"] == [1, width]
+
+
+def test_the_public_rule_names_the_audits_constraints():
+    """Each constraint the claim names rules out a point that meets all the
+    others."""
+    registry = script.SetRegistry()
+    registry.add(("people",), "persons", range(13))
+    registry.add(("few",), "persons", range(3))
+    registry.add(("homes",), "households_2011", range(12))
+    registry.effective(("size",), ("homes",))
+    registry.relate("at_most", ("homes",), ("people",))
+    registry.add_prior(("early",), "persons", range(2), 2)
+    counts = {"people": 13, "few": 3, "homes": 12, "size": 12.0}
+    model = script.build_model(registry)
+    order = [model["sizes"].tolist().index(size) for size in (12, 2, 1, 10)]
+    lower, upper = script.published_bounds(counts, registry, model, 10)
+    relations = script.model_relations(registry, model)
+    low, high = _numbers("wide")[1:]
+    rest = {"columns": (order[3],)}
+
+    def feasible(homes, early, few, others, disclosed=()):
+        sizes = np.zeros(4, dtype=np.int64)
+        sizes[order] = homes, early, few, others
+        return script.AuditSystem(
+            model, lower, upper, relations, list(disclosed)
+        ).feasible(sizes)
+
+    assert feasible(12, 2, 1, 10)
+    assert not feasible(12, 2, 1, 12)  # 15 people, published as 10
+    assert not feasible(12, 3, 1, 9)  # B0.1's count of 2
+    assert not feasible(14, 2, 1, 10)  # 14 households of 13 people
+    assert feasible(12, 2, 2, high) and feasible(10, 2, 7, low)
+    for homes, few, others in ((12, 2, high), (10, 7, low)):
+        assert not feasible(homes, 2, few, others, [rest])
+    assert feasible(12, 2, 1, high + 1, [rest])
+    raised, _ = script.published_bounds(
+        {**counts, "size": 46.0}, registry, model, 10
+    )
+    homes = model["path_rows"][("homes",)]
+    assert (lower[homes], raised[homes]) == (10, 45)
+
+
+def test_the_public_rule_calls_a_target_irrelevant_or_exempt():
+    """B0.1 published one of this release's sets, so its size is known:
+    outside the claim's sizes it is irrelevant, neither narrow nor
+    disclosed, and inside them B0.1's counts alone fix it, so it is exempt.
+    A range this release narrows further than they do is not."""
+    low, high = _numbers("irrelevant")
+    for size, result in (
+        (low, "exempt"),
+        (high, "exempt"),
+        (high + 1, "irrelevant"),
+    ):
+        audit = script.audit_counts(
+            *_prior_table({"all": (0,)}, {"early": (0,)}, [size]), 10
+        )
+        assert (audit["status"], audit["disclosed"]) == ("released", [])
+        assert [t["result"] for t in audit["targets"]] == [result]
+    # B0.1's counts alone leave this set 0 to 5; the release, 1 to 4.
+    audit = script.audit_counts(*_split_pair(5), 10)
+    assert audit["targets"][0]["range"] == [1, 4]
+    assert audit["targets"][0]["result"] == "narrow"
+
+
+def test_the_public_rule_calls_an_unanswered_target_narrow(monkeypatch):
+    """The first seed program is answered and no other: the pair that a
+    full audit releases withholds. Every program has the claim's limit."""
+    limits = []
+    real_milp = script.milp
+
+    def milp(*arguments, options, **rest):
+        limits.append(options["time_limit"])
+        if len(limits) == 1:
+            return real_milp(*arguments, options=options, **rest)
+        return SimpleNamespace(x=None, status=1, fun=None)
+
+    monkeypatch.setattr(script, "milp", milp)
+    _, disclosure, private = script.release_counts(*_split_pair(6))
+    assert disclosure["status"] == "withheld"
+    assert private["audit"]["targets"][0]["result"] == "narrow"
+    assert len(limits) > 1 + script.POOL_DIRECTIONS
+    assert set(limits) == set(_numbers("narrow"))
+
+
+def test_the_public_rule_discloses_narrow_targets_and_tests_the_rest_again():
+    counts, registry = _prior_registry(
+        [(0, 1), (0, 2), (1, 2)], ["both", "current", "current"], [1, 2, 10]
+    )
+    audit = script.audit_counts(counts, registry, 10)
+    assert audit["status"] == "released"
+    (index,) = audit["disclosed"]
+    low, high = _numbers("disclosed")[:2]
+    target = audit["targets"][index]
+    assert (target["result"], target["true_size"]) == ("narrow", high + 1)
+    assert low <= target["range"][0] <= high < target["range"][1]
+    assert [r["disclosed"] for r in audit["rounds"]] == [[index], []]
+    assert {t["round"] for t in audit["targets"] if t is not target} == {2}
+
+
+def test_the_public_rule_withholds_when_no_program_finds_a_point(monkeypatch):
+    """Even with no target of true size 1 to 9."""
+    counts, registry = _table_registry({"all": range(12)})
+    assert script.audit_counts(counts, registry, 10)["status"] == "released"
+    monkeypatch.setattr(
+        script.AuditSystem,
+        "_program",
+        lambda self, *a, **k: SimpleNamespace(x=None, status=1, fun=None),
+    )
+    assert script.audit_counts(counts, registry, 10)["status"] == "withheld"
+
+
+def test_the_public_rule_gives_no_program_an_unpublished_true_size():
+    """Two pairs with the same publications and different true sizes get
+    the same programs. A pair whose sum, which B0.1 published, is another
+    gets others."""
+    tables = [
+        _prior_table(
+            {"left": (0,), "right": (1,)}, {"pair": (0, 1)}, [left, 6 - left]
+        )
+        for left in (2, 3)
+    ]
+    transcripts = [_audit_transcript(*table) for table in tables]
+    assert transcripts[0][0]
+    assert {audit["status"] for _, audit in transcripts} == {"released"}
+    _assert_same_programs(transcripts)
+    programs, _ = _audit_transcript(*_split_pair(7))
+    assert programs[0] != transcripts[0][0][0]
+
+
 def test_a_withheld_release_publishes_status_and_no_counts(monkeypatch):
     counts, registry = _table_registry({"persons": {1, 2, 3}})
     monkeypatch.setattr(script, "count_interval", lambda value, base: (3, 3))
@@ -1391,39 +1685,39 @@ def test_the_class_sizes_are_this_releases_classes_alone():
 @example(([(0, 1), (0,), (1,)], [10, 1]))
 def test_audit_agrees_with_an_exhaustive_reader(table):
     """The integer-program audit and the enumeration oracle reach the same
-    decision and disclosures, and every other verdict the audit gives holds
-    of the final candidates (``_verdict_holds``). Then the oracle checks the
-    rule itself: a reader who reruns it on every vector with the same
-    publication keeps exactly the final candidates, and every sensitive
-    target keeps a range of width 4 or more among them."""
+    decision and disclosures, withheld or released, and every other verdict
+    the audit gives holds of the final candidates (``_verdict_holds``).
+    Then the oracle checks the rule itself: a reader who reruns it on every
+    vector with a released publication keeps exactly the final candidates,
+    and every sensitive target keeps a range of width 4 or more among
+    them."""
     rows, sizes = table
     counts, registry = _atom_table(rows, sizes)
     audit = script.audit_counts(counts, registry, 10)
     mapping = _script_atoms(rows, len(sizes), registry)
     grid = _oracle_candidates(rows, sizes)
-    targets = _oracle_targets(rows, len(sizes))
-    status, disclosed, mask, classes = _oracle_release(
-        rows, sizes, grid, targets
-    )
     script_targets = {
         tuple(sorted(mapping[c] for c in t["columns"])): t
         for t in audit["targets"]
     }
-    assert set(script_targets) == set(targets)
+    # The same targets, in the registry's order.
+    targets = list(script_targets)
+    assert set(targets) == set(_oracle_targets(rows, len(sizes)))
+    status, disclosed, mask, classes = _oracle_release(
+        rows, sizes, grid, targets
+    )
     assert audit["status"] == status
     event(f"{status} after {len(audit['rounds'])} round(s)")
-    if status != "released":
-        return
-    assert {
-        tuple(sorted(mapping[c] for c in audit["targets"][i]["columns"]))
-        for i in audit["disclosed"]
-    } == set(disclosed)
+    assert [targets[i] for i in audit["disclosed"]] == disclosed
+    assert set(classes) == set(targets)
     for target, result in classes.items():
         assert _verdict_holds(
             script_targets[target]["result"],
             result,
             grid[mask][:, list(target)].sum(axis=1),
         ), target
+    if status != "released":
+        return
     kept = np.array(
         [
             _oracle_release(rows, list(point), grid, targets)[0] == "released"
@@ -1964,18 +2258,21 @@ class _FakeHost:
     """Stands in for the macOS calls behind the run's conditions: a host on
     AC power, at nice 0 with no background policy or QoS clamp, nearly
     idle, whose sleep assertions are held until released or set off.
+    ``off`` holds the IDs, counted from 1, of those at the off level.
 
     ``plan`` scripts the conditions check by check: each call of
     ``RunConditions.failing`` reads the next entry, a condition's name to
     make it fail at that check, or None; an empty plan fails nothing."""
 
-    def __init__(self, *, power=None, state=None, refuse=False, plan=()):
+    def __init__(
+        self, *, power=None, state=None, refuse=False, plan=(), off=()
+    ):
         self.power = script.AC_POWER if power is None else power
         self.state = (0, 0, 0x21, 1.0, 18) if state is None else state
         self.refuse = refuse
         self.plan = list(plan)
         self.live = set()
-        self.off = set()
+        self.off = set(off)
         self.holds = []
         self.checks = []
         self.next_id = 1
@@ -2545,6 +2842,8 @@ def _main_args(tmp_path):
         (_FakeHost(power="Battery Power"), "ac_power"),
         (_FakeHost(power=""), "ac_power"),
         (_FakeHost(refuse=True), "sleep_assertions"),
+        (_FakeHost(off={1}), "sleep_assertions"),
+        (_FakeHost(off={2}), "sleep_assertions"),
         (_FakeHost(state=(10, 0, 0x21, 1.0, 18)), "nice"),
         (_FakeHost(state=(0, 1, 0x21, 1.0, 18)), "background"),
         (_FakeHost(state=(0, 0, 0x11, 1.0, 18)), "qos"),
@@ -2579,21 +2878,49 @@ def test_runtime_refuses_to_start_unless_every_run_condition_holds(
 def test_an_assertion_at_the_off_level_is_given_back_and_taken_again(
     monkeypatch,
 ):
-    """An assertion can exist at the off level, where it no longer
-    prevents sleep (review round 5). The check counts it as not held,
-    gives it back and takes a new one, and the other is kept."""
+    """An assertion that still exists at the off level holds nothing. The
+    check that finds one fails. It gives that assertion back and takes a
+    new one, so the next check passes, and the other kind is untouched."""
     monkeypatch.setattr(script, "_host_state", _FakeHost.read_state)
     host = _FakeHost()
     conditions = script.RunConditions(host)
     first = dict(conditions.assertions)
     host.off.add(first["PreventSystemSleep"])
-    assert conditions.failing() is None
+    assert conditions.failing() == "sleep_assertions"
     assert first["PreventSystemSleep"] not in host.live
     assert conditions.assertions["PreventSystemSleep"] in host.live
     assert conditions.assertions["PreventUserIdleSystemSleep"] == (
         first["PreventUserIdleSystemSleep"]
     )
     assert host.holds == [*script.SLEEP_ASSERTIONS, "PreventSystemSleep"]
+    assert conditions.failing() is None
+
+
+@pytest.mark.parametrize("off", [False, True], ids=["lapsed", "off level"])
+@pytest.mark.parametrize("kind", script.SLEEP_ASSERTIONS)
+def test_an_assertion_lost_between_programs_costs_a_full_wait(
+    kind, off, monkeypatch
+):
+    """An assertion already lost when a check begins fails that check, even
+    though it is taken again at once, so the next program waits for the
+    recheck ``RECHECK_SECONDS`` later. The program after it doesn't wait."""
+    monkeypatch.setattr(script, "_host_state", _FakeHost.read_state)
+    sleeps = []
+    monkeypatch.setattr(script.time, "sleep", sleeps.append)
+    host = _FakeHost()
+    conditions = script.RunConditions(host)
+    lost = conditions.assertions[kind]
+    if off:
+        host.off.add(lost)
+    else:
+        host.live.discard(lost)
+    conditions.before_program()
+    assert sleeps == [script.RECHECK_SECONDS]
+    assert len(host.checks) == 2
+    assert conditions.assertions[kind] != lost
+    assert host.live == set(conditions.assertions.values())
+    conditions.before_program()
+    assert sleeps == [script.RECHECK_SECONDS]
 
 
 @pytest.mark.parametrize("qos", [0x00, 0x15, 0x19, 0x21])
@@ -2620,6 +2947,60 @@ def test_host_state_reads_niceness_darwin_priority_qos_load_and_cpus(
     monkeypatch.setattr(script.os, "cpu_count", lambda: 18)
     host = SimpleNamespace(qos_class=lambda: 0x11)
     assert script._host_state(host) == (7, 1, 0x11, 2.0, 18)
+
+
+def _host_with_reads(monkeypatch, qos_class, *, load, cpus):
+    """A stand-in host read by the script's own ``_host_state``, on which
+    every condition but ``qos`` and ``load`` holds."""
+    monkeypatch.setattr(script.os, "getpriority", lambda which, who: 0)
+    monkeypatch.setattr(script.os, "getloadavg", lambda: (99.0, load, 99.0))
+    monkeypatch.setattr(script.os, "cpu_count", lambda: cpus)
+    host = _FakeHost()
+    host.read_power = script.AC_POWER
+    host.qos_class = qos_class
+    return host
+
+
+@pytest.mark.parametrize(
+    ("written", "status", "failing"),
+    [
+        (None, 22, "qos"),
+        (0x00, 22, "qos"),
+        (0x21, 22, "qos"),
+        (0x00, 0, None),
+        (0x21, 0, None),
+        (0x11, 0, "qos"),
+    ],
+)
+def test_a_failed_qos_read_fails_its_condition(
+    written, status, failing, monkeypatch
+):
+    """The C call returns 0 when it succeeds. When it fails, the class it
+    may have left in the output, 0 (unspecified) included, is no reading,
+    so ``qos`` fails."""
+
+    def read(thread, qos, relative):
+        if written is not None:
+            qos._obj.value = written
+        return status
+
+    real = REAL_HOST.__new__(REAL_HOST)
+    real.libc = SimpleNamespace(
+        pthread_self=lambda: 1, pthread_get_qos_class_np=read
+    )
+    host = _host_with_reads(monkeypatch, real.qos_class, load=1.0, cpus=18)
+    assert script.RunConditions(host).failing() == failing
+
+
+@pytest.mark.parametrize("load", [0.0, 0.5, 2.0])
+def test_an_unread_cpu_count_fails_the_load_condition(load, monkeypatch):
+    """No CPU count is made up for a host that gives none: whatever the
+    load is, it isn't shown to be below the count."""
+    for cpus, failing in ((None, "load"), (18, None)):
+        host = _host_with_reads(
+            monkeypatch, lambda: 0x21, load=load, cpus=cpus
+        )
+        assert script.RunConditions(host).failing() == failing
 
 
 def test_main_holds_its_sleep_assertions_from_before_the_attempt_to_the_end(
@@ -2855,11 +3236,45 @@ def _audit_without_time(audit):
     return {key: value for key, value in audit.items() if key != "seconds"}
 
 
+@pytest.mark.parametrize("case", ["first round", "exemption", "later round"])
 def test_the_run_conditions_are_checked_before_every_program(
-    tmp_path, monkeypatch, invented_main
+    case, tmp_path, monkeypatch, invented_main
 ):
     """Through main(): after the start check, every program is preceded by
-    a full check of the run conditions, and none runs during one."""
+    a full check of the run conditions, and none runs during one. The
+    worked rosters run one round and test no exemption. EXEMPT_PANEL runs
+    the programs that test exemptions and, with the exemption of its
+    difference of 10 switched off, a second round."""
+    if case != "first round":
+        panel = _disposition_panel(*EXEMPT_PANEL)
+        _main_environment(tmp_path, monkeypatch, panel)
+    if case == "later round":
+        counts, registry = _exempt_panel()
+        (columns,) = [
+            target["columns"]
+            for target in script.audit_counts(counts, registry())["targets"]
+            if (target["result"], target["true_size"]) == ("exempt", 10)
+        ]
+        _exempt_except(monkeypatch, columns)
+    earlier = []
+    ran = Counter()
+    real_earlier = script.earlier_counts_system
+    real_program = script.AuditSystem._program
+
+    def earlier_counts_system(*arguments):
+        built = real_earlier(*arguments)
+        earlier.append(built[0])
+        return built
+
+    def program(system, *arguments, **options):
+        if any(system is one for one in earlier):
+            ran["exemption"] += 1
+        else:
+            ran["later round" if system.disclosed else "first round"] += 1
+        return real_program(system, *arguments, **options)
+
+    monkeypatch.setattr(script, "earlier_counts_system", earlier_counts_system)
+    monkeypatch.setattr(script.AuditSystem, "_program", program)
     host = _FakeHost()
     events = []
     real_milp = script.milp
@@ -2879,16 +3294,29 @@ def test_the_run_conditions_are_checked_before_every_program(
     assert script.main(_main_args(tmp_path)) == 0
     assert events[0] == "check" and "program" in events
     assert events[1:] == ["check", "program"] * (len(events[1:]) // 2)
+    assert ran[case] and sum(ran.values()) == events.count("program")
 
 
+@pytest.mark.parametrize("rounds", [1, 2])
 @settings(max_examples=40, deadline=None)
-@given(st.data())
-def test_a_failed_condition_is_waited_out_and_changes_no_decision(data):
+@given(data=st.data())
+def test_a_failed_condition_is_waited_out_and_changes_no_decision(
+    rounds, data
+):
     """Whatever conditions fail before whichever programs, for fewer
     rechecks than the bound, the audit is the same, every program runs
     after a check that passed, each failed check costs one recheck a
-    minute later, and a lapsed sleep assertion is taken again."""
-    counts, registry, _ = _two_atom_disclosure()
+    minute later, and a lapsed sleep assertion is taken again. The first
+    table runs one round; the second runs two, and tests exemptions in
+    both."""
+    if rounds == 1:
+        counts, registry, _ = _two_atom_disclosure()
+    else:
+        counts, registry = _prior_registry(
+            [(0, 1), (0, 2), (1, 2)],
+            ["both", "current", "current"],
+            [1, 2, 10],
+        )
     programs = []
     real_milp = script.milp
 
@@ -2899,6 +3327,7 @@ def test_a_failed_condition_is_waited_out_and_changes_no_decision(data):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(script, "milp", milp)
         unchecked = script.audit_counts(counts, registry, 10)
+    assert len(unchecked["rounds"]) == rounds
     plan = []
     for _ in programs:
         plan.extend(
@@ -3086,16 +3515,121 @@ def test_a_present_unit_without_an_identifier_stops_the_run_while_reading(
 
 
 def test_a_missing_identifier_on_a_unit_no_set_counts_is_no_stop():
-    """Only present rows are counted, so a row out of the sample (sequence
-    0) or with no weight may lack an interview number."""
-    people, labor, anchor, design = _worked_rosters()
-    people = people.copy()
+    """A row out of the sample (sequence 0, or above 20) is counted nowhere
+    and may lack an interview number. So may one with no weight, unless it
+    is an R_B2 person's at 2013 or 2015, whose household is counted."""
+    inputs = _worked_rosters()
+    before = _counts(inputs)
+    people, labor, anchor, design = inputs
     people["interview"] = people["interview"].astype(float)
     absent = people.index[~people["sequence"].between(1, 20)]
-    weightless = people.index[people["weight"] <= 0]
-    assert len(absent) or len(weightless)
+    weightless = people.index[
+        (people["weight"] <= 0) & (people["period"] == 2011)
+    ]
+    assert len(absent) and len(weightless)
     people.loc[absent.union(weightless), "interview"] = np.nan
-    script._require_unit_identifiers(people, anchor, design)
+    script._require_unit_identifiers(people, _validity(labor), anchor, design)
+    assert _counts(inputs) == before
+
+
+@pytest.mark.parametrize("column", ["interview", "person_id"])
+@pytest.mark.parametrize("wave", [2013, 2015])
+def test_a_weightless_row_that_counts_a_household_needs_its_identifiers(
+    wave, column, tmp_path, monkeypatch
+):
+    """The 2013 and 2015 households holding an R_B2 person are counted at
+    any weight. Twelve B2 heads have one such household between them, on a
+    row with no weight and another relationship. Without its interview or
+    person number the count would fall from 1 to 0, so main() stops while
+    reading."""
+    rows = [_row(person) for person in range(1, 13)]
+    rows.append(_row(1, wave, 66, relationship=30, weight=0, interview=201))
+    inputs = _own_strata(_inputs(rows))
+    people = inputs[0]
+
+    def households():
+        return _counts(inputs)["outside_b2"]["b2_households_by_wave"]
+
+    assert households()[str(wave)] == 1
+    people[column] = people[column].astype(float)
+    people.loc[people["period"] == wave, column] = np.nan
+    assert households()[str(wave)] == 0
+    _main_environment(tmp_path, monkeypatch, inputs)
+    with pytest.raises(SystemExit) as caught:
+        script.main(_main_args(tmp_path))
+    text = "a 2013 or 2015 row that can count a B2 household lacks its"
+    line = _raise_line(script._require_unit_identifiers, text)
+    assert str(caught.value) == (
+        f"B0.2 stopped in _require_unit_identifiers, line {line}:"
+        f" ValueError: {text} person or interview number"
+    )
+    assert not (tmp_path / "local.json").exists()
+
+
+def test_no_identifier_can_be_missing_unseen_from_a_counted_unit():
+    """Take each identifier in turn from each row of the worked rosters'
+    three frames. Two later rows have no weight: person 2's at 2015, who is
+    in R_B2, and one added at 2013 for person 5, who is not. Either the
+    check stops the run, or every count and every set, this release's and
+    B0.1's, stays as it was. The rows it lets by are the ones listed."""
+    people, labor, anchor, design = _worked_rosters()
+    late = _row(5, 2013, age=82, weight=0, interview=105)
+    people = pd.concat([people, pd.DataFrame([late])], ignore_index=True)
+    validity = _validity(labor)
+    frames = {"people": people, "anchor": anchor, "design": design}
+    frames = {
+        name: frame.reset_index(drop=True).astype(float)
+        for name, frame in frames.items()
+    }
+
+    def published(people, anchor, design):
+        inputs = (people, validity, anchor, design)
+        return (
+            script.structural_counts(*inputs),
+            script.disclosure_registry(*inputs).sets,
+            b01.structural_counts(people, validity),
+            script.b0_1_sets(people, validity),
+        )
+
+    whole = published(**frames)
+    let_by = set()
+    for name, frame in frames.items():
+        columns = (
+            ("person_id", "stratum", "cluster")
+            if name == "design"
+            else ("person_id", "interview")
+        )
+        for column in columns:
+            for index, row in frame.iterrows():
+                changed = frame.copy()
+                changed.loc[index, column] = np.nan
+                inputs = {**frames, name: changed}
+                try:
+                    script._require_unit_identifiers(
+                        inputs["people"],
+                        validity,
+                        inputs["anchor"],
+                        inputs["design"],
+                    )
+                except ValueError as error:
+                    assert str(error).endswith(
+                        ("interview number", "stratum or cluster")
+                    )
+                    continue
+                assert published(**inputs) == whole, (name, column, index)
+                let_by.add((name, column, row["person_id"], row.get("period")))
+    both = ("person_id", "interview")
+    assert let_by == {
+        *(("people", c, p, 2011) for c in both for p in (6, 7)),
+        *(("people", c, 1, 2015) for c in both),
+        ("people", "interview", 5, 2013),
+        *(("anchor", c, p, None) for c in both for p in (4, 6, 7)),
+        *(
+            ("design", c, p, None)
+            for c in ("person_id", "stratum", "cluster")
+            for p in (6, 7)
+        ),
+    }
 
 
 @pytest.mark.parametrize("failure", ["draft", "pin"])
@@ -3677,40 +4211,76 @@ def _oracle_earlier_ranges(rows, kinds, sizes, targets):
     return ranges
 
 
+#: A table with two targets that are both wide and irrelevant.
+WIDE_AND_IRRELEVANT = (
+    [(0, 1, 2), (0,), (1, 2), (1,)],
+    ["current", "current", "current", "prior"],
+    [1, 10, 14],
+)
+#: A table that withholds in its second round: the disclosures of the first
+#: narrow an exempt target and end its exemption.
+SECOND_ROUND = (
+    [(0, 3, 5), (0, 4, 6), (0, 1), (1, 2), (3, 4), (5,), (6,)],
+    ["current"] * 2 + ["prior"] * 5,
+    [9, 1, 1, 1, 1, 3, 3],
+)
+
+
+def _second_round_with(kind):
+    """SECOND_ROUND and one more set, of 12, whose class the second round
+    does not reach."""
+    rows, kinds, sizes = SECOND_ROUND
+    return [*rows, (7,)], [*kinds, kind], [*sizes, 12]
+
+
+def test_the_wide_and_irrelevant_example_has_these_ranges():
+    """The counts put the whole at 25 to 34, a0 at 1 to 9 and a1 + a2 at 15
+    to 24, and B0.1's fixes a1 at 10. Together they leave a1 + a2 at 16 to
+    24. The two targets are the difference a1 + a2 and the whole less a1.
+    The other two can be 9 or less."""
+    rows, kinds, sizes = WIDE_AND_IRRELEVANT
+    grid = _oracle_prior_candidates(rows, kinds, sizes)
+    ranges = {}
+    for target in _oracle_prior_targets(rows, kinds, len(sizes)):
+        values = grid[:, list(target)].sum(axis=1)
+        ranges[target] = (int(values.min()), int(values.max()))
+    assert ranges == {
+        (0,): (1, 9),
+        (2,): (6, 14),
+        (1, 2): (16, 24),
+        (0, 2): (15, 23),
+    }
+
+
 @settings(max_examples=150, deadline=None)
 @given(_prior_atom_tables())
 @example(([(0, 1), (0,), (1,)], ["prior", "current", "current"], [12, 2]))
 @example(([(0, 1), (0,), (1,)], ["both", "current", "prior"], [9, 7]))
-# A difference whose range, 10 to 19, is both wide and irrelevant.
-@example(
-    (
-        [(0, 1, 2), (0,), (1, 2), (1,)],
-        ["current", "current", "current", "prior"],
-        [1, 10, 14],
-    )
-)
+@example(WIDE_AND_IRRELEVANT)
 # A class the earlier release published exactly: exempt, and released.
 @example(([(0, 1), (0,)], ["current", "both"], [3, 12]))
 # An exempt target of true size 10, which is not disclosed.
 @example(
     ([(0, 1, 2), (0, 1), (1, 2)], ["current", "prior", "prior"], [10, 1, 1])
 )
-# A disclosure that narrows an exempt target ends its exemption.
-@example(
-    (
-        [(0, 3, 5), (0, 4, 6), (0, 1), (1, 2), (3, 4), (5,), (6,)],
-        ["current"] * 2 + ["prior"] * 5,
-        [9, 1, 1, 1, 1, 3, 3],
-    )
-)
+@example(SECOND_ROUND)
+# The first round proves the class of 12 irrelevant: B0.1 fixes it.
+@example(_second_round_with("both"))
+# It is 10 to 14, so the first round finds it wide or irrelevant.
+@example(_second_round_with("current"))
+# Withheld after a disclosure in the same round.
+@example(([(0, 1), (1,), (1, 2)], ["both", "current", "prior"], [10, 1, 1]))
+# Withheld before a target that would be exempt is reached.
+@example(([(0,), (1,), (0, 2)], ["current", "both", "prior"], [1, 3, 1]))
 def test_audit_with_earlier_counts_agrees_with_an_exhaustive_reader(table):
     """With an earlier release's exact counts among the constraints, the
     audit and the enumeration oracle reach the same targets, decision,
-    disclosures and exemptions, and every other verdict the audit gives
-    holds of the final candidates. A reader who reruns the rule on every
-    vector with both publications keeps exactly the final candidates.
-    Among them every sensitive target spans 4 or more, or is exempt: its
-    least and greatest sizes are those the earlier counts alone allow."""
+    disclosures and exemptions, withheld or released, and every other
+    verdict the audit gives holds of the final candidates. When the audit
+    releases, a reader who reruns the rule on every vector with both
+    publications keeps exactly the final candidates. Among them every
+    sensitive target spans 4 or more, or is exempt: its least and greatest
+    sizes are those the earlier counts alone allow."""
     rows, kinds, sizes = table
     counts, registry = _prior_registry(rows, kinds, sizes)
     audit = script.audit_counts(counts, registry, 10)
@@ -3729,12 +4299,13 @@ def test_audit_with_earlier_counts_agrees_with_an_exhaustive_reader(table):
             if {j for j, row in enumerate(rows) if a in row} == member
         ]
     grid = _oracle_prior_candidates(rows, kinds, sizes)
-    targets = _oracle_prior_targets(rows, kinds, len(sizes))
     script_targets = {
         tuple(sorted(mapping[c] for c in t["columns"])): t
         for t in audit["targets"]
     }
-    assert set(script_targets) == set(targets)
+    # The same targets, in the registry's order.
+    targets = list(script_targets)
+    assert set(targets) == set(_oracle_prior_targets(rows, kinds, len(sizes)))
     earlier = _oracle_earlier_ranges(rows, kinds, sizes, targets)
     status, disclosed, mask, classes = _oracle_release(
         rows, sizes, grid, targets, earlier
@@ -3743,18 +4314,18 @@ def test_audit_with_earlier_counts_agrees_with_an_exhaustive_reader(table):
     event(f"{status} after {len(audit['rounds'])} round(s)")
     if "exempt" in classes.values():
         event(f"{status} with an exempt target")
-    if status != "released":
-        return
-    assert {
-        tuple(sorted(mapping[c] for c in audit["targets"][i]["columns"]))
-        for i in audit["disclosed"]
-    } == set(disclosed)
+    if status != "released" and disclosed:
+        event("withheld with a disclosure")
+    assert [targets[i] for i in audit["disclosed"]] == disclosed
+    assert set(classes) == set(targets)
     for target, result in classes.items():
         assert _verdict_holds(
             script_targets[target]["result"],
             result,
             grid[mask][:, list(target)].sum(axis=1),
         ), target
+    if status != "released":
+        return
     kept = np.array(
         [
             _oracle_release(rows, list(point), grid, targets, earlier)[0]
@@ -6137,6 +6708,18 @@ SCRIPT_SHA256 = (
 COMMITTED_SHA256 = (
     "c8415139befefc6c636e792571defe9fc021b9e96cd1438b09a12d7d7e2480eb"
 )
+#: The protection rule that release carries, as the script whose SHA-256 is
+#: 647b52fd7c260a1e46887f8781a92990cae2fa38165f740d65f530703cc96321 wrote it.
+COMMITTED_PROTECTION_RULE = (
+    "every atom and published-set difference of true size 1-9 has an "
+    "integer range of width >= 4, shown by two exactly verified integer "
+    "points, under the published values, the guaranteed cross-type "
+    "relations and every target the release discloses to lie outside 1-9, "
+    "or is exempt: its proven least and greatest sizes under those are "
+    "the ones B0.1's published counts alone give it; every program is set "
+    "from the publications alone, and a target not shown wide or exempt "
+    "within 300 seconds per program is narrow"
+)
 PROVENANCE_KEYS = {
     "schema",
     "repository_head",
@@ -6263,10 +6846,10 @@ def test_the_committed_release_carries_the_frozen_runs_provenance():
     assert record["schema"] == script.SCHEMA
     assert record["repository_head"] == FREEZE
     assert record["worktree_clean"] is True
-    # The code that wrote the file is the code in this tree.
-    script_bytes = (ROOT / "scripts/track_b_b0_2_counts.py").read_bytes()
+    # The script that wrote the file has the SHA-256
+    # 647b52fd7c260a1e46887f8781a92990cae2fa38165f740d65f530703cc96321. The
+    # script in this tree is another one, so its hash isn't compared.
     assert record["script_sha256"] == SCRIPT_SHA256
-    assert hashlib.sha256(script_bytes).hexdigest() == SCRIPT_SHA256
     assert record["b0_1_counts_sha256"] == (
         hashlib.sha256(script.B0_1_COUNTS.read_bytes()).hexdigest()
     )
@@ -6298,7 +6881,7 @@ def test_the_committed_release_discloses_only_base_rules_and_status():
     assert record["disclosure"] == {
         "base": script.DISCLOSURE_BASE,
         "coarsening_rule": script.COARSENING_RULE,
-        "protection_rule": script.PROTECTION_RULE,
+        "protection_rule": COMMITTED_PROTECTION_RULE,
         "status": "released",
     }
     committed_bytes = COMMITTED.read_bytes()
