@@ -375,10 +375,17 @@ class RETBeneficiary:
             )
         if self.deemed_months is not None:
             deemed = _months(self.deemed_months, "deemed_months")
-            if not (self.deemed_entitled and deemed and deemed <= entitled):
+            if not self.deemed_entitled:
                 raise InvalidFamilyInput(
-                    "Deemed months must be entitled months of a person "
-                    "declared deemed entitled"
+                    "Deemed months require deemed_entitled=True"
+                )
+            if not deemed:
+                raise InvalidFamilyInput(
+                    "Name at least one deemed month, or leave deemed_months out"
+                )
+            if not deemed <= entitled:
+                raise InvalidFamilyInput(
+                    "Every deemed month must be an entitled month"
                 )
             object.__setattr__(self, "deemed_months", deemed)
         if self.deemed_entitled:

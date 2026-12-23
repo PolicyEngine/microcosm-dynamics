@@ -36,6 +36,15 @@ ROLE_TYPES = {
     g.Role.MOTHER_FATHER: {T.MOTHER_FATHER},
     g.Role.DISABLED_WIDOW: {T.DWB},
 }
+LIVING_ROLES = "SPOUSE SPOUSE_CHILD_IN_CARE DIVORCED_SPOUSE CHILD"
+ROLE_NAMES = {
+    r.RecordKind.RETIREMENT: LIVING_ROLES,
+    r.RecordKind.DISABILITY: LIVING_ROLES,
+    r.RecordKind.DECEASED: (
+        "CHILD WIDOW SURVIVING_DIVORCED_SPOUSE MOTHER_FATHER DISABLED_WIDOW "
+        "PARENT"
+    ),
+}
 REFUSED = [(k, t) for k in r.RecordKind for t in T if t not in ALLOWED[k]]
 
 
@@ -152,10 +161,7 @@ def test_allowed_types_follow_g_roles(kind):
         for role, rule in g._ROLE_COMPATIBILITY.items()
         if FAMILY_KIND[kind] in rule.record_kinds
     }
-    expected = {k for k, types in ROLE_TYPES.items() if types <= ALLOWED[kind]}
-    if kind is r.RecordKind.DECEASED:
-        expected.add(g.Role.PARENT)
-    assert roles == expected
+    assert {role.name for role in roles} == set(ROLE_NAMES[kind].split())
     accepted = set()
     for role in roles:
         contexts = {1: _context(kind, role)}
@@ -470,8 +476,11 @@ def test_a_deemed_parent_moves_to_a_benefit_on_this_record(
             {**DEEMED, "deemed_months": frozenset({5, 6})},
             "child or mother/father",
         ),
-        ({"deemed_months": frozenset({1})}, "Deemed months must"),
-        ({**DEEMED, "deemed_months": frozenset()}, "Deemed months must"),
+        ({"deemed_months": frozenset({1})}, "require deemed_entitled=True"),
+        (
+            {**DEEMED, "deemed_months": frozenset()},
+            "at least one deemed month",
+        ),
         ({**DEEMED, "deemed_months": (1, True)}, "deemed_months"),
         ({**DEEMED, "deemed_months": 1}, "deemed_months"),
     ],
@@ -481,9 +490,16 @@ def test_deemed_months_are_declared_exactly(deemed, message):
         _deemed_then(T.WIDOW, 1000, death=6, **deemed)
 
 
+def test_only_the_named_months_are_deemed_while_the_worker_lives():
+    """The worker is alive all year, so an ordinary parent has no benefit."""
+    named = {**DEEMED, "deemed_months": frozenset(range(1, 6))}
+    with pytest.raises(g.InvalidFamilyInput, match="mother_father .*month 6$"):
+        _deemed_then(T.MOTHER_FATHER, 750, **named)
+
+
 def test_deemed_months_must_be_entitled_months():
     record = _deemed_parent(death=13, nh_first=True)
-    with pytest.raises(g.InvalidFamilyInput, match="Deemed months must"):
+    with pytest.raises(g.InvalidFamilyInput, match="be an entitled month"):
         dataclasses.replace(
             record.beneficiaries[1], deemed_months=frozenset({1, 2})
         )
