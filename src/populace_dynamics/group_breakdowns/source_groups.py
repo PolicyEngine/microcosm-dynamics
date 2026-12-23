@@ -12,10 +12,10 @@ import pandas as pd
 from populace_dynamics.estimates import group_breakdown as gb
 
 _LABOR = "boomers_labor_force"
-_INTS = tuple(np.dtype(c).type for c in np.typecodes["AllInteger"])
-_FLOATS = (float, np.float16, np.float32, np.float64)
+_INTS = {id(np.dtype(c).type) for c in np.typecodes["AllInteger"]}
+_FLOATS = {id(t) for t in (float, np.float16, np.float32, np.float64)}
 if np.dtype(np.longdouble).itemsize <= 8:
-    _FLOATS += (np.longdouble,)
+    _FLOATS.add(id(np.longdouble))
 _NULLABLE = (pd.Float32Dtype, pd.Float64Dtype) + tuple(
     getattr(pd, f"{kind}{bits}Dtype")
     for kind in ("Int", "UInt")
@@ -72,17 +72,19 @@ def _options(register, name, groups, choices):
 
 
 def _scalar(x):
-    if type(x) in _INTS:
+    type_id = id(type(x))
+    if type_id in _INTS:
         return int(x)
-    if type(x) in _FLOATS:
+    if type_id in _FLOATS:
         return None if isnan(x) else float(x)
     return None if x is pd.NA else x
 
 
 def _number(x, error):
-    if x is None or (type(x) in (str, np.str_) and not x.strip()):
+    kind = type(x)
+    if x is None or ((kind is str or kind is np.str_) and not x.strip()):
         return np.nan
-    _require(type(x) in (int, float) and -(2**51) <= x <= 2**51, error)
+    _require((kind is int or kind is float) and -(2**51) <= x <= 2**51, error)
     return x
 
 
@@ -98,7 +100,7 @@ def _column(frame, name, kind):
         if kind == "id" and dtype.kind in "iu" and not data.hasnans:
             return data.to_numpy(dtype=dtype.kind + "8").tolist()
     elif type(dtype) is pd.CategoricalDtype:
-        levels = data.cat.categories
+        levels = list(data.cat.categories)
         data = (levels[i] if i >= 0 else None for i in data.cat.codes)
     else:
         text = type(dtype) is pd.StringDtype
@@ -240,8 +242,9 @@ def build_fifths(
     a policy affects. This code can't check which average it was given.
     A cut halfway between adjacent float64 values rounds to one of them,
     so both values can share a fifth.
-    A midpoint can also round onto a zero-weight value between the two,
-    putting it on either side of the cut without changing weighted results.
+    When two weighted values are a few floats apart, their midpoint can
+    round up onto a zero-weight value between them, which then falls in
+    the lower fifth. No weighted result changes.
     """
     spec = register.groups.get(group)
     _require(spec and spec.kind == "fifth", f"Invalid fifth group {group}")
@@ -401,7 +404,7 @@ def assign_table(
         inputs[name] = spec.inputs
         source = spec.inputs[0]
         column = name
-        while column in people or column in frame:
+        while column in people:
             column += "_"
         columns[name] = column
         if spec.kind == "fifth" or name == _LABOR:

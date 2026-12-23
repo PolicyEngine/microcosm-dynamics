@@ -160,6 +160,7 @@ def test_caller_columns():
     p = p.assign(**dict.fromkeys([group, *groups, EDU + "_"], 7))
     collisions = "index _merge row_id dimension category total".split()
     p = p.assign(**dict.fromkeys(collisions, "same"))
+    assert assign(p, AGE).columns[group] == group + "_"
     for column in ("age", "education_years", group, EDU + "_"):
         bad = p.astype({column: "float64"})
         reject(column, assign, bad, AGE, key=[*KEY, column])
@@ -805,6 +806,16 @@ def test_refused_codes(bad):
         reject(f"Invalid {column}", boom, p.assign(**{column: values}), y)
 
 
+def test_code_does_not_read_class():
+    class Untrusted:
+        @property
+        def __class__(self):
+            raise ValueError("private-743718")
+
+    p = people(1).assign(sex=objects(Untrusted()))
+    reject("Invalid sex", assign, p, MINIMUM)
+
+
 @pytest.mark.parametrize(
     "blank",
     [
@@ -979,6 +990,16 @@ def test_allowed_storage(dtype):
     assert labor(p, h).frame.iloc[:, 1:].values.tolist() == [[0, 41]] * 2
 
 
+def test_numpy_object_numbers():
+    types = {np.dtype(c).type for c in np.typecodes["AllInteger"]}
+    if np.dtype(np.longdouble).itemsize == 8:
+        types.add(np.longdouble)
+    p = people(3)
+    for kind in types:
+        values = objects(kind(1), kind(2), kind(3))
+        assert ranks(p.assign(value=values)) == [1, 2, 4]
+
+
 @pytest.mark.parametrize("missing", [np.nan, pd.NA])
 def test_text_storage(missing):
     dtype = pd.StringDtype(storage="python", na_value=missing)
@@ -992,6 +1013,11 @@ def test_text_storage(missing):
     reject("value", fifth, p.assign(value=pd.Series(["7", None], dtype=dtype)))
     h = pd.DataFrame(columns=[*KEY, "year", "total_earnings"], dtype=dtype)
     assert labor(p, h).frame.iloc[0, 1:].tolist() == [0, 41]
+
+
+def test_category_with_300_levels():
+    p = people(300)
+    assert ranks(p.astype({"value": "category"})) == ranks(p)
 
 
 @pytest.mark.parametrize("level", [1j, pd.Timestamp("2001-01-01")])
@@ -1025,6 +1051,12 @@ def test_repeated_column(column):
         reject(column, assign, repeated, MINIMUM)
     else:
         reject(column, fifth, repeated)
+
+
+def test_repeated_unused_column():
+    p = people(1)
+    repeated = pd.concat([p, p[["value"]]], axis=1)
+    assert assign(repeated, MINIMUM).long.equals(assign(p, MINIMUM).long)
 
 
 def test_sparse_identifiers():
@@ -1069,6 +1101,26 @@ def test_number_subclasses(base):
     reject("person_id", fifth, p.assign(person_id=column))
     reject("value", fifth, p.assign(value=column))
     reject("sex", assign, p.assign(sex=column), MINIMUM)
+
+
+def test_spoofed_scalar_type():
+    comparisons = []
+
+    class Meta(type):
+        def __eq__(cls, other):
+            comparisons.append(other)
+            return other is np.int64
+
+    class Untrusted(metaclass=Meta):
+        def __int__(self):
+            raise ValueError(BAD)
+
+    column = objects(Untrusted())
+    p = people(1)
+    reject("Invalid value", fifth, p.assign(value=column))
+    reject("Missing or invalid person_id", fifth, p.assign(person_id=column))
+    reject("Invalid sex", assign, p.assign(sex=column), MINIMUM)
+    assert not comparisons
 
 
 def test_text_subclasses():
@@ -1178,6 +1230,7 @@ def test_identifier_kinds():
     for left, right in ((p, text), (text, p)):
         h = history(right, [1962], [1])
         reject("person_id", labor, left, h)
+        reject("Incompatible person_id", labor, left, h, key=["draw"])
         assert labor(left, h[:0]).frame.iloc[0, 1:].tolist() == [0, 41]
         item = fifth(right, key=["draw", "person_id"])
         reject("person_id", assign, left, FIFTH, POOL, [item], ["draw"])
