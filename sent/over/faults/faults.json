@@ -1,0 +1,2154 @@
+[
+ {
+  "id": "id-through-float",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "return data.to_numpy(dtype=dtype.kind + \"8\").tolist()",
+  "replace": "return data.to_numpy(dtype=float).astype(dtype.kind + \"8\").tolist()",
+  "rule": "Decision 2: no number is converted on the way",
+  "effect": "People 2**60+1 and 2**60+2 become one person."
+ },
+ {
+  "id": "id-signed-wrap",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "dtype=dtype.kind + \"8\"",
+  "replace": "dtype=\"i8\"",
+  "rule": "Decision 10: a whole number runs from -2**63 to 2**64 - 1",
+  "effect": "A uint64 identifier above 2**63 wraps round and meets a negative one."
+ },
+ {
+  "id": "id-float-column",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "if kind == \"id\" and dtype.kind in \"iu\" and",
+  "replace": "if kind == \"id\" and",
+  "rule": "Decision 10: identifiers that are floats are refused",
+  "effect": "A float64 person_id is taken as an identifier."
+ },
+ {
+  "id": "id-nullable-blank",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": " and dtype.kind in \"iu\" and not data.hasnans:",
+  "replace": " and dtype.kind in \"iu\":",
+  "rule": "Decision 10: a column of identifiers holds whole numbers only, and a refusal names it",
+  "effect": "A blank in an Int64 key ends in pandas' own error, without the column's name."
+ },
+ {
+  "id": "id-bool-cell",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "type(x) is int and -(2**63) <= x < 2**64 for x in values",
+  "replace": "isinstance(x, int) and -(2**63) <= x < 2**64 for x in values",
+  "rule": "Decision 10: a bool isn't an identifier",
+  "effect": "True in an object column of identifiers is person 1."
+ },
+ {
+  "id": "id-float-cell",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "type(x) is int and -(2**63) <= x < 2**64 for x in values",
+  "replace": "type(x) in (int, float) and -(2**63) <= x < 2**64 for x in values",
+  "rule": "Decision 10: identifiers that are floats are refused",
+  "effect": "1.0 in an object column of identifiers is person 1."
+ },
+ {
+  "id": "id-mixed-column",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "valid = all(type(x) is int and -(2**63) <= x < 2**64 for x in values)",
+  "replace": "valid = all(type(x) is str or type(x) is int for x in values)",
+  "rule": "Decision 10: a column of identifiers holds whole numbers only, or text only",
+  "effect": "A column with the number 1 and the text \"2\" passes."
+ },
+ {
+  "id": "id-too-large",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "-(2**63) <= x < 2**64",
+  "replace": "-(2**63) <= x",
+  "rule": "Decision 10: a whole number runs from -2**63 to 2**64 - 1",
+  "effect": "The identifier 2**64 in an object column passes."
+ },
+ {
+  "id": "id-large-refused",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "-(2**63) <= x < 2**64",
+  "replace": "-(2**63) <= x < 2**63",
+  "rule": "Decision 10: a whole number runs from -2**63 to 2**64 - 1",
+  "effect": "The identifier 2**63 in an object column is refused."
+ },
+ {
+  "id": "id-negative-refused",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "-(2**63) <= x < 2**64",
+  "replace": "0 <= x < 2**64",
+  "rule": "Decision 10: a whole number runs from -2**63 to 2**64 - 1",
+  "effect": "A negative identifier in an object column is refused."
+ },
+ {
+  "id": "id-text-subclass",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "all(type(x) is str and x.strip() for x in values)",
+  "replace": "all(isinstance(x, str) and x.strip() for x in values)",
+  "rule": "Decision 10: an identifier's text is exactly str",
+  "effect": "A subclass of str passes as an identifier when it isn't the first one."
+ },
+ {
+  "id": "id-blank-text",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "all(type(x) is str and x.strip() for x in values)",
+  "replace": "all(type(x) is str for x in values)",
+  "rule": "Decision 10, and the refusal's own words: a missing identifier is refused",
+  "effect": "A person whose identifier is empty text passes."
+ },
+ {
+  "id": "id-category-refused",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    elif type(dtype) is pd.CategoricalDtype:\n",
+  "replace": "    elif type(dtype) is pd.CategoricalDtype:\n        _require(kind != \"id\", error)\n",
+  "rule": "Decisions 10 and 15: a category is judged by the values its rows hold",
+  "effect": "A categorical person_id is refused."
+ },
+ {
+  "id": "cell-no-unsigned",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "np.typecodes[\"AllInteger\"]",
+  "replace": "np.typecodes[\"Integer\"]",
+  "rule": "Decision 16: NumPy's own whole-number types of at most 64 bits are allowed in an object column",
+  "effect": "np.uint8(66) in an object column of ages is refused."
+ },
+ {
+  "id": "cell-no-float16",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "(float, np.float16, np.float32, np.float64)",
+  "replace": "(float, np.float32, np.float64)",
+  "rule": "Decision 16: NumPy's own float types of at most 64 bits are allowed in an object column",
+  "effect": "np.float16(66) in an object column of ages is refused."
+ },
+ {
+  "id": "cell-bool",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "_FLOATS = {id(t) for t in (float,",
+  "replace": "_FLOATS = {id(t) for t in (np.bool_, float,",
+  "rule": "Decisions 10 and 16: a bool isn't a number",
+  "effect": "np.True_ in an object column of ages is the age 1."
+ },
+ {
+  "id": "cell-timedelta",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    if type_id in _INTS:\n",
+  "replace": "    if isinstance(x, np.integer):\n        return int(x)\n    if type_id in _INTS:\n",
+  "rule": "Decisions 5, 10 and 16: a timedelta64 is refused, although NumPy registers it as a whole number",
+  "effect": "np.timedelta64(66, 'ns') in an object column of ages is the age 66, and one in days ends in a TypeError."
+ },
+ {
+  "id": "cell-float-subclass",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "if type_id in _FLOATS:",
+  "replace": "if type_id in _FLOATS or isinstance(x, float):",
+  "rule": "Decision 16: a subclass of a number type is refused by name",
+  "effect": "A subclass of float passes as an age."
+ },
+ {
+  "id": "cell-python-bool",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "(kind is int or kind is float)",
+  "replace": "isinstance(x, (int, float))",
+  "rule": "Decisions 10 and 16: a bool isn't a number, and a subclass of a number type is refused",
+  "effect": "True in an object column of amounts is one dollar."
+ },
+ {
+  "id": "cell-any-missing",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "return None if x is pd.NA else x",
+  "replace": "return None if x is pd.NA or x is pd.NaT else x",
+  "rule": "Decisions 10 and 16: NaT isn't a blank",
+  "effect": "NaT in an object column of ages is a missing age."
+ },
+ {
+  "id": "cell-compared-first",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "return None if x is pd.NA else x",
+  "replace": "return None if x is pd.NA or x != x else x",
+  "rule": "Decision 16: a cell's exact type comes before any of its methods",
+  "effect": "A foreign cell's own != runs, and its error, with the value in it, reaches the caller."
+ },
+ {
+  "id": "cell-range-first",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "(kind is int or kind is float) and -(2**51) <= x <= 2**51",
+  "replace": "-(2**51) <= x <= 2**51 and (kind is int or kind is float)",
+  "rule": "Decision 16: a cell's exact type comes before any of its methods",
+  "effect": "A date in an object column of ages is compared with a number, which ends in a TypeError without the column's name."
+ },
+ {
+  "id": "cell-strip-first",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "all(type(x) is str and x.strip() for x in values)",
+  "replace": "all(x.strip() and type(x) is str for x in values)",
+  "rule": "Decision 16: a cell's exact type comes before any of its methods",
+  "effect": "A number after text in a key is asked for strip(), which ends in an AttributeError."
+ },
+ {
+  "id": "cell-text-subclass-strip",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "(kind is str or kind is np.str_) and not x.strip()",
+  "replace": "isinstance(x, str) and not x.strip()",
+  "rule": "Decision 16: a cell's exact type comes before any of its methods",
+  "effect": "A str subclass among the numbers has its own strip() called."
+ },
+ {
+  "id": "cell-no-numpy-text",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "(kind is str or kind is np.str_) and",
+  "replace": "kind is str and",
+  "rule": "Decision 16: np.str_ is on the list, so a blank one is a blank",
+  "effect": "An empty np.str_ among the ages is refused."
+ },
+ {
+  "id": "cell-huge-int",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "(kind is int or kind is float) and -(2**51) <= x <= 2**51",
+  "replace": "kind is int or kind is float",
+  "rule": "Decision 10: a number lies from -2**51 to 2**51",
+  "effect": "10**400 ends in an OverflowError without the column's name."
+ },
+ {
+  "id": "cell-negative-amount",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "-(2**51) <= x <= 2**51, error",
+  "replace": "0 <= x <= 2**51, error",
+  "rule": "Decision 10: a number lies from -2**51 to 2**51",
+  "effect": "A negative average in an object column can't be ranked."
+ },
+ {
+  "id": "blank-spaces-refused",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "np.str_) and not x.strip())",
+  "replace": "np.str_) and not x)",
+  "rule": "Decision 10: text of spaces only is a blank among numbers",
+  "effect": "Three spaces among the ages are refused."
+ },
+ {
+  "id": "blank-tab-refused",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "np.str_) and not x.strip())",
+  "replace": "np.str_) and not x.strip(\" \"))",
+  "rule": "Decision 17: a blank is text with nothing in it but white space",
+  "effect": "A tab among the ages is refused."
+ },
+ {
+  "id": "blank-number-refused",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "present = values[~np.isnan(values)]",
+  "replace": "present = values",
+  "rule": "Decision 10: a blank number is allowed",
+  "effect": "A person without an age is refused."
+ },
+ {
+  "id": "number-infinite-column",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "present = values[~np.isnan(values)]",
+  "replace": "present = values[np.isfinite(values)]",
+  "rule": "Decision 5: a value that isn't finite is refused",
+  "effect": "A year with infinite earnings counts as worked."
+ },
+ {
+  "id": "number-infinite-cell",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "None if isnan(x) else float(x)",
+  "replace": "None if isnan(x) or abs(x) == float(\"inf\") else float(x)",
+  "rule": "Decision 5: a value that isn't finite is refused",
+  "effect": "An infinite age in an object column is a missing one."
+ },
+ {
+  "id": "number-maximum-excluded",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "(present <= maximum)",
+  "replace": "(present < maximum)",
+  "rule": "Decision 10 and the code's limits: the limits themselves are allowed",
+  "effect": "The age 120, 17 years of school and the fifth rank are refused."
+ },
+ {
+  "id": "number-minimum-excluded",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "((minimum <= present)",
+  "replace": "((minimum < present)",
+  "rule": "Decision 10 and the code's limits: the limits themselves are allowed",
+  "effect": "The age 0, a zero weight and a year with no earnings are refused."
+ },
+ {
+  "id": "number-negative-whole",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        minimum = max(minimum, 0)\n",
+  "replace": "",
+  "rule": "The code's limits: an age or a year isn't negative",
+  "effect": "The age -1 is counted as outside the bands without an error."
+ },
+ {
+  "id": "number-some-whole",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "(present == np.floor(present)).all()",
+  "replace": "(present == np.floor(present)).any()",
+  "rule": "Decision 10 and the code's rule that years are whole",
+  "effect": "One birth year of 1940.5 among whole ones passes and shifts that person's window."
+ },
+ {
+  "id": "store-no-int8",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "for bits in (8, 16, 32, 64)",
+  "replace": "for bits in (16, 32, 64)",
+  "rule": "Decision 15: Int8 to UInt64 are on the list",
+  "effect": "An Int8 column of ages is refused."
+ },
+ {
+  "id": "store-no-float32",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "_NULLABLE = (pd.Float32Dtype, pd.Float64Dtype)",
+  "replace": "_NULLABLE = (pd.Float64Dtype,)",
+  "rule": "Decision 15: Float32 is on the list",
+  "effect": "A Float32 column of ages is refused."
+ },
+ {
+  "id": "store-nullable-bool",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "_NULLABLE = (pd.Float32Dtype,",
+  "replace": "_NULLABLE = (pd.BooleanDtype, pd.Float32Dtype,",
+  "rule": "Decision 15: pandas' nullable boolean isn't on the list",
+  "effect": "A boolean column of ages passes as zeros and ones."
+ },
+ {
+  "id": "store-numpy-bool",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "dtype.kind in \"iuf\"",
+  "replace": "dtype.kind in \"iufb\"",
+  "rule": "Decision 15: a NumPy bool column is refused",
+  "effect": "A bool column of ages passes as zeros and ones."
+ },
+ {
+  "id": "store-timedelta",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "dtype.kind in \"iuf\"",
+  "replace": "dtype.kind in \"iufm\"",
+  "rule": "Decisions 5 and 15: a timedelta64 column is refused",
+  "effect": "A timedelta64 column of ages passes as numbers."
+ },
+ {
+  "id": "store-sparse",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "text or (native and dtype.kind == \"O\")",
+  "replace": "text or dtype.kind in \"Oiuf\"",
+  "rule": "Decision 15: a sparse column is refused",
+  "effect": "A sparse column of ages passes."
+ },
+ {
+  "id": "store-empty-dates",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "native and dtype.kind == \"O\"",
+  "replace": "native and dtype.kind in \"OM\"",
+  "rule": "Decision 15: a column of dates is refused, an empty one too",
+  "effect": "An empty history whose year column holds dates passes."
+ },
+ {
+  "id": "store-empty-period",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "text or (native and dtype.kind == \"O\")",
+  "replace": "text or dtype.kind == \"O\"",
+  "rule": "Decision 15: a column of periods is refused, an empty one too",
+  "effect": "An empty history whose year column holds periods passes."
+ },
+ {
+  "id": "store-text-variant",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "text = type(dtype) is pd.StringDtype",
+  "replace": "text = dtype == pd.StringDtype()",
+  "rule": "Decision 21: every pandas StringDtype is allowed",
+  "effect": "The text dtype that uses NaN for a blank, pandas 3's usual one, is refused."
+ },
+ {
+  "id": "store-text-na",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "text = type(dtype) is pd.StringDtype",
+  "replace": "text = type(dtype) is pd.StringDtype and dtype.na_value is not pd.NA",
+  "rule": "Decision 21: every pandas StringDtype is allowed",
+  "effect": "The dtype string, which uses pd.NA for a blank, is refused."
+ },
+ {
+  "id": "store-two-levels",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "frame.get(name) if frame.columns.nlevels == 1 else None",
+  "replace": "frame.get(name)",
+  "rule": "Decision 15: a column stands under a one-level name",
+  "effect": "A frame with two levels of column names passes."
+ },
+ {
+  "id": "store-first-of-two",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    _require(isinstance(data, pd.Series), f\"Check column {name}\")\n",
+  "replace": "    if isinstance(data, pd.DataFrame):\n        data = data.iloc[:, 0]\n    _require(data is not None, f\"Check column {name}\")\n",
+  "rule": "Decision 15: a column's name appears once",
+  "effect": "Of two columns named age, the first is used without an error."
+ },
+ {
+  "id": "store-twice-crash",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "isinstance(data, pd.Series), f",
+  "replace": "data is not None, f",
+  "rule": "Decision 15: a column's name appears once, and the refusal names it",
+  "effect": "Two columns named age end in an AttributeError."
+ },
+ {
+  "id": "unused-twice-copied",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    frame = people[list(key)].copy()\n",
+  "replace": "    frame = people.copy()\n",
+  "rule": "Decision 15 covers the columns that the table uses: another one may stand twice",
+  "effect": "People with an unused column that stands twice are refused."
+ },
+ {
+  "id": "unused-twice-keys",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "_require(len(frame), f\"{name} has no rows\")",
+  "replace": "_require(len(frame) and frame.columns.is_unique, f\"{name} has no rows\")",
+  "rule": "Decision 15 covers the columns that the table uses: another one may stand twice",
+  "effect": "A population with an unused column that stands twice is refused."
+ },
+ {
+  "id": "unused-twice-column",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "if frame.columns.nlevels == 1 else None",
+  "replace": "if frame.columns.nlevels == 1 and frame.columns.is_unique else None",
+  "rule": "Decision 15 covers the columns that the table uses: another one may stand twice",
+  "effect": "A history with an unused column that stands twice is refused."
+ },
+ {
+  "id": "category-last-level",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "(levels[i] if i >= 0 else None for i in data.cat.codes)",
+  "replace": "(levels[i] for i in data.cat.codes)",
+  "rule": "Decision 15: a category's code of -1 is a blank",
+  "effect": "A person with a blank category gets the last level."
+ },
+ {
+  "id": "category-first-level",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "levels[i] if i >= 0 else None",
+  "replace": "levels[i] if i > 0 else None",
+  "rule": "Decision 15: a category is judged by the values its rows hold",
+  "effect": "The first level becomes a blank."
+ },
+ {
+  "id": "category-levels-judged",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        levels = list(data.cat.categories)\n",
+  "replace": "        levels = list(data.cat.categories)\n        if kind == \"number\":\n            levels = [_number(_scalar(x), error) for x in levels]\n",
+  "rule": "Decision 15: unused levels of a category don't count",
+  "effect": "Ages stored as a category with the unused level \"unknown\" are refused."
+ },
+ {
+  "id": "category-codes-int8",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "for i in data.cat.codes)",
+  "replace": "for i in data.cat.codes.astype(\"int8\"))",
+  "rule": "Decision 15: a category is judged by its values, however many levels it has",
+  "effect": "Past 128 levels the codes wrap round, and people get a blank or another level."
+ },
+ {
+  "id": "category-many-refused",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        levels = list(data.cat.categories)\n",
+  "replace": "        levels = list(data.cat.categories)\n        _require(len(levels) <= 128, error)\n",
+  "rule": "Decision 15: a category is judged by its values, however many levels it has",
+  "effect": "A category with more than 128 levels is refused."
+ },
+ {
+  "id": "category-many-blank",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "levels[i] if i >= 0 else None",
+  "replace": "levels[i] if 0 <= i < 128 else None",
+  "rule": "Decision 15: a category is judged by its values, however many levels it has",
+  "effect": "Every level after the first 128 becomes a blank."
+ },
+ {
+  "id": "value-in-number",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "-(2**51) <= x <= 2**51, error)",
+  "replace": "-(2**51) <= x <= 2**51, f\"{error}: {x}\")",
+  "rule": "Decision 16: no refusal carries the cell's value",
+  "effect": "The refusal of a number prints it."
+ },
+ {
+  "id": "value-in-identifier",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "f\"Missing or invalid {column}\")\n    return values",
+  "replace": "f\"Missing or invalid {column} in {values}\")\n    return values",
+  "rule": "Decision 16: no refusal carries the cell's value",
+  "effect": "The refusal of an identifier prints the whole column."
+ },
+ {
+  "id": "value-in-code",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "_require(valid.issuperset(clean), f\"Invalid {column}\")",
+  "replace": "_require(valid.issuperset(clean), f\"Invalid {column} {set(clean) - valid}\")",
+  "rule": "Decision 16: no refusal carries the cell's value",
+  "effect": "The refusal of an unknown code prints it."
+ },
+ {
+  "id": "value-in-missing-person",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "_require(min(positions) >= 0, f\"{name} missing a person\")",
+  "replace": "_require(min(positions) >= 0, f\"{name} missing a person of {ids}\")",
+  "rule": "Decision 16: no refusal carries the cell's value",
+  "effect": "The refusal of a person that a Built lacks prints everybody's identifiers."
+ },
+ {
+  "id": "engine-error-chained",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        pass\n    raise SourceGroupError(f\"Invalid inputs for {name}\")",
+  "replace": "        raise SourceGroupError(f\"Invalid inputs for {name}\") from None",
+  "rule": "Decision 13: raise after the except block has ended, with no cause and no context",
+  "effect": "The engine's error, with its values, stays attached as the context."
+ },
+ {
+  "id": "engine-error-cause",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "except gb.GroupBreakdownError:\n        pass\n    raise SourceGroupError(f\"Invalid inputs for {name}\")",
+  "replace": "except gb.GroupBreakdownError as exc:\n        raise SourceGroupError(f\"Invalid inputs for {name}\") from exc",
+  "rule": "Decision 13: raise after the except block has ended, with no cause and no context",
+  "effect": "The engine's error, with its values, stays attached as the cause."
+ },
+ {
+  "id": "engine-error-quoted",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    except gb.GroupBreakdownError:\n        pass\n    raise SourceGroupError(f\"Invalid inputs for {name}\")",
+  "replace": "    except gb.GroupBreakdownError as exc:\n        text = str(exc)\n    raise SourceGroupError(f\"Invalid inputs for {name}: {text}\")",
+  "rule": "Decision 13: the engine's errors never reach the caller, because they print values",
+  "effect": "The refusal repeats the engine's text."
+ },
+ {
+  "id": "engine-error-ranker",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "_call(\n            group, gb.weighted_quintile_ranks, values[indices], mass\n        )",
+  "replace": "gb.weighted_quintile_ranks(values[indices], mass)",
+  "rule": "Decision 13: the ranker's errors never reach the caller",
+  "effect": "The ranker's own error reaches the caller."
+ },
+ {
+  "id": "engine-error-assign",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "_call(\n        table_id,\n        gb.assign_groups,\n",
+  "replace": "gb.assign_groups(\n",
+  "rule": "Decision 13: the engine's errors never reach the caller",
+  "effect": "The engine's own error reaches the caller."
+ },
+ {
+  "id": "engine-error-unnamed",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "f\"Invalid inputs for {name}\"",
+  "replace": "\"Invalid inputs\"",
+  "rule": "Decision 13: the refusal names the group or table",
+  "effect": "The refusal names nothing."
+ },
+ {
+  "id": "code-enum-text",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "x = str.__str__(x)",
+  "replace": "x = str(x)",
+  "rule": "Decision 10: an enumeration member that is also text counts as its plain text",
+  "effect": "A member of a text enumeration turns into its Python name and is refused."
+ },
+ {
+  "id": "code-enum-kept",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "            x = str.__str__(x)\n",
+  "replace": "",
+  "rule": "Decisions 8 and 10: a listed code that no row takes is counted under the register's own spelling",
+  "effect": "A member of a text enumeration is counted under its Python name."
+ },
+ {
+  "id": "code-type-unchecked",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "            _require(issubclass(type(x), str), f\"Invalid {column}\")\n",
+  "replace": "",
+  "rule": "Decisions 10 and 16: a code is text, and anything else is refused by name",
+  "effect": "The number 1 as a sex ends in a TypeError without the column's name."
+ },
+ {
+  "id": "code-unknown-blank",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        clean.append(x)\n",
+  "replace": "        clean.append(None if x == \"unknown\" else x)\n",
+  "rule": "Decisions 6 and 8: unknown sex is refused in Tables 19 and 21, and counted under its own name in Table 6",
+  "effect": "Unknown sex passes everywhere as a missing one."
+ },
+ {
+  "id": "code-unclassified-refused",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "valid = {None, *spec.unclassified}",
+  "replace": "valid = {None}",
+  "rule": "Decision 8: a code that the register lists but doesn't classify is counted",
+  "effect": "A separated person is refused."
+ },
+ {
+  "id": "code-blank-refused",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "valid = {None, *spec.unclassified}",
+  "replace": "valid = {*spec.unclassified}",
+  "rule": "The engine's unclassified rule: a blank code is counted as missing",
+  "effect": "A person without a race is refused."
+ },
+ {
+  "id": "code-stripped",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "x = str.__str__(x)",
+  "replace": "x = str.strip(x)",
+  "rule": "The register's rule: only its own spelling of a code counts",
+  "effect": "The race \"Other \" with a space after it passes."
+ },
+ {
+  "id": "cross-separator",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "a + \":\" + b",
+  "replace": "a + \"_\" + b",
+  "rule": "Decision 3: the crossed group joins its two codes with a colon",
+  "effect": "No crossed row takes anybody, and Table 19 is refused."
+ },
+ {
+  "id": "cross-own-name-lost",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "return b if b in unclassified else",
+  "replace": "return unclassified[0] if b in unclassified else",
+  "rule": "Decision 8: a code that no row takes is counted under its own name",
+  "effect": "In the crossed group, separated people are counted as unclassified."
+ },
+ {
+  "id": "cross-separated-refused",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "return b if b in unclassified else a",
+  "replace": "return a",
+  "rule": "Decision 8: a code that no row takes is counted, not refused",
+  "effect": "A separated person makes Table 19 refuse."
+ },
+ {
+  "id": "cross-blank-refused",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    if a is None or b is None:\n        return None\n",
+  "replace": "    if a is None or b is None:\n        return a or b\n",
+  "rule": "The engine's unclassified rule: a blank code is counted as missing",
+  "effect": "A person with a sex and no marital status makes Table 19 refuse."
+ },
+ {
+  "id": "key-column-overwritten",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "while column in people:",
+  "replace": "while column in columns:",
+  "rule": "Decision 4: a cleaned column never takes the name of a column that the caller has",
+  "effect": "A key column with a group's name is overwritten by the codes."
+ },
+ {
+  "id": "working-name-key-only",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "while column in people:",
+  "replace": "while column in key:",
+  "rule": "Decisions 4 and 8: a working column's name that the caller uses outside the key isn't taken",
+  "effect": "assignment.columns names the caller's own column."
+ },
+ {
+  "id": "working-name-one-try",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "while column in people:",
+  "replace": "if column in people:",
+  "rule": "Decisions 4 and 8: a working column's name that the caller uses outside the key isn't taken",
+  "effect": "With age and the group's name and the name with one underscore all used, the last is taken."
+ },
+ {
+  "id": "working-name-refused",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        while column in people:\n            column += \"_\"\n",
+  "replace": "        _require(column not in people, f\"{name} is taken\")\n",
+  "rule": "Decision 4: a cleaned column goes under a new name, so the caller may use the group's name",
+  "effect": "People with a column named after the group are refused."
+ },
+ {
+  "id": "rows-sorted",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    frame = people[list(key)].copy()\n",
+  "replace": "    frame = people[list(key)].sort_values(list(key))\n",
+  "rule": "Decision 4: the frame holds the caller's own rows in their order",
+  "effect": "The codes land on other people, and the key's digest changes."
+ },
+ {
+  "id": "codes-by-index",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "frame[column] = values",
+  "replace": "frame[column] = pd.Series(list(values))",
+  "rule": "The docstring's rule: rows are assigned in the order supplied, whatever the index",
+  "effect": "People whose index doesn't start at 0 lose their codes."
+ },
+ {
+  "id": "rule-needed",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    _require(isinstance(rule, YearsRule), f\"{_LABOR} needs a YearsRule\")\n",
+  "replace": "",
+  "rule": "The code's refusal of Table 19 without a rule",
+  "effect": "Table 19's scheme without a rule ends in an AttributeError."
+ },
+ {
+  "id": "rule-age-zero",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "whole(a, 0, 120)",
+  "replace": "whole(a, 1, 120)",
+  "rule": "Decision 11: a rule's ages run from 0 to 120",
+  "effect": "A window that starts at 0 is refused."
+ },
+ {
+  "id": "rule-age-over",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "whole(b, int(a), 120)",
+  "replace": "whole(b, int(a), 150)",
+  "rule": "Decision 11: a rule's ages run from 0 to 120",
+  "effect": "A window that ends at 121 passes."
+ },
+ {
+  "id": "rule-age-reversed",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "whole(b, int(a), 120)",
+  "replace": "whole(b, 0, 120)",
+  "rule": "Decision 11, and an age window ends no earlier than it starts",
+  "effect": "A window from 62 to 60 passes."
+ },
+ {
+  "id": "rule-one-year",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "whole(b, int(a), 120)",
+  "replace": "whole(b, int(a) + 1, 120)",
+  "rule": "Decision 11, and an age window includes both its ends",
+  "effect": "A window of one year is refused."
+ },
+ {
+  "id": "rule-fraction",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": " and low <= x <= high and x == int(x)",
+  "replace": " and low <= x <= high",
+  "rule": "Decision 11: a rule's ages are whole numbers",
+  "effect": "A window that ends at 62.5 passes."
+ },
+ {
+  "id": "rule-numpy-refused",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        x = _scalar(x)\n",
+  "replace": "",
+  "rule": "Decisions 10, 11 and 20: a whole number may be a NumPy integer",
+  "effect": "A rule with np.int64 ages is refused."
+ },
+ {
+  "id": "rule-bool",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "type(x) in (int, float)",
+  "replace": "isinstance(x, (int, float))",
+  "rule": "Decisions 10 and 11: a bool isn't a whole number",
+  "effect": "True passes as a share of 1 percent."
+ },
+ {
+  "id": "rule-share-zero",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "whole(p, 1, 100)",
+  "replace": "whole(p, 0, 100)",
+  "rule": "The code's limit: the smallest share of observed years is 1 to 100 percent",
+  "effect": "With 0 percent, a person with no observed year ends in a ZeroDivisionError."
+ },
+ {
+  "id": "rule-share-full",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "whole(p, 1, 100)",
+  "replace": "whole(p, 1, 99)",
+  "rule": "The code's limit: the smallest share of observed years is 1 to 100 percent",
+  "effect": "A rule that asks for every year is refused."
+ },
+ {
+  "id": "rule-share-ignored",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "if share else p is None",
+  "replace": "if share else True",
+  "rule": "The register's BOUNDS choice takes no share",
+  "effect": "A share given with BOUNDS is dropped without an error."
+ },
+ {
+  "id": "provenance-raw-rule",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "asdict(YearsRule(*_window(rule, choices)))",
+  "replace": "asdict(rule)",
+  "rule": "Decision 20: provenance records the rule as plain whole numbers",
+  "effect": "np.int64 ages reach provenance, and json.dumps fails."
+ },
+ {
+  "id": "scheme-raw-rule",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "return int(a), int(b), int(p) if share else None",
+  "replace": "return a, b, p if share else None",
+  "rule": "Decision 20: one scheme has one spelling",
+  "effect": "A rule with the age 62.0 gives another scheme id, which the engine refuses."
+ },
+ {
+  "id": "kinds-unchecked",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        _require(type(pids[0]) is type(workers[0]), \"Incompatible person_id\")\n",
+  "replace": "        pass\n",
+  "rule": "Decision 19: identifiers of different kinds never meet in silence",
+  "effect": "With numbers in people and text in history, nobody has a history and no error says so."
+ },
+ {
+  "id": "kinds-key-only",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    if workers:\n",
+  "replace": "    if workers and \"person_id\" in ids:\n",
+  "rule": "Decision 19: identifiers of different kinds never meet in silence, person_id outside the key too",
+  "effect": "When person_id isn't in the key, numbers and text meet without an error."
+ },
+ {
+  "id": "kinds-key-compared",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "type(pids[0]) is type(workers[0])",
+  "replace": "type(next(iter(ids.values()))[0]) is type(workers[0])",
+  "rule": "Decision 19: person_id is compared with person_id, also when it isn't in the key",
+  "effect": "With another key of the other kind, a good history is refused."
+ },
+ {
+  "id": "kinds-empty-history",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    if workers:\n        _require(type(pids[0])",
+  "replace": "    if True:\n        _require(type(pids[0])",
+  "rule": "Decision 19: an empty history has no kind",
+  "effect": "An empty history ends in an IndexError."
+ },
+ {
+  "id": "kinds-by-dtype",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "type(pids[0]) is type(workers[0])",
+  "replace": "people[\"person_id\"].dtype == history[\"person_id\"].dtype",
+  "rule": "Decision 19 compares numbers with text, not one storage with another",
+  "effect": "int64 people and an int32 history are refused."
+ },
+ {
+  "id": "kinds-join-unnamed",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        _require(type(ids[c][0]) is type(keys[c][0]), f\"Incompatible {c}\")\n",
+  "replace": "",
+  "rule": "Decision 19: a key column of another kind in a Built is refused by name",
+  "effect": "The refusal says that a person is missing and doesn't name the column."
+ },
+ {
+  "id": "key-no-rows",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    _require(len(frame), f\"{name} has no rows\")\n",
+  "replace": "",
+  "rule": "The code's refusal of a frame without rows",
+  "effect": "A population without rows gives a Built without rows."
+ },
+ {
+  "id": "key-named-twice",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    _require(len(set(key)) == len(key), f\"{name} needs distinct keys\")\n",
+  "replace": "",
+  "rule": "The code's refusal of a key that names a column twice",
+  "effect": "A key that names person_id twice passes."
+ },
+ {
+  "id": "key-name-not-text",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        _require(isinstance(c, str) and c.strip(), f\"{name} invalid key\")\n",
+  "replace": "        pass\n",
+  "rule": "The code's refusal of a key column whose name isn't text",
+  "effect": "A key column named 5 passes."
+ },
+ {
+  "id": "key-bare-text",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "isinstance(key, (list, tuple)) and key",
+  "replace": "key",
+  "rule": "The code's refusal of a key that isn't a list or tuple of names",
+  "effect": "The bare text \"k\" passes as the key [\"k\"], and longer names are read letter by letter."
+ },
+ {
+  "id": "key-repeated-person",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "_require(len(positions) == len(frame), ",
+  "replace": "_require(positions, ",
+  "rule": "The code's refusal of a repeated person",
+  "effect": "A person who stands twice in the population is ranked twice."
+ },
+ {
+  "id": "key-first-column",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "len(positions) == len(frame)",
+  "replace": "len(set(columns[key[0]])) == len(frame)",
+  "rule": "Decision 2: people are matched on their exact key, all its columns together",
+  "effect": "Two people of one draw are refused as a repeat."
+ },
+ {
+  "id": "key-includes-fifth",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    _require(column not in key, f\"{group} key includes {column}\")\n",
+  "replace": "",
+  "rule": "The code's refusal of a key that holds the output's own column",
+  "effect": "The key column is overwritten by the ranks."
+ },
+ {
+  "id": "key-includes-years",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    _require(not set(key).intersection(inputs), f\"{group} key includes output\")\n",
+  "replace": "",
+  "rule": "The code's refusal of a key that holds the output's own column",
+  "effect": "The key column is overwritten by the years."
+ },
+ {
+  "id": "labor-width",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "width = last - first + 1",
+  "replace": "width = last - first",
+  "rule": "The docstring's rule: the age window is inclusive",
+  "effect": "The most possible years are one too few."
+ },
+ {
+  "id": "labor-wrong-group",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    _require(valid, f\"Invalid labor group {group}\")\n",
+  "replace": "",
+  "rule": "The code's refusal of another group in the function for labor force years",
+  "effect": "The group of own earnings ends in a KeyError."
+ },
+ {
+  "id": "labor-first-key",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "ids.get(\"person_id\") or _column(people, \"person_id\", \"id\")",
+  "replace": "next(iter(ids.values()))",
+  "rule": "The history is matched on person_id, also when the key's first column is another",
+  "effect": "With the key (draw, person_id), the draw is looked up in the history."
+ },
+ {
+  "id": "labor-year-blank",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    _require(not np.isnan(years).any(), \"Missing or invalid year\")\n",
+  "replace": "",
+  "rule": "The code's refusal of a history row without a year",
+  "effect": "A worked year without a date is left out without an error."
+ },
+ {
+  "id": "labor-year-fraction",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "_numbers(history, \"year\", whole=True)",
+  "replace": "_numbers(history, \"year\")",
+  "rule": "Years are whole numbers",
+  "effect": "The year 2000.5 counts as a worked year of its own."
+ },
+ {
+  "id": "labor-birth-fraction",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "_numbers(people, \"birth_year\", whole=True)",
+  "replace": "_numbers(people, \"birth_year\")",
+  "rule": "Years are whole numbers",
+  "effect": "A birth year of 1940.5 passes and shifts that person's window."
+ },
+ {
+  "id": "labor-always-total",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "amount = choices[\"labor_force_year\"].removeprefix(\"LFE_POSITIVE_\").lower()",
+  "replace": "amount = \"total_earnings\"",
+  "rule": "The register's choice LFE_POSITIVE_COVERED_EARNINGS: a year with positive covered earnings",
+  "effect": "Years are counted on total earnings under either choice."
+ },
+ {
+  "id": "labor-negative-pay",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "_numbers(history, amount, minimum=0)",
+  "replace": "_numbers(history, amount)",
+  "rule": "The code's refusal of negative earnings",
+  "effect": "A year with -5 dollars counts as a year without work."
+ },
+ {
+  "id": "labor-other-unchecked",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    for other in {\"total_earnings\", \"covered_earnings\"} - {amount}:\n        if other in history:\n            _numbers(history, other, minimum=0)\n",
+  "replace": "",
+  "rule": "Decision 10: the history's other earnings column holds numbers too",
+  "effect": "Text in the earnings column that isn't counted passes."
+ },
+ {
+  "id": "labor-zero-worked",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "np.isnan(amounts), -1, amounts > 0",
+  "replace": "np.isnan(amounts), -1, amounts >= 0",
+  "rule": "The register's choice: a year with positive earnings",
+  "effect": "A year with zero earnings counts as worked."
+ },
+ {
+  "id": "labor-blank-idle",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "np.isnan(amounts), -1, amounts > 0",
+  "replace": "np.isnan(amounts), 0, amounts > 0",
+  "rule": "The register's BOUNDS choice: the most possible years include the years that nobody observed",
+  "effect": "A year with blank earnings counts as observed and not worked."
+ },
+ {
+  "id": "labor-unknown-summed",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": " and v >= 0]",
+  "replace": "]",
+  "rule": "The register's BOUNDS choice: a year with blank earnings isn't observed",
+  "effect": "Each blank year takes one off the worked years."
+ },
+ {
+  "id": "labor-repeat-passes",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "_require(distinct == len(years), \"Repeated person_id and year\")",
+  "replace": "_require(distinct <= len(years), \"Repeated person_id and year\")",
+  "rule": "Decision 14: a repeated person and year is refused",
+  "effect": "Of two rows for one year, the last wins without an error."
+ },
+ {
+  "id": "labor-repeat-raw",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    distinct = sum(map(len, observed.values()))\n    _require(distinct == len(years), \"Repeated person_id and year\")\n",
+  "replace": "    repeated = history.astype(str).duplicated([\"person_id\", \"year\"])\n    _require(not repeated.any(), \"Repeated person_id and year\")\n",
+  "rule": "Decision 14: a repeated person and year is judged on the cleaned values",
+  "effect": "1990 and 1990.0 in an object column pass as two years."
+ },
+ {
+  "id": "labor-last-year-out",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "end < birth + last",
+  "replace": "end <= birth + last",
+  "rule": "The age window is inclusive: a person followed through its last age has been observed",
+  "effect": "A person whose last year is the window's last is unclassified."
+ },
+ {
+  "id": "labor-window-unfinished",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "end < birth + last",
+  "replace": "end < birth + first",
+  "rule": "A person who isn't followed to the end of the window has an incomplete history",
+  "effect": "People who are still short of the window's last age are classified."
+ },
+ {
+  "id": "labor-end-blank",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "isnan(birth) or isnan(end) or end",
+  "replace": "isnan(birth) or end",
+  "rule": "A person whose last year is blank has an incomplete history",
+  "effect": "A person whose last year is blank is classified."
+ },
+ {
+  "id": "labor-birth-blank",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "isnan(birth) or isnan(end) or end",
+  "replace": "isnan(end) or end",
+  "rule": "A person whose birth year is blank has an incomplete history",
+  "effect": "A person whose birth year is blank gets bounds of 0 and the full window."
+ },
+ {
+  "id": "labor-first-age-out",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "start <= y <= stop",
+  "replace": "start < y <= stop",
+  "rule": "The docstring's rule: the age window is inclusive",
+  "effect": "Work at the first age isn't counted."
+ },
+ {
+  "id": "labor-last-age-out",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "start <= y <= stop",
+  "replace": "start <= y < stop",
+  "rule": "The docstring's rule: the age window is inclusive",
+  "effect": "Work at the last age isn't counted."
+ },
+ {
+  "id": "labor-upper-full",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "return worked, worked + width - count",
+  "replace": "return worked, width",
+  "rule": "The register's BOUNDS choice: the most possible years leave out the years observed without work",
+  "effect": "Observed years without work count as possible years."
+ },
+ {
+  "id": "labor-share-strict",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "count * 100 < width * percent",
+  "replace": "count * 100 <= width * percent",
+  "rule": "The rule's smallest share of observed years is itself enough",
+  "effect": "A person with exactly the share that the rule asks for is unclassified."
+ },
+ {
+  "id": "labor-share-raw",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "estimate = width * worked // count",
+  "replace": "estimate = worked",
+  "rule": "The register's OBSERVED_SHARE choice: the share is applied to every year of the window",
+  "effect": "Only the observed years are counted."
+ },
+ {
+  "id": "labor-share-rounded",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "width * worked // count",
+  "replace": "round(width * worked / count)",
+  "rule": "The code's rule: a part of a year doesn't count as a year",
+  "effect": "19.5 estimated years become 20, a band higher."
+ },
+ {
+  "id": "labor-by-index",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "pd.DataFrame(pairs, index=out.index, dtype=\"Int64\")",
+  "replace": "pd.DataFrame(pairs, dtype=\"Int64\")",
+  "rule": "Rows are kept in the order supplied, whatever the index",
+  "effect": "People whose index doesn't start at 0 get somebody else's years or none."
+ },
+ {
+  "id": "labor-band-width",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "int(rule.last_age) - int(rule.first_age) + 1",
+  "replace": "int(rule.last_age) - int(rule.first_age)",
+  "rule": "The docstring's rule: the age window is inclusive",
+  "effect": "A person who worked in every year of the window is refused."
+ },
+ {
+  "id": "labor-bounds-unchecked",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        _require(low <= high <= width, f\"{_LABOR} invalid bounds\")\n",
+  "replace": "",
+  "rule": "The code's refusal of bounds that are reversed or wider than the window",
+  "effect": "A Built whose fewest years exceed its most years passes."
+ },
+ {
+  "id": "labor-band-lowest",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "high <= r.upper)",
+  "replace": "low <= r.upper)",
+  "rule": "The register's BOUNDS choice: the fewest and the most possible years have to fall in one band",
+  "effect": "A person whose bounds lie in two bands gets the lower one."
+ },
+ {
+  "id": "labor-band-highest",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "low >= r.lower)",
+  "replace": "high >= r.lower)",
+  "rule": "The register's BOUNDS choice: the fewest and the most possible years have to fall in one band",
+  "effect": "A person whose bounds reach the open top band gets it."
+ },
+ {
+  "id": "labor-band-edge-low",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "low >= r.lower)",
+  "replace": "low > r.lower)",
+  "rule": "The register's bands include their limits",
+  "effect": "20, 30 and 35 years fall in no band."
+ },
+ {
+  "id": "labor-band-edge-high",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "high <= r.upper)",
+  "replace": "high < r.upper)",
+  "rule": "The register's bands include their limits",
+  "effect": "19, 29 and 34 years fall in no band."
+ },
+ {
+  "id": "labor-straddle-blank",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "next(matches, spec.unclassified[0])",
+  "replace": "next(matches, None)",
+  "rule": "Decision 8: people without a band are counted as history_incomplete",
+  "effect": "People whose bounds lie in two bands are counted as missing."
+ },
+ {
+  "id": "fifth-wrong-kind",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "spec and spec.kind == \"fifth\"",
+  "replace": "spec",
+  "rule": "The register's kinds: only a fifth is ranked",
+  "effect": "The age group gets a Built with ranks."
+ },
+ {
+  "id": "fifth-weight-blank",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    _require(not np.isnan(weights).any(), f\"Missing {weight}\")\n",
+  "replace": "    weights = np.nan_to_num(weights)\n",
+  "rule": "The code's refusal of a blank weight",
+  "effect": "A person with a blank weight counts for nothing at the cuts."
+ },
+ {
+  "id": "fifth-always-pooled",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "== \"WITHIN_BIRTH_COHORT\"",
+  "replace": "== \"WITHIN_COHORT\"",
+  "rule": "The register's choice WITHIN_BIRTH_COHORT: each cohort's fifths are cut separately",
+  "effect": "Both choices cut the fifths over everybody."
+ },
+ {
+  "id": "fifth-zero-unranked",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "np.flatnonzero(~np.isnan(values))",
+  "replace": "np.flatnonzero(values > 0)",
+  "rule": "Decision 10: only a blank has no value to rank",
+  "effect": "People with no earnings, or with a loss, are left out of the fifths."
+ },
+ {
+  "id": "fifth-weightless-unranked",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "np.flatnonzero(~np.isnan(values))",
+  "replace": "np.flatnonzero(~np.isnan(values) & (weights > 0))",
+  "rule": "Decision 18: a person with zero weight is ranked",
+  "effect": "A person with zero weight has no fifth."
+ },
+ {
+  "id": "fifth-weightless-refused",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "_require(any(mass),",
+  "replace": "_require(all(mass),",
+  "rule": "Decision 18: a person with zero weight is ranked",
+  "effect": "A population with one zero weight is refused."
+ },
+ {
+  "id": "fifth-weights-scaled",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "gb.weighted_quintile_ranks, values[indices], mass\n",
+  "replace": "gb.weighted_quintile_ranks, values[indices], mass / sum(mass)\n",
+  "rule": "Decision 12: the ranker adds the weights exactly",
+  "effect": "Rounded shares move a person who stands exactly at a cut."
+ },
+ {
+  "id": "fifth-values-float32",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "gb.weighted_quintile_ranks, values[indices], mass\n",
+  "replace": "gb.weighted_quintile_ranks, values[indices].astype(\"float32\"), mass\n",
+  "rule": "Decisions 10 and 12: values up to 2**51 are ranked as they are",
+  "effect": "Values that differ past seven digits share a fifth."
+ },
+ {
+  "id": "fifth-reversed",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "gb.weighted_quintile_ranks, values[indices], mass\n",
+  "replace": "gb.weighted_quintile_ranks, -values[indices], mass\n",
+  "rule": "The register's rule: rank 1 is the lowest fifth",
+  "effect": "The highest earners are in the lowest fifth."
+ },
+ {
+  "id": "fifth-by-index",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    out[column] = ranks\n",
+  "replace": "    out[column] = pd.Series(ranks)\n",
+  "rule": "Rows are kept in the order supplied, whatever the index",
+  "effect": "People whose index doesn't start at 0 get somebody else's fifth or none."
+ },
+ {
+  "id": "scheme-first-option",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        options[c] = option\n",
+  "replace": "        options[c] = next(iter(register.choices[c].options.values()))\n",
+  "rule": "The register's education choice: SC_IN_COLLEGE puts 13 to 15 years with the college graduates",
+  "effect": "SC_IN_COLLEGE acts as SC_IN_HS."
+ },
+ {
+  "id": "scheme-refused-option",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        _require(not option.refused, f\"{pick} {option.refused}\")\n",
+  "replace": "",
+  "rule": "The register's refused options: DEGREE_REQUIRED, LFE_HOURS_OR_QUARTERS and DM_SOURCE_UNRESOLVED",
+  "effect": "DM_SOURCE_UNRESOLVED passes as a choice of measure."
+ },
+ {
+  "id": "scheme-extra-choice",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "choices.keys() == options.keys()",
+  "replace": "choices.keys() >= options.keys()",
+  "rule": "The code's refusal of a choice that the table doesn't ask for",
+  "effect": "Figure 2 takes an education choice and records it."
+ },
+ {
+  "id": "scheme-unknown-option",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        _require(option, f\"{name} has unknown option for {c}\")\n",
+  "replace": "",
+  "rule": "The code's refusal of an option that the register doesn't have",
+  "effect": "A misspelled option ends in an AttributeError."
+ },
+ {
+  "id": "scheme-band-gap",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "fields = dict(lower=low, upper=high)",
+  "replace": "fields = dict(lower=low, upper=high and high - 1)",
+  "rule": "The register's bands include their limits",
+  "effect": "The ages 61, 64, 69 and 79, and 11 years of school, fall in no band."
+ },
+ {
+  "id": "scheme-key-as-code",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "codes=row.codes or (row.key,)",
+  "replace": "codes=(row.key,)",
+  "rule": "The register's codes: a row takes the codes that it lists",
+  "effect": "The codes of race, and of sex in Table 6, are in no row."
+ },
+ {
+  "id": "scheme-key-as-label",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "gb.Category(row.key, row.label, **fields)",
+  "replace": "gb.Category(row.key, row.key, **fields)",
+  "rule": "The register's labels are the ones that the source prints",
+  "effect": "Rows carry our keys in place of the printed labels."
+ },
+ {
+  "id": "scheme-rows-sorted",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "enumerate(spec.rows)",
+  "replace": "enumerate(sorted(spec.rows, key=lambda r: r.key))",
+  "rule": "The register's rows stand in the source's order, and a choice's bounds go with them",
+  "effect": "College graduates get the dropouts' bounds."
+ },
+ {
+  "id": "scheme-notes-as-quotes",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "definition=tuple(q.text for q in spec.quotes)",
+  "replace": "definition=tuple(q.text for q in entries)",
+  "rule": "The register keeps the source's words apart from our remarks: a definition is a quote",
+  "effect": "The register's gaps are shown as quotes from the source."
+ },
+ {
+  "id": "scheme-option-unsaid",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "(*spec.gaps, *selected)",
+  "replace": "spec.gaps",
+  "rule": "The register's rule: each chosen option's text goes with the group",
+  "effect": "The notes don't say which reading was chosen."
+ },
+ {
+  "id": "scheme-id-no-choice",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "parts = [table_id, *(choices[c].lower() for c in options)]",
+  "replace": "parts = [table_id]",
+  "rule": "Decision 20: one scheme has one spelling, so two schemes have two",
+  "effect": "The two readings of education share a scheme id."
+ },
+ {
+  "id": "scheme-id-no-share",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": " + (f\"_share_{p}\" if p else \"\")",
+  "replace": "",
+  "rule": "Decision 20: one scheme has one spelling, so two schemes have two",
+  "effect": "Rules with 50 and 90 percent share a scheme id."
+ },
+ {
+  "id": "scheme-rule-ignored",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        _require(rule is None, f\"{table_id} takes no YearsRule\")\n",
+  "replace": "        pass\n",
+  "rule": "The code's refusal of a rule that the table doesn't use",
+  "effect": "Figure 2 takes a YearsRule and drops it."
+ },
+ {
+  "id": "scheme-total-claimed",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "table.total_label or \"Total (not printed)\"",
+  "replace": "table.total_label or \"Total\"",
+  "rule": "The register's total label: Figures 2 and 3 print none",
+  "effect": "The total looks like a printed one."
+ },
+ {
+  "id": "scheme-population",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        table.population,\n",
+  "replace": "        table.denominator,\n",
+  "rule": "The register's population and denominator are two fields",
+  "effect": "The scheme names the denominator as its population."
+ },
+ {
+  "id": "scheme-unknown-table",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    table = register.tables.get(table_id)\n    _require(table, f\"Unknown table {table_id}\")\n    options =",
+  "replace": "    table = register.tables[table_id]\n    options =",
+  "rule": "The code's refusal of a table that the register doesn't have",
+  "effect": "An unknown table ends in a KeyError."
+ },
+ {
+  "id": "join-other-register",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    _require(item.register_sha256 == digest, f\"{name} register mismatch\")\n",
+  "replace": "",
+  "rule": "The code's refusal of a Built from another register",
+  "effect": "Memberships from another register pass."
+ },
+ {
+  "id": "join-other-choice",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    _require(item.choices == expected, f\"{name} choice mismatch\")\n",
+  "replace": "",
+  "rule": "The code's refusal of a Built with another choice",
+  "effect": "Fifths cut within cohorts pass as pooled ones."
+ },
+ {
+  "id": "join-fifth-with-rule",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    _require(name == _LABOR or item.rule is None, f\"{name} rule mismatch\")\n",
+  "replace": "",
+  "rule": "The code's refusal of a fifth's Built that carries a rule",
+  "effect": "Fifths with an age window attached pass."
+ },
+ {
+  "id": "join-needs-labor",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        _require(_LABOR in supplied, f\"{_LABOR} needs a Built\")\n",
+  "replace": "",
+  "rule": "The code's refusal of a table without the Built that it needs",
+  "effect": "Table 19 without its years ends in a KeyError."
+ },
+ {
+  "id": "join-supplied-twice",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        _require(c not in people, f\"{name} already supplies {c}\")\n",
+  "replace": "        pass\n",
+  "rule": "The code's refusal of people who bring the Built's own column",
+  "effect": "The caller's own fifths are dropped without an error."
+ },
+ {
+  "id": "join-some-missing",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "min(positions) >= 0",
+  "replace": "max(positions) >= 0",
+  "rule": "Decision 2, and the code's refusal of a person that the Built lacks",
+  "effect": "A person that the Built lacks gets its last person's fifth."
+ },
+ {
+  "id": "join-by-position",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "return [codes[i] for i in positions]",
+  "replace": "return codes[: len(positions)]",
+  "rule": "Decision 2: people are matched to a Built on their key",
+  "effect": "People in another order get each other's fifths."
+ },
+ {
+  "id": "join-rank-range",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "whole=True, minimum=1, maximum=len(names)",
+  "replace": "whole=True",
+  "rule": "The register's fifths run from 1 to 5",
+  "effect": "The rank 6 in a Built counts as a missing one."
+ },
+ {
+  "id": "join-built-twice",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "        _require(item.group not in supplied, f\"{item.group} repeated Built\")\n",
+  "replace": "",
+  "rule": "The code's refusal of two Builts for one group",
+  "effect": "Of two Builts for one group, the last wins without an error."
+ },
+ {
+  "id": "join-unneeded-built",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    _require(not supplied, f\"{table_id} has unneeded Built inputs\")\n",
+  "replace": "",
+  "rule": "The code's refusal of a Built that the table doesn't use",
+  "effect": "Figure 2 takes a Built of fifths and drops it."
+ },
+ {
+  "id": "join-unknown-table",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "    _require(table, f\"Unknown table {table_id}\")\n    rule = None\n",
+  "replace": "    rule = None\n",
+  "rule": "The code's refusal of a table that the register doesn't have",
+  "effect": "Assigning people to an unknown table ends in an AttributeError."
+ },
+ {
+  "id": "join-needs-built",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "            _require(name in supplied, f\"{name} needs a Built\")\n",
+  "replace": "",
+  "rule": "The code's refusal of a table without the Built that it needs",
+  "effect": "Figure 3 without its Built ends in a KeyError."
+ },
+ {
+  "id": "limit-school-low",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "\"education_years\": 17",
+  "replace": "\"education_years\": 16",
+  "rule": "The code's limit: years of school run to 17",
+  "effect": "A person with 17 years of school is refused."
+ },
+ {
+  "id": "limit-school-high",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "\"education_years\": 17",
+  "replace": "\"education_years\": 20",
+  "rule": "The code's limit: years of school run to 17",
+  "effect": "18 years of school pass as a college graduate's."
+ },
+ {
+  "id": "limit-age-low",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "{\"age\": 120,",
+  "replace": "{\"age\": 119,",
+  "rule": "The code's limit: an age runs to 120",
+  "effect": "A person aged 120 is refused."
+ },
+ {
+  "id": "limit-age-high",
+  "file": "src/populace_dynamics/group_breakdowns/source_groups.py",
+  "find": "{\"age\": 120,",
+  "replace": "{\"age\": 999,",
+  "rule": "The code's limit: an age runs to 120",
+  "effect": "The age 121 passes as 80 or over."
+ },
+ {
+  "id": "load-code-twice",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "if items.count(item) > 1}",
+  "replace": "if items.count(item) > 2}",
+  "rule": "The loader's rule: nothing is listed twice",
+  "effect": "A code that two rows take passes."
+ },
+ {
+  "id": "load-field-twice",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _check(not value.repeated, path, f\"repeated {value.repeated}\")\n",
+  "replace": "        pass\n",
+  "rule": "The loader's rule: an object doesn't repeat a field",
+  "effect": "Of two values for one field, the last wins without an error."
+ },
+ {
+  "id": "load-list-unchecked",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _check(isinstance(value, list), path, \"expected list\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a list is a list",
+  "effect": "Empty text in place of a group's choices passes as no choices."
+ },
+ {
+  "id": "load-pair-unchecked",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "            _check(len(value) == 2, path, \"expected a pair of bounds\")\n",
+  "replace": "            pass\n",
+  "rule": "The loader's rule: a pair of bounds holds two",
+  "effect": "Three bounds end in a ValueError without the entry's name."
+ },
+ {
+  "id": "load-mapping-unchecked",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _check(isinstance(value, dict), path, \"expected mapping\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a mapping is a mapping",
+  "effect": "A list in place of the groups ends in an AttributeError."
+ },
+ {
+  "id": "load-object-unchecked",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _check(isinstance(value, dict), path, \"expected object\")\n",
+  "replace": "",
+  "rule": "The loader's rule: an entry is an object",
+  "effect": "A list in place of a row ends in an AttributeError."
+ },
+ {
+  "id": "load-field-unknown",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _check(not extra, path, f\"unknown fields {extra}\")\n",
+  "replace": "",
+  "rule": "The loader's rule: an unknown field is refused",
+  "effect": "A misspelled field is dropped without an error."
+ },
+ {
+  "id": "load-field-missing",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "                _check(f.default is not MISSING, path, f\"missing {name}\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a missing field is named",
+  "effect": "A table without its unit ends in a TypeError."
+ },
+ {
+  "id": "load-field-null",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "                _check(value[name] is not None, path, f\"null {name}\")\n",
+  "replace": "                pass\n",
+  "rule": "The loader's rule: a field that says nothing is left out, not null",
+  "effect": "An option with a null refusal passes."
+ },
+ {
+  "id": "load-bool-as-int",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "_check(type(value) is cls, path,",
+  "replace": "_check(isinstance(value, cls), path,",
+  "rule": "The loader's rule: a whole number isn't true or false",
+  "effect": "true passes as line 1."
+ },
+ {
+  "id": "load-text-blank",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "blank = cls is str and not value.strip()",
+  "replace": "blank = cls is str and not value",
+  "rule": "The loader's rule: text isn't blank",
+  "effect": "A label of spaces passes."
+ },
+ {
+  "id": "load-text-empty",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    _check(not blank or path.endswith(\".heading\"), path, \"blank text\")\n",
+  "replace": "",
+  "rule": "The loader's rule: only a heading may be empty",
+  "effect": "An empty label passes."
+ },
+ {
+  "id": "load-key-start",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "re.fullmatch(",
+  "replace": "re.match(",
+  "rule": "The loader's rule: a key is lower-case letters, digits and underscores",
+  "effect": "The key fifth_1-low passes."
+ },
+ {
+  "id": "load-key-digit",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "\"[a-z][a-z0-9_]*\"",
+  "replace": "\"[a-z0-9_]+\"",
+  "rule": "The loader's rule: a key starts with a letter",
+  "effect": "The key 1st_fifth passes."
+ },
+ {
+  "id": "bands-count",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    _check(len(bounds) == count, entry, \"wrong number of bounds\")\n",
+  "replace": "",
+  "rule": "The loader's rule: an option has bounds for every row",
+  "effect": "An education option with two bounds for three rows passes."
+ },
+ {
+  "id": "bands-reversed",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "            _check(low <= high, entry, f\"reversed band {i}\")\n",
+  "replace": "            pass\n",
+  "rule": "The loader's rule: a band's lower limit isn't above its upper one",
+  "effect": "A first band from 70 to 61 passes."
+ },
+ {
+  "id": "bands-gap",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "low == previous + 1",
+  "replace": "low > previous",
+  "rule": "The loader's rule: bands leave no gap",
+  "effect": "Bands to 61 and from 63 pass, and age 62 is in none."
+ },
+ {
+  "id": "bands-overlap",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "low == previous + 1",
+  "replace": "low <= previous + 1",
+  "rule": "The loader's rule: bands don't overlap",
+  "effect": "Bands to 61 and from 61 pass."
+ },
+ {
+  "id": "bands-open-middle",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "previous is not None and low == previous + 1",
+  "replace": "previous is None or low == previous + 1",
+  "rule": "The loader's rule: only the last band is open at the top",
+  "effect": "A band without an upper limit in the middle passes."
+ },
+ {
+  "id": "bands-rows-unchecked",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _bands([(r.lower, r.upper) for r in rows], len(rows), key)\n",
+  "replace": "        _bands([(r.lower, r.upper) for r in rows[:2]], 2, key)\n",
+  "rule": "The loader's rule: bands leave no gap, down to the last row",
+  "effect": "A gap after the second band passes."
+ },
+ {
+  "id": "bands-options-unchecked",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "                if option.refused is None:\n",
+  "replace": "                if option.refused is None and name == next(iter(options)):\n",
+  "rule": "The loader's rule: each option's bounds leave no gap",
+  "effect": "Only the first option's bounds are checked."
+ },
+ {
+  "id": "group-no-rows",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    _check(rows, key, \"empty rows\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a group has rows",
+  "effect": "A group without rows passes."
+ },
+ {
+  "id": "group-no-inputs",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    _check(group.inputs, key, \"empty inputs\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a group names its input columns",
+  "effect": "A group without an input column passes."
+ },
+ {
+  "id": "group-kind-crash",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    _check(group.kind in rules, key, \"unknown kind\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a group's kind is band, codes or fifth",
+  "effect": "An unknown kind ends in a KeyError."
+ },
+ {
+  "id": "group-choice-crash",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _check(cid in choices, key, f\"unknown choice {cid}\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a group's choices are in the register",
+  "effect": "A choice that the register lacks ends in a KeyError."
+ },
+ {
+  "id": "group-rule-missing",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "_check(raw.keys() - {\"key\", \"label\"} == rule,",
+  "replace": "_check(raw.keys() - {\"key\", \"label\"} <= rule,",
+  "rule": "The loader's rule: a row carries exactly its kind's rule",
+  "effect": "A row without codes passes."
+ },
+ {
+  "id": "group-rule-extra",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "_check(raw.keys() - {\"key\", \"label\"} == rule,",
+  "replace": "_check(raw.keys() - {\"key\", \"label\"} >= rule,",
+  "rule": "The loader's rule: a row carries exactly its kind's rule",
+  "effect": "A row with both codes and a rank passes."
+ },
+ {
+  "id": "group-codes-empty",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _check(row.codes != (), entry, \"empty codes\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a row of codes has one",
+  "effect": "A row with an empty list of codes passes."
+ },
+ {
+  "id": "group-code-both-ways",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "_once([*group.unclassified, *codes], key,",
+  "replace": "_once(codes, key,",
+  "rule": "The loader's rule: a code is classified or not, never both",
+  "effect": "A code that a row takes and the group leaves unclassified passes."
+ },
+ {
+  "id": "group-row-key-twice",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    _once([r.key for r in rows], key, \"row key\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a group's row keys differ",
+  "effect": "Two rows with one key pass."
+ },
+ {
+  "id": "group-label-twice",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    _once([r.label for r in rows], key, \"label\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a group's labels differ",
+  "effect": "Two rows with one label pass."
+ },
+ {
+  "id": "group-choice-twice",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    _once(group.choices, key, \"choice\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a group lists a choice once",
+  "effect": "A choice that is listed twice passes."
+ },
+ {
+  "id": "group-fifth-order",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "[r.rank for r in rows] == [1, 2, 3, 4, 5]",
+  "replace": "sorted(r.rank for r in rows) == [1, 2, 3, 4, 5]",
+  "rule": "The loader's rule: fifths stand from 1 to 5",
+  "effect": "Fifths listed from the highest to the lowest pass."
+ },
+ {
+  "id": "group-fifth-count",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "[r.rank for r in rows] == [1, 2, 3, 4, 5]",
+  "replace": "len(rows) == 5",
+  "rule": "The loader's rule: fifths stand from 1 to 5",
+  "effect": "Five fifths with the ranks 1, 2, 3, 4 and 4 pass."
+ },
+ {
+  "id": "reg-version",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    _check(reg.schema_version == _VERSION, \"schema_version\", \"unknown\")\n",
+  "replace": "",
+  "rule": "The loader's rule: the schema's version is v1",
+  "effect": "A register of version 2 passes."
+ },
+ {
+  "id": "reg-status",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _check(row.status in allowed, row.table, \"unknown status\")\n",
+  "replace": "        pass\n",
+  "rule": "The loader's rule: a table that isn't covered has one of three statuses",
+  "effect": "The status \"todo\" passes."
+ },
+ {
+  "id": "reg-not-covered-twice",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    _once([row.table for row in reg.not_covered], \"not_covered\", \"table\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a table that isn't covered is listed once",
+  "effect": "The same table passes with two reasons."
+ },
+ {
+  "id": "reg-choice-key",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _key(key, \"choices\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a key is lower-case letters, digits and underscores",
+  "effect": "A choice named Education passes."
+ },
+ {
+  "id": "reg-entry-key",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _key(key, key)\n",
+  "replace": "",
+  "rule": "The loader's rule: a key is lower-case letters, digits and underscores",
+  "effect": "A table named figure-2 passes."
+ },
+ {
+  "id": "reg-one-option",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "len(options) >= 2",
+  "replace": "len(options) >= 1",
+  "rule": "The loader's rule: a choice has two options or more",
+  "effect": "A choice with one option passes."
+ },
+ {
+  "id": "reg-none-usable",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _check(usable, key, \"no usable option\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a choice has an option that isn't refused",
+  "effect": "A choice whose options are all refused passes."
+ },
+ {
+  "id": "reg-refused-bounds",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "            _check(valid, f\"{key}.{name}\", \"bounds on a refused option\")\n",
+  "replace": "            pass\n",
+  "rule": "The loader's rule: a refused option has no bounds",
+  "effect": "A refused option with bounds passes."
+ },
+ {
+  "id": "reg-bad-source",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _check(item.source in reg.sources, key, f\"bad source {item.source}\")\n",
+  "replace": "",
+  "rule": "The loader's rule: each table's and group's source is in the register",
+  "effect": "A table and its groups pass with a source that isn't listed."
+ },
+ {
+  "id": "reg-no-evidence",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _check(item.quotes or item.gaps, key, \"no quote or gap\")\n",
+  "replace": "",
+  "rule": "The loader's rule: each entry has a quote or a gap",
+  "effect": "A group with neither passes."
+ },
+ {
+  "id": "reg-quote-line",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "quote.line > 0",
+  "replace": "quote.line >= 0",
+  "rule": "The loader's rule: a quote's line is 1 or more",
+  "effect": "Line 0 passes."
+ },
+ {
+  "id": "reg-gap-origin",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "            _check(gap.origin in (\"source\", \"model\"), key, \"bad gap origin\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a gap comes from the source or the model",
+  "effect": "A gap of another origin passes."
+ },
+ {
+  "id": "reg-gap-no-line",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "gap.origin == \"model\" if gap.line is None",
+  "replace": "True if gap.line is None",
+  "rule": "The loader's rule: a source's gap has a line",
+  "effect": "A source's gap without a line passes."
+ },
+ {
+  "id": "reg-gap-line",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "else gap.line > 0",
+  "replace": "else True",
+  "rule": "The loader's rule: a gap's line is 1 or more",
+  "effect": "Line 0 passes."
+ },
+ {
+  "id": "reg-no-columns",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "table.columns and table.groups and",
+  "replace": "table.groups and",
+  "rule": "The loader's rule: a table has columns, groups and a line",
+  "effect": "A table without columns passes."
+ },
+ {
+  "id": "reg-label-line",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": " and table.label_line > 0",
+  "replace": "",
+  "rule": "The loader's rule: a table has columns, groups and a line",
+  "effect": "A table whose labels are on line 0 passes."
+ },
+ {
+  "id": "reg-scenario",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "            _check(col.scenario in (\"baseline\", \"reform\"), key, \"bad scenario\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a column is the baseline or the reform",
+  "effect": "A column of another scenario passes."
+ },
+ {
+  "id": "reg-option-number",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "            _check((col.option is not None) == numbered, key, \"bad option\")\n",
+  "replace": "",
+  "rule": "The loader's rule: only the minimum benefit table numbers its options",
+  "effect": "A numbered column in Figure 2 passes."
+ },
+ {
+  "id": "reg-option-twice",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _once([c.option for c in table.columns if numbered], key, \"option\")\n",
+  "replace": "",
+  "rule": "The loader's rule: an option number stands once",
+  "effect": "Two columns for option 3 pass."
+ },
+ {
+  "id": "reg-column-twice",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _once(table.columns, key, \"column\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a table's columns differ",
+  "effect": "The same column passes twice."
+ },
+ {
+  "id": "reg-group-twice",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        _once(table.groups, key, \"group\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a table lists a group once",
+  "effect": "The same group passes twice in one table."
+ },
+ {
+  "id": "reg-group-unknown",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "            _check(gid in reg.groups, key, f\"unknown group {gid}\")\n",
+  "replace": "",
+  "rule": "The loader's rule: a table's groups are in the register",
+  "effect": "A group that the register lacks ends in a KeyError."
+ },
+ {
+  "id": "reg-wrong-source",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "            _check(matches, key, f\"wrong source for {gid}\")\n",
+  "replace": "            pass\n",
+  "rule": "The loader's rule: a table's groups come from its own source",
+  "effect": "A table with another source's group passes."
+ },
+ {
+  "id": "reg-unused-group",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    unused |= reg.groups.keys() - {g for t in tables for g in t.groups}\n",
+  "replace": "",
+  "rule": "The loader's rule: nothing in the register is unused",
+  "effect": "A group that no table uses passes."
+ },
+ {
+  "id": "reg-unused-choice",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    unused |= reg.choices.keys() - {\n        c for g in reg.groups.values() for c in g.choices\n    }\n",
+  "replace": "",
+  "rule": "The loader's rule: nothing in the register is unused",
+  "effect": "A choice that no group uses passes."
+ },
+ {
+  "id": "reg-unused-source",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "unused = reg.sources.keys() - {t.source for t in tables}",
+  "replace": "unused = set()",
+  "rule": "The loader's rule: nothing in the register is unused",
+  "effect": "A source that no table uses passes."
+ },
+ {
+  "id": "reg-own-hash",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    _check(\"sha256\" not in raw, \"register\", \"unexpected sha256\")\n",
+  "replace": "",
+  "rule": "The loader's rule: the file doesn't state its own hash",
+  "effect": "A sha256 field in the file is overwritten without an error."
+ },
+ {
+  "id": "reg-hash-trimmed",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "sha256(content).hexdigest()\n    register",
+  "replace": "sha256(content.strip()).hexdigest()\n    register",
+  "rule": "The loader's rule: the register's sha256 is the one of the file's exact bytes",
+  "effect": "The hash isn't the file's."
+ },
+ {
+  "id": "reg-not-text",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    except ValueError as exc:\n",
+  "replace": "    except json.JSONDecodeError as exc:\n",
+  "rule": "The loader's rule: a file that isn't JSON text is refused as a register error",
+  "effect": "Bytes that aren't UTF-8 end in a UnicodeDecodeError."
+ },
+ {
+  "id": "reg-not-object",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    _check(isinstance(raw, dict), \"register\", \"expected object\")\n",
+  "replace": "",
+  "rule": "The loader's rule: the register is an object",
+  "effect": "A list ends in a TypeError."
+ },
+ {
+  "id": "extract-spaces",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "return re.sub(\" +\", \" \", text)",
+  "replace": "return text",
+  "rule": "The extract check's rule: runs of spaces count as one",
+  "effect": "A quote that the extract prints with two spaces is refused."
+ },
+ {
+  "id": "extract-caption",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    if _spaces(data[\"caption\"]) != _spaces(table.caption):\n        return False\n",
+  "replace": "",
+  "rule": "The extract check's rule: the caption matches",
+  "effect": "The labels of another table pass."
+ },
+ {
+  "id": "extract-column-order",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "remaining = map(_spaces, columns)",
+  "replace": "remaining = list(map(_spaces, columns))",
+  "rule": "The extract check's rule: the columns stand in the source's order",
+  "effect": "Columns in another order pass."
+ },
+ {
+  "id": "extract-columns-skipped",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    if not all(_spaces(col.label) in remaining for col in table.columns):\n        return False\n",
+  "replace": "",
+  "rule": "The extract check's rule: each compared column is in the source",
+  "effect": "A column that the source lacks passes."
+ },
+ {
+  "id": "extract-year-block",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "_spaces(b[\"group\"]) == _spaces(table.period)\n",
+  "replace": "_spaces(b[\"group\"]) <= _spaces(table.period)\n",
+  "rule": "The extract check's rule: only the block of the table's year is compared",
+  "effect": "An extract with an earlier year's block is refused."
+ },
+ {
+  "id": "extract-one-group",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        if len(expected) != 1 or expected[0][0]:\n            return False\n",
+  "replace": "",
+  "rule": "The extract check's rule: a table whose blocks are years has one group, without a heading",
+  "effect": "A second group that the extract doesn't print passes."
+ },
+ {
+  "id": "extract-total-label",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "[table.total_label, *expected[0][1]]",
+  "replace": "expected[0][1]",
+  "rule": "The extract check's rule: the year's first label is its total",
+  "effect": "A good extract of Table 6 is refused."
+ },
+ {
+  "id": "extract-total-row",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "expected.insert(0, (table.total_label, []))",
+  "replace": "blocks = blocks[1:]",
+  "rule": "The extract check's rule: the total row carries the register's label",
+  "effect": "Table 19 passes with another total label."
+ },
+ {
+  "id": "extract-row-order",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "return normalized(actual) == normalized(expected)",
+  "replace": "return sorted(normalized(actual)) == sorted(normalized(expected))",
+  "rule": "The extract check's rule: the groups stand in the source's order",
+  "effect": "Groups in another order pass."
+ },
+ {
+  "id": "extract-headings-only",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "return normalized(actual) == normalized(expected)",
+  "replace": "return [h for h, _ in normalized(actual)] == [h for h, _ in normalized(expected)]",
+  "rule": "The extract check's rule: each group's labels match",
+  "effect": "A row label that the source doesn't print passes."
+ },
+ {
+  "id": "extract-extra-group",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "return normalized(actual) == normalized(expected)",
+  "replace": "return normalized(actual)[: len(expected)] == normalized(expected)",
+  "rule": "The extract check's rule: the source has no group that the register leaves out",
+  "effect": "An extra group in the source passes."
+ },
+ {
+  "id": "extract-source-crash",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    _check(source in register.sources, source, \"unknown source\")\n",
+  "replace": "",
+  "rule": "The extract check's rule: an unknown source is refused",
+  "effect": "An unknown source ends in a KeyError."
+ },
+ {
+  "id": "extract-hash",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "    _check(sha256(content).hexdigest() == digest, source, \"hash mismatch\")\n",
+  "replace": "",
+  "rule": "The extract check's rule: the bytes are the ones that were read",
+  "effect": "An altered extract passes."
+ },
+ {
+  "id": "extract-quote-line",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "lines[q.line - 1]",
+  "replace": "lines[q.line]",
+  "rule": "The extract check's rule: a quote is on the line that it names, counted from 1",
+  "effect": "Each quote is looked up a line too low."
+ },
+ {
+  "id": "extract-quote-anywhere",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "_spaces(q.text) in lines[q.line - 1]",
+  "replace": "_spaces(q.text) in body",
+  "rule": "The extract check's rule: a quote is on the line that it names",
+  "effect": "A quote passes that is on another line."
+ },
+ {
+  "id": "extract-unit",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "(\"statistic\", \"unit\", \"population\")",
+  "replace": "(\"statistic\", \"population\")",
+  "rule": "The extract check's rule: the statistic, the unit and the population are in the extract",
+  "effect": "A unit that the extract lacks passes."
+ },
+ {
+  "id": "extract-labels-ignored",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "                _check(valid, key, f\"labels differ on line {line}\")\n",
+  "replace": "",
+  "rule": "The extract check's rule: the labels match",
+  "effect": "Other labels pass."
+ },
+ {
+  "id": "extract-short",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        IndexError,\n",
+  "replace": "",
+  "rule": "The extract check's rule: an extract that can't be read is refused by the entry's name",
+  "effect": "An extract that ends too early ends in an IndexError."
+ },
+ {
+  "id": "extract-block-crash",
+  "file": "src/populace_dynamics/group_breakdowns/compared_tables.py",
+  "find": "        KeyError,\n",
+  "replace": "",
+  "rule": "The extract check's rule: an extract that can't be read is refused by the entry's name",
+  "effect": "A block without labels ends in a KeyError."
+ }
+]
