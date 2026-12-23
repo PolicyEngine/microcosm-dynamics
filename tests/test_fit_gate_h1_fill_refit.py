@@ -134,12 +134,15 @@ def donor_version(**changed: list[int]) -> donor.DonorVersion:
 
 
 def write_donor_folder(folder: Path, version: donor.DonorVersion) -> None:
-    """Write both versions and the record as the donor script does."""
+    """Write both versions and the record as the donor script does.
+
+    The record names the real input files, or the program would refuse it.
+    """
     folder.mkdir()
     donor.publish(
         folder,
         {EARLY: donor.through(version, 1988), FULL: version},
-        {DEMOGRAPHIC: "1" * 64, ANNUAL: "2" * 64},
+        donor.INPUT_SHA256,
         "c" * 40,
         donor.Progress(),
     )
@@ -842,6 +845,26 @@ def test_whole_folder_with_a_partial_name(case: Case, name: str) -> None:
     case.assert_refused(65)
 
 
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {DEMOGRAPHIC: "1" * 64},
+        {ANNUAL: "2" * 64},
+        {
+            DEMOGRAPHIC: donor.INPUT_SHA256[ANNUAL],
+            ANNUAL: donor.INPUT_SHA256[DEMOGRAPHIC],
+        },
+    ],
+    ids=["people", "earnings", "swapped"],
+)
+def test_donor_file_from_other_inputs(
+    case: Case, changed: dict[str, str]
+) -> None:
+    """Such as a donor file of invented people."""
+    case.edit_record(("input_sha256",), {**donor.INPUT_SHA256, **changed})
+    case.assert_refused(66)
+
+
 # --------------------------------------------------------------------------
 # Step 7: the version through 2006
 # --------------------------------------------------------------------------
@@ -1285,6 +1308,9 @@ def test_the_fills_equal_those_from_the_repositorys_matrix(
             repository=case.repository,
         )
     assert code == 0
+    # The program refuses a donor file of invented people by its inputs.
+    case.assert_refused(66)
+    case.edit_record(("input_sha256",), dict(donor.INPUT_SHA256))
 
     # The repository's readers come back for the invented files alone.
     with case.patch.context() as patch:

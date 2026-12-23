@@ -44,6 +44,7 @@ of the process:
 63   A version that the record names is missing or can't be read.
 64   A version has another SHA-256 than the record names.
 65   A name in the donor folder ends in ``.partial``.
+66   The record names other input files than the donor script reads.
 71   The version through 2006 can't be read, or not be made into a matrix.
 72   Its numbers of people and rows aren't the record's.
 73   Its ids don't rise from each person to the next.
@@ -102,6 +103,7 @@ class Exit(IntEnum):
     VERSION_MISSING = 63
     VERSION_CHANGED = 64
     PARTIAL_NAME = 65
+    OTHER_INPUTS = 66
     VERSION_UNREADABLE = 71
     OTHER_COUNTS = 72
     IDS_DO_NOT_RISE = 73
@@ -330,6 +332,9 @@ def read_donor_record(donor: ModuleType, donor_dir: Path) -> tuple[dict, str]:
             raise Stop(Exit.VERSION_CHANGED)
     if any(name.endswith(donor.PARTIAL) for name in os.listdir(donor_dir)):
         raise Stop(Exit.PARTIAL_NAME)
+    # A donor file of invented people passes every check but this one.
+    if record["input_sha256"] != dict(donor.INPUT_SHA256):
+        raise Stop(Exit.OTHER_INPUTS)
     return record, hashlib.sha256(content).hexdigest()
 
 
