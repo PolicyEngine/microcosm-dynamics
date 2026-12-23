@@ -1,0 +1,34 @@
+[tool.black]
+line-length = 79
+target-version = ['py310', 'py311', 'py312', 'py313']
+include = '\.pyi?$'
+
+[tool.ruff]
+line-length = 79
+target-version = "py310"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+]
+ignore = [
+    "E501",  # line too long (handled by black)
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = "test_*.py"
+python_classes = "Test*"
+python_functions = "test_*"
+markers = [
+    "unit: tests with no external data, artifact, or oracle dependency",
+    "artifact: tests that inspect committed artifacts or the sanctioned M6 truth-only identity seam",
+    "integration_psid: tests whose modules reference the PSID data root",
+    "reproduction_legacy: frozen Gate-2 candidate reproduction tests",
+    "oracle_policyengine: tests that need a policyengine-us checkout",
+]
