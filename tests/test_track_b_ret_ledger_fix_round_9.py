@@ -854,7 +854,7 @@ def test_a_living_workers_record_has_no_care_minimum():
         r.RecordKind.RETIREMENT,
         (
             _beneficiary("n", T.RIB, 1000, 1000, 0, {1}),
-            _beneficiary("w", T.WIDOW, 715, 1000, 0, {1}),
+            _beneficiary("w", T.SPOUSE, 715, 1000, 0, {1}),
             _beneficiary(*WORKING_CHILD),
         ),
     )

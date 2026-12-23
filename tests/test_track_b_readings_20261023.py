@@ -319,6 +319,8 @@ def test_a_note_may_open_with_any_listed_passage(text, listed):
     for gap in (" ", "\n\n"):
         with pytest.raises(AssertionError):
             _check_note(f"{text}{gap}C needs Max's judgment.", set(), listed)
+        with pytest.raises(AssertionError):
+            _check_note(f"C needs Max's judgment.{gap}{text}", set(), listed)
 
 
 def test_a_comment_can_use_a_marker_word_without_a_marker():
