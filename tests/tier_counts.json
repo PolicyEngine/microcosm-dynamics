@@ -153,7 +153,7 @@
     "tests/group_breakdowns/test_min_benefit_reproduction_psid.py": {"integration_psid": 1},
     "tests/group_breakdowns/test_registration.py": {"artifact": 35},
     "tests/group_breakdowns/test_registration_script.py": {"unit": 22},
-    "tests/group_breakdowns/test_source_groups.py": {"unit": 233},
+    "tests/group_breakdowns/test_source_groups.py": {"unit": 238},
     "tests/group_breakdowns/test_track_u_registered_script.py": {"artifact": 1},
     "tests/group_breakdowns/test_uniform_cut.py": {"artifact": 14},
     "tests/group_breakdowns/test_uniform_cut_properties.py": {"unit": 18},
