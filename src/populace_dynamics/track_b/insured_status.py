@@ -73,7 +73,7 @@ from __future__ import annotations
 
 import calendar
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from datetime import date, timedelta
 from enum import Enum
 from fractions import Fraction
@@ -109,6 +109,8 @@ from populace_dynamics.track_b.gross_benefits import (
 )
 
 VERSION = "track-b-insured-v1"
+# This module's own limit, not the law's: it keeps one record to seconds.
+_FARM_PLACEMENT_LIMIT = 256
 
 
 class EarningsProvenance(Enum):
@@ -196,6 +198,9 @@ class InsuredUnsupportedReason(Enum):
     HISTORICAL_SUBSEQUENT = "subsequent_special_before_1983_unsupported"
     SUBSEQUENT_LONG_PERIOD = "subsequent_special_long_period_unsupported"
     ASSIGNMENT_COMPLEXITY = "disability_boundary_assignments_unsupported"
+    FARM_QC_PLACEMENT = "agricultural_qc_placement_decides_result"
+    FARM_QC_LIMIT = "agricultural_qc_placements_past_limit"
+    FARM_QC_UNKNOWN_YEAR = "unknown_year_beside_movable_agricultural_qcs"
 
 
 @_sealed_refusal(InsuredUnsupportedReason)
@@ -3239,10 +3244,109 @@ def insured_status(
     unknown credits only for this proof; a possible declaration retains
     its original conversion refusal, including its reason and detail.
     No entry date, imputation, or pre-entry zero convention exists.
+    Agricultural QCs for 1955-77 that could occupy other quarters refuse
+    unless every lawful placement gives one result; no placement is chosen.
     """
     _validate_history(
         person, years, month, coverage_end_month, totalization_credits
     )
+    options = person, month, test, coverage_end_month, totalization_credits
+    farm = {
+        year: _farm_choices(year, row, person, month)
+        for year, row in sorted(years.items())
+        if row.agricultural_wages is not None and 1955 <= year <= 1977
+    }
+    count = prod(map(len, farm.values()))
+    if count == 1:
+        return _placed_status(years, *options)
+    if any(
+        row.provenance is EarningsProvenance.UNKNOWN for row in years.values()
+    ):
+        _refuse(
+            InsuredUnsupportedReason.FARM_QC_UNKNOWN_YEAR,
+            "Agricultural QCs can move and another year is UNKNOWN",
+        )
+    if count > _FARM_PLACEMENT_LIMIT:
+        _refuse(
+            InsuredUnsupportedReason.FARM_QC_LIMIT,
+            f"{count} placements of agricultural QCs; this module, not the "
+            f"law, stops at {_FARM_PLACEMENT_LIMIT}",
+        )
+    # The first placement is the Act's own, in the last quarters. SSA moves
+    # a QC only to meet a requirement, or to meet it earlier (404.141(c)(2)),
+    # so where every placement gives one result nothing moves.
+    first = None
+    for placed in product(*farm.values()):
+        try:
+            outcome = _placed_status(
+                {**years, **dict(zip(farm, placed, strict=True))}, *options
+            )
+        except (InvalidFamilyInput, InsuredConfigurationUnsupported) as error:
+            outcome = error
+        if first is None:
+            first = outcome
+        elif _reported(outcome) != _reported(first):
+            _refuse(
+                InsuredUnsupportedReason.FARM_QC_PLACEMENT,
+                "Lawful placements of agricultural QCs give different results",
+            )
+    if isinstance(first, Exception):
+        raise first
+    return first
+
+
+def _farm_choices(year, row, person, month):
+    """Each way to place a year's agricultural QCs, the Act's own first.
+
+    Act 213(a)(2)(B)(iv) assigns them to the last quarters that aren't
+    otherwise QCs. 404.146 bars a quarter not yet begun and one after death.
+    A quarter inside a prior disability period stays, because (d)(2) lets it
+    be a QC where the period isn't used, and ``_world`` drops it where it is.
+    """
+    fixed, flexible = _credits(year, row, False)
+    free = [
+        quarter
+        for quarter in _allowed_quarters(
+            year,
+            through_quarter=_qid(month),
+            death_quarter=(
+                _qid(person.death_date) if person.death_date else None
+            ),
+        )
+        if quarter not in fixed
+    ]
+    # In reverse, ``combinations`` starts with the last quarters.
+    return [
+        CoverageYear(
+            row.provenance,
+            convention_id=row.convention_id,
+            qc_quarters=tuple(
+                quarter in {*fixed, *moved}
+                for quarter in range(4 * year, 4 * year + 4)
+            ),
+        )
+        for moved in combinations(free[::-1], min(flexible, len(free)))
+    ]
+
+
+def _reported(outcome):
+    """All that an outcome reports, except which quarters hold the QCs."""
+    if isinstance(outcome, Exception):
+        return type(outcome), getattr(outcome, "reason", None), str(outcome)
+    return {
+        field.name: (
+            _reported(value) if isinstance(value, StatusDecision) else value
+        )
+        for field in fields(outcome)
+        for value in (getattr(outcome, field.name),)
+        if not field.name.endswith("assigned_quarters")
+    }
+
+
+def _placed_status(
+    years, person, month, test, coverage_end_month, totalization_credits
+):
+    """``insured_status`` for a validated history, as its QCs are placed."""
     lower, upper, deferred = {}, {}, {}
     for year, row in sorted(years.items()):
         try:
