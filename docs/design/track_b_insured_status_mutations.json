@@ -16791,9 +16791,11 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_an_impossible_current_period_stays_an_input_error[annual-1966]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_impossible_current_period_stays_an_input_error[annual-known]",
         "tests/test_track_b_insured_status_b1_placement.py::test_each_1966_completion_stays_an_input_error",
+        "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_and_an_unknown_later_year_keep_the_row",
+        "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[exit]",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[flag_deemed_fully_insured]",
-        "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[flag_earned_basis]",
-        "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[flag_simplified_pre1951]"
+        "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[flag_transitional_insured]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[plain]"
       ]
     },
     {
@@ -16809,7 +16811,10 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_an_impossible_current_period_stays_an_input_error[annual-1966]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_impossible_current_period_stays_an_input_error[annual-known]",
         "tests/test_track_b_insured_status_b1_placement.py::test_each_1966_completion_stays_an_input_error",
-        "tests/test_track_b_insured_status_b1_placement.py::test_two_qcs_in_q1_and_q4_begin_both_priors_so_the_error_stands[exit]"
+        "tests/test_track_b_insured_status_b1_placement.py::test_the_annual_record_errs_only_where_a_fixed_placement_does[exit-2]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_the_annual_record_errs_only_where_a_fixed_placement_does[plain-2]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_two_qcs_in_q1_and_q4_begin_both_priors_so_the_error_stands[exit]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_two_qcs_in_q1_and_q4_begin_both_priors_so_the_error_stands[plain]"
       ]
     },
     {
@@ -16851,7 +16856,6 @@
       ],
       "exit_code": 2,
       "failing_test_nodes": [
-        "tests/test_track_b_insured_status_b1_placement.py::test_one_placement_must_work_across_deferred_bounds",
         "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[exit]",
         "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[flag_deemed_fully_insured]",
         "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[flag_earned_basis]"
@@ -16867,10 +16871,12 @@
       ],
       "exit_code": 2,
       "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_and_an_unknown_later_year_keep_the_row",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[exit]",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[flag_deemed_fully_insured]",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[flag_earned_basis]",
-        "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[flag_simplified_pre1951]"
+        "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[flag_transitional_insured]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[plain]"
       ]
     },
     {
@@ -16928,7 +16934,8 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_an_input_error_holds_on_annual_pay_completions[1966]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_year_before_the_last_start_decides_the_joint_placement",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_early_year_keeps_the_joint_unknown_refusal",
-        "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_through_1960_decides_the_joint_placement"
+        "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_through_1960_decides_the_joint_placement",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_status_and_input_error_hold_on_every_completion"
       ]
     },
     {
@@ -16958,7 +16965,10 @@
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_a_later_agricultural_year_is_fixed_in_the_joint_search[exit]",
         "tests/test_track_b_insured_status_b1_placement.py::test_a_later_agricultural_year_is_fixed_in_the_joint_search[flag_deemed_fully_insured]",
-        "tests/test_track_b_insured_status_b1_placement.py::test_a_later_agricultural_year_is_fixed_in_the_joint_search[flag_earned_basis]"
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_later_agricultural_year_is_fixed_in_the_joint_search[flag_earned_basis]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_later_agricultural_year_is_fixed_in_the_joint_search[plain]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_each_year_through_1960_is_fixed_in_the_joint_search[1956]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_each_year_through_1960_is_fixed_in_the_joint_search[1958]"
       ]
     },
     {
@@ -17102,6 +17112,7 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_record_s_search_is_its_completions_searches[unknown1-False]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_open_record_s_search_is_its_completions_searches[unknown1-True]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_keeps_a_row_that_three_counts_keep",
+        "tests/test_track_b_insured_status_b1_placement.py::test_past_the_limit_the_declaration_names_the_conflict",
         "tests/test_track_b_insured_status_b1_placement.py::test_the_joint_search_reaches_filling_4096"
       ]
     },
@@ -17144,7 +17155,8 @@
       ],
       "exit_code": 1,
       "failing_test_nodes": [
-        "tests/test_track_b_insured_status_b1_placement.py::test_a_joint_placement_can_depend_on_the_reading_of_b1"
+        "tests/test_track_b_insured_status_b1_placement.py::test_a_joint_placement_can_depend_on_the_reading_of_b1",
+        "tests/test_track_b_insured_status_b1_placement.py::test_past_the_limit_the_declaration_names_the_conflict"
       ]
     },
     {
@@ -17155,10 +17167,11 @@
           "after": "            if error.reason is InsuredUnsupportedReason.DISABILITY_BEFORE_1956:\n                return True\n            return error.reason, error.detail\n"
         }
       ],
-      "exit_code": 1,
+      "exit_code": 2,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_a_joint_placement_can_depend_on_the_reading_of_b1",
-        "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_through_1960_decides_the_joint_placement"
+        "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_through_1960_decides_the_joint_placement",
+        "tests/test_track_b_insured_status_b1_placement.py::test_past_the_limit_the_declaration_names_the_conflict"
       ]
     },
     {
@@ -17169,9 +17182,10 @@
           "after": ""
         }
       ],
-      "exit_code": 1,
+      "exit_code": 2,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_a_joint_placement_can_depend_on_the_reading_of_b1",
+        "tests/test_track_b_insured_status_b1_placement.py::test_past_the_limit_the_declaration_names_the_conflict",
         "tests/test_track_b_insured_status_completion_agreement.py::test_a_disputed_start_is_not_an_unbegun_prior"
       ]
     },
@@ -17187,6 +17201,7 @@
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_a_joint_placement_can_depend_on_the_reading_of_b1",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_unknown_year_through_1960_decides_the_joint_placement",
+        "tests/test_track_b_insured_status_b1_placement.py::test_past_the_limit_the_declaration_names_the_conflict",
         "tests/test_track_b_insured_status_completion_agreement.py::test_a_disputed_start_is_not_an_unbegun_prior"
       ]
     },
@@ -17200,6 +17215,7 @@
       ],
       "exit_code": 1,
       "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_an_uncaptured_qc_amount_keeps_the_row",
         "tests/test_track_b_insured_status_b1_placement.py::test_one_placement_must_work_across_deferred_bounds"
       ]
     },
@@ -17213,6 +17229,7 @@
       ],
       "exit_code": 1,
       "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_an_uncaptured_qc_amount_keeps_the_row",
         "tests/test_track_b_insured_status_b1_placement.py::test_one_placement_must_work_across_deferred_bounds"
       ]
     },
@@ -17283,6 +17300,8 @@
         "tests/test_track_b_insured_status_b1_placement.py::test_an_impossible_current_period_stays_an_input_error[annual-1966]",
         "tests/test_track_b_insured_status_b1_placement.py::test_an_impossible_current_period_stays_an_input_error[annual-known]",
         "tests/test_track_b_insured_status_b1_placement.py::test_each_1966_completion_stays_an_input_error",
+        "tests/test_track_b_insured_status_b1_placement.py::test_the_annual_record_errs_only_where_a_fixed_placement_does[flag_deemed_fully_insured-2]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_the_annual_record_errs_only_where_a_fixed_placement_does[flag_earned_basis-2]",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_qcs_in_q1_and_q4_begin_both_priors_so_the_error_stands[exit]",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_qcs_in_q1_and_q4_begin_both_priors_so_the_error_stands[flag_deemed_fully_insured]",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_qcs_in_q1_and_q4_begin_both_priors_so_the_error_stands[flag_earned_basis]"
@@ -17307,6 +17326,7 @@
       "exit_code": 2,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_unknown_establishment_needs_the_prior_on_lower_credits",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_an_insured_first_quarter_beats_a_disputed_fourth_quarter",
         "tests/test_track_b_insured_status_completion_agreement.py::test_how_placements_settle_a_declaration[root2-placed2-expected2]",
         "tests/test_track_b_insured_status_completion_agreement.py::test_status_and_input_error_hold_on_every_completion"
       ]
@@ -17321,6 +17341,8 @@
       ],
       "exit_code": 2,
       "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_facts_that_the_two_bounds_miss_need_the_search[onset before 1956, insured in 1967]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_facts_that_the_two_bounds_miss_need_the_search[onset before 1956]",
         "tests/test_track_b_insured_status_completion_agreement.py::test_how_placements_settle_a_declaration[root6-placed6-expected6]",
         "tests/test_track_b_insured_status_completion_agreement.py::test_how_placements_settle_a_declaration[root7-placed7-expected7]",
         "tests/test_track_b_insured_status_completion_agreement.py::test_how_placements_settle_a_declaration[root8-placed8-expected8]"
@@ -17433,130 +17455,6 @@
       ]
     },
     {
-      "name": "shortcut_skips_the_joint_windows",
-      "changes": [
-        {
-          "before": "    return test is InsuredTest.DISABILITY or _one_placement_meets_both(\n        years,\n        person,\n        month,\n        test,\n        coverage_end_month,\n        totalization_credits,\n    )",
-          "after": "    return test is InsuredTest.DISABILITY"
-        }
-      ],
-      "exit_code": 1,
-      "failing_test_nodes": [
-        "tests/test_track_b_insured_status_completion_agreement.py::test_two_farm_qcs_can_meet_both_recent_windows"
-      ]
-    },
-    {
-      "name": "shortcut_drops_the_early_onset_condition",
-      "changes": [
-        {
-          "before": "        and person.disability_onset.year < 1956\n        or any(",
-          "after": "        and person.disability_onset.year < 0\n        or any("
-        }
-      ],
-      "exit_code": 0,
-      "failing_test_nodes": []
-    },
-    {
-      "name": "shortcut_drops_the_pre1951_condition",
-      "changes": [
-        {
-          "before": "            if year < 1951\n        )\n    ):\n        return False\n    return test is",
-          "after": "            if year < 0\n        )\n    ):\n        return False\n    return test is"
-        }
-      ],
-      "exit_code": 0,
-      "failing_test_nodes": []
-    },
-    {
-      "name": "shortcut_drops_the_unknown_priors_condition",
-      "changes": [
-        {
-          "before": "        person.prior_disability_periods_provenance\n        is EarningsProvenance.UNKNOWN\n        or _current_period_establishment_unknown(person)\n        or person.disability_onset is not None",
-          "after": "        _current_period_establishment_unknown(person)\n        or person.disability_onset is not None"
-        }
-      ],
-      "exit_code": 1,
-      "failing_test_nodes": [
-        "tests/test_track_b_insured_status_completion_agreement.py::test_an_unknown_period_needs_every_completion[prior periods]"
-      ]
-    },
-    {
-      "name": "shortcut_drops_the_unknown_period_condition",
-      "changes": [
-        {
-          "before": "        or _current_period_establishment_unknown(person)\n        or person.disability_onset is not None",
-          "after": "        or person.disability_onset is not None"
-        }
-      ],
-      "exit_code": 1,
-      "failing_test_nodes": [
-        "tests/test_track_b_insured_status_completion_agreement.py::test_an_unknown_period_needs_every_completion[current period, met]",
-        "tests/test_track_b_insured_status_completion_agreement.py::test_an_unknown_period_needs_every_completion[current period, not met]"
-      ]
-    },
-    {
-      "name": "shortcut_drops_the_established_period_condition",
-      "changes": [
-        {
-          "before": "        person.prior_disability_periods\n        or person.current_disability_period_established\n        or person.conditions",
-          "after": "        person.prior_disability_periods\n        or person.conditions"
-        }
-      ],
-      "exit_code": 0,
-      "failing_test_nodes": []
-    },
-    {
-      "name": "shortcut_drops_the_section_211_condition",
-      "changes": [
-        {
-          "before": "        or totalization_credits\n        or person.sspa211_applies is not False\n    ):\n        return False\n    if test in",
-          "after": "        or totalization_credits\n    ):\n        return False\n    if test in"
-        }
-      ],
-      "exit_code": 0,
-      "failing_test_nodes": []
-    },
-    {
-      "name": "joint_windows_unchecked",
-      "changes": [
-        {
-          "before": "    if not edges or not recent(years):\n",
-          "after": "    if True:\n"
-        }
-      ],
-      "exit_code": 1,
-      "failing_test_nodes": [
-        "tests/test_track_b_insured_status_completion_agreement.py::test_one_farm_qc_cannot_meet_both_recent_windows",
-        "tests/test_track_b_insured_status_completion_agreement.py::test_the_end_of_the_13_quarter_window_can_divide_a_farm_year"
-      ]
-    },
-    {
-      "name": "joint_windows_end_edge_only",
-      "changes": [
-        {
-          "before": "for q in (end - 12, end)",
-          "after": "for q in (end,)"
-        }
-      ],
-      "exit_code": 1,
-      "failing_test_nodes": [
-        "tests/test_track_b_insured_status_completion_agreement.py::test_one_farm_qc_cannot_meet_both_recent_windows"
-      ]
-    },
-    {
-      "name": "joint_windows_start_edge_only",
-      "changes": [
-        {
-          "before": "for q in (end - 12, end)",
-          "after": "for q in (end - 12,)"
-        }
-      ],
-      "exit_code": 1,
-      "failing_test_nodes": [
-        "tests/test_track_b_insured_status_completion_agreement.py::test_the_end_of_the_13_quarter_window_can_divide_a_farm_year"
-      ]
-    },
-    {
       "name": "joint_search_any_refusal_is_unbegun",
       "changes": [
         {
@@ -17564,9 +17462,10 @@
           "after": "            return False\n        return True\n\n    tried = 0"
         }
       ],
-      "exit_code": 1,
+      "exit_code": 2,
       "failing_test_nodes": [
         "tests/test_track_b_insured_status_b1_placement.py::test_a_joint_placement_can_depend_on_the_reading_of_b1",
+        "tests/test_track_b_insured_status_b1_placement.py::test_past_the_limit_the_declaration_names_the_conflict",
         "tests/test_track_b_insured_status_completion_agreement.py::test_a_disputed_start_is_not_an_unbegun_prior"
       ]
     },
@@ -17593,33 +17492,247 @@
       ],
       "exit_code": 2,
       "failing_test_nodes": [
+        "tests/test_track_b_insured_status_b1_placement.py::test_the_third_prior_can_decide_the_joint_placement[exit]",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[exit]",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[flag_deemed_fully_insured]",
         "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[flag_earned_basis]",
-        "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[flag_simplified_pre1951]"
+        "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[flag_transitional_insured]",
+        "tests/test_track_b_insured_status_b1_placement.py::test_two_priors_one_qc_keep_the_row[plain]"
       ]
     },
     {
-      "name": "joint_windows_try_one_choice_only",
+      "name": "shortcut_drops_the_early_onset_condition",
       "changes": [
         {
-          "before": "    return prod(map(len, choices)) <= 4096 and any(",
-          "after": "    return prod(map(len, choices)) <= 1 and any("
+          "before": "        and person.disability_onset.year < 1956\n        or any(",
+          "after": "        and person.disability_onset.year < 0\n        or any("
         }
       ],
       "exit_code": 1,
       "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_facts_that_the_two_bounds_miss_need_the_search[onset before 1956, insured in 1967]"
+      ]
+    },
+    {
+      "name": "shortcut_drops_the_pre1951_condition",
+      "changes": [
+        {
+          "before": "            for year, row in years.items()\n            if year < 1951\n        )\n    )",
+          "after": "            for year, row in years.items()\n            if year < 0\n        )\n    )"
+        }
+      ],
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_facts_that_the_two_bounds_miss_need_the_search[quarterly wages before 1951]"
+      ]
+    },
+    {
+      "name": "shortcut_drops_the_unknown_priors_condition",
+      "changes": [
+        {
+          "before": "    unknown_history = (\n        person.prior_disability_periods_provenance\n        is EarningsProvenance.UNKNOWN\n        or _current",
+          "after": "    unknown_history = (\n        False\n        or _current"
+        }
+      ],
+      "exit_code": 2,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_a_credit_can_switch_the_event_currently_insured_rests_on[section 211 settled by an old number]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_a_credit_can_switch_the_event_currently_insured_rests_on[unknown priors]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_an_unknown_period_needs_every_completion[prior periods]"
+      ]
+    },
+    {
+      "name": "shortcut_drops_the_unknown_period_condition",
+      "changes": [
+        {
+          "before": "        is EarningsProvenance.UNKNOWN\n        or _current_period_establishment_unknown(person)\n    )\n    if test is InsuredTest.FULLY",
+          "after": "        is EarningsProvenance.UNKNOWN\n    )\n    if test is InsuredTest.FULLY"
+        }
+      ],
+      "exit_code": 2,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_a_credit_can_switch_the_event_currently_insured_rests_on[unknown current period]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_an_unknown_period_needs_every_completion[current period, met]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_an_unknown_period_needs_every_completion[current period, not met]"
+      ]
+    },
+    {
+      "name": "shortcut_drops_the_established_period_condition",
+      "changes": [
+        {
+          "before": "        person.prior_disability_periods\n        or person.current_disability_period_established\n        or person.conditions",
+          "after": "        person.prior_disability_periods\n        or person.conditions"
+        }
+      ],
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_facts_that_the_two_bounds_miss_need_the_search[established period]"
+      ]
+    },
+    {
+      "name": "shortcut_ignores_the_choice_of_event",
+      "changes": [
+        {
+          "before": "        return not unknown_history or len(_events(person, month, test)) == 1",
+          "after": "        return True"
+        }
+      ],
+      "exit_code": 2,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_a_credit_can_switch_the_event_currently_insured_rests_on[section 211 settled by an old number]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_a_credit_can_switch_the_event_currently_insured_rests_on[unknown current period]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_a_credit_can_switch_the_event_currently_insured_rests_on[unknown priors]"
+      ]
+    },
+    {
+      "name": "whole_shortcut_returns_the_declaration",
+      "changes": [
+        {
+          "before": "            if _qualifying(placed) == _qualifying(outcome):\n                return placed",
+          "after": "            if _qualifying(placed) == _qualifying(outcome):\n                return outcome"
+        }
+      ],
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_two_farm_qcs_are_counted_in_one_placement",
         "tests/test_track_b_insured_status_completion_agreement.py::test_two_farm_qcs_can_meet_both_recent_windows"
+      ]
+    },
+    {
+      "name": "whole_shortcut_ignores_the_date",
+      "changes": [
+        {
+          "before": "            if _qualifying(placed) == _qualifying(outcome):\n                return placed",
+          "after": "            if True:\n                return placed"
+        }
+      ],
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_one_placement_gives_the_date_and_the_date_last_insured"
+      ]
+    },
+    {
+      "name": "whole_shortcut_ignores_the_answers",
+      "changes": [
+        {
+          "before": "        if _signature(placed) == _signature(outcome):\n            if _q",
+          "after": "        if True:\n            if _q"
+        }
+      ],
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_the_end_of_the_13_quarter_window_can_divide_a_farm_year"
+      ]
+    },
+    {
+      "name": "whole_search_returns_the_declaration",
+      "changes": [
+        {
+          "before": "    return min(favorable.values(), key=_qualifying)",
+          "after": "    return outcome"
+        }
+      ],
+      "exit_code": 2,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_a_late_farm_qc_wins_when_every_placement_begins_the_prior[False]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_a_late_farm_qc_wins_when_every_placement_begins_the_prior[True]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_two_farm_qcs_can_begin_the_prior_and_insure_the_worker"
+      ]
+    },
+    {
+      "name": "whole_search_ignores_the_date",
+      "changes": [
+        {
+          "before": "    return min(favorable.values(), key=_qualifying)",
+          "after": "    return next(iter(favorable.values()))"
+        }
+      ],
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_one_placement_gives_the_date_and_the_date_last_insured"
+      ]
+    },
+    {
+      "name": "whole_search_takes_a_losing_placement",
+      "changes": [
+        {
+          "before": "                if _signature(out) == best\n",
+          "after": "                if not isinstance(out, Exception)\n"
+        }
+      ],
+      "exit_code": 2,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_the_end_of_the_13_quarter_window_can_divide_a_farm_year",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_the_reported_placement_serves_every_completion[Q1 loses one completion]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_the_reported_placement_serves_every_completion[none serves them all]"
+      ]
+    },
+    {
+      "name": "whole_search_keeps_one_completion_s_placement",
+      "changes": [
+        {
+          "before": "                if favorable is None or key in favorable",
+          "after": "                if True"
+        }
+      ],
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_the_reported_placement_serves_every_completion[Q1 loses one completion]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_the_reported_placement_serves_every_completion[none serves them all]"
+      ]
+    },
+    {
+      "name": "whole_search_skips_the_open_record",
+      "changes": [
+        {
+          "before": "            == _signature(outcome)\n        }",
+          "after": "            is not None\n        }"
+        }
+      ],
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_the_reported_placement_serves_every_completion[Q1 loses the open record]"
+      ]
+    },
+    {
+      "name": "whole_starts_with_the_first_quarters",
+      "changes": [
+        {
+          "before": "            key=lambda c: c[::-1],\n            reverse=True,",
+          "after": "            key=lambda c: c[::-1],"
+        }
+      ],
+      "exit_code": 2,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_direct_flags_after_the_query_are_errors_not_disputes[1970]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_direct_flags_after_the_query_are_errors_not_disputes[1974]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_ordinary_bounds_match_fixed_declarations[farm]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_status_and_input_error_hold_on_every_completion",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_two_farm_qcs_can_begin_the_prior_and_insure_the_worker"
+      ]
+    },
+    {
+      "name": "whole_drops_the_convention",
+      "changes": [
+        {
+          "before": "        _fixed_year(y, c, row.provenance, row.convention_id)",
+          "after": "        _fixed_year(y, c, EarningsProvenance.OBSERVED)"
+        }
+      ],
+      "exit_code": 1,
+      "failing_test_nodes": [
+        "tests/test_track_b_insured_status_completion_agreement.py::test_a_convention_year_keeps_its_id_when_its_qcs_are_placed[False]",
+        "tests/test_track_b_insured_status_completion_agreement.py::test_a_convention_year_keeps_its_id_when_its_qcs_are_placed[True]"
       ]
     }
   ],
-  "b1_placement_note": "All 62 ran at the final source against both test modules, and 58 failed at least one test. The four with exit_code 0 survive; the design note, under \"The shortcut's other conditions\", says why the rule keeps those conditions.",
+  "b1_placement_note": "All 67 ran at the final source against both test modules, and each failed at least one test.",
   "b1_placement_test_sha256": {
-    "tests/test_track_b_insured_status_b1_placement.py": "f40605d2e349a43f956cccf44d38a86f7f07da4c2018f46ab6de4b9527865abd",
-    "tests/test_track_b_insured_status_completion_agreement.py": "6528333b3549f418d5d141dd74a1b5438609d2c42fd7f0670e47ef88097a38f2"
+    "tests/test_track_b_insured_status_b1_placement.py": "97efadd3204ab9681a7dc79f0e929490d2f868f020debcd3acba52ec8bf72ca6",
+    "tests/test_track_b_insured_status_completion_agreement.py": "61eaf5e7889fb02e26fcfdb43440212d02091c3e735eebef45e8a81de772f428"
   },
-  "b1_placement_replay": "For each record, replace the one occurrence of each change's before with its after in insured_status.py, then run python -m pytest on both modules named in b1_placement_test_sha256. An exit_code of 1 or 2 means that a test failed; 2 means that the run stopped early, so failing_test_nodes can be partial. GitHub Actions run 51179780145 ran them on temporary files.",
-  "b1_placement_final_source_sha256": "8dd61b5b9e6a95130600bf49bb17f880f213ff258ba46a39b783f96b79034d29",
+  "b1_placement_replay": "For each record, replace the one occurrence of each change's before with its after in insured_status.py, then run python -m pytest on both modules named in b1_placement_test_sha256. An exit_code of 1 or 2 means that a test failed; 2 means that the run stopped early, so failing_test_nodes can be partial. GitHub Actions run 51250188360 ran them on temporary files.",
+  "b1_placement_final_source_sha256": "72a9966e728fbf2a241b2e53b69ec29ce4276befd434cbd8048d1b9883ebef1c",
   "round_25_mutations": [
     {
       "changes": [

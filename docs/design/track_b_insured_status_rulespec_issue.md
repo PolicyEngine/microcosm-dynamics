@@ -149,9 +149,11 @@ move the DLI earlier. With one more QC, a current period can rest on
 404.130(b) in place of 404.130(c) alone, or start earlier, and then both can
 move. For example, a woman born in February 1926, with an established period
 of disability from a January 1963 onset through December 1967 and QCs only
-from 1958Q2 through 1962Q4 and in 1963Q2, meets 20 of 40 from 1963Q2, with a
-DLI of 1972-09-30. With a 1954Q1 QC added, her period starts in 1963Q1 and her
-DLI falls to 1968-12-31. The same move can end a status. With QCs only from
+from 1958Q2 through 1962Q4 and in 1963Q2, meets 20 of 40 from 1963Q2. On a
+January 1968 query with a December 1967 coverage exit, her DLI is 1972-09-30.
+With a 1954Q1 QC added, her period starts in 1963Q1 and that DLI falls to
+1968-12-31. Without the exit, both are censored at 1968-03-31, the end of the
+query's quarter. The same move can end a status. With QCs only from
 1955Q1 through 1958Q2, from 1961Q1 through 1962Q1 and in 1963Q2, her period
 starts in 1963Q2 and she is currently insured on 1968-01-01, with 6 QCs of
 13. With a 1954Q1 QC added, her period starts in 1963Q1, 1963Q2 becomes an

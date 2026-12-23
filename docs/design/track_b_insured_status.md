@@ -3842,7 +3842,10 @@ the input error
   completion. Credits after the start year move neither the prior's
   first-quarter tests nor B.1's counts and only add to a later 20 of 40, so it
   reads upper credits for those years
-  (`test_years_after_a_pre1956_start_count_at_their_upper_credits`). B.1 covers
+  (`test_years_after_a_pre1956_start_count_at_their_upper_credits`). Since the
+  audit of `ecbee31e` below, UNKNOWN years after the start also count toward
+  the search limit, so that test now expects a refusal at the limit, where it
+  expected an input error. B.1 covers
   no period that begins before July 1952, so for a prior from January 1952 it
   reads lower credits (`test_a_prior_before_july_1952_rests_on_lower_credits`).
 - Where a fully-route flag carries the prior on a completion, the record lacks
@@ -4018,8 +4021,12 @@ Under RS 00301.480, a listed prior can begin in a quarter by whose end the
 worker had 20 QCs (A(b)), where every counted quarter from 1951Q1 up to it is
 a QC and at least six are (A(c)). SSA leaves an earlier listed prior's
 interior out of that count (RS 00301.132 B.2). Under B.1, such a start falls
-from July 1, 1952 through December 31, 1955. RS 00301.480 A opens the route
-only to a worker without 20 of 40 "in any quarter before 10/60". Read
+from July 1, 1952 through December 31, 1955. The rule holds no filing date, so
+it assumes two filing facts: that the worker applied in or after September 1960
+(A), and that B.2's bar on some applications filed from July 3, 1962 through
+November 1964 doesn't apply. RS 00301.480 A opens the route only to a worker
+without 20 of 40 "in any quarter before 10/60". That test has two readings, and
+both are this rule's interpretations. Read
 literally, that covers every quarter from the start through September 1960.
 Read with the section's "though under a disability", it can stop at the
 prior's last covered quarter. `_prior_basis` takes this branch where no
@@ -4070,9 +4077,11 @@ CURRENTLY first and refuses by `unknown_earnings_years_decide_status`.
 The refusal also takes in records that a coherent placement would settle. For
 example, with three 1940 QCs and $200 of 1955 agricultural pay, a QC in 1955Q1
 begins the prior and a second one in 1955Q4 reaches 20 of 40, so the worker is
-disability insured, and the rule refuses the record. Settling such records
-needs a search over the placements that begin the prior, run jointly with
-every later result; issue #612 tracks it.
+disability insured, and the rule refuses the record. The search described
+under "One farm placement decides the record" now tries all six pairs and finds
+that one, but the declaration's own refusal still stands (step 5 there). A
+wider search wouldn't change that, so settling such a record means dropping the
+refusal once a placement settles it; issue #612 tracks it.
 
 ### An impossible current period stays an input error
 
@@ -4091,8 +4100,9 @@ A returned status may rest on any placement, so it needs the prior on every
 one. An impossibility the rule proved on every placement holds on those that
 begin the prior, so the support checks now ask only for some placement that
 begins it (`every_placement=False`). The rule raises the input error on that
-record again, with 1966 observed or UNKNOWN and on each of 1966's 16
-completions. With two 1940 QCs, no placement begins the prior, and the rule
+record again, with 1966 observed or UNKNOWN and on each of the 21 ways to
+complete 1966: 16 sets of fixed quarters and five amounts of annual pay. With
+two 1940 QCs, no placement begins the prior, and the rule
 still refuses by name. `_flag_carries_prior` asks the same. It runs only after
 `_prior_basis` has refused on the same B.1 counts, so its answer doesn't change
 today.
@@ -4127,8 +4137,12 @@ each case the row keeps its weight. Two qualifications came in round 6, below:
 a filling that only a disputed reading of RS 00301.480 B.1 lets begin every
 prior counts as neither a placement nor a failure, and a year with deferred
 bounds takes one placement across them. With $200 of 1955 pay, a QC in 1955Q1
-and one in 1955Q4 begin both priors, and the input error stands. One prior
-needs no more than its own checks, so the round 1 record keeps its input error.
+and one in 1955Q4 begin both priors, and the input error stands. One prior gets
+only its own checks, so the round 1 record keeps its input error. One case of
+that is unproved. A lone special prior after 1977 can need its own year's QC in
+different quarters on the two deferred bounds, and the rule doesn't ask for one
+placement that serves both, as on master. On the one such record tried, each
+completed count raises the input error too.
 
 ### UNKNOWN earnings and a prior only some placements begin
 
@@ -4249,9 +4263,11 @@ raised the input error
 The third is round 2's ordinary pair with QCs fixed in 1960Q1 and Q4 and 1966
 through 1969 UNKNOWN. Those QCs begin both priors, and no completion can
 insure the current period, so every completion errs, as master did. The open
-years have 65,536 possible completions, and `_completions` counts them and
-refuses before it builds one. With $200 of 1960 pay in place of the fixed QCs
-and 1966 through 1968 UNKNOWN, the 4,096 possible completions fit that cap, and
+years have 65,536 possible sets of fixed quarters, 16 a year, and
+`_completions` counts them and refuses before it builds one. (The later search
+over whole records also counts annual pay, so there each such year has 21
+completions.) With $200 of 1960 pay in place of the fixed QCs
+and 1966 through 1968 UNKNOWN, the 4,096 possible sets fit that cap, and
 the search passes 4,096 fillings before it reaches the last. Both records
 refuse by name and keep their rows, and the detail names the cap: "needs more
 than 4096 completions", or fillings
@@ -4356,12 +4372,13 @@ refusal.
 
 The property predates it and allowed only
 `disability_boundary_assignments_unsupported`. It now allows the long-period
-refusal where the first insured quarter comes before 31, some placement leaves
-that quarter without 20 of 40, and the query falls at 31 or later, more than 40
-quarters after age 21. Since round 6 it also needs the two readings to differ:
-some ending of the period, or its disregard, and some placement must meet half
-the elapsed quarters and miss 20 of the last 40 (`_long_period_split`). With 16
-lifetime QCs none does, and the property now fails a refusal injected there
+refusal where the first insured quarter comes before 31, some placement by the
+query leaves that quarter without 20 of 40, and the query falls at 31 or later,
+more than 40 quarters after age 21. Since round 6 it also needs the two
+readings to differ: some ending of the period, or its disregard, and some
+placement must meet half the elapsed quarters and miss 20 of the last 40
+(`_long_period_split`). With 16 lifetime QCs none does, and the property now
+fails a refusal injected there
 (`test_sixteen_lifetime_qcs_cannot_split_the_long_period_readings`). Round 4's
 version read the onset's age instead of the first insured quarter's and didn't
 ask about 20 of 40, so it would have accepted the refusal from a worker first
@@ -4440,86 +4457,154 @@ side of the line above and gaps in the tests.
 ### One farm placement decides the record
 
 The sections above ask whether a placement begins the listed priors. The rest
-of the rule still chose a farm QC's quarter separately for each test, so a
-record could draw a status that no single assignment gives. SSA assigns each
-QC to one quarter. For 1955 through 1977 it moves agricultural QCs only where
-that lets the worker meet a requirement (404.141(c)(2); RS 00301.325 A). A
-placement that leaves an established period without its start can't be the one
-SSA made.
+of the rule still chose a farm QC's quarter separately for each test and date,
+so a record could draw a status, a count or a date that no single assignment
+gives.
 
-`insured_status` now fixes each year of agricultural pay from 1955 through
-1977 in every quarter set the year allows and decides each fixed record
+**What SSA's rules say.** SSA assigns each QC to one quarter. For 1955 through
+1977 it first puts a year's agricultural QCs in the last quarters that can hold
+them (RS 00301.320 A). It moves them where that lets the worker meet an
+insured-status, computation or period-of-disability requirement
+(404.141(c)(2)), and RS 00301.325 A does so to give disability insured status
+"at an earlier date".
+
+**What the rule adds.** The sources don't say how one assignment serves several
+tests. The Act moves QCs "for purposes only of determining compliance with such
+requirements", which could allow a different one for each. The rule asks one
+placement to serve the whole result, so it can refuse a record that SSA would
+decide test by test, and never reports a combination no placement gives. That
+choice and each step below are this rule's, not SSA's.
+
+`insured_status` fixes each year of agricultural pay from 1955 through 1977 in
+every quarter set the year allows and decides each fixed record
 (`_placed_outcomes`). `_placement_outcome` combines those answers with the
 declaration's own:
 
 1. It drops a placement that leaves a listed prior unbegun, and one that
    raises `InvalidFamilyInput`, since each contradicts a declared fact.
-   Dropping them is an inference from the two sources above. Neither says it.
-2. The best status is the one that is insured on every requested test that any
-   remaining placement meets. One placement has to attain it.
+2. The best status is insured on every requested test that any remaining
+   placement meets. One placement has to attain it.
 3. If a remaining placement draws a refusal (a disputed reading, a cap or
    another reason), the best status stands only where every requested test is
    insured, because nothing can then beat it. Otherwise the rule gives that
    refusal, disputed readings first.
-4. If placements split with no best status, the rule refuses by
+4. If placements split with no best status, or if the declaration's answer
+   isn't the best one, the rule refuses by
    `disability_boundary_assignments_unsupported`. If none gives a status and
-   one errs, the record is an input error.
-5. The declaration's own refusals keep their precedence, and a status or error
-   is returned only where the declaration gives the same one. So every answer
-   is the declaration's own or a named refusal that keeps the row.
+   one errs, the record is an input error where the declaration errs too.
+5. The declaration can veto the search. Its own refusals stand, whatever the
+   placements say, with one exception: where it refuses because no placement
+   begins every listed prior, and some placement only disputes a prior, the
+   dispute is the reason given.
+6. The status reported is one winning placement's own result, with its counts,
+   dates and assigned quarters. Where several win, it's the one that first
+   insures a disability earliest, and then the one with its QCs in the last
+   quarters. The other two tests are asked at given dates, so no placement can
+   meet them earlier.
 
-Across UNKNOWN years, each completion takes these steps, and a status or an
-input error needs every completion to agree (`_agreement`). One budget of
-4,096 covers placements across all completions.
+For example, take the audit's worker with establishment UNKNOWN, three QCs in
+1949 and one in 1960Q4. The 1955 QC in Q1 insures her, in Q2 or Q3 leaves the
+prior unbegun and in Q4 disputes B.1. She is insured on the Q1 placement (step
+3), and the result assigns the QC to Q1
+(`test_an_insured_first_quarter_beats_a_disputed_fourth_quarter`).
 
-Trying every placement also turns some input errors in the sections above into
-refusals. The two-prior record whose later QC falls in 1956, 1958 or 1960 has
-sixteen placements: three err, twelve leave a prior unbegun and one only
-disputes B.1. The dispute decides, so the rule refuses by
+Step 6 answers the review of `0ddfe876`. Take a worker born February 2, 1925
+with onset on August 15, 1967, QCs from 1958Q1 through 1962Q3 and from 1973Q1
+through 1977Q3, one farm QC in 1967 and a September 1977 query. With the farm
+QC in Q1, Q2 or Q3 she is insured from July 1967 and last insured in December
+1967. In Q4 it insures her from October, and she is still insured at the query.
+The rule had joined the July start to the later date last insured, as master
+does. It now reports the Q3 placement
+(`test_one_placement_gives_the_date_and_the_date_last_insured`). With two farm
+QCs, it had also counted 21 QCs for disability where every winning placement
+has 20 (`test_two_farm_qcs_are_counted_in_one_placement`).
+
+Step 1 can also keep a row. The two-prior record whose later QC falls in 1956,
+1958 or 1960 has sixteen placements: three err, twelve leave a prior unbegun
+and one only disputes B.1. No placement gives a status, so the dispute is an
+unresolved refusal and the rule refuses by
 `disability_before_1956_unsupported`, where it raised the input error before
-(`test_each_year_through_1960_is_fixed_in_the_joint_search`).
+(`test_each_year_through_1960_is_fixed_in_the_joint_search`). A disputed prior
+can also hide that another prior definitely can't begin on the same placement.
+The row is refused either way, and only the reason differs.
 
-**When the declaration alone is enough.** With no listed or established
-period, more credits never hurt, so upper and lower credits decide the record
-without trying placements (`_ordinary_bounds`). That holds for one test at a
-time. ALL also needs one placement that is both currently and disability
-insured. Take a worker born February 2, 1925 with onset on August 15, 1967, a
-December 1970 query and one farm QC in 1967. The 40 quarters that end at onset
-need it in 1967Q1, Q2 or Q3, and the 13 quarters that end at the query start in
-1967Q4. The declaration says both tests are met, and no placement meets both,
-so ALL refuses, while each test alone is insured
-(`test_one_farm_qc_cannot_meet_both_recent_windows`). With two farm QCs, one
-goes on each side and ALL is insured. Moving a QC changes the 13-quarter test
-only in a year that an end of its window divides, so
-`_one_placement_meets_both` fixes only those years
+**UNKNOWN years.** Each completion takes steps 1 through 5, and a status or an
+input error needs every completion to agree (`_agreement`). An open year
+completes in 16 ways before 1955, in 21 from 1955 through 1977 (16 sets of
+quarters and five amounts of annual pay) and in five after 1977. One budget of
+4,096 covers placements across all completions. In step 6 the placement has to
+win on every completion and on the open record, and where none does the rule
+refuses by `unknown_earnings_years_decide_status`. No random record below
+reached that refusal. Run 51250188360 looked for one. It asked CURRENTLY of
+13,294 more records, each with a DIB and an RIB entitlement, a year of farm
+pay, an UNKNOWN year, and either UNKNOWN priors or an UNKNOWN current period.
+Only a record whose completions agree on a status can get as far as this
+refusal. Of these, 6,184 did, and each got its status; the other 7,110 were
+refused earlier for other reasons. So an invented table of decisions tests it
+(`test_the_reported_placement_serves_every_completion`).
+
+**Years after 1977.** One placement covers only 1955 through 1977. From 1978
+all of a year's QCs are annual counts, and the Act assigns one to a quarter
+only where a requirement would not otherwise be met (213(a)(2)(A)(ii); RS
+00301.230 B). Each test still places those for itself, as on master, so a
+result can join a date from one assignment to a count from another there.
+
+**When the search isn't needed.** `_ordinary_bounds` names the records that
+lower and upper credits decide. With no listed or established period, more
+credits never hurt, so the declaration's answer to each test is the best that
+any placement gives. If the QCs' ordinary place, the last quarters, gives the
+same answers and the same first insured quarter, the rule reports that
+placement and stops. Otherwise it searches. So ALL needs one placement that is
+both currently and disability insured. Take the worker above with onset in
+August 1967, a December 1970 query and one farm QC in 1967. The 40 quarters
+that end at onset need it in 1967Q1, Q2 or Q3, and the 13 quarters that end at
+the query start in 1967Q4. No placement meets both, so ALL refuses, while each
+test alone is insured (`test_one_farm_qc_cannot_meet_both_recent_windows`).
+With two farm QCs, one goes on each side and ALL is insured
 (`test_two_farm_qcs_can_meet_both_recent_windows`).
 
-**The shortcut's other conditions.** `_ordinary_bounds` also stands aside for
-UNKNOWN priors, for a current period whose establishment is UNKNOWN, for an
-onset before 1956, for UNKNOWN or quarterly rows before 1951, for an
-established period and for a person whom section 211 of the Social Security
-Protection Act covers or may cover. Two of these change answers. With UNKNOWN
-priors, or an UNKNOWN current period, beside an UNKNOWN year, lower and upper
-credits can agree on a status that a count between them doesn't give
-(`test_an_unknown_period_needs_every_completion`).
+Some records always go to the search. Every test does with a listed or
+established period, a coverage flag or foreign credits. FULLY needs nothing
+more. The others:
 
-For the other four, no test fails when the condition is dropped, and no search
-found a record that needs it:
+- **CURRENTLY, with UNKNOWN priors or an UNKNOWN current period, and more than
+  one of a death, RIB and DIB.** The status can rest on any of those events,
+  and one more QC can switch it. In that review's record, no 1970 QC or two or
+  more leave the worker insured, and exactly one refuses. The rule had read
+  only none and four, and reported her insured
+  (`test_a_credit_can_switch_the_event_currently_insured_rests_on`).
+- **DISABILITY and ALL, with UNKNOWN priors or an UNKNOWN current period.**
+  Lower and upper credits can agree on a status that a count between them
+  doesn't give (`test_an_unknown_period_needs_every_completion`).
+- **DISABILITY and ALL, with an onset before 1956, or with UNKNOWN or quarterly
+  rows before 1951.** Fixed QCs don't reach the alternate routes that those
+  facts open.
 
-- **Section 211.** Where it applies, the declaration always refuses, and that
-  refusal stands. Where its reach is UNKNOWN, the declaration refuses every
-  met status, so the only status it can give is one that upper credits don't
-  meet. On 2,975 random records the shortcut and the search agreed.
-- **An onset before 1956, open rows before 1951 and an established period.**
-  On random records trimmed toward the point where one credit decides, the two
-  agreed on all 594, 535 and 447 compared. About a third were at that point,
-  and 381 of the 447 were the same input error, so the check on established
-  periods is the weakest. This is evidence and not a proof.
+An earlier version of this note said no record needs three of these conditions:
+an established period, an early onset and rows before 1951. That was wrong, and
+the reviewer found a record for each
+(`test_facts_that_the_two_bounds_miss_need_the_search`). A condition on section
+211 of the Social Security Protection Act is gone. Where that section applies,
+the declaration always refuses. Where its reach stays UNKNOWN, the declaration
+refuses every met status, so it can only return a status that upper credits
+don't meet. Where an SSN assigned before 2004 settles that it doesn't apply,
+the record is decided like any other.
 
-The rule keeps all four. Each sends a record to the search, which decides it
-placement by placement, so a condition that isn't needed can cost a named
-refusal past 4,096 placements but not a wrong status. The records are invented
-(runs 51097977939 and 51140835302).
+**Random records.** Run 51212726864 decided 4,720 invented records with this
+rule and with the version at `0ddfe876`.
+
+- They differ in status, refusal or error on 13, all past the 4,096 limit: the
+  shortcut now decides eight that were refused, and the search now refuses five
+  that were decided. On 539 more the answer is the same and the reported
+  counts, dates or quarters differ.
+- The shortcut answered 2,288 records. The full search gave the same result on
+  2,145 of them and passed the 4,096 limit on the other 143, so nothing checks
+  those.
+- On the 2,906 records with a status and at most 300 placements, the result is
+  the one that an enumeration of every placement picks. The run confirmed
+  2,771. Its enumeration had put QCs after the query's quarter, or filled an
+  UNKNOWN year impossibly, on the other 135, and a corrected one confirmed all
+  of them.
 
 **A disputed start isn't an unbegun prior.** `_joint_placements` counted a
 filling as failing to begin a prior whenever that prior's check refused, unless
@@ -4536,42 +4621,31 @@ quarter the record errs. The rule now refuses by
 placement supports a listed prior's first insured quarter" now counts as a
 prior that can't begin.
 
-The rule still refuses records that a wider search would settle, and #612
-tracks that search.
+Issue #612 tracks the records that this rule still refuses and a coherent
+placement would settle.
 
 ### Mutations
 
 `b1_placement_mutations` in `track_b_insured_status_mutations.json` lists
-62 mutations of this change, with the exact edit for each. All ran at the
+67 mutations of this change, with the exact edit for each. All ran at the
 final source against `test_track_b_insured_status_b1_placement.py` and
-`test_track_b_insured_status_completion_agreement.py` (run 51179780145). The
-unchanged source passes all 172 tests. Of the mutations, 58 fail at least one
-test and four survive:
+`test_track_b_insured_status_completion_agreement.py` (run 51250188360). The
+unchanged source passes all 190 tests, and each mutation fails at least one
+test.
 
-- 38 `b1_` mutations change whether a placement begins the listed priors. Nine
-  of them are restated to match the rewritten `_joint_placements`. Since the
-  rule tries every placement, the final answer no longer shows six of the 38 on
-  the records that used to catch them. Those tests now also check the
-  declaration's own answer;
-- ten `placed_` mutations change how `_placement_outcome` combines the
-  placements' answers with the declaration's;
-- three `joint_search_` mutations change which refusals count as an unbegun
-  prior and which refusal is named;
-- four `joint_windows_` mutations change the check that one placement meets
-  both recent windows;
-- seven `shortcut_` mutations each drop one condition of `_ordinary_bounds`.
-  The four survivors are among them:
-  `shortcut_drops_the_section_211_condition`,
-  `shortcut_drops_the_early_onset_condition`,
-  `shortcut_drops_the_pre1951_condition` and
-  `shortcut_drops_the_established_period_condition`. "The shortcut's other
-  conditions" above says why the rule keeps them.
-
-The joint check also fixes each year from 1951 to a B.1 prior's start, as
-`_pre1956_counts_on_every_placement` does. Leaving those years out would change
-no result, because before 1955 no year can hold an annual QC on a completion.
-Round 3 gave a wrong reason, that B.1's continuity needs four QCs in each of
-those years (see round 3's hunt above).
+- 38 `b1_` mutations change the checks on whether a placement begins the listed
+  priors, or the reason a refusal gives. Nine of them are restated to match the
+  rewritten `_joint_placements`. Since the rule tries every placement, the
+  final answer no longer shows six of the 38 on the records that used to catch
+  them. Those tests now also check the declaration's own answer.
+- Ten `placed_` mutations change how `_placement_outcome` combines the
+  placements' answers with the declaration's.
+- Three `joint_search_` mutations change which refusals count as an unbegun
+  prior and which refusal is named.
+- Six `shortcut_` mutations each drop or change one condition of
+  `_ordinary_bounds`.
+- Ten `whole_` mutations change which placement's result is reported, or
+  report the declaration's own.
 
 These tests execute the invariants this change adds:
 
