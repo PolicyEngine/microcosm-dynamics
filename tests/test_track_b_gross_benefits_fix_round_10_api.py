@@ -55,6 +55,7 @@ ENUMS = {
     "BeneficiaryCondition",
     "DeductionReason",
     "FamilyKind",
+    "InsuredAtDeath",
     "OwnBenefitKind",
     "RecordCondition",
     "Role",
@@ -198,6 +199,11 @@ FUNCTION_ARGUMENTS = {
         "december_cola_percent",
     ),
     "ceil_dime": ("amount",),
+    "cola_percents_as_paid": (
+        "cola_percents",
+        "eligibility_year",
+        "payment_month",
+    ),
     "check_household_records": ("records",),
     "count_family_outcomes": ("outcomes",),
     "delayed_credit_window_months": ("birth_year", "params"),
@@ -323,6 +329,7 @@ INHERITED_METHOD_ARGUMENTS = {
             "RETConfigurationUnsupported",
             "ARFConfigurationUnsupported",
             "RecomputationConfigurationUnsupported",
+            "OneTimePaymentUnsupported",
         )
     },
     "PartialPaymentAllocation": {
@@ -387,8 +394,11 @@ def _argument_errors(function, argument):
         return (None, 1, "true", False)
     if argument == "key":
         return TEXT
-    if argument == "percents":
-        return (None, True, "2.8", (True,), (F(-1),), (float("inf"),))
+    if argument in ("percents", "cola_percents"):
+        rates = (F(-1),)
+        if argument == "cola_percents":
+            rates += (F(0),) * len(range(2003, 2024))
+        return (None, True, "2.8", (True,), rates, (float("inf"),))
     if argument == "december_cola_percent":
         return (
             None,
@@ -524,6 +534,7 @@ def _world(pia):
         "key": "valid",
         "weight": F(7, 3),
         "percents": (F(0), F(2)),
+        "cola_percents": (F(0),) * len(range(2002, 2024)),
         "december_cola_percent": {year: F(0) for year in range(2002, 2024)},
         "payment_month": NOW,
         "month": NOW,

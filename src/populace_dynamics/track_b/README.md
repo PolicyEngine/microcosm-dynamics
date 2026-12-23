@@ -121,6 +121,8 @@ configurations only. Unsupported configurations raise
 `docs/design/track_b_g_gross_benefits.md`; the worked-example sources are
 under `tests/data/track_b/gross_benefit_sources/`.
 
+`cpi_1999_payment.py` computes the separate July 2001 payment for the December 1999 COLA error.
+
 ## B2: the 2010→2014 transport gate's floor builder, comparator and scorer
 
 `b2.py` holds B2's rules, exactly as `docs/design/track_b_b0_1_addendum.md`

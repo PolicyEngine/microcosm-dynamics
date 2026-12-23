@@ -39,6 +39,9 @@ def family(
         kind,
         pia,
         maximum,
+        insured_at_death=(
+            g.InsuredAtDeath.FULLY if kind is g.FamilyKind.SURVIVOR else None
+        ),
         worker=worker,
         widow_drc_savings_clause=False,
     )
@@ -252,6 +255,7 @@ def test_outside_surviving_divorced_age_cannot_trigger_survivor_protection(
             g.FamilyKind.SURVIVOR,
             pia,
             maximum,
+            insured_at_death=g.InsuredAtDeath.FULLY,
             widow_drc_savings_clause=False,
         )
         ordinary = g.family_benefits(

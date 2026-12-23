@@ -60,6 +60,7 @@ def test_considered_nonlimiting_rib_lim_preserves_parisi_payments():
         g.FamilyKind.SURVIVOR,
         F(1000),
         F(1750),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         rib_lim_benefit=F(100),
         widow_drc_savings_clause=False,
     )
@@ -87,6 +88,7 @@ def test_rib_lim_is_nonlimiting_at_equality_or_after_age_reduction(
         g.FamilyKind.SURVIVOR,
         F(1000),
         maximum,
+        insured_at_death=g.InsuredAtDeath.FULLY,
         rib_lim_benefit=F(100),
         widow_drc_savings_clause=False,
     )
@@ -106,6 +108,7 @@ def test_limiting_rib_lim_parisi_case_stays_refused_in_denominators():
         g.FamilyKind.SURVIVOR,
         F(1000),
         F(2250),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         rib_lim_benefit=F(100),
         widow_drc_savings_clause=False,
     )
@@ -175,6 +178,7 @@ def test_nonlimiting_rib_lim_has_no_effect_for_every_generated_age_rate(
         g.FamilyKind.SURVIVOR,
         pia,
         pia * maximum_factor,
+        insured_at_death=g.InsuredAtDeath.FULLY,
         widow_drc_savings_clause=False,
     )
     members = _widow_and_children(pia, reduction_months)
@@ -200,6 +204,7 @@ def test_limiting_rib_lim_refusal_retains_every_generated_weight(
         g.FamilyKind.SURVIVOR,
         pia,
         pia * F(9, 4),
+        insured_at_death=g.InsuredAtDeath.FULLY,
         rib_lim_benefit=pia / 10,
         widow_drc_savings_clause=False,
     )

@@ -255,19 +255,24 @@ class RETBeneficiary:
     least two years since divorce; prior NH RIB entitlement is the other
     Act 203(b)(2) exception. ``deemed_entitled`` and
     ``deemed_married_to_nh`` assert the married recipient in Act 203(b)(1)
-    / CFR .420. An ordinary child's Act 203(b)(1) age facts need explicit
-    ``deemed_child_age_18_months``; that Act/CFR coverage difference is
-    refused pending judgment. Broader unmarried-child wording in
-    RS 02501.140 is also refused. Own two-record excess is still refused.
+    / CFR .420; both require the marriage, so an unmarried deemed recipient
+    (RS 02501.140's broader wording) is an input error: that person is not
+    on this NH's ledger. An ordinary child's Act 203(b)(1) age facts need
+    explicit ``deemed_child_age_18_months``; such a married non-disabled
+    child is entitled only if 402(d)(5) kept the benefit through a marriage
+    in whose month, or in the third month before which, the child was
+    under a disability (402(s)(2)); recovery may come before or after the
+    marriage. CFR .420 omits that residual case, so it stays refused. Own
+    two-record excess is still refused.
     ``two_record_entitlement=None`` derives entitlement from supplied G
     monthly own-benefit facts, or asserts no known two-record entitlement
     without context. An explicit boolean must agree with those G facts.
-    ``own_work_exempt_months`` supplies other Act
-    203(f)(1)(C)-(D) protections (entitled child who has attained 18 /
-    widow(er) entitled before 60). It defaults to empty under the CFR's
-    disability-type wording. Selecting this Act-clause alternative
-    asserts lawful entitlement, age facts and any 202(s) condition; the
-    ledger does not infer those facts or adjudicate that condition.
+    ``own_work_exempt_months`` must stay empty: Act 203(f)(1)(C) reaches
+    only a child under a disability that month or three months before
+    (202(s)(3)), and (D)'s widow(er) entitled before 60 is a disabled
+    widow(er) whose entitlement ends at the termination month (402(e)(1)),
+    so every month the Act exempts is a CDB or DWB month, which the ledger
+    exempts automatically.
     """
 
     beneficiary_id: str
@@ -360,14 +365,20 @@ class RETBeneficiary:
             raise InvalidFamilyInput(
                 "Divorce exception months need divorced-spouse benefits"
             )
-        if any(
-            types[m - 1] not in (BenefitType.CHILD, BenefitType.WIDOW)
-            for m in self.own_work_exempt_months
-        ):
+        if self.own_work_exempt_months:
             raise InvalidFamilyInput(
-                "Child or widow benefits are required for other own-work exemptions"
+                "Act 203(f)(1)(C)-(D) exempt only disability-based months "
+                "(202(s)(3); 402(e)(1)); declare them as CDB or DWB"
             )
         if self.deemed_entitled:
+            # Act 203(b)(1) and 20 CFR 404.420 deem only a recipient married
+            # to the NH; RS 02501.140's broader wording yields to them.
+            # Source conflict us:oasdi-ret-deemed-entitlement-basis
+            if not self.deemed_married_to_nh:
+                raise InvalidFamilyInput(
+                    "Deemed entitlement requires marriage to the NH "
+                    "(Act 203(b)(1); 20 CFR 404.420)"
+                )
             if any(
                 types[m - 1]
                 not in (
@@ -586,9 +597,20 @@ class RecordYear:
                 )
             cohorts[person] = cohort
 
+        insured_at_death = None
         for month, context in self.family_months.items():
             if context.state.kind is not expected_kind:
                 raise InvalidFamilyInput("G and RET record kinds differ")
+            status = context.state.insured_at_death
+            if status is not None:
+                if (
+                    insured_at_death is not None
+                    and status is not insured_at_death
+                ):
+                    raise InvalidFamilyInput(
+                        "insured_at_death differs across monthly contexts"
+                    )
+                insured_at_death = status
             auxiliary_ids = {
                 b.beneficiary_id
                 for b in beneficiaries
@@ -646,6 +668,23 @@ class RecordYear:
                     month - 1
                 ] not in role_types.get(auxiliary.role, ()):
                     raise InvalidFamilyInput("G and RET benefit types differ")
+        if insured_at_death is g.InsuredAtDeath.CURRENTLY_ONLY:
+            # G checks each role against the status in its own months. In
+            # an entitled month with no G context, RET checks the declared
+            # benefit against the year's status: a widow(er)'s benefit
+            # needs a fully insured worker (402(e)(1), (f)(1)).
+            needs_fully = {
+                BenefitType.WIDOW: "widow",
+                BenefitType.DWB: "disabled_widow",
+            }
+            for beneficiary in beneficiaries:
+                for month in sorted(beneficiary.entitled_months):
+                    kind = beneficiary.benefit_types[month - 1]
+                    if month not in self.family_months and kind in needs_fully:
+                        raise InvalidFamilyInput(
+                            f"{needs_fully[kind]} requires a fully insured "
+                            "worker at death (POMS RS 00301.101)"
+                        )
         for beneficiary in beneficiaries:
             key = beneficiary.beneficiary_id
             if (
@@ -1128,7 +1167,6 @@ def _protected(
         or (b.fra_month is not None and month >= b.fra_month)
         # Source conflict us:oasdi-ret-own-work-age-exemptions
         or b.benefit_types[month - 1] in DISABILITY_TYPES
-        or month in b.own_work_exempt_months
         or (
             grace is not None
             and grace.applies
@@ -1263,27 +1301,24 @@ def _check_settled_family_facts(record: RecordYear) -> None:
                                 raise InvalidFamilyInput(
                                     "G context does not match RET rates"
                                 )
-        parent_count = None
-        parent_count_known = False
+        parents = None
         for auxiliary in context.beneficiaries:
             auxiliary = g._with_effective_cohort(auxiliary)
             person = people[auxiliary.beneficiary_id]
             original = None
             if settled("F4", auxiliary) or settled("F6", auxiliary):
                 try:
-                    if auxiliary.role is g.Role.PARENT:
-                        if not parent_count_known:
-                            parent_count = g._entitled_parent_count(
-                                state, context.beneficiaries, context.params
-                            )
-                            parent_count_known = True
+                    if auxiliary.role is g.Role.PARENT and parents is None:
+                        parents = g._entitled_parent_count(
+                            state, context.beneficiaries, context.params
+                        )
                     original = g._original_benefit_validated(
                         auxiliary.role,
                         state.kind,
                         state.pia,
                         auxiliary.original_benefit_basis,
                         parent_count=(
-                            parent_count
+                            parents[0]
                             if auxiliary.role is g.Role.PARENT
                             else None
                         ),
@@ -1305,7 +1340,16 @@ def _check_settled_family_facts(record: RecordYear) -> None:
                         # fails holds on every filling of the missing amount.
                         own_mba = Fraction(0)
                 entitled, _ = g._is_entitled(
-                    auxiliary, state.pia, own_mba, parent_ob=original
+                    auxiliary,
+                    state.pia,
+                    own_mba,
+                    parent_threshold=(
+                        g._parent_threshold(
+                            state.pia, parents, auxiliary.beneficiary_id
+                        )
+                        if auxiliary.role is g.Role.PARENT
+                        else None
+                    ),
                 )
                 if not entitled:
                     raise InvalidFamilyInput(
@@ -1317,6 +1361,47 @@ def _check_settled_family_facts(record: RecordYear) -> None:
                 and person.original_rates[month - 1] != original
             ):
                 raise InvalidFamilyInput("G context does not match RET rates")
+
+
+@g._check_insured_completion
+def _check_family_baseline(
+    state: g.RecordState,
+    record: RecordYear,
+    month: int,
+    context: RETFamilyMonth,
+) -> None:
+    """Compare RET's monthly declarations with G's full allocation."""
+    baseline = g._family_benefits_validated(
+        state,
+        context.beneficiaries,
+        payment_month=_construct_declared(g.YearMonth, record.year, month),
+        params=context.params,
+        standalone=context.standalone,
+    )
+    baseline_rows = {b.beneficiary_id: b for b in baseline.beneficiaries}
+    if baseline.family_maximum_binding != (
+        month in record.family_maximum_binding_months
+    ):
+        raise InvalidFamilyInput("G and RET binding maximum facts differ")
+    for beneficiary in record.beneficiaries:
+        key = beneficiary.beneficiary_id
+        if month not in beneficiary.entitled_months:
+            continue
+        if key == record.nh_id:
+            gross = baseline.worker_benefit
+            original = baseline.pia
+        else:
+            if not baseline_rows[key].entitled:
+                raise InvalidFamilyInput(
+                    "G and RET auxiliary entitlement facts differ"
+                )
+            gross = baseline_rows[key].auxiliary_payable
+            original = baseline_rows[key].original_benefit
+        if (
+            gross != beneficiary.gross_rates[month - 1]
+            or original != beneficiary.original_rates[month - 1]
+        ):
+            raise InvalidFamilyInput("G context does not match RET rates")
 
 
 @_validated_entry
@@ -1351,42 +1436,9 @@ def apply_ret_year(
     held_family_refusals = []
     for month, context in sorted(record.family_months.items()):
         try:
-            baseline = g._family_benefits_validated(
-                context.state,
-                context.beneficiaries,
-                payment_month=_construct_declared(
-                    g.YearMonth, record.year, month
-                ),
-                params=context.params,
-                standalone=context.standalone,
-            )
+            _check_family_baseline(context.state, record, month, context)
         except FamilyConfigurationUnsupported as error:
             held_family_refusals.append(error)
-            continue
-        baseline_rows = {b.beneficiary_id: b for b in baseline.beneficiaries}
-        if baseline.family_maximum_binding != (
-            month in record.family_maximum_binding_months
-        ):
-            raise InvalidFamilyInput("G and RET binding maximum facts differ")
-        for beneficiary in record.beneficiaries:
-            key = beneficiary.beneficiary_id
-            if month not in beneficiary.entitled_months:
-                continue
-            if key == record.nh_id:
-                gross = baseline.worker_benefit
-                original = baseline.pia
-            else:
-                if not baseline_rows[key].entitled:
-                    raise InvalidFamilyInput(
-                        "G and RET auxiliary entitlement facts differ"
-                    )
-                gross = baseline_rows[key].auxiliary_payable
-                original = baseline_rows[key].original_benefit
-            if (
-                gross != beneficiary.gross_rates[month - 1]
-                or original != beneficiary.original_rates[month - 1]
-            ):
-                raise InvalidFamilyInput("G context does not match RET rates")
     # R1 availability is an input requirement, so a held G coverage
     # refusal cannot turn a missing supported year into a denominator row.
     year = None
@@ -1422,6 +1474,7 @@ def apply_ret_year(
             record.vocational_rehabilitation_refusal,
             UnsupportedReason.VOCATIONAL_REHABILITATION,
         ),
+        # Source conflict us:oasdi-ret-other-deductee-scope
         (
             bool(record.other_deduction_months),
             UnsupportedReason.OTHER_DEDUCTION,
@@ -1436,14 +1489,6 @@ def apply_ret_year(
             )
     for b in record.beneficiaries:
         # Source conflict us:oasdi-ret-deemed-entitlement-basis
-        if b.deemed_entitled and not b.deemed_married_to_nh:
-            raise _computed(
-                RETConfigurationUnsupported,
-                UnsupportedReason.DEEMED_ENTITLEMENT_BASIS,
-                "Unmarried deemed entitlement: RS .140 is broader than Act 203(b)(1) / CFR .420",
-                beneficiary_id=b.beneficiary_id,
-            )
-        # Source conflict us:oasdi-ret-deemed-entitlement-basis
         if b.deemed_entitled and any(
             b.benefit_types[m - 1] is BenefitType.CHILD
             for m in b.entitled_months
@@ -1451,7 +1496,8 @@ def apply_ret_year(
             raise _computed(
                 RETConfigurationUnsupported,
                 UnsupportedReason.DEEMED_ENTITLEMENT_BASIS,
-                "Act adult-child basis versus CFR .420 disability basis needs judgment",
+                "A married non-disabled adult child keeps CIB only through "
+                "402(d)(5) and 402(s)(2); CFR .420 omits that residual case",
                 beneficiary_id=b.beneficiary_id,
             )
     people = {

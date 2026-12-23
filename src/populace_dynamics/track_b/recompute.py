@@ -20,6 +20,15 @@ PIA arithmetic is exact 90/32/15 percent, dime-floored (415(a)(1), (i)).
 Each COLA is dime-floored using G's helper. RS 00605.501A settles the $1
 rule of 415(f)(4): compare the actual PIAs AFTER every COLA through the
 effective month, never whole-dollar benefits or eligibility-year PIAs.
+Those COLAs are the ones paid in the effective month. SSA paid the
+December 1999 COLA at 2.4% through June 2001 and at the corrected 2.5% from
+July 2001, and the July 2001 increase reaches only eligibility years
+before 2000 (RS 00601.122 A, B). So where the eligibility year is 1999 or
+earlier and the effective month falls from December 1999 through June 2001,
+the $1 test takes December 1999's corrected 2.5% at 2.4%. Callers supply
+SSA's corrected history, with 2.5% for December 1999, for every effective
+month. G's ``cola_percents_as_paid`` swaps only that rate and keeps any
+other as given.
 Ordinary effectiveness is January following the earnings year; death-year
 earnings take effect in the month of death (415(f)(2)(D), CFR 404.282).
 The December processing described in Publication 05-10069 is not an
@@ -72,6 +81,7 @@ from populace_dynamics.track_b.gross_benefits import (
     InvalidFamilyInput,
     YearMonth,
     _check_evaluation_inputs,
+    _cola_percents_as_paid_validated,
     _count_family_outcomes_validated,
     _floor_dime_validated,
     _increase_by_colas_validated,
@@ -614,6 +624,20 @@ def _colas(
     return tuple(values)
 
 
+def _colas_as_paid(
+    colas: tuple[Fraction, ...], eligibility_year: int, month: YearMonth
+) -> tuple[Fraction, ...]:
+    """Use G's paid series for the RS 00605.501 A dollar test.
+
+    No COLA applies in a year before eligibility, so R3 passes the empty
+    series through. G's public function refuses that month as an input
+    error.
+    """
+    if month.year < eligibility_year:
+        return colas
+    return _cola_percents_as_paid_validated(colas, eligibility_year, month)
+
+
 def _require_coverage(
     basis: RecomputationBasis,
     death_month: YearMonth | None,
@@ -725,6 +749,7 @@ def annual_recomputation(
         ),
         fra_month,
     )
+    colas = _colas_as_paid(colas, basis.eligibility_year, effective)
     aime = _aime_from_prefix(prefix, basis, params, checked_parameters)
     candidate_base = _exact_pia_validated(aime, basis.bend_points)
     decision = _recomputation_decision_validated(
