@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import random
+from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
@@ -1448,3 +1449,53 @@ def test_report_all_ages_shares_spouse_earnings_in_absent_own_years():
     assert row.status == lm.COMPUTED
     assert row.average_indexed_earnings == pytest.approx(500.0, abs=1e-9)
     assert row.married_years_own_year_absent == 1
+
+
+@pytest.mark.parametrize("chosen", (False, True))
+@pytest.mark.parametrize("paid", (True, False))
+@pytest.mark.parametrize(
+    "record, roster, disagrees",
+    [
+        # Person 2 names person 1, or somebody else, or nobody.
+        ([(2, 1, 1990, None, "intact", 1)], [1, 2], False),
+        ([(2, 1, 1990, None, "intact", 5)], [1, 2], True),
+        ([(2, 1, 1970, 1980, "divorce", 1)], [1, 2], True),
+        # A marriage history without a marriage, and no history.
+        ([], [1, 2], True),
+        ([], [1], False),
+        # Without a roster, only a marriage shows that there's a history.
+        ([(2, 1, 1990, None, "intact", 5)], None, True),
+        ([], None, False),
+    ],
+    ids=("same", "other", "ended", "never", "none", "other_only", "no_roster"),
+)
+def test_every_spouse_history_is_compared_only_if_chosen(
+    record, roster, disagrees, paid, chosen
+):
+    careers = {1: {2000: 100.0}} | ({2: {2000: 300.0}} if paid else {})
+    conventions = replace(
+        _sparse_report_conventions(),
+        **({"every_spouse_history": True} if chosen else {}),
+    )
+    result = lm.report_average_indexed_earnings_22_62(
+        _careers(careers),
+        _persons({1: 1940}),
+        _params(),
+        shared=True,
+        marriage_episodes=_episodes(
+            [(1, 1, 1990, None, "intact", 2), *record]
+        ),
+        marriage_history_person_ids=roster,
+        conventions=conventions,
+    )
+    row = result.frame.iloc[0]
+    # By default, a spouse without pay or without a marriage isn't compared.
+    compared = chosen or (paid and bool(record))
+    assert row.married_years_spouse_record_disagrees == (
+        disagrees and compared
+    )
+    # The count never changes the average. In 2000, person 1 turns 60.
+    assert row.average_indexed_earnings == (200.0 if paid else 100.0)
+    assert row.married_years_spouse_unavailable == (not paid)
+    named = result.provenance["conventions"]["conventions"]
+    assert ("every_spouse_history" in named) == chosen
