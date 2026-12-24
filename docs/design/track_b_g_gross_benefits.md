@@ -1349,6 +1349,17 @@ fewer months than the 60 to 84 from 60 to full retirement age:
   which a disabled widow(er) refused vocational rehabilitation (402(q)(7)(A),
   (D), (E); RS 00615.482B.3).
 
+**Not settled: care that didn't raise the benefit.** 20 CFR 404.412(a)(4)
+credits any month with a child in care. RS 00615.482B.3 credits only a month in
+which the benefit was raised to the mother's or father's rate. R3 refuses such a
+history (`docs/design/track_b_r3_arf_recompute.md`, "Refused pending Max:
+nonbinding widow(er) child-in-care months"). It matters here too. Take the $1,000
+family in the next section, with one of the two children in this person's care. A
+mother or father would get $500, so this person gets $715 in each month at 60
+and 61. At 62 the two readings leave 84 and 60 of 84 months, which pay $715 and
+$796.40. G can't see this history, so the caller has to settle it before
+declaring a count.
+
 For an award before 60, RS 00615.590B determines the factor as if the person
 attains 60 in the first month of entitlement. Months before 60 are outside the
 reduction period (402(q)(6)), so the caller doesn't subtract them.
@@ -1359,9 +1370,10 @@ caller certifies the months. `reduction_period_months` counts every month from
 
 | Declared | Reduction |
 |---|---|
-| Neither field | 28.5 percent. This states that entitlement began by 60 and, from 62, that no month at 60 or 61 was credited |
+| Neither field, or zero months without a period | 28.5 percent. This states that entitlement began by 60 and, from 62, that no month at 60 or 61 was credited |
 | Both | 28.5 percent x months / period, rounded up to a dime. With zero months, nothing |
-| Months without a period | `InvalidFamilyInput` |
+| A period without months | The same as zero months: nothing |
+| Positive months without a period | `InvalidFamilyInput` |
 | Months above the period, or a period that doesn't fit the birth cohort | `InvalidFamilyInput`, as for an aged widow(er) |
 | More missing months than have passed since the birth cohort could first be 60 | `InvalidFamilyInput` |
 
@@ -1412,10 +1424,14 @@ missing months are in `test_track_b_gross_benefits_disabled_divorced.py`:
 `test_no_more_months_are_missing_than_have_passed_since_60`,
 `test_the_bound_covers_only_the_disabled_roles`,
 `test_the_months_and_the_period_must_fit`,
+`test_one_field_alone`,
 `test_the_limit_and_the_adjusted_reduction`,
 `test_the_care_minimum_and_the_adjusted_reduction`,
-`test_months_and_history_before_1978` and
-`test_ret_takes_the_adjusted_rate_from_g`.
+`test_months_and_history_before_1978`,
+`test_missing_months_can_date_the_entitlement_after_1977`,
+`test_missing_months_can_date_an_entitlement_before_1978`,
+`test_ret_takes_the_adjusted_rate_from_g` and
+`test_an_earlier_work_deduction_raises_a_later_dwb_rate`.
 
 ### Disabled surviving divorced spouse
 
@@ -1454,9 +1470,9 @@ maximum. A deduction from this person's benefit frees nothing
 for the family, because a readjustment counts only the people the maximum
 covers (GN 02603.020B, note). One from the family's changes this person's
 benefit only through the child-in-care minimum. That minimum reads the month's
-deductions, because a mother or father would get more when fewer people share
-the maximum (402(q)(5)(D); RS 00615.340). In the family above, put one child in
-this person's care and permanently deduct the other child's whole benefit. A
+deductions, because a mother or father whose share the maximum had cut can get
+more when fewer people share it (402(q)(5)(D); RS 00615.340). In the family
+above, put one child in this person's care and permanently deduct the other child's whole benefit. A
 mother or father would then get $750, so this person rises from $715 to $750.
 The child in care already gets $750, the original benefit, and stays there.
 A temporary deduction does the same only for people in the deducted child's
@@ -2168,8 +2184,10 @@ January 1984, every month in which a disabled widow(er) is under 60 is paid
 every payment month in a year before the SSA birth cohort can attain 60
 (cohort year plus 59 or earlier); in the year it can attain 60 the birth
 month decides and is not supplied, and from 60 the money history governs
-again, so those months keep `reduced_benefit_history_before_1978` unless a
-declared period has zero months. For
+again. Those months keep `reduced_benefit_history_before_1978`, except where a
+declared period has zero months or its missing months prove that the first
+entitlement came after 1977. Before the year in which the cohort can attain 62,
+one missing month proves it. From that year more than 24 do. For
 cohort 1927 in January 1984, with invented PIA and unreduced rate $1,000,
 G now pays $715.00 ($715 whole dollars); in 1987 the row is refused and
 keeps its weight. `test_historical_dwb_under_60_takes_the_specific_fixed_rate`
@@ -3463,7 +3481,7 @@ row and weight in the denominators.
 | Gaps in the operational procedure | `us:oasdi-saving-clause-procedure-gaps` | Refused | Sources silent |
 | Zero reached only after auxiliary age reduction | `us:oasdi-dual-entitlement-zero-after-age-reduction` | Keep the age reduction in PTAP, redistribute only the dual-entitlement amount: children $114.50 each, was refused | 20 CFR 404.403(a)(5), 404.407(a); GN .060 B.2; P3 |
 | Circular parent count | `us:oasdi-parent-entitlement-count-interval` | The set satisfying 402(h)(1)(D) for both parents, at the unrounded percentages: other parent $825, was refused; two parents in the band stay refused | P1 |
-| DWB from January 1984, pre-1978-capable cohorts | `us:oasdi-dwb-1984-pre-1978-history` | Under 60: .715 of the unreduced WIB ($715, was refused); from 60: refused | Specific over general |
+| DWB from January 1984, pre-1978-capable cohorts | `us:oasdi-dwb-1984-pre-1978-history` | Under 60: .715 of the unreduced WIB ($715, was refused); from 60: refused, unless the declared months settle it | Specific over general |
 | Historical dual entitlement | `us:oasdi-dual-entitlement-pre-1978-history` | Refused | Sources silent |
 | Exact fractions or float reuse | `us:oasdi-reduction-exact-fractions` | Exact fractions | Not a conflict (Act and RS 00615.005B agree) |
 | Disability-maximum rounding | `us:oasdi-disability-family-maximum-rounding` | Floor to the dime (contrary blind view recorded) | P1's gap-filling clause; the agency's published reading |

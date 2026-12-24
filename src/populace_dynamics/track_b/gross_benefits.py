@@ -2365,12 +2365,13 @@ class Beneficiary:
     * ``reduction_period_months``: a widow(er)'s total possible reduction
       months (60-84, :func:`widow_reduction_period_months`); required when
       ``reduction_months`` is positive. A disabled widow(er) or disabled
-      surviving divorced spouse who declares neither field has the full
-      28.5 percent reduction. That states that entitlement began by 60 and,
-      from 62, that no month at 60 or 61 was credited. Otherwise the caller
-      declares both: this field for every month from 60 to full retirement
-      age, and ``reduction_months`` for the months that remain. Those run
-      from 60, or from the first month of entitlement if later, to full
+      surviving divorced spouse who declares neither field, or zero months
+      without a period, has the full 28.5 percent reduction. That states
+      that entitlement began by 60 and, from 62, that no month at 60 or 61
+      was credited. A period without months counts as zero months, so
+      nothing is reduced. Otherwise the caller declares both: this field for
+      every month from 60 to full retirement age, and ``reduction_months``
+      for the months that remain. Those run from 60, or from the first month of entitlement if later, to full
       retirement age (402(q)(6)). So a person first entitled to the aged
       benefit after 60, who then switches to the disabled one, has fewer
       months before 62 too (RS 00615.315). From the month the person attains
@@ -3520,6 +3521,7 @@ class _Row:
     mother_father_rate: Fraction = Fraction(0)
     note: str = ""
     dwb_under_60: bool = False
+    dwb_after_1977: bool = False
 
     @property
     def dual(self) -> bool:
@@ -3538,6 +3540,31 @@ def _dwb_under_60(beneficiary: Beneficiary, payment_month: YearMonth) -> bool:
         and beneficiary.birth_year is not None
         and payment_month.year <= beneficiary.birth_year + 59
     )
+
+
+def _dwb_after_1977(
+    beneficiary: Beneficiary, payment_month: YearMonth
+) -> bool:
+    """A disabled role whose missing months date the entitlement after 1977.
+
+    Before the month of attaining 62, only a first entitlement after 60
+    leaves months out (402(q)(1)(B)(i), (6)(A)(iii)). From 62, credited
+    months can explain at most the 24 at 60 and 61 (402(q)(1)(B)(ii)(I)).
+    With more months missing than that, the first entitlement came exactly
+    that many months after the month of 60, which is January of Y+60 for
+    cohort Y at the earliest.
+    """
+    year = beneficiary.birth_year
+    period = beneficiary.reduction_period_months
+    if (
+        beneficiary.role not in _DISABLED_WIDOW_ROLES
+        or year is None
+        or period is None
+    ):
+        return False
+    missing = period - beneficiary.reduction_months
+    credited = 0 if payment_month.year < year + 62 else 24
+    return missing > credited and 12 * (year + 60) + missing >= 12 * 1978
 
 
 def _is_entitled(
@@ -3769,8 +3796,9 @@ def _refuse_historical_auxiliary(
         # Source conflict us:oasdi-dwb-1984-pre-1978-history
         # RS 00615.301B.1.e: "all disabled widow(er)s under age 60 receive
         # .715 of the full unreduced WIB for 1/84 and later", whatever the
-        # entitlement date; .005C.2's money history governs only from 60.
-        if row.dwb_under_60:
+        # entitlement date; .005C.2's money history governs only from 60,
+        # and only for an entitlement before 1978.
+        if row.dwb_under_60 or row.dwb_after_1977:
             return
         first_age = 50
     elif role in _AGED_WIDOW_ROLES:
@@ -4367,6 +4395,7 @@ def _original_entitlement_rows(
                 own_mba=own_mba,
                 note=note,
                 dwb_under_60=_dwb_under_60(beneficiary, payment_month),
+                dwb_after_1977=_dwb_after_1977(beneficiary, payment_month),
             )
         )
     return rows
@@ -5368,6 +5397,7 @@ def _readjust_deduction_rows(
                 rate=rate,
                 counted=rate,
                 dwb_under_60=_dwb_under_60(member, payment_month),
+                dwb_after_1977=_dwb_after_1977(member, payment_month),
             )
             minimum = care_minimums.get(bid)
             if minimum is not None:

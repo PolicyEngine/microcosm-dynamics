@@ -12,6 +12,7 @@ month before 62.
 
 from __future__ import annotations
 
+from datetime import date
 from fractions import Fraction as F
 from pathlib import Path
 
@@ -19,6 +20,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from populace_dynamics.track_b import arf
 from populace_dynamics.track_b import cpi_1999_payment as chart
 from populace_dynamics.track_b import gross_benefits as g
 from populace_dynamics.track_b import ret_ledger as r
@@ -94,6 +96,11 @@ def test_the_captures_carry_each_rule():
         "spouse will not be reduced pursuant to this section" in regulation
     )
     assert "You are deemed to be age 60" in regulation
+    # Months to which excess earnings can't be charged: 404.435(a)(6).
+    assert (
+        "Are entitled to a widow's or widower's insurance benefit based on "
+        "disability" in regulation.replace("’", "'")
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -458,34 +465,37 @@ def test_the_adjusted_reduction_in_whole_dimes(role, dimes, period, data):
 
 @BOTH
 @pytest.mark.parametrize(
-    ("year", "month", "missing"),
+    ("cohort", "period", "year", "month", "missing", "pays"),
     [
-        (2023, 12, 0),  # before 60, no month can be missing
-        (2024, 1, 0),  # the first month in which cohort 1964 can be 60
-        (2024, 2, 1),  # first entitled this month: January is missing
-        (2025, 1, 12),
-        (2025, 12, 23),
-        (2026, 1, 24),  # every month at 60 and 61
-        (2027, 6, 41),
+        (1964, 84, 2023, 12, 0, "715"),  # before 60, none can be missing
+        (1964, 84, 2024, 1, 0, "715"),  # the first month it can be 60
+        (1964, 84, 2024, 2, 1, "718.30"),  # first entitled this month
+        (1964, 84, 2025, 1, 12, "755.70"),
+        (1964, 84, 2025, 12, 23, "793"),
+        (1964, 84, 2026, 1, 24, "796.40"),  # every month at 60 and 61
+        (1964, 84, 2027, 6, 41, "854.10"),
+        (1939, 60, 2000, 12, 23, "824.20"),
+        (1939, 60, 2001, 1, 24, "829"),
+        (1950, 72, 2011, 12, 23, "806"),
+        (1950, 72, 2012, 1, 24, "810"),
     ],
 )
 def test_no_more_months_are_missing_than_have_passed_since_60(
-    role, year, month, missing
+    role, cohort, period, year, month, missing, pays
 ):
+    # 1,000 less 285 x (period - missing) / period, rounded up to a dime.
     month = g.YearMonth(year, month)
-    fewest = 84 - missing
-    member = _adjusted(role, fewest, birth_year=1964)
-    reduction = -(-2850 * fewest // 84)
-    paid = _paid(_family([member], month=month))["ex"]
-    assert paid == F(10_000 - reduction, 10)
-    member = _adjusted(role, fewest - 1, birth_year=1964)
+    fewest = period - missing
+    member = _adjusted(role, fewest, period, birth_year=cohort)
+    assert _paid(_family([member], month=month)) == {"ex": F(pays)}
+    member = _adjusted(role, fewest - 1, period, birth_year=cohort)
     with pytest.raises(
         g.InvalidFamilyInput,
-        match=f"missing {missing + 1} of 84 .* at most {missing} months",
+        match=f"missing {missing + 1} of {period} .* at most {missing} months",
     ):
         _family([member], month=month)
     # With no birth year, the caller answers for the months.
-    _family([_adjusted(role, fewest - 1)], month=month)
+    _family([_adjusted(role, fewest - 1, period)], month=month)
 
 
 def test_the_bound_covers_only_the_disabled_roles():
@@ -515,16 +525,33 @@ def test_the_months_and_the_period_must_fit(role):
 
 
 @BOTH
+def test_one_field_alone(role):
+    # Zero months without a period is the default: the whole 28.5 percent. A
+    # period without months counts as zero months, so nothing is reduced.
+    assert _paid(_family([_ex(role, reduction_months=0)])) == {"ex": 715}
+    member = _ex(role, reduction_period_months=84)
+    assert _paid(_family([member])) == {"ex": 1000}
+    # Cohort 1964 can't have lost all 84 months by January 2026.
+    member = _ex(role, reduction_period_months=84, birth_year=1964)
+    with pytest.raises(g.InvalidFamilyInput, match="missing 84 of 84"):
+        _family([member])
+
+
+@BOTH
 def test_the_limit_and_the_adjusted_reduction(role):
     # 1,400 less 285 (1,400 x .285 x 60/84) is 1,115, over the 825 limit.
     member = _adjusted(role, original_benefit_basis=1400)
     state = _state(rib_lim_benefit=F(800))
     assert _paid(_family([member], state)) == {"ex": 825}
-    # A 900 limit leaves 796.40 alone. With 24 of 84 months, 1,000 less 81.50
-    # is 918.50, so 900 is paid.
+    # A 900 limit leaves 796.40 alone.
     state = _state(rib_lim_benefit=F(900))
     assert _paid(_family([_adjusted(role)], state)) == {"ex": F("796.40")}
-    assert _paid(_family([_adjusted(role, 24)], state)) == {"ex": 900}
+    # Born in January 1962 and first entitled in January 2027, 60 months after
+    # attaining 60, a person has 24 of 84 months. 1,000 less 81.50 is 918.50,
+    # so 900 is paid.
+    late = _adjusted(role, 24, birth_year=1962)
+    february = g.YearMonth(2027, 2)
+    assert _paid(_family([late], state, february)) == {"ex": 900}
 
 
 def test_the_care_minimum_and_the_adjusted_reduction():
@@ -563,6 +590,51 @@ def test_months_and_history_before_1978(role):
         _family([member], month=january)
     result = _family([member], month=g.YearMonth(1992, 1))
     assert _paid(result) == {"ex": 1000}
+
+
+@BOTH
+@pytest.mark.parametrize(
+    ("year", "month", "months", "pays"),
+    [
+        # Before 62, only a first entitlement after 60 leaves a month out.
+        # Cohort 1927 attains 60 in January 1987 at the earliest.
+        (1988, 12, 60, None),
+        (1988, 12, 59, "719.70"),
+        (1988, 12, 48, "772"),
+        # From 62, credited months can explain 24 missing ones, but not 25.
+        (1989, 1, 48, None),
+        (1991, 1, 36, None),
+        (1991, 1, 35, "833.70"),
+    ],
+)
+def test_missing_months_can_date_the_entitlement_after_1977(
+    role, year, month, months, pays
+):
+    member = _adjusted(role, months, 60, birth_year=1927)
+    month = g.YearMonth(year, month)
+    if pays is None:
+        assert _refusal([member], month=month) is (
+            REASON.REDUCED_BENEFIT_HISTORY_BEFORE_1978
+        )
+    else:
+        # 1,000 less 285 x months / 60, rounded up to a dime.
+        assert _paid(_family([member], month=month)) == {"ex": F(pays)}
+
+
+@BOTH
+def test_missing_months_can_date_an_entitlement_before_1978(role):
+    # G doesn't check that a disabled person is below full retirement age.
+    # Cohort 1915 attains 60 in January 1975 at the earliest. With 35 missing
+    # months the entitlement could begin in December 1977, and with 36 in
+    # January 1978.
+    month = g.YearMonth(1984, 1)
+    member = _adjusted(role, 25, 60, birth_year=1915)
+    assert _refusal([member], month=month) is (
+        REASON.REDUCED_BENEFIT_HISTORY_BEFORE_1978
+    )
+    # 285 x 24/60 = 114.
+    member = _adjusted(role, 24, 60, birth_year=1915)
+    assert _paid(_family([member], month=month)) == {"ex": 886}
 
 
 def _january(role, gross, **fields):
@@ -732,7 +804,7 @@ UNCHANGED = {
 
 
 def test_ret_the_ex_spouses_own_excess_changes_no_childs_benefit():
-    # Act 203(f)(1) charges no own excess to a DWB month.
+    # 20 CFR 404.435(a)(6) charges no own excess to a DWB month.
     assert _payments(_year(EX, T.DWB, {"ex": 100_000})) == UNCHANGED
     # An aged ex-spouse's 2,860 over the limit charges 1,430: both months.
     # That deduction frees nothing either.
@@ -783,6 +855,65 @@ def test_ret_charges_the_ex_spouses_excess_to_a_mothers_month():
         "c1": (750, 750),
         "c2": (750, 750),
     }
+
+
+def test_an_earlier_work_deduction_raises_a_later_dwb_rate():
+    # Born July 2, 1964, and first entitled to the aged benefit in July 2025,
+    # 12 months after attaining 60: 72 of 84 months, or 755.70. The person
+    # switches to the disabled benefit in August 2026, a month after
+    # attaining 62.
+    aged = g.Role.SURVIVING_DIVORCED_SPOUSE
+    lower = RET_PARAMS.for_year(2026).lower_exempt_amount.value
+    # 1,000 over the limit charges 500 to January. That month then leaves the
+    # reduction: 285 x 71/84 = 240.892..., up to 240.90.
+    for wages, left, january, august in (
+        (F(0), 72, 755, F("755.70")),
+        (lower + 1000, 71, 255, F("759.10")),
+    ):
+        first = _adjusted(aged, 72, birth_year=1964)
+        later = _adjusted(EX, left, birth_year=1964)
+        rates = {1: F("755.70"), 8: august}
+        contexts = {
+            month: r.RETFamilyMonth(_state(), (member,), PARAMS, {"ex": "one"})
+            for month, member in ((1, first), (8, later))
+        }
+        person = r.RETBeneficiary(
+            "ex",
+            (T.WIDOW,) * 7 + (T.DWB,) * 5,
+            {1, 8},
+            tuple(rates.get(month, F(0)) for month in range(1, 13)),
+            tuple(F(1000 if month in rates else 0) for month in range(1, 13)),
+            earnings=r.WorkEarnings((wages,) + (F(0),) * 11),
+        )
+        record = r.RecordYear(
+            2026,
+            "nh",
+            r.RecordKind.DECEASED,
+            (person,),
+            family_maximum_binding_months=frozenset(),
+            family_months=contexts,
+        )
+        result = r.apply_ret_year(record, RET_PARAMS)
+        rows = result.for_beneficiary("ex")
+        # RET charges January and never August.
+        assert (rows[0].payment, rows[7].payment) == (january, int(august))
+        assert rows[7].deduction == 0
+        credited = result.crediting_months["ex"]
+        assert credited == ({1} if wages else set())
+        # R3 works out the same count for July, the month of attaining 62.
+        claim = arf.ARFClaim(
+            arf.ARFBenefitKind.WIDOW,
+            date(1964, 7, 2),
+            g.YearMonth(2025, 7),
+            F(1000),
+            partial_work_deduction_months={
+                g.YearMonth(2026, month) for month in credited
+            },
+        )
+        july = arf.apply_arf(
+            claim, payment_month=g.YearMonth(2026, 7), params=PARAMS
+        )
+        assert july.adjusted_reduction_months == left
 
 
 def test_ret_a_childs_excess_raises_only_the_other_children():

@@ -2918,11 +2918,16 @@ disabled, `DWB` (20 CFR 404.336(c)). G's role for the last is
 ([issue 660](https://github.com/PolicyEngine/microcosm-dynamics/issues/660)),
 and RET accepts no other type beside it. The family maximum doesn't cover this
 person (Act 203(a)(3)(C); RS 00615.682). RET charges none of a person's own
-excess to a `DWB` month (Act 203(f)(1)), so this person's earnings change
-nobody's benefit in a `DWB` month. A year can also hold other months, such as a
-mother's or father's benefit in January and `DWB` from February. RET can charge
-the excess to those months. When a child's benefit is deducted, G can raise the
-others inside the maximum who have no deduction, each up to the original benefit
+excess to a `DWB` month (20 CFR 404.435(a)(6); RS 02501.021B.5.a), so this
+person's earnings deduct nothing from anybody's benefit for that month. A year
+can also hold other months, such as a mother's or father's benefit in January and
+`DWB` from February, or an aged benefit before a switch to `DWB`. RET can charge
+the excess to those months. Such a deduction can raise a later `DWB` rate. From
+the month of attaining 62, a month with a work deduction leaves the reduction
+(402(q)(1)(B)(ii)(I), (7)(A); RS 00615.482B.3). RET doesn't work that out. The
+caller supplies the later rate with the new month count. When a child's benefit
+is deducted, G can raise the others inside the maximum who have no deduction,
+each up to the original benefit
 (GN 02603.050A, B.3). A permanent deduction does so in every household and a
 temporary one only in the child's own (GN 02603.050D.1). The deduction can raise
 this person only through the child-in-care minimum (402(q)(5)(D); RS 00615.340).
@@ -2934,7 +2939,8 @@ The tests are in
 `test_ret_charges_the_ex_spouses_excess_to_a_mothers_month`,
 `test_ret_a_childs_excess_raises_only_the_other_children`,
 `test_ret_a_childs_excess_can_raise_the_care_minimum`,
-`test_ret_takes_the_adjusted_rate_from_g` and
+`test_ret_takes_the_adjusted_rate_from_g`,
+`test_an_earlier_work_deduction_raises_a_later_dwb_rate` and
 `test_ret_pairs_the_ex_spouse_only_with_dwb`.
 
 **The year of death.** A retirement or disability record can give the worker's
