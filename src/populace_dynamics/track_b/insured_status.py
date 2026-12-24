@@ -988,7 +988,9 @@ def _observable_coverage_paths(
     decisive path is refused without fabricating these filing facts.
     Direct QC declarations supply credited quarters, not raw wage totals.
     RS 00301.480 likewise reveals a possible pre1956 alternate disability
-    path from onset and earnings; its application facts remain unmodeled.
+    path from onset and earnings. The input holds no filing date, so A's
+    September 1960 condition and B.2's bar on some applications remain
+    unmodeled.
     """
     # A successful witness at or after FRA cannot resolve an earlier
     # alternate route requiring a freeze or DIB month before FRA. UNKNOWN
@@ -1044,7 +1046,14 @@ def _observable_coverage_paths(
 def _pre1956_alternate_possible(
     person, credits, month, exit_month, *, lower_credits=None
 ):
-    """RS00301.480 possibility, without guessing filing eligibility."""
+    """Whether RS00301.480 A's counts leave its route possible.
+
+    B.1 dates a start from July 1, 1952 through December 31, 1955. The
+    route also needs an application filed in or after September 1960 (A),
+    and B.2 bars some filed from July 3, 1962 through November 30, 1964.
+    The input holds no filing date, so this tests neither. True means only
+    that the route is possible.
+    """
     if person.disability_onset is None or person.disability_onset >= date(
         1956, 1, 1
     ):
@@ -1121,7 +1130,11 @@ def _twenty_of_forty_by(person, credits, first, last, exit_month):
 
 
 def _pre1956_counts(person, credits, quarter, exit_month):
-    """Whether RS00301.480 B.1's counts can hold at one start quarter."""
+    """Whether RS00301.480 A's counts can hold at one start quarter.
+
+    They are 20 QCs by the quarter's end (b), and every quarter from
+    1951Q1 up to that quarter a QC, with at least six (c).
+    """
     # RS00301.132 B.2/C.2: all prior periods are used or disregarded
     # for the continuous clock too; credited endpoints stay eligible.
     for use_periods in (
@@ -1913,19 +1926,22 @@ def _prior_basis(person, lower, upper, index, month, exit_month, **options):
     the prior wherever a placement meets them.
 
     Past blindness supports a prior only from January 1973
-    (``_blind_basis``). RS00301.480 B.1 can begin a period from July 1952
-    through 1955 on its own counts, and a listed prior's establishment shows
-    its application conditions were met. Such a prior holds, and returns
-    None because placement can't move it, where B.1's counts hold at its
-    start on every completion and no completion has 20 of 40 in a quarter
-    from its start through September 1960, which RS00301.480 A would read
-    as excluding the route. Where only some completion or one reading of A
-    supports it, it refuses by that route's name. Where every completion
-    has 20 of 40 in a quarter the prior covers, both readings exclude the
-    route. Any other prior no placement supports rests on credits or facts
-    this record omits, and those could move other results, so the rule
-    refuses it by name. Upper credits bound every completion of an UNKNOWN
-    year. ``options`` reach every route test, so
+    (``_blind_basis``). RS00301.480 A can begin a period on its own counts,
+    from July 1, 1952 through December 31, 1955 (B.1). The input holds no
+    filing date. So for a listed prior on this route, the rule assumes an
+    application in or after September 1960 (A) that B.2's bar, on some filed
+    from July 3, 1962 through November 30, 1964, doesn't reach. That is this
+    module's reading of a listed prior, not SSA's rule. Such a prior holds,
+    and returns None because placement can't move it, where A's counts hold
+    at its start on every completion and no completion has 20 of 40 in a
+    quarter from its start through September 1960, which A's any-quarter
+    reading would take as excluding the route. Where only some completion or
+    one reading of A supports it, it refuses by that route's name. Where
+    every completion has 20 of 40 in a quarter the prior covers, both
+    readings exclude the route. Any other prior no placement supports rests
+    on credits or facts this record omits, and those could move other
+    results, so the rule refuses it by name. Upper credits bound every
+    completion of an UNKNOWN year. ``options`` reach every route test, so
     ``ignore_fully_insured`` asks whether the prior's counts alone hold.
     """
     if person.prior_disability_periods[index].special_insured:
@@ -2035,11 +2051,11 @@ def _refuse_undecided_priors(person, lower, upper, month, exit_month):
     that more credits only help, so lower credits speak for every completion.
     More credits by a prior's start can instead unseat a flagged prior, which
     needs 404.130(b) to fail there (``_flag_fits``), or an unflagged prior
-    from July 1952 through 1955 that rests on RS00301.480 B.1, a route that
+    from July 1952 through 1955 that rests on RS00301.480 A, a route that
     20 of 40 in a later quarter through September 1960 can exclude
     (RS00301.480 A). The rule checks those on every completion of the years
     open by the prior's start (``_completions``). Credits after its start
-    year move neither its first quarter's tests nor B.1's counts and only add
+    year move neither its first quarter's tests nor A's counts and only add
     to a later 20 of 40, so upper credits speak for every completion of those
     years.
     """
