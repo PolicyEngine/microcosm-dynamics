@@ -189,11 +189,23 @@ def _differ(ours: pd.Series, theirs: pd.Series) -> np.ndarray:
     return differ
 
 
+def _refuse(records: pd.DataFrame, differ: np.ndarray, what: str) -> None:
+    """Refuse the records marked, if any, and name the first of them."""
+    if differ.any():
+        first = records.iloc[int(differ.argmax())]
+        raise StartNotReproduced(
+            f"{what} for {int(differ.sum())} people, first for person "
+            f"{first['person_number']} of household {first['household']}"
+        )
+
+
 def _check_people(persons: pd.DataFrame, start: NationalStart) -> None:
     """Match origin with the file's records and the roster's people."""
     origin = start.origin
     if len(origin) != len(persons):
-        raise StartNotReproduced("origin doesn't hold the file's people")
+        raise StartNotReproduced(
+            f"origin holds {len(origin)} people and the file {len(persons)}"
+        )
     for ours, theirs in (
         ("household", "household"),
         ("person_number", "person_number"),
@@ -201,23 +213,32 @@ def _check_people(persons: pd.DataFrame, start: NationalStart) -> None:
         ("interview_age", "age"),
         ("relationship", "relationship"),
     ):
-        differ = _differ(origin[ours], persons[theirs])
-        if differ.any():
-            raise StartNotReproduced(
-                f"origin's {ours} differs from the file in "
-                f"{int(differ.sum())} rows"
-            )
+        _refuse(
+            persons,
+            _differ(origin[ours], persons[theirs]),
+            f"origin's {ours} differs from the file",
+        )
     attained = origin["attained_age"]
     unborn = attained.eq(_UNBORN).to_numpy(dtype=bool, na_value=False)
-    if (origin["person_id"].isna().to_numpy() != unborn).any():
-        raise StartNotReproduced(
-            "origin must lack a person_id exactly for the unborn"
-        )
-    if attained.isna().any():
-        raise StartNotReproduced("origin lacks an attained_age")
+    _refuse(
+        persons,
+        origin["person_id"].isna().to_numpy() != unborn,
+        "origin must lack a person_id exactly for the unborn, and is wrong",
+    )
+    _refuse(
+        persons, attained.isna().to_numpy(), "origin lacks an attained_age"
+    )
     ids, listed = start.roster["person_id"], origin.loc[~unborn, "person_id"]
-    if len(ids) != len(listed) or _differ(ids, listed).any():
-        raise StartNotReproduced("origin and roster hold other people")
+    if len(ids) != len(listed):
+        raise StartNotReproduced(
+            f"the roster holds {len(ids)} people and origin {len(listed)} "
+            "who are alive"
+        )
+    _refuse(
+        persons[~unborn],
+        _differ(ids, listed),
+        "the roster holds other people than origin, or in another order,",
+    )
 
 
 def _cells(values: pd.Series) -> pd.Series:

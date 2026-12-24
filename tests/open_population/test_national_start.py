@@ -828,6 +828,23 @@ def test_a_missing_cell_is_not_reproduced(ten, side, column):
         check_reproduction(ten, replace(start, **{side: frame}))
 
 
+def test_a_refusal_names_the_first_person_who_differs(ten):
+    start = _start(ten, younger=1.0)
+    weight = start.origin.copy()
+    weight.loc[5, "weight"] = 1.0
+    unborn = start.origin.copy()
+    unborn.loc[7, "person_id"] = pd.NA
+    # The same people in another order: 5 and 6 are 102-2 and 102-3.
+    order = start.roster.iloc[[0, 1, 2, 3, 5, 4, 6, 7, 8]]
+    for changed, person in (
+        ({"origin": weight}, "person 2 of household 102"),
+        ({"origin": unborn}, "person 4 of household 102"),
+        ({"roster": order}, "person 2 of household 102"),
+    ):
+        with pytest.raises(StartNotReproduced, match=person):
+            check_reproduction(ten, replace(start, **changed))
+
+
 def test_a_lost_or_doubled_person_is_not_reproduced(ten):
     start = _start(ten)
     roster = start.roster
