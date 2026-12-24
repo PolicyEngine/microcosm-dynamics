@@ -388,6 +388,18 @@ def test_a_late_worker_is_refused_even_when_paid_as_a_spouse():
     assert people["Di"].reason == "disability_past_full_retirement_age"
 
 
+def test_a_late_record_refuses_people_with_a_record_of_their_own():
+    records = _al_and_bea()
+    spouse = records["al"].beneficiaries
+    records["al"] = g.HouseholdRecord(
+        "Al", _disabled(2000, 3000, 1950), spouse
+    )
+    people = _types(records)
+    for person in people.values():
+        assert person.reason == "disability_past_full_retirement_age"
+        assert person.own_record_here
+
+
 def test_a_birth_year_on_another_record_counts():
     """Di's own record has no birth year; her row on Al's record has one."""
     own = g.OwnBenefit(DISABILITY, F(700))
