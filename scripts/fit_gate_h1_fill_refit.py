@@ -22,19 +22,51 @@ wrote where it is.
 
 A good run prints the SHA-256 of the two fills, of its record and of the donor
 file, then ``exit status 0``. A failed run prints ``exit status N`` on standard
-error. Neither prints anything else, whatever the fit returns, raises or prints
-through Python's two text streams while the run lasts. What compiled code or a
-child process writes past those streams isn't caught. N is also the exit code
-of the process:
+error. Neither prints anything else. Before the script loads anything but the
+standard library, it points outputs 1 and 2 of the process at nothing and keeps
+a private copy of each for its own lines. So nothing else gets out: no text of
+Python, of a log handler, of compiled code or of a child process, not even
+while Python shuts down. A crash in compiled code leaves no message either,
+only its exit code and the lines that were printed before it. If another
+descriptor of the process leads to the same file as output 1 or 2, a log
+handler's own copy for example, the script stops before it reads anything. It
+can't see code that opens such a file by its name later on, a stream that still
+holds the number of a private copy, 200 or a little more, though its own
+descriptor is closed, or text from before its own first step.
+
+N is also the exit code of the process, and the exit code is what counts. The
+``exit status`` line is the last thing that is printed. If the script can't
+write its lines, it writes nothing more, so the line can be missing. After an
+interrupt once the files are there, or a failure after the last line, the exit
+code can be another than the line's, 111 or one of Python's own among them. A
+run without the line, or with another number in it than the exit code, isn't a
+good run.
+
+The script relies on the donor script for a sound donor file: every row belongs
+to a person on the list, no person has a year twice, and the years are right.
+It checks the file's SHA-256 against the donor file's record. It can't tell
+whether that record comes from the approved run.
+
+The numbers:
 
 0    The run was good.
-11   The command doesn't have the three options, or has another.
+11   Output 1 or 2 is closed or can't be copied, or another descriptor leads
+     to the same file, or the list of descriptors can't be read, or the
+     system allows no number from 200 up. The script prints nothing, and has
+     read no data. The outputs aren't hidden then, so other code can still
+     print as Python shuts down.
+12   The command doesn't have the three options, or has another.
 21   Python or one of the five packages is missing or has another version.
 31   The computer's own id can't be read, or has another form.
 41   ``--commit`` is not a full SHA.
 42   The script's repository isn't clean, or git can't read it.
 43   ``--commit`` is not the HEAD of the script's repository.
-44   ``populace_dynamics`` doesn't come from ``src/`` in that repository.
+44   ``populace_dynamics`` doesn't come from ``src/`` in that repository, or
+     it or a package it loads can't be imported.
+45   One of the five packages that Python loads can't be loaded, has another
+     version or none, or doesn't come from the environment's own folder. The
+     script looks at the package itself. It can't see that a part of it was
+     loaded earlier from an older version.
 51   The output folder exists already.
 52   The folder that would hold the output folder doesn't exist.
 53   The output folder lies inside a git work tree.
@@ -51,11 +83,13 @@ of the process:
 74   It has a sex other than 1, 2 and 3.
 91   The output folder can't be made.
 92   The script that holds the fit can't be loaded.
-93   The fit failed.
+93   The fit failed, or returned something other than a fill.
 101  An output file can't be written or renamed.
 111  The three files are there and count, but the result can't be printed.
+     Nothing says so but the exit code.
 121  An error that no rule names, or an interrupt. The three files count if the
-     record is there.
+     record is there. A NumPy that can't be imported ends in this number,
+     because the donor script loads it first.
 
 A number is ten times the step of the run, plus the rule's place in it. Python
 itself can end with 1, 2 or 120.
@@ -65,7 +99,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import gc
+import errno
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -73,27 +108,31 @@ import os
 import re
 import subprocess
 import sys
+import sysconfig
 import warnings
 from collections.abc import Iterator
 from enum import IntEnum
+from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from platform import python_version
 from types import ModuleType
-from typing import NoReturn, TextIO
+from typing import NoReturn
 
 
 class Exit(IntEnum):
     """What the run can end in. The text at the top explains each number."""
 
     GOOD = 0
-    WRONG_COMMAND = 11
+    NO_OUTPUTS = 11
+    WRONG_COMMAND = 12
     OTHER_SOFTWARE = 21
     NO_COMPUTER_ID = 31
     NOT_A_FULL_SHA = 41
     NOT_CLEAN = 42
     NOT_THE_HEAD = 43
     OTHER_PACKAGE = 44
+    OTHER_MODULE = 45
     OUTPUT_EXISTS = 51
     NO_PARENT = 52
     INSIDE_GIT = 53
@@ -128,6 +167,15 @@ SOFTWARE = {
     "scipy": "1.18.1",
     "scikit-learn": "1.8.0",
     "quantile-forest": "1.4.2",
+}
+
+#: What Python calls each of the five packages.
+MODULES = {
+    "numpy": "numpy",
+    "pandas": "pandas",
+    "scipy": "scipy",
+    "scikit-learn": "sklearn",
+    "quantile-forest": "quantile_forest",
 }
 
 #: The code that the fit runs on, which the record names by its SHA-256.
@@ -189,7 +237,7 @@ def read_command(arguments: list[str] | None) -> argparse.Namespace:
 
 
 def check_software() -> None:
-    """Refuse any other version than the registration's."""
+    """Refuse any other version installed than the registration's."""
     with errors_end_in(Exit.OTHER_SOFTWARE, PackageNotFoundError):
         installed = {
             name: python_version() if name == "python" else version(name)
@@ -254,6 +302,21 @@ def check_package() -> None:
     places = [Path(place).resolve() for place in populace_dynamics.__path__]
     if places != [(ROOT / "src" / "populace_dynamics").resolve()]:
         raise Stop(Exit.OTHER_PACKAGE)
+
+
+def check_modules() -> None:
+    """Check the packages that Python loads, and not their records alone."""
+    own_folders = {
+        Path(sysconfig.get_path(kind)).resolve()
+        for kind in ("purelib", "platlib")
+    }
+    for name, module_name in MODULES.items():
+        with errors_end_in(Exit.OTHER_MODULE, Exception):
+            module = import_module(module_name)
+            if module.__version__ != SOFTWARE[name]:
+                raise Stop(Exit.OTHER_MODULE)
+            if own_folders.isdisjoint(Path(module.__file__).resolve().parents):
+                raise Stop(Exit.OTHER_MODULE)
 
 
 def check_output_folder(donor: ModuleType, out_dir: Path) -> None:
@@ -365,6 +428,20 @@ def arrays_to_fit(donor: ModuleType, careers: tuple) -> tuple:
     return shares, careers.birth_year, careers.sex, careers.person_id
 
 
+def fill_bytes(returned: object) -> bytes:
+    """The bytes of the fill that the fit returned, first of two things."""
+    if not (isinstance(returned, tuple) and len(returned) == 2):
+        raise Stop(Exit.FIT_FAILED)
+    fill = returned[0]
+    # A whole number has a to_bytes() too.
+    if isinstance(fill, int):
+        raise Stop(Exit.FIT_FAILED)
+    content = fill.to_bytes()
+    if not (isinstance(content, bytes) and content):
+        raise Stop(Exit.FIT_FAILED)
+    return content
+
+
 def fit_both(arrays: tuple) -> dict[str, bytes]:
     """The bytes of each fill, by its file's name."""
     with errors_end_in(Exit.FIT_NOT_LOADED, Exception):
@@ -372,7 +449,7 @@ def fit_both(arrays: tuple) -> dict[str, bytes]:
     with errors_end_in(Exit.FIT_FAILED, Exception):
         # The second thing that the fit returns is dropped here.
         return {
-            file: script.fit(name, *arrays)[0].to_bytes()
+            file: fill_bytes(script.fit(name, *arrays))
             for name, file in FILLS.items()
         }
 
@@ -400,6 +477,7 @@ def run(arguments: list[str] | None) -> list[str]:
     # real file. This comes before any module of the package is imported.
     os.environ[EPUF_DIR_VARIABLE] = str(out_dir / "no-epuf-files")
     check_package()
+    check_modules()
     check_output_folder(donor, out_dir)
 
     donor_dir = options.donor_dir
@@ -438,50 +516,87 @@ def run(arguments: list[str] | None) -> list[str]:
     return [f"{value}  {name}" for name, value in sha256.items()]
 
 
-@contextlib.contextmanager
-def silence() -> Iterator[None]:
-    """Turn warnings off, and send both text streams nowhere."""
-    with open(os.devnull, "w", encoding="utf-8", errors="replace") as nowhere:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            with contextlib.redirect_stdout(nowhere):
-                with contextlib.redirect_stderr(nowhere):
-                    yield
+class SharedOutput(OSError):
+    """Another descriptor leads to an output. This holds its number."""
 
 
-def say(stream: TextIO | None, *lines: str) -> bool:
-    """Print these lines, and return whether that worked."""
-    try:
-        stream.write("\n".join(lines) + "\n")
-        stream.flush()
-        return True
-    except BaseException:
-        # Python would flush it again as it exits, unless it is closed.
-        with contextlib.suppress(BaseException):
-            stream.close()
-        return False
+def file_of(descriptor: int) -> tuple[int, int]:
+    """The device and number of the file, the same however it was opened."""
+    about = os.fstat(descriptor)
+    return about.st_dev, about.st_ino
+
+
+def hide_outputs() -> tuple[int, int]:
+    """Point outputs 1 and 2 at nothing, and return a private copy of each."""
+    # Python has no stream for an output that was closed when it started. A
+    # file opened since then may have taken its number.
+    if sys.__stdout__ is None or sys.__stderr__ is None:
+        raise OSError
+    outputs = file_of(1), file_of(2)
+    for descriptor in map(int, os.listdir("/dev/fd")):
+        try:
+            shared = (
+                descriptor not in (1, 2) and file_of(descriptor) in outputs
+            )
+        except OSError as error:
+            if error.errno != errno.EBADF:
+                raise
+            # The list itself was read through this one, which is closed now.
+            continue
+        if shared:
+            raise SharedOutput(descriptor)
+    # A program that this process starts doesn't get the copies. A low number
+    # may belong to an old stream whose descriptor was closed behind its back,
+    # and that stream would then write into the copy.
+    copies = (
+        fcntl.fcntl(1, fcntl.F_DUPFD_CLOEXEC, 200),
+        fcntl.fcntl(2, fcntl.F_DUPFD_CLOEXEC, 200),
+    )
+    nowhere = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(nowhere, 1)
+    os.dup2(nowhere, 2)
+    os.close(nowhere)
+    return copies
+
+
+def write_lines(output: int, lines: list[str]) -> None:
+    """Write these lines to a private copy, whole, or raise an error."""
+    rest = "".join(f"{line}\n" for line in lines).encode()
+    while rest:
+        # Python itself tries again after a signal.
+        written = os.write(output, rest)
+        if not written:
+            raise OSError
+        rest = rest[written:]
 
 
 def main(arguments: list[str] | None = None) -> int:
     """Run the command line, and print its result or its number."""
     try:
-        with silence():
-            try:
-                lines = run(arguments)
-                code = Exit.GOOD
-            except Stop as stop:
-                code = stop.code
-            except BaseException:
-                code = Exit.NO_RULE
-            # What the fit left behind can print as it is freed: free it here.
-            gc.collect()
+        output, errors = hide_outputs()
+    except OSError:
+        return int(Exit.NO_OUTPUTS)
+    lines = []
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            lines = run(arguments)
+        code = Exit.GOOD
+    except Stop as stop:
+        code = stop.code
     except BaseException:
         code = Exit.NO_RULE
-    if code == Exit.GOOD:
-        if say(sys.stdout, *lines, "exit status 0"):
-            return 0
-        code = Exit.NOT_PRINTED
-    say(sys.stderr, f"exit status {int(code)}")
+    # An interrupt can come between the result and the end of the block.
+    good_lines = lines if code == Exit.GOOD else []
+    try:
+        write_lines(
+            output if code == Exit.GOOD else errors,
+            [*good_lines, f"exit status {int(code)}"],
+        )
+    except BaseException:
+        # Nothing more is written, so no second number can stand anywhere.
+        if code == Exit.GOOD:
+            code = Exit.NOT_PRINTED
     return int(code)
 
 

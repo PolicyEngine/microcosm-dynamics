@@ -8,6 +8,7 @@ earnings files raise in every test but one, which gives them invented files.
 from __future__ import annotations
 
 import ast
+import errno
 import hashlib
 import importlib.metadata
 import importlib.util
@@ -18,9 +19,12 @@ import random
 import re
 import subprocess
 import sys
+import sysconfig
+import textwrap
 import warnings
+from collections.abc import Callable
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import NamedTuple
 
 import numpy as np
@@ -65,6 +69,14 @@ SOFTWARE = {
     "scipy": "1.18.1",
     "scikit-learn": "1.8.0",
     "quantile-forest": "1.4.2",
+}
+#: What Python calls the five packages.
+MODULES = {
+    "numpy": "numpy",
+    "pandas": "pandas",
+    "scipy": "scipy",
+    "sklearn": "scikit-learn",
+    "quantile_forest": "quantile-forest",
 }
 EPUF_DIR = "POPULACE_DYNAMICS_EPUF_DIR"
 COMPUTER_SALT = "populace_dynamics.history_attachment.computer.v1|"
@@ -177,10 +189,12 @@ def make_repository(
     folder: Path,
     fit_script: str | Path = STAND_IN_SCRIPT,
     package: Path = PACKAGE,
+    program: str | None = None,
 ) -> Path:
     """A clean repository with the three scripts and a link to the package.
 
-    The script of the fit is a text, or a link to the file that is given.
+    The script of the fit is a text, or a link to the file that is given. The
+    program is the real one, or this text.
     """
     (folder / "src").mkdir(parents=True)
     (folder / "src" / "populace_dynamics").symlink_to(package)
@@ -188,6 +202,8 @@ def make_repository(
     for script in (SCRIPT, DONOR_SCRIPT):
         copy = folder / "scripts" / script.name
         copy.write_bytes(script.read_bytes())
+    if program is not None:
+        (folder / "scripts" / SCRIPT.name).write_text(program)
     if isinstance(fit_script, Path):
         (folder / "scripts" / FIT_SCRIPT.name).symlink_to(fit_script)
     else:
@@ -236,15 +252,21 @@ class Case:
         folder: Path,
         repository: Path,
         monkeypatch: pytest.MonkeyPatch,
-        capfd: pytest.CaptureFixture[str],
     ) -> None:
         self.folder = folder
         self.patch = monkeypatch
-        self.capfd = capfd
         self.donor_dir = folder / "donor"
         self.out_dir = folder / "out"
         self.software = dict(SOFTWARE)
         self.hardware_id: str | Exception = "0123456789abcdef" * 2 + "\n"
+        #: What it finds when it imports the packages. None is what is there.
+        self.modules: dict[str, object] | None = {
+            name: SimpleNamespace(
+                __version__=SOFTWARE[package],
+                __file__=str(OWN_FOLDER / name / "__init__.py"),
+            )
+            for name, package in MODULES.items()
+        }
         self.free: int | Exception = 2_000_000_000
         #: The folders whose disk the program asked about.
         self.measured: list[Path] = []
@@ -260,6 +282,8 @@ class Case:
         self.load_script = refit.load_script
         monkeypatch.setattr(refit, "load_script", self.load)
         monkeypatch.setattr(refit, "version", self.version)
+        self.import_module = refit.import_module
+        monkeypatch.setattr(refit, "import_module", self.module)
         monkeypatch.setattr(
             refit, "python_version", lambda: self.software["python"]
         )
@@ -281,6 +305,11 @@ class Case:
         if name not in self.software:
             raise importlib.metadata.PackageNotFoundError(name)
         return self.software[name]
+
+    def module(self, name: str) -> object:
+        if self.modules is None:
+            return self.import_module(name)
+        return value_or_raise(self.modules[name])
 
     def load(self, name: str) -> ModuleType:
         """Load a script as the program does, then change what it must."""
@@ -319,11 +348,40 @@ class Case:
         ]
 
     def run(self, arguments: list[str] | None = None) -> Outcome:
-        self.capfd.readouterr()
+        """Run the program here, and give the two outputs back after it."""
         if arguments is None:
             arguments = self.arguments()
-        code = refit.main(arguments)
-        return Outcome(code, *self.capfd.readouterr())
+        paths = [self.folder / f"output-{number}" for number in (1, 2)]
+        kept, copies, hide = (os.dup(1), os.dup(2)), [], refit.hide_outputs
+
+        def noted_hide() -> tuple[int, int]:
+            copies.extend(hide())
+            return tuple(copies)
+
+        try:
+            for number, path in enumerate(paths, start=1):
+                file = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+                os.dup2(file, number)
+                os.close(file)
+            with (
+                open(1, "w", closefd=False) as out,
+                open(2, "w", closefd=False) as err,
+                pytest.MonkeyPatch.context() as patch,
+            ):
+                patch.setattr(sys, "stdout", out)
+                patch.setattr(sys, "stderr", err)
+                patch.setattr(refit, "hide_outputs", noted_hide)
+                try:
+                    code = refit.main(arguments)
+                except (KeyboardInterrupt, SystemExit):
+                    # Pytest would stop at it, and no test would have a name.
+                    raise AssertionError("an interrupt got out") from None
+        finally:
+            for output, copy in enumerate(kept, start=1):
+                os.dup2(copy, output)
+            for copy in (*kept, *copies):
+                os.close(copy)
+        return Outcome(code, *(path.read_text() for path in paths))
 
     def good_outcome(self) -> Outcome:
         """What a good run prints about the files that are there."""
@@ -375,6 +433,9 @@ class Case:
 
 REMOVED = object()
 
+#: Where this environment keeps its packages.
+OWN_FOLDER = Path(sysconfig.get_path("purelib")).resolve()
+
 
 def value_or_raise(value: object) -> object:
     if isinstance(value, Exception):
@@ -391,9 +452,8 @@ def case(
     tmp_path: Path,
     repository: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capfd: pytest.CaptureFixture[str],
 ) -> Case:
-    return Case(tmp_path, repository, monkeypatch, capfd)
+    return Case(tmp_path, repository, monkeypatch)
 
 
 # --------------------------------------------------------------------------
@@ -539,7 +599,7 @@ def test_it_starts_with_the_standard_library_alone() -> None:
     ],
 )
 def test_wrong_command(case: Case, change) -> None:
-    case.assert_refused(11, arguments=change(case.arguments()))
+    case.assert_refused(12, arguments=change(case.arguments()))
     assert case.loaded == []
 
 
@@ -551,7 +611,7 @@ def test_a_wrong_command_in_its_own_process() -> None:
         text=True,
     )
     assert Outcome(child.returncode, child.stdout, child.stderr) == (
-        Outcome(11, "", "exit status 11\n")
+        Outcome(12, "", "exit status 12\n")
     )
 
 
@@ -693,6 +753,33 @@ def test_package_from_another_place(case: Case) -> None:
 def test_package_that_cannot_be_imported(case: Case) -> None:
     case.patch.setitem(sys.modules, "populace_dynamics", None)
     case.assert_refused(44)
+
+
+@pytest.mark.parametrize("name", MODULES)
+@pytest.mark.parametrize("fault", ["version", "no version", "folder", "none"])
+def test_package_that_python_loads(case: Case, name: str, fault: str) -> None:
+    """The installed records are right, and what Python loads is not."""
+    right = vars(case.modules[name])
+    case.modules[name] = {
+        "version": SimpleNamespace(**right | {"__version__": "9.9.9"}),
+        "no version": SimpleNamespace(__file__=right["__file__"]),
+        "folder": SimpleNamespace(
+            **right | {"__file__": str(case.folder / name / "__init__.py")}
+        ),
+        "none": ImportError("987654321"),
+    }[fault]
+    case.donor_dir = case.folder / "not there"
+    case.assert_refused(45)
+
+
+def test_packages_of_this_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two real packages pass, with the versions that are installed here."""
+    names = {"numpy": "numpy", "pandas": "pandas"}
+    monkeypatch.setattr(refit, "MODULES", names)
+    for name in names:
+        installed = importlib.metadata.version(name)
+        monkeypatch.setitem(refit.SOFTWARE, name, installed)
+    refit.check_modules()
 
 
 # --------------------------------------------------------------------------
@@ -881,6 +968,21 @@ def test_version_without_a_late_row(case: Case) -> None:
     case.assert_refused(71)
 
 
+def test_version_replaced_between_the_two_reads(case: Case) -> None:
+    """Another whole version, with as many people and rows as the record's."""
+    other = donor_version(row_earnings=[2 * paid for paid in ROWS.values()])
+    write_donor_folder(case.folder / "other donor", other)
+    read = refit.read_donor_record
+
+    def replacing(*arguments: object) -> tuple[dict, str]:
+        record = read(*arguments)
+        os.replace(case.folder / "other donor" / FULL, case.donor_dir / FULL)
+        return record
+
+    case.patch.setattr(refit, "read_donor_record", replacing)
+    case.assert_refused(71)
+
+
 @pytest.mark.parametrize("field, right", [("people", 4), ("earnings_rows", 6)])
 @pytest.mark.parametrize("step", [-1, 1])
 def test_counts_that_are_not_the_records(
@@ -945,17 +1047,45 @@ def test_script_of_the_fit_that_cannot_be_loaded(case: Case) -> None:
 
 
 @pytest.mark.parametrize("fits", [1, 2])
-@pytest.mark.parametrize("returned", ["an error", "None", "no fill"])
-def test_fit_that_fails(case: Case, fits: int, returned: str) -> None:
+@pytest.mark.parametrize(
+    "returned",
+    [
+        ValueError("987654321"),
+        None,
+        (None, None),
+        (37, {"people": 37}),
+        (0, {}),
+        (True, {}),
+        b"oops",
+        (Fill(b"987654321"),),
+        (Fill(b"987654321"), {}, {}),
+        [Fill(b"987654321"), {}],
+        (Fill(b""), {}),
+        (Fill("987654321"), {}),
+        (Fill(bytearray(b"987654321")), {}),
+    ],
+    ids=[
+        "an error",
+        "None",
+        "no fill",
+        "a number",
+        "the number 0",
+        "a truth value",
+        "bytes",
+        "one thing",
+        "three things",
+        "a list",
+        "an empty fill",
+        "a fill of text",
+        "a fill that can change",
+    ],
+)
+def test_fit_that_fails(case: Case, fits: int, returned: object) -> None:
     """The first of the two calls fails, or the second."""
 
     def failing(name: str, *arrays: np.ndarray) -> object:
         good = case.stand_in(name, *arrays)
-        if len(case.calls) < fits:
-            return good
-        if returned == "an error":
-            raise ValueError("987654321")
-        return None if returned == "None" else (None, None)
+        return good if len(case.calls) < fits else value_or_raise(returned)
 
     case.fit = failing
     case.assert_refused(93, fits=fits)
@@ -1028,6 +1158,22 @@ def test_nothing_leaks_from_a_fit_that_raises(
     assert case.output_names() == []
 
 
+def test_interrupt_right_after_the_result(case: Case) -> None:
+    """The three files are there, and no hash is printed."""
+
+    class Interrupted(warnings.catch_warnings):
+        def __exit__(self, *error: object) -> None:
+            super().__exit__(*error)
+            raise KeyboardInterrupt
+
+    stand_in = SimpleNamespace(
+        catch_warnings=Interrupted, simplefilter=warnings.simplefilter
+    )
+    case.patch.setattr(refit, "warnings", stand_in)
+    assert case.run() == Outcome(121, "", "exit status 121\n")
+    assert case.output_names() == sorted(OUTPUT)
+
+
 # --------------------------------------------------------------------------
 # Steps 10 and 11: the output
 # --------------------------------------------------------------------------
@@ -1080,13 +1226,28 @@ def test_stop_before_each_rename(
 # The program in a process of its own
 # --------------------------------------------------------------------------
 #: Runs the program from the path that it is given, on an invented computer.
+#: Its log handlers are there before the program starts. Of the packages, it
+#: finds the real pandas if it is told to, and stand-ins for the others.
 CHILD = """
 import importlib.util
 import json
+import logging
+import os
 import sys
+import sysconfig
+from types import SimpleNamespace
 
-_, script, software, arguments = sys.argv
+_, script, software, arguments, real_pandas = sys.argv
 software = json.loads(software)
+for stream in (sys.stdout, sys.stderr):
+    logging.getLogger().addHandler(logging.StreamHandler(stream))
+if "OWN_COPY" in os.environ:
+    own = os.fdopen(os.dup(int(os.environ["OWN_COPY"])), "w")
+    logging.getLogger().addHandler(logging.StreamHandler(own))
+if "STALE" in os.environ:
+    stale = open(os.environ["STALE"], "w")
+    os.close(stale.fileno())
+    logging.getLogger().addHandler(logging.StreamHandler(stale))
 spec = importlib.util.spec_from_file_location("refit", script)
 refit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(refit)
@@ -1101,7 +1262,18 @@ def load(name):
     return module
 
 
+def import_module(name):
+    if name == "pandas" and real_pandas == "yes":
+        return importlib.import_module(name)
+    package = {"sklearn": "scikit-learn"}.get(name, name.replace("_", "-"))
+    return SimpleNamespace(
+        __version__=software[package],
+        __file__=sysconfig.get_path("purelib") + "/stand_in.py",
+    )
+
+
 refit.load_script = load
+refit.import_module = import_module
 refit.version = software.__getitem__
 refit.python_version = lambda: software["python"]
 refit.hardware_id = lambda: "0" * 32
@@ -1160,46 +1332,66 @@ def use_loud_repository(case: Case, fails: str = "None") -> None:
 
 
 def run_child(
-    case: Case, closed: str = "", arguments: list[str] | None = None
+    case: Case,
+    closed: str = "",
+    arguments: list[str] | None = None,
+    packages: Path | None = None,
+    unread: str = "",
+    own_copy: int | None = None,
+    stale: bool = False,
+    limit: int | None = None,
 ) -> Outcome:
     """Run the repository's program, with outputs closed as the shell is told.
 
-    Descriptor 3 is a pipe that nobody reads.
+    The unread output, if any, is a pipe that nobody reads. The folder of
+    packages, if any, comes early on Python's path. A log handler may have
+    its own copy of an output, or a stream of its own whose descriptor is
+    closed. The limit is on the number of open files.
     """
     reader, writer = os.pipe()
     os.close(reader)
     if arguments is None:
         arguments = case.arguments()
+    least = "" if limit is None else f"ulimit -n {limit}; "
     command = [
-        *("/bin/bash", "-c", f'exec 3>&{writer}; exec "$@" {closed}', "bash"),
+        *("/bin/bash", "-c", f'{least}exec "$@" {closed}', "bash"),
         *(sys.executable, "-c", CHILD),
         str(case.repository / "scripts" / SCRIPT.name),
         *(json.dumps(SOFTWARE), json.dumps(arguments)),
+        "no" if packages is None else "yes",
     ]
+    early = {} if packages is None else {"PYTHONPATH": str(packages)}
+    if own_copy is not None:
+        early["OWN_COPY"] = str(own_copy)
+    if stale:
+        early["STALE"] = str(case.folder / "another log")
+    outputs = dict.fromkeys(("stdout", "stderr"), subprocess.PIPE)
+    if unread:
+        outputs[unread] = writer
     try:
         child = subprocess.run(
             command,
-            pass_fds=[writer],
+            env=os.environ | early,
             stdin=subprocess.DEVNULL,
-            capture_output=True,
             text=True,
+            **outputs,
         )
     finally:
         os.close(writer)
-    return Outcome(child.returncode, child.stdout, child.stderr)
+    return Outcome(child.returncode, child.stdout or "", child.stderr or "")
 
 
-@pytest.mark.parametrize("closed", ["", "1>&-", "1>&3"])
-def test_good_run_in_its_own_process(case: Case, closed: str) -> None:
+@pytest.mark.parametrize("unread", ["", "stdout"])
+def test_good_run_in_its_own_process(case: Case, unread: str) -> None:
     """If the result can't be printed, the three files are there and count.
 
     The package comes from the program's own repository, and the readers
     look in a folder that isn't there before it is imported.
     """
     use_loud_repository(case)
-    outcome = run_child(case, closed)
-    if closed:
-        assert outcome == Outcome(111, "", "exit status 111\n")
+    outcome = run_child(case, unread=unread)
+    if unread:
+        assert outcome == Outcome(111, "", "")
     else:
         assert outcome == case.good_outcome()
     assert case.output_names() == sorted(OUTPUT)
@@ -1214,17 +1406,326 @@ def test_good_run_in_its_own_process(case: Case, closed: str) -> None:
 def test_fit_that_fails_in_its_own_process(
     case: Case, error: str, code: int
 ) -> None:
-    """What the failed fit held is freed before the streams come back."""
+    """What the failed fit held prints nothing as it is freed."""
     use_loud_repository(case, fails=error)
     assert run_child(case) == Outcome(code, "", f"exit status {code}\n")
     assert case.output_names() == []
 
 
-@pytest.mark.parametrize("closed", ["2>&-", "2>&3"])
-def test_number_that_cannot_be_printed(case: Case, closed: str) -> None:
+def test_number_that_cannot_be_printed(case: Case) -> None:
     """It is still the exit code, and standard output stays empty."""
-    outcome = run_child(case, closed, arguments=["--help"])
+    outcome = run_child(case, unread="stderr", arguments=["--help"])
+    assert outcome == Outcome(12, "", "")
+
+
+@pytest.mark.parametrize("closed", ["1>&-", "2>&-", "1>&- 2>&-"])
+def test_output_that_is_closed_at_the_start(case: Case, closed: str) -> None:
+    use_loud_repository(case)
+    assert run_child(case, closed) == Outcome(11, "", "")
+    assert not case.out_dir.exists()
+
+
+#: Ways in which something could hold an output already: its own copy, a high
+#: number, descriptor 0, and the output's file opened once more by its name.
+HOLDERS = {
+    "copy": lambda number, path: os.dup(number),
+    "high number": lambda number, path: os.dup2(number, 200),
+    "input": lambda number, path: os.dup2(number, 0),
+    "name": lambda number, path: os.open(path, os.O_RDONLY),
+}
+
+
+def run_after(case: Case, first: Callable[[], object]) -> Outcome:
+    """Run the program, and do this before its first step."""
+    hide = refit.hide_outputs
+
+    def late_hide() -> tuple[int, int]:
+        first()
+        return hide()
+
+    with case.patch.context() as patch:
+        patch.setattr(refit, "hide_outputs", late_hide)
+        return case.run()
+
+
+@pytest.mark.parametrize("number", [1, 2])
+@pytest.mark.parametrize("holder", HOLDERS)
+def test_another_descriptor_that_leads_to_an_output(
+    case: Case, holder: str, number: int
+) -> None:
+    """The donor file's record isn't even there."""
+    (case.donor_dir / DONOR_RECORD).unlink()
+    path, opened = case.folder / f"output-{number}", []
+    before = os.dup(0)
+    try:
+        outcome = run_after(
+            case, lambda: opened.append(HOLDERS[holder](number, path))
+        )
+    finally:
+        os.dup2(before, 0)
+        for descriptor in {before, *opened} - {0}:
+            os.close(descriptor)
+    assert len(opened) == 1
     assert outcome == Outcome(11, "", "")
+    assert not case.out_dir.exists()
+
+
+@pytest.mark.parametrize("number", [1, 2])
+def test_output_that_is_closed_after_the_start(
+    case: Case, number: int
+) -> None:
+    outcome = run_after(case, lambda: os.close(number))
+    assert outcome == Outcome(11, "", "")
+    assert not case.out_dir.exists()
+
+
+@pytest.mark.parametrize("name", ["__stdout__", "__stderr__"])
+def test_a_file_that_took_the_number_of_an_output(
+    case: Case, name: str
+) -> None:
+    """Python has no stream for the output then, and the number is open."""
+    case.patch.setattr(sys, name, None)
+    assert case.run() == Outcome(11, "", "")
+    assert not case.out_dir.exists()
+
+
+@pytest.mark.parametrize("fault", ["list", "file"])
+def test_descriptors_that_cannot_be_read(case: Case, fault: str) -> None:
+    listdir, file_of = os.listdir, refit.file_of
+
+    def failing_list(folder: object = ".") -> list[str]:
+        if folder == "/dev/fd":
+            raise PermissionError(errno.EACCES, "987654321")
+        return listdir(folder)
+
+    def failing_file(descriptor: int) -> tuple[int, int]:
+        if descriptor not in (1, 2):
+            raise OSError(errno.EIO, "987654321")
+        return file_of(descriptor)
+
+    if fault == "list":
+        case.patch.setattr(os, "listdir", failing_list)
+    else:
+        case.patch.setattr(refit, "file_of", failing_file)
+    assert case.run() == Outcome(11, "", "")
+    assert not case.out_dir.exists()
+
+
+@pytest.mark.parametrize("number", [1, 2])
+def test_log_handler_with_its_own_copy(case: Case, number: int) -> None:
+    """The program stops, and a copy without the look at them would leak."""
+    use_speaking_repository(case, "log handler")
+    assert run_child(case, own_copy=number) == Outcome(11, "", "")
+    assert not case.out_dir.exists()
+
+
+def test_log_stream_whose_descriptor_is_closed(case: Case) -> None:
+    """Its number is free, and no private copy may take it."""
+    use_speaking_repository(case, "log handler")
+    assert run_child(case, stale=True) == case.good_outcome()
+
+
+def test_that_stream_would_get_text_out(case: Case) -> None:
+    """If the copies took the lowest free numbers."""
+    low = {
+        text: text.replace("200", "3")
+        for text in (KEEPING.format(1), KEEPING.format(2))
+    }
+    use_speaking_repository(case, "log handler", low)
+    outcome = run_child(case, stale=True)
+    assert outcome.code == 0
+    assert "987654321" in outcome.out
+
+
+@pytest.mark.parametrize("limit", [150, 256])
+def test_limit_on_open_files(case: Case, limit: int) -> None:
+    """A job of launchd has 256."""
+    use_loud_repository(case)
+    outcome = run_child(case, limit=limit)
+    if limit == 256:
+        assert outcome == case.good_outcome()
+    else:
+        assert outcome == Outcome(11, "", "")
+        assert not case.out_dir.exists()
+
+
+@pytest.mark.parametrize("number", [1, 2])
+def test_that_handler_would_get_text_out(case: Case, number: int) -> None:
+    look = "            raise SharedOutput(descriptor)\n"
+    use_speaking_repository(case, "log handler", {look: "            pass\n"})
+    outcome = run_child(case, own_copy=number)
+    assert outcome.code == 0
+    assert "987654321" in (outcome.out, outcome.err)[number - 1]
+
+
+@pytest.mark.parametrize("its_version", ["9.9.9", SOFTWARE["pandas"]])
+def test_second_pandas_early_on_the_path(case: Case, its_version: str) -> None:
+    """The installed record is right. Even the same version is refused."""
+    use_loud_repository(case)
+    packages = case.folder / "early"
+    packages.mkdir()
+    (packages / "pandas.py").write_text(f"__version__ = {its_version!r}\n")
+    outcome = run_child(case, packages=packages)
+    assert outcome == Outcome(45, "", "exit status 45\n")
+    assert not case.out_dir.exists()
+
+
+# --------------------------------------------------------------------------
+# Every way in which text could get out, in a process of its own
+# --------------------------------------------------------------------------
+#: A program that writes to every output that it was given.
+WRITER = """
+import os
+for output in range(1, 256):
+    try:
+        os.write(output, b"987654321")
+    except OSError:
+        pass
+"""
+WAYS = {
+    "original streams": """
+        for stream in (sys.__stdout__, sys.__stderr__):
+            print("987654321", file=stream, flush=True)
+    """,
+    "log handler": 'logging.getLogger().error("987654321")',
+    "direct write": """
+        os.write(1, b"987654321")
+        os.write(2, b"987654321")
+    """,
+    "compiled code": """
+        library = ctypes.CDLL(None)
+        library.puts(b"987654321")
+        library.fflush(None)
+    """,
+    "compiled code at the end": 'ctypes.CDLL(None).puts(b"987654321")',
+    "child process": f"""
+        command = [sys.executable, "-c", {WRITER!r}]
+        subprocess.run(command, close_fds=False)
+    """,
+    "shutdown": """
+        for stream in (sys.stdout, sys.stderr):
+            atexit.register(print, "987654321", file=stream, flush=True)
+    """,
+}
+SPEAKING_SCRIPT = """
+import atexit
+import ctypes
+import logging
+import os
+import subprocess
+import sys
+
+
+class Fill:
+    def to_bytes(self):
+        return b"a fill"
+
+
+def fit(name, shares, birth, sex, person_id):
+{way}
+    return Fill(), {{}}
+"""
+HIDING = "    os.dup2(nowhere, 1)\n    os.dup2(nowhere, 2)\n"
+KEEPING = "        fcntl.fcntl({0}, fcntl.F_DUPFD_CLOEXEC, 200),\n"
+
+
+def use_speaking_repository(
+    case: Case, way: str, changes: dict[str, str] | None = None
+) -> None:
+    """Take a fit that speaks in this way, and the program or a changed copy.
+
+    The copy has other text in the place of each text that is changed.
+    """
+    use_loud_repository(case)
+    body = textwrap.indent(textwrap.dedent(WAYS[way]).strip(), "    ")
+    program = SCRIPT.read_text(encoding="utf-8")
+    for removed, instead in (changes or {}).items():
+        assert program.count(removed) == 1
+        program = program.replace(removed, instead)
+    case.use(
+        make_repository(
+            case.folder / "speaking tree",
+            SPEAKING_SCRIPT.format(way=body),
+            case.folder / "package",
+            program,
+        )
+    )
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_no_other_text_gets_out(case: Case, way: str) -> None:
+    use_speaking_repository(case, way)
+    assert run_child(case) == case.good_outcome()
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_it_would_get_out_of_a_program_that_hides_nothing(
+    case: Case, way: str
+) -> None:
+    """So the test above can fail."""
+    use_speaking_repository(case, way, {HIDING: ""})
+    outcome = run_child(case)
+    assert outcome.code == 0
+    assert "987654321" in outcome.out + outcome.err
+
+
+def test_a_child_process_would_write_to_the_private_copies(case: Case) -> None:
+    """If it got them. The outputs themselves are hidden here."""
+    kept = {
+        text: text.replace("_CLOEXEC", "")
+        for text in (KEEPING.format(1), KEEPING.format(2))
+    }
+    use_speaking_repository(case, "child process", kept)
+    outcome = run_child(case)
+    assert outcome.code == 0
+    assert "987654321" in outcome.out
+    assert "987654321" in outcome.err
+
+
+# --------------------------------------------------------------------------
+# Writing the result
+# --------------------------------------------------------------------------
+def test_output_that_takes_a_few_bytes_at_a_time(case: Case) -> None:
+    write = os.write
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            os, "write", lambda output, content: write(output, content[:7])
+        )
+        outcome = case.run()
+    assert outcome == case.good_outcome()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [0, OSError("987654321"), BlockingIOError(), KeyboardInterrupt()],
+    ids=["nothing taken", "error", "full pipe", "interrupt"],
+)
+@pytest.mark.parametrize("good", [True, False])
+def test_output_that_fails_after_a_few_bytes(
+    case: Case, answer: object, good: bool
+) -> None:
+    """Nothing more is written to either output. The exit code says it."""
+    write, calls = os.write, []
+
+    def failing(output: int, content: bytes) -> int:
+        calls.append(output)
+        if len(calls) == 1:
+            return write(output, content[:7])
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    # Pytest itself may write after a failed test, so this ends before.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(os, "write", failing)
+        outcome = case.run(None if good else ["--help"])
+    assert len(calls) == 2
+    if good:
+        whole = case.good_outcome().out
+        assert outcome == Outcome(111, whole[:7], "")
+        assert case.output_names() == sorted(OUTPUT)
+    else:
+        assert outcome == Outcome(12, "", "exit st")
 
 
 # --------------------------------------------------------------------------
@@ -1327,10 +1828,11 @@ def test_the_fills_equal_those_from_the_repositorys_matrix(
     given = [values.tobytes() for values in arrays]
 
     # First without the program, so that an error of the fit shows itself.
-    case.fit = None
+    case.fit = case.modules = None
     case.use(make_repository(case.folder / "tree", fit_script=FIT_SCRIPT))
     every_second = tuple(values[::2].copy() for values in arrays)
-    with refit.silence():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
         script = refit.load_script("fit_epuf_fills")
         fills, others = (
             [
