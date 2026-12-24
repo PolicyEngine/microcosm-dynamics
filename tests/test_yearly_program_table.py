@@ -333,6 +333,12 @@ def test_an_own_benefit_needs_its_record():
         _month(_hal_and_wen(order=("hal",)))
 
 
+def test_an_own_benefit_must_match_its_record():
+    """With the workers' IDs swapped, Wen's record pays another amount."""
+    with pytest.raises(OwnRecordMissingError):
+        _month(_hal_and_wen(), worker_ids={"hal": "Wen", "wen": "Hal"})
+
+
 def test_a_refused_outcome_keeps_its_reason_and_weight():
     records = _hal_and_wen()
     kit = g.Beneficiary("Kit", g.Role.CHILD)
@@ -402,6 +408,22 @@ def test_only_refusals_leave_no_amount():
     known_zero = [replace(row, refusal=None) for row in refused]
     (row,) = _build(family_months=known_zero)
     assert row.paid_oasi == row.paid_di == 0
+
+
+def test_answers_without_weight_beside_refusals_give_no_amount():
+    refused = [row for row in _families() if row.refusal]
+    weightless = [
+        replace(row, weight=F(0))
+        for row in _families()
+        if row.family_id == "retired"
+    ]
+    units = [replace(_units()[0], weight=F(0)), _units()[3]]
+    (row,) = _build(family_months=refused + weightless, unit_taxes=units)
+    for name in (*PAID, *TAX):
+        assert getattr(row, name) is None
+    assert row.payment_coverage.rows == 24
+    assert row.payment_coverage.refused_rows == 12
+    assert row.payment_coverage.refused_share == 1
 
 
 def test_fractions_of_weights_and_cents_stay_exact():
@@ -542,6 +564,18 @@ def test_years_must_be_whole_and_covered():
 def test_payroll_errors_pass_through():
     with pytest.raises(PayrollInputError, match="missing parameters"):
         _build(payroll_parameters={})
+
+
+def test_payroll_rates_below_the_disability_share_are_refused():
+    low = replace(
+        PARAMETERS, employee_rate=F(8, 1000), employer_rate=F(8, 1000)
+    )
+    people = [_person("P", 1, ("covered_wage", 1_000))]
+    with pytest.raises(ProgramTableError, match="below DI's share"):
+        _build(people=people, payroll_parameters={2030: low})
+    even = replace(low, employer_rate=F(10, 1000))
+    (row,) = _build(people=people, payroll_parameters={2030: even})
+    assert (row.contributions_oasi, row.contributions_di) == (0, 1_800)
 
 
 # ---- properties on drawn tables -------------------------------------------
