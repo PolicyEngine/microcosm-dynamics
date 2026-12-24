@@ -575,34 +575,23 @@ def test_scaling_realized_inputs_moves_only_the_split():
 
 def test_the_method_as_realized_shows_no_difference():
     years = [2010, 2011]
+    periods = ((2010, 2011),)
     for qx, ratios, _, _ in drawn_pairs():
+        # At most 0.6 x 1.4: with a probability of one, nobody would
+        # reach the later bands.
+        qx = {sex: np.minimum(values, 0.6) for sex, values in qx.items()}
         method = invented_method(qx, ratios)
-        q = {}
-        for year in years:
-            for sex in SEXES:
-                frame = pd.DataFrame({"age": range(AGES), "sex": sex})
-                q[year, sex] = method.probabilities_for_year(frame, year)
-        if any((values >= 1).any() for values in q.values()):
-            # Nobody outlives a probability of one, so a later band
-            # would have no deaths; keep this property to open tables.
-            q = {key: np.minimum(v, 0.95) for key, v in q.items()}
-            qx = {
-                sex: np.minimum(v, 0.95 / 1.4 / 1.0001)
-                for sex, v in qx.items()
-            }
-            method = invented_method(qx, ratios)
-            q = {
-                (year, sex): method.probabilities_for_year(
-                    pd.DataFrame({"age": range(AGES), "sex": sex}), year
-                )
-                for year in years
-                for sex in SEXES
-            }
+        q = {
+            (year, sex): method.probabilities_for_year(
+                pd.DataFrame({"age": range(AGES), "sex": sex}), year
+            )
+            for year in years
+            for sex in SEXES
+        }
         same = RealizedMortality(
             base_year=2004, base_q=qx, q=q, ratio=ratios, sources={}
         )
         check = compare(method, same, years)
-        periods = ((2010, 2011),)
         assert check.cells["gap"].abs().max() < 1e-12
         assert band_table(check, periods)["percent"].abs().max() < 1e-12
         for made in (
