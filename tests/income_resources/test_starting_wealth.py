@@ -632,6 +632,13 @@ def test_families_are_sorted_if_both_tables_share_an_order(empty):
         assert state.households["net_worth"].tolist() == [400, 900]
 
 
+@pytest.mark.parametrize("plans", [6, 7])
+def test_2023_counts_up_to_seven_former_plans(plans):
+    state = one(2023, head_previous_coverage=1, head_previous_plans=plans)
+    account, _, pension = plan(state, "head", "previous_more")
+    assert (account, pension) == ("balance_not_asked", "unknown")
+
+
 # --- refusals ----------------------------------------------------------------
 
 
