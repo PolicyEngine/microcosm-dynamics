@@ -555,6 +555,15 @@ anchor, domain and support. "Assigned or edited" counts scored rows with
 a positive PSID accuracy code. It is a data-quality count, not an
 earnings value.
 
+**Note, 2026-12-24, on "Assigned or edited".** The numbers in this column can be
+too low. The loader's list of accuracy codes is incomplete (issue #685). For the
+reference person, it covers wages and miscellaneous labor income but leaves out
+the codes of other parts of the total, such as bonuses, overtime and extra jobs,
+in all three waves. For the spouse, the same gap begins with the 2015 wave. A
+scored row in which only such a part was assigned is missing from the column.
+The other columns don't change, because no rule for scored rows reads the
+accuracy code. The column stays as it was published.
+
 **Age convention.** Cohort and support use age at the collection wave
 (`family.py:799-800`, `:852`; `select_m6_qstar_train_only.py:1451`), not
 age in the reference year. The comment at `m6_cells.py:89` calls the
