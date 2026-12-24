@@ -507,6 +507,12 @@ def test_two_files_of_one_version_are_refused(machine):
     machine.run("pinned", new)
     with pytest.raises(c.ReleaseRecordError):
         _compare(old, new)
+    # The version decides, whatever the core.
+    content = json.loads(new.read_text())
+    content["release"]["core_version"] = "3.33.13"
+    _written(new, content)
+    with pytest.raises(c.ReleaseRecordError, match="both files come from"):
+        _compare(old, new)
     assert not c.RECORD_PATH.exists()
 
 
