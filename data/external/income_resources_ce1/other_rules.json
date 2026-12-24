@@ -11285,5 +11285,242 @@
       "consequence": "covered",
       "description": "Not council-member service for a federally recognized tribe, so 410(a)(22) does not exclude it (POMS RS 01901.700 C.1 and F); apply the other families."
     }
+  },
+  {
+    "rule_id": "included_and_excluded_service_1968",
+    "family": "included_and_excluded_service",
+    "effective_start": "1968-01-01",
+    "effective_end": "2026-12-31",
+    "citations": [
+      {
+        "capture": "lii_42_410.html",
+        "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32",
+        "authority": "42 USC 410, current code and amendment/effective-date notes captured 2026-10-21",
+        "location": "410(b), first sentence, one-half or more included",
+        "quote": "If the services performed during one-half or more of any pay period by an employee for the person employing him constitute employment, all the services of such employee for such period shall be deemed to be employment;"
+      },
+      {
+        "capture": "lii_42_410.html",
+        "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32",
+        "authority": "42 USC 410, current code and amendment/effective-date notes captured 2026-10-21",
+        "location": "410(b), first sentence, more than one-half excluded",
+        "quote": "but if the services performed during more than one-half of any such pay period by an employee for the person employing him do not constitute employment, then none of the services of such employee for such period shall be deemed to be employment."
+      },
+      {
+        "capture": "lii_42_410.html",
+        "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32",
+        "authority": "42 USC 410, current code and amendment/effective-date notes captured 2026-10-21",
+        "location": "410(b), second sentence, pay period",
+        "quote": "means a period (of not more than thirty-one consecutive days) for which a payment of remuneration is ordinarily made to the employee by the person employing him."
+      },
+      {
+        "capture": "lii_42_410.html",
+        "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32",
+        "authority": "42 USC 410, current code and amendment/effective-date notes captured 2026-10-21",
+        "location": "410(b), third sentence, railroad service",
+        "quote": "This subsection shall not be applicable with respect to services performed in a pay period by an employee for the person employing him, where any of such service is excepted by paragraph (9) of subsection (a)."
+      },
+      {
+        "capture": "lii_42_410.html",
+        "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32",
+        "authority": "42 USC 410, current code and amendment/effective-date notes captured 2026-10-21",
+        "location": "410(a)(9)",
+        "quote": "(9) Service performed by an individual as an employee or employee representative as defined in section 3231 of the Internal Revenue Code of 1986"
+      },
+      {
+        "capture": "uscode_1994_42_410.html",
+        "sha256": "c6e61ddfb7f7d16449707bde64476cb7421ec0ad55479e1d62efd91e1d54252b",
+        "authority": "42 U.S.C. 410, official United States Code 1994 edition label",
+        "location": "Amendments, 1950 entry; no entry after it names subsection (b)",
+        "quote": "1950\u2014Act Aug. 28, 1950, substituted a new section 410 for former section 410."
+      }
+    ],
+    "trigger_facts": [
+      "assignment",
+      "month_or_exposure",
+      "railroad_covered_service"
+    ],
+    "consequence": "covered",
+    "identification_class": "awaiting_ce2",
+    "description": "Section 410(b) counts a whole pay period alike when one employer's work for one employee mixes employment with service that 410(a) excludes. If employment fills one-half or more of the pay period, all the period's services are employment. If excluded service fills more than one-half, none is. A pay period is at most 31 consecutive days. The rule does not apply where 410(a)(9), the railroad paragraph, excepts any of the period's service; each service then keeps its own 410(a) result.",
+    "parameters": {
+      "unit": "one pay period of one employee with one employer; a job that spans several pay periods is counted one period at a time",
+      "pay_period_maximum_consecutive_days": 31,
+      "minimum_included_share_of_pay_period": "1/2",
+      "excluded_share_of_pay_period_must_exceed": "1/2",
+      "share_measure": "The statute compares the parts of the pay period during which each kind of service is performed. It gives no way to count hours or days, and it does not mention pay.",
+      "railroad_paragraph": "410(a)(9)",
+      "effect_on_other_families": "A deemed result replaces the 410(a) result of every service in the pay period: under one_half_or_more_included the excluded part becomes employment, and under more_than_one_half_excluded the rest stops being employment. 410(b) speaks of employment alone, so the 409(a) pay tests of the other families still apply to service that it makes employment.",
+      "single_kind_service": "Where all the services in the pay period are employment, or none is, 410(b) repeats the 410(a) result. The residual leaves such work to the other families.",
+      "history": "The 1994 edition's notes say that the 1950 act substituted a new section 410, and they list no later change to subsection (b). The same notes say that the 1954 act renumbered the paragraphs of subsection (a), without saying how the cross-reference to paragraph (9) was conformed. No renumbering of paragraph (9) is noted after 1954.",
+      "code_edition_evidence": [
+        {
+          "title": 42,
+          "section": 410,
+          "edition_year": 1994,
+          "support_kind": "historical_amendment_notes",
+          "scope": "Supports only the identified later-edition historical notes or source-credit comparison; it does not establish that later section text was in force in earlier years.",
+          "contemporaneous_code_status": "unavailable",
+          "unavailable_contemporaneous_edition_labels": [
+            1964,
+            1970,
+            1976,
+            1982,
+            1988
+          ],
+          "primary_history_citations": [],
+          "primary_history_citation_status": "no_separate_row_specific_act_poms_cfr_reference",
+          "citation": {
+            "capture": "uscode_1994_42_410.html",
+            "sha256": "c6e61ddfb7f7d16449707bde64476cb7421ec0ad55479e1d62efd91e1d54252b",
+            "authority": "42 U.S.C. 410, official United States Code 1994 edition label",
+            "location": "Historical comparison only, related to 410(b), 410(a)(9); Amendments entries: 1950, 1954"
+          },
+          "section_references_verified_present": [
+            "410(b)",
+            "410(a)(9)"
+          ],
+          "historical_note_headings_verified_present": [],
+          "amendment_year_entries_verified_present": [
+            "1950",
+            "1954"
+          ]
+        },
+        {
+          "title": 42,
+          "section": 410,
+          "edition_year": 1994,
+          "support_kind": "section_text_as_printed",
+          "scope": "Supports the cited section text as printed in this named edition. The row's act, POMS and amendment-note citations separately establish effective dates and exceptions; this edition label alone does not establish the entire rule window.",
+          "citation": {
+            "capture": "uscode_1994_42_410.html",
+            "sha256": "c6e61ddfb7f7d16449707bde64476cb7421ec0ad55479e1d62efd91e1d54252b",
+            "authority": "42 U.S.C. 410, official United States Code 1994 edition label",
+            "location": "Section text as printed: 410(b), 410(a)(9)"
+          },
+          "section_references_verified_present": [
+            "410(b)",
+            "410(a)(9)"
+          ],
+          "historical_note_headings_verified_present": [],
+          "amendment_year_entries_verified_present": [
+            "1950"
+          ]
+        },
+        {
+          "title": 42,
+          "section": 410,
+          "edition_year": 2024,
+          "support_kind": "section_text_as_printed",
+          "scope": "Supports the cited section text as printed in this named edition. The row's act, POMS and amendment-note citations separately establish effective dates and exceptions; this edition label alone does not establish the entire rule window.",
+          "citation": {
+            "capture": "uscode_2024_42_410.html",
+            "sha256": "d8618e7d8bbcffae1d81a07cb2890fabaa60f8d274a58c7a5100be19cd94ee15",
+            "authority": "42 U.S.C. 410, official United States Code 2024 edition label",
+            "location": "Section text as printed: 410(b), 410(a)(9)"
+          },
+          "section_references_verified_present": [
+            "410(b)",
+            "410(a)(9)"
+          ],
+          "historical_note_headings_verified_present": [],
+          "amendment_year_entries_verified_present": [
+            "1950"
+          ]
+        }
+      ],
+      "condition_cases": {
+        "pay_period_maximum_consecutive_days": {
+          "cases": {
+            "one_half_or_more_included": [
+              "month_or_exposure"
+            ],
+            "more_than_one_half_excluded": [
+              "month_or_exposure"
+            ]
+          }
+        },
+        "minimum_included_share_of_pay_period": {
+          "cases": {
+            "one_half_or_more_included": [
+              "assignment"
+            ]
+          }
+        },
+        "excluded_share_of_pay_period_must_exceed": {
+          "cases": {
+            "more_than_one_half_excluded": [
+              "assignment"
+            ]
+          }
+        },
+        "railroad_paragraph": {
+          "cases": {
+            "railroad_service_in_pay_period": [
+              "railroad_covered_service"
+            ]
+          }
+        },
+        "effect_on_other_families": {
+          "cases": {
+            "one_half_or_more_included": [
+              "assignment"
+            ],
+            "more_than_one_half_excluded": [
+              "assignment"
+            ]
+          }
+        },
+        "single_kind_service": {
+          "not_a_coverage_condition": "Work of a single kind meets neither mixed-work case, and applying 410(b) to it would change no outcome."
+        }
+      }
+    },
+    "worked_examples": [],
+    "rare_exclusion": null,
+    "open_reason": null,
+    "cases": [
+      {
+        "case_id": "railroad_service_in_pay_period",
+        "precedence": 1,
+        "when": {
+          "railroad_covered_service": "some of the service in the pay period for the same employer is service as an employee or employee representative as defined in 26 U.S.C. 3231"
+        },
+        "consequence": "deferred",
+        "defers_to": [
+          "railroad_service"
+        ],
+        "overrides": [
+          "one_half_or_more_included",
+          "more_than_one_half_excluded"
+        ],
+        "description": "410(b), third sentence: the subsection does not apply. The railroad family excludes the railroad service, and each other service keeps its own 410(a) result."
+      },
+      {
+        "case_id": "one_half_or_more_included",
+        "precedence": 2,
+        "when": {
+          "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee",
+          "assignment": "mixed service for one employer: the services performed during one-half or more of the pay period constitute employment, and the rest do not"
+        },
+        "consequence": "covered",
+        "description": "410(b), first sentence: all the employee's services for the pay period are deemed to be employment. Exactly one-half is enough."
+      },
+      {
+        "case_id": "more_than_one_half_excluded",
+        "precedence": 3,
+        "when": {
+          "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee",
+          "assignment": "mixed service for one employer: the services performed during more than one-half of the pay period do not constitute employment, and the rest do"
+        },
+        "consequence": "noncovered",
+        "description": "410(b), first sentence: none of the employee's services for the pay period is deemed to be employment."
+      }
+    ],
+    "open_alternatives": [],
+    "residual_default": {
+      "consequence": "covered",
+      "description": "The services are all of one kind, or the employer ordinarily pays for periods longer than 31 consecutive days or for no regular period, so 410(b) changes no result. Each service keeps its own 410(a) result; apply the other families."
+    }
   }
 ]

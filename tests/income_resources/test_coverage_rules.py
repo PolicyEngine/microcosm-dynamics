@@ -1,13 +1,17 @@
 """Schema and lookup tests using invented legal rows and invented captures.
 
 All monetary values, text and dates in these fixtures are invented examples
-of the schema. They make no claim about actual coverage law.
+of the schema. They make no claim about actual coverage law. The last
+section alone reads the real registry: it checks the row for 42 U.S.C.
+410(b), on work that mixes included and excluded service, against the
+captured Code editions and an arithmetic reading of the statute.
 """
 
 import copy
 import graphlib
 import hashlib
 import json
+import re
 from datetime import date, timedelta
 from fractions import Fraction
 
@@ -16,6 +20,7 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from populace_dynamics.income_resources.coverage_rules import (
+    CAPTURE_DIRECTORY,
     CONSEQUENCES,
     EFFECTIVE_BASES,
     SCHEMA_VERSION,
@@ -2029,3 +2034,212 @@ def test_case_threshold_names_a_case_and_a_threshold_for_its_years(
         return
     with pytest.raises(RegistryValidationError, match="threshold_id_by_case"):
         invented_registry(tmp_path, [row], [threshold])
+
+
+# 42 U.S.C. 410(b): one employer's work that mixes included and excluded
+# service, counted by whole pay periods.
+
+MIXED_FAMILY = "included_and_excluded_service"
+MIXED_PAY_PERIOD = (
+    "a pay period: a period of not more than 31 consecutive days for which "
+    "the employer ordinarily pays the employee"
+)
+MIXED_HALF_INCLUDED = (
+    "mixed service for one employer: the services performed during one-half "
+    "or more of the pay period constitute employment, and the rest do not"
+)
+MIXED_MOST_EXCLUDED = (
+    "mixed service for one employer: the services performed during more "
+    "than one-half of the pay period do not constitute employment, and the "
+    "rest do"
+)
+MIXED_RAILROAD = (
+    "some of the service in the pay period for the same employer is service "
+    "as an employee or employee representative as defined in 26 U.S.C. 3231"
+)
+SECTION_410B = (
+    "(b) Included and excluded service If the services performed during "
+    "one-half or more of any pay period by an employee for the person "
+    "employing him constitute employment, all the services of such employee "
+    "for such period shall be deemed to be employment; but if the services "
+    "performed during more than one-half of any such pay period by an "
+    "employee for the person employing him do not constitute employment, "
+    "then none of the services of such employee for such period shall be "
+    "deemed to be employment. As used in this subsection, the term pay "
+    "period means a period (of not more than thirty-one consecutive days) "
+    "for which a payment of remuneration is ordinarily made to the employee "
+    "by the person employing him. This subsection shall not be applicable "
+    "with respect to services performed in a pay period by an employee for "
+    "the person employing him, where any of such service is excepted by "
+    "paragraph (9) of subsection (a)"
+)
+SECTION_410_EDITIONS = (
+    "uscode_1994_42_410.html",
+    "uscode_1995_42_410.html",
+    "uscode_1997_42_410.html",
+    "uscode_2012_42_410.html",
+    "uscode_2014_42_410.html",
+    "uscode_2018_42_410.html",
+    "ce1c_usc2023_42_410.html",
+    "uscode_2024_42_410.html",
+    "lii_42_410.html",
+)
+
+
+@pytest.fixture(scope="module")
+def mixed_rule():
+    (rule,) = (r for r in load_registry().rules if r.family == MIXED_FAMILY)
+    return rule
+
+
+def without_spaces_or_quotes(text):
+    """Captures differ in quotation marks and in stray spaces alone."""
+    return re.sub(r'[\s"\u201c\u201d]+', "", text)
+
+
+@pytest.mark.parametrize("capture", SECTION_410_EDITIONS)
+def test_every_captured_edition_prints_the_same_mixed_service_rule(capture):
+    text = without_spaces_or_quotes(source_text(CAPTURE_DIRECTORY / capture))
+    assert text.count(without_spaces_or_quotes(SECTION_410B)) == 1
+
+
+@pytest.mark.parametrize("capture", SECTION_410_EDITIONS)
+def test_no_amendment_note_names_the_mixed_service_subsection(capture):
+    """The notes run back to 1950, when a new section 410 replaced the old
+    one. An entry for a range such as "Subsecs. (a) to (c)" would name
+    subsection (b) without printing it, so a range may start only after
+    (b)."""
+    text = without_spaces_or_quotes(source_text(CAPTURE_DIRECTORY / capture))
+    assert "Aug.28,1950,substitutedanewsection410forformersection410." in text
+    # The entries name other subsections in the same form.
+    named = re.findall(r"Subsecs?\.((?:\([a-z]\)(?:,|and|to)?)+)", text)
+    assert named
+    assert any(entry.startswith("(a)") for entry in named)
+    assert not any("(b)" in entry for entry in named)
+    assert not any(re.match(r"\(a\)to\([a-z]\)", entry) for entry in named)
+
+
+def test_mixed_service_row_states_the_statute(mixed_rule):
+    assert mixed_rule.effective_start == date(1968, 1, 1)
+    assert mixed_rule.effective_end == date(2026, 12, 31)
+    assert mixed_rule.date_axis == "service_date"
+    assert mixed_rule.open_reason is None
+    assert mixed_rule.parameters["pay_period_maximum_consecutive_days"] == 31
+    assert [dict(case["when"]) for case in mixed_rule.cases] == [
+        {"railroad_covered_service": MIXED_RAILROAD},
+        {
+            "month_or_exposure": MIXED_PAY_PERIOD,
+            "assignment": MIXED_HALF_INCLUDED,
+        },
+        {
+            "month_or_exposure": MIXED_PAY_PERIOD,
+            "assignment": MIXED_MOST_EXCLUDED,
+        },
+    ]
+    # Each sentence of 410(b) is quoted, from the statute itself.
+    quoted = without_spaces_or_quotes(
+        "".join(c.quote or "" for c in mixed_rule.citations)
+    )
+    for part in (
+        "all the services of such employee for such period shall be deemed "
+        "to be employment",
+        "then none of the services of such employee for such period shall be "
+        "deemed to be employment",
+        "(of not more than thirty-one consecutive days)",
+        "where any of such service is excepted by paragraph (9) of "
+        "subsection (a)",
+    ):
+        assert without_spaces_or_quotes(part) in quoted
+
+
+def test_mixed_service_row_answers_every_year(mixed_rule):
+    registry = load_registry()
+    for year in range(1968, 2027):
+        assert registry.lookup(MIXED_FAMILY, year) == (mixed_rule,)
+        # The railroad case defers to a family with a rule in that year.
+        assert registry.lookup("railroad_service", year)
+
+
+def mixed_period_texts(included, excluded, railroad, period_days):
+    """The condition texts an INVENTED worker's pay period makes true.
+
+    ``included`` and ``excluded`` are amounts of time in the period, and
+    ``railroad`` is the part of ``excluded`` that 410(a)(9) excepts.
+    """
+    facts = {}
+    if period_days <= 31:
+        facts["month_or_exposure"] = MIXED_PAY_PERIOD
+    if included and excluded:
+        if 2 * included >= included + excluded:
+            facts["assignment"] = MIXED_HALF_INCLUDED
+        if 2 * excluded > included + excluded:
+            facts["assignment"] = MIXED_MOST_EXCLUDED
+    if railroad:
+        facts["railroad_covered_service"] = MIXED_RAILROAD
+    return facts
+
+
+def employment_under_410b(included, excluded, railroad, period_days):
+    """How much of the period is employment, read from the statute alone."""
+    if railroad or period_days > 31:
+        return included
+    total = included + excluded
+    return total if Fraction(included, total) >= Fraction(1, 2) else 0
+
+
+@given(
+    included=st.integers(0, 40),
+    excluded=st.integers(0, 40),
+    railroad_part=st.integers(0, 40),
+    period_days=st.integers(1, 92),
+)
+@example(included=5, excluded=5, railroad_part=0, period_days=31)
+@example(included=5, excluded=5, railroad_part=0, period_days=32)
+@example(included=5, excluded=6, railroad_part=0, period_days=31)
+@example(included=6, excluded=5, railroad_part=0, period_days=7)
+@example(included=6, excluded=5, railroad_part=1, period_days=7)
+@example(included=5, excluded=6, railroad_part=6, period_days=7)
+@example(included=0, excluded=5, railroad_part=0, period_days=14)
+@example(included=5, excluded=0, railroad_part=0, period_days=14)
+@settings(deadline=None)
+def test_mixed_service_row_agrees_with_the_statute(
+    mixed_rule, included, excluded, railroad_part, period_days
+):
+    """INVENTED pay periods. A deemed result turns the whole period into
+    employment or out of it. Any other result leaves each service as
+    410(a) left it."""
+    if included + excluded == 0:
+        return
+    railroad = min(railroad_part, excluded)
+    facts = mixed_period_texts(included, excluded, railroad, period_days)
+    met = {
+        case["case_id"]
+        for case in mixed_rule.cases
+        if all(facts.get(name) == text for name, text in case["when"].items())
+    }
+    outcome = mixed_rule.resolve(met)
+    counted = {
+        "railroad_service_in_pay_period": included,
+        "one_half_or_more_included": included + excluded,
+        "more_than_one_half_excluded": 0,
+        "residual": included,
+    }[outcome.get("case_id", "residual")]
+    assert counted == employment_under_410b(
+        included, excluded, railroad, period_days
+    )
+    consequence = {
+        "railroad_service_in_pay_period": "deferred",
+        "more_than_one_half_excluded": "noncovered",
+    }.get(outcome.get("case_id"), "covered")
+    assert outcome["consequence"] == consequence
+    if consequence == "deferred":
+        assert outcome["defers_to"] == ("railroad_service",)
+
+
+def test_railroad_service_outranks_both_mixed_service_cases(mixed_rule):
+    first = mixed_rule.cases[0]
+    assert first["case_id"] == "railroad_service_in_pay_period"
+    others = {case["case_id"] for case in mixed_rule.cases[1:]}
+    assert set(first["overrides"]) == others
+    for other in others:
+        assert mixed_rule.resolve({first["case_id"], other}) is first
