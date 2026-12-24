@@ -25,11 +25,14 @@ RUNS = {"LOW": r.LOW, "PILE_ONLY": r.PILE_ONLY, "HIGH": r.HIGH}
 WORDS = [0, 2**63, 2**64 - 1]
 
 
-def months(sex="male", fra=804):
+def months(sex="male", fra=804, first_age=745):
     weights = dict.fromkeys((62, 63, 64, 65, 67, 68, 69), EVEN_12)
     row = load_2026_table().row(sex, 2020)["raw"]
     quiet = quiet_months(
-        row, weights | {66: EVEN_11}, first_age=745, source=f"{sex}, 2020"
+        row,
+        weights | {66: EVEN_11},
+        first_age=first_age,
+        source=f"{sex}, 2020",
     )
     return at_own_fra(quiet, fra)
 
@@ -147,6 +150,9 @@ def test_groups_go_by_the_persons_own_full_retirement_age():
             816: "LATER",
         },
         792: {
+            744: "AGE_62",
+            755: "AGE_62",
+            756: "BEFORE",
             791: "BEFORE",
             792: "AT_FRA",
             800: "AFTER",
@@ -156,7 +162,8 @@ def test_groups_go_by_the_persons_own_full_retirement_age():
     }
     for fra, expected in names.items():
         for month, name in expected.items():
-            result = move(month, now=r.Law(fra, 745))
+            law = r.Law(fra, 744)
+            result = move(month, now=law, reform=r.Law(816, 744))
             assert result.group is r.ClaimGroup[name]
 
 
@@ -233,6 +240,22 @@ def test_mean_agrees_with_an_even_grid_of_words(run, reform):
             total += share * Fraction(result.month - month, cells)
     mean = r.mean_months_added(table, now=NOW, reform=reform, run=run)
     assert mean == total
+
+
+def test_births_on_the_2nd_spread_from_744():
+    now, reform = r.Law(804, 744), r.Law(816, 744)
+    given = {"now": now, "reform": reform, "run": r.LOW}
+    at = 3 * 2**62
+    drawn = [
+        r.move_month(804, word=at + (2 * n + 1) * 2**62 // 120, **given).month
+        for n in range(60)
+    ]
+    assert drawn == list(range(744, 804))
+    # Only the pile moves: 12 months for three quarters, and for the rest
+    # 30.5 back on average.
+    table = months(first_age=744)
+    mean = table.shares[804] * (9 - Fraction(61, 8))
+    assert r.mean_months_added(table, **given) == mean
 
 
 def _raises(code, call, *args, **kwargs):

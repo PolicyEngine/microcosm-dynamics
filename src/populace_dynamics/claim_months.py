@@ -127,6 +127,10 @@ class ClaimMonths:
 
     def __post_init__(self) -> None:
         _check_now_first_age(self.first_age)
+        if type(self.fra) is not int or not self.first_age < self.fra <= _LAST:
+            raise ClaimMonthError(
+                "BAD_MONTH", f"no pile can stand at {self.fra!r}"
+            )
         for month, share in self.shares.items():
             if type(month) is not int or not self.first_age <= month <= _LAST:
                 raise ClaimMonthError(

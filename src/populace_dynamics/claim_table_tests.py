@@ -134,7 +134,7 @@ def count(
 
 
 def _at_zero(points: Mapping[int, Fraction]) -> Fraction:
-    """Where the least-squares line through the points meets zero."""
+    """The height of the least-squares line through the points at zero."""
     middle = Fraction(sum(points), len(points))
     mean = sum(points.values()) / len(points)
     slope = sum((x - middle) * y for x, y in points.items()) / sum(

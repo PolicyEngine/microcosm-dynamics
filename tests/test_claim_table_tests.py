@@ -27,7 +27,8 @@ def rounded(found, name, digits, scale=1):
 
 
 def test_pile_kept(found):
-    # Awards cancel: 14.1/17.2 over 13.8/15.9 for women is 0.94451.
+    # Awards cancel: 14.1/17.2 over 13.8/15.9 for women is 0.94451. The
+    # build's brief printed 0.944, a rounding slip.
     women = found.by_sex["female"].pile_kept_2021
     assert women == Fraction(141, 172) / Fraction(138, 159)
     assert rounded(found, "pile_kept_2021", 3) == [0.936, 0.945]
@@ -92,6 +93,48 @@ def test_failing_tables_are_reported():
     assert not result["male"].place_holds
     assert not result["male"].false_age_holds
     assert result["female"].place_holds
+
+
+def _with_rows(rows):
+    """The table with some of the men's numbers replaced, by year."""
+    table = t.load_2026_table()
+    for year, raw in rows.items():
+        table = changed(table, "male", year, **raw)
+    return t.table_tests(table).by_sex["male"]
+
+
+@pytest.mark.parametrize(
+    ("height", "holds"), [(0.4, True), (0.5, False), (0.6, False)]
+)
+def test_limit_of_the_place_test(height, holds):
+    years = range(2021, 2026)
+    men = _with_rows({y: {"age66_before_fra": height} for y in years})
+    assert men.place_at_zero == Fraction(str(height))
+    assert men.place_holds is holds
+
+
+@pytest.mark.parametrize(("later", "holds"), [(6.8, True), (6.9, False)])
+def test_limit_of_the_false_age_test(later, holds):
+    # 22.060 percent waited from 2021. In 2023, 6.8 and 6.9 percent of
+    # 1,815 thousand at 63, over these plus 394.212, are 23.843 and 24.109.
+    men = _with_rows({2023: {"age63": later}})
+    assert men.false_age_rise == pytest.approx(
+        1.783 if holds else 2.050, abs=0.01
+    )
+    assert men.false_age_holds is holds
+
+
+@pytest.mark.parametrize(("pile", "holds"), [(12.3, True), (12.2, False)])
+def test_limit_across_the_rises(pile, holds):
+    # 0.8383 and 0.8315 of the pile kept in 2003, against 0.9358 in 2021.
+    men = _with_rows({2003: {"age65_at_fra": pile}})
+    assert men.across_rises_holds is holds
+
+
+def test_a_fall_counts_as_a_revision():
+    men = _with_rows({2010: {"age62": 2.6}}).revisions[2010]
+    assert men.share_points == 40
+    assert men.thousands == Fraction(1384 * 40, 100)
 
 
 def test_missing_years():

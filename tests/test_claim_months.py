@@ -34,6 +34,8 @@ def test_births_on_1_january_count_with_the_year_before():
     assert m.fra_birth_year(date(1960, 1, 1)) == 1959
     assert m.fra_birth_year(date(1960, 1, 2)) == 1960
     assert m.fra_birth_year(date(1959, 12, 31)) == 1959
+    assert m.fra_birth_year(date(1960, 6, 1)) == 1960
+    assert m.fra_birth_year(date(1960, 1, 31)) == 1960
     for wrong in ("1960-01-01", datetime(1960, 1, 1)):
         with pytest.raises(TypeError):
             m.fra_birth_year(wrong)
@@ -114,6 +116,19 @@ def test_first_month_takes_over_month_744(table):
     assert 744 not in short.shares
 
 
+def test_uneven_weights_are_used_in_their_order(table):
+    weights = {
+        age: tuple(Fraction(n, 78) for n in range(12, 0, -1)) for age in EVEN
+    } | {66: tuple(Fraction(n, 66) for n in range(11, 0, -1))}
+    shares = quiet(table, first_age=744, weights=weights).shares
+    # Of 83.6 percent: 23.5 at 62, 5.0 after the pile, 7/3 at 67.
+    assert shares[744] == Fraction(235, 836) * Fraction(12, 78)
+    assert shares[755] == Fraction(235, 836) * Fraction(1, 78)
+    assert shares[793] == Fraction(50, 836) * Fraction(11, 66)
+    assert shares[803] == Fraction(50, 836) * Fraction(1, 66)
+    assert shares[804] == Fraction(70, 3 * 836) * Fraction(12, 78)
+
+
 def test_draw_word_is_the_hash():
     assert m.draw_word(1, 1, "month") == 17714009037578705057
     assert m.draw_word(1, 1, "move") == 2523640005802135376
@@ -165,6 +180,22 @@ def _raises(code, call, *args, **kwargs):
 @pytest.mark.parametrize("year", [1998, 2002, 2003, 2008, 2021, 2025])
 def test_rows_that_are_not_quiet(table, sex, year):
     _raises("ROW_NOT_QUIET", quiet, table, sex, year)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"age65_at_fra": 1.0},
+        {"age65_after_fra": 1.0},
+        {"age66_before_fra": 1.0},
+        {"age66_at_fra": None},
+    ],
+)
+def test_each_column_can_make_a_row_unquiet(table, change):
+    raw = table.row("male", 2020)["raw"] | change
+    _raises(
+        "ROW_NOT_QUIET", m.quiet_months, raw, EVEN, first_age=745, source="x"
+    )
 
 
 @pytest.mark.parametrize(
@@ -254,3 +285,18 @@ def test_months_are_checked_and_frozen(table):
         _raises("BAD_SHARE", m.ClaimMonths, shares=shares, **good)
     for shares in ({744: Fraction(1)}, {841: Fraction(1)}):
         _raises("BAD_MONTH", m.ClaimMonths, shares=shares, **good)
+    whole = {"shares": {800: Fraction(1)}, "source": "x"}
+    for fra in ("792", 744, 841):
+        _raises("BAD_MONTH", m.ClaimMonths, fra=fra, first_age=745, **whole)
+    _raises("BAD_FIRST_AGE", m.ClaimMonths, fra=792, first_age=746, **whole)
+    labelled = m.ClaimMonths(
+        {792: Fraction(1), 804: Fraction(0)},
+        792,
+        745,
+        "x",
+        labels=("INVENTED",),
+    )
+    assert m.at_own_fra(labelled, 804).labels == (
+        "INVENTED",
+        "PILE_AT_67_ASSUMED",
+    )

@@ -6,7 +6,8 @@ before, at and just after their full retirement age (FRA) moves with it.
 The runs are assumptions to compare, not findings. ``LOW``, ``PILE_ONLY``
 and ``HIGH`` are three of them; the default run moves nobody.
 
-People in a couple are taken to choose alone, which every result says.
+People in a couple are taken to choose alone, which every ``Move`` says. The
+mean that ``mean_months_added`` returns is a bare number without labels.
 """
 
 from __future__ import annotations
@@ -38,13 +39,14 @@ __all__ = [
     "move_month",
 ]
 
-#: On every result.
+#: On every ``Move``.
 COUPLES_CHOOSE_ALONE = "COUPLES_CHOOSE_ALONE"
 #: The FRA is the same under both laws, so no claim moves with it.
 CLAIMS_HELD_FIXED = "CLAIMS_HELD_FIXED"
 #: The month lay before the reform's first possible month.
 RAISED_TO_FIRST_AGE = "RAISED_TO_FIRST_AGE"
-#: The reform's FRA is above 67 or below today's, which no cohort has seen.
+#: The reform's FRA is above 67, which no cohort has seen, or below the
+#: person's own today, and no FRA has fallen yet.
 OUTSIDE_PAST = "OUTSIDE_PAST"
 
 _AGE_63, _AGE_67, _AGE_70 = 756, 804, 840
