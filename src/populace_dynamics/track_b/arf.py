@@ -204,6 +204,11 @@ def age_attainment_month(birth_date: date, age_months: int) -> YearMonth:
     return _from_index(index - (birth_date.day == 1))
 
 
+def _cohort(birth_date: date) -> int:
+    """SSA's birth cohort: a January 1 birth takes the preceding year."""
+    return birth_date.year - (birth_date.month == 1 and birth_date.day == 1)
+
+
 def _fra_month_for_input_validation(
     birth_date: date, kind: ARFBenefitKind, params: SSAParameters
 ) -> YearMonth:
@@ -223,10 +228,7 @@ def _fra_month_for_input_validation(
             else 720 + _widow_reduction_period_months_validated(birth_date)
         )
     else:
-        cohort = birth_date.year - (
-            birth_date.month == 1 and birth_date.day == 1
-        )
-        months = params.fra_months(cohort)
+        months = params.fra_months(_cohort(birth_date))
     return _age_attainment_month_validated(birth_date, months)
 
 
@@ -825,11 +827,11 @@ def apply_arf(
     adjusted = original - len(credits)
     if claim.kind is ARFBenefitKind.RIB:
         reduction_fraction = _worker_reduction_fraction_validated(
-            adjusted, params
+            adjusted, params, birth_year=_cohort(claim.birth_date)
         )
     elif claim.kind is ARFBenefitKind.SPOUSE:
         reduction_fraction = _spouse_reduction_fraction_validated(
-            adjusted, params
+            adjusted, params, birth_year=_cohort(claim.birth_date)
         )
     else:
         reduction_fraction = _survivor_reduction_fraction_validated(

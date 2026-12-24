@@ -156,7 +156,7 @@
     "scope": "Separate invented monthly deduction denominator. G v2 had no deduction entry point; no historical lattice row is reclassified."
   },
   "denominator_kind": "finite invented configuration lattice; no population data or population weights",
-  "gross_benefits_version": "track-b-g-v3",
+  "gross_benefits_version": "track-b-g-v4",
   "lattice": {
     "by_payment_era": {
       "before_october_1999": {
