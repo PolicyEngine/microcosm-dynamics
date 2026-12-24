@@ -836,7 +836,14 @@ def test_codes_agree_with_the_older_mapping(drawn):
         "spouse": {"base": 400.0},
     }
     compared = set()
-    cases = [(records, outcome, _types(records)), *drawn]
+    # The maximum is Al's own amount, so nothing is left for his spouse.
+    spouse = g.Beneficiary("Sue", g.Role.SPOUSE, birth_year=1955)
+    unpaid = {"al": g.HouseholdRecord("Al", _retired(800, 800), (spouse,))}
+    cases = [
+        (records, outcome, _types(records)),
+        (unpaid, _outcome(unpaid), _types(unpaid)),
+        *drawn,
+    ]
     for held, result, types in cases:
         if not result.supported:
             continue
@@ -845,7 +852,8 @@ def test_codes_agree_with_the_older_mapping(drawn):
                 continue
             assert benefit_type(components) == types[name].mint8_code
             compared.add(types[name].mint8_code)
-    assert compared - {None} == {
+    assert compared == {
+        None,
         "retired_worker_only",
         "disabled_worker_only",
         "spousal",
