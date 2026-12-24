@@ -405,7 +405,9 @@ def machine(monkeypatch, tmp_path):
     def run_unit(worked, release, python):
         made.ran.append(worked.name)
         status = made.statuses.get(worked.name, "OK")
-        values = outcomes[len(made.ran) % 13].values if status == "OK" else {}
+        # The two releases give a unit different values.
+        place = len(made.ran) + (release != c.PINNED)
+        values = outcomes[place % 13].values if status == "OK" else {}
         return c.UnitOutcome(worked.name, status, "", values)
 
     monkeypatch.setattr(c, "run_unit", run_unit)
@@ -484,6 +486,7 @@ def test_the_record_holds_thirteen_units(machine):
     assert record["compared"] == [name for name in UNITS if name != "niit"]
     assert record["not_compared"] == ["niit"]
     assert record["releases"]["new"] == GOOD
+    assert {row["unit"] for row in record["changed"]} == {*record["compared"]}
     check_record(record)
 
 
@@ -528,15 +531,28 @@ def check_record(record):
         ]
         step = bridge.float32_step(float(max(liabilities)))
         allowed = max(Decimal("0.01"), Decimal(4 * step))
+        by_hand = {
+            f"primary.{one}": str(amount)
+            for one, amount in zip(
+                ("oasdi", "hi", "total"), UNITS[name].hand, strict=True
+            )
+        }
         for value in c.VALUE_NAMES:
             change = new.values[value] - old.values[value]
             if abs(change) > allowed:
-                moved.append((name, value, str(change)))
+                moved.append(
+                    {
+                        "unit": name,
+                        "value": value,
+                        "hand": by_hand.get(value),
+                        "old": str(old.values[value]),
+                        "new": str(new.values[value]),
+                        "change": str(change),
+                    }
+                )
     assert record["not_compared"] == skipped
     assert record["compared"] == [n for n in UNITS if n not in skipped]
-    assert moved == [
-        (row["unit"], row["value"], row["change"]) for row in record["changed"]
-    ]
+    assert moved == record["changed"]
     return sides
 
 
