@@ -510,6 +510,18 @@ def test_a_role_outside_the_table_refuses_that_person(monkeypatch):
     assert _types(records)["Kit"].reason == "role_without_type"
 
 
+def test_a_role_outside_the_table_comes_last(monkeypatch):
+    codes = dict(MINT8_CODES)
+    del codes["child"], codes["spouse"]
+    monkeypatch.setattr(bt, "MINT8_CODES", codes)
+    # Kit is paid as a child, on a record past full retirement age.
+    late = _types(_di_and_kit(1950, 1200))["Kit"]
+    assert late.reason == "disability_past_full_retirement_age"
+    # Bea is a spouse in name only: Al's record pays her nothing.
+    unpaid = _types(_al_and_bea("1000"))["Bea"]
+    assert unpaid.beneficiary_type == "retired_worker"
+
+
 def test_payment_type_puts_a_paid_role_first():
     spouse = g.Role.SPOUSE
     assert payment_type(OLD_AGE, F(600), spouse, F(400)) == "spouse"
