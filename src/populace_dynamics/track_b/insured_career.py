@@ -27,7 +27,7 @@ from decimal import Decimal
 from enum import Enum
 from fractions import Fraction
 from math import isfinite
-from numbers import Real
+from numbers import Integral, Real
 from types import MappingProxyType
 from typing import Any
 
@@ -117,12 +117,15 @@ class CareerYear:
     note: str | None = None
 
     def __post_init__(self) -> None:
-        if isinstance(self.year, bool) or not isinstance(self.year, int):
+        if isinstance(self.year, bool) or not isinstance(self.year, Integral):
             raise TypeError(f"year must be a whole year, not {self.year!r}")
+        object.__setattr__(self, "year", int(self.year))
         if not isinstance(self.origin, YearOrigin):
             raise TypeError(f"origin must be a YearOrigin: {self.origin!r}")
-        if self.note is not None and not isinstance(self.note, str):
-            raise TypeError(f"note must be text, not {self.note!r}")
+        if self.note is not None:
+            if not isinstance(self.note, str):
+                raise TypeError(f"note must be text, not {self.note!r}")
+            object.__setattr__(self, "note", str(self.note))
         unresolved = _exact(self.unresolved_pay, f"unresolved pay {self.year}")
         object.__setattr__(self, "unresolved_pay", unresolved)
         if self.origin is YearOrigin.UNKNOWN:
@@ -212,13 +215,14 @@ def _checked_amounts(quarter_amounts: Mapping[int, int] | None) -> dict:
     if not isinstance(quarter_amounts, Mapping):
         raise ValueError("quarter_amounts must map years to whole dollars")
     for item in (*quarter_amounts, *quarter_amounts.values()):
-        if isinstance(item, bool) or not isinstance(item, int):
+        if isinstance(item, bool) or not isinstance(item, Integral):
             raise ValueError(
                 f"quarter_amounts takes whole years and dollars, not {item!r}"
             )
     amounts = dict(QC_AMOUNTS)
     floor = QC_AMOUNTS[_LAST_PUBLISHED_YEAR]
     for year, amount in sorted(quarter_amounts.items()):
+        year, amount = int(year), int(amount)
         if year <= _LAST_PUBLISHED_YEAR:
             if QC_AMOUNTS.get(year) != amount:
                 raise ValueError(

@@ -495,6 +495,24 @@ def test_a_career_may_be_read_only_once():
     assert status.outcomes[FULLY].weight == 0
 
 
+def test_numpy_years_amounts_and_text_become_built_in_ones():
+    career = [_row(year) for year in np.arange(1985, 2029)]
+    career[30] = _row(
+        2015, 500, origin=YearOrigin.FILLED, note=np.array(["mean"])[0]
+    )
+    career[-1] = _row(np.int64(2028), 8000)
+    coverage = coverage_years(
+        BORN_1985,
+        career,
+        date(2028, 6, 1),
+        quarter_amounts={np.int64(2028): np.int64(2040)},
+    )
+    assert coverage.years[2028].qc_count == 3
+    assert type(coverage.years[2028].qc_count) is int
+    assert {type(year) for year in coverage.years} == {int}
+    assert type(coverage.years[2015].convention_id) is str
+
+
 def test_only_the_tests_asked_for():
     career = _career(1985, 2022, PAY_1985)
     status = _status(BORN_1985, career, JUNE_2022, tests=(CURRENTLY,))
