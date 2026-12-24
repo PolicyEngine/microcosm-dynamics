@@ -368,6 +368,14 @@ def test_filled_years_keep_their_convention_in_each_period():
         assert declared.convention_id == row.note
 
 
+def test_a_year_that_stays_unknown_keeps_its_rows_origin():
+    row = _row(2020, 0, 0, 1410, YearOrigin.PROJECTED)
+    career = _career(1985, 2022, replace=[row])
+    coverage = coverage_years(BORN_1985, career, JUNE_2022)
+    assert coverage.unknown == {2020: "coverage_unresolved"}
+    assert coverage.origins[2020] is YearOrigin.PROJECTED
+
+
 def test_zero_rows_in_each_period():
     coverage = coverage_years(
         _person(date(1970, 2, 2)), _career(1970, 2030), date(2030, 1, 1)
