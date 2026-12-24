@@ -561,6 +561,12 @@ def test_table_keeps_everyone_with_their_weight():
     assert empty.empty and count_types(empty).empty
 
 
+def test_a_refused_person_has_no_amounts_in_the_table():
+    people = _types(_di_and_kit(1950)).values()
+    table = type_table(people, {"Di": 1, "Kit": 1})
+    assert table[["own_amount", "auxiliary_amount"]].isna().all(axis=None)
+
+
 # ---- properties and the independent comparison ----------------------------
 
 
