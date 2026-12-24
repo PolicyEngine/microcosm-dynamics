@@ -25,6 +25,7 @@ from populace_dynamics.open_population.acs_bridge import (
     AttainedAgeRule,
     InvalidAttainedAges,
     InvalidHousehold,
+    attained_ages,
 )
 from populace_dynamics.open_population.acs_reader import (
     AcsYear,
@@ -391,6 +392,16 @@ def test_drawn_files_keep_their_weights_and_couples(tmp_path):
         aside += start.origin["person_id"].isna().sum()
         second += roster["second_parent_person_id"].notna().sum()
     assert aside and second
+
+
+def test_ages_take_every_row_from_the_stream_of_2013(tmp_path):
+    acs = _read(tmp_path, _csv(_fifty()[0]))
+    rule = _rule(0.25, 0.25)
+    ages = attained_ages(acs.persons["age"], rule, year=2013, seed=8)
+    start = build_national_start(acs, rule, seed=8)
+    assert start.origin["attained_age"].tolist() == ages.tolist()
+    alive = ages[ages >= 0].tolist()
+    assert start.roster["age"].tolist() == alive
 
 
 def test_neither_line_order_nor_the_seed_moves_anything_else(tmp_path):
