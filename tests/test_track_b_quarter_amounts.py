@@ -304,6 +304,15 @@ def test_missing_wage_is_never_filled(trustees):
     )
 
 
+def test_a_path_that_ends_too_early_is_never_carried_on():
+    path = wage_path_from_baseline(get_baseline("tr2026_intermediate"), 2028)
+    assert max(project_quarter_amounts(path, 2030).amounts) == 2030
+    assert _refusal(project_quarter_amounts, path, 2033) == (
+        "wage_year_missing",
+        (2029, 2030, 2031),
+    )
+
+
 def test_every_missing_wage_year_is_listed_in_order(trustees):
     path = _with(trustees, y1999=None, y1976=None, y2026=None, y2027=None)
     assert _refusal(project_quarter_amounts, path, 2028) == (
