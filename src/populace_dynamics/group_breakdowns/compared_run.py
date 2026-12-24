@@ -616,6 +616,13 @@ def _separated(frame, episodes):
     return apart
 
 
+def _without_losses(pay):
+    """Count a year with a loss as a year without pay."""
+    # Missing and infinite amounts stay as they are.
+    loss = pay.earnings.between(-np.inf, 0, inclusive="neither")
+    return pay.assign(earnings=pay.earnings.mask(loss, 0.0))
+
+
 def people(replay, inputs, *, config=None, raw_inputs=None, params=None):
     """Prepare one checked headline and its complete, pre-selection pool."""
     if config is None:
@@ -642,7 +649,7 @@ def people(replay, inputs, *, config=None, raw_inputs=None, params=None):
         return Population(
             frame,
             frame,
-            inputs.observed_earnings[
+            _without_losses(inputs.observed_earnings)[
                 ["person_id", "period", "earnings"]
             ].rename(columns={"period": "year"}),
             (episodes, set(history.person_id)),
@@ -724,8 +731,9 @@ def people(replay, inputs, *, config=None, raw_inputs=None, params=None):
         ],
         columns=["person_id", "birth_year"],
     )
+    # The finished tests refuse a loss in the cohort, and so do the averages.
     theirs = psid2010._careers(
-        spouses, raw.observed_earnings, cohort.start_year
+        spouses, _without_losses(raw.observed_earnings), cohort.start_year
     )
     careers = pd.concat([careers, theirs])
     careers = careers[careers.provenance != CareerProvenance.UNKNOWN.value]
@@ -1474,6 +1482,24 @@ def _withhold(blocks, sample):
             # OWN_ONLY can still print the cases that it leaves out too.
             kept = [n for n in cases if n[-1] not in OWN_ONLY_EXCLUSIONS]
             withheld.add((kept or cases)[-1])
+    # A case without a number has 1 to 99 people, or at least 100 if it's
+    # withheld. The share of everybody left out may not say more than that.
+    for last in [n for n in lines if n[-1] not in CASES]:
+        if small(times[last]):
+            continue
+        cases = [n for n in lines if n[:2] == last[:2] and n != last]
+        few = [n for n in cases if small(times[n])]
+        if not withheld.isdisjoint(cases):
+            # Up to 99 others can be left out only if there are 199 in all.
+            shows = people @ times[last] < 199
+        elif few:
+            # Each of the few can be one person, if the others have 99 each.
+            printed = sum(times[n] for n in cases if n not in few)
+            shows = people @ (times[last] - printed) > 99 * len(few) - 98
+        else:
+            continue
+        if shows.any():
+            withheld.add(last)
     return frozenset(withheld)
 
 
@@ -1662,7 +1688,8 @@ def public_document(results, marks, register, *, registration=None):
             "whom no other case leaves out in that option. "
             "Pay for 1993 and later years, and for wives also 1992, leaves "
             "out what people earn from their own unincorporated business or "
-            "farm. We take marital status from the dates of a person's "
+            "farm. A year with a loss counts as a year without pay. "
+            "We take marital status from the dates of a person's "
             "marriages. A marriage without a reported end goes on, also after "
             "the person's last report. Between marriages, the person is "
             "widowed or divorced. If a marriage lacks a date, or nobody knows "

@@ -3263,6 +3263,204 @@ def test_two_birth_years_give_a_spouse_no_record(inputs, register):
     )
 
 
+@pytest.mark.parametrize(
+    "theirs, shared",
+    [
+        # (100 + 300) / 2, for the spouse's 1985 isn't needed.
+        ({1985: -5, 1990: 300}, 200),
+        # (100 + 0) / 2, with or without another year on record.
+        ({1985: 300, 1990: -5}, 50),
+        ({1990: -5}, 50),
+    ],
+    ids=("not_needed", "needed", "only_year"),
+)
+def test_loss_of_an_outsider_is_a_year_without_pay(
+    inputs, register, theirs, shared
+):
+    rng = random_stream(64)
+    person, _ = choose(inputs, "never_married", rng)
+    spouse, linked = outsider(inputs, person, 1955, 1985, theirs)
+    own, both = (
+        adjusted_pay(inputs, person, [(1990, v)]).item() for v in (100, shared)
+    )
+    pop = check_outsider(
+        inputs,
+        linked,
+        person,
+        spouse,
+        {1990: 100},
+        [
+            (cr.MAIN, own, both, set()),
+            (cr.ALL, own / WINDOW, both / WINDOW, set()),
+            (cr.OWN_ONLY, own, both, set()),
+        ],
+        register,
+    )
+    # The year stays on record, as one with zero pay.
+    record = {year: max(pay, 0) for year, pay in theirs.items()}
+    assert record_of(pop, spouse) == record
+
+
+def test_loss_beside_skipped_years(inputs):
+    rng = random_stream(65)
+    person, _ = choose(inputs, "never_married", rng)
+    # 22 in 2007. The skipped years 2007 and 2009 take their neighbors' pay.
+    spouse, linked = outsider(
+        inputs, person, 1985, 2006, {2008: -5, START: 300}
+    )
+    pop = survey(linked, {person: {2008: 100, START: 100}})
+    theirs = {2007: 0, 2008: 0, 2009: 150, START: 300}
+    assert record_of(pop, spouse) == theirs
+    own, both = (
+        adjusted_pay(inputs, person, zip(theirs, pay, strict=True)).mean()
+        for pay in ([100, 100, 100, 100], [50, 50, 125, 200])
+    )
+    check_averages(pop, [(person, cr.MAIN, own, both, set())])
+
+
+def test_loss_in_the_cohort_stops(inputs, monkeypatch):
+    rng = random_stream(66)
+    person, _ = choose(inputs, "never_married", rng)
+    spouse, linked = outsider(inputs, person, 1955, 1985, {1990: -7})
+    answers = {person: {1990: -5}}
+    # The finished test refuses it before it projects anything.
+    with pytest.raises(ValueError, match="invalid career earnings"):
+        survey(linked, answers)
+    # Even without that check, the averages refuse it.
+    monkeypatch.setattr(
+        opening,
+        "_careers",
+        lambda cohort: {
+            pid: rows.set_index("year").earnings.to_dict()
+            for pid, rows in cohort.careers.groupby("person_id")
+        },
+    )
+    pop = survey(linked, answers)
+    assert record_of(pop, person) == answers[person]
+    assert record_of(pop, spouse) == {1990: 0}
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        cr._averaged(pop, cr.MAIN, None)
+
+
+@pytest.mark.parametrize("amount", (np.nan, np.inf, -np.inf))
+def test_missing_or_infinite_pay_of_an_outsider_is_no_zero(inputs, amount):
+    rng = random_stream(67)
+    person, _ = choose(inputs, "never_married", rng)
+    spouse, linked = outsider(
+        inputs, person, 1955, 1985, {1985: 300, 1990: amount}
+    )
+    pop = survey(linked, {person: {1990: 100}})
+    if np.isnan(amount):
+        assert record_of(pop, spouse) == {1985: 300}
+        own = adjusted_pay(inputs, person, [(1990, 100)]).item()
+        check_averages(
+            pop,
+            [
+                (person, cr.MAIN, own, np.nan, {6}),
+                (person, cr.OWN_ONLY, own, own / HALVES, {6}),
+            ],
+        )
+    else:
+        with pytest.raises(ValueError, match="finite and non-negative"):
+            cr._averaged(pop, cr.MAIN, None)
+
+
+def survey_couple(cut, cut_inputs, params, monkeypatch, pay, theirs):
+    """Read test 2's people as if only this couple had given answers."""
+    history = cut_inputs.marriage_history
+    history = history[
+        history.how_ended.eq("intact") & history.start_year.le(1985)
+    ]
+    couples = history[
+        history.person_id.isin(cut.members.person_id)
+        & history.spouse_person_id.isin(history.person_id)
+    ].set_index("person_id")
+    person = int(random_stream(68).choice(couples.index))
+    spouse = int(couples.spouse_person_id[person])
+    told = pd.DataFrame(
+        [
+            (who, year, float(amount))
+            for who, record in ((person, pay), (spouse, theirs))
+            for year, amount in record.items()
+        ],
+        columns=["person_id", "period", "earnings"],
+    )
+    supply_attributes(monkeypatch, cut.members)
+    pop = cr.people(
+        cut, replace(cut_inputs, observed_earnings=told), params=params
+    )
+    return pop, person, spouse
+
+
+@pytest.mark.parametrize(
+    "pay, theirs, shared",
+    [
+        ({1990: 100}, {1985: -5, 1990: 300}, 200),
+        ({1990: 100}, {1985: 300, 1990: -5}, 50),
+        ({1990: 100}, {1990: -5}, 50),
+        # The person's own loss, beside the spouse's pay and beside a loss.
+        ({1990: -5}, {1990: 300}, 150),
+        ({1990: -5}, {1990: -7}, 0),
+    ],
+    ids=("not_needed", "needed", "only_year", "own", "both"),
+)
+def test_loss_in_the_survey_file_is_a_year_without_pay(
+    cut, cut_inputs, inputs, register, monkeypatch, pay, theirs, shared
+):
+    params = inputs[FIRST].params
+    pop, person, spouse = survey_couple(
+        cut, cut_inputs, params, monkeypatch, pay, theirs
+    )
+    for who, told in ((person, pay), (spouse, theirs)):
+        record = {year: max(amount, 0) for year, amount in told.items()}
+        assert record_of(pop, who) == record
+    row = pop.pool.person_id == person
+    index = pop.pool.birth_year[row].item() + INDEX_AGE
+    factor = params.nawi[index] / params.nawi[1990]
+    own, both = max(pay[1990], 0) * factor, shared * factor
+    check_averages(
+        pop,
+        [
+            (person, cr.MAIN, own, both, set()),
+            (person, cr.ALL, own / WINDOW, both / WINDOW, set()),
+            (person, cr.OWN_ONLY, own, both, set()),
+        ],
+    )
+    # One year of 41 is known. After a loss, it's a year without work.
+    years = cr.Assignments(register, pop).build(cr.LABOR, cr.BOUNDS).frame
+    bounds = years.loc[row, list(register.groups[cr.LABOR].inputs)]
+    low, high = bounds.iloc[FIRST]
+    worked = int(pay[1990] > 0)
+    assert (low, high) == (worked, worked + WINDOW - 1)
+
+
+@pytest.mark.parametrize("amount", (np.nan, np.inf, -np.inf))
+def test_missing_or_infinite_pay_in_the_survey_file_stops(
+    cut, cut_inputs, inputs, monkeypatch, amount
+):
+    pop, *_ = survey_couple(
+        cut,
+        cut_inputs,
+        inputs[FIRST].params,
+        monkeypatch,
+        {1990: 100},
+        {1985: 300, 1990: amount},
+    )
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        cr._averaged(pop, cr.MAIN, None)
+
+
+@pytest.mark.parametrize("test", cr.SETTINGS)
+def test_file_says_once_what_a_loss_counts_as(test, register):
+    results = cr.Results(cr.SETTINGS[test], [], None, {}, (START,))
+    document = cr.public_document(results, cr.Marks({}, {}), register)
+    rule = "A year with a loss counts as a year without pay."
+    # Test 4 uses nobody's lifetime pay.
+    assert str(document).count(rule) == (test != "minimum_benefit")
+    pay = f"from their own unincorporated business or farm. {rule} We take"
+    assert (pay in document.get("earnings", "")) == (rule in str(document))
+
+
 @pytest.mark.parametrize("record", ("single", "other", "nobody", "same", None))
 @pytest.mark.parametrize("paid", (True, False), ids=("paid", "unpaid"))
 def test_spouse_record_that_disagrees(inputs, record, paid):
@@ -3747,7 +3945,7 @@ def print_shares(register, sizes, groups, absent=0):
         ),
         # Case 4 has no number, so the sum tells nothing.
         (
-            [1000, 100, 150, 120, 20, 20, 20, 99],
+            [1000, 100, 150, 120, 20, 20, 20, 60],
             {
                 cr.COUPLE: {
                     3: [1, 4, 6],
@@ -3759,6 +3957,60 @@ def print_shares(register, sizes, groups, absent=0):
             },
             set(),
         ),
+        # With 99 people there, the 529 left out are 39 more than the other
+        # cases add up to. So case 4 would have at least 39.
+        (
+            [1000, 100, 150, 120, 20, 20, 20, 99],
+            {
+                cr.COUPLE: {
+                    3: [1, 4, 6],
+                    4: [7],
+                    5: [2, 4, 5],
+                    6: [3, 5, 6],
+                    LEFT: [1, 2, 3, 4, 5, 6, 7],
+                }
+            },
+            {(cr.COUPLE, LEFT)},
+        ),
+        # One person meets cases 5 and 6, which have 140 and 130 people. So
+        # case 7 would have at least 359 - 270 = 89.
+        (
+            [1000, 139, 129, 1, 90],
+            {cr.COUPLE: {5: [1, 3], 6: [2, 3], 7: [4], LEFT: [1, 2, 3, 4]}},
+            {(cr.COUPLE, LEFT)},
+        ),
+        # Here it's at least 271 - 270 = 1, and "fewer" says that too.
+        (
+            [1000, 139, 129, 1, 2],
+            {cr.COUPLE: {5: [1, 3], 6: [2, 3], 7: [4], LEFT: [1, 2, 3, 4]}},
+            set(),
+        ),
+        # Cases 3 and 7 have 101 people together, so each at least 2.
+        (
+            [1000, 310, 99, 2],
+            {cr.COUPLE: {5: [1], 3: [2], 7: [3], LEFT: [1, 2, 3]}},
+            {(cr.COUPLE, LEFT)},
+        ),
+        (
+            [1000, 310, 99, 1],
+            {cr.COUPLE: {5: [1], 3: [2], 7: [3], LEFT: [1, 2, 3]}},
+            set(),
+        ),
+        # Case 6 is withheld, so it has at least 100 of the 119. Then only 1
+        # to 19 people would be left out for other reasons alone.
+        (
+            [364, 8, 104, 5, 2],
+            {cr.COUPLE: {5: [1], 6: [2, 4], 7: [3, 4], LEFT: [1, 2, 3, 4]}},
+            {(cr.COUPLE, 6), (cr.COUPLE, LEFT)},
+        ),
+        # Here it can be 99, and that's all that "fewer" says.
+        (
+            [1000, 150, 49],
+            {cr.COUPLE: {2: [1], 5: [2], LEFT: [1, 2]}},
+            {(cr.COUPLE, 2)},
+        ),
+        # Everybody left out is few too, and the file says "fewer" twice.
+        ([1000, 60], {cr.COUPLE: {5: [1], LEFT: [1]}}, set()),
         # OWN_ONLY may print case 7 as well, so case 5 goes.
         (
             [1000, 100, 150, 120, 20, 20, 20],
@@ -3793,6 +4045,14 @@ def print_shares(register, sizes, groups, absent=0):
         "several_own",
         "several_and_others",
         "several_few",
+        "several_few_more",
+        "few",
+        "few_enough",
+        "two_few",
+        "two_few_enough",
+        "not_printed",
+        "not_printed_enough",
+        "all_few",
         "several_other_option",
         "nearly_all",
         "two_groups",
@@ -3967,6 +4227,46 @@ def test_small_group_in_one_draw_withholds_a_share(register, absent):
 
 
 @pytest.mark.parametrize(
+    "sizes, lines, absent, printed",
+    [
+        # Case 2 is withheld. 199 people are left out, or 198 in one draw.
+        ([1000, 150, 49], {2: [1], 5: [2]}, 0, True),
+        ([1000, 150, 49], {2: [1], 5: [2]}, 1, False),
+        # Case 7 has at least 2 people, or at least 1 in one draw.
+        ([1000, 139, 129, 1, 3], {5: [1, 3], 6: [2, 3], 7: [4]}, 0, False),
+        ([1000, 139, 129, 1, 3], {5: [1, 3], 6: [2, 3], 7: [4]}, 1, False),
+    ],
+)
+def test_one_draw_withholds_everybody_left_out(
+    register, sizes, lines, absent, printed
+):
+    named = {cr.CASES[n - 1]: blocks for n, blocks in lines.items()}
+    named[LEFT] = list(range(1, len(sizes)))
+    shares, _ = print_shares(register, sizes, {cr.COUPLE: named}, absent)
+    share = shares[cr.COUPLE, LEFT]
+    assert isinstance(share, int) if printed else share == SHARE_WITHHELD
+
+
+def test_everybody_left_out_goes_in_one_option_alone():
+    # OWN_ONLY has cases 1, 4 and 7, with 90, 140 and 130 people. One person
+    # meets 4 and 7, so case 1 would have at least 89. In the main option,
+    # everybody left out meets case 5, so the share says nothing of case 1.
+    place = np.repeat(np.arange(6), [1000, 139, 129, 1, 90, 200])
+    behind = {1: [4], 4: [1, 3], 7: [2, 3], 5: [1, 2, 3, 4, 5]}
+    ids = np.arange(len(place))
+    everyone = (np.ones(len(ids), dtype=bool),)
+    frame = pd.DataFrame(dict(person_id=ids, family_unit_id=ids, weight=1.0))
+    blocks = []
+    for option, numbers in ((cr.MAIN, (1, 4, 5, 7)), (cr.OWN_ONLY, (1, 4, 7))):
+        lines = {cr.CASES[n - 1]: np.isin(place, behind[n]) for n in numbers}
+        lines[LEFT] = np.logical_or.reduce(list(lines.values()))
+        blocks.append(cr.Block(cr.T19, cr.COUPLE, option, [], {}, lines=lines))
+    sample = cr.Sample(frame, everyone, everyone)
+    withheld = {(cr.COUPLE, cr.OWN_ONLY, LEFT)}
+    assert cr._withhold(blocks, sample) == withheld
+
+
+@pytest.mark.parametrize(
     "option, stops", ((cr.MAIN, False), (cr.OWN_ONLY, True))
 )
 def test_left_out_without_a_case_that_excludes_stops(register, option, stops):
@@ -4009,9 +4309,28 @@ def show_small_group(lines, sizes):
     return ((people > 0) & (people < PEOPLE)).any()
 
 
+def say_too_much(shares, sizes):
+    """Whether all left out narrows down a case without a number.
+
+    ``sizes`` has the people behind each share. "Fewer" says 1 to 99, and
+    the other notice 100 or more.
+    """
+    cases = shares.keys() - {LEFT}
+    whole, most = sizes[LEFT], PEOPLE - 1
+    if any(shares[n] == SHARE_WITHHELD for n in cases):
+        # That case has 100 people or more. So how many others can there be?
+        return not any(whole - n >= most for n in range(PEOPLE, whole + 1))
+    few = sum(shares[n] == "fewer than 100 people" for n in cases)
+    rest = whole - sum(sizes[n] for n in cases if isinstance(shares[n], int))
+    # Which sizes can one of the few have, if the others have up to 99 each?
+    fits = [n for n in range(1, PEOPLE) if n + (few - 1) * most >= rest]
+    return few > 0 and len(fits) < most
+
+
 def test_printed_shares_never_show_a_small_group(register):
     rng = random_stream(54)
     counts = Counter()
+    narrowed = 0
     for _ in range(PEOPLE):
         # Four cases that can overlap, and some people whom none leaves out.
         cases = rng.integers(2, size=(4, 6))
@@ -4025,16 +4344,22 @@ def test_printed_shares_never_show_a_small_group(register):
         shares = {name: share for (_, name), share in shares.items()}
         shown = [lines[n] for n in names if isinstance(shares[n], int)]
         assert not show_small_group(shown, sizes)
+        people = {n: lines[n] @ sizes for n in names}
+        too_much = say_too_much(shares, people)
+        assert not (too_much and isinstance(shares[LEFT], int))
+        if too_much and shares[LEFT] == SHARE_WITHHELD:
+            # The program looked at the cases beside this share.
+            shown.append(lines[LEFT])
+            narrowed += 1
         for name, share in shares.items():
-            size = lines[name] @ sizes
             few = share == "fewer than 100 people"
-            assert few == (0 < size < PEOPLE)
-            if share == SHARE_WITHHELD:
+            assert few == (0 < people[name] < PEOPLE)
+            if share == SHARE_WITHHELD and not (too_much and name == LEFT):
                 # Beside the printed ones, this share would show some group.
                 assert show_small_group([*shown, lines[name]], sizes)
             counts[type(share), few] += 1
     # Every kind of line has come up.
-    assert len(counts) == 3
+    assert len(counts) == 3 and narrowed
 
 
 def test_two_people_who_alone_gain_a_fifth_stay_hidden(
