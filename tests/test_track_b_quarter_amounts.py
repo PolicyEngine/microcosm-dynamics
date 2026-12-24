@@ -278,6 +278,14 @@ def test_every_missing_wage_year_is_listed_in_order(trustees):
     )
 
 
+def test_a_missing_wage_year_is_named_before_the_other_faults(trustees):
+    path = _with(trustees, y1976="9226.49", y2023=70000, y2027=None)
+    assert _refusal(project_quarter_amounts, path, 2029) == (
+        "wage_year_missing",
+        (2027,),
+    )
+
+
 def test_base_wage_differs(trustees):
     path = _with(trustees, y1976="9226.49", y2023=70000)
     assert _refusal(project_quarter_amounts, path, 2028) == (
