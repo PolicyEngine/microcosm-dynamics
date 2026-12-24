@@ -703,6 +703,146 @@ def test_invented_aime_wage_caps_and_original_indexing_year():
     assert annual(params=capped, history=huge).aime == 14
 
 
+def late_pay(pay, *, last_base=None, function=None, **overrides):
+    """Eligible in 2024, one year of pay in 2030, bases listed to 2026.
+
+    The contribution and benefit base is 176,100 for 2025 and 184,500 for
+    2026. ``last_base`` adds an invented one for 2030.
+    """
+    bases = {1951: 3_600, 2025: 176_100, 2026: 184_500}
+    if last_base is not None:
+        bases[2030] = last_base
+    params = ssa_params(wage_base=bases)
+    values = dict(
+        basis=basis(
+            eligibility_year=2024,
+            indexing_year=2022,
+            bend_points=r.eligibility_bend_points(2024, params),
+            entitlement_month=YearMonth(2024, 6),
+        ),
+        history={year: 0 for year in range(1951, 2030)} | {2030: pay},
+        earnings_year=2030,
+        eligibility_pia_of_record=0,
+        params=params,
+        december_cola_percent={year: 0 for year in range(2024, 2031)},
+    )
+    values.update(overrides)
+    return (function or r.annual_recomputation)(**values)
+
+
+@pytest.mark.parametrize(
+    ("pay", "aime", "pia"),
+    [
+        (100_000, 238, F("214.2")),  # 100,000 / 420 = 238.09; x 0.9 = 214.20
+        (184_500, 439, F("395.1")),  # 184,500 / 420 = 439.28; x 0.9 = 395.10
+    ],
+)
+def test_pay_up_to_the_last_listed_base_counts_in_full(pay, aime, pia):
+    result = late_pay(pay)
+    assert result.aime == aime
+    assert result.candidate_eligibility_pia == pia
+
+
+@pytest.mark.parametrize("pay", [F("184500.01"), 250_000])
+def test_pay_above_the_last_listed_base_is_refused(pay):
+    with pytest.raises(
+        r.RecomputationConfigurationUnsupported, match="Pay in 2030 .* 2026"
+    ) as error:
+        late_pay(pay)
+    assert (
+        error.value.reason
+        is r.RecomputationUnsupportedReason.WAGE_BASE_NOT_LISTED
+    )
+
+
+def test_a_listed_base_caps_the_same_pay():
+    # 215,400 / 420 = 512.85, so AIME 512; x 0.9 = 460.80. The base of 2026
+    # would give 395.10.
+    result = late_pay(250_000, last_base=215_400)
+    assert result.aime == 512
+    assert result.candidate_eligibility_pia == F("460.8")
+
+
+def test_unlisted_base_refuses_every_entry_before_any_arithmetic():
+    calls = [
+        lambda: late_pay(250_000),
+        lambda: late_pay(
+            250_000,
+            function=lambda **v: r.recompute_sequence(
+                v["basis"],
+                v["history"],
+                [2029, 2030],
+                v["eligibility_pia_of_record"],
+                v["params"],
+                v["december_cola_percent"],
+            ),
+        ),
+        lambda: late_pay(
+            250_000,
+            function=lambda **v: r.earnings_aime(
+                v["history"], v["basis"], 2030, v["params"]
+            ),
+        ),
+    ]
+    with patch.object(
+        r, "_aime_from_prefix", wraps=r._aime_from_prefix
+    ) as arithmetic:
+        for call in calls:
+            with pytest.raises(
+                r.RecomputationConfigurationUnsupported
+            ) as error:
+                call()
+            assert (
+                error.value.reason
+                is r.RecomputationUnsupportedReason.WAGE_BASE_NOT_LISTED
+            )
+        assert arithmetic.call_count == 0
+
+
+def test_an_unlisted_base_only_matters_for_years_that_count():
+    # The recomputation for 2029 doesn't read the pay of 2030.
+    result = late_pay(250_000, earnings_year=2029)
+    assert result.aime == 0
+
+
+def test_unlisted_base_comes_after_input_errors_and_other_refusals():
+    with pytest.raises(InvalidFamilyInput, match="COLA unavailable"):
+        late_pay(250_000, december_cola_percent={2024: 0})
+    params = ssa_params(wage_base={1951: 3_600, 2026: 184_500})
+    disabled = basis(
+        eligibility_year=2024,
+        indexing_year=2022,
+        bend_points=r.eligibility_bend_points(2024, params),
+        entitlement_month=YearMonth(2024, 6),
+        conditions={r.RecomputationCondition.PRIOR_DISABILITY},
+    )
+    with pytest.raises(r.RecomputationConfigurationUnsupported) as error:
+        late_pay(250_000, basis=disabled)
+    assert (
+        error.value.reason is r.RecomputationUnsupportedReason.PRIOR_DISABILITY
+    )
+
+
+def test_unlisted_base_keeps_the_row_and_its_weight():
+    rows = [
+        r.evaluate_recomputation("known", 2, lambda: late_pay(100_000)),
+        r.evaluate_recomputation("unknown", 3, lambda: late_pay(250_000)),
+    ]
+    assert rows[0].result is not None
+    assert rows[1].result is None
+    assert rows[1].weight == 3
+    with pytest.raises(FamilyTargetBlocked, match="1 of 2"):
+        r.weighted_recomputed_pia(rows)
+
+
+def test_a_base_holds_between_two_listed_years():
+    # Only the years after 2020 are unlisted: 2019 keeps the base of 2018,
+    # so pay of 5,000 counts as 1,000. 0 + 1,000 + 3,000 = 4,000; / 420 = 9.
+    capped = ssa_params(wage_base={1951: 1000, 2020: 3000})
+    result = annual(history={2018: 0, 2019: 5000, 2020: 5000}, params=capped)
+    assert result.aime == 9
+
+
 def test_later_earnings_never_enter_earlier_recomputation():
     base = annual()
     changed = annual(

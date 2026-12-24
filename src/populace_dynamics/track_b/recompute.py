@@ -63,6 +63,13 @@ Pre-1983 eligibility, other PIA formulas, DIB/freeze/prior DIB, WEP before
 2024, administrative finality, waived/disadvantageous recomputations,
 special credits and death before FRA under 415(f)(5) are explicitly
 refused. No unavailable year is silently treated as zero.
+
+The parameters list the contribution and benefit base only for years in
+which it changes. After the last listed year the base is unknown, but it is
+never below the last listed one: the new base is the old base "or, if
+larger," an indexed amount (42 U.S.C. 430(b)). So pay in such a year up to
+the last listed base counts in full. Higher pay is refused instead of being
+capped at an old base.
 """
 
 from __future__ import annotations
@@ -163,6 +170,7 @@ class RecomputationUnsupportedReason(str, Enum):
     WAIVED_OR_DISADVANTAGEOUS = "recompute_waived_or_disadvantageous"
     SPECIAL_EARNINGS_CREDITS = "recompute_special_earnings_credits"
     DEATH_BEFORE_FRA = "recompute_death_before_fra_415f5"
+    WAGE_BASE_NOT_LISTED = "recompute_wage_base_not_listed"
 
 
 @_sealed_refusal(RecomputationUnsupportedReason)
@@ -572,7 +580,10 @@ def earnings_aime(
     earnings_year: int,
     params: SSAParameters,
 ) -> int:
-    """Complete explicit prefix to AIME, retaining original index/count."""
+    """Complete explicit prefix to AIME, retaining original index/count.
+
+    Refuses pay above the last listed wage base in a later year.
+    """
     _year(earnings_year, "earnings_year")
     if type(params) is not SSAParameters:
         raise InvalidFamilyInput("params must be SSAParameters")
@@ -581,9 +592,9 @@ def earnings_aime(
     if earnings_year < basis.first_base_year:
         raise InvalidFamilyInput("earnings cutoff precedes the base period")
     prefix = _history_prefix(history, basis, earnings_year)
-    return _aime_from_prefix(
-        prefix, basis, params, _aime_parameters(prefix, basis, params)
-    )
+    checked_parameters = _aime_parameters(prefix, basis, params)
+    _require_listed_wage_bases(prefix, params)
+    return _aime_from_prefix(prefix, basis, params, checked_parameters)
 
 
 @_validated_entry
@@ -659,6 +670,25 @@ def _require_coverage(
             reason,
             "Original AIME RIB recomputation only; see R3 coverage table",
         )
+
+
+def _require_listed_wage_bases(
+    prefix: Mapping[int, Fraction], params: SSAParameters
+) -> None:
+    """Refuse pay above the last listed base in a year after that base.
+
+    A base never falls (42 U.S.C. 430(b)), so lower pay counts in full.
+    """
+    last = max(params.wage_base)
+    base = _exact_number(params.wage_base[last], f"wage base {last}")
+    for year, earnings in prefix.items():
+        if year > last and earnings > base:
+            raise _computed(
+                RecomputationConfigurationUnsupported,
+                RecomputationUnsupportedReason.WAGE_BASE_NOT_LISTED,
+                f"Pay in {year} is above the last listed contribution and "
+                f"benefit base, which is for {last}",
+            )
 
 
 def _validate_original_computation_count(basis: RecomputationBasis) -> None:
@@ -749,6 +779,7 @@ def annual_recomputation(
         ),
         fra_month,
     )
+    _require_listed_wage_bases(prefix, params)
     colas = _colas_as_paid(colas, basis.eligibility_year, effective)
     aime = _aime_from_prefix(prefix, basis, params, checked_parameters)
     candidate_base = _exact_pia_validated(aime, basis.bend_points)
@@ -845,6 +876,7 @@ def recompute_sequence(
             ),
             fra_month,
         )
+        _require_listed_wage_bases(prefix, params)
     results = []
     for year in years:
         result = _annual_recomputation_validated(
