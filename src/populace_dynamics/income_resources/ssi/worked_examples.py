@@ -2,14 +2,23 @@
 
 Invariants: facts and answers match one for one; unknown keys, duplicate
 keys or identifiers, and floats all refuse; every figure is an exact
-fraction; each answer equals the step it names. The steps checker redoes
-arithmetic only. It knows no SSI rule, so a wrong reading of the law with
-right arithmetic passes it.
+fraction; each answer equals the step it names and has its quantity's
+type, dollars or true/false. The steps checker redoes arithmetic only. It
+knows no SSI rule, so a wrong reading of the law with right arithmetic
+passes it.
 
 The facts file states that its households are invented, and it has no key
 for an answer, source, group or expected refusal. The reader checks keys
 and structure. It can't tell whether a sentence is invented or gives an
-answer away.
+answer away. Household numbers hide the order the rows were written in
+and the result each should have, and nothing more: someone who knows
+SSA's published examples could recognise some rows by their old benefit
+rates. A row whose facts begin with "Suppose" states a premise, and its
+answer tests only the arithmetic that follows.
+
+Where a second reader's answer differed, ``second_reading`` keeps that
+answer beside ours, with what settled the difference. The reader checks
+that record's form. It isn't part of an ``Example``.
 
 Each row's ``runner`` entry says how the household is described to
 ``SSIRunner``. Choosing that description can take a reading of the law
@@ -45,6 +54,15 @@ ANSWERS_PATH = Path(__file__).with_name("worked_example_answers.json")
 NUMBER_GROUPS = frozenset("AB")
 REFUSAL_GROUPS = frozenset("CDE")
 MISSING_FACT_GROUPS = frozenset("F")
+# What a quantity's answer is: dollars, or true or false.
+ANSWER_TYPES = {
+    "federal_benefit": Fraction,
+    "federal_benefit_by_income_month": Fraction,
+    "federal_and_state_benefit": Fraction,
+    "within_resource_limit": bool,
+    "countable_earned_income": Fraction,
+    "unearned_income_before_general_exclusion": Fraction,
+}
 # The only question the runner's steady year can answer.
 RUNNER_QUESTION = ("federal_benefit", "every month")
 
@@ -58,8 +76,8 @@ _HOUSEHOLD_REQUIRED = frozenset(
     {"id", "year", "individual_rate", "couple_rate", "people", "asked"}
 )
 _PERSON_REQUIRED = frozenset({"person", "age"})
-# Every fact a row may leave to the file's own defaults.
-_HOUSEHOLD_DEFAULTED = frozenset(
+# The facts a row may leave to the file's own defaults, words first.
+_HOUSEHOLD_WORDS = frozenset(
     {
         "timing",
         "residence",
@@ -67,10 +85,12 @@ _HOUSEHOLD_DEFAULTED = frozenset(
         "public_assistance",
         "property",
         "other_income_and_help",
-        "published_amounts",
-        "circumstances",
     }
 )
+_HOUSEHOLD_DEFAULTED = _HOUSEHOLD_WORDS | {
+    "published_amounts",
+    "circumstances",
+}
 _PERSON_DEFAULTED = frozenset(
     {
         "applies_for_ssi",
@@ -89,7 +109,11 @@ _PERSON_DEFAULTED = frozenset(
 _ANSWER_REQUIRED = frozenset(
     {"id", "key", "group", "configuration", "clauses", "steps", "answers"}
 )
-_ANSWER_OPTIONAL = frozenset({"refusal", "missing_fact", "runner", "note"})
+_ANSWER_OPTIONAL = frozenset(
+    {"refusal", "missing_fact", "runner", "note", "second_reading"}
+)
+# A second reader's answer where the question had none.
+NOT_SETTLED = "not settled"
 _ACCOUNT_AMOUNTS = ("balance", "withdrawal_penalty", "taxes")
 _ACCOUNT_FACTS = (
     "lump_sum_access",
@@ -99,6 +123,8 @@ _ACCOUNT_FACTS = (
 _MONEY = re.compile(r"(0|[1-9]\d*)(\.\d{1,2})?")
 _EXACT = re.compile(r"-?(0|[1-9]\d*)(\.\d+|/[1-9]\d*)?")
 _NAME = re.compile(r"[a-z][a-z0-9_]*")
+# Python drops comments as it parses, so a step's characters are checked.
+_EXPRESSION = re.compile(r"[A-Za-z0-9_+\-*/(),.<>= ]+")
 
 
 class ExampleError(ValueError):
@@ -158,6 +184,13 @@ def _is_count(value: Any) -> bool:
 
 def _is_list_of(value: Any, test: Any) -> bool:
     return isinstance(value, list) and all(test(item) for item in value)
+
+
+def _check_words(raw: Any, where: str) -> None:
+    """Every name in the object is described by a string of words."""
+    _require(isinstance(raw, dict), f"{where}: expected an object")
+    for name, value in raw.items():
+        _require(_is_text(value), f"{where}: {name} needs words")
 
 
 def _keys(
@@ -239,8 +272,9 @@ def evaluate(
 ) -> Fraction | bool:
     """Work out one expression in exact fractions.
 
-    It allows + - * /, one comparison, ``min``, ``max``, decimal numbers
-    and the names it is given. Anything else refuses.
+    It allows + - * /, one comparison, ``min``, ``max``, parentheses,
+    decimal numbers and the names it is given. Anything else refuses, a
+    comment included.
     """
 
     def number(node: ast.expr) -> Fraction:
@@ -276,6 +310,10 @@ def evaluate(
         raise ExampleError(f"{expression}: only arithmetic is allowed")
 
     _require(_is_text(expression), "A step needs an expression")
+    _require(
+        _EXPRESSION.fullmatch(expression),
+        f"{expression}: only arithmetic is allowed",
+    )
     try:
         body = ast.parse(expression, mode="eval").body
     except SyntaxError as error:
@@ -323,13 +361,8 @@ def check_steps(
 # Facts ----------------------------------------------------------------------
 
 
-def _read_person(
-    raw: Any, defaults: Mapping, kinds: Mapping, where: str
-) -> dict:
-    _keys(raw, _PERSON_REQUIRED, defaults, where)
-    person = {**defaults, **raw}
-    _require(_is_text(person["person"]), f"{where}: a person needs a name")
-    _require(_is_count(person["age"]), f"{where}: age must be a whole number")
+def _check_person_facts(person: Mapping, kinds: Mapping, where: str) -> None:
+    """Check the facts that a person may leave to the defaults."""
     for name in ("applies_for_ssi", "blind", "disabled", "student"):
         _require(
             isinstance(person[name], bool), f"{where}: {name} is yes or no"
@@ -340,11 +373,47 @@ def _read_person(
         person["work_quarters"] is None or _is_count(person["work_quarters"]),
         f"{where}: work_quarters must be a whole number or null",
     )
+    _require(
+        person["couple_with"] is None or _is_text(person["couple_with"]),
+        f"{where}: couple_with names a person or is null",
+    )
+    _require(
+        _is_list_of(person["parents_in_home"], _is_text),
+        f"{where}: parents_in_home lists people",
+    )
+    _unique(person["parents_in_home"], f"parent in {where}")
     for name in ("monthly_income", "balances"):
         _keys(person[name], (), kinds[name], f"{where} {name}")
         for kind, amount in person[name].items():
             _money(amount, f"{where} {name} {kind}")
+
+
+def _read_person(
+    raw: Any, defaults: Mapping, kinds: Mapping, where: str
+) -> dict:
+    _keys(raw, _PERSON_REQUIRED, defaults, where)
+    person = {**defaults, **raw}
+    _require(_is_text(person["person"]), f"{where}: a person needs a name")
+    _require(_is_count(person["age"]), f"{where}: age must be a whole number")
+    _check_person_facts(person, kinds, where)
     return person
+
+
+def _check_household_facts(household: Mapping, where: str) -> None:
+    """Check the facts that a household may leave to the defaults."""
+    for name in sorted(_HOUSEHOLD_WORDS):
+        _require(_is_text(household[name]), f"{where}: {name} needs words")
+    _require(
+        _is_list_of(household["circumstances"], _is_text),
+        f"{where}: circumstances must be sentences",
+    )
+    _require(
+        isinstance(household["published_amounts"], dict),
+        f"{where}: published_amounts needs names",
+    )
+    for name, amount in household["published_amounts"].items():
+        _require(_NAME.fullmatch(name), f"{where}: {name!r} isn't a name")
+        _money(amount, f"{where} {name}")
 
 
 def _read_household(raw: Any, header: Mapping) -> dict:
@@ -359,20 +428,7 @@ def _read_household(raw: Any, header: Mapping) -> dict:
     )
     for name in RATE_OVERRIDES:
         _money(household[name], f"{where} {name}")
-    _require(
-        isinstance(household["published_amounts"], dict),
-        f"{where}: published_amounts needs names",
-    )
-    for name, amount in household["published_amounts"].items():
-        _require(_NAME.fullmatch(name), f"{where}: {name!r} isn't a name")
-        _money(amount, f"{where} {name}")
-    for name, default in defaults.items():
-        if isinstance(default, str):
-            _require(_is_text(household[name]), f"{where}: {name} needs words")
-    _require(
-        _is_list_of(household["circumstances"], _is_text),
-        f"{where}: circumstances must be sentences",
-    )
+    _check_household_facts(household, where)
     _require(
         isinstance(household["people"], list) and household["people"],
         f"{where}: no people",
@@ -389,13 +445,6 @@ def _read_household(raw: Any, header: Mapping) -> dict:
     household["people"] = people
     ids = [person["person"] for person in people]
     _unique(ids, f"person in {where}")
-    _require(
-        all(
-            person["couple_with"] is None or _is_text(person["couple_with"])
-            for person in people
-        ),
-        f"{where}: couple_with names a person or is null",
-    )
     couples = {person["person"]: person["couple_with"] for person in people}
     for name, partner in couples.items():
         _require(
@@ -405,9 +454,7 @@ def _read_household(raw: Any, header: Mapping) -> dict:
         )
     for person in people:
         _require(
-            _is_list_of(person["parents_in_home"], _is_text)
-            and set(person["parents_in_home"])
-            <= set(ids) - {person["person"]},
+            set(person["parents_in_home"]) <= set(ids) - {person["person"]},
             f"{where}: a parent isn't in the household",
         )
     _require(
@@ -441,7 +488,10 @@ def read_facts(raw: Any) -> dict[str, dict]:
         (),
         "facts",
     )
-    _require(_is_list_of(raw["about"], _is_text), "facts: about needs words")
+    _require(
+        _is_list_of(raw["about"], _is_text) and raw["about"],
+        "facts: about needs words",
+    )
     _keys(raw["defaults"], ("household", "person"), (), "facts defaults")
     for part, names in (
         ("household", _HOUSEHOLD_DEFAULTED),
@@ -449,6 +499,14 @@ def read_facts(raw: Any) -> dict[str, dict]:
     ):
         _keys(raw["defaults"][part], names, (), f"facts defaults {part}")
     _keys(raw["kinds"], ("monthly_income", "balances"), (), "facts kinds")
+    for name, kinds in raw["kinds"].items():
+        _check_words(kinds, f"facts kinds {name}")
+    _check_household_facts(raw["defaults"]["household"], "facts defaults")
+    _check_person_facts(
+        raw["defaults"]["person"], raw["kinds"], "facts defaults"
+    )
+    _keys(raw["quantities"], ANSWER_TYPES, (), "facts quantities")
+    _check_words(raw["quantities"], "facts quantities")
     described = (
         _HOUSEHOLD_REQUIRED
         | _HOUSEHOLD_DEFAULTED
@@ -456,6 +514,7 @@ def read_facts(raw: Any) -> dict[str, dict]:
         | _PERSON_DEFAULTED
     )
     _keys(raw["fields"], described, (), "facts fields")
+    _check_words(raw["fields"], "facts fields")
     _require(isinstance(raw["households"], list), "facts: no households")
     households = [_read_household(item, raw) for item in raw["households"]]
     _unique((item["id"] for item in households), "household identifier")
@@ -546,6 +605,18 @@ def _read_runner(raw: Any, facts: Mapping, types: Mapping, where: str) -> None:
             and sorted(pid for unit in units for pid in unit) == sorted(ids),
             f"{where}: {name} must hold each person once",
         )
+        _require(all(units), f"{where}: {name} holds an empty unit")
+
+
+def _read_value(raw: Any, quantity: str, where: str) -> Fraction | bool:
+    """Read an answer of its quantity's own type.
+
+    Python counts ``True`` as 1, so a dollar answer must never be one.
+    """
+    if ANSWER_TYPES[quantity] is bool:
+        _require(isinstance(raw, bool), f"{where}: {quantity} is yes or no")
+        return raw
+    return exact(raw, f"{where}: {quantity}")
 
 
 def _read_answers(
@@ -565,16 +636,22 @@ def _read_answers(
             and all(_is_text(value) for value in _question(item)),
             f"{where}: an answer needs words",
         )
-        value = item["value"]
-        if not isinstance(value, bool):
-            value = exact(value, f"{where} answer")
+        _require(
+            item["quantity"] in ANSWER_TYPES,
+            f"{where}: unknown quantity {item['quantity']!r}",
+        )
+        value = _read_value(item["value"], item["quantity"], where)
         step = results.get(item["step"])
         _require(
             type(step) is type(value) and step == value,
             f"{where}: the answer {item['value']} isn't step {item['step']!r}",
         )
         printed = item.get("printed")
-        if printed is not None:
+        if "printed" in item:
+            _require(
+                isinstance(value, Fraction),
+                f"{where}: a yes or no has no printed figure",
+            )
             _money(printed, f"{where} printed")
             printed = Fraction(printed)
             _require(
@@ -589,6 +666,56 @@ def _read_answers(
         f"{where}: answers and questions differ",
     )
     return tuple(answers)
+
+
+def _read_second_reading(
+    raw: Any, facts: Mapping, answers: Iterable[Answer], where: str
+) -> None:
+    """Check the record of a reader who answered otherwise.
+
+    It holds that reader's answers, what the difference was, and the
+    clause or the changed fact that settled it. A question may have been
+    reworded since, so its months needn't match one the row asks now.
+    """
+    where = f"{where} second reading"
+    _keys(raw, ("answers", "difference"), ("clause", "changed_fact"), where)
+    _require(
+        "clause" in raw or "changed_fact" in raw,
+        f"{where}: what settled the difference?",
+    )
+    for name in ("difference", "clause", "changed_fact"):
+        _require(
+            name not in raw or _is_text(raw[name]),
+            f"{where}: {name} needs words",
+        )
+    _require(
+        isinstance(raw["answers"], list) and raw["answers"],
+        f"{where}: no answers",
+    )
+    asked = {item[:2] for item in map(_question, facts["asked"])}
+    ours = {
+        (item.person, item.quantity, item.months): item.value
+        for item in answers
+    }
+    for item in raw["answers"]:
+        _keys(item, ("person", "quantity", "months", "answer"), (), where)
+        _require(
+            all(_is_text(value) for value in _question(item)),
+            f"{where}: a question needs words",
+        )
+        _require(
+            _question(item)[:2] in asked,
+            f"{where}: answers a question the row doesn't ask",
+        )
+        value = item["answer"]
+        if value != NOT_SETTLED:
+            value = _read_value(value, item["quantity"], where)
+        same = ours.get(_question(item))
+        _require(
+            type(value) is not type(same) or value != same,
+            f"{where}: record an answer only where it differs",
+        )
+    _unique(map(_question, raw["answers"]), f"answer in {where}")
 
 
 def _read_example(
@@ -643,6 +770,9 @@ def _read_example(
         _require(name not in names, f"{where}: {name} is already used")
         names[name] = Fraction(amount)
     results = check_steps(raw["steps"], names, where)
+    answers = _read_answers(raw["answers"], facts, results, where)
+    if "second_reading" in raw:
+        _read_second_reading(raw["second_reading"], facts, answers, where)
     return Example(
         example_id=raw["id"],
         key=raw["key"],
@@ -650,7 +780,7 @@ def _read_example(
         configuration=raw["configuration"],
         facts=facts,
         clauses=tuple(raw["clauses"]),
-        answers=_read_answers(raw["answers"], facts, results, where),
+        answers=answers,
         refusal=refusals.get(raw.get("refusal")),
         missing_fact=raw.get("missing_fact"),
         runner=raw.get("runner"),
@@ -675,8 +805,12 @@ def match_examples(facts_raw: Any, answers_raw: Any) -> ExampleSet:
         "answers",
     )
     _require(
-        _is_list_of(answers_raw["about"], _is_text),
+        _is_list_of(answers_raw["about"], _is_text) and answers_raw["about"],
         "answers: about needs words",
+    )
+    _require(
+        isinstance(answers_raw["amounts"], dict),
+        "answers: amounts need names",
     )
     amounts = {}
     for name, item in answers_raw["amounts"].items():

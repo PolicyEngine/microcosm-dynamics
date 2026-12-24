@@ -5,8 +5,9 @@ to the number of examples; a refusal counts as expected only when its
 condition, input names and detail all match; an engine that failed never
 counts as agreement or as an expected refusal; an accepted example that
 no engine ran is reported apart from agreement and is never scored as
-one. This module compares results with answers. It holds no SSI rule and
-starts no engine.
+one; every example that an engine was asked about is counted as sent,
+whatever its outcome. This module compares results with answers. It holds
+no SSI rule and starts no engine.
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
+
+import numpy as np
 
 from .contract import ContractRefusal
 from .records import Case, Refusal, SSIResult
@@ -41,10 +44,6 @@ PASSES = frozenset(
 )
 # Reported, but neither a pass nor a failure.
 UNSCORED = frozenset({Outcome.ACCEPTED_NOT_RUN})
-# The engine was asked. A failure stays in this denominator.
-SENT_TO_ENGINE = frozenset(
-    {Outcome.AGREES, Outcome.DISAGREES, Outcome.ENGINE_FAILED}
-)
 
 
 @dataclass(frozen=True)
@@ -70,9 +69,13 @@ class EngineFailed:
 
 @dataclass(frozen=True)
 class MonthlyAmounts:
-    """An engine's dollars a month, by person."""
+    """An engine's dollars a month, by person, as exact fractions."""
 
     amounts: Mapping[str, Fraction]
+
+    def __post_init__(self) -> None:
+        if any(type(x) is not Fraction for x in self.amounts.values()):
+            raise TypeError("Monthly amounts must be exact fractions")
 
 
 Observation = Refused | AcceptedNotRun | EngineFailed | MonthlyAmounts
@@ -82,6 +85,8 @@ Observation = Refused | AcceptedNotRun | EngineFailed | MonthlyAmounts
 class ExampleOutcome:
     """One example's outcome, with any refuser and the text behind it.
 
+    ``engine_asked`` comes from the observation, not from the outcome: an
+    example that should be refused may still have reached an engine.
     ``refused_by`` is set only when the suite or the runner refused.
     ``reason`` is the missing fact, the refusal's or the failed engine's
     text, or the refusal an accepted example should have met.
@@ -89,6 +94,7 @@ class ExampleOutcome:
 
     example: Example
     outcome: Outcome
+    engine_asked: bool
     refused_by: str | None = None
     reason: str | None = None
 
@@ -102,6 +108,18 @@ def observe_prepare(case: Case) -> Refused | AcceptedNotRun:
     return AcceptedNotRun()
 
 
+def _as_printed(amount: float) -> Fraction:
+    """Read a float as the shortest decimal that names it.
+
+    A float's binary value isn't the decimal it stands for: 11927.88 is
+    held as a little less, which can move an amount across the tolerance.
+    Where single precision holds the same value, the decimal is the one
+    that names it there, so 11927.8798828125 is read as 11927.88 too.
+    """
+    single = np.float32(amount)
+    return Fraction(str(single if float(single) == amount else amount))
+
+
 def read_engine_result(
     result: SSIResult | Refusal,
 ) -> MonthlyAmounts | EngineFailed:
@@ -109,13 +127,13 @@ def read_engine_result(
 
     The runner reports a missing interpreter, a crash and a timeout as
     refusals. After acceptance, a refusal is therefore a failed engine,
-    whatever its text says.
+    whatever its text says. A result holds dollars a year.
     """
     if isinstance(result, Refusal):
         return EngineFailed(result.detail)
     return MonthlyAmounts(
         {
-            person: Fraction(amount) / 12
+            person: _as_printed(amount) / 12
             for person, amount in zip(
                 result.person_ids, result.federal_ssi, strict=True
             )
@@ -143,13 +161,18 @@ def classify(example: Example, observed: Observation | None) -> ExampleOutcome:
             f"{example.example_id}: observe every example, except those "
             "with a missing fact"
         )
+    if observed is not None and not isinstance(observed, Observation):
+        raise TypeError(
+            f"{example.example_id}: {type(observed).__name__} isn't an "
+            "observation"
+        )
     if observed is None:
         return ExampleOutcome(
-            example, Outcome.NO_INPUT, "suite", example.missing_fact
+            example, Outcome.NO_INPUT, False, "suite", example.missing_fact
         )
     if isinstance(observed, EngineFailed):
         return ExampleOutcome(
-            example, Outcome.ENGINE_FAILED, reason=observed.detail
+            example, Outcome.ENGINE_FAILED, True, reason=observed.detail
         )
     expected = example.refusal
     if isinstance(observed, Refused):
@@ -165,18 +188,24 @@ def classify(example: Example, observed: Observation | None) -> ExampleOutcome:
                 if matches
                 else Outcome.REFUSED_UNEXPECTEDLY
             ),
+            False,
             "runner",
             observed.detail,
         )
+    asked = isinstance(observed, MonthlyAmounts)
     if expected is not None:
         return ExampleOutcome(
-            example, Outcome.ACCEPTED_SHOULD_REFUSE, reason=expected.detail
+            example,
+            Outcome.ACCEPTED_SHOULD_REFUSE,
+            asked,
+            reason=expected.detail,
         )
-    if isinstance(observed, AcceptedNotRun):
-        return ExampleOutcome(example, Outcome.ACCEPTED_NOT_RUN)
+    if not asked:
+        return ExampleOutcome(example, Outcome.ACCEPTED_NOT_RUN, asked)
     return ExampleOutcome(
         example,
         (Outcome.AGREES if _agrees(example, observed) else Outcome.DISAGREES),
+        asked,
     )
 
 
@@ -205,7 +234,8 @@ class Tally:
 
     @property
     def sent_to_engine(self) -> int:
-        return sum(self.counts[outcome] for outcome in SENT_TO_ENGINE)
+        """Examples an engine was asked about, failures included."""
+        return sum(item.engine_asked for item in self.outcomes)
 
     @property
     def agreement_over_all(self) -> Fraction | None:
