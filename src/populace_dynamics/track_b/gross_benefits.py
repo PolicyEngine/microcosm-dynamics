@@ -2371,11 +2371,11 @@ class Beneficiary:
       was credited. A period without months counts as zero months, so
       nothing is reduced. Otherwise the caller declares both: this field for
       every month from 60 to full retirement age, and ``reduction_months``
-      for the months that remain. Those run from 60, or from the first month of entitlement if later, to full
-      retirement age (402(q)(6)). So a person first entitled to the aged
-      benefit after 60, who then switches to the disabled one, has fewer
-      months before 62 too (RS 00615.315). From the month the person attains
-      62, credited months from that start through the month before 62 leave
+      for the months that remain. Those run from 60, or from the first month
+      of entitlement if later, to full retirement age (402(q)(6)). So a
+      person first entitled to the aged benefit after 60, who then switches
+      to the disabled one, has fewer months before 62 too (RS 00615.315).
+      From the month the person attains 62, credited months from that start through the month before 62 leave
       them (402(q)(1)(B)(ii)(I), (7)). Months before 60 are outside the
       period, so the caller doesn't subtract them. With a birth year, more
       missing months than have passed since the cohort could first be 60
@@ -3548,11 +3548,13 @@ def _dwb_after_1977(
     """A disabled role whose missing months date the entitlement after 1977.
 
     Before the month of attaining 62, only a first entitlement after 60
-    leaves months out (402(q)(1)(B)(i), (6)(A)(iii)). From 62, credited
-    months can explain at most the 24 at 60 and 61 (402(q)(1)(B)(ii)(I)).
-    With more months missing than that, the first entitlement came exactly
-    that many months after the month of 60, which is January of Y+60 for
-    cohort Y at the earliest.
+    leaves months out (402(q)(1)(B)(i), (6)(A)(iii)). From then to full
+    retirement age, credited months can explain at most the 24 at 60 and 61
+    (402(q)(1)(B)(ii)(I)). So with more months missing, the entitlement began
+    after 60. A person below full retirement age in 1984 or later, when these
+    roles are first paid, attained 60 after 1977. From full retirement age,
+    credited months can explain every missing one, so the count proves
+    nothing. Cohort Y attains each age in January at the earliest.
     """
     year = beneficiary.birth_year
     period = beneficiary.reduction_period_months
@@ -3562,9 +3564,11 @@ def _dwb_after_1977(
         or period is None
     ):
         return False
-    missing = period - beneficiary.reduction_months
-    credited = 0 if payment_month.year < year + 62 else 24
-    return missing > credited and 12 * (year + 60) + missing >= 12 * 1978
+    elapsed = 12 * (payment_month.year - year - 60) + payment_month.month - 1
+    credited = 0 if elapsed < 24 else 24
+    return (
+        elapsed < period and period - beneficiary.reduction_months > credited
+    )
 
 
 def _is_entitled(
@@ -3774,7 +3778,8 @@ def _refuse_historical_auxiliary(
     DWB history after conversion at FRA, so its possible age is also 50.
     Ordinary aged WIB starts at 60, but these inputs do not attest that
     there was no prior DWB. Current
-    reduction months after an ARF cannot date the original entitlement.
+    reduction months after an ARF cannot date the original entitlement,
+    except for a disabled role where :func:`_dwb_after_1977` proves it.
     Historical current-money reductions are absent. The full interval
     from zero to the unreduced rate therefore supplies conservative bounds;
     a modern reduction fraction cannot bound its historical counterpart.

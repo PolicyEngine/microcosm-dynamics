@@ -605,6 +605,10 @@ def test_months_and_history_before_1978(role):
         (1989, 1, 48, None),
         (1991, 1, 36, None),
         (1991, 1, 35, "833.70"),
+        # Cohort 1927 can attain 65 in January 1992. From then credited months
+        # can explain every missing one.
+        (1991, 12, 1, "995.20"),
+        (1992, 1, 1, None),
     ],
 )
 def test_missing_months_can_date_the_entitlement_after_1977(
@@ -621,20 +625,26 @@ def test_missing_months_can_date_the_entitlement_after_1977(
         assert _paid(_family([member], month=month)) == {"ex": F(pays)}
 
 
-@BOTH
-def test_missing_months_can_date_an_entitlement_before_1978(role):
-    # G doesn't check that a disabled person is below full retirement age.
-    # Cohort 1915 attains 60 in January 1975 at the earliest. With 35 missing
-    # months the entitlement could begin in December 1977, and with 36 in
-    # January 1978.
-    month = g.YearMonth(1984, 1)
-    member = _adjusted(role, 25, 60, birth_year=1915)
-    assert _refusal([member], month=month) is (
-        REASON.REDUCED_BENEFIT_HISTORY_BEFORE_1978
-    )
-    # 285 x 24/60 = 114.
-    member = _adjusted(role, 24, 60, birth_year=1915)
-    assert _paid(_family([member], month=month)) == {"ex": 886}
+def test_deductions_keep_a_dated_entitlement():
+    # Cohort 1927 in December 1988 with 48 of 60 months, inside the maximum.
+    # 1,500 shared over OBs of 1,000 and 3 x 750 gives 461.50 and 346.10.
+    # 461.50 x .285 x 48/60 = 105.222, up to 105.30.
+    month = g.YearMonth(1988, 12)
+    widow = _adjusted(g.Role.DISABLED_WIDOW, 48, 60, birth_year=1927)
+    children = _children(3)
+    assert _paid(_family([widow, *children], month=month)) == {
+        "ex": F("356.20"),
+        "c1": F("346.10"),
+        "c2": F("346.10"),
+        "c3": F("346.10"),
+    }
+    # Without c1 the shares are 600 and 450. 600 x .285 x 48/60 = 136.80.
+    assert _after([widow, *children], "c1", month=month) == {
+        "ex": F("463.20"),
+        "c1": 0,
+        "c2": 450,
+        "c3": 450,
+    }
 
 
 def _january(role, gross, **fields):
@@ -673,12 +683,12 @@ def test_ret_takes_the_adjusted_rate_from_g(role):
 # ---------------------------------------------------------------------------
 # Deductions: the ex-spouse frees nothing, and gains only with a child in care
 # ---------------------------------------------------------------------------
-def _after(members, deducted, permanent=True, away=None):
+def _after(members, deducted, permanent=True, away=None, month=NOW):
     return _paid(
         g.family_benefits_after_deductions(
             _state(),
             members,
-            payment_month=NOW,
+            payment_month=month,
             params=PARAMS,
             deductions={
                 deducted: g.BenefitDeduction(OWN_WORK, F(0), permanent)
@@ -857,63 +867,69 @@ def test_ret_charges_the_ex_spouses_excess_to_a_mothers_month():
     }
 
 
-def test_an_earlier_work_deduction_raises_a_later_dwb_rate():
-    # Born July 2, 1964, and first entitled to the aged benefit in July 2025,
-    # 12 months after attaining 60: 72 of 84 months, or 755.70. The person
-    # switches to the disabled benefit in August 2026, a month after
-    # attaining 62.
+@pytest.mark.parametrize(
+    ("over", "left", "rate", "paid"),
+    [
+        (0, 72, "755.70", (755,) * 12),
+        # 1,000 over the limit charges 500, all to January. 285 x 71/84 is
+        # 240.892..., up to 240.90.
+        (1000, 71, "759.10", (255,) + (755,) * 5 + (759,) * 6),
+        # A large excess takes January through July and none of the disabled
+        # months. Only January through June, before 62, leave the reduction.
+        # 285 x 66/84 is 223.928..., up to 224.
+        (99_000, 66, "776", (0,) * 7 + (776,) * 5),
+    ],
+)
+def test_an_earlier_work_deduction_raises_a_later_dwb_rate(
+    over, left, rate, paid
+):
+    # Born July 2, 1964, the person is first entitled to the aged benefit in
+    # July 2025, 12 months after attaining 60: 72 of 84 months, or 755.70.
+    # The person attains 62 in July 2026 and has the disabled benefit from
+    # August.
     aged = g.Role.SURVIVING_DIVORCED_SPOUSE
+    first = _adjusted(aged, 72, birth_year=1964)
+    at_62 = _adjusted(aged, left, birth_year=1964)
+    later = _adjusted(EX, left, birth_year=1964)
+    members = (first,) * 6 + (at_62,) + (later,) * 5
     lower = RET_PARAMS.for_year(2026).lower_exempt_amount.value
-    # 1,000 over the limit charges 500 to January. That month then leaves the
-    # reduction: 285 x 71/84 = 240.892..., up to 240.90.
-    for wages, left, january, august in (
-        (F(0), 72, 755, F("755.70")),
-        (lower + 1000, 71, 255, F("759.10")),
-    ):
-        first = _adjusted(aged, 72, birth_year=1964)
-        later = _adjusted(EX, left, birth_year=1964)
-        rates = {1: F("755.70"), 8: august}
-        contexts = {
+    wages = lower + over if over else F(0)
+    person = r.RETBeneficiary(
+        "ex",
+        (T.WIDOW,) * 7 + (T.DWB,) * 5,
+        set(range(1, 13)),
+        (F("755.70"),) * 6 + (F(rate),) * 6,
+        (F(1000),) * 12,
+        earnings=r.WorkEarnings((wages,) + (F(0),) * 11),
+    )
+    record = r.RecordYear(
+        2026,
+        "nh",
+        r.RecordKind.DECEASED,
+        (person,),
+        family_maximum_binding_months=frozenset(),
+        family_months={
             month: r.RETFamilyMonth(_state(), (member,), PARAMS, {"ex": "one"})
-            for month, member in ((1, first), (8, later))
-        }
-        person = r.RETBeneficiary(
-            "ex",
-            (T.WIDOW,) * 7 + (T.DWB,) * 5,
-            {1, 8},
-            tuple(rates.get(month, F(0)) for month in range(1, 13)),
-            tuple(F(1000 if month in rates else 0) for month in range(1, 13)),
-            earnings=r.WorkEarnings((wages,) + (F(0),) * 11),
-        )
-        record = r.RecordYear(
-            2026,
-            "nh",
-            r.RecordKind.DECEASED,
-            (person,),
-            family_maximum_binding_months=frozenset(),
-            family_months=contexts,
-        )
-        result = r.apply_ret_year(record, RET_PARAMS)
-        rows = result.for_beneficiary("ex")
-        # RET charges January and never August.
-        assert (rows[0].payment, rows[7].payment) == (january, int(august))
-        assert rows[7].deduction == 0
-        credited = result.crediting_months["ex"]
-        assert credited == ({1} if wages else set())
-        # R3 works out the same count for July, the month of attaining 62.
-        claim = arf.ARFClaim(
-            arf.ARFBenefitKind.WIDOW,
-            date(1964, 7, 2),
-            g.YearMonth(2025, 7),
-            F(1000),
-            partial_work_deduction_months={
-                g.YearMonth(2026, month) for month in credited
-            },
-        )
-        july = arf.apply_arf(
-            claim, payment_month=g.YearMonth(2026, 7), params=PARAMS
-        )
-        assert july.adjusted_reduction_months == left
+            for month, member in enumerate(members, 1)
+        },
+    )
+    result = r.apply_ret_year(record, RET_PARAMS)
+    assert tuple(m.payment for m in result.for_beneficiary("ex")) == paid
+    # R3 gives the same count from the months that RET credits.
+    credited = result.crediting_months["ex"]
+    claim = arf.ARFClaim(
+        arf.ARFBenefitKind.WIDOW,
+        date(1964, 7, 2),
+        g.YearMonth(2025, 7),
+        F(1000),
+        partial_work_deduction_months={
+            g.YearMonth(2026, month) for month in credited
+        },
+    )
+    july = arf.apply_arf(
+        claim, payment_month=g.YearMonth(2026, 7), params=PARAMS
+    )
+    assert july.adjusted_reduction_months == left
 
 
 def test_ret_a_childs_excess_raises_only_the_other_children():

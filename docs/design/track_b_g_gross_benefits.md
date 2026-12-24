@@ -1356,9 +1356,10 @@ history (`docs/design/track_b_r3_arf_recompute.md`, "Refused pending Max:
 nonbinding widow(er) child-in-care months"). It matters here too. Take the $1,000
 family in the next section, with one of the two children in this person's care. A
 mother or father would get $500, so this person gets $715 in each month at 60
-and 61. At 62 the two readings leave 84 and 60 of 84 months, which pay $715 and
-$796.40. G can't see this history, so the caller has to settle it before
-declaring a count.
+and 61. At 62 the regulation leaves 60 of 84 months and pays $796.40. The manual
+leaves all 84 and pays $715. G can't see this history, so the caller has to
+settle it first. Declaring neither field takes the manual's reading, because it
+states that no month was credited.
 
 For an award before 60, RS 00615.590B determines the factor as if the person
 attains 60 in the first month of entitlement. Months before 60 are outside the
@@ -1429,7 +1430,6 @@ missing months are in `test_track_b_gross_benefits_disabled_divorced.py`:
 `test_the_care_minimum_and_the_adjusted_reduction`,
 `test_months_and_history_before_1978`,
 `test_missing_months_can_date_the_entitlement_after_1977`,
-`test_missing_months_can_date_an_entitlement_before_1978`,
 `test_ret_takes_the_adjusted_rate_from_g` and
 `test_an_earlier_work_deduction_raises_a_later_dwb_rate`.
 
@@ -2133,7 +2133,9 @@ The coverage check conservatively propagates the full zero-to-unreduced-rate
 interval for the missing historical reduction through the applicable own
 benefit offset, RIB-LIM and child-care minimum. These are safe bounds, not
 a claim that every endpoint is attainable for every dated award. It does
-not invent historical money inputs or date an award from its current RF.
+not invent historical money inputs. It dates an award from its current RF only
+for a disabled role whose missing months prove a first entitlement after 1977
+("Reading taken: DWB after January 1984").
 Zero reduction, no payable rate, current spouse care, a zero method-C
 excess, and clipping that settles both endpoints remain supported. DWB has
 an automatic reduction even when its input RF is zero, unless a reduction
@@ -2187,7 +2189,8 @@ month decides and is not supplied, and from 60 the money history governs
 again. Those months keep `reduced_benefit_history_before_1978`, except where a
 declared period has zero months or its missing months prove that the first
 entitlement came after 1977. Before the year in which the cohort can attain 62,
-one missing month proves it. From that year more than 24 do. For
+one missing month proves it. From that year until the cohort can attain full
+retirement age, more than 24 do. After that no count proves it. For
 cohort 1927 in January 1984, with invented PIA and unreduced rate $1,000,
 G now pays $715.00 ($715 whole dollars); in 1987 the row is refused and
 keeps its weight. `test_historical_dwb_under_60_takes_the_specific_fixed_rate`

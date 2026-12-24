@@ -2922,10 +2922,14 @@ excess to a `DWB` month (20 CFR 404.435(a)(6); RS 02501.021B.5.a), so this
 person's earnings deduct nothing from anybody's benefit for that month. A year
 can also hold other months, such as a mother's or father's benefit in January and
 `DWB` from February, or an aged benefit before a switch to `DWB`. RET can charge
-the excess to those months. Such a deduction can raise a later `DWB` rate. From
-the month of attaining 62, a month with a work deduction leaves the reduction
-(402(q)(1)(B)(ii)(I), (7)(A); RS 00615.482B.3). RET doesn't work that out. The
-caller supplies the later rate with the new month count. When a child's benefit
+the excess to those months. A deduction from the aged benefit can raise a later
+`DWB` rate. From the month of attaining 62, the months before 62 in which that
+benefit had a work deduction leave the reduction (402(q)(1)(B)(ii)(I), (7)(A);
+RS 00615.482B.3, .580B.2). A deduction at 62 or later counts only from full
+retirement age, when `DWB` has ended. A deduction from a mother's or father's
+benefit never counts, because its month is outside the reduction period. RET
+doesn't work any of this out. The caller supplies the later rate with the new
+month count. When a child's benefit
 is deducted, G can raise the others inside the maximum who have no deduction,
 each up to the original benefit
 (GN 02603.050A, B.3). A permanent deduction does so in every household and a
