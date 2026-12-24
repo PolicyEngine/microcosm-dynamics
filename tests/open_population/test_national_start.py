@@ -677,6 +677,15 @@ def test_natives_keep_a_reported_entry_year(ten):
     assert not roster["foreign_born"].tolist()[0]
 
 
+def test_foreign_born_follows_nativity_and_not_citizenship(ten):
+    persons = ten.persons
+    persons.loc[1, "citizenship"] = "born_abroad_to_citizens"
+    roster = _start(_year(persons)).roster
+    assert roster["foreign_born"].tolist() == [False] * 4 + [
+        *(True, False, False, False, False, True)
+    ]
+
+
 # Refusals.
 
 
