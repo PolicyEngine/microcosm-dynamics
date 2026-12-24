@@ -67,6 +67,12 @@ def _decision(status, test):
     return getattr(outcome.result, test.value)
 
 
+def _quarters(status, test):
+    """The fewest and the most quarters that an answered test counted."""
+    pairs = status.outcomes[test].result.qcs_by_year.values()
+    return sum(low for low, _ in pairs), sum(high for _, high in pairs)
+
+
 def _reason(status, test):
     outcome = status.outcomes[test]
     assert not outcome.supported
@@ -102,6 +108,7 @@ def test_case_1_a_gap_refuses_only_the_test_that_it_decides(change, reason):
     assert status.coverage.unknown == {2016: reason}
     assert _reason(status, FULLY) is UNDECIDED
     assert not _decision(status, CURRENTLY).insured
+    assert _quarters(status, CURRENTLY) == (12, 16)
 
     career = _career(1985, 2022, PAY_1985 | {2019: 10000}, **change)
     status = _status(BORN_1985, career, JUNE_2022)
@@ -189,6 +196,7 @@ def test_case_3_the_years_maximum_fills_four_quarters():
     status = _status(person, career, month)
     assert status.coverage.unknown == {1970: "quarters_before_1978"}
     assert _reason(status, FULLY) is UNDECIDED
+    assert _quarters(status, CURRENTLY) == (36, 40)
 
 
 @pytest.mark.parametrize(
@@ -538,6 +546,7 @@ def test_only_the_tests_asked_for():
     career = _career(1985, 2022, PAY_1985)
     status = _status(BORN_1985, career, JUNE_2022, tests=(CURRENTLY,))
     assert list(status.outcomes) == [CURRENTLY]
+    assert status.outcomes[CURRENTLY].key == "a"
     status = _status(BORN_1985, career, JUNE_2022)
     assert list(status.outcomes) == [FULLY, CURRENTLY, DISABILITY]
     for test, outcome in status.outcomes.items():
