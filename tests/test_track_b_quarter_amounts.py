@@ -140,6 +140,18 @@ def test_results_are_read_only_copies(trustees):
         result.gaps = ()
 
 
+def test_later_changes_to_the_sources_and_amounts_reach_nothing(trustees):
+    sources = dict(trustees.sources)
+    path = WagePath("invented", trustees.wages, sources)
+    sources[2026] = "changed"
+    assert path.sources == trustees.sources
+    amounts, basis = {2028: 2040}, {2028: "a source"}
+    result = QuarterAmounts(path, amounts, amounts, basis, ())
+    amounts[2028], basis[2028] = 0, "changed"
+    assert result.amounts == result.later_amounts == {2028: 2040}
+    assert result.basis == {2028: "a source"}
+
+
 # --- Reading a wage ------------------------------------------------------
 
 
