@@ -1,4 +1,4 @@
-"""Names five kinds of families that ``price`` can't pay as the law does.
+"""Names seven kinds of families that ``price`` can't pay as the law does.
 
 ``price`` stops at the first of these reasons. It doesn't see the others and
 pays amounts that can be wrong, so ask ``not_covered`` before it.
@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
 from fractions import Fraction
+from math import inf
 
 import pandas as pd
 from joined_run_invented.book import Lives, family_numbers
@@ -17,21 +18,34 @@ from joined_run_invented.price import (
     AGE_60,
     AGE_62,
     TEN_YEARS,
+    WIDOWS,
     Case,
     Marriage,
+    Past,
     Person,
+    Place,
+    beneficiary,
     care_child,
     case_of,
     first_amount,
     follow,
     marriages_to_try,
+    options_for,
     record_at,
     record_kind,
     small_child_year,
+    start_of,
+    widow_period,
+    year_month,
 )
 
 from populace_dynamics.ss.params import SSAParameters
-from populace_dynamics.track_b.gross_benefits import FamilyKind
+from populace_dynamics.track_b.gross_benefits import (
+    FamilyConfigurationUnsupported,
+    FamilyKind,
+    Role,
+    family_benefits,
+)
 
 REASONS = {
     1: "a disabled worker with a small child and a year without pay",
@@ -39,7 +53,11 @@ REASONS = {
     3: "a stepchild of a worker who is paid or dead",
     4: "a benefit soon after the wedding",
     5: "a divorced spouse of a worker who hasn't claimed yet",
+    6: "a former spouse of two workers, whom the law pays another amount",
+    7: "a widow or widower who married again after 60",
 }
+#: The month's places by (worker, person), and who is refused: ``follow``.
+Month = tuple[int, dict[tuple[int, int], Place], set[int]]
 #: A disabled widow's or widower's age in months, 42 U.S.C. 402(e)(1)(B)(ii).
 AGE_50 = 12 * 50
 #: Months of marriage before a death, 416(c) and (g), and before a spouse's
@@ -137,10 +155,11 @@ def child_together(case: Case, one: int, other: int, now: int) -> bool:
 
 
 def married_briefly(case: Case, person: Person, now: int) -> set[int]:
-    """416(b), (c), (f) and (g), without what else the law accepts.
+    """416(b), (c), (f) and (g), without most of what else the law accepts.
 
-    That is a child together, which counts here, and certain earlier benefits,
-    which the book doesn't show.
+    A child together counts here. Not asked: benefits that the person had or
+    could have had before the wedding, an adoption, an accident, and a second
+    wedding of the same two, 416(k). So this can name them without need.
     """
     found = set()
     for link in person.marriages:
@@ -204,7 +223,7 @@ RULES = {
 
 
 def records_used(
-    case: Case, first: int, last: int
+    case: Case, months: Iterable[Month], first: int
 ) -> dict[int, set[tuple[int, bool]]]:
     """By person, the others' records that ``price`` has them on.
 
@@ -212,7 +231,7 @@ def records_used(
     benefit is another one than a spouse's.
     """
     used = {}
-    for now, places, _ in follow(case, last):
+    for now, places, _ in months:
         for worker, person in places if now >= first else ():
             if worker != person:
                 record = worker, case.people[worker].lives(now)
@@ -233,13 +252,117 @@ def began_wrongly(
     reduces it for good by the age at its start. A start at full retirement
     age or later brings no reduction, so nothing is left of it.
     """
-    full = person.born + case.law.fra_months(person.born // 12)
     begun = first if person.first_date is None else person.first_date
-    return any(
-        (worker, case.people[worker].lives(now)) in used
-        for now in range(begun, min(first, full))
-        for worker in rule(case, person, now)
-    )
+    for now in range(begun, first):
+        for worker in rule(case, person, now):
+            alive = case.people[worker].lives(now)
+            # A widow's or widower's full age can come earlier, 416(l)(2).
+            full = person.born + (
+                case.law.fra_months(person.born // 12)
+                if alive
+                else AGE_60 + widow_period(person)
+            )
+            if now < full and (worker, alive) in used:
+                return True
+    return False
+
+
+def without_late_weddings(person: Person) -> Person:
+    """402(e)(3) and (f)(3): for a widow or widower they never happened.
+
+    Those are the weddings from 60 on, or from 50 on if disabled by then.
+    """
+
+    def counts(link: Marriage) -> bool:
+        disabled = person.disable is not None and person.disable <= link.start
+        return link.start - person.born < (AGE_50 if disabled else AGE_60)
+
+    return replace(person, marriages=tuple(filter(counts, person.marriages)))
+
+
+def dollars_from(case: Case, person: Person, place: Place, now: int) -> float:
+    """What this record alone pays the person besides the own benefit.
+
+    Infinite if the payment rules refuse the record.
+    """
+    states = {
+        w: case.record(w, now)
+        for w in (place.worker, person.id)
+        if record_pays(case, case.people[w], now)
+    }
+    alone = beneficiary(place._replace(child=None), person, states)
+    try:
+        found = family_benefits(
+            states[place.worker][0],
+            [alone],
+            payment_month=year_month(now),
+            params=case.law,
+            standalone=True,
+        )
+    except FamilyConfigurationUnsupported:
+        return inf
+    return found.beneficiaries[0].whole_dollar_auxiliary
+
+
+def largest(
+    case: Case, person: Person, options: list[Place], past: Past, now: int
+) -> float:
+    """402(k)(2)(B): the most that one of these records pays.
+
+    ``past`` keeps the months in which each record could pay, used or not.
+    The reduction for age counts from the first of them, as if everybody had
+    claimed each benefit then. 402(r)(1) presumes that for a spouse's one. Of
+    two marriages to the same person the later one counts.
+    """
+    found = [0]
+    for place in {place.worker: place for place in options[::-1]}.values():
+        start = start_of(case, person, place, past, now)
+        place = place._replace(start=start)
+        found.append(dollars_from(case, person, place, now))
+    return max(found)
+
+
+def on_another_record(
+    case: Case, person: Person, months: Iterable[Month], first: int
+) -> dict[int, int]:
+    """The first month for reasons 6 and 7, for somebody with two marriages.
+
+    It compares what the place in ``price`` pays with the largest of the
+    person's records, and that with the largest if late weddings don't count.
+    A month that ``price`` refuses has no amount to compare.
+    """
+    found, law, widowed = {}, *(Past({}, {}, {}, {}) for _ in range(2))
+    before = without_late_weddings(person)
+    for now, places, refused in months:
+        if not person.lives(now):
+            continue
+        if record_kind(person, now) is FamilyKind.DISABILITY:
+            # ``price`` pays only the own benefit, and reason 2 is about that.
+            more = disabled_with_more(case, before, now)
+            more -= disabled_with_more(case, person, now)
+            reasons = {7: any(not case.people[w].lives(now) for w in more)}
+        else:
+            pays = {
+                w for w in case.bases if record_pays(case, case.people[w], now)
+            }
+            options = options_for(case, person, pays, now)
+            others = [
+                place
+                for place in options_for(case, before, pays, now)
+                if place.role in WIDOWS and place not in options
+            ]
+            here = [
+                dollars_from(case, person, place, now)
+                for (worker, who), place in places.items()
+                if who == person.id != worker and place.role is not Role.CHILD
+            ]
+            most = largest(case, person, options, law, now)
+            late = largest(case, person, options + others, widowed, now)
+            reasons = {6: most != sum(here), 7: late != most}
+        if now >= first and person.id not in refused:
+            for reason in (r for r, holds in reasons.items() if holds):
+                found.setdefault(reason, now)
+    return found
 
 
 def found_in(
@@ -249,8 +372,13 @@ def found_in(
     for w in case.bases:
         if small_child_year(case.people, case.people[w]):
             yield 1, max(first, case.people[w].disable), w
-    used = records_used(case, first, last)
+    every = list(follow(case, last))
+    used = records_used(case, every, first)
     for person in case.people.values():
+        if len(person.marriages) > 1:
+            found = on_another_record(case, person, every, first)
+            for reason, when in found.items():
+                yield reason, when, person.id
         months = [n for n in range(first, last + 1) if person.lives(n)]
         others = used.get(person.id, set())
         for reason, rule in RULES.items():
@@ -268,7 +396,7 @@ def not_covered(
     first: int,
     last: int,
 ) -> pd.DataFrame:
-    """Five kinds of families that ``price`` can't pay as the law does.
+    """Seven kinds of families that ``price`` can't pay as the law does.
 
     One row for each family and each of the ``REASONS``: the first month from
     ``first`` to ``last`` in which it holds under any of the ``laws``, and
@@ -276,8 +404,10 @@ def not_covered(
     The month is ``first`` too if the reason held only before it, but for a
     benefit that ``price`` still pays from ``first`` to ``last``, reduced for
     another age than the law's. An amount need not be wrong: reasons 3 and 4
-    don't ask whether anything is due, and reason 2 compares amounts before
-    the reduction for age and the family maximum.
+    don't ask whether anything is due, reason 2 compares amounts before the
+    reduction for age and the family maximum, and 2, 4 and 5 leave out some of
+    what the law asks or accepts. The README has the list. Reasons 6 and 7
+    compare what each record pays by itself, without the family maximum.
     """
     families, earliest = family_numbers(lives), {}
     for law in laws:

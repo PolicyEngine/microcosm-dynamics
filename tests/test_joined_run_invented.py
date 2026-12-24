@@ -46,6 +46,7 @@ from populace_dynamics.track_b.gross_benefits import (  # noqa: E402
 )
 
 PACKAGE = Path(populace_dynamics.__file__).resolve().parent
+REAL_LARGEST = cover.largest
 README = SCRIPTS / "joined_run_invented" / "README.md"
 BY_HAND = SCRIPTS / "joined_run_invented" / "by_hand.csv"
 LAWS = {"today": families.todays_law, "changed": families.changed_law}
@@ -1028,7 +1029,10 @@ def test_a_death_before_june_1978_leaves_the_history_open(lives, monkeypatch):
 
 
 def test_a_record_that_is_refused_counts_as_one_that_pays(monkeypatch):
-    """The payment rules refuse a widow with her own benefit born by 1928."""
+    """The payment rules refuse a widow with her own benefit born by 1928.
+
+    ``cover`` takes such a record for the largest, because it could be.
+    """
     men = [((1960, 1), "male", None, (2024, 1), None, None)] * 2
     woman = (1963, 3), "female", None, None, None, 744
     full = {1: 900.0, 2: 500.0, 3: 1006.9}
@@ -1037,10 +1041,12 @@ def test_a_record_that_is_refused_counts_as_one_that_pays(monkeypatch):
     case = pricing.case_of(book, *laws, *SPAN)
     place = pricing.Place(2, Role.SURVIVING_DIVORCED_SPOUSE)
     assert not pricing.entitled(case, case.people[3], place, now)
+    assert cover.dollars_from(case, case.people[3], place, now) == 0
     older = replace(case.people[3], born=month(1928, 1), early=0)
     bases = case.bases | {3: pricing.Basis(1990, 2000, 1006.9)}
     case = replace(case, people=case.people | {3: older}, bases=bases)
     assert pricing.entitled(case, older, place, now)
+    assert cover.dollars_from(case, older, place, now) == float("inf")
 
 
 def test_a_short_marriage_leaves_only_the_care_of_a_child(lives):
@@ -2122,7 +2128,13 @@ def test_a_slow_run_fails(monkeypatch, capsys):
     monkeypatch.setattr(program, "MOST_SECONDS", 0)
     with pytest.raises(SystemExit, match="over 180 seconds"):
         program.main(last=month(2027, 4))
-    assert capsys.readouterr().out.startswith("INVENTED DATA - NOT A RESULT")
+    printed = capsys.readouterr().out
+    assert printed.startswith("INVENTED DATA - NOT A RESULT")
+    # The heading of the yearly table, and what the README says about it.
+    assert "\nDollars for the months of each year, not paid in it (" in printed
+    assert "the benefits for the twelve months of that year" in (
+        README.read_text()
+    )
 
 
 # The first month ------------------------------------------------------------
@@ -2836,7 +2848,8 @@ def test_a_disabled_person_with_two_former_spouses(monkeypatch):
     """The later one's 500.00 is 585.60 now, and 765.10 with credits.
 
     One of the two is enough to be above her own 1,000.00. A new marriage
-    leaves neither record.
+    leaves neither record to ``price``. She marries at 60, so the law still
+    pays from them, 402(e)(3): that's reason 7.
     """
     man = (1955, 1), "male", None, (2025, 5), None, 840
     people = {
@@ -2861,7 +2874,7 @@ def test_a_disabled_person_with_two_former_spouses(monkeypatch):
     amounts = [(2, Fraction("765.1")), (1, Fraction("1530.6"))]
     assert offered() == (amounts, [(1, 2, 3, "2025-06")])
     links.append((4, 3, (2025, 6), None, ""))
-    assert offered() == ([], [])
+    assert offered() == ([], [(1, 7, 3, "2025-06")])
 
 
 #: A man, his disabled wife or former wife, and what they earned: people,
@@ -3491,6 +3504,224 @@ def test_only_the_record_in_use_counts_from_before_the_window(monkeypatch):
     assert named(book, now, last) == []
 
 
+def test_each_law_has_its_own_full_age_before_the_window(monkeypatch):
+    """They marry in June 2031, when she turns 66, and she claims.
+
+    By the changed law that is her full retirement age, so nothing is reduced.
+    """
+    people = {
+        1: ((1960, 1), "male", None, None, None, 744),
+        2: ((1965, 6), "female", None, None, None, 792),
+    }
+    links, careers = [(1, 2, (2031, 6), None, "")], {1: (1982, 2021, 1.0, 0.0)}
+    book, now = small_book(monkeypatch, people, links, careers), month(2033, 1)
+    assert named(book, now, now, ["changed"]) == []
+    assert named(book, now, now, ["today"]) == [(1, 4, 2, "2033-01")]
+
+
+def test_a_widows_own_full_age_ends_the_earlier_look(monkeypatch):
+    """Born in June 1957: 66 and 2 months for a widow, 66 and 6 for herself."""
+    people, _, careers = WIDOWED_WHILE_DISABLED
+    now = month(2025, 1)
+    for death, found in (((2023, 7), [(1, 2, 2, "2025-01")]), ((2023, 8), [])):
+        dead = *people[1][:3], death, *people[1][4:]
+        links = [(1, 2, (1980, 1), death, "death")]
+        book = small_book(monkeypatch, people | {1: dead}, links, careers)
+        assert named(book, now, now) == found
+
+
+#: Two former husbands, in the order of the weddings. Both are paid, the first
+#: from 2017 on and the second from January 2022 on.
+EARLIER = (1955, 1), "male", None, None, None, 744
+LATER = (1960, 1), "male", None, None, None, 744
+OF_BOTH = (1958, 6), "female", None, None, None, 744
+
+
+@pytest.mark.parametrize(
+    ("death", "full", "worker", "months", "paid"),
+    [
+        ((2024, 6), 700.0, 2, 8, 689),
+        (None, 900.0, 1, 56, 130),
+    ],
+)
+def test_the_larger_of_two_former_husbands_records(
+    monkeypatch, death, full, worker, months, paid
+):
+    """Reason 6, 402(k)(2)(B). She claims at 62, in June 2020.
+
+    - The second one's 2,000.00 is 2,122.40 in January 2025. Half of it is
+      1,061.20, less her own 331.00 is 730.20. The law pays that from January
+      2022 on, 37 months early: 25 and 5/12 percent less, or 544.61.
+    - ``price`` keeps her with the first one. After his death it starts with
+      the second one, 8 months early: 5.6 percent less, or 689.63.
+    - Or the first one lives. Half of his 1,054.10 is 527.05, less 331.00 is
+      196.05. 56 months early leave two thirds: 130.70.
+    """
+    first = *EARLIER[:3], death, *EARLIER[4:]
+    sizes = {1: full, 2: 2000.0, 3: 300.0}
+    book = former_husbands(monkeypatch, [first, LATER], OF_BOTH, sizes)
+    now = month(2025, 1)
+    assert months_of(pay(book, first=now, last=now), 3)["2025-01"] == {
+        worker: paid,
+        3: 237,
+    }
+    assert named(book, now, now + 5) == [(1, 6, 3, "2025-01")]
+    case, role = case_at(book, now), Role.DIVORCED_SPOUSE
+    for man, early, dollars in ((worker, months, paid), (2, 37, 544)):
+        place = pricing.Place(man, role, start=pricing.Start(early, False))
+        given_ = case, case.people[3], place, now
+        assert cover.dollars_from(*given_) == dollars
+
+
+def test_two_former_husbands_without_a_difference(monkeypatch):
+    """Both are paid when she claims, and the later one's record is larger.
+
+    So ``price`` pays what the law does. Or half of the later one's 500.00 is
+    less than her own 300.00, and only the earlier one's record gives more.
+    """
+    now, sizes = month(2025, 1), {1: 1900.0, 2: 2000.0, 3: 300.0}
+    second = *EARLIER[:5], 756
+    book = former_husbands(monkeypatch, [EARLIER, second], OF_BOTH, sizes)
+    row = 1, 6, 3, "2025-01"
+
+    def the_first_one_only(case, person, options, past, now):
+        return REAL_LARGEST(case, person, options[-1:], past, now)
+
+    fault = "largest", the_first_one_only
+    only_with_a_fault(monkeypatch, book, (now, now + 5), fault, row)
+    sizes[2] = 500.0
+    book = former_husbands(monkeypatch, [EARLIER, LATER], OF_BOTH, sizes)
+    assert named(book, now, now + 5) == []
+
+
+def test_two_marriages_to_the_same_man_are_one_record(monkeypatch):
+    """He dies in June 2019, four years after their second wedding.
+
+    She's 62 then, and her benefit starts 50 months early for a widow.
+    """
+    people = {
+        1: ((1955, 1), "male", None, (2019, 6), None, None),
+        2: ((1957, 6), "female", None, None, None, None),
+    }
+    links = [
+        (1, 2, (1980, 1), (1995, 1), "divorce"),
+        (1, 2, (2015, 1), (2019, 6), "death"),
+    ]
+    book = small_book(monkeypatch, people, links, full={1: 1200.0})
+    now = month(2025, 1)
+    assert named(book, now, now) == []
+
+
+def test_a_refused_month_has_no_amount_to_compare(monkeypatch):
+    """The family of ``test_an_increase_that_would_change_the_record``.
+
+    The first husband's record would give more from June on. From December on
+    ``price`` refuses the family.
+    """
+    full = {1: 900.0, 2: 704.9, 3: 1006.9}
+    book = former_husbands(monkeypatch, [GONE, GONE], HER, full)
+    assert named(book, *span((2025, 11), (2026, 1))) == [(1, 6, 3, "2025-11")]
+    assert named(book, *span((2025, 12), (2026, 1))) == []
+
+
+#: Her first husband died in 2010, and she turns 60 in June 2017.
+WIDOW = {
+    1: ((1955, 1), "male", None, (2010, 1), None, None),
+    2: ((1957, 6), "female", None, None, None, 804),
+    3: ((1957, 1), "male", None, None, None, 792),
+}
+WED_IN_1980 = 1, 2, (1980, 1), (2010, 1), "death"
+
+
+def married_again(monkeypatch, start, end=None, people=None, full=None):
+    links = [WED_IN_1980, (3, 2, start, end, "divorce" if end else "")]
+    people = WIDOW | (people or {})
+    if people[1][3] is None:
+        links[0] = 1, 2, (1980, 1), (2010, 1), "divorce"
+    return small_book(monkeypatch, people, links, full=full or {1: 1200.0})
+
+
+@pytest.mark.parametrize(
+    ("end", "paid"), [((2022, 6), {"2025-01": {1: 1452}}), (None, {})]
+)
+def test_a_widow_who_marries_after_60_is_named(monkeypatch, end, paid):
+    """Reason 7, 402(e)(3). Her benefit starts at 60, 74 months early.
+
+    - His 1,200.00 of 2010 is 1,614.20 after 15 increases. The law goes on
+      with 71.5 percent of it: 1,154.15.
+    - She marries in June 2018, and ``price`` stops. If they divorce in June
+      2022 it starts again. At full age, 66 and 2 months, it leaves 48 months
+      out: 26 of 74 cost 10 percent, so 1,452.56.
+    """
+    now = month(2025, 1)
+    book = married_again(monkeypatch, (2018, 6), end)
+    assert months_of(pay(book, first=now, last=now), 2) == paid
+    assert named(book, now, now + 5) == [(1, 7, 2, "2025-01")]
+    case, start = case_at(book, now), pricing.Start(74, False)
+    place = pricing.Place(1, Role.WIDOW, start=start)
+    assert cover.dollars_from(case, case.people[2], place, now) == 1154
+
+
+DISABLED_AT_52 = *WIDOW[2][:4], (2009, 7), None
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "people", "full", "expected"),
+    [
+        # At 60, and a month before. That wedding ends the benefit for good,
+        # until the divorce.
+        ((2017, 6), (2022, 6), {}, {}, 7),
+        ((2017, 5), (2022, 6), {}, {}, None),
+        # At her full age for a widow, and a month before.
+        ((2023, 8), (2024, 6), {}, {}, None),
+        ((2023, 7), (2024, 6), {}, {}, 7),
+        # Half of the new husband's is more than the first one's.
+        ((2018, 6), None, {}, {1: 300.0, 3: 2400.0}, None),
+        # Her first husband is alive, and they were divorced.
+        (
+            (2020, 6),
+            None,
+            {1: EARLIER, 2: OF_BOTH},
+            {1: 2000.0, 2: 300.0},
+            None,
+        ),
+        # She was disabled at 52 and turns 50 in June 2007.
+        ((2016, 6), None, {2: DISABLED_AT_52}, {1: 1200.0, 2: 300.0}, 7),
+        ((2016, 6), None, {}, {}, None),
+    ],
+)
+def test_which_wedding_counts_for_a_widow(
+    monkeypatch, start, end, people, full, expected
+):
+    now = month(2025, 1)
+    book = married_again(monkeypatch, start, end, people, full)
+    rows = [(1, expected, 2, "2025-01")] if expected else []
+    assert named(book, now, now + 5, ["today"]) == rows
+
+
+def test_a_disabled_widow_who_marries_after_50(monkeypatch):
+    """Up to her conversion at 67 only her own benefit is paid.
+
+    Her own amount is below the first husband's. A former husband who is alive
+    can't give her anything while she's married, 402(b)(1)(C).
+    """
+    disabled = (1965, 6), "female", None, None, (2012, 1), None
+    full, now = {1: 1200.0, 2: 300.0}, month(2025, 1)
+    for wedding, found in (
+        ((2015, 6), [(1, 7, 2, "2025-01")]),
+        ((2015, 5), []),
+    ):
+        book = married_again(monkeypatch, wedding, None, {2: disabled}, full)
+        assert named(book, now, now + 5) == found
+    full[2] = 1500.0
+    book = married_again(monkeypatch, (2015, 6), None, {2: disabled}, full)
+    assert named(book, now, now + 5) == []
+    older = (1960, 6), *disabled[1:]
+    people, full = {1: EARLIER, 2: older}, {1: 2000.0, 2: 300.0}
+    book = married_again(monkeypatch, (2020, 7), None, people, full)
+    assert named(book, now, now + 5) == []
+
+
 def test_an_amount_has_to_be_above_the_own_one(monkeypatch):
     """Half of his 1,859.10 is 929.55, for a former wife.
 
@@ -3639,6 +3870,8 @@ def test_readme_names_the_departures_and_the_refused_books():
     apart = text.split("## Where it departs from the law")[1].split("\n## ")[0]
     for section in ("402(k)(2)(B)", "402(e)(3)", "415(f)"):
         assert section in apart, section
+    for number in (6, 7):
+        assert f"(reason {number} below)" in apart, number
     assert "402(w)" not in apart
     refused = text.split("## Books that it refuses")[1].split("\n## ")[0]
     for word in ("215(b)(2)(A)", "ceiling", "before 18", "1983"):
@@ -3661,6 +3894,11 @@ def test_readme_names_the_departures_and_the_refused_books():
     for reason in cover.REASONS:
         assert f"\n  {reason}. " in hidden, reason
     assert "`price` pays only for the care of a child of the two" in hidden
+    # What not_covered doesn't ask, so that it can name somebody needlessly.
+    for words in ("402(e)(4)", "416(b), (c) and (k)", "on an application"):
+        assert words in hidden, words
+    assert "for seven kinds of families" in text
+    assert len(cover.REASONS) == 7
     for section in ("(g)(1)(E)", "402(h)", "402(d)(1)(H)"):
         assert section in hidden, section
     assert "A family is everybody who is linked" in text

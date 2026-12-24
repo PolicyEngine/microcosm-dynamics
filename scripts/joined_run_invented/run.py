@@ -32,12 +32,17 @@ from joined_run_invented.price import START, Priced, price  # noqa: E402
 MOST_SECONDS, MOST_BYTES = 180, 2e9
 FIRST, LAST = START, month(2034, 12)
 LAWS = {"today": todays_law, "changed": changed_law, "again": todays_law}
+#: The heading of the yearly table. A month's benefit is paid a month later.
+YEARLY = (
+    "Dollars for the months of each year, not paid in it"
+    " (in brackets: how many months were refused)"
+)
 
 
 def stop_if_not_covered(
     lives: Lives, first: int = FIRST, last: int = LAST
 ) -> None:
-    """Stops, and names the families of the five kinds of ``not_covered``."""
+    """Stops, and names the families of the seven kinds of ``not_covered``."""
     laws = [law() for law in dict.fromkeys(LAWS.values())]
     found = not_covered(lives, laws, increases(), first, last)
     if len(found):
@@ -130,7 +135,7 @@ def main(last: int = LAST) -> None:
     for law, year in ((todays_law(), 2032), (changed_law(), 2031)):
         checks.conversion_year(lives, event_dates(lives, law), year)
     print("Every check passed. Book", lives.digest()[:16], end="\n\n")
-    print("Dollars a year (in brackets: how many months were refused)")
+    print(YEARLY)
     table = yearly_dollars(lives, priced, FIRST, last)
     print(table.to_string(index=False), end="\n\n")
     print("Months that the payment rules refused")

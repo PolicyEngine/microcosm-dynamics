@@ -58,7 +58,7 @@ CLAIM_AGES = {
 }
 #: ``A_MARITL`` for somebody without a partner. Other codes count as divorced:
 #: 5, but also 6 for separated and 3 for a husband or wife who lives elsewhere.
-WIDOWED, NEVER_MARRIED = 4, 7
+WIDOWED, DIVORCED, NEVER_MARRIED = 4, 5, 7
 
 
 def word(seed: int, kind: str, *numbers: int, year: int | None = None) -> int:
@@ -499,6 +499,9 @@ def opening(
         ],
         "dependents' dollars, which nothing here uses": [
             p.number for p in drawn if p.dependent
+        ],
+        "separated, or with a partner elsewhere, and divorced here": [
+            p.number for p in groups["divorced"] if p.code != DIVORCED
         ],
     }
     return Opening(

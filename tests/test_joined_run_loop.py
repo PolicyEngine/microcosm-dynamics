@@ -249,9 +249,14 @@ def test_the_first_slice_has_what_the_loop_needs(script, start):
     )
 
 
-def test_the_opening_names_whom_it_leaves_without_a_past(opened):
-    """Counted again from the raw table, by the age that it gives."""
-    tables, start = opened
+@pytest.mark.parametrize("seed", [9, SEED, 39])
+def test_the_opening_names_whom_it_leaves_without_a_past(script, seed):
+    """Counted again from the raw table, by the age that it gives.
+
+    Seed 9 has pay at 22 and somebody widowed at 29, and seed 39 has
+    disability dollars at 25. Seed 10 has none of these.
+    """
+    tables, start = start_.drawn_opening(seed, script)
     left, raw = start.left_out, pd.DataFrame(tables["person"])
     pay = raw["employment_income_before_lsr"]
     pay = pay + raw["self_employment_income_before_lsr"]
@@ -276,10 +281,14 @@ def test_the_opening_names_whom_it_leaves_without_a_past(opened):
     unknown = book.loc[children, "parent_person_id"].isna()
     assert left[names[4]] == unknown.index[unknown].tolist()
     for name, dollars in zip(
-        names[5:], ("survivors", "dependents"), strict=True
+        names[5:7], ("survivors", "dependents"), strict=True
     ):
         found = people(raw[f"social_security_{dollars}"] > 0)
         assert dollars in name and left[name] == found != []
+    apart = people(alone_ & ~raw["A_MARITL"].isin([4, 5, 7]))
+    assert left[names[7]] == apart != [] and len(names) == 8
+    status = start.first.set_index("person_id")["marital_status"]
+    assert set(status[apart]) == {"divorced"}
 
 
 def test_the_table_is_the_readers(tmp_path):
