@@ -77,7 +77,9 @@ def _types(records, month=JUNE, outcome=None):
     people = household_types(
         records, outcome, payment_month=month, params=PARAMS
     )
-    return {person.person_id: person for person in people}
+    named = {person.person_id: person for person in people}
+    assert len(named) == len(people)
+    return named
 
 
 def _al_and_bea(own="600", maximum=3500, extra=()):
