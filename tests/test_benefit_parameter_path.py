@@ -53,10 +53,10 @@ _PUBLISHED = dict(
 _YEARS = range(2000, 2101)
 
 
-def _params(**bases):
+def _params():
     """Give the invented parameters SSA's published bases."""
     published = {year: 100.0 * base for year, base in _PUBLISHED.items()}
-    return replace(invented_base_params(), wage_base={**published, **bases})
+    return replace(invented_base_params(), wage_base=published)
 
 
 def _path(baseline="tr2026_intermediate", params=None):
@@ -196,7 +196,7 @@ def test_the_path_names_its_baseline(trustees):
 
 
 def test_the_given_parameters_stay_as_they_are():
-    params = _params(**{})
+    params = _params()
     before = dict(params.wage_base)
     _path(params=params)
     assert params.wage_base == before
@@ -258,7 +258,6 @@ def test_no_amount_falls_or_moves_without_an_increase(six):
                     "exempt_amount_higher",
                 )
             ]
-            # Congress set the higher amounts of 2000 to 2002 itself.
             assert all(old <= new for old, new in pairs)
             if baseline.percent[year - 1] == 0:
                 still += 1
