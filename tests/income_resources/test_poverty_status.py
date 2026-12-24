@@ -401,6 +401,7 @@ def test_household_definitions_have_no_poverty_line(table, definition):
         lambda i: pd.concat([i, i.iloc[[0]]]),
         lambda i: i.assign(year=2011),
         lambda i: i.assign(person_id=[1, 3]),
+        lambda i: pd.concat([i, i.iloc[[0]].assign(person_id=3)]),
         lambda i: i.assign(definition=["money_income", "annuitized_assets"]),
         lambda i: i.drop(columns="reason"),
         lambda i: i.assign(income=math.inf),
