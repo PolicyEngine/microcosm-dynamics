@@ -1,0 +1,419 @@
+"""Everybody in the SSI cases is counted, on invented people only."""
+
+import functools
+import math
+from collections import Counter
+from dataclasses import replace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from populace_dynamics.income_resources.retirement_resources import (
+    PeriodicPaymentStatus,
+)
+from populace_dynamics.income_resources.ssi import contract
+from populace_dynamics.income_resources.ssi.account_values import AccountFacts
+from populace_dynamics.income_resources.ssi.person_status import (
+    AgeStatus,
+    age_status,
+    count_people,
+    run_counted,
+)
+from populace_dynamics.income_resources.ssi.records import (
+    BatchResult,
+    MaritalUnit,
+    Refusal,
+    RetirementAccount,
+    SSIResult,
+)
+from populace_dynamics.income_resources.ssi.runner import SSIRunner, prepare
+
+from .ssi_invented import invented_case
+
+NOT_ELIGIBLE = PeriodicPaymentStatus.NOT_ELIGIBLE
+POTENTIAL = (1_200.0, 0.0, 36.0)
+# Four in five drawn people are 65 or over.
+DRAWN_AGES = [66, 70, 75, 81] * 3 + [40, 9, None]
+
+
+class InventedRunner:
+    """Refuses what ``prepare`` refuses and pays the others.
+
+    Nobody takes the potential amount up, so the two amounts differ.
+    """
+
+    def __init__(self):
+        self.calls = []
+
+    def run_many(self, cases):
+        self.calls.append(list(cases))
+        return BatchResult(tuple(self.outcome(case) for case in cases))
+
+    @property
+    def case_ids(self):
+        return [[case.case_id for case in call] for call in self.calls]
+
+    @staticmethod
+    def outcome(case):
+        try:
+            prepare(case)
+        except ValueError as error:
+            condition = getattr(error, "condition", "INPUT_CONTRACT_GAP")
+            return Refusal(case.case_id, condition, str(error))
+        ids = tuple(person.person_id for person in case.household.people)
+        return SSIResult(
+            case.case_id,
+            case.period,
+            ids,
+            (0.0,) * len(ids),
+            {"ssi_if_takes_up": POTENTIAL[: len(ids)]},
+            (),
+            {},
+        )
+
+
+@pytest.fixture
+def contract_read_once(monkeypatch):
+    """``prepare`` reads the contract's file about nine times a case."""
+    monkeypatch.setattr(
+        contract, "load_contract", functools.cache(contract.load_contract)
+    )
+
+
+def an_account(balance, **changes):
+    return replace(
+        RetirementAccount(balance, True, False, False, 0, 0), **changes
+    )
+
+
+def the_facts(withdrawable):
+    return AccountFacts(withdrawable, NOT_ELIGIBLE, False)
+
+
+def with_accounts(case, *accounts):
+    first, *others = case.household.people
+    first = replace(first, retirement_accounts=accounts)
+    household = replace(case.household, people=(first, *others))
+    return replace(case, household=household)
+
+
+def one_home(case_id, *ages, accounts=()):
+    """People in one tax unit, none of them married to another."""
+    case = invented_case(case_id)
+    first = case.household.people[0]
+    people = tuple(
+        replace(
+            first,
+            person_id=f"INVENTED_{position}",
+            marital_unit_id=f"INVENTED_M{position}",
+            inputs={
+                **first.inputs,
+                "age": age,
+                "is_tax_unit_head": position == 0,
+            },
+            retirement_accounts=tuple(accounts) if position == 0 else (),
+        )
+        for position, age in enumerate(ages)
+    )
+    household = replace(
+        case.household,
+        people=people,
+        marital_units=tuple(
+            MaritalUnit(person.marital_unit_id, (person.person_id,), {})
+            for person in people
+        ),
+        tax_units={"INVENTED_T": tuple(person.person_id for person in people)},
+    )
+    return replace(case, household=household)
+
+
+@pytest.mark.parametrize(
+    ("age", "expected"),
+    [
+        (65, "aged_65_or_over"),
+        (np.float64(65), "aged_65_or_over"),
+        (125, "aged_65_or_over"),
+        (64.99, "under_65_unsupported"),
+        (0, "under_65_unsupported"),
+        (-0.5, "age_unknown"),
+        (125.5, "age_unknown"),
+        (None, "age_unknown"),
+        (True, "age_unknown"),
+        (np.bool_(True), "age_unknown"),
+        (float("nan"), "age_unknown"),
+        (float("inf"), "age_unknown"),
+        (10**400, "age_unknown"),
+        ("70", "age_unknown"),
+    ],
+)
+def test_age_status(age, expected):
+    person = invented_case(age=age).household.people[0]
+    assert age_status(person) == AgeStatus(expected)
+
+
+def test_a_missing_age_is_unknown():
+    person = invented_case().household.people[0]
+    inputs = dict(person.inputs)
+    del inputs["age"]
+    status = age_status(replace(person, inputs=inputs))
+    assert status is AgeStatus.AGE_UNKNOWN
+
+
+@pytest.mark.parametrize("name", ["is_blind", "meets_ssi_disability_criteria"])
+def test_blindness_and_disability_change_nothing(name):
+    person = invented_case(age=40, **{name: True}).household.people[0]
+    assert age_status(person) is AgeStatus.UNDER_65_UNSUPPORTED
+
+
+def test_everybody_is_counted_once():
+    cases = [
+        invented_case("INVENTED_COUPLE", couple=True),
+        with_accounts(invented_case("INVENTED_75", age=75), an_account(4_000)),
+        one_home("INVENTED_HOME", 80, 40, 10),
+        invented_case("INVENTED_NO_AGE", age=None),
+    ]
+    runner = InventedRunner()
+    run = run_counted(
+        cases, [{}, {"INVENTED_P": [the_facts(None)]}, {}, {}], runner
+    )
+    assert runner.case_ids == [
+        ["INVENTED_COUPLE", "INVENTED_HOME", "INVENTED_NO_AGE"]
+    ]
+    assert run.batch.denominator == 4
+    assert run.batch.refusal_counts == {
+        "ACCOUNT_FACT_UNKNOWN": 1,
+        "RULES_ENGINE_GAP": 1,
+        "INPUT_CONTRACT_GAP": 1,
+    }
+    assert [outcome.case_id for outcome in run.batch.outcomes] == [
+        case.case_id for case in cases
+    ]
+
+    people = run.people
+    assert list(people.columns) == [
+        "case_index",
+        "case_id",
+        "person_id",
+        "status",
+        "outcome",
+        "condition",
+        "potential_ssi",
+    ]
+    assert people["case_index"].tolist() == [0, 0, 1, 2, 2, 2, 3]
+    assert people["outcome"].tolist() == ["computed"] * 2 + ["refused"] * 5
+    assert people["potential_ssi"].tolist()[:2] == [1_200, 0]
+    assert people["potential_ssi"].isna().tolist() == [False] * 2 + [True] * 5
+    assert people["condition"].isna().tolist() == [True] * 2 + [False] * 5
+
+    counts = count_people(people)
+    assert list(counts.columns) == ["status", "outcome", "condition", "people"]
+    assert counts["people"].sum() == 7
+    found = {
+        (
+            row.status,
+            row.outcome,
+            None if pd.isna(row.condition) else row.condition,
+        ): (row.people)
+        for row in counts.itertuples(index=False)
+    }
+    assert found == {
+        ("aged_65_or_over", "computed", None): 2,
+        ("aged_65_or_over", "refused", "ACCOUNT_FACT_UNKNOWN"): 1,
+        ("aged_65_or_over", "refused", "RULES_ENGINE_GAP"): 1,
+        ("under_65_unsupported", "refused", "RULES_ENGINE_GAP"): 2,
+        ("age_unknown", "refused", "INPUT_CONTRACT_GAP"): 1,
+    }
+
+    assert list(run.accounts.columns) == [
+        "case_index",
+        "person_id",
+        "account",
+        "countable_value",
+        "reason",
+        "refusal",
+        "detail",
+    ]
+    (row,) = run.accounts.itertuples(index=False)
+    assert (row.case_index, row.person_id, row.account) == (1, "INVENTED_P", 0)
+    assert row.refusal == "ACCOUNT_FACT_UNKNOWN"
+    assert pd.isna(row.countable_value) and pd.isna(row.reason)
+    assert "withdrawable" in row.detail
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_a_twin_is_refused_although_its_double_never_reaches_the_runner(order):
+    twins = [
+        (with_accounts(invented_case("INVENTED_TWIN"), an_account(900)), 900),
+        (with_accounts(invented_case("INVENTED_TWIN"), an_account(900)), None),
+    ]
+    twins = [twins[position] for position in order]
+    alone = (
+        with_accounts(invented_case("INVENTED_ALONE"), an_account(70)),
+        70,
+    )
+    cases, withdrawable = zip(*twins, alone, strict=True)
+    runner = InventedRunner()
+    run = run_counted(
+        cases,
+        [{"INVENTED_P": [the_facts(amount)]} for amount in withdrawable],
+        runner,
+    )
+    assert runner.case_ids == [["INVENTED_ALONE"]]
+    assert run.batch.refusal_counts == {"INPUT_CONTRACT_GAP": 2}
+    assert run.people["outcome"].tolist() == ["refused"] * 2 + ["computed"]
+    known, unknown = order.index(0), order.index(1)
+    assert run.accounts["countable_value"][known] == 900
+    assert run.accounts["refusal"][unknown] == "ACCOUNT_FACT_UNKNOWN"
+
+
+def test_the_runner_gets_the_value_and_not_the_account():
+    runner = InventedRunner()
+    case = with_accounts(
+        invented_case(bank_account_assets=500), an_account(4_000)
+    )
+    run = run_counted([case], [{"INVENTED_P": [the_facts(3_000)]}], runner)
+    ((handed,),) = runner.calls
+    (person,) = handed.household.people
+    assert person.inputs["bank_account_assets"] == 3_500
+    assert person.retirement_accounts == ()
+    assert run.accounts["countable_value"].tolist() == [3_000]
+    assert run.accounts["reason"].tolist() == ["available_lump_sum"]
+    assert run.accounts["refusal"].isna().all()
+
+
+def test_the_project_runner_fits():
+    """Without its interpreter it refuses the case that it would work out."""
+    runner = SSIRunner("/INVENTED_ABSENT_INTERPRETER")
+    cases = [invented_case("INVENTED_70"), one_home("INVENTED_40", 40)]
+    run = run_counted(cases, [{}, {}], runner)
+    assert run.batch.refusal_counts == {"RULES_ENGINE_GAP": 2}
+    assert runner.accounting.attempted == 2
+    assert run.people["potential_ssi"].isna().all()
+
+
+@pytest.mark.parametrize("cases", [[], [one_home("INVENTED_EMPTY")]])
+def test_nobody_gives_empty_tables_with_every_column(cases):
+    run = run_counted(cases, [{} for _ in cases], InventedRunner())
+    assert run.batch.denominator == len(cases)
+    assert (len(run.people), run.people.shape[1]) == (0, 7)
+    assert (len(run.accounts), run.accounts.shape[1]) == (0, 7)
+    counts = count_people(run.people)
+    assert list(counts.columns) == ["status", "outcome", "condition", "people"]
+    assert len(counts) == 0
+
+
+@pytest.mark.parametrize("facts", [[], [{}, {}, {}]])
+def test_cases_and_facts_of_unequal_length_stop_everything(facts):
+    cases = [invented_case("INVENTED_1"), invented_case("INVENTED_2")]
+    runner = InventedRunner()
+    with pytest.raises(ValueError, match="one mapping of facts per case"):
+        run_counted(cases, facts, runner)
+    assert runner.calls == []
+
+
+MISMATCHES = {
+    "one_too_few": lambda first, second: (first,),
+    "one_too_many": lambda first, second: (first, second, first),
+    "another_order": lambda first, second: (second, first),
+    "no_outcome": lambda first, second: (None, second),
+    "people_swapped": lambda first, second: (
+        replace(first, person_ids=first.person_ids[::-1]),
+        second,
+    ),
+    "an_amount_missing": lambda first, second: (
+        replace(first, intermediate={"ssi_if_takes_up": (1.0,)}),
+        second,
+    ),
+    "an_amount_not_a_number": lambda first, second: (
+        replace(first, intermediate={"ssi_if_takes_up": (1.0, math.nan)}),
+        second,
+    ),
+}
+
+
+@pytest.mark.parametrize("mismatch", MISMATCHES)
+def test_outcomes_that_do_not_match_the_cases_stop_everything(mismatch):
+    class Mistaken(InventedRunner):
+        def run_many(self, cases):
+            outcomes = super().run_many(cases).outcomes
+            return BatchResult(MISMATCHES[mismatch](*outcomes))
+
+    cases = [
+        invented_case("INVENTED_1", couple=True),
+        invented_case("INVENTED_2"),
+    ]
+    with pytest.raises(ValueError, match="outcome"):
+        run_counted(cases, [{}, {}], Mistaken())
+
+
+def drawn_case(draw, number):
+    """Some repeated case IDs, unknown ages and facts, and young people."""
+    ages = [
+        DRAWN_AGES[draw.integers(len(DRAWN_AGES))]
+        for _ in range(draw.integers(1, 4))
+    ]
+    balances = draw.integers(1, 9_000, size=draw.integers(0, 4))
+    facts = [
+        the_facts(None if draw.random() < 0.1 else int(balance) // 2)
+        for balance in balances
+    ]
+    if draw.random() < 0.1:
+        number = 0
+    case = one_home(
+        f"INVENTED_{number}",
+        *ages,
+        accounts=[an_account(int(balance)) for balance in balances],
+    )
+    return case, {"INVENTED_0": facts}
+
+
+def test_drawn_cases_lose_nobody_in_any_order(contract_read_once):
+    draw = np.random.default_rng(20_261_224)
+    cases, facts = zip(
+        *(drawn_case(draw, number) for number in range(500)), strict=True
+    )
+    run = run_counted(cases, facts, InventedRunner())
+    people = [
+        (index, person.person_id)
+        for index, case in enumerate(cases)
+        for person in case.household.people
+    ]
+    accounts = [
+        (index, person.person_id, position)
+        for index, case in enumerate(cases)
+        for person in case.household.people
+        for position in range(len(person.retirement_accounts))
+    ]
+    keys = ["case_index", "person_id"]
+    assert list(run.people[keys].itertuples(index=False, name=None)) == people
+    keys.append("account")
+    assert (
+        list(run.accounts[keys].itertuples(index=False, name=None)) == accounts
+    )
+    assert run.batch.denominator == 500
+    refused = run.people["outcome"] == "refused"
+    assert 100 < refused.sum() < len(people) - 100
+    assert (run.people["potential_ssi"].isna() == refused).all()
+    assert (run.people["condition"].notna() == refused).all()
+    counts = count_people(run.people)
+    assert counts["people"].sum() == len(people)
+    assert counts.groupby("status")["people"].sum().to_dict() == Counter(
+        run.people["status"]
+    )
+
+    order = draw.permutation(500)
+    shuffled = run_counted(
+        [cases[index] for index in order],
+        [facts[index] for index in order],
+        InventedRunner(),
+    )
+    for name in ("people", "accounts"):
+        table = getattr(shuffled, name)
+        table = (
+            table.assign(case_index=order[table["case_index"]])
+            .sort_values("case_index", kind="stable")
+            .reset_index(drop=True)
+        )
+        pd.testing.assert_frame_equal(table, getattr(run, name))
+    pd.testing.assert_frame_equal(count_people(shuffled.people), counts)
