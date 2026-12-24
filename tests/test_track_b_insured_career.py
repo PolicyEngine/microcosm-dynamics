@@ -587,7 +587,11 @@ def test_the_pay_of_an_unknown_year_is_unknown():
 
 
 def test_bad_rows():
-    for amounts in ({"wages": 0}, {"unresolved_pay": 5}):
+    for amounts in (
+        {"wages": 0},
+        {"self_employment_income": 5},
+        {"unresolved_pay": 5},
+    ):
         with pytest.raises(ValueError):
             CareerYear(2000, YearOrigin.UNKNOWN, **amounts)
     for note in (None, "", "  "):
@@ -610,6 +614,9 @@ def test_bad_careers():
     career = _career(1985, 2022)
     with pytest.raises(ValueError, match="two rows"):
         coverage_years(BORN_1985, [*career, _row(2000)], JUNE_2022)
+    # Also in a year that the rule doesn't want.
+    with pytest.raises(ValueError, match="two rows"):
+        coverage_years(BORN_1985, [*career, _row(2025), _row(2025)], JUNE_2022)
     with pytest.raises(ValueError, match="birth"):
         coverage_years(BORN_1985, [*career, _row(1984)], JUNE_2022)
     with pytest.raises(TypeError):
@@ -622,6 +629,10 @@ def test_bad_careers():
         )
     with pytest.raises(ValueError):
         coverage_years(BORN_1985, [], date(1984, 6, 1))
+    with pytest.raises(ValueError):
+        coverage_years(
+            BORN_1985, [], JUNE_2022, coverage_end_month=date(1984, 6, 1)
+        )
 
 
 @pytest.mark.parametrize(
