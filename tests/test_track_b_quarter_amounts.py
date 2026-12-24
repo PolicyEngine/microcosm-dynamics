@@ -214,6 +214,8 @@ def test_wage_path_labels():
         WagePath("invented", {1976: 1}, {})
     with pytest.raises(ValueError):
         WagePath("invented", {1976: 1}, {1976: "a", 1977: "b"})
+    with pytest.raises(ValueError):
+        WagePath("invented", {1976: 1}, {1977: "a"})
     with pytest.raises(TypeError):
         WagePath("invented", {1976: 1}, {1976: None})
     for year in (True, "1976", 1976.0, np.int64(1976)):
