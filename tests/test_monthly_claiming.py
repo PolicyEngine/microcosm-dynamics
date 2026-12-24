@@ -44,7 +44,7 @@ def status(*, last_quarters=4, unknown=(), month=JULY, test=None):
     )
     counts = dict.fromkeys(range(1986, 1995), 4) | {1995: last_quarters}
     years = {}
-    for year in range(1964, 2027):
+    for year in range(1964, month.year + 1):
         count = counts.get(year, 0)
         if year in unknown:
             years[year] = i.CoverageYear(i.EarningsProvenance.UNKNOWN)
@@ -284,36 +284,13 @@ def test_states_in_their_order():
 def test_past_the_last_chance():
     may, june = date(2034, 5, 1), date(2034, 6, 1)
     # Born on 3 June 1964: month 840 is June 2034.
-    last = person(1, insured=outcome(1, lambda: status_at(june)))
+    last = person(1, insured=outcome(1, lambda: status(month=june)))
     assert one(last, month=june).claims is True
     july = date(2034, 7, 1)
-    gone = person(1, insured=outcome(1, lambda: status_at(july)))
+    gone = person(1, insured=outcome(1, lambda: status(month=july)))
     assert one(gone, month=july).reason is Reason.NO_SHARE_LEFT
-    before = person(1, insured=outcome(1, lambda: status_at(may)))
+    before = person(1, insured=outcome(1, lambda: status(month=may)))
     assert one(before, month=may).chance == 0
-
-
-def status_at(month):
-    observed = i.EarningsProvenance.OBSERVED
-    worker = i.Person(
-        BORN,
-        prior_disability_periods_provenance=observed,
-        current_disability_period_established=False,
-        current_disability_period_provenance=observed,
-        sspa211_applies=False,
-        sspa211_provenance=observed,
-    )
-    years = {
-        year: (
-            i.CoverageYear(observed, qc_quarters=(False,) * 4)
-            if year < 1978
-            else i.CoverageYear(
-                observed, qc_count=4 if 1986 <= year <= 1995 else 0
-            )
-        )
-        for year in range(1964, month.year + 1)
-    }
-    return i.insured_status(worker, years, month, test=i.InsuredTest.FULLY)
 
 
 def test_nobody_else_changes_with_the_company():
