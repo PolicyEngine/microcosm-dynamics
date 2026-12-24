@@ -216,6 +216,30 @@ def test_a_missing_part_and_totals_that_do_not_fit():
         assert row["liquid_assets"] == 50_000
 
 
+@pytest.mark.parametrize("wave", WAVES)
+def test_each_missing_part_blanks_only_its_own_group(wave):
+    groups = {
+        "liquid_assets": liquid(wave),
+        "ira_annuity": ("ira_annuity",),
+        "other_property": OTHER_PROPERTY,
+        "home_equity": ("home_equity",),
+        "debts": DEBTS,
+    }
+    parts = [(group, part) for group in groups for part in groups[group]]
+    # One family for each part, which lacks just that one.
+    families = dict.fromkeys(range(1, len(parts) + 1), {})
+    wealth = wealth_frame(wave, families)
+    wealth = wealth.astype({part: "Int64" for _, part in parts})
+    for row, (_, part) in enumerate(parts):
+        wealth.loc[row, part] = pd.NA
+    state = starting_state(wealth, items_frame(wave, families))
+    for interview, (group, part) in enumerate(parts, 1):
+        row = household(state, interview)
+        assert row["wealth_state"] == "part_missing", part
+        assert row["net_worth"] is pd.NA
+        assert [name for name in groups if row[name] is pd.NA] == [group]
+
+
 def test_an_unknown_balance_is_counted_and_not_read_as_zero():
     state = one(
         wealth=CASE_1_WEALTH,
