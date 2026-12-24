@@ -31,8 +31,8 @@ def test__given_collected_suite__then_tiers_match_policy_manifest(
     committed = manifest["modules"]
     drift = {
         module: {
-            "collected": collected.get(module),
-            "committed": committed.get(module),
+            "collected": collected.get(module, "missing"),
+            "committed": committed.get(module, "missing"),
         }
         for module in sorted(collected.keys() | committed.keys())
         if module not in collected
@@ -40,10 +40,12 @@ def test__given_collected_suite__then_tiers_match_policy_manifest(
     }
     assert not drift, (
         "If you meant to add, move or drop these tests, run "
-        "scripts/count_test_tiers.py where populace-fit isn't installed, "
-        f"as on CI: {drift}"
+        "scripts/count_test_tiers.py. Run it and this test where "
+        f"populace-fit isn't installed, as on CI: {drift}"
     )
-    assert {markers[0] for _, markers in inventory} == set(tier_names)
+    found = {markers[0] for _, markers in inventory}
+    empty = set(tier_names) - found
+    assert found == set(tier_names), f"Tiers without tests: {empty}"
 
     replay_module = "replay_amendment11" + "_no_movement.py"
     replay_markers = {
