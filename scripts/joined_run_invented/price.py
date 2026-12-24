@@ -659,11 +659,19 @@ def protection_unknown(
     ``cut`` has the last month in which the maximum cut a record's benefits.
     If that is November and December is refused, ``gross_benefits`` forgets
     it, though benefits rise. Then all later months are in ``doubt`` in which
-    somebody is on the record whose benefit a higher total could raise.
+    somebody is on the record whose benefit a higher total could raise. A
+    refused month counts as a cut for each of the household's records. This
+    doesn't look into them one by one, so it refuses more than it must.
+
+    A worker who is alone on the record goes on being paid. The maximum never
+    reduces the worker's own benefit, 403(a)(4), so no protected total raises
+    it. That is a choice: ``gross_benefits`` would refuse such a month if a
+    benefit was reduced for age and it had seen the family change in December.
     """
     if outcome.unsupported is not None:
         if now % 12 == 11:
             doubt |= {w for w in workers if cut.get(w) == now - 1}
+        cut |= dict.fromkeys(workers, now)
         return False
     records = {w: outcome.benefits.records[str(w)] for w in workers}
     cut |= {w: now for w in workers if records[w].family_maximum_binding}

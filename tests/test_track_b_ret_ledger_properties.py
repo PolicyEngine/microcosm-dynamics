@@ -86,7 +86,8 @@ def record_years(draw):
                 f"child{index}",
                 rate=rates,
                 original_rate=max(rates),
-                entitled=draw(PROTECTED),
+                # A living worker's child needs the worker's entitlement.
+                entitled=draw(PROTECTED) & entitled,
                 benefit_type=BenefitType.CHILD,
             )
         )

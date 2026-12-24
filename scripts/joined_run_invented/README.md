@@ -45,7 +45,7 @@ The number of calls in the output counts group months, paid or refused, whether 
 
 It checks the tables that it gets, also if they were changed after the book was built. It stops before it prices anything, and names what is wrong:
 
-- **A child under 3 and a year without pay,** for a worker disabled before about 37. Section 215(b)(2)(A) can leave such a year out of the average if the two lived together, and the book doesn't say that. The child can be the worker's or, during a marriage, the spouse's. One month of the year is enough, also the one in which the child dies or the marriage ends. This covers the records that it prices in the months asked for, so not a worker who isn't insured or whose award comes later.
+- **A child under 3 and a year without pay,** for a worker disabled before about 37. Section 215(b)(2)(A) can leave such a year out of the average if the two lived together, and the book doesn't say that. The child can be the worker's or, during a marriage, the spouse's. One month of the year is enough, also the one in which the child dies or the marriage ends. This covers each insured worker's disability award that has begun by the end of the months asked for, also if nobody is left to be paid on that record. It doesn't cover a worker who isn't insured or whose award comes later.
 - **Pay above the made-up ceiling** of a billion dollars a year.
 - **A spouse or parent whose number is another family's.** The family is the number without its last digit.
 - **A marriage that ended before 18,** of somebody with a parent in the book. Whether a child's benefit can start after it depends on what came before (section 202(d)(1)). It refuses all these books, also where the parent's record could never have paid.
@@ -53,7 +53,7 @@ It checks the tables that it gets, also if they were changed after the book was 
 - **Inputs that are too short:** careers, wage index, increases or the book itself. The increases start in 1983, so nobody can have become eligible before that year.
 - **Lives that contradict themselves,** such as two marriages at once or pay after a death.
 
-A family can also be refused month by month. The payment rules do that, for example for a child of two paid workers. The program does it in two cases. One is described last below. The other follows a refused December: if the family maximum cut the benefits in November, section 203(a)(5) can protect that total from the increase on, and the payment rules don't look back over a refused month. So all later months in which somebody's benefit could be higher for it are refused too.
+A family can also be refused month by month. The payment rules do that, for example for a child of two paid workers. The program does it in two cases. One is described last below. The other follows a refused December. If the family maximum cut the benefits on a record in November, section 203(a)(5) can protect that total from the increase on, and the payment rules don't look back over a refused month. If November is refused as well, the program doesn't look into the household's records one by one: each of its records counts as cut, so it refuses more than it must. All later months in which somebody's benefit could be higher for it are refused too. A worker who is alone on the record goes on being paid, because the maximum never reduces the worker's own benefit. That's a choice: the payment rules themselves would refuse such a month if a benefit was reduced for age and they had seen the family change in December.
 
 ## What it can't show
 

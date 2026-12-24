@@ -35,6 +35,7 @@ ROLE_TYPES = {
     g.Role.SURVIVING_DIVORCED_SPOUSE: {T.WIDOW},
     g.Role.MOTHER_FATHER: {T.MOTHER_FATHER},
     g.Role.DISABLED_WIDOW: {T.DWB},
+    g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE: {T.DWB},
 }
 LIVING_ROLES = "SPOUSE SPOUSE_CHILD_IN_CARE DIVORCED_SPOUSE CHILD"
 ROLE_NAMES = {
@@ -42,7 +43,7 @@ ROLE_NAMES = {
     r.RecordKind.DISABILITY: LIVING_ROLES,
     r.RecordKind.DECEASED: (
         "CHILD WIDOW SURVIVING_DIVORCED_SPOUSE MOTHER_FATHER DISABLED_WIDOW "
-        "PARENT"
+        "DISABLED_SURVIVING_DIVORCED_SPOUSE PARENT"
     ),
 }
 REFUSED = [(k, t) for k in r.RecordKind for t in T if t not in ALLOWED[k]]
@@ -111,7 +112,10 @@ def test_bad_month_beside_g_context(kind, bad, context_month):
     [(k, t) for k in r.RecordKind for t in T if t in ALLOWED[k]],
 )
 def test_ledger_pays_allowed_type(kind, benefit):
-    record = _record(kind, _person("a", benefit, entitled=(1,)))
+    people = [_person("a", benefit, entitled=(1,))]
+    if benefit is T.MOTHER_FATHER:
+        people.append(_person("b", T.CHILD, entitled=(1,)))
+    record = _record(kind, *people)
     rows = r.apply_ret_year(record).for_beneficiary("a")
     assert [(m.month, m.payment) for m in rows if m.payment] == [(1, 500)]
 
@@ -217,8 +221,13 @@ def _payments(record):
 def test_survivors_types_start_in_the_month_of_death(
     kind, before, after, death, nh_first
 ):
-    person = _changes(before, after, first_after=death)
-    record = _death_year(kind, person, death=death, nh_first=nh_first)
+    people = [_changes(before, after, first_after=death)]
+    if after is T.MOTHER_FATHER:
+        months = range(death, 13)
+        people.append(
+            beneficiary("c", 500, benefit_type=T.CHILD, entitled=months)
+        )
+    record = _death_year(kind, *people, death=death, nh_first=nh_first)
     assert _payments(record) == [500] * (death - 1) + [1000] * (13 - death)
 
 
@@ -365,7 +374,8 @@ def test_a_survivors_month_takes_no_context_on_a_living_record(described_as):
     """A living record's contexts describe a living number holder."""
     child = _person("a", T.CHILD, entitled=(7,))
     contexts = {7: _context(described_as, g.Role.CHILD)}
-    with pytest.raises(g.InvalidFamilyInput, match="G and RET"):
+    match = "does not fit the NH|NH entitlement facts differ"
+    with pytest.raises(g.InvalidFamilyInput, match=match):
         r.apply_ret_year(
             _death_year(r.RecordKind.RETIREMENT, child, family_months=contexts)
         )
@@ -572,7 +582,7 @@ def test_deemed_months_must_be_entitled_months():
         )
 
 
-def test_a_deemed_benefit_needs_the_worker_on_a_retirement_record():
+def test_a_deemed_benefit_needs_the_workers_rib():
     _, mother = _deemed_parent(death=13, nh_first=True).beneficiaries
-    with pytest.raises(g.InvalidFamilyInput, match="different living RIB NH"):
+    with pytest.raises(g.InvalidFamilyInput, match="NH's RIB entitlement"):
         _record(r.RecordKind.DISABILITY, mother)

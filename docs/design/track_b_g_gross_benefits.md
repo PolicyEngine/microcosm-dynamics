@@ -296,7 +296,7 @@ declaration against every beneficiary's role.
 
 | Role on the death record | Status the worker needed at death | Authority |
 |---|---|---|
-| `WIDOW`, `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW`, `PARENT` | Fully insured | 42 U.S.C. 402(e)(1), (f)(1), (h)(1); 20 CFR 404.335, 404.336, 404.370; POMS RS 00301.101 |
+| `WIDOW`, `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW`, `DISABLED_SURVIVING_DIVORCED_SPOUSE`, `PARENT` | Fully insured | 42 U.S.C. 402(e)(1), (f)(1), (h)(1); 20 CFR 404.335, 404.336, 404.370; POMS RS 00301.101 |
 | `CHILD`, `MOTHER_FATHER` | Fully or currently insured | 42 U.S.C. 402(d)(1), (g)(1); 20 CFR 404.339, 404.340, and 404.350 with 404.101(a); POMS RS 00301.101 |
 
 20 CFR 404.350 sets the insured-status condition for a child's benefit
@@ -375,8 +375,9 @@ For one worker's record and one benefit month:
      exceed its OB.
    - In a life case the worker's PIA is deducted from the maximum first. The
      deduction is the PIA, never the credit-increased benefit (RS 00615.695).
-   - Divorced spouses and surviving divorced spouses are paid outside the
-     maximum. Everyone else is computed as if they were not entitled
+   - Divorced spouses and surviving divorced spouses, disabled ones
+     included, are paid outside the maximum. Everyone else is computed as if
+     they were not entitled
      (403(a)(3)(C); RS 00615.680-.682).
 4. **Dual-entitlement redistribution** (RS 00615.768, the Parisi rule).
    - This applies to benefits payable for October 1999 or later.
@@ -724,7 +725,7 @@ no beneficiary is reduced for age. "Operational saving clause, October 23,
 | --- | --- |
 | Retirement (living worker on RIB, with any reduction or credits) | Aged spouse, spouse with child in care, divorced spouse with settled current care or aged history, child |
 | Disability (worker on DIB, entitled after June 1980) | The same |
-| Survivor | Mother or father and child under either status. With `FULLY`, also aged widow(er), disabled widow(er) from January 1984, surviving divorced spouse and one or two parents |
+| Survivor | Mother or father and child under either status. With `FULLY`, also aged widow(er), surviving divorced spouse, a disabled one of either from January 1984, and one or two parents |
 | Retirement, eligible living worker not entitled (from January 1985) | Independently entitled divorced spouses only; no worker payment |
 
 These role families are supported when inputs are valid and none of the
@@ -736,7 +737,7 @@ G never falls back to a single-worker computation.
 | Reason | Trigger |
 | --- | --- |
 | `eligibility_before_1983` | Pre-June-1982 maximums rounded up (RS 00615.736B.3); pre-1979 table maximums |
-| `insured_status_at_death_undeclared` | A survivor record with no `insured_at_death` declaration and a `WIDOW`, `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW` or `PARENT` claim |
+| `insured_status_at_death_undeclared` | A survivor record with no `insured_at_death` declaration and a `WIDOW`, `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW`, `DISABLED_SURVIVING_DIVORCED_SPOUSE` or `PARENT` claim |
 | `payment_month_before_1983` | Months outside the post-May-1982 rounding rules |
 | `di_entitlement_before_july_1980` | The pre-1980 disability maximum |
 | `combined_family_maximum` | A child entitled on another record (403(a)(3)(A)), declared or found by the household check |
@@ -1321,24 +1322,175 @@ recalculates earlier entitlements effective January 1984 without the pre-60
 reduction. G therefore supports payment months from January 1984 and refuses
 prior months as `disabled_widow_before_1984`.
 
-DWB OBs use the widow basis, share the family maximum, then take a fixed
-28.5 percent reduction whose amount rounds up to a dime (402(q)(8);
-RS 00615.301). The RIB-LIM then applies under 402(e)(2)(D) and RS
-00615.320's general widow(er) rule. Reduction-month inputs are invalid for
-this fixed initial reduction; later ARF adjustments belong to R3.
+DWB OBs use the widow basis. A disabled widow(er)'s OB shares the family
+maximum and a disabled surviving divorced spouse's doesn't (next section).
+Each rate then takes a 28.5 percent reduction whose amount rounds up to
+a dime (402(q)(8); RS 00615.301). The RIB-LIM then applies under 402(e)(2)(D)
+and RS 00615.320's general widow(er) rule.
 RS 00615.315 discusses election between WIB and DWB, not sequencing of an
 own RIB or DIB. Both own-benefit combinations remain refused as
 `dual_entitlement_sequence`.
 
+**Missing months.** The reduction period runs from 60, or from the first month
+of entitlement if later, to full retirement age (402(q)(6)). Two rules can leave
+fewer months than the 60 to 84 from 60 to full retirement age:
+
+- **A first entitlement after 60.** A person can switch from the aged benefit to
+  the disabled one between 60 and full retirement age, and "the reduction
+  factors remain the same" (RS 00615.315A, .315B). The months before the first
+  entitlement are missing at once.
+- **Credited months.** Before the month the person attains 62, the reduction
+  uses the whole reduction period (402(q)(1)(B)(i)). From that month it uses the
+  adjusted reduction period if that is shorter (402(q)(1)(B)(ii)(I); 20 CFR
+  404.412(b)). The adjusted period leaves out credited months from the start of
+  the period through the month before 62 (RS 00615.580B.2). These are months
+  with work deductions, months raised to the mother's or father's rate, months
+  without entitlement after a terminating event and, before 2001, months in
+  which a disabled widow(er) refused vocational rehabilitation (402(q)(7)(A),
+  (D), (E); RS 00615.482B.3).
+
+**Not settled: care that didn't raise the benefit.** 20 CFR 404.412(a)(4)
+credits any month with a child in care. RS 00615.482B.3 credits only a month in
+which the benefit was raised to the mother's or father's rate. R3 refuses such a
+history (`docs/design/track_b_r3_arf_recompute.md`, "Refused pending Max:
+nonbinding widow(er) child-in-care months"). It matters here too. Take the $1,000
+family in the next section, with one of the two children in this person's care. A
+mother or father would get $500, so this person gets $715 in each month at 60
+and 61. At 62 the regulation leaves 60 of 84 months and pays $796.40. The manual
+leaves all 84 and pays $715. G can't see this history, so the caller has to
+settle it first. Declaring neither field takes the manual's reading, because it
+states that no month was credited.
+
+For an award before 60, RS 00615.590B determines the factor as if the person
+attains 60 in the first month of entitlement. Months before 60 are outside the
+reduction period (402(q)(6)), so the caller doesn't subtract them.
+
+R3 refuses a disabled widow(er)'s adjustment (`arf_disabled_widow`), so the
+caller certifies the months. `reduction_period_months` counts every month from
+60 to full retirement age, and `reduction_months` counts those that remain:
+
+| Declared | Reduction |
+|---|---|
+| Neither field, or zero months without a period | 28.5 percent. This states that entitlement began by 60 and, from 62, that no month at 60 or 61 was credited |
+| Both, with at least one month | 28.5 percent x months / period, rounded up to a dime |
+| A period with zero months, or without months | `InvalidFamilyInput`. Below full retirement age, the payment month itself is still in the period |
+| Positive months without a period | `InvalidFamilyInput` |
+| Months above the period, or a period that doesn't fit the birth cohort | `InvalidFamilyInput`, as for an aged widow(er) |
+| More missing months than have passed since the birth cohort could first be 60 | `InvalidFamilyInput` |
+
+The last row needs a birth year. SSA cohort Y attains 60 in January of Y+60 at
+the earliest, so at most max(0, 12 x (y - Y - 60) + m - 1) months can be missing
+in month m of year y. For cohort 1964 that is 0 in January 2024, 1 in February
+2024 and 24 in January 2026.
+
+Both examples have a $1,000 rate and a person born January 2, 1964, whose period
+is 84 months:
+
+- The person is first entitled to the aged benefit in January 2025, 12 months
+  after attaining 60, and then switches to the disabled one. In December 2025, 72
+  of 84 months remain. $285 x 72/84 = $244.285... rounds up to $244.30, and G
+  pays $755.70, the same as for the aged role.
+- The person is entitled by 60, and a child in care raises the benefit to the
+  mother's or father's rate in all 24 months at 60 and 61. The person attains 62
+  in January 2026 with 60 of 84 months left. $285 x 60/84 = $203.571... rounds up
+  to $203.60, and G pays $796.40.
+
+The caller answers for what the inputs don't show:
+
+- G doesn't check that a disabled widow(er) is at least 50 or below full
+  retirement age.
+- G can't tell a later first entitlement from a credited month. Before the month
+  the person attains 62, the caller leaves credited months in the count.
+- From 62 to full retirement age, at most the 24 months at 60 and 61 can have
+  been credited. G doesn't check that.
+- G bounds the missing months by the earliest birthday in the cohort. Without a
+  birth year, it doesn't bound them.
+
 Captured DWB sources contain rules without monetary worked examples.
 Invented hand references use a $1,000 OB: reduction $285 and payable $715.
 A $1,000.10 OB has reduction $285.10 (up from $285.0285) and payable $715.
-Invariants: the reduction is exactly ceil-dime of 28.5 percent of the
-post-maximum rate, payments are nonnegative dime amounts, are monotone in
-the rate, and equal the existing widow helper at a full reduction period
-(zero-tolerance differential). Family-maximum bounds and beneficiary-order
-independence continue to hold. The DWB example and Hypothesis tests execute
-these rules and the January 1984 boundary.
+Invariants: with neither field declared, the reduction is exactly ceil-dime of
+28.5 percent of the post-maximum rate, payments are nonnegative dime amounts,
+are monotone in the rate, and equal the existing widow helper at a full
+reduction period (zero-tolerance differential). With both, the reduction is
+exactly ceil-dime of 28.5 percent of the rate times months over the period, and
+a full period gives the same result as neither field. Family-maximum bounds and
+beneficiary-order independence continue to hold. The DWB example and Hypothesis
+tests execute these rules and the January 1984 boundary. The tests of the
+missing months are in `test_track_b_gross_benefits_disabled_divorced.py`:
+`test_credited_months_leave_the_reduction_from_62`,
+`test_a_switch_from_the_aged_benefit_keeps_its_months`,
+`test_a_period_needs_a_month`, Hypothesis
+`test_the_adjusted_reduction_in_whole_dimes`,
+`test_no_more_months_are_missing_than_have_passed_since_60`,
+`test_the_bound_covers_only_the_disabled_roles`,
+`test_the_months_and_the_period_must_fit`,
+`test_one_field_alone`,
+`test_the_limit_and_the_adjusted_reduction`,
+`test_the_care_minimum_and_the_adjusted_reduction`,
+`test_months_and_history_before_1978`,
+`test_missing_months_can_date_the_entitlement_after_1977`,
+`test_no_count_dates_an_entitlement_past_retirement_age`,
+`test_deductions_keep_a_dated_entitlement`,
+`test_ret_takes_the_adjusted_rate_from_g` and
+`test_an_earlier_work_deduction_raises_a_later_dwb_rate`.
+
+### Disabled surviving divorced spouse
+
+[Issue 660](https://github.com/PolicyEngine/microcosm-dynamics/issues/660)
+found that G had no role for a disabled ex-spouse aged 50 to 59 on a deceased
+worker's record. `DISABLED_WIDOW` pays the right rate but puts the person
+inside the family maximum. `DISABLED_SURVIVING_DIVORCED_SPOUSE` (W6/WR) keeps
+the rate and leaves the person outside.
+
+| Rule | Authority |
+|---|---|
+| A surviving divorced spouse of a fully insured worker can qualify at 50 with a disability | 402(e)(1), (f)(1); 20 CFR 404.336(c) |
+| The benefit is 71.5 percent of the OB from January 1984, with no further reduction for months before age 60. A first entitlement after 60 or, from 62, credited months can raise it | RS 00615.310B.1, .301B.1.e, .315B; 402(q)(1)(B), (6), (7); 20 CFR 404.410(c)(2)(i), 404.412(b) |
+| The maximum never reduces it, and everyone else is computed as if this person were not entitled | 403(a)(3)(C); 20 CFR 404.403(a)(3); RS 00615.680, .682 |
+
+403(a)(3)(C) covers "a surviving divorced spouse under section 202(e) or (f)
+for any month". It sets no age or disability test, and no captured source
+dates it. G therefore applies it in every month it supports, as it does for
+`SURVIVING_DIVORCED_SPOUSE`.
+
+For a $1,000 PIA, a $1,500 maximum and two children, neither in this person's
+care:
+
+| Role beside the two children | Survivor benefit | Each child |
+|---|---|---|
+| `DISABLED_SURVIVING_DIVORCED_SPOUSE` | $715 | $750 |
+| `DISABLED_WIDOW` | $429 | $450 |
+
+RS 00615.682's worked figures are for an aged D6, so the registry lists both
+new classes as invented-only. In every other respect G treats the two disabled
+roles alike: the refusal of months before January 1984, the under-60 rule, the
+missing reduction months, the insured-status rule, the RIB-LIM, the
+child-in-care minimum, the refusal of an own RIB or DIB, and the input errors.
+The child-in-care minimum still compares with a mother or father inside the
+maximum. A deduction from this person's benefit frees nothing
+for the family, because a readjustment counts only the people the maximum
+covers (GN 02603.020B, note). One from the family's changes this person's
+benefit only through the child-in-care minimum. That minimum reads the month's
+deductions, because a mother or father whose share the maximum had cut can get
+more when fewer people share it (402(q)(5)(D); RS 00615.340). In the family
+above, put one child in this person's care and permanently deduct the other child's whole benefit. A
+mother or father would then get $750, so this person rises from $715 to $750.
+The child in care already gets $750, the original benefit, and stays there.
+A temporary deduction does the same only for people in the deducted child's
+household (GN 02603.050D.1).
+
+| Invariant | Tests in `test_track_b_gross_benefits_disabled_divorced.py` |
+|---|---|
+| The issue's family pays $715, $750 and $750, and the maximum is the only difference from `DISABLED_WIDOW` | `test_issue_660_family_pays_the_manuals_amounts`; `test_the_same_family_with_each_survivor_role`; `test_only_the_maximum_separates_the_two_disabled_roles` |
+| The ex-spouse changes no one else's row | `test_the_ex_spouse_alone_and_beside_a_disabled_widow`; Hypothesis `test_the_ex_spouse_changes_no_one_else` |
+| Months, input errors and refusals match `DISABLED_WIDOW` | `test_months_before_january_1984_refuse`; `test_the_under_60_rule_at_each_boundary`; `test_the_months_and_the_period_must_fit`; `test_a_care_history_is_not_an_input`; `test_a_living_workers_record_is_an_input_error`; `test_the_worker_must_have_died_fully_insured`; `test_other_input_errors_precede_the_1984_refusal`; `test_an_own_benefit_refuses` |
+| Care, RIB-LIM and delayed-credit history | `test_a_child_in_care_raises_the_rate_to_a_mothers`; `test_the_deceaseds_reduced_benefit_limits_the_rate`; `test_delayed_credits_need_no_may_1978_history_outside_the_maximum` |
+| With no child in care, deductions move money only inside the maximum | `test_a_deduction_moves_money_only_inside_the_maximum` |
+| A child's deduction can raise the child-in-care minimum | `test_a_childs_deduction_can_raise_the_care_minimum`; `test_ret_a_childs_excess_can_raise_the_care_minimum` |
+
+`GROSS_BENEFITS_VERSION` is `track-b-g-v3`. The version moves when G begins
+to compute a configuration that it used to refuse or couldn't express.
 
 
 ## Social Security Fairness Act
@@ -1472,7 +1624,7 @@ figures are not represented as printed source figures.
 The tag vocabulary enumerates record kind, every role, reductions, credits,
 dual method, binding/disability maxima, redistribution, outside-maximum
 roles, RIB-LIM, COLA, DWB, parent, IEDS, SSFA and widow child-in-care
-classes. All 43 supported classes have a registered example or one of 17
+classes. All 48 supported classes have a registered example or one of 18
 explicit invented-only explanations with test references. The coverage
 test derives kind and role classes from G's enums; a missing supported
 class, figure or source literal fails. Hypothesis tests execute
@@ -1480,7 +1632,7 @@ completeness, class loss, determinism and scenario order independence.
 
 `scripts/track_b_g_conformance_report.py` writes the canonical JSON report
 under this design directory. The exhaustive declared product is three
-record kinds, all 55 role multisets of sizes zero through two, eight dual
+record kinds, all 66 role multisets of sizes zero through two, eight dual
 modes, two reduction flags, three payment eras, fifteen single-condition
 choices and three current child-in-care inputs (`None`, `False` and the first
 entitled child's id). Focal flags apply to the first beneficiary in Role
@@ -1493,8 +1645,10 @@ applies to every widow(er) and divorced-spouse role in the cell; divorced
 spouses explicitly attest False for first-entitlement care. A named-child cell without a
 child is invalid, and unknown care with an entitled child refuses. Cells
 without these roles still retain all three care choices in the denominator.
+The lattice declares no reduction period for a disabled role, so a cell that
+gives one 36 reduction months is invalid. The tests cover declared periods.
 
-There are 356,400 cells: 8,831 supported, 60,775 refused and 286,794 invalid.
+There are 427,680 cells: 9,545 supported, 67,117 refused and 351,018 invalid.
 All cells stay in the denominator. Forty named invented witnesses form
 a separate denominator, one executed refusal for every retained reason,
 including historical, multi-record and protected-path cases absent from the
@@ -1981,10 +2135,13 @@ The coverage check conservatively propagates the full zero-to-unreduced-rate
 interval for the missing historical reduction through the applicable own
 benefit offset, RIB-LIM and child-care minimum. These are safe bounds, not
 a claim that every endpoint is attainable for every dated award. It does
-not invent historical money inputs or date an award from its current RF.
+not invent historical money inputs. It dates an award from its current RF only
+for a disabled role whose missing months prove a first entitlement after 1977
+("Reading taken: DWB after January 1984").
 Zero reduction, no payable rate, current spouse care, a zero method-C
 excess, and clipping that settles both endpoints remain supported. DWB has
-an automatic reduction even when its input RF is zero.
+an automatic reduction when its input RF is zero. A declared reduction period
+with zero months is an input error.
 
 For a beneficiary subject to the maximum, the pre-offset age-adjusted
 amount must also be settled: it enters the 203(a)(5) savings-clause total
@@ -2030,7 +2187,11 @@ January 1984, every month in which a disabled widow(er) is under 60 is paid
 every payment month in a year before the SSA birth cohort can attain 60
 (cohort year plus 59 or earlier); in the year it can attain 60 the birth
 month decides and is not supplied, and from 60 the money history governs
-again, so those months keep `reduced_benefit_history_before_1978`. For
+again. Those months keep `reduced_benefit_history_before_1978`, except where a
+declared period's missing months prove that the first entitlement came after
+1977. Before the year in which the cohort can attain 62,
+one missing month proves it. From that year until the cohort can attain full
+retirement age, more than 24 do. After that no count proves it. For
 cohort 1927 in January 1984, with invented PIA and unreduced rate $1,000,
 G now pays $715.00 ($715 whole dollars); in 1987 the row is refused and
 keeps its weight. `test_historical_dwb_under_60_takes_the_specific_fixed_rate`
@@ -2315,7 +2476,7 @@ both role and record-kind arguments. The table follows 202(b)-(h):
 | --- | --- | --- |
 | Spouse, spouse with a child in care, divorced spouse | Retirement, disability | Neither alternate basis nor parent count |
 | Child | Retirement, disability, survivor | Neither alternate basis nor parent count |
-| Widow(er), surviving divorced spouse, disabled widow(er) | Survivor | Optional basis at least the death PIA, under 202(e)/(f)(2)(B)-(C) |
+| Widow(er), surviving divorced spouse, and a disabled one of either | Survivor | Optional basis at least the death PIA, under 202(e)/(f)(2)(B)-(C) |
 | Mother/father | Survivor | Neither alternate basis nor parent count |
 | Parent | Survivor | Optional count one or two, under 202(h)(2), RS 00209.015 |
 
@@ -3324,7 +3485,7 @@ row and weight in the denominators.
 | Gaps in the operational procedure | `us:oasdi-saving-clause-procedure-gaps` | Refused | Sources silent |
 | Zero reached only after auxiliary age reduction | `us:oasdi-dual-entitlement-zero-after-age-reduction` | Keep the age reduction in PTAP, redistribute only the dual-entitlement amount: children $114.50 each, was refused | 20 CFR 404.403(a)(5), 404.407(a); GN .060 B.2; P3 |
 | Circular parent count | `us:oasdi-parent-entitlement-count-interval` | The set satisfying 402(h)(1)(D) for both parents, at the unrounded percentages: other parent $825, was refused; two parents in the band stay refused | P1 |
-| DWB from January 1984, pre-1978-capable cohorts | `us:oasdi-dwb-1984-pre-1978-history` | Under 60: .715 of the unreduced WIB ($715, was refused); from 60: refused | Specific over general |
+| DWB from January 1984, pre-1978-capable cohorts | `us:oasdi-dwb-1984-pre-1978-history` | Under 60: .715 of the unreduced WIB ($715, was refused); from 60: refused, unless the declared months settle it | Specific over general |
 | Historical dual entitlement | `us:oasdi-dual-entitlement-pre-1978-history` | Refused | Sources silent |
 | Exact fractions or float reuse | `us:oasdi-reduction-exact-fractions` | Exact fractions | Not a conflict (Act and RS 00615.005B agree) |
 | Disability-maximum rounding | `us:oasdi-disability-family-maximum-rounding` | Floor to the dime (contrary blind view recorded) | P1's gap-filling clause; the agency's published reading |

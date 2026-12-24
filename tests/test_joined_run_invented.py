@@ -1281,6 +1281,152 @@ def test_a_refused_december_leaves_open_what_is_protected(monkeypatch, born):
     assert reasons()[0] == ["", *["savings_clause_membership_change"] * 3]
 
 
+def two_linked_workers(monkeypatch, changes=()):
+    """Workers 1 and 3 are married to each other up to December 2026.
+
+    Before, each was married to somebody without a record, 2 and 4, for 35
+    years. A child of each couple, 5 and 6, was born just before the divorce.
+    When 6 dies in November 2026 and 5 in December, first the record of 3 and
+    then that of 1 is refused, because a divorced spouse's care of a child
+    has ended. In January 2 and 4 marry. Child 7 has worker 1 alone.
+
+    Both workers' 1,892.80 at 62 becomes 1,930.60 and then 1,969.20, and the
+    family maximum of 3,444.00 becomes 3,512.80 and 3,583.00. In November it
+    leaves 1,582.20 to 5 and 7, who would get 965.30 each.
+    """
+    people = {n: claims(744) for n in (1, 2, 3, 4)} | {
+        5: ((2025, 4), "male", (1, 2), (2026, 12), None, None),
+        6: ((2025, 4), "male", (3, 4), (2026, 11), None, None),
+        7: ((2015, 6), "male", (1, None), None, None, None),
+    }
+    links = [
+        (1, 2, (1990, 1), (2025, 5), "divorce"),
+        (3, 4, (1990, 1), (2025, 5), "divorce"),
+        (1, 3, (2025, 6), (2026, 12), "divorce"),
+        (2, 4, (2027, 1), None, ""),
+    ]
+    pay_of_both = dict.fromkeys((1, 3), (1985, 2024, 1.0, 0.0))
+    return small_book(monkeypatch, people | dict(changes), links, pay_of_both)
+
+
+def reasons_by_month(priced):
+    """The reason of each group, by month."""
+    found = {}
+    for row in priced.outcomes.itertuples():
+        found.setdefault(month_text(row.month), {})[row.group] = row.reason
+    return found
+
+
+CARE_ENDED = "divorced_spouse_care_history"
+
+
+@pytest.mark.parametrize("law", LAWS)
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {},
+        # Child 7 dies in January, and another one is born.
+        {
+            7: ((2015, 6), "male", (1, None), (2027, 1), None, None),
+            8: ((2027, 1), "male", (1, None), None, None, None),
+        },
+    ],
+)
+def test_a_refused_november_can_hide_a_cut(monkeypatch, changes, law):
+    """November is refused for the record of 3, which is linked with 1's.
+
+    So nobody sees that the maximum cut the benefits on the record of 1. In
+    December that record is refused itself, just as benefits rise, and what
+    403(a)(5) protects from then on stays open. Worker 3 is alone in January,
+    and 70 percent of 1,969.20 are 1,378.40.
+    """
+    book = two_linked_workers(monkeypatch, changes)
+    november, january = month(2026, 11), month(2027, 1)
+    for first in (january, november):
+        priced = pay(book, law, first, january)
+        account(priced, book, law, first, january)
+        found = reasons_by_month(priced)
+        assert found["2027-01"] == {1: "savings_clause_history_unknown", 3: ""}
+        assert months_of(priced, 1)["2027-01"] == "refused"
+        assert months_of(priced, 3)["2027-01"] == {3: 1378}
+    assert found["2026-11"] == {1: CARE_ENDED}
+    assert found["2026-12"] == {1: CARE_ENDED, 3: CARE_ENDED}
+
+
+def test_a_hidden_cut_on_the_second_record(monkeypatch):
+    """Here the workers stay married, and the cut is on the record of 3.
+
+    November is refused for the record of 1, whose child 5 dies, and December
+    for that of 3, whose child 6 does. The maximum had cut 6 and 7. Child 7
+    turns 18 in March 2027: up to then the household is refused, and from then
+    on nobody is left whose benefit a protected total could raise.
+    """
+    dead = claims(744, (2027, 1))
+    book = small_book(
+        monkeypatch,
+        {
+            1: claims(744),
+            2: dead,
+            3: ((1962, 8), *dead[1:3], None, None, 744),
+            4: dead,
+            5: ((2025, 4), "male", (1, 2), (2026, 11), None, None),
+            6: ((2025, 4), "male", (3, 4), (2026, 12), None, None),
+            7: ((2009, 3), "male", (3, None), None, None, None),
+        },
+        [
+            (1, 2, (1990, 1), (2025, 5), "divorce"),
+            (3, 4, (1990, 1), (2025, 5), "divorce"),
+            (1, 3, (2025, 6), None, ""),
+        ],
+        {1: (1985, 2024, 1.0, 0.0), 3: (1985, 2024, 0.6, 0.0)},
+    )
+    span = month(2026, 11), month(2027, 3)
+    priced = pay(book, "today", *span)
+    account(priced, book, "today", *span)
+    open_ = "savings_clause_history_unknown"
+    assert reasons_by_month(priced) == {
+        "2026-11": {1: CARE_ENDED},
+        "2026-12": {1: CARE_ENDED},
+        "2027-01": {1: open_},
+        "2027-02": {1: open_},
+        "2027-03": {1: ""},
+    }
+
+
+def test_what_is_protected_stays_open_after_the_next_increase(monkeypatch):
+    """Child 7 stays on the record of 1, and benefits rise in December 2027."""
+    book = two_linked_workers(monkeypatch)
+    span = month(2027, 1), month(2028, 2)
+    reasons = reasons_by_month(pay(book, "today", *span))
+    assert len(reasons) == 14
+    for when, found in reasons.items():
+        assert found[1] == "savings_clause_history_unknown", when
+
+
+@pytest.mark.parametrize("law", LAWS)
+def test_a_december_that_is_worked_out_settles_november(monkeypatch, law):
+    """The same people, but child 5 lives on.
+
+    November is refused for the record of 3 as before. December is worked out
+    for the record of 1, whose members are the same: the maximum leaves
+    1,613.80 to the two children, 806.90 each. The payment rules have seen
+    both months, and the later ones are paid.
+    """
+    lives_on = {5: ((2025, 4), "male", (1, 2), None, None, None)}
+    book = two_linked_workers(monkeypatch, lives_on)
+    span = month(2026, 11), month(2027, 1)
+    priced = pay(book, law, *span)
+    account(priced, book, law, *span)
+    assert reasons_by_month(priced) == {
+        "2026-11": {1: CARE_ENDED},
+        "2026-12": {1: "", 3: CARE_ENDED},
+        "2027-01": {1: "", 3: ""},
+    }
+    for person, dollars in ((1, 1378), (5, 806), (7, 806)):
+        his = months_of(priced, person)
+        assert his["2026-12"] == his["2027-01"] == {1: dollars}
+
+
 def test_everybody_leaves_a_record_as_benefits_rise(monkeypatch):
     """A widow and a child share the maximum up to November 2025.
 
@@ -1492,7 +1638,10 @@ def every_history(monkeypatch, law, born, widow, states, divorces):
                 found, start = answer(place), place.start
                 if right == "paid" and isinstance(found, int):
                     right = found
-                if found != right or (state == REDUCED and start != months):
+                if state == CARE:
+                    # Not reduced now, whatever the other months were.
+                    months = 0, months[1]
+                if found != right or start != months:
                     wrong.append(
                         f"{(*so_far, state)}, divorce {divorce}, age {age}:"
                         f" {start} pays {found}, not {months} and {right}"
@@ -2316,13 +2465,24 @@ def test_a_month_with_a_small_child(
         }
 
 
-def test_only_what_is_priced_is_asked_about_small_children(monkeypatch):
-    """The award of March 2027 stops no run that ends in February."""
+def test_each_award_so_far_is_asked_about_small_children(monkeypatch):
+    """The award of March 2027 stops no run that ends in February.
+
+    An award of 2024 does, though the worker and the child are dead by 2025
+    and nobody is left to be paid. He had no pay in 2022.
+    """
     child = {2: ((2025, 1), "female", (1, None), None, None, None)}
     book, now = one_worker(monkeypatch, YOUNG, IN_2025, child), month(2027, 2)
     assert pay(book, first=now, last=now).paid.empty
     with pytest.raises(ValueError, match="person 1 had no pay in 2025"):
         pay(book, first=now, last=now + 1)
+    him = (1998, 1), "male", None, (2024, 8), (2024, 3), None
+    child = {2: ((2022, 1), "female", (1, None), (2023, 2), None, None)}
+    book = one_worker(monkeypatch, him, {2022: 0.0}, child)
+    with pytest.raises(ValueError, match="person 1 had no pay in 2022"):
+        pay(book, first=WHOLE[0], last=WHOLE[0])
+    book = one_worker(monkeypatch, him, {2022: 1.0}, child)
+    assert not pay(book, first=WHOLE[0], last=WHOLE[0]).calls
 
 
 def credit(eligible):
@@ -2444,8 +2604,12 @@ def test_readme_names_the_departures_and_the_refused_books():
         assert word in refused, word
     for words in (
         "also if they were changed after the book was built",
-        "the records that it prices in the months asked for",
+        "award that has begun by the end of the months asked for",
+        "also if nobody is left to be paid on that record",
         "also where the parent's record could never have paid",
+        "each of its records counts as cut, so it refuses more than it must",
+        "if a benefit was reduced for age and they had seen the family change",
+        "A worker who is alone on the record goes on being paid",
     ):
         assert words in refused, words
     assert "a reason in words" in text

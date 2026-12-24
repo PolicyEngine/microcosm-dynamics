@@ -223,6 +223,7 @@ def compute_configuration(case: Configuration):
             g.Role.WIDOW,
             g.Role.SURVIVING_DIVORCED_SPOUSE,
             g.Role.DISABLED_WIDOW,
+            g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE,
             g.Role.DIVORCED_SPOUSE,
         ):
             fields["child_in_care"] = (
@@ -963,7 +964,7 @@ def build_report(registry_path: Path = DEFAULT_REGISTRY) -> dict:
                     "own_rib_credit_months": 12,
                 },
                 "birth_band": "1946 for the focal beneficiary and own RIB; widow reduction period 72 months. The living worker is unreduced, without credits; IEDS worker records have no worker payment.",
-                "child_in_care": "Every widow(er), surviving divorced spouse, disabled widow(er) and divorced spouse receives the selected care input. None is unknown; False attests no care; entitled_child names the first child role on this record, or an absent-child sentinel if no child is present. Divorced spouses explicitly attest no entitled child in care at first entitlement. Unknown current care may refuse; naming an absent or non-entitled child is invalid. All three flag cells remain in the denominator even when the flag does not affect a role.",
+                "child_in_care": "Every widow(er), surviving divorced spouse, disabled widow(er), disabled surviving divorced spouse and divorced spouse receives the selected care input. None is unknown; False attests no care; entitled_child names the first child role on this record, or an absent-child sentinel if no child is present. Divorced spouses explicitly attest no entitled child in care at first entitlement. Unknown current care may refuse; naming an absent or non-entitled child is invalid. All three flag cells remain in the denominator even when the flag does not affect a role.",
                 "snapshot_scope": "Standalone snapshots explicitly attest no protected May 1978 widow-DRC history unless the named condition is declared; monthly paths require SavingsClauseGuard. Refusal witnesses for unknown history, guarded histories and multiple records are counted separately.",
             },
             "denominator": denominator,
