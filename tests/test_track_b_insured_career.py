@@ -403,6 +403,12 @@ def test_a_year_that_stays_unknown_keeps_its_rows_origin():
     assert coverage.origins[2020] is YearOrigin.PROJECTED
 
 
+def test_a_year_without_a_row_is_unknown_in_each_period():
+    person = _person(date(1970, 2, 2))
+    coverage = coverage_years(person, [], date(2030, 1, 1))
+    assert coverage.unknown == dict.fromkeys(range(1970, 2031), "no_row")
+
+
 def test_zero_years_before_entry():
     assert [r.year for r in zero_years(2000, 2000, "z")] == [2000]
     # A newborn, or anybody whose rows start at birth, has none to fill.
