@@ -383,6 +383,8 @@ def test_drawn_files_keep_their_weights_and_couples(tmp_path):
         for margin in _MARGINS:
             cells = report[report["margin"] == margin]
             assert cells["file_people"].sum() == len(rows)
+        coverage = link_coverage(start).groupby("tie")["people"].sum()
+        assert coverage.tolist() == [len(roster)] * 3
         home = roster.set_index("person_id")["household_id"]
         for name in _LINKS:
             links = _links(roster, name)
@@ -750,6 +752,8 @@ def test_a_person_without_weight_counts_too(ten):
     roster.loc[0, "sex"] = "female"
     with pytest.raises(StartNotReproduced, match="sex"):
         check_reproduction(acs, replace(start, roster=roster))
+    coverage = link_coverage(start)
+    assert coverage.groupby("tie")["people"].sum().tolist() == [10] * 3
 
 
 def test_a_tiny_weight_change_is_not_tolerated(ten):
