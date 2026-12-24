@@ -13,12 +13,15 @@ and structure. It can't tell whether a sentence is invented or gives an
 answer away. Household numbers hide the order the rows were written in
 and the result each should have, and nothing more: someone who knows
 SSA's published examples could recognise some rows by their old benefit
-rates. A row whose facts begin with "Suppose" states a premise, and its
-answer tests only the arithmetic that follows.
+rates, and in this set seven pairs of rates show a row's group. A row
+whose facts begin with "Suppose" states a premise, and its answer tests
+only the arithmetic that follows.
 
-Where a second reader's answer differed, ``second_reading`` keeps that
-answer beside ours, with what settled the difference. The reader checks
-that record's form. It isn't part of an ``Example``.
+Two readers in turn answered every household from the facts and the law
+alone. Where an answer differed from ours, ``first_blind_reading`` or
+``second_blind_reading`` keeps it beside ours, with what settled the
+difference. The reader checks each record's form. Neither is part of an
+``Example``.
 
 Each row's ``runner`` entry says how the household is described to
 ``SSIRunner``. Choosing that description can take a reading of the law
@@ -109,10 +112,10 @@ _PERSON_DEFAULTED = frozenset(
 _ANSWER_REQUIRED = frozenset(
     {"id", "key", "group", "configuration", "clauses", "steps", "answers"}
 )
-_ANSWER_OPTIONAL = frozenset(
-    {"refusal", "missing_fact", "runner", "note", "second_reading"}
-)
-# A second reader's answer where the question had none.
+_ANSWER_OPTIONAL = frozenset({"refusal", "missing_fact", "runner", "note"})
+# The answers of two readers who saw only the facts and the law.
+BLIND_READINGS = ("first_blind_reading", "second_blind_reading")
+# A blind reader's answer where the question had none.
 NOT_SETTLED = "not settled"
 _ACCOUNT_AMOUNTS = ("balance", "withdrawal_penalty", "taxes")
 _ACCOUNT_FACTS = (
@@ -175,7 +178,12 @@ def _require(condition: Any, message: str) -> None:
 
 
 def _is_text(value: Any) -> bool:
-    return isinstance(value, str) and bool(value.strip())
+    """Words, with no stray space that would hide a repeated value."""
+    return (
+        isinstance(value, str)
+        and bool(value)
+        and value == " ".join(value.split())
+    )
 
 
 def _is_count(value: Any) -> bool:
@@ -190,6 +198,7 @@ def _check_words(raw: Any, where: str) -> None:
     """Every name in the object is described by a string of words."""
     _require(isinstance(raw, dict), f"{where}: expected an object")
     for name, value in raw.items():
+        _require(_is_text(name), f"{where}: {name!r} isn't a name")
         _require(_is_text(value), f"{where}: {name} needs words")
 
 
@@ -309,7 +318,10 @@ def evaluate(
             return _FUNCTIONS[node.func.id](number(arg) for arg in node.args)
         raise ExampleError(f"{expression}: only arithmetic is allowed")
 
-    _require(_is_text(expression), "A step needs an expression")
+    _require(
+        isinstance(expression, str) and expression.strip(),
+        "A step needs an expression",
+    )
     _require(
         _EXPRESSION.fullmatch(expression),
         f"{expression}: only arithmetic is allowed",
@@ -529,6 +541,7 @@ def _read_refusals(raw: Any) -> dict[str, ExpectedRefusal]:
     refusals = {}
     for name, item in raw.items():
         where = f"refusal {name}"
+        _require(_is_text(name), f"{where}: needs a name")
         _keys(
             item,
             ("condition", "inputs", "detail", "in_runner", "stops"),
@@ -540,9 +553,11 @@ def _read_refusals(raw: Any) -> dict[str, ExpectedRefusal]:
             and _is_text(item["detail"])
             and _is_text(item["stops"])
             and _is_list_of(item["inputs"], _is_text)
+            and item["inputs"]
             and isinstance(item["in_runner"], bool),
             f"{where}: condition, inputs, detail and in_runner are needed",
         )
+        _unique(item["inputs"], f"input in {where}")
         refusals[name] = ExpectedRefusal(
             name,
             item["condition"],
@@ -668,16 +683,16 @@ def _read_answers(
     return tuple(answers)
 
 
-def _read_second_reading(
+def _read_blind_reading(
     raw: Any, facts: Mapping, answers: Iterable[Answer], where: str
 ) -> None:
     """Check the record of a reader who answered otherwise.
 
     It holds that reader's answers, what the difference was, and the
     clause or the changed fact that settled it. A question may have been
-    reworded since, so its months needn't match one the row asks now.
+    reworded since, so its months needn't match one the row asks now, but
+    then the record has to say what changed.
     """
-    where = f"{where} second reading"
     _keys(raw, ("answers", "difference"), ("clause", "changed_fact"), where)
     _require(
         "clause" in raw or "changed_fact" in raw,
@@ -692,7 +707,7 @@ def _read_second_reading(
         isinstance(raw["answers"], list) and raw["answers"],
         f"{where}: no answers",
     )
-    asked = {item[:2] for item in map(_question, facts["asked"])}
+    asked = set(map(_question, facts["asked"]))
     ours = {
         (item.person, item.quantity, item.months): item.value
         for item in answers
@@ -704,8 +719,12 @@ def _read_second_reading(
             f"{where}: a question needs words",
         )
         _require(
-            _question(item)[:2] in asked,
+            _question(item)[:2] in {question[:2] for question in asked},
             f"{where}: answers a question the row doesn't ask",
+        )
+        _require(
+            _question(item) in asked or "changed_fact" in raw,
+            f"{where}: what changed the question?",
         )
         value = item["answer"]
         if value != NOT_SETTLED:
@@ -730,6 +749,7 @@ def _read_example(
         _is_list_of(raw["clauses"], _is_text) and raw["clauses"],
         f"{where}: no clause",
     )
+    _unique(raw["clauses"], f"clause in {where}")
     group = raw["group"]
     _require(raw["key"][0] == group, f"{where}: key and group differ")
     expects = {name for name in ("refusal", "missing_fact") if name in raw}
@@ -771,8 +791,9 @@ def _read_example(
         names[name] = Fraction(amount)
     results = check_steps(raw["steps"], names, where)
     answers = _read_answers(raw["answers"], facts, results, where)
-    if "second_reading" in raw:
-        _read_second_reading(raw["second_reading"], facts, answers, where)
+    for name in BLIND_READINGS:
+        if name in raw:
+            _read_blind_reading(raw[name], facts, answers, f"{where} {name}")
     return Example(
         example_id=raw["id"],
         key=raw["key"],
@@ -830,7 +851,12 @@ def match_examples(facts_raw: Any, answers_raw: Any) -> ExampleSet:
     _require(isinstance(rows, list), "answers: no rows")
     for row in rows:
         where = row.get("id") if isinstance(row, dict) else None
-        _keys(row, _ANSWER_REQUIRED, _ANSWER_OPTIONAL, f"answer {where}")
+        _keys(
+            row,
+            _ANSWER_REQUIRED,
+            {*_ANSWER_OPTIONAL, *BLIND_READINGS},
+            f"answer {where}",
+        )
         for name in (
             "id",
             "key",

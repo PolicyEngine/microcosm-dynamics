@@ -3,9 +3,9 @@
     "The law's answers for the invented households in worked_example_facts.json, with the clause and the arithmetic. Anyone answering those households independently must not see this file.",
     "Amounts are exact: a decimal, or a fraction such as 994/3. A step may use the rates and published amounts of its household, the named amounts below, and the steps before it.",
     "SSA's printed figure is kept only where it differs from the exact answer.",
-    "Groups: A, based on SSA's printed examples, and B, invented, should give a number. C is accepted today and should be refused. D, based on the examples of SSA or its regulations, and E, invented, are refused today. F needs a fact that no input holds. The rates of an earlier year can show that a household is in A or D.",
+    "Groups: A, based on SSA's printed examples, and B, invented, should give a number. C is accepted today and should be refused. D, based on the examples of SSA or its regulations, and E, invented, are refused today. F needs a fact that no input holds. In this set, seven pairs of rates show the group: 512/769, 545/817, 579/869 and 674/1011 appear only in A, and 314/472, 336/504 and 422/633 only in D.",
     "A row whose facts begin with 'Suppose' tests only the arithmetic that follows from its premise.",
-    "A second reader answered every household from the facts and the law, without seeing this file. Where that reader's answer differed, or the reader found the question not settled, second_reading keeps the reader's answer, the difference, and the clause or the changed fact that settled it. The reader worked from the facts as they stood before that change.",
+    "Two blind readings were made, one after the other. In each, a reader answered every household from the facts and the law, without seeing this file. Where that reader's answer differed, or the reader found the question not settled, first_blind_reading or second_blind_reading keeps the reader's answer, the difference, and the clause or the changed fact that settled it. Each reader worked from the facts as they stood before that change.",
     "A note says what the runner entry leaves out, adds or settles.",
     "A runner entry gives each person's inputs where they differ from the runner defaults. Income and shelter values are monthly there. Balances are not."
   ],
@@ -577,8 +577,8 @@
           ]
         ]
       },
-      "note": "The regulation still speaks of the opposite sex. SSA's manual applies the same test to same-sex couples, so the facts leave their sexes out. The runner's record gives them one marital unit and two tax units, because they aren't legally married.",
-      "second_reading": {
+      "note": "The facts give their sexes because the statute and the regulation speak of the opposite sex. SSA's manual covers same-sex couples too, so all three agree on this pair. The runner's record gives them one marital unit and two tax units, because they aren't legally married.",
+      "first_blind_reading": {
         "answers": [
           {
             "person": "p1",
@@ -596,6 +596,25 @@
         "difference": "The reader left open whether the two are a couple, because their sexes and kinship weren't given: 315.50 each if they are, 294 and 674 if they aren't.",
         "clause": "POMS SI 00501.152 A: the test of presenting as married also covers same-sex couples.",
         "changed_fact": "The facts now say that the two aren't related."
+      },
+      "second_blind_reading": {
+        "answers": [
+          {
+            "person": "p1",
+            "quantity": "federal_benefit",
+            "months": "every month",
+            "answer": "not settled"
+          },
+          {
+            "person": "p2",
+            "quantity": "federal_benefit",
+            "months": "every month",
+            "answer": "not settled"
+          }
+        ],
+        "difference": "The reader left open whether the two are a couple, because their sexes weren't given. The statute and the regulation speak of the opposite sex, and the manual covers any couple: 315.50 each as a couple, 294 and 674 if they aren't one.",
+        "clause": "20 CFR 416.1806(a)(3)",
+        "changed_fact": "The facts now say that p1 is a man and p2 is a woman."
       }
     },
     {
@@ -604,6 +623,8 @@
       "group": "B",
       "configuration": "One spouse in a facility",
       "clauses": [
+        "42 U.S.C. 1382(a)(2)(A)",
+        "42 U.S.C. 1382c(b)",
         "20 CFR 416.1147(d)(1)",
         "20 CFR 416.414(b)(3)"
       ],
@@ -761,6 +782,7 @@
       "configuration": "Student",
       "clauses": [
         "POMS SI 00820.510",
+        "20 CFR 416.1111(a)",
         "20 CFR 416.1112(c)(3)",
         "20 CFR 416.1861"
       ],
@@ -1238,7 +1260,7 @@
           ]
         ]
       },
-      "note": "The runner's record holds the status and the count of work quarters. It has no input for the date of entry, on which the five-year bar turns, or for how the quarters were earned."
+      "note": "The runner's record holds the status and the count of work quarters. It has no input for the date of entry, on which the five-year bar turns, how the quarters were earned, military service in the family or SSI receipt in August 1996."
     },
     {
       "id": "household-016",
@@ -1398,7 +1420,7 @@
           ]
         ]
       },
-      "note": "The runner's record holds the status but not the date of admission, which decides the answer."
+      "note": "The runner's record holds the status but not the date of admission, which decides the answer. It has no input for military service in the family or SSI receipt in August 1996."
     },
     {
       "id": "household-019",
@@ -1621,7 +1643,7 @@
           ]
         ]
       },
-      "note": "The runner's record holds the amount of p2's pension. It has no input for the need test, which is why the pension isn't deemed."
+      "note": "The runner's record holds the amount of p2's pension. It has no input for the need test, which is why the pension isn't deemed. It also takes none of the 850 to be a dependent's portion for p1, and has no input for one."
     },
     {
       "id": "household-023",
@@ -1910,7 +1932,8 @@
       "clauses": [
         "20 CFR 416.414(a)",
         "20 CFR 416.1103(a)(1)",
-        "20 CFR 416.1103(a)(2)"
+        "20 CFR 416.1103(a)(2)",
+        "POMS SI 00520.011 C.1"
       ],
       "steps": [
         {
@@ -1956,8 +1979,8 @@
           ]
         ]
       },
-      "note": "The runner's record says that Medicaid doesn't pay most of the cost. It has no input for the exact share or for the charity's payment.",
-      "second_reading": {
+      "note": "The runner's record says that Medicaid doesn't pay most of the cost. It has no input for the exact share or for the charity's payment. The texts differ on the share. 20 CFR 416.414(a) and SI 00520.011 C.1 ask for more than 50 percent, and this answer follows them. The statute, 42 U.S.C. 1382(e)(1)(B), names no share, and both blind readers followed it to 30.",
+      "first_blind_reading": {
         "answers": [
           {
             "person": "p1",
@@ -1969,6 +1992,18 @@
         "difference": "The reader followed the statute, which names no share, over the regulation, which asks for more than 50 percent.",
         "clause": "20 CFR 416.414(a)",
         "changed_fact": "A charity now pays the other half. Before, the nursing home wrote it off, which left Medicaid as the only payer."
+      },
+      "second_blind_reading": {
+        "answers": [
+          {
+            "person": "p1",
+            "quantity": "federal_benefit",
+            "months": "every month",
+            "answer": "30"
+          }
+        ],
+        "difference": "The reader followed the statute, which names no share, over the regulation, which asks for more than 50 percent. The reader noted that the regulation gives 994.",
+        "clause": "20 CFR 416.414(a) and POMS SI 00520.011 C.1 ask for more than 50 percent, and our answer follows them. 42 U.S.C. 1382(e)(1)(B) can also be read the reader's way. The facts didn't change."
       }
     },
     {
@@ -2363,7 +2398,7 @@
         ]
       },
       "note": "The runner's record flags the food for the whole year. It has no input for its value or for a rule that changes within the year.",
-      "second_reading": {
+      "first_blind_reading": {
         "answers": [
           {
             "person": "p1",
@@ -2424,7 +2459,7 @@
           ]
         ]
       },
-      "note": "The runner's record holds the status and the count of work quarters. It has no input for the date, the length of the parole or citizenship, any of which could bring in an exception."
+      "note": "The runner's record holds parole of at least one year and the count of work quarters. It has no input for the dates, the country of citizenship, military service in the family or SSI receipt in August 1996."
     },
     {
       "id": "household-035",
@@ -2653,9 +2688,12 @@
       "configuration": "Irregular income",
       "clauses": [
         "POMS SI 00810.410 F.1",
+        "POMS SI 01120.220 C.2.a",
+        "POMS SI 01120.220 D",
         "20 CFR 416.1103(f)",
         "20 CFR 416.1124(a)",
-        "20 CFR 416.1124(c)(6)"
+        "20 CFR 416.1124(c)(6)",
+        "20 CFR 416.1124(c)(22)"
       ],
       "steps": [
         {
@@ -2675,7 +2713,7 @@
         }
       ],
       "missing_fact": "How often income comes",
-      "second_reading": {
+      "first_blind_reading": {
         "answers": [
           {
             "person": "p1",
@@ -2685,7 +2723,7 @@
           }
         ],
         "difference": "The reader left the answer open: 40 if the interest is first excluded as interest on a countable resource, 90 if it isn't, and 0 if the tickets are personal effects.",
-        "clause": "20 CFR 416.1124(a) applies the exclusions in the order listed, and (c)(6) comes before (c)(22). POMS SI 00810.410 F.1 counts tickets that can be sold.",
+        "clause": "20 CFR 416.1124(a) applies the exclusions in the order listed, and (c)(6) comes before (c)(22). POMS SI 00810.410 H.1 applies the exclusion only to income that no other exclusion covers, which gives 40. Example F.1 in the same section has these receipts and prints 90, and it counts the tickets.",
         "changed_fact": "The facts now give the amount lent and say that p1 held the loan until July."
       }
     },
@@ -3050,7 +3088,7 @@
           ]
         ]
       },
-      "note": "The runner's record holds the status but not the date of admission, which decides the answer."
+      "note": "The runner's record holds the status but not the date of admission, which decides the answer. It has no input for military service in the family or SSI receipt in August 1996."
     },
     {
       "id": "household-046",
@@ -3204,7 +3242,7 @@
           ]
         ]
       },
-      "note": "The runner's record holds the status and the count of work quarters. It has no input for the date, how the quarters were earned, or military service."
+      "note": "The runner's record holds the status and the count of work quarters. It has no input for the date, how the quarters were earned, military service in the family or SSI receipt in August 1996."
     },
     {
       "id": "household-049",
@@ -3525,7 +3563,7 @@
           ]
         ]
       },
-      "note": "The runner's record sets the shelter input for one spouse only, on purpose."
+      "note": "The runner's record sets the shelter input for one spouse only, on purpose. It has no input for the rent of 900 or for the son who pays it."
     },
     {
       "id": "household-054",
@@ -3678,7 +3716,7 @@
         ]
       },
       "note": "The year is 2023 on purpose. Since 30 September 2024 it takes only one other member on a listed payment to make a public assistance household, and a spouse on SSI may be that member. Two newer sections of SSA's manual, SI 00835.130 G.1.b and SI 01415.059 B, then point to no one-third reduction. 20 CFR 416.1147 and the older SI 00835.200 A.1 still state one for a couple. No SSA text we found reconciles them. The runner's record puts both spouses in another person's household, with shelter and all meals from there. It has no input for the host.",
-      "second_reading": {
+      "first_blind_reading": {
         "answers": [
           {
             "person": "p1",
@@ -3888,7 +3926,7 @@
       "steps": [
         {
           "name": "within",
-          "says": "The sponsor's income still counts for the sponsored person, so there is an allocation",
+          "says": "The sponsored person is still subject to sponsor deeming, so there is an allocation, even if nothing is deemed",
           "expression": "2026 - 2024 < sponsor_years",
           "value": true
         },
@@ -3988,7 +4026,7 @@
         ]
       },
       "note": "The runner's record can't hold the person whose stay the parent sponsors, so the allocation for that person has no input.",
-      "second_reading": {
+      "first_blind_reading": {
         "answers": [
           {
             "person": "p1",
@@ -4003,8 +4041,8 @@
             "answer": "not settled"
           }
         ],
-        "difference": "The reader left open whether the sponsor's income is deemed to the sponsored person: 306.50 each if it is, 201 each if it isn't.",
-        "clause": "20 CFR 416.1165(c) gives the allocation only for a person who has income deemed from the sponsor.",
+        "difference": "The reader left open whether the sponsored person is subject to sponsor deeming, and so whether there is an allocation: 306.50 each with one, 201 each without.",
+        "clause": "20 CFR 416.1165(c) gives the allocation for people who 'have been sponsored by and have income deemed from' the parent. Those words don't say what happens when nothing is deemed. POMS SI 01320.500 B.3 gives the allocation even then.",
         "changed_fact": "The facts now give the affidavit, the admission date and the absence of any exception."
       }
     },
@@ -4157,7 +4195,7 @@
           ]
         ]
       },
-      "note": "The runner's record holds the status and the count of work quarters. It has no input for citizenship or the date."
+      "note": "The runner's record holds the status and the count of work quarters. It has no input for citizenship, the date, military service in the family or SSI receipt in August 1996."
     },
     {
       "id": "household-062",
@@ -4379,7 +4417,9 @@
       "clauses": [
         "POMS SI 01320.950 A.2",
         "POMS SI 01320.950 G.1",
-        "20 CFR 416.1166a"
+        "20 CFR 416.1160(d), Dependent",
+        "20 CFR 416.1166a",
+        "42 U.S.C. 1382j(b)(1)"
       ],
       "steps": [
         {
@@ -4412,7 +4452,7 @@
       ],
       "missing_fact": "Sponsor",
       "note": "The facts state as a premise that SSA's older sponsor rules apply, so this row tests only their arithmetic. It doesn't settle newer affidavits of support, where 8 U.S.C. 1631(a) attributes the sponsor's income and names no allowance.",
-      "second_reading": {
+      "first_blind_reading": {
         "answers": [
           {
             "person": "p1",
@@ -4424,6 +4464,19 @@
         "difference": "The reader reached 518 under the older sponsor rules, but left the answer open because the spouse might be a second sponsor and a newer affidavit has an exception for hardship. Either would give 967.",
         "clause": "POMS SI 01320.950 A.2.b gives a spouse who isn't a sponsor half of the individual rate.",
         "changed_fact": "The row now says openly that it supposes the older rules with no exception, and that the spouse isn't a sponsor."
+      },
+      "second_blind_reading": {
+        "answers": [
+          {
+            "person": "p1",
+            "quantity": "federal_benefit",
+            "months": "every month",
+            "answer": "not settled"
+          }
+        ],
+        "difference": "The reader left the answer open, because the facts didn't say whether the sponsor may claim the spouse as a dependent for tax: 518 if so, 34.50 if not.",
+        "clause": "42 U.S.C. 1382j(b)(1)(B) gives half of the individual rate for each dependent, and 20 CFR 416.1160(d) defines a dependent by federal income tax.",
+        "changed_fact": "The facts now say that the sponsor may claim the spouse, who has no income."
       }
     },
     {
@@ -4444,10 +4497,10 @@
           "value": "300"
         },
         {
-          "name": "sharing",
-          "says": "The payment is within the tolerance of the share",
-          "expression": "share - 200 <= sharing_tolerance",
-          "value": false
+          "name": "short",
+          "says": "The payment misses the share by more than SSA's tolerance",
+          "expression": "share - 200 > sharing_tolerance",
+          "value": true
         },
         {
           "name": "reduction",
@@ -4494,8 +4547,8 @@
           ]
         ]
       },
-      "note": "SI 00835.160 was written when food counted. Only its 20 dollar tolerance is used here. The share follows 416.1133(c), which counts shelter alone. The runner's record puts p1 in another person's household, with shelter and all meals from there. It has no input for the costs or the payment.",
-      "second_reading": {
+      "note": "SI 00835.160 was written when food counted. Only its 20 dollar tolerance is used here, and the shortfall is 100, so the answer is the same without it. The share follows 416.1133(c), which counts shelter alone. The runner's record puts p1 in another person's household, with shelter and all meals from there. It has no input for the costs or the payment.",
+      "first_blind_reading": {
         "answers": [
           {
             "person": "p1",
@@ -4805,6 +4858,7 @@
       "configuration": "Change within the year",
       "clauses": [
         "42 U.S.C. 1382(c)(1)",
+        "20 CFR 416.1111(a)",
         "20 CFR 416.1112(c)"
       ],
       "steps": [
@@ -5111,6 +5165,8 @@
       "group": "C",
       "configuration": "One spouse in a facility, joint income too high",
       "clauses": [
+        "42 U.S.C. 1382(a)(2)(A)",
+        "42 U.S.C. 1382c(b)",
         "POMS SI 02005.050 B.3"
       ],
       "steps": [
@@ -5190,6 +5246,8 @@
       "group": "B",
       "configuration": "One spouse in a facility",
       "clauses": [
+        "42 U.S.C. 1382(a)(2)(A)",
+        "42 U.S.C. 1382c(b)",
         "POMS SI 02005.050 B.3",
         "20 CFR 416.414(b)(3)"
       ],
@@ -5638,7 +5696,9 @@
       "clauses": [
         "20 CFR 416.1112(c)(6)",
         "20 CFR 416.1112(c)(7)",
-        "20 CFR 416.976(c)(6)(iii)(B)"
+        "20 CFR 416.976(b)",
+        "20 CFR 416.976(c)(6)(iii)(B)",
+        "20 CFR 416.976(d)(2)"
       ],
       "steps": [
         {
@@ -5664,7 +5724,7 @@
         }
       ],
       "missing_fact": "Work expenses",
-      "second_reading": {
+      "first_blind_reading": {
         "answers": [
           {
             "person": "p1",
@@ -6242,7 +6302,7 @@
           ]
         ]
       },
-      "note": "The runner's record holds the status and the count of work quarters. It has no input for the date, a spouse's or parent's quarters, or military service."
+      "note": "The runner's record holds the status and the count of work quarters. It has no input for the date, a spouse's or parent's quarters, military service in the family or SSI receipt in August 1996."
     },
     {
       "id": "household-094",
@@ -6415,6 +6475,8 @@
       "group": "A",
       "configuration": "One spouse in a facility",
       "clauses": [
+        "42 U.S.C. 1382(a)(2)(A)",
+        "42 U.S.C. 1382c(b)",
         "POMS SI 02005.050 B.3",
         "POMS SI 02005.050 D.1, July",
         "20 CFR 416.414(b)(3)"
@@ -6536,8 +6598,11 @@
       "configuration": "Spouse barred by status",
       "clauses": [
         "20 CFR 416.1160(d)",
+        "20 CFR 416.1163(d)(1)",
         "20 CFR 416.1801(c)",
-        "POMS SI 00501.154 A.1"
+        "POMS SI 00501.154 A.1",
+        "8 U.S.C. 1611(a)",
+        "8 U.S.C. 1641(b)"
       ],
       "steps": [
         {
@@ -6594,7 +6659,7 @@
           ]
         ]
       },
-      "note": "The runner's record holds the status and the count of work quarters. It has no input for citizenship, the date or military service."
+      "note": "The runner's record holds the status and the count of work quarters. It has no input for citizenship, the date, military service in the family or SSI receipt in August 1996."
     },
     {
       "id": "household-099",
@@ -6929,7 +6994,7 @@
       "steps": [
         {
           "name": "within",
-          "says": "The sponsor's income still counts for the sponsored person, so there is an allocation",
+          "says": "The sponsored person is still subject to sponsor deeming, so there is an allocation, even if nothing is deemed",
           "expression": "2026 - 2024 < sponsor_years",
           "value": true
         },
@@ -7009,7 +7074,7 @@
         ]
       },
       "note": "The runner's record can't hold the person whose stay the spouse sponsors, so the allocation for that person has no input.",
-      "second_reading": {
+      "first_blind_reading": {
         "answers": [
           {
             "person": "p1",
@@ -7018,8 +7083,8 @@
             "answer": "not settled"
           }
         ],
-        "difference": "The reader left open whether the sponsor's income is deemed to the sponsored person: 256 if it is, 254 if it isn't.",
-        "clause": "20 CFR 416.1163(c) gives the allocation only for a person who has income deemed from the sponsor.",
+        "difference": "The reader left open whether the sponsored person is subject to sponsor deeming, and so whether there is an allocation: 256 with one, 254 without.",
+        "clause": "20 CFR 416.1163(c)(1) gives the allocation for a person 'who is sponsored by and who has income deemed from' the spouse. Those words don't say what happens when nothing is deemed. POMS SI 01320.400 B.2 gives the allocation even then.",
         "changed_fact": "The facts now give the affidavit, the admission date and the absence of any exception."
       }
     },
@@ -7296,7 +7361,7 @@
           ]
         ]
       },
-      "note": "The runner's record holds the status and the count of work quarters. It has no input for the date or for any exception."
+      "note": "The runner's record holds the status and the count of work quarters. It has no input for the date, military service in the family or SSI receipt in August 1996."
     },
     {
       "id": "household-110",
@@ -7305,8 +7370,7 @@
       "configuration": "Sharing costs",
       "clauses": [
         "20 CFR 416.1133",
-        "20 CFR 416.1132(c)(4)",
-        "POMS SI 00835.160 C.2"
+        "20 CFR 416.1132(c)(4)"
       ],
       "steps": [
         {
@@ -7317,8 +7381,8 @@
         },
         {
           "name": "sharing",
-          "says": "The payment is within the tolerance of the share",
-          "expression": "share - 285 <= sharing_tolerance",
+          "says": "The payment covers the share",
+          "expression": "300 >= share",
           "value": true
         },
         {
@@ -7358,8 +7422,8 @@
           ]
         ]
       },
-      "note": "SI 00835.160 was written when food counted. Only its 20 dollar tolerance is used here. The share follows 416.1133(c), which counts shelter alone. The runner's record puts p1 in p1's own household with no help with shelter, because p1 pays a share. It has no input for the costs or the payment.",
-      "second_reading": {
+      "note": "The share follows 416.1133(c), which counts shelter alone. The runner's record puts p1 in p1's own household with no help with shelter, because p1 pays the whole share. It has no input for the costs or the payment.",
+      "first_blind_reading": {
         "answers": [
           {
             "person": "p1",
@@ -7371,6 +7435,19 @@
         "difference": "The reader left the answer open, because the costs mixed housing with food and the facts didn't say who provided the meals.",
         "clause": "20 CFR 416.1133(c) counts shelter costs only.",
         "changed_fact": "The facts now give the housing costs alone, p1's payment toward them, and who provides the meals."
+      },
+      "second_blind_reading": {
+        "answers": [
+          {
+            "person": "p1",
+            "quantity": "federal_benefit",
+            "months": "every month",
+            "answer": "1988/3"
+          }
+        ],
+        "difference": "p1 then paid 285 toward a share of 300. The reader followed the regulation, which asks for the whole share, over the manual, which accepts a payment within 20 dollars of it.",
+        "clause": "20 CFR 416.1133(a)",
+        "changed_fact": "p1 now pays the whole share, 300."
       }
     },
     {
@@ -7530,7 +7607,7 @@
         ]
       },
       "note": "The year is 2023 on purpose. Since 30 September 2024 it takes only one other member on a listed payment to make a public assistance household, and a spouse on SSI may be that member. Two newer sections of SSA's manual, SI 00835.130 G.1.b and SI 01415.059 B, then point to no one-third reduction. 20 CFR 416.1147 and the older SI 00835.200 A.1 still state one for a couple. No SSA text we found reconciles them. The runner's record says that Medicaid pays most of the cost. It has no input for the share or for how long the stay lasts. It puts p2 in another person's household, with shelter and all meals from there, and has no input for the sister.",
-      "second_reading": {
+      "first_blind_reading": {
         "answers": [
           {
             "person": "p2",
@@ -7550,6 +7627,8 @@
       "group": "C",
       "configuration": "One spouse in a facility, shelter help at home",
       "clauses": [
+        "42 U.S.C. 1382(a)(2)(A)",
+        "42 U.S.C. 1382c(b)",
         "POMS SI 02005.050 B.3",
         "20 CFR 416.1147(d)(1)"
       ],

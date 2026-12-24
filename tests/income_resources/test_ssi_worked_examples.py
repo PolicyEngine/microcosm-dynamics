@@ -8,7 +8,9 @@ checker and the description handed to the runner.
 import ast
 import copy
 import json
+import math
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import replace
 from fractions import Fraction
@@ -21,6 +23,7 @@ from populace_dynamics.income_resources.ssi.records import RetirementAccount
 from populace_dynamics.income_resources.ssi.worked_examples import (
     ANSWERS_PATH,
     BALANCES,
+    BLIND_READINGS,
     FACTS_PATH,
     NOT_SETTLED,
     ExampleError,
@@ -29,6 +32,7 @@ from populace_dynamics.income_resources.ssi.worked_examples import (
     evaluate,
     load_examples,
     match_examples,
+    read_facts,
     read_strict_json,
 )
 
@@ -124,11 +128,36 @@ def leaks(facts):
     return found - INNOCENT
 
 
+# "1,988 / 3", "662 2/3" and "662 and 2/3", or else "662.67" and "1,200".
+FRACTION = re.compile(
+    r"(?:(\d[\d,]*)(?:\s+and\s+|[\s-]+))?(\d[\d,]*)\s*/\s*([1-9]\d*)"
+)
+DECIMAL = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+
+def spelled_out(character):
+    """A character such as "\N{VULGAR FRACTION TWO THIRDS}" as " 2/3"."""
+    if unicodedata.decomposition(character).startswith("<fraction>"):
+        character = " " + unicodedata.normalize("NFKC", character)
+    return character.replace("\N{FRACTION SLASH}", "/")
+
+
+def numbers_in(words):
+    """Every number written in the words: fraction, decimal or whole."""
+    words = "".join(map(spelled_out, words))
+    plain = {Fraction(n.replace(",", "")) for n in DECIMAL.findall(words)}
+    for whole, top, bottom in FRACTION.findall(words):
+        part = Fraction(int(top.replace(",", "")), int(bottom))
+        plain |= {part, part + int(whole.replace(",", "") or 0)}
+    return plain
+
+
 def answers_given_away(facts):
     """Keys of rows whose own words hold one of their dollar answers.
 
-    A figure counts whether exact or rounded to the cent. Zero and one
-    appear by chance, and the rates are facts, so none of them counts.
+    A figure counts whether exact or rounded to a cent, up or down. Zero
+    and one appear by chance, and the rates are facts, so none of them
+    counts.
     """
     raw = {item["id"]: item for item in facts["households"]}
     given = set()
@@ -139,14 +168,16 @@ def answers_given_away(facts):
                 name: value
                 for name, value in item.items()
                 if name not in ("id", "individual_rate", "couple_rate")
-            }
+            },
+            ensure_ascii=False,
         )
-        numbers = {Fraction(n) for n in re.findall(r"\d+(?:\.\d+)?", words)}
+        numbers = numbers_in(words)
         for answer in example.answers:
             if not isinstance(answer.value, bool) and answer.value > 1:
                 figures = {
                     answer.value,
-                    round(answer.value, 2),
+                    Fraction(math.floor(answer.value * 100), 100),
+                    Fraction(math.ceil(answer.value * 100), 100),
                     answer.printed,
                 }
                 if numbers & figures:
@@ -195,22 +226,66 @@ def test_a_planted_leak_is_found_in_every_part(part):
         assert leaks(facts), words
 
 
-def test_a_planted_answer_is_found():
-    for key, words in (
-        ("B2", "SSI pays 514 a month."),
-        ("A10", "SSI pays 256.50 a month."),
-        ("B32b", "SSI pays 662.67 a month."),
-    ):
-        facts = copy.deepcopy(FACTS)
-        household(facts, key)["circumstances"] = [words]
-        assert answers_given_away(facts) == {key}
+ONE_CHARACTER = {
+    Fraction(1, 2): "\N{VULGAR FRACTION ONE HALF}",
+    Fraction(1, 3): "\N{VULGAR FRACTION ONE THIRD}",
+    Fraction(2, 3): "\N{VULGAR FRACTION TWO THIRDS}",
+}
+
+
+def ways_to_write(amount):
+    """An amount as a fraction, a mixed number and dollars and cents."""
+    whole, rest = divmod(amount, 1)
+    yield str(amount)
+    if rest:
+        top, bottom = f"{amount.numerator:,}", amount.denominator
+        yield f"{top}/{bottom}"
+        yield f"{top} / {bottom}"
+        yield f"{top}\N{FRACTION SLASH}{bottom}"
+        yield f"{whole} {rest}"
+        yield f"{whole}-{rest}"
+        yield f"{whole} and {rest}"
+        yield f"{whole} and {rest.numerator} / {rest.denominator}"
+    if rest in ONE_CHARACTER:
+        yield f"{whole}{ONE_CHARACTER[rest]}"
+        yield f"{whole} {ONE_CHARACTER[rest]}"
+        yield f"{whole} and {ONE_CHARACTER[rest]}"
+    for cents in {math.floor(amount * 100), math.ceil(amount * 100)}:
+        yield f"{cents // 100}.{cents % 100:02d}"
+
+
+def test_a_planted_answer_is_found_however_it_is_written():
+    planted = {
+        (example.key, words)
+        for example in EXAMPLES.examples
+        for answer in example.answers
+        if not isinstance(answer.value, bool) and answer.value > 1
+        for amount in {answer.value, answer.printed} - {None}
+        for words in ways_to_write(amount)
+    }
+    assert {
+        ("A10", "256.50"),
+        ("B32b", "1988/3"),
+        ("B32b", "1,988 / 3"),
+        ("B32b", "662 and 2/3"),
+        ("B32b", "662\N{VULGAR FRACTION TWO THIRDS}"),
+        ("B41", "805.63"),
+    } < planted
+    facts = copy.deepcopy(FACTS)
+    for key, words in planted:
+        item = household(facts, key)
+        kept = item.get("circumstances", [])
+        item["circumstances"] = [*kept, f"The monthly amount is {words}."]
+        assert answers_given_away(facts) == {key}, (key, words)
+        item["circumstances"] = kept
 
 
 # Facts that an answer, or a household that could exist, depends on.
 SPONSORED = (
     "Form I-134, as a condition of that person's admission",
     "never signed the newer one, Form I-864",
-    "admitted for permanent residence in March 2024",
+    "admitted for permanent residence in March 2024 and first claimed SSI "
+    "after that",
     "has never been a refugee or been granted asylum",
     "receives SSI and has no other income",
 )
@@ -223,7 +298,9 @@ HOUSING_ONLY = (
     "The friends buy all the food and provide every meal p1 eats",
     "has confirmed these amounts to SSA",
 )
-NO_AID = "Nobody in the home receives SNAP, TANF or any other payment"
+NO_AID = (
+    "Nobody in the home receives SNAP, TANF or any other payment based on need"
+)
 HOSTED_FREE = (
     "p1 neither owns nor rents it",
     "gives p1 housing and every meal, and p1 pays nothing",
@@ -233,40 +310,48 @@ SEPARATED = (
     "separated in the spring of the year before",
     "The spouse lives in another home",
     "claims SSI separately",
-    "p1 rents a home alone at the market rent",
+    "p1 rents a home alone at the market rent from someone who isn't a "
+    "relative",
 )
 SPOUSE_AT_HOME = (
     "p1 and p2 own a home",
-    "p2 lives there alone while p1 is away, pays all the housing costs",
+    "p2 lives there alone while p1 is away, pays all the housing costs and "
+    "buys all the food",
 )
 SON_PAYS_RENT = (
     "Nobody else lives there. They buy all their own food",
-    "Their son, who lives elsewhere, pays all the rent",
+    "Their son, who lives elsewhere, pays all the rent of 900 a month",
 )
 SON_PAYS_SPOUSES_RENT = (
     "p2 lives there alone while p1 is away",
-    "A son who lives elsewhere pays all the rent",
+    "A son who lives elsewhere pays all the rent of 900 a month",
 )
 FED_BY_NEIGHBOUR = (
     "p1 owns a home, lives there alone and pays all the housing costs",
     "A neighbour gives p1 all the food p1 eats",
 )
 LODGER = (
-    "a lodger, who isn't a relative",
+    "a lodger, who isn't a relative or listed here and buys their own food",
     "There is no other expense",
 )
 JOINT_ACCOUNT = (
     "Either may withdraw all of it",
     "Nobody has shown whose money it is",
 )
-NO_AIDED_QUARTER = "earned no work quarter while receiving a federal benefit"
+NO_AIDED_QUARTER = (
+    "earned no work quarter while receiving a federal benefit based on need"
+)
 PROTECTED = "Temporary protected status since 2015, and no other status"
 IN_CALIFORNIA = (
-    "p1 lives in California all year, on their own and with cooking",
+    "p1 lives in California all year, on their own and with cooking "
+    "facilities",
 )
 # Every row that adds words of its own to the defaults.
 DECIDING_WORDS = {
-    "A1": ("Net earnings from self-employment, as defined for Social Secur",),
+    "A1": (
+        "Net earnings from self-employment, as defined for Social Security tax",
+        "are 2400 for the year",
+    ),
     "A2a": ("p1 wasn't on SSI when the overpayment arose",),
     "A2b": (
         "p1 was on SSI when the overpayment arose",
@@ -279,9 +364,14 @@ DECIDING_WORDS = {
     "A6": (*HOSTED_FREE, NO_AID),
     "A8a": SEPARATED,
     "A8b": SEPARATED,
-    "A9": ("They aren't related", "present themselves to their community"),
+    "A9": (
+        "p1 is a man and p2 is a woman",
+        "They aren't legally married",
+        "They aren't related",
+        "present themselves to their community as married",
+    ),
     "A10": ("died in the spring of the year before",),
-    "A12": ("p1 gave up the former home",),
+    "A12": ("p1 gave up the former home on entering the nursing home",),
     "A14": SPOUSE_AT_HOME,
     "A15": (
         "from p1's child, who lives elsewhere",
@@ -296,7 +386,11 @@ DECIDING_WORDS = {
         NO_AID,
     ),
     "B16": SON_PAYS_RENT,
-    "B17": (*SON_PAYS_RENT, "they have shown SSA the rent receipts"),
+    "B17": (
+        "Nobody else lives there. They buy all their own food",
+        "Their son, who lives elsewhere, pays all the rent of 200 a month",
+        "they have shown SSA the rent receipts",
+    ),
     "B18": ("keep it while they are away, and pay its costs",),
     "B19": (
         "Neither p1 nor p2 owns or rents it",
@@ -313,7 +407,7 @@ DECIDING_WORDS = {
     ),
     "B23": (
         "p1 owns a home and lives there alone",
-        "A daughter who lives elsewhere pays the heating bills",
+        "A daughter who lives elsewhere pays the heating bills of 200 a month",
         "p1 has shown SSA the bills",
     ),
     "B24": FED_BY_NEIGHBOUR,
@@ -322,8 +416,8 @@ DECIDING_WORDS = {
         "The rent is 352 a month and the market rent is 700",
         "p1 pays the rent, all the other housing costs and all the food",
     ),
-    "B26": ("p1 gave up the former home",),
-    "B27": ("p1 gave up the former home",),
+    "B26": ("p1 gave up the former home on entering the facility",),
+    "B27": ("p1 gave up the former home on entering the facility",),
     "B28a": (
         *CLEARED,
         NO_AIDED_QUARTER,
@@ -344,14 +438,19 @@ DECIDING_WORDS = {
         "split all housing costs equally. Each buys their own food",
         "never been a couple or presented themselves as one",
     ),
-    "B30": (*LODGER, "mortgage interest of 200", "depreciation of 100"),
-    "B31a": (*HOUSING_ONLY, "p1 pays 285 a month toward them", NO_AID),
+    "B30": (
+        *LODGER,
+        "mortgage interest of 200 a month and claims depreciation of 100 a "
+        "month on the tax return",
+    ),
+    "B31a": (*HOUSING_ONLY, "p1 pays 300 a month toward them", NO_AID),
     "B31b": (*HOUSING_ONLY, "p1 pays 200 a month toward them", NO_AID),
     "B32a": (*HOSTED_FREE, "p1 and the sister both receive SNAP"),
     "B32b": (*HOSTED_FREE, NO_AID),
     "B33": (
         "p1 owns the home",
-        "The son pays all the housing costs of 900 a month and provides every",
+        "The son pays all the housing costs of 900 a month and provides every "
+        "meal",
         "p1 pays nothing",
         NO_AID,
     ),
@@ -360,27 +459,33 @@ DECIDING_WORDS = {
     "B35": (
         "p1 receives one tax refund in the year",
         "All of it comes from the earned income tax credit",
-        "p1 stopped work in June of that year",
-        "A public child placement agency pays p1 600 a month for fostering",
+        "for wages from a job p1 had the year before",
+        "p1 stopped work in June of that year and hasn't worked since",
+        "A public child placement agency pays p1 600 a month for fostering the "
+        "child",
         "under the United States Housing Act of 1937",
     ),
     "B36": ("p1 owns the home", "used for daily transport"),
     "B37": SPOUSE_AT_HOME,
     "B38": (*CLEARED, PROTECTED, "isn't a citizen of Cuba or Haiti"),
     "B39": ("200 in cash every month", "p1 may spend it on anything"),
-    "B40": ("withholds 200 of p1's benefit each month for Medicare",),
-    "B41": ("files the tax return", "pays Social Security tax on the profit"),
+    "B40": ("withholds 200 of p1's benefit each month for Medicare premiums",),
+    "B41": (
+        "p1 files the tax return that is due and pays Social Security tax on "
+        "the profit",
+    ),
     "B42": ("to mow p1's lawn", "He pays the service directly"),
     "B43": ("a loan that must be repaid", "spends it in the month it arrives"),
     "B44a": (
-        "p1 moved out of the couple's home for good",
+        "p1 moved out of the couple's home for good and pays nothing toward it",
         APART_FOR_GOOD,
     ),
     "B44b": (
-        "In the summer of the year before, the spouse moved for good",
+        "In the summer of the year before",
+        "the spouse moved for good to a nursing home",
         APART_FOR_GOOD,
     ),
-    "C2": (*LODGER, "mortgage interest of 150"),
+    "C2": (*LODGER, "p1 pays mortgage interest of 150 a month"),
     "C3": (
         "based on need and paid for by the federal government",
         "p1 served in the armed forces and has no dependants",
@@ -398,7 +503,8 @@ DECIDING_WORDS = {
     "C10": SPOUSE_AT_HOME,
     "C11": (
         *CLEARED,
-        "Paroled into the United States in March 2025 for two years, and no",
+        "Paroled into the United States in March 2025 for two years",
+        "and no other status",
         "a citizen of Brazil and of no other country",
     ),
     "C12": (*CLEARED, "Conditional entrant since 1979, and no other status"),
@@ -410,19 +516,26 @@ DECIDING_WORDS = {
         "The pension includes no amount for p1",
     ),
     "D19": (
-        "p1 and p2 own a joint bank account",
-        "two burial plots worth 500 each, meant for themselves",
-        "a pension fund that holds 5000 for p2, who can withdraw it at any",
+        "p1 and p2 own a joint bank account of 1000 at the start of every "
+        "month and two burial plots worth 500 each, meant for themselves",
+        "a pension fund that holds 5000 for p2, who can withdraw it at any "
+        "time",
     ),
     "D22": (
         "p1 attends college full time",
         "Classes stop from June to August, and p1 goes back in September",
         "p1 pays an equal share of all housing and food costs",
         "p1's parents live elsewhere",
+        "p1 is paid each month's wages in that month and can't get at them "
+        "sooner",
     ),
-    "E7a": ("p1 and p2 receive SNAP together", "p2's pension was counted"),
+    "E7a": (
+        "p1 and p2 receive SNAP together",
+        "p2's pension was counted in setting the amount",
+    ),
     "E17": (
-        "p2 has never served in the armed forces, nor has p1 or any parent",
+        "p2 has never served in the armed forces, nor has p1 or any parent of "
+        "p2",
         "p2 wasn't receiving SSI in August 1996",
         PROTECTED,
         "p2 isn't a citizen of Cuba or Haiti",
@@ -436,16 +549,21 @@ DECIDING_WORDS = {
     "F1": IN_CALIFORNIA,
     "F2": IN_CALIFORNIA,
     "F8": (
-        "taxi rides to and from work, and needs them to work",
-        "keeps p1 from driving and from using public transport",
-        "Nobody repays it",
+        "The disability keeps p1 from driving and from using public transport",
+        "Each month p1 pays 100 in money, from wages earned and paid in that "
+        "month, for that month's taxi rides to and from work",
+        "p1 needs the rides to work, and they cost the ordinary local fare",
+        "No other source pays or could repay any of it",
         "p1 isn't blind",
     ),
     "F11": (
-        "Suppose that",
-        "SSA counts the sponsor's income under its older sponsor rules",
-        "The spouse isn't a sponsor",
-        "nobody else depends on them, and they give p1 nothing",
+        "Suppose that p1's immigration status allows SSI",
+        "SSA counts the sponsor's income under its older sponsor rules, with "
+        "no exception",
+        "The spouse has no income and isn't a sponsor",
+        "the sponsor may claim the spouse as a dependent for federal income "
+        "tax",
+        "Nobody else depends on them, and they give p1 nothing",
     ),
     "F13": ("p1 is in a state prison all year",),
     "F16": ("p1 lives in Puerto Rico all year",),
@@ -454,11 +572,20 @@ DECIDING_WORDS = {
         "with nothing owed on it, and p1 doesn't need it",
     ),
     "F23": (
-        "p1 had no income in the year before",
+        "p1 had no income in the year before and had applied for SSI well "
+        "before then",
         "from January to June and nothing from July to December",
+        "p1 is paid each month's wages in that month, can't get at them "
+        "sooner, and spends them in that month",
     ),
     "F30": (
-        "the friend repays the 500 that p1 had lent",
+        "They made it when p1 lent the money",
+        "It legally binds the friend to repay the 500 with interest, as both "
+        "of them acknowledge, and p1 could have sold it to someone else",
+        "to repay from wages on a set schedule that the friend could afford",
+        "with nothing due before the next year",
+        "long before anything is due, the friend repays the 500 that p1 had "
+        "lent, with 50 in interest",
         "gives p1 football tickets that p1 could sell for 100",
         "p1 couldn't have expected either receipt",
     ),
@@ -469,7 +596,7 @@ DECIDING_WORDS = {
     "F32": (
         *CLEARED,
         "Lawful permanent resident since January 2023",
-        "Lived and worked here on temporary work visas",
+        "Lived and worked here on temporary work visas from 2005 until then",
     ),
     "F33": (
         *CLEARED,
@@ -479,11 +606,47 @@ DECIDING_WORDS = {
 }
 
 
+def rows_missing_a_deciding_fact(facts):
+    """Rows whose words, defaults included, lack one of their phrases.
+
+    A phrase has to run to the end of its clause. One that stopped short
+    would still match if the words after it changed the fact.
+    """
+    read = read_facts(facts)
+    return {
+        key
+        for key, phrases in DECIDING_WORDS.items()
+        for phrase in phrases
+        if not any(
+            re.search(re.escape(phrase) + r"(?=[.,]|$)", text)
+            for text in strings(read[ROW[key]["id"]])
+        )
+    }
+
+
 def test_deciding_facts_are_stated():
-    for key, phrases in DECIDING_WORDS.items():
-        words = " ".join(strings(BY_KEY[key].facts))
-        missing = [phrase for phrase in phrases if phrase not in words]
-        assert not missing, key
+    assert not rows_missing_a_deciding_fact(FACTS)
+
+
+@pytest.mark.parametrize(
+    ("key", "old", "new"),
+    [
+        ("A9", "as married", "as roommates"),
+        ("A9", "p2 is a woman", "p2 is a man"),
+        ("B31a", "pays 300 a month", "pays 285 a month"),
+        ("D22", "in that month and", "a month later and"),
+        ("F8", "could repay any of it", "could repay any of it but Medicaid"),
+        ("F11", "may claim the spouse", "can't claim the spouse"),
+        ("F23", "in that month, can't", "a month later, can't"),
+        ("F30", "p1 could have sold", "p1 couldn't have sold"),
+    ],
+)
+def test_a_changed_deciding_fact_is_noticed(key, old, new):
+    facts = copy.deepcopy(FACTS)
+    text = json.dumps(household(facts, key))
+    assert text.count(old) == 1
+    household(facts, key).update(json.loads(text.replace(old, new)))
+    assert rows_missing_a_deciding_fact(facts) == {key}
 
 
 def test_every_row_with_words_of_its_own_has_its_deciding_facts_listed():
@@ -539,20 +702,54 @@ def test_each_stay_says_who_pays_and_how_long_it_lasts():
     assert stays == STAYS
 
 
-# Rows whose own words say what changes, and how the year began.
-OWN_TIMING = {"B35", "C6", "D22", "F23", "F30"}
+# How the year began, word for word. January and February are paid on the
+# income of the two months before. Self-employment is spread over its
+# taxable year, and housing costs are averaged over twelve months.
+NOBODY_NEW = (
+    "p1 had applied well before then, so no month is a first month. "
+    "Nobody was self-employed in the year or in the taxable year before. "
+    "Housing costs, and what each person paid toward them, were the same for "
+    "the twelve months before."
+)
+NOTHING_ELSE = (
+    "Nothing else changes in the year, and nothing else was different in the "
+    "two months before it. "
+)
+TIMING = {
+    "default": "Nothing changes during the year. In the two months before the "
+    "year, everyone's income, help, property, relationships and living "
+    "arrangements were the same as in the year. Everyone who applies had "
+    "applied well before then, so no month is a first month. Results from "
+    "self-employment, the tax returns filed and the tax paid were the same in "
+    "the taxable year before. Housing costs, and what each person paid toward "
+    "them, were the same for the twelve months before, unless the row dates a "
+    "change then.",
+    "B35": "p1 receives one tax refund in the year, as stated. "
+    + NOTHING_ELSE
+    + NOBODY_NEW,
+    "C6": "The retirement account shrinks from January, as stated. "
+    + NOTHING_ELSE
+    + NOBODY_NEW,
+    "D22": "p1's wages change during the year, as stated. Nothing else "
+    "changes in the year. p1 had no wages in the two months before it, and "
+    "nothing else was different then. " + NOBODY_NEW,
+    "F23": "p1's wages start in January and stop halfway through the year, as "
+    "stated. Nothing else changes. p1 had no income in the year before and had "
+    "applied for SSI well before then. " + NOBODY_NEW.partition("month. ")[2],
+    "F30": "p1 has two receipts in the year, as stated. "
+    + NOTHING_ELSE
+    + NOBODY_NEW,
+}
 
 
-def test_every_row_says_how_the_two_months_before_the_year_stood():
+def test_every_row_says_how_things_stood_before_the_year():
     timing = {
-        key: BY_KEY[key].facts["timing"]
-        for key in ROW
-        if "timing" in RAW_FACTS[ROW[key]["id"]]
+        key: RAW_FACTS[row["id"]]["timing"]
+        for key, row in ROW.items()
+        if "timing" in RAW_FACTS[row["id"]]
     }
-    assert timing.keys() == OWN_TIMING
     timing["default"] = FACTS["defaults"]["household"]["timing"]
-    for key, words in timing.items():
-        assert "two months before" in words or "year before" in words, key
+    assert timing == TIMING
 
 
 # The rule on public assistance households changed in September 2024, and so
@@ -591,9 +788,39 @@ def test_household_numbers_hide_the_order_and_the_key():
     )
 
 
-# The numbers a step takes from a household's sentences, and the field that
-# states them. Income, balances, work quarters and the year have fields of
-# their own.
+# Pairs of rates that only one group uses, so that they show the group.
+RATES_OF_ONE_GROUP = {
+    "A": {"512/769", "545/817", "579/869", "674/1011"},
+    "D": {"314/472", "336/504", "422/633"},
+}
+
+
+def test_the_files_say_which_rates_show_a_group():
+    groups = defaultdict(set)
+    rows = Counter()
+    for example in EXAMPLES.examples:
+        facts = example.facts
+        rates = f"{facts['individual_rate']}/{facts['couple_rate']}"
+        groups[rates].add(example.group)
+        rows[rates] += 1
+    alone = defaultdict(set)
+    for rates, used_by in groups.items():
+        if len(used_by) == 1:
+            alone[min(used_by)].add(rates)
+    assert alone == RATES_OF_ONE_GROUP
+    shown = set().union(*alone.values())
+    assert len(shown) == 7 and sum(rows[rates] for rates in shown) == 23
+    said = next(text for text in ANSWERS["about"] if "seven pairs" in text)
+    only_a, only_d = said.partition("seven pairs")[2].split("only in A")
+    for text, group in ((only_a, "A"), (only_d, "D")):
+        assert set(re.findall(r"\d+/\d+", text)) == RATES_OF_ONE_GROUP[group]
+    assert "seven pairs of rates belong only to rows based on SSA's" in (
+        " ".join(FACTS["about"])
+    )
+
+
+# The amounts a step takes from a household's sentences, and the field that
+# states them. Income and balances have fields of their own.
 FROM_WORDS = {
     "A1": ("circumstances", "2400"),
     "A2b": ("circumstances", "20"),
@@ -603,10 +830,8 @@ FROM_WORDS = {
     "B17": ("home", "200"),
     "B23": ("home", "200"),
     "B25": ("home", "352"),
-    "B27": ("medical_facility", "50"),
-    "B28c": ("immigration", "2010"),
     "B30": ("circumstances", "500", "200"),
-    "B31a": ("home", "900", "285"),
+    "B31a": ("home", "900", "300"),
     "B31b": ("home", "900", "200"),
     "B34a": ("property", "3000"),
     "B34b": ("property", "3000"),
@@ -614,11 +839,7 @@ FROM_WORDS = {
     "B41": ("circumstances", "6000"),
     "C2": ("circumstances", "50", "150"),
     "C3": ("public_assistance", "300"),
-    "C5a": ("immigration", "2018"),
-    "C5b": ("immigration", "2023"),
     "C6": ("property", "1900"),
-    "D4": ("circumstances", "2024"),
-    "D7": ("circumstances", "2024"),
     "D19": ("property", "1000"),
     "D22": ("circumstances", "2540", "1270"),
     "E18": ("property", "50000"),
@@ -629,8 +850,26 @@ FROM_WORDS = {
     "F23": ("circumstances", "4000"),
     "F30": ("circumstances", "50", "100"),
     "F31": ("public_assistance", "200"),
+}
+# The year a status began or a sponsored person was admitted, and a share.
+DATES = {
+    "B28c": ("immigration", "2010"),
+    "C5a": ("immigration", "2018"),
+    "C5b": ("immigration", "2023"),
+    "D4": ("circumstances", "2024"),
+    "D7": ("circumstances", "2024"),
     "F32": ("immigration", "2023"),
     "F33": ("immigration", "2023"),
+}
+PERCENTS = {"B27": ("medical_facility", "50")}
+# What each named limit measures. A year, a count of quarters or a percent
+# may stand only against its own kind of limit, never among the dollars.
+LIMITS = {
+    "bar_years": "years",
+    "refugee_years": "years",
+    "sponsor_years": "years",
+    "quarters_needed": "quarters",
+    "facility_percent": "percent",
 }
 # Counts of children who claim no SSI, and of summer months.
 MULTIPLIERS = {"D8": {2}, "D22": {3}}
@@ -653,6 +892,19 @@ def numbers_by_place(expression):
         elif isinstance(node, ast.Call):
             for item in node.args:
                 yield from walk(item, "bound")
+        elif isinstance(node, ast.Compare):
+            left, (right,) = node.left, node.comparators
+            kind = LIMITS.get(getattr(right, "id", None), "")
+            if (
+                kind == "years"
+                and isinstance(left, ast.BinOp)
+                and isinstance(left.op, ast.Sub)
+            ):
+                yield from walk(left.left, "this year")
+                yield from walk(left.right, "date")
+            else:
+                yield from walk(left, kind)
+            yield from walk(right, "")
         else:
             for item in ast.iter_child_nodes(node):
                 yield from walk(item, "")
@@ -661,7 +913,7 @@ def numbers_by_place(expression):
 
 
 def stated_in(item, field):
-    """The whole numbers and decimals in one field's words."""
+    """The whole numbers and decimals in one field's words, in order."""
     holders = (item, *item["people"])
     words = " ".join(
         text
@@ -670,48 +922,64 @@ def stated_in(item, field):
         for text in strings(holder[field])
     )
     # Neither "p1" nor "household-016" holds a number.
-    return {
+    return [
         Fraction(n)
         for n in re.findall(r"(?<![\w.-])\d+(?:\.\d+)?(?!\w)", words)
-    }
+    ]
 
 
 def unsupported_numbers(facts, answers):
-    """Step numbers that no fact gives, and given amounts no step uses."""
+    """Step numbers that no fact gives, and given numbers no step uses."""
     raw = {item["id"]: item for item in facts["households"]}
-    wrong = set()
+    wrong = {
+        (key, number)
+        for table in (FROM_WORDS, DATES, PERCENTS)
+        for key, (field, *numbers) in table.items()
+        for number in map(Fraction, numbers)
+        if number not in stated_in(raw[ROW[key]["id"]], field)
+    }
+
+    def said(table, key):
+        return set(map(Fraction, table.get(key, ())[1:]))
+
     for row in answers["rows"]:
         key, item = row["key"], raw[row["id"]]
-        amounts = {
+        dollars = said(FROM_WORDS, key) | {
             Fraction(amount)
             for person in item["people"]
             for name in ("monthly_income", "balances")
             for amount in person.get(name, {}).values()
         }
-        field, *said = FROM_WORDS.get(key, ("circumstances",))
-        said = set(map(Fraction, said))
-        wrong |= {(key, number) for number in said - stated_in(item, field)}
-        counts = {
-            Fraction(person["work_quarters"])
-            for person in item["people"]
-            if "work_quarters" in person
+        measured = {
+            "date": said(DATES, key),
+            "percent": said(PERCENTS, key),
+            "this year": {Fraction(item["year"])},
+            "quarters": {
+                Fraction(person["work_quarters"])
+                for person in item["people"]
+                if person.get("work_quarters") is not None
+            },
         }
-        used = set()
+        plain = {
+            "bound": {0},
+            "divisor": {2, 3, 12},
+            "multiplier": MULTIPLIERS.get(key, set()),
+        }
+        used = defaultdict(set)
         for step in row["steps"]:
             for number, place in numbers_by_place(step["expression"]):
-                if number in amounts | said:
-                    used.add(number)
-                elif not (
-                    number in counts | {item["year"]}
-                    or (place == "bound" and number == 0)
-                    or (place == "divisor" and number in (2, 3, 12))
-                    or (
-                        place == "multiplier"
-                        and number in MULTIPLIERS.get(key, ())
-                    )
-                ):
+                if place in measured:
+                    allowed = measured[place]
+                    used[place].add(number)
+                else:
+                    allowed = dollars | plain.get(place, set())
+                    used["dollars"].add(number)
+                if number not in allowed:
                     wrong.add((key, number))
-        wrong |= {(key, number) for number in (amounts | said) - used}
+        unused = dollars - used["dollars"]
+        for place in ("date", "percent"):
+            unused |= measured[place] - used[place]
+        wrong |= {(key, number) for number in unused}
     return wrong - AMOUNT_NO_STEP_USES
 
 
@@ -734,6 +1002,16 @@ def test_every_number_in_a_step_is_a_fact_or_a_plain_divisor():
         ("B12", "500 + 300", "500 + 500"),
         ("B28b", "39 >=", "38 >="),
         ("D8", "2 * allocation, 0", "3 * allocation, 0"),
+        # A year, a count of quarters or a percent among the dollars.
+        ("B3", "max(15 - general_exclusion", "max(15 - 2026"),
+        ("B28a", "individual_rate", "individual_rate - 40"),
+        ("C5b", "individual_rate", "individual_rate - 2023"),
+        ("D4", "405 - allocation", "405 - (2026 - 2024)"),
+        # And one of them where another belongs.
+        ("B28a", "40 >=", "2026 >="),
+        ("B28c", "2026 - 2010", "2026 - 40"),
+        ("B28c", "2026 - 2010", "2010 - 2010"),
+        ("B27", "50 >", "2026 >"),
     ],
 )
 def test_a_number_from_nowhere_is_found(key, old, new):
@@ -743,6 +1021,98 @@ def test_a_number_from_nowhere_is_found(key, old, new):
     assert len(changed) == 1
     changed[0]["expression"] = changed[0]["expression"].replace(old, new)
     assert {found for found, _ in unsupported_numbers(FACTS, answers)} == {key}
+
+
+# Numbers that a row's sentences state and its steps don't use: a date, an
+# age, a total, a second mention, or an amount that changes nothing. Timing
+# and stays are pinned word for word above.
+LEFT_OVER = {
+    "A2a": "20 180",
+    "A2b": "180",
+    "A5": "700",
+    "A8a": "250",
+    "A8b": "500",
+    "B16": "900",
+    "B20": "900",
+    "B22": "600",
+    "B25": "700",
+    "B28a": "1990 1996",
+    "B28b": "1990 1996",
+    "B28c": "1996",
+    "B30": "100",
+    "B33": "900",
+    "B35": "8 300 400 600 1937",
+    "B36": "30000 400000",
+    "B38": "1996 2015",
+    "B40": "200 700",
+    "B41": "6000",
+    "B42": "60",
+    "B43": "800",
+    "B44a": "1900",
+    "B44b": "1900",
+    "C5a": "1996",
+    "C5b": "1996",
+    "C6": "100",
+    "C7": "900",
+    "C9": "400",
+    "C11": "1996 2025",
+    "C12": "1979 1996",
+    "C13": "900",
+    "D4": "70",
+    "D7": "70",
+    "D18": "850",
+    "D19": "500 5000",
+    "E17": "1996 2015",
+    "F30": "500 500 500",
+    "F32": "1996 2005",
+    "F33": "1996 2025",
+}
+
+
+def numbers_left_over(facts):
+    """Each number in a row's sentences beyond those that its steps use."""
+    raw = {item["id"]: item for item in facts["households"]}
+    left = {}
+    for key, row in ROW.items():
+        item = raw[row["id"]]
+        stated = Counter(
+            number
+            for field in (
+                "circumstances",
+                "home",
+                "immigration",
+                "other_income_and_help",
+                "property",
+                "public_assistance",
+                "residence",
+            )
+            for number in stated_in(item, field)
+        )
+        for table in (FROM_WORDS, DATES):
+            stated -= Counter(map(Fraction, table.get(key, ())[1:]))
+        if stated:
+            left[key] = " ".join(map(str, sorted(stated.elements())))
+    return left
+
+
+def test_every_number_in_a_sentence_is_used_or_known_to_be_left_over():
+    assert numbers_left_over(FACTS) == LEFT_OVER
+
+
+@pytest.mark.parametrize(
+    ("key", "words"),
+    [
+        ("B1", "A friend gives p1 100 a month."),
+        ("B40", "A friend gives p1 100 a month."),
+        ("B40", "A friend gives p1 200 a month."),
+        ("B41", "A friend gives p1 $1,250.50 a month."),
+    ],
+)
+def test_an_amount_added_to_a_row_is_noticed(key, words):
+    facts = copy.deepcopy(FACTS)
+    household(facts, key).setdefault("circumstances", []).append(words)
+    found = numbers_left_over(facts).items() ^ LEFT_OVER.items()
+    assert {changed for changed, _ in found} == {key}
 
 
 def test_every_named_amount_is_used():
@@ -765,20 +1135,72 @@ def test_printed_figures_are_kept_only_where_they_differ():
     }
 
 
-def test_second_readings_are_kept_where_they_differed():
-    kept = {
-        key: {item["answer"] for item in row["second_reading"]["answers"]}
-        for key, row in ROW.items()
-        if "second_reading" in row
+MONTHLY = ("federal_benefit", "every month")
+# Each blind reader's answers that weren't ours, whole: the person, the
+# quantity, the months as the question then put them, and the answer.
+BLIND_ANSWERS = {
+    "first_blind_reading": {
+        "A9": [("p1", *MONTHLY, NOT_SETTLED), ("p2", *MONTHLY, NOT_SETTLED)],
+        "B15": [("p1", *MONTHLY, "1391/2"), ("p2", *MONTHLY, "1391/2")],
+        "B19": [("p2", *MONTHLY, "994")],
+        "B27": [("p1", *MONTHLY, "30")],
+        "B31a": [("p1", *MONTHLY, NOT_SETTLED)],
+        "B31b": [("p1", *MONTHLY, NOT_SETTLED)],
+        "C9": [
+            (
+                "p1",
+                "federal_benefit_by_income_month",
+                "January to September",
+                NOT_SETTLED,
+            )
+        ],
+        "D4": [("p1", *MONTHLY, NOT_SETTLED)],
+        "D7": [("p1", *MONTHLY, NOT_SETTLED), ("p3", *MONTHLY, NOT_SETTLED)],
+        "F8": [("p1", *MONTHLY, NOT_SETTLED)],
+        "F11": [("p1", *MONTHLY, NOT_SETTLED)],
+        "F30": [
+            (
+                "p1",
+                "unearned_income_before_general_exclusion",
+                "July and August together",
+                NOT_SETTLED,
+            )
+        ],
+    },
+    "second_blind_reading": {
+        "A9": [("p1", *MONTHLY, NOT_SETTLED), ("p2", *MONTHLY, NOT_SETTLED)],
+        "B27": [("p1", *MONTHLY, "30")],
+        "B31a": [("p1", *MONTHLY, "1988/3")],
+        "F11": [("p1", *MONTHLY, NOT_SETTLED)],
+    },
+}
+
+
+def test_every_answer_a_blind_reader_gave_otherwise_is_kept_whole():
+    assert BLIND_ANSWERS.keys() == set(BLIND_READINGS)
+    counts = {}
+    for reading, expected in BLIND_ANSWERS.items():
+        kept = {
+            key: [
+                (
+                    item["person"],
+                    item["quantity"],
+                    item["months"],
+                    item["answer"],
+                )
+                for item in row[reading]["answers"]
+            ]
+            for key, row in ROW.items()
+            if reading in row
+        }
+        assert kept == expected
+        given = [item[-1] for items in kept.values() for item in items]
+        counts[reading] = (len(given), given.count(NOT_SETTLED))
+    assert counts == {
+        "first_blind_reading": (15, 11),
+        "second_blind_reading": (5, 3),
     }
-    open_rows = ("A9", "B31a", "B31b", "C9", "D4", "D7", "F8", "F11", "F30")
-    assert kept == {
-        **{key: {NOT_SETTLED} for key in open_rows},
-        "B15": {"1391/2"},
-        "B19": {"994"},
-        "B27": {"30"},
-    }
-    assert "second_reading" not in json.dumps(FACTS)
+    assert not any(name in json.dumps(FACTS) for name in BLIND_READINGS)
 
 
 # The description handed to the runner --------------------------------------
@@ -1056,7 +1478,7 @@ IN_A_FACILITY = ("Medicaid pays most of the cost", "how long the stay lasts")
 HOSTED = ("another person's household", "no input for the host")
 APART = ("leaves out the spouse, who no longer lives with p1",)
 RENTED = ("shelter from outside the home", "no input for the rent")
-SHARED = ("no input for the costs or the payment", "20 dollar tolerance")
+SHARED = ("no input for the costs or the payment", "counts shelter alone")
 IN_2023 = (
     "SI 00835.130 G.1.b and SI 01415.059 B, then point to no one-third",
     "20 CFR 416.1147 and the older SI 00835.200 A.1 still state one for a",
@@ -1072,7 +1494,7 @@ NOTES_SAY = {
     "A6": HOSTED,
     "A8a": APART,
     "A8b": APART,
-    "A9": ("one marital unit and two tax units",),
+    "A9": ("one marital unit and two tax units", "of the opposite sex"),
     "A10": ("SSA prints 256.50", "second general exclusion"),
     "A12": IN_A_FACILITY,
     "A14": IN_A_FACILITY,
@@ -1090,13 +1512,17 @@ NOTES_SAY = {
     "B23": ("the 200 as the value shown", "no input for the bills"),
     "B25": ("no help with shelter", "no input for the rent"),
     "B26": IN_A_FACILITY,
-    "B27": ("Medicaid doesn't pay most", "exact share", "charity"),
-    "B28a": ("no input for the date", "how the quarters were earned"),
-    "B28b": ("no input for the date", "a spouse's or parent's quarters"),
-    "B28c": ("no input for the date of entry", "five-year bar"),
+    "B27": (
+        "Medicaid doesn't pay most",
+        "exact share",
+        "charity",
+        "SI 00520.011 C.1 ask for more than 50 percent",
+        "The statute, 42 U.S.C. 1382(e)(1)(B), names no share",
+        "both blind readers followed it to 30",
+    ),
     "B30": ("holds the net rent", "the rent, the interest or the deprec"),
-    "B31a": (*SHARED, "p1's own household"),
-    "B31b": (*SHARED, "another person's household"),
+    "B31a": (*SHARED, "p1's own household", "pays the whole share"),
+    "B31b": (*SHARED, "another person's household", "the same without it"),
     "B32a": ("p1's own household", "no input for SNAP or for the sister"),
     "B32b": HOSTED,
     "B33": ("isn't another person's", "no input for the son"),
@@ -1105,7 +1531,6 @@ NOTES_SAY = {
     "B35": ("tax refund, the foster payments and the housing subsidy",),
     "B36": ("leaves out the home and the car",),
     "B37": IN_A_FACILITY,
-    "B38": ("no input for citizenship or the date",),
     "B39": ("the gift as financial assistance",),
     "B40": ("before withholding", "no input for the premiums"),
     "B41": ("7.65 percent", "no input for the profit"),
@@ -1115,24 +1540,53 @@ NOTES_SAY = {
     "B44b": APART,
     "C2": ("the loss of 100", "no input for the rent or the interest"),
     "C3": ("no input for the need test or the federal funding",),
-    "C5a": ("not the date of admission",),
-    "C5b": ("not the date of admission",),
     "C6": ("leaves the account out",),
-    "C7": ("the shelter input for one spouse only",),
+    "C7": (
+        "the shelter input for one spouse only",
+        "no input for the rent of 900 or for the son",
+    ),
     "C8": ("no input for a state supplement",),
     "C9": ("for the whole year", "a rule that changes within the year"),
     "C10": IN_A_FACILITY,
-    "C11": ("no input for the date, the length of the parole or citizen",),
-    "C12": ("no input for the date or for any exception",),
     "C13": (*IN_A_FACILITY, *RENTED),
     "D4": ("can't hold the person whose stay the spouse sponsors",),
     "D7": ("can't hold the person whose stay the parent sponsors",),
-    "D18": ("no input for the need test",),
+    "D18": (
+        "no input for the need test",
+        "takes none of the 850 to be a dependent's portion for p1",
+    ),
     "D19": ("the joint account on one spouse", "leaves out the burial plots"),
     "D22": ("can't hold wages that change", "leaves them out"),
     "E7a": ("can't say that the couple gets SNAP",),
-    "E17": ("no input for citizenship, the date or military service",),
     "F11": ("as a premise", "tests only their arithmetic"),
+}
+# The notes on a noncitizen's status, word for word: what the record holds,
+# then what it can't. It can't show that neither exception applies.
+STATUS = (
+    "The runner's record holds the status and the count of work quarters. It "
+    "has no input for "
+)
+ADMISSION = (
+    "The runner's record holds the status but not the date of admission, "
+    "which decides the answer. It has no input for "
+)
+EXCEPTIONS = "military service in the family or SSI receipt in August 1996."
+STATUS_NOTES = {
+    "B28a": STATUS + "the date, how the quarters were earned, " + EXCEPTIONS,
+    "B28b": STATUS
+    + "the date, a spouse's or parent's quarters, "
+    + EXCEPTIONS,
+    "B28c": STATUS
+    + "the date of entry, on which the five-year bar turns, how "
+    "the quarters were earned, " + EXCEPTIONS,
+    "B38": STATUS + "citizenship, the date, " + EXCEPTIONS,
+    "C5a": ADMISSION + EXCEPTIONS,
+    "C5b": ADMISSION + EXCEPTIONS,
+    "C11": "The runner's record holds parole of at least one year and the "
+    "count of work quarters. It has no input for the dates, the country of "
+    "citizenship, " + EXCEPTIONS,
+    "C12": STATUS + "the date, " + EXCEPTIONS,
+    "E17": STATUS + "citizenship, the date, " + EXCEPTIONS,
 }
 # The runner's record of these holds every fact that their answers turn on.
 RECORD_IS_WHOLE = set(
@@ -1143,11 +1597,29 @@ RECORD_IS_WHOLE = set(
 
 def test_each_note_says_what_the_record_leaves_out_or_changes():
     notes = {key: row["note"] for key, row in ROW.items() if "note" in row}
-    assert notes.keys() == NOTES_SAY.keys()
+    assert not NOTES_SAY.keys() & STATUS_NOTES.keys()
+    assert notes.keys() == NOTES_SAY.keys() | STATUS_NOTES.keys()
     for key, phrases in NOTES_SAY.items():
         assert phrases and all(phrase in notes[key] for phrase in phrases), key
     described = {key for key, row in ROW.items() if "runner" in row}
     assert described - notes.keys() == RECORD_IS_WHOLE
+
+
+def test_each_note_on_a_noncitizen_names_the_exceptions_ruled_out():
+    ruled_out = {
+        key
+        for key, row in ROW.items()
+        if "runner" in row and "August 1996" in str(BY_KEY[key].facts)
+    }
+    noncitizens = {
+        key
+        for key, row in ROW.items()
+        if "runner" in row
+        for person in row["runner"]["people"]
+        if "immigration_status" in person["inputs"]
+    }
+    assert ruled_out == noncitizens
+    assert {key: ROW[key]["note"] for key in ruled_out} == STATUS_NOTES
 
 
 def test_every_runner_amount_is_stated_or_worked_out():
@@ -1657,36 +2129,75 @@ FAULTS = {
         ),
         "marital_units holds an empty unit",
     ),
-    "second reading of false for dollars": (
-        lambda f, a: answer(a, "B27")["second_reading"]["answers"][0].update(
-            answer=False
-        ),
+    "blind reading of false for dollars": (
+        lambda f, a: answer(a, "B27")["first_blind_reading"]["answers"][
+            0
+        ].update(answer=False),
         "isn't an exact amount",
     ),
-    "second reading that agrees": (
-        lambda f, a: answer(a, "B27")["second_reading"]["answers"][0].update(
-            answer="994"
-        ),
+    "blind reading that agrees": (
+        lambda f, a: answer(a, "B27")["first_blind_reading"]["answers"][
+            0
+        ].update(answer="994"),
         "only where it differs",
     ),
-    "second reading with nothing to settle it": (
+    "blind reading with nothing to settle it": (
         lambda f, a: [
-            answer(a, "B27")["second_reading"].pop(name)
+            answer(a, "B27")["first_blind_reading"].pop(name)
             for name in ("clause", "changed_fact")
         ],
         "what settled the difference",
     ),
-    "second reading of another question": (
-        lambda f, a: answer(a, "B27")["second_reading"]["answers"][0].update(
-            person="p2"
-        ),
+    "blind reading of another question": (
+        lambda f, a: answer(a, "B27")["first_blind_reading"]["answers"][
+            0
+        ].update(person="p2"),
         "doesn't ask",
     ),
-    "second reading given twice": (
-        lambda f, a: answer(a, "B27")["second_reading"]["answers"].append(
-            dict(answer(a, "B27")["second_reading"]["answers"][0])
+    "blind reading given twice": (
+        lambda f, a: answer(a, "B27")["first_blind_reading"]["answers"].append(
+            dict(answer(a, "B27")["first_blind_reading"]["answers"][0])
         ),
         "Duplicate answer",
+    ),
+    "second blind reading that agrees": (
+        lambda f, a: answer(a, "B27")["second_blind_reading"]["answers"][
+            0
+        ].update(answer="994"),
+        "only where it differs",
+    ),
+    "blind reading hidden by a space": (
+        lambda f, a: answer(a, "B27")["first_blind_reading"]["answers"][
+            0
+        ].update(months="every month ", answer="994"),
+        "a question needs words",
+    ),
+    "blind reading of a question reworded without a word": (
+        lambda f, a: (
+            answer(a, "C9")["first_blind_reading"].pop("changed_fact"),
+            answer(a, "C9")["first_blind_reading"].update(clause="Invented"),
+        ),
+        "what changed the question",
+    ),
+    "clause given twice": (
+        lambda f, a: answer(a, "B1")["clauses"].append(
+            answer(a, "B1")["clauses"][0]
+        ),
+        "Duplicate clause",
+    ),
+    "refusal that names an input twice": (
+        lambda f, a: a["refusals"]["interest"]["inputs"].append(
+            "interest_income"
+        ),
+        "Duplicate input in refusal interest",
+    ),
+    "refusal with no name": (
+        lambda f, a: a["refusals"].update({"": a["refusals"]["interest"]}),
+        "needs a name",
+    ),
+    "kind of income with no name": (
+        lambda f, a: f["kinds"]["monthly_income"].update({"": "Invented"}),
+        "isn't a name",
     ),
     "refusal without a detail": (
         lambda f, a: a["refusals"]["couple"].update(detail=""),
@@ -1726,13 +2237,13 @@ def test_planted_fault_is_refused(name):
 # Six rows that hold every kind of record between them.
 VARIED = ("A5", "B11", "B27", "D19", "E18", "F1")
 OTHER_VALUES = (None, True, 7, -7, "", "x", [], {})
-# A row may state none of these.
+# A row may state none of these, each with its own kind of nothing.
 MAY_BE_EMPTY = {
-    "balances",
-    "circumstances",
-    "inputs",
-    "monthly_income",
-    "retirement_accounts",
+    ("balances", "{}"),
+    ("circumstances", "[]"),
+    ("inputs", "{}"),
+    ("monthly_income", "{}"),
+    ("retirement_accounts", "[]"),
 }
 
 
@@ -1780,9 +2291,7 @@ def test_a_value_of_another_type_is_refused_everywhere():
                 allowed.add((name, repr(other)))
         holder[name] = kept
     # The default gives no count of work quarters. A number is fine there.
-    assert allowed - {("work_quarters", "7")} <= {
-        (name, empty) for name in MAY_BE_EMPTY for empty in ("[]", "{}")
-    }
+    assert allowed - {("work_quarters", "7")} <= MAY_BE_EMPTY
     assert accepted(facts, answers)
 
 

@@ -294,6 +294,25 @@ def test_only_an_exact_fraction_is_an_engine_amount(amount):
         MonthlyAmounts({"p1": Fraction(994), "p2": amount})
 
 
+def test_an_amount_cant_change_once_it_is_checked():
+    """B10b's answer is no dollars, which ``False`` would equal."""
+    amounts = {"p1": Fraction(5)}
+    observed = MonthlyAmounts(amounts)
+    amounts["p1"] = False
+    assert classify(BY_KEY["B10b"], observed).outcome is Outcome.DISAGREES
+    with pytest.raises(TypeError):
+        observed.amounts["p1"] = False
+    assert observed == MonthlyAmounts({"p1": Fraction(5)})
+
+
+@pytest.mark.parametrize(
+    "amount", [False, True, np.bool_(False), 0, "0", None]
+)
+def test_only_a_float_is_read_from_an_engine(amount):
+    with pytest.raises(TypeError, match="must be a float"):
+        read_engine_result(annual_result(amount))
+
+
 @pytest.mark.parametrize("key", ["B1", "C1", "D1"])
 def test_an_unread_result_is_refused_rather_than_counted_as_not_run(key):
     example = BY_KEY[key]

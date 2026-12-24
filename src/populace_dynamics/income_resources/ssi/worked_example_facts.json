@@ -3,7 +3,7 @@
     "Every household here is invented. None describes a real person, and none comes from a survey or a case file.",
     "Each row asks what federal law gives an invented household. Its own words, plus the defaults below for every field it leaves out, are all the facts there are.",
     "A sentence that begins with 'Suppose' states a premise. Take it as given and work out the amount from there. The file also takes as given whether a person meets SSI's definitions of blindness and disability.",
-    "The numbers hide the order the rows were written in and the result each should have, and nothing more. Some rows use the benefit rates of an earlier year. A reader who knows SSA's published examples could recognise those rows by their rates.",
+    "The numbers hide the order the rows were written in and the result each should have, and nothing more. Some rows use the benefit rates of an earlier year. A reader who knows SSA's published examples could recognise those rows by their rates. In this set, seven pairs of rates belong only to rows based on SSA's examples.",
     "All amounts are dollars, written as strings so that they stay exact."
   ],
   "fields": {
@@ -13,7 +13,7 @@
     "couple_rate": "The monthly federal benefit rate for a couple. Use it in every month, in place of the published rate for the year.",
     "people": "The people whose income, property or claim matters. Others are described in the row's words.",
     "asked": "Whose figure is wanted, which quantity, and for which months.",
-    "timing": "Whether anything changes during the year, and how things stood in the two months before it.",
+    "timing": "Whether anything changes during the year, and how things stood before it.",
     "residence": "Where the people live, and whether anyone is in a public institution.",
     "home": "Who owns or rents the home, who lives there, and who pays for housing and food.",
     "public_assistance": "Payments based on need that anyone in the home receives.",
@@ -56,7 +56,7 @@
   },
   "defaults": {
     "household": {
-      "timing": "Nothing changes during the year. In the two months before the year, everyone's income, help, property, relationships and living arrangements were the same as in the year. Everyone who applies had applied well before then, so no month is a first month.",
+      "timing": "Nothing changes during the year. In the two months before the year, everyone's income, help, property, relationships and living arrangements were the same as in the year. Everyone who applies had applied well before then, so no month is a first month. Results from self-employment, the tax returns filed and the tax paid were the same in the taxable year before. Housing costs, and what each person paid toward them, were the same for the twelve months before, unless the row dates a change then.",
       "residence": "Everyone lives in one of the 50 states all year, and nobody is in a prison or other public institution.",
       "home": "The people listed live together in a home that one of the adults listed owns. Nobody else lives there. They pay all their own housing costs and buy all their own food.",
       "public_assistance": "Nobody in the home receives SNAP, TANF or any other payment based on need. Only the people listed as applying might receive SSI.",
@@ -205,7 +205,7 @@
       "individual_rate": "674",
       "couple_rate": "1011",
       "circumstances": [
-        "p1 and p2 aren't legally married. They aren't related. They live together and present themselves to their community as married."
+        "p1 is a man and p2 is a woman. They aren't legally married. They aren't related. They live together and present themselves to their community as married."
       ],
       "people": [
         {
@@ -302,11 +302,11 @@
         "student_month": "2350",
         "student_year": "9460"
       },
-      "timing": "p1's wages change during the year, as stated. Nothing else changes in the year. p1 had no wages in the two months before it, and nothing else was different then. p1 had applied well before then, so no month is a first month.",
+      "timing": "p1's wages change during the year, as stated. Nothing else changes in the year. p1 had no wages in the two months before it, and nothing else was different then. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the twelve months before.",
       "home": "p1 lives with grandparents, who aren't listed here. p1 pays an equal share of all housing and food costs. p1's parents live elsewhere.",
       "circumstances": [
         "p1 attends college full time. Classes stop from June to August, and p1 goes back in September.",
-        "p1 earns 2540 a month in June, July and August, 1270 a month in September and October, and nothing in the other months.",
+        "p1 earns 2540 a month in June, July and August, 1270 a month in September and October, and nothing in the other months. p1 is paid each month's wages in that month and can't get at them sooner.",
         "student_month and student_year are the monthly and yearly amounts that SSA published for students for this year."
       ],
       "people": [
@@ -1095,10 +1095,10 @@
       "year": 2026,
       "individual_rate": "994",
       "couple_rate": "1491",
-      "timing": "p1 has two receipts in the year, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month.",
-      "property": "Until July a friend owed p1 500. Nobody owns anything else of value beyond the home and everyday household goods.",
+      "timing": "p1 has two receipts in the year, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the twelve months before.",
+      "property": "Until July a friend owed p1 500 under a loan agreement. They made it when p1 lent the money. It legally binds the friend to repay the 500 with interest, as both of them acknowledge, and p1 could have sold it to someone else. The friend was to repay from wages on a set schedule that the friend could afford, with nothing due before the next year. Nobody owns anything else of value beyond the home and everyday household goods.",
       "circumstances": [
-        "In July the friend repays the 500 that p1 had lent, with 50 in interest. In August the same friend gives p1 football tickets that p1 could sell for 100. The friend gives or pays p1 nothing else in the year, and p1 couldn't have expected either receipt."
+        "In July, long before anything is due, the friend repays the 500 that p1 had lent, with 50 in interest. In August the same friend gives p1 football tickets that p1 could sell for 100. The friend gives or pays p1 nothing else in the year, and p1 couldn't have expected either receipt."
       ],
       "people": [
         {
@@ -1832,7 +1832,7 @@
       "couple_rate": "1450",
       "circumstances": [
         "Suppose that p1's immigration status allows SSI, and that SSA counts the sponsor's income under its older sponsor rules, with no exception.",
-        "p1's sponsor is p1's child, who lives elsewhere with a spouse. The spouse isn't a sponsor. The sponsor and spouse have 1919.50 a month between them, nobody else depends on them, and they give p1 nothing."
+        "p1's sponsor is p1's child, who lives elsewhere with a spouse. The sponsor has 1919.50 a month. The spouse has no income and isn't a sponsor, and the sponsor may claim the spouse as a dependent for federal income tax. Nobody else depends on them, and they give p1 nothing."
       ],
       "people": [
         {
@@ -2010,9 +2010,9 @@
       "year": 2026,
       "individual_rate": "994",
       "couple_rate": "1491",
-      "timing": "p1's wages start in January and stop halfway through the year, as stated. Nothing else changes. p1 had no income in the year before and had applied for SSI well before then.",
+      "timing": "p1's wages start in January and stop halfway through the year, as stated. Nothing else changes. p1 had no income in the year before and had applied for SSI well before then. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the twelve months before.",
       "circumstances": [
-        "p1 earns wages of 4000 a month from January to June and nothing from July to December. p1 spends the wages in the month they arrive."
+        "p1 earns wages of 4000 a month from January to June and nothing from July to December. p1 is paid each month's wages in that month, can't get at them sooner, and spends them in that month."
       ],
       "people": [
         {
@@ -2360,9 +2360,9 @@
       "couple_rate": "1491",
       "home": "p1 rents a home from a private landlord. The only other person there is a foster child of 8, who isn't listed here and doesn't claim SSI. p1 pays the rent that the housing subsidy doesn't cover, all other housing costs and all the food.",
       "public_assistance": "The housing subsidy described in this row is the only help based on need that anyone in the home receives.",
-      "timing": "p1 receives one tax refund in the year, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month.",
+      "timing": "p1 receives one tax refund in the year, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the twelve months before.",
       "circumstances": [
-        "In March p1 receives a federal income tax refund of 300. All of it comes from the earned income tax credit, for work p1 did the year before. p1 stopped work in June of that year and hasn't worked since.",
+        "In March p1 receives a federal income tax refund of 300. All of it comes from the earned income tax credit, for wages from a job p1 had the year before. p1 stopped work in June of that year and hasn't worked since.",
         "A public child placement agency pays p1 600 a month for fostering the child, whom it placed there two years before.",
         "The Department of Housing and Urban Development pays 400 a month of the rent under the United States Housing Act of 1937.",
         "p1 spends all of this money in the month it arrives."
@@ -2387,7 +2387,7 @@
       "individual_rate": "994",
       "couple_rate": "1491",
       "circumstances": [
-        "The disability keeps p1 from driving and from using public transport. p1 pays 100 a month for taxi rides to and from work, and needs them to work. Nobody repays it.",
+        "The disability keeps p1 from driving and from using public transport. Each month p1 pays 100 in money, from wages earned and paid in that month, for that month's taxi rides to and from work. p1 needs the rides to work, and they cost the ordinary local fare. No other source pays or could repay any of it.",
         "p1 isn't blind."
       ],
       "people": [
@@ -2596,7 +2596,7 @@
       "year": 2026,
       "individual_rate": "994",
       "couple_rate": "1491",
-      "timing": "The retirement account shrinks from January, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month.",
+      "timing": "The retirement account shrinks from January, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the twelve months before.",
       "property": "p1 owns an individual retirement account, which p1 can cash at any time without a penalty. It offers no regular payments. It held 1900 until January. From January, p1 withdraws 100 every month and spends it that month. p1 owns nothing else of value beyond the home and everyday household goods.",
       "people": [
         {
@@ -3118,7 +3118,7 @@
       "year": 2026,
       "individual_rate": "994",
       "couple_rate": "1491",
-      "home": "p1 lives with two friends, who aren't listed here, in a home that one of them owns. p1 neither owns nor rents it. The household's housing costs are 900 a month. p1 pays 285 a month toward them, and the friends pay the rest. The friends buy all the food and provide every meal p1 eats. The friend who owns the home has confirmed these amounts to SSA.",
+      "home": "p1 lives with two friends, who aren't listed here, in a home that one of them owns. p1 neither owns nor rents it. The household's housing costs are 900 a month. p1 pays 300 a month toward them, and the friends pay the rest. The friends buy all the food and provide every meal p1 eats. The friend who owns the home has confirmed these amounts to SSA.",
       "people": [
         {
           "person": "p1",

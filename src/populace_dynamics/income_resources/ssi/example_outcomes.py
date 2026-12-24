@@ -17,6 +17,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
+from types import MappingProxyType
 
 import numpy as np
 
@@ -69,13 +70,18 @@ class EngineFailed:
 
 @dataclass(frozen=True)
 class MonthlyAmounts:
-    """An engine's dollars a month, by person, as exact fractions."""
+    """An engine's dollars a month, by person, as exact fractions.
+
+    It keeps a read-only copy, so an amount can't change once checked.
+    """
 
     amounts: Mapping[str, Fraction]
 
     def __post_init__(self) -> None:
-        if any(type(x) is not Fraction for x in self.amounts.values()):
+        amounts = dict(self.amounts)
+        if any(type(x) is not Fraction for x in amounts.values()):
             raise TypeError("Monthly amounts must be exact fractions")
+        object.__setattr__(self, "amounts", MappingProxyType(amounts))
 
 
 Observation = Refused | AcceptedNotRun | EngineFailed | MonthlyAmounts
@@ -115,7 +121,11 @@ def _as_printed(amount: float) -> Fraction:
     held as a little less, which can move an amount across the tolerance.
     Where single precision holds the same value, the decimal is the one
     that names it there, so 11927.8798828125 is read as 11927.88 too.
+    The runner returns floats. ``True`` would pass as 1, so nothing but a
+    float will do.
     """
+    if type(amount) is not float:
+        raise TypeError(f"An engine's dollars must be a float, not {amount!r}")
     single = np.float32(amount)
     return Fraction(str(single if float(single) == amount else amount))
 
