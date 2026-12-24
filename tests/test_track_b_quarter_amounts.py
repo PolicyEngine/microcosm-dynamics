@@ -373,6 +373,15 @@ def test_quarters_in_2028(trustees, pay, quarters):
     assert type(credited) is int
 
 
+@pytest.mark.parametrize(
+    ("year", "pay", "quarters"),
+    [(1978, 249.99, 0), (1978, 250, 1), (2010, 4479, 3), (2027, 7880, 4)],
+)
+def test_quarters_in_a_published_year(trustees, year, pay, quarters):
+    amounts = project_quarter_amounts(trustees, 2028)
+    assert quarters_credited(amounts, year, pay) == quarters
+
+
 def test_quarters_through_the_insured_status_rule(trustees):
     amounts = project_quarter_amounts(trustees, 2029)
     person = Person(
