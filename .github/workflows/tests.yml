@@ -7,7 +7,7 @@ on:
   pull_request:
 
 # A new push to a pull request cancels that pull request's older unfinished
-# run (each run holds up to 7 org-shared runners for ~100 runner-minutes).
+# run (each run holds up to 9 org-shared runners for ~165 runner-minutes).
 # Every master push gets its own group (run_id), so merges are never
 # cancelled and each one is validated independently.
 concurrency:
@@ -17,20 +17,19 @@ concurrency:
 jobs:
   pytest-shard:
     runs-on: ubuntu-latest
-    # With a fresh .test_durations the four shards' test sessions took 21 to
-    # 33 minutes (run 38006981101, 2026-10-10). A shard far above that
-    # suggests the file has gone stale: refresh it as
-    # described below. The cap leaves 15 minutes over the 75 the slowest
-    # shard took before that refresh, and frees a hung shard's runner after
-    # 1.5 h instead of GitHub's 6 h default. A shard that times out uploads
-    # no durations, so if one ever does, raise the cap for the refresh run.
+    # The suite's tests add up to 147 minutes (run 51459057262, 2026-12-23),
+    # so with a fresh .test_durations each of the six shards tests for about
+    # 25. A shard far above that suggests the file has gone stale: refresh it
+    # as described below. The cap frees a hung shard's runner after 1.5 h
+    # instead of GitHub's 6 h default. A shard that times out uploads no
+    # durations, so if one ever does, raise the cap for the refresh run.
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         python-version: ['3.14']
-        shard: [1, 2, 3, 4]
-    name: pytest-shard (${{ matrix.python-version }}, ${{ matrix.shard }}/4)
+        shard: [1, 2, 3, 4, 5, 6]
+    name: pytest-shard (${{ matrix.python-version }}, ${{ matrix.shard }}/6)
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -66,15 +65,15 @@ jobs:
       # command line, and pytest took a root above the repository: it
       # ignored pyproject.toml and prefixed every test ID, so no stored
       # duration matched and the shards got nearly equal test counts.
-      # To refresh the committed file, download the four
+      # To refresh the committed file, download the six
       # test-durations-shard-* artifacts from one successful master run and
       # merge them with
       # `jq -S --indent 4 -s add test-durations-shard-*/.test_durations > .test_durations`.
-      # Before committing, check that the four files share no test ID and
+      # Before committing, check that the six files share no test ID and
       # that the merged file has an entry for every collected test: a shard
       # that fails early uploads a partial or unchanged file.
-      - name: Run tests (shard ${{ matrix.shard }}/4)
-        run: pytest -q --splits 4 --group ${{ matrix.shard }} --splitting-algorithm duration_based_chunks --durations-path .test_durations --store-durations --clean-durations
+      - name: Run tests (shard ${{ matrix.shard }}/6)
+        run: pytest -q --splits 6 --group ${{ matrix.shard }} --splitting-algorithm duration_based_chunks --durations-path .test_durations --store-durations --clean-durations
 
       # Skip on cancellation or timeout: the file may then hold the committed
       # durations, or only part of this shard's.
