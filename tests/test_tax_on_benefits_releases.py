@@ -25,6 +25,10 @@ import compare_tax_on_benefits_releases as c  # noqa: E402
 from populace_dynamics import tax_on_benefits as tob  # noqa: E402
 from populace_dynamics.bridge import policyengine_us as bridge  # noqa: E402
 from populace_dynamics.section86 import section86_inclusions  # noqa: E402
+from tests import test_tax_on_benefits_oracle as oracle  # noqa: E402
+
+# The fixture that the units were copied from. It asks no engine here.
+fixture_units = oracle.results
 
 CURRENT = c.EngineRelease("2.300.0", "3.50.0", "a" * 64, "b" * 64)
 STATES = ("none", "pre_1993", "current")
@@ -267,6 +271,19 @@ def test_worked_units():
         assert all(isinstance(one, Decimal) for one in worked.hand)
         # The adapter accepts each unit's facts.
         assert tob._prepare_situation(worked.unit, worked.year)
+
+
+def test_worked_units_are_the_fixtures(monkeypatch, fixture_units):
+    asked = {}
+
+    def record(units, year, *, python):
+        asked.update({name: (year, unit) for name, unit in units.items()})
+        return units
+
+    monkeypatch.setattr(oracle, "tax_on_benefits_batch", record)
+    for worked in c.worked_units():
+        assert fixture_units[worked.name]
+        assert asked[worked.name] == (worked.year, worked.unit)
 
 
 def drawn_outcomes(count=200):
