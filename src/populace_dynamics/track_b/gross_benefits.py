@@ -148,7 +148,11 @@ the DIB eligibility year (403(a)(2)(D)). The
 403(a)(6) disability maximum applies only while DIB entitlement continues;
 when the DIB converts to a RIB or the worker dies, build a retirement or
 survivor record, whose maximum is the ordinary AIME maximum (RS
-00615.742.2).
+00615.742.2). A period of disability that would reduce the benefits payable
+on the record isn't taken into consideration (20 CFR 404.320(a)), so the
+caller also has to compare the PIA worked out without that period. G takes
+the caller's choice of PIA and eligibility year and doesn't make this
+comparison (issue #666).
 
 All arithmetic is exact (``fractions.Fraction``). SSA requires fractions,
 not decimal equivalents, because decimals often yield an answer 10 cents
