@@ -28,10 +28,12 @@ import run_track_u_groups_registered as track
 
 from populace_dynamics.cohorts import (
     age67,
+    psid2010,
 )
 from populace_dynamics.cohorts import (
     group_attributes as ga,
 )
+from populace_dynamics.cola_track_a import opening
 from populace_dynamics.estimates import (
     uniform_cut_tabulation as ut,
 )
@@ -1246,7 +1248,6 @@ def test_projection_career_cutoff(inputs):
     careers = dict(cohort.careers)
     careers[person] = {
         **careers[person],
-        START: rng.random(),
         WAVE: rng.random(),
     }
     extended = replace(data, cohort=replace(cohort, careers=careers))
@@ -1259,6 +1260,313 @@ def test_projection_career_cutoff(inputs):
         replay, extended, config=projection.TrackAConfig(), raw_inputs=raw
     )
     assert pop.careers.year.max() == START
+
+
+def read_opening(data, raws):
+    """What the program makes of the starting cohort, before any projection."""
+    replay = SimpleNamespace(
+        exercise="cola",
+        benefit_rows={"R0": data.cohort.persons},
+        result={"rows": {"R0": {"tabulation": {}}}},
+    )
+    return cr.people(
+        replay, data, config=projection.TrackAConfig(), raw_inputs=raws
+    )
+
+
+def survey(inputs, answers):
+    """Read the cohort as if these people had given only these answers.
+
+    ``answers`` has each person's pay by year. The project's own builder
+    makes every career, and nobody else's answers change.
+    """
+    data, raws = inputs
+    raw, births = raws[WAVE], data.cohort.persons_by_id.birth_year
+    told = pd.DataFrame(
+        [
+            (person, year, pay, year - births[person])
+            for person, record in answers.items()
+            for year, pay in record.items()
+        ],
+        columns=["person_id", "period", "earnings", "age"],
+    )
+    others = raw.observed_earnings
+    others = others[~others.person_id.isin(answers)]
+    raw = replace(
+        raw,
+        observed_earnings=pd.concat([others, told], ignore_index=True),
+        provenance={},
+    )
+    careers = opening._careers(psid2010.build_psid2010_cohort(raw))
+    cohort = replace(data.cohort, careers=careers)
+    return read_opening(replace(data, cohort=cohort), {WAVE: raw})
+
+
+def choose(inputs, ending, rng):
+    """Somebody whose marriage has this ending, and their spouse.
+
+    Both are born from 1948 to 1958, so they're aged 22 to 62 in every year
+    from 1980 to 2010. A couple marries when the younger one is 24.
+    """
+    history = inputs[1][WAVE].marriage_history.set_index("person_id")
+    history = history[
+        history.birth_year.between(1948, 1958) & history.how_ended.eq(ending)
+    ]
+    spouses = history.spouse_person_id
+    if ending == "intact":
+        history = history[spouses.isin(history.index)]
+        assert history.start_year.max() < 1985
+    person = rng.choice(history.index)
+    spouse = spouses[person]
+    return int(person), None if pd.isna(spouse) else int(spouse)
+
+
+def adjusted_pay(inputs, person, pay):
+    """Pay at the wage level of the year in which the person turns 60."""
+    data, _ = inputs
+    year = data.cohort.persons_by_id.birth_year[person] + INDEX_AGE
+    nawi = data.params.nawi
+    return np.array([v * nawi[year] / nawi[min(y, year)] for y, v in pay])
+
+
+def record_of(pop, person):
+    """The pay that the program holds for this person, by year."""
+    rows = pop.careers[pop.careers.person_id == person]
+    return rows.set_index("year").earnings.to_dict()
+
+
+def check_averages(pop, expected):
+    """Compare own and shared averages, and the numbers of the cases."""
+    for person, option, own, shared, numbers in expected:
+        values = cr._averaged(pop, option, None).set_index("person_id")
+        row = values.loc[person]
+        assert [row.own, row.shared] == pytest.approx(
+            [own, shared], rel=1e-12, nan_ok=True
+        )
+        cases = enumerate(cr.CASES, start=1)
+        assert {n for n, case in cases if row[case]} == numbers
+
+
+def test_person_never_asked_has_no_average(inputs, register):
+    rng = random_stream(41)
+    person, spouse = choose(inputs, "intact", rng)
+    pay = {1990: rng.random()}
+    pop = survey(inputs, {person: pay, spouse: {}})
+    own = adjusted_pay(inputs, person, pay.items()).item()
+    none = np.nan
+    check_averages(
+        pop,
+        [
+            # Case 1 is a person without a record.
+            (spouse, cr.MAIN, none, none, {1}),
+            (spouse, cr.ALL, none, none, {1}),
+            (spouse, cr.OWN_ONLY, none, none, {1}),
+            # Case 5 is a spouse without one. OWN_ONLY then takes own pay.
+            (person, cr.MAIN, own, none, {5}),
+            (person, cr.ALL, own / WINDOW, none, {5}),
+            (person, cr.OWN_ONLY, own, own, {5}),
+        ],
+    )
+    assert spouse not in set(pop.careers.person_id)
+    ranks = cr.Assignments(register, pop).build(cr.SHARED, cr.MAIN).frame
+    fifth = register.groups[cr.SHARED].inputs[FIRST]
+    assert ranks.set_index("person_id")[fifth].isna()[spouse]
+
+
+def test_years_without_an_answer_are_no_zeros(inputs):
+    rng = random_stream(42)
+    person, _ = choose(inputs, "never_married", rng)
+    # Zero pay is an answer. The other 28 years or more have none.
+    pay = {1985: rng.random(), 1990: 0.0, 1995: rng.random()}
+    pop = survey(inputs, {person: pay})
+    total = adjusted_pay(inputs, person, pay.items()).sum()
+    check_averages(
+        pop,
+        [
+            (person, cr.MAIN, total / 3, total / 3, set()),
+            (person, cr.ALL, total / WINDOW, total / WINDOW, set()),
+            (person, cr.OWN_ONLY, total / 3, total / 3, set()),
+        ],
+    )
+    assert record_of(pop, person) == pay
+
+
+def test_married_year_with_only_the_spouse_unknown(inputs):
+    rng = random_stream(43)
+    person, spouse = choose(inputs, "intact", rng)
+    years = 1985, 1990, 1995
+    pay = rng.random((HALVES, len(years)))
+    theirs = pay[1][:-1]
+    pop = survey(
+        inputs,
+        {
+            person: dict(zip(years, pay[0], strict=True)),
+            spouse: dict(zip(years[:-1], theirs, strict=True)),
+        },
+    )
+    own = adjusted_pay(inputs, person, zip(years, pay[0], strict=True))
+    # The spouse gave no answer for the last year, so half of own pay stays.
+    half = np.array([*theirs, 0]) + pay[0]
+    half = adjusted_pay(inputs, person, zip(years, half, strict=True)) / 2
+    other = adjusted_pay(inputs, spouse, zip(years, theirs, strict=False))
+    both = pay.sum(axis=0)[:-1] / HALVES
+    both = adjusted_pay(inputs, spouse, zip(years, both, strict=False))
+    none = np.nan
+    check_averages(
+        pop,
+        [
+            # Case 6 is a married year missing from the spouse's record.
+            (person, cr.MAIN, own.mean(), none, {6}),
+            (person, cr.ALL, own.sum() / WINDOW, none, {6}),
+            (person, cr.OWN_ONLY, own.mean(), half.mean(), {6}),
+            # The spouse's own record lacks that year, so it can't matter.
+            (spouse, cr.MAIN, other.mean(), both.mean(), set()),
+            (spouse, cr.ALL, other.sum() / WINDOW, both.sum() / WINDOW, set()),
+            (spouse, cr.OWN_ONLY, other.mean(), both.mean(), set()),
+        ],
+    )
+
+
+def test_skipped_survey_years_take_their_neighbors_pay(inputs):
+    rng = random_stream(44)
+    person, _ = choose(inputs, "never_married", rng)
+    a, b, c, d, e = rng.random(5)
+    pay = {1994: a, 1996: b, 1998: c, 2002: d, 2010: e}
+    pop = survey(inputs, {person: pay})
+    # 1995 isn't a skipped year. Neither year beside 2005 or 2007 is known.
+    record = pay | {
+        1997: (b + c) / 2,
+        1999: c,
+        2001: d,
+        2003: d,
+        2009: e,
+    }
+    mean = adjusted_pay(inputs, person, record.items()).mean()
+    check_averages(pop, [(person, cr.MAIN, mean, mean, set())])
+    assert record_of(pop, person) == record
+
+
+@pytest.mark.parametrize("change", ("cent", "gap", "year", "person"))
+def test_other_pay_than_the_cohorts_is_refused(inputs, change):
+    data, raws = inputs
+    rng = random_stream(45)
+    careers = {p: dict(c) for p, c in data.cohort.careers.items()}
+    changed = replace(data, cohort=replace(data.cohort, careers=careers))
+    assert len(read_opening(changed, raws).pool) == len(careers)
+    # In these invented careers, only a year without an answer is zero.
+    places = [
+        (person, year)
+        for person, career in careers.items()
+        for year, pay in career.items()
+        if (pay == 0) == (change == "gap")
+    ]
+    person, year = rng.choice(places)
+    if change in ("cent", "gap"):
+        careers[person][year] += 0.01
+    elif change == "year":
+        del careers[person][year]
+    else:
+        careers[max(careers) + 1] = {START: 0.0}
+    with pytest.raises(common.GroupBreakdownRefusal, match="careers differ"):
+        read_opening(changed, raws)
+
+
+def test_reading_people_changes_no_input(inputs):
+    data, raws = inputs
+    pop = read_opening(data, raws)
+    assert opening.track_a_cohort_sha256(data.cohort) == data.cohort.seal
+    made = raws[WAVE].provenance["input_frames_sha256"]
+    assert psid2010.input_frames_sha256(raws[WAVE]) == made
+    # The builder adds its own columns to the people that it's given.
+    assert list(pop.pool) == [
+        "person_id",
+        "birth_year",
+        "weight",
+        "birth_cohort",
+    ]
+
+
+@pytest.mark.parametrize("test", (*cr.PROJECTIONS, "uniform_cut"))
+def test_file_says_which_years_are_on_record(test, register):
+    results = cr.Results(cr.SETTINGS[test], [], None, {}, (START,))
+    document = cr.public_document(results, cr.Marks({}, {}), register)
+    for sentence in (
+        "A record starts no earlier than 1968 and age 22.",
+        "A year is on it if our survey data give the person's pay for that "
+        "year, even if that's zero.",
+        "From 1997 on, the survey skips every other year.",
+        "A skipped year gets the average of the pay in the year before and "
+        "the year after it, or the pay of the one that we have.",
+        "No other year is on record, so the main option leaves it out and "
+        "doesn't take it for zero pay.",
+        "A spouse's record works the same way.",
+    ):
+        # Test 2 reads the survey's answers, with no skipped year filled in.
+        assert (sentence in document["earnings"]) == (test in cr.PROJECTIONS)
+
+
+@pytest.mark.parametrize("test", (*cr.PROJECTIONS, "uniform_cut"))
+def test_only_a_filled_in_year_can_raise_the_average(test, register):
+    _, block = synthetic_group(register, random_stream(46))
+    table, group = cr.FIG3, cr.SHARED
+    if test == "uniform_cut":
+        table, group = cr.T19, cr.COUPLE
+    block = replace(block, table=table, group=group, option=cr.ALL)
+    results = cr.Results(cr.SETTINGS[test], [block], None, {}, (START,))
+    marks = cr.Marks({group: set()}, {})
+    text = cr.public_document(results, marks, register)["earnings"]
+    below = "So a person with gaps can come out below their true average, "
+    above = f"{below}or above it if a filled-in year is too high. The people "
+    never = f"{below}but never above it. The people "
+    # Test 2 reads the survey's answers, with no skipped year filled in.
+    assert (above in text) == (test in cr.PROJECTIONS)
+    assert (never in text) == (test not in cr.PROJECTIONS)
+
+
+@pytest.mark.parametrize("test", (*cr.PROJECTIONS, "uniform_cut"))
+@pytest.mark.parametrize(
+    "sentence",
+    (
+        "Pay for 1993 and later years leaves out what people earn from their "
+        "own unincorporated business or farm.",
+        "After a person's last report on marriages, we take their last known "
+        "marital status as lasting.",
+    ),
+    ids=("business", "marriages"),
+)
+def test_file_says_what_the_survey_leaves_open(test, sentence, register):
+    results = cr.Results(cr.SETTINGS[test], [], None, {}, (START,))
+    document = cr.public_document(results, cr.Marks({}, {}), register)
+    assert sentence in document["earnings"]
+
+
+def test_last_known_marital_status_lasts(inputs):
+    data, raws = inputs
+    rng = random_stream(47)
+    person, spouse = choose(inputs, "intact", rng)
+    single, _ = choose(inputs, "never_married", rng)
+    # Nobody reports on marriages after 1986, but they report pay for 1995.
+    history = raws[WAVE].marriage_history.assign(most_recent_report_year=1986)
+    raw = replace(raws[WAVE], marriage_history=history)
+    years = 1985, 1995
+    first, second, third = rng.random((3, len(years)))
+    people = {person: first, spouse: second, single: third}
+    pop = survey(
+        (data, {WAVE: raw}),
+        {p: dict(zip(years, v, strict=True)) for p, v in people.items()},
+    )
+    expected = []
+    for who, own, shared in (
+        (person, first, (first + second) / HALVES),
+        (single, third, third),
+    ):
+        means = [
+            adjusted_pay(inputs, who, zip(years, v, strict=True)).mean()
+            for v in (own, shared)
+        ]
+        expected.append((who, cr.MAIN, *means, set()))
+    check_averages(pop, expected)
+
 
 
 def test_future_spouse_record(inputs):
