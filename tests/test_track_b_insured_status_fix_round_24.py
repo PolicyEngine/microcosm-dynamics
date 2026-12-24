@@ -9,7 +9,7 @@ record's UNKNOWN years would. Each listed prior then needs support on every
 completion, not just one: where a year open by a prior's start can leave it
 unsupported, the record refuses by name. Before 1978 a year credits fixed
 quarters, so each set of its quarters makes a completion, and a 1953 quarter
-after a pre-1956 prior's start can exclude RS 00301.480 B.1's route where a
+after a pre-1956 prior's start can exclude RS 00301.480 A's route where a
 count the rule places to suit each test can't. A middle count can have more
 boundary assignments than either bound, so the record also refuses where
 some completion could exceed the 4,096 cap.
@@ -227,12 +227,12 @@ def _pre1956(flags, open_years=(), prior=PRE1956_PRIOR):
 @pytest.mark.parametrize("flags", (None, *product((False, True), repeat=4)))
 def test_a_quarter_after_the_start_can_exclude_the_pre1956_route(flags):
     # Plain arithmetic: she has 20 QCs before 1953 and one in every quarter
-    # of 1951 and 1952, so RS 00301.480 B.1's counts hold at her prior's
+    # of 1951 and 1952, so RS 00301.480 A's counts hold at her prior's
     # start in 1953Q1. The 40 quarters ending 1953Q1 hold 19, so a 1953Q1 QC
     # meets 404.130(b) there. Without one, a 1953Q2 QC brings the 40
     # quarters ending 1953Q2 to 20, a quarter after the one the prior
     # covers, so only the any-quarter reading of RS 00301.480 A excludes
-    # B.1's route, and that completion refuses by the route's name. No other
+    # the route, and that completion refuses by the route's name. No other
     # quarter reaches 20, and a count the rule places to suit each test would
     # put its QC in 1953Q1 and hide that completion.
     if flags is None:

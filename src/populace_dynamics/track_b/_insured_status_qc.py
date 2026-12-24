@@ -241,6 +241,14 @@ def _assign_qcs(
     they fill every free quarter. The post-1977 rule has no ordinary
     latest-quarter preference, so its ties use the earliest assignment
     deterministically.
+
+    That sentence and 404.141(c)(2) move a farm QC only for purposes of
+    meeting a requirement, so two requirements may use different quarters.
+    One placement for every test is this module's choice. It doesn't change
+    an answer that every candidate gives: a test that takes any candidate
+    that meets it then gives the same status, count and date. The design
+    note's section on farm pay names the results that this doesn't cover,
+    among them refusals and input errors.
     """
     target = frozenset(window)
     latest = bool(allowed) and allowed[0] // 4 < 1978
