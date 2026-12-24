@@ -524,11 +524,9 @@ def _adult_tables(
         )
         # In 2013, code 0 also holds wives without income.
         present[silent] = "unknown" if wave == 2013 else "no"
-    absent = {"yes": None, "no": "no_such_adult"}
-    outside = np.array(
-        [absent.get(answer, "presence_unknown") for answer in present],
-        dtype=object,
-    )
+    outside = np.where(
+        present == "no", "no_such_adult", "presence_unknown"
+    ).astype(object)
     away = present != "yes"
 
     receipt = states["retirement_pensions_receipt"]
