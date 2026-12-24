@@ -530,7 +530,7 @@ def test_only_household_outcomes_are_read():
 def test_table_keeps_everyone_with_their_weight():
     people = [*_types(_al_and_bea()).values()]
     people += _types(_di_and_kit(1980)).values()
-    weights = {"Al": 2, "Bea": F(3), "Di": 4.0, "Kit": 5}
+    weights = {"Kit": 5, "Di": 4.0, "Bea": F(3), "Al": 2}
     table = type_table(people, weights)
     assert table["person_id"].tolist() == ["Al", "Bea", "Di", "Kit"]
     assert table["weight"].tolist() == [2.0, 3.0, 4.0, 5.0]
