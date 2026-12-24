@@ -264,6 +264,20 @@ def test_case_4_later_years_need_an_amount():
     assert type(status.coverage.years[2028].qc_count) is int
 
 
+def test_an_amount_for_one_later_year_says_nothing_of_another():
+    career = _career(1997, 2030, {2028: 2110, 2029: 2110, 2030: 2110})
+    coverage = coverage_years(
+        _person(date(1997, 2, 2)),
+        career,
+        date(2030, 12, 1),
+        # In any order.
+        quarter_amounts={2030: 2120, 2029: 2110},
+    )
+    assert coverage.unknown == {2028: "no_quarter_amount"}
+    assert coverage.years[2029].qc_count == 1
+    assert coverage.years[2030].qc_count == 0
+
+
 def test_later_years_without_pay_or_with_unresolved_pay():
     person, month = _person(date(1997, 2, 2)), date(2030, 12, 1)
     career = _career(
