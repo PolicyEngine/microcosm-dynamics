@@ -4,12 +4,16 @@ Verification class: statutory conformance on invented records, with no
 population, behavioral or forecast claim. The reference family has a $1,000
 PIA and a $1,500 maximum. A widow(er)'s original benefit (OB) is $1,000 and
 a surviving child's is $750. The DWB reduction is 28.5 percent, rounded up
-to a dime, so $1,000 pays 1,000 - 285 = $715.
+to a dime, so $1,000 pays 1,000 - 285 = $715. Months before a first
+entitlement after 60 leave the reduction. From the month the person attains
+62, so do credited months from 60, or from that entitlement, through the
+month before 62.
 """
 
 from __future__ import annotations
 
 from fractions import Fraction as F
+from pathlib import Path
 
 import pytest
 from hypothesis import given, settings
@@ -29,6 +33,7 @@ NOW = g.YearMonth(2026, 1)
 EX = g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE
 REASON = g.UnsupportedReason
 OWN_WORK = g.DeductionReason.OWN_EARNINGS_TEST
+SOURCES = Path(__file__).with_name("data") / "track_b/arf_recompute_sources"
 
 
 def _state(pia=1000, maximum=1500, **fields):
@@ -77,10 +82,12 @@ def test_the_captures_carry_each_rule():
     assert "DWB are reduced by 28.5 percent." in source_text(
         "poms_rs_00615_310"
     )
-    assert (
-        "you are at least 50 years old and have a disability"
-        in source_text("ecfr_20cfr404_subpart_d")
-    )
+    # 404.335 has the same phrase for a widow(er), so read 404.336 alone.
+    subpart = source_text("ecfr_20cfr404_subpart_d")
+    section = subpart.split("§ 404.336 How do I become entitled", 1)[1]
+    section = section.split("§ 404.337 When does my entitlement", 1)[0]
+    assert "as a surviving divorced spouse?" in section
+    assert "you are at least 50 years old and have a disability" in section
     regulation = ret_source_text("ecfr_20cfr404_subpart_e")
     assert (
         "individual entitled as a divorced spouse or surviving divorced "
@@ -140,7 +147,7 @@ def test_the_same_family_with_each_survivor_role(role, fields, own, child):
 
 
 def test_only_the_maximum_separates_the_two_disabled_roles():
-    # With a maximum above the 2,500 of OBs, both roles pay 715, 750, 750.
+    # With a maximum equal to the 2,500 of OBs, both roles pay 715, 750, 750.
     # At 1,500 the disabled widow(er) shares it and the ex-spouse doesn't.
     for maximum, widow in ((2500, (715, 750, 750)), (1500, (429, 450, 450))):
         state = _state(maximum=maximum)
@@ -148,7 +155,7 @@ def test_only_the_maximum_separates_the_two_disabled_roles():
         outside = _family([_ex(), *_children()], state)
         assert tuple(_paid(inside).values()) == widow
         assert tuple(_paid(outside).values()) == (715, 750, 750)
-        # Both report the fixed 28.5 percent as their age factor.
+        # Both report 71.5 percent: the factor after the 28.5 percent.
         for result in (inside, outside):
             row = result.beneficiaries[0]
             assert row.age_reduction_factor == F(715, 1000)
@@ -279,18 +286,9 @@ def test_the_under_60_rule_at_each_boundary(role, cohort, year, pays):
 
 
 @pytest.mark.parametrize("role", [EX, g.Role.DISABLED_WIDOW])
-@pytest.mark.parametrize(
-    "fields",
-    [
-        {"reduction_months": 1},
-        {"reduction_period_months": 60},
-        {"reduction_months": 60, "reduction_period_months": 60},
-        {"first_entitlement_child_in_care": False},
-    ],
-)
-def test_the_fixed_reduction_takes_no_reduction_months(role, fields):
-    with pytest.raises(g.InvalidFamilyInput):
-        _ex(role, **fields)
+def test_a_care_history_is_not_an_input(role):
+    with pytest.raises(g.InvalidFamilyInput, match="divorced spouse only"):
+        _ex(role, first_entitlement_child_in_care=False)
 
 
 @pytest.mark.parametrize("role", [EX, g.Role.DISABLED_WIDOW])
@@ -362,9 +360,248 @@ def test_the_1999_payment_chart_counts_a_w6_as_a_widow():
 
 
 # ---------------------------------------------------------------------------
+# Months missing from the reduction: 402(q)(1)(B), (6), (7)
+# ---------------------------------------------------------------------------
+BOTH = pytest.mark.parametrize("role", [EX, g.Role.DISABLED_WIDOW])
+AGED = {
+    EX: g.Role.SURVIVING_DIVORCED_SPOUSE,
+    g.Role.DISABLED_WIDOW: g.Role.WIDOW,
+}
+
+
+def _adjusted(role=EX, months=60, period=84, **fields):
+    return _ex(
+        role, reduction_months=months, reduction_period_months=period, **fields
+    )
+
+
+def test_the_captures_carry_the_missing_months():
+    paragraph = (SOURCES / "lii_usc_402q_415f_excerpts.txt").read_text()
+    assert (
+        "or the first day of the month in which such individual attains age "
+        "60, whichever is the later" in paragraph
+    )
+    assert "the PIA and the reduction factors remain the same" in source_text(
+        "poms_rs_00615_315"
+    )
+    assert (
+        "if less, the number of such months in the adjusted reduction period"
+        in paragraph
+    )
+    # (q)(10)(B) also names the month of attaining 62, so read (q)(1)(B)(ii).
+    assert (
+        "if such benefit is (I) for the month in which such individual "
+        "attains age 62, or (II)" in paragraph
+    )
+    regulation = " ".join(
+        (SOURCES / "ecfr_20cfr_404_412.xml").read_text().split()
+    )
+    assert (
+        "this adjustment is made in the month of attainment of age 62"
+        in regulation
+    )
+
+
+@BOTH
+def test_credited_months_leave_the_reduction_from_62(role):
+    # Born January 2, 1964: the period is 84 months, and the person attains
+    # 62 in January 2026. A child in care raised the benefit in all 24 months
+    # at 60 and 61, so 60 of the 84 are left. 285 x 60/84 = 203.571..., up to
+    # 203.60.
+    result = _family([_adjusted(role, birth_year=1964)])
+    assert _paid(result) == {"ex": F("796.40")}
+    row = result.beneficiaries[0]
+    assert row.age_reduction_factor == 1 - F(285, 1000) * F(60, 84)
+    # With neither field, the same person has the whole 28.5 percent.
+    assert _paid(_family([_ex(role, birth_year=1964)])) == {"ex": 715}
+
+
+@BOTH
+def test_a_switch_from_the_aged_benefit_keeps_its_months(role):
+    # Born January 2, 1964, and first entitled to the aged benefit in January
+    # 2025, 12 months after attaining 60. The disabled benefit keeps the 72
+    # of 84 months (RS 00615.315B). 285 x 72/84 = 244.285..., up to 244.30.
+    december = g.YearMonth(2025, 12)
+    for either in (role, AGED[role]):
+        member = _adjusted(either, 72, birth_year=1964)
+        assert _paid(_family([member], month=december)) == {"ex": F("755.70")}
+
+
+@BOTH
+def test_a_period_with_zero_months_reduces_nothing(role):
+    # G accepts this input. The law gives no such count below full retirement
+    # age: the payment month itself is still in the period.
+    result = _family([_adjusted(role, months=0)])
+    assert _paid(result) == {"ex": 1000}
+    assert result.beneficiaries[0].age_reduction_factor == 1
+
+
+@BOTH
+@given(
+    dimes=st.integers(0, 100_000),
+    period=st.sampled_from(range(60, 85, 2)),
+    data=st.data(),
+)
+@settings(max_examples=60, deadline=None)
+def test_the_adjusted_reduction_in_whole_dimes(role, dimes, period, data):
+    pia = F(dimes, 10)
+    state = _state(pia, pia * 2)
+    months = data.draw(st.integers(0, period))
+    paid = _paid(_family([_adjusted(role, months, period)], state))["ex"]
+    # Rounded up: 28.5 percent x months / period of the rate.
+    reduction = -(-dimes * 285 * months // (1000 * period))
+    assert paid == F(dimes - reduction, 10)
+    # Every month of the period equals the rate with neither field.
+    whole = _family([_adjusted(role, period, period)], state)
+    assert whole == _family([_ex(role)], state)
+
+
+@BOTH
+@pytest.mark.parametrize(
+    ("year", "month", "missing"),
+    [
+        (2023, 12, 0),  # before 60, no month can be missing
+        (2024, 1, 0),  # the first month in which cohort 1964 can be 60
+        (2024, 2, 1),  # first entitled this month: January is missing
+        (2025, 1, 12),
+        (2025, 12, 23),
+        (2026, 1, 24),  # every month at 60 and 61
+        (2027, 6, 41),
+    ],
+)
+def test_no_more_months_are_missing_than_have_passed_since_60(
+    role, year, month, missing
+):
+    month = g.YearMonth(year, month)
+    fewest = 84 - missing
+    member = _adjusted(role, fewest, birth_year=1964)
+    reduction = -(-2850 * fewest // 84)
+    paid = _paid(_family([member], month=month))["ex"]
+    assert paid == F(10_000 - reduction, 10)
+    member = _adjusted(role, fewest - 1, birth_year=1964)
+    with pytest.raises(
+        g.InvalidFamilyInput,
+        match=f"missing {missing + 1} of 84 .* at most {missing} months",
+    ):
+        _family([member], month=month)
+    # With no birth year, the caller answers for the months.
+    _family([_adjusted(role, fewest - 1)], month=month)
+
+
+def test_the_bound_covers_only_the_disabled_roles():
+    # One month too many is missing, and the aged roles still take it.
+    for role in AGED.values():
+        member = _adjusted(role, 60, birth_year=1964)
+        paid = _paid(_family([member], month=g.YearMonth(2025, 12)))
+        assert paid == {"ex": F("796.40")}
+
+
+@BOTH
+def test_the_months_and_the_period_must_fit(role):
+    with pytest.raises(
+        g.InvalidFamilyInput,
+        match=f"{role.value} with reduction_months needs",
+    ):
+        _ex(role, reduction_months=1)
+    with pytest.raises(g.InvalidFamilyInput, match="between 0 and 84"):
+        _adjusted(role, 85)
+    with pytest.raises(g.InvalidFamilyInput, match="statutory cohort period"):
+        _adjusted(role, 60, 61)
+    with pytest.raises(g.InvalidFamilyInput, match="exceed the period"):
+        _family([_adjusted(role, 61, 60)])
+    # Cohort 1964's full retirement age is 67, so its period is 84.
+    with pytest.raises(g.InvalidFamilyInput, match="differs from birth"):
+        _family([_adjusted(role, 60, 72, birth_year=1964)])
+
+
+@BOTH
+def test_the_limit_and_the_adjusted_reduction(role):
+    # 1,400 less 285 (1,400 x .285 x 60/84) is 1,115, over the 825 limit.
+    member = _adjusted(role, original_benefit_basis=1400)
+    state = _state(rib_lim_benefit=F(800))
+    assert _paid(_family([member], state)) == {"ex": 825}
+    # A 900 limit leaves 796.40 alone. With 24 of 84 months, 1,000 less 81.50
+    # is 918.50, so 900 is paid.
+    state = _state(rib_lim_benefit=F(900))
+    assert _paid(_family([_adjusted(role)], state)) == {"ex": F("796.40")}
+    assert _paid(_family([_adjusted(role, 24)], state)) == {"ex": 900}
+
+
+def test_the_care_minimum_and_the_adjusted_reduction():
+    # A mother beside one child gets 750, which 796.40 already exceeds. With
+    # 78 of 84 months, 1,000 less 264.70 is 735.30, so 750 is paid.
+    child = _children(1)
+    for months, pays in ((60, F("796.40")), (78, F(750))):
+        family = [_adjusted(EX, months, child_in_care="c1"), *child]
+        assert _paid(_family(family)) == {"ex": pays, "c1": 750}
+    # The disabled widow(er)'s share is 1,000 x 1,500/1,750 = 857.10. Less
+    # 174.50 it is 682.60, so 750 is paid. The child's share is 642.80.
+    shares = {"ex": F("682.60"), "c1": F("642.80")}
+    widow = _adjusted(g.Role.DISABLED_WIDOW)
+    assert _paid(_family([widow, *child])) == shares
+    caring = _adjusted(g.Role.DISABLED_WIDOW, child_in_care="c1")
+    assert _paid(_family([caring, *child])) == {**shares, "ex": 750}
+
+
+@BOTH
+def test_months_and_history_before_1978(role):
+    # Cohort 1927 could have a benefit from before 1978, whose reduction G
+    # doesn't have. It attained 62 in 1989, with at least 36 of 60 months left
+    # for a person entitled by 60.
+    january = g.YearMonth(1990, 1)
+    for months in (60, 36):
+        member = _adjusted(role, months, 60, birth_year=1927)
+        assert _refusal([member], month=january) is (
+            REASON.REDUCED_BENEFIT_HISTORY_BEFORE_1978
+        )
+    # At most 36 months have passed since 60, so 60 can't be missing. By
+    # January 1992, 60 months can have passed and G accepts the input, though
+    # no month below full retirement age has zero months left. With nothing
+    # to reduce, G needs no history.
+    member = _adjusted(role, 0, 60, birth_year=1927)
+    with pytest.raises(g.InvalidFamilyInput, match="at most 36 months"):
+        _family([member], month=january)
+    result = _family([member], month=g.YearMonth(1992, 1))
+    assert _paid(result) == {"ex": 1000}
+
+
+def _january(role, gross, **fields):
+    """January 2026 alone, for a person born in 1964, with G's facts."""
+    member = _ex(role, birth_year=1964, **fields)
+    person = r.RETBeneficiary(
+        "ex",
+        (T.DWB,) * 12,
+        {1},
+        (F(gross),) + (F(0),) * 11,
+        (F(1000),) + (F(0),) * 11,
+    )
+    context = r.RETFamilyMonth(_state(), (member,), PARAMS, {"ex": "one"})
+    return r.RecordYear(
+        2026,
+        "nh",
+        r.RecordKind.DECEASED,
+        (person,),
+        family_maximum_binding_months=frozenset(),
+        family_months={1: context},
+    )
+
+
+@BOTH
+def test_ret_takes_the_adjusted_rate_from_g(role):
+    months = {"reduction_months": 60, "reduction_period_months": 84}
+    for gross, fields in (("796.40", months), ("715", {})):
+        result = r.apply_ret_year(_january(role, gross, **fields), RET_PARAMS)
+        # RET pays whole dollars: 796 and 715.
+        assert result.for_beneficiary("ex")[0].payment == int(F(gross))
+    for gross, fields in (("715", months), ("796.40", {})):
+        with pytest.raises(g.InvalidFamilyInput, match="RET rates"):
+            r.apply_ret_year(_january(role, gross, **fields), RET_PARAMS)
+
+
+# ---------------------------------------------------------------------------
 # Deductions: the ex-spouse frees nothing, and gains only with a child in care
 # ---------------------------------------------------------------------------
-def _after(members, deducted, permanent=True):
+def _after(members, deducted, permanent=True, away=None):
     return _paid(
         g.family_benefits_after_deductions(
             _state(),
@@ -374,7 +611,10 @@ def _after(members, deducted, permanent=True):
             deductions={
                 deducted: g.BenefitDeduction(OWN_WORK, F(0), permanent)
             },
-            households={m.beneficiary_id: "one" for m in members},
+            households={
+                m.beneficiary_id: "two" if m.beneficiary_id == away else "one"
+                for m in members
+            },
             standalone=True,
         )
     )
@@ -422,13 +662,24 @@ def test_a_childs_deduction_can_raise_the_care_minimum(permanent):
     assert _paid(_family(members)) == {"ex": 715, "c1": 750, "c2": 750}
     # Without c2's benefit, a mother and c1 would get 750 each (RS 00615.340).
     assert _after(members, "c2", permanent) == {"ex": 750, "c1": 750, "c2": 0}
+    # A temporary deduction frees nothing for another household
+    # (GN 02603.050D.1).
+    apart = _after(members, "c2", permanent, away="c2")
+    assert apart == {"ex": 750 if permanent else 715, "c1": 750, "c2": 0}
 
 
 def _year(role, kind, excess, *, care=False, children=3):
     """January and February 2026, with G's facts for both months."""
     aged = role is g.Role.SURVIVING_DIVORCED_SPOUSE
+    # Cohort 1966 turns 60 in 2026 and has an 84-month period.
     fields = (
-        {"reduction_months": 60, "reduction_period_months": 60} if aged else {}
+        {
+            "birth_year": 1966,
+            "reduction_months": 84,
+            "reduction_period_months": 84,
+        }
+        if aged
+        else {}
     )
     members = (_ex(role, child_in_care=care, **fields), *_children(children))
     lower = RET_PARAMS.for_year(2026).lower_exempt_amount.value
@@ -487,6 +738,51 @@ def test_ret_the_ex_spouses_own_excess_changes_no_childs_benefit():
     # That deduction frees nothing either.
     aged = _year(g.Role.SURVIVING_DIVORCED_SPOUSE, T.WIDOW, {"ex": 2860})
     assert _payments(aged) == {**UNCHANGED, "ex": (0, 0)}
+
+
+def test_ret_charges_the_ex_spouses_excess_to_a_mothers_month():
+    # A mother's or father's benefit in January and DWB in February, on one
+    # record.
+    caring = (g.Beneficiary("ex", g.Role.MOTHER_FATHER), *_children())
+    disabled = (_ex(), *_children())
+    january, february = _family(caring).by_id(), _family(disabled).by_id()
+    lower = RET_PARAMS.for_year(2026).lower_exempt_amount.value
+    people = []
+    for key in ("ex", "c1", "c2"):
+        kinds = (T.CHILD,) * 12
+        if key == "ex":
+            kinds = (T.MOTHER_FATHER,) + (T.DWB,) * 11
+        wages = lower + 1000 if key == "ex" else F(0)
+        rows = (january[key], february[key])
+        people.append(
+            r.RETBeneficiary(
+                key,
+                kinds,
+                {1, 2},
+                tuple(x.auxiliary_payable for x in rows) + (F(0),) * 10,
+                tuple(x.original_benefit for x in rows) + (F(0),) * 10,
+                earnings=r.WorkEarnings((F(0), wages) + (F(0),) * 10),
+            )
+        )
+    homes = {"ex": "one", "c1": "one", "c2": "one"}
+    record = r.RecordYear(
+        2026,
+        "nh",
+        r.RecordKind.DECEASED,
+        tuple(people),
+        family_maximum_binding_months=frozenset({1}),
+        family_months={
+            month: r.RETFamilyMonth(_state(), members, PARAMS, homes)
+            for month, members in ((1, caring), (2, disabled))
+        },
+    )
+    # Each gets 500 in January. 1,000 over the limit charges 500, so the
+    # children rise to 750. February's DWB isn't charged.
+    assert _payments(record) == {
+        "ex": (0, 715),
+        "c1": (750, 750),
+        "c2": (750, 750),
+    }
 
 
 def test_ret_a_childs_excess_raises_only_the_other_children():
