@@ -844,6 +844,15 @@ def test_a_missing_cell_is_not_reproduced(ten, side, column):
         check_reproduction(ten, replace(start, **{side: frame}))
 
 
+def test_two_people_alike_cannot_change_places(tmp_path):
+    text = "1-1 10 30 m n b . R E\n2-1 10 30 m n b . R E"
+    acs = _read(tmp_path, _csv(_records(text)))
+    start = _start(acs)
+    turned = start.roster.iloc[::-1].reset_index(drop=True)
+    with pytest.raises(StartNotReproduced, match="another order"):
+        check_reproduction(acs, replace(start, roster=turned))
+
+
 def test_a_refusal_names_the_first_person_who_differs(ten):
     start = _start(ten, younger=1.0)
     weight = start.origin.copy()
