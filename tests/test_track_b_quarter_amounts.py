@@ -235,6 +235,14 @@ def test_baseline_errors_pass_through():
     with pytest.raises(Gap, match="1976-2300"):
         wage_path_from_baseline(SimpleNamespace(name="x", awi=awi), 2300)
 
+    unsourced = SimpleNamespace(
+        name="x",
+        awi=lambda first, last: {1976: 9226.48},
+        value_sources=lambda year: {"cola": "another series"},
+    )
+    with pytest.raises(KeyError, match="awi"):
+        wage_path_from_baseline(unsourced, 1976)
+
 
 def test_2026_long_term_baseline():
     path = wage_path_from_baseline(get_baseline("cbo2026_long_term"), 2028)
