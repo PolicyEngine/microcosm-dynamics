@@ -725,12 +725,12 @@ def test_refusals_of_called_functions_pass_through(ten):
 @pytest.mark.parametrize(
     ("column", "value", "names"),
     [
-        ("weight", 20.5, "all"),
-        ("sex", "female", "sex"),
-        ("foreign_born", True, "nativity"),
-        ("citizenship", "naturalized", "citizenship"),
-        ("marital_status", "divorced", "marital_status"),
-        ("entry_year", 1995, "entry_year"),
+        ("weight", 20.5, "margin all, cell all"),
+        ("sex", "female", "margin sex, cell female"),
+        ("foreign_born", True, "margin nativity, cell foreign_born"),
+        ("citizenship", "naturalized", "margin citizenship, cell citizen_"),
+        ("marital_status", "divorced", "margin marital_status, cell divorced"),
+        ("entry_year", 1995, "margin entry_year, cell 1995"),
     ],
 )
 def test_a_changed_roster_is_not_reproduced(ten, column, value, names):
