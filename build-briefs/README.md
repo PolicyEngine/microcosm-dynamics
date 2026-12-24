@@ -2,7 +2,7 @@
 
 This branch holds briefs for small, separate builds in Microcosm Dynamics, PolicyEngine's open-source dynamic microsimulation model of US retirement and disability benefits. Each file beside this one is one piece. Don't merge this branch, and don't copy the briefs into yours.
 
-Nobody can answer questions while you work, so the briefs hold everything that you need. **If a brief isn't here, or says that the piece shouldn't be built now, skip that piece.**
+Nobody can answer questions while you work, so the briefs hold everything that you need. **If a brief isn't here, or says that the piece shouldn't be built now, skip that piece.** If that leaves you with nothing, push a branch `build/NAME` for your first piece with one file, `NOTE.md`, that says what you didn't find, and stop. Don't make up a task.
 
 ## For each piece, one after the other
 
