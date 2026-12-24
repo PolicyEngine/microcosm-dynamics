@@ -480,6 +480,15 @@ def test_numpy_numbers_reach_the_rule_as_built_in_ones():
     assert type(status.coverage.years[2016].wages.numerator) is int
 
 
+def test_a_career_may_be_read_only_once():
+    career = _career(1985, 2022, PAY_1985)
+    status = career_insured_status(
+        "a", 0, BORN_1985, iter(career), JUNE_2022, tests=iter((FULLY,))
+    )
+    assert _decision(status, FULLY).insured
+    assert status.outcomes[FULLY].weight == 0
+
+
 def test_only_the_tests_asked_for():
     career = _career(1985, 2022, PAY_1985)
     status = _status(BORN_1985, career, JUNE_2022, tests=(CURRENTLY,))
@@ -493,8 +502,9 @@ def test_only_the_tests_asked_for():
             if getattr(outcome.result, name) is not None
         ]
         assert answered == [test.value]
-    with pytest.raises(ValueError):
-        _status(BORN_1985, career, JUNE_2022, tests=(InsuredTest.ALL,))
+    for tests in ((InsuredTest.ALL,), (FULLY, InsuredTest.ALL)):
+        with pytest.raises(ValueError):
+            _status(BORN_1985, career, JUNE_2022, tests=tests)
 
 
 def test_results_are_read_only():
