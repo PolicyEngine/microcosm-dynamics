@@ -146,6 +146,25 @@ def test_case_2_unresolved_pay_that_could_add_a_quarter():
     assert status.outcomes[FULLY].result.qcs_by_year[2020] == (0, 4)
 
 
+def test_unresolved_pay_alone_is_never_zero_quarters():
+    rows = [
+        _row(2020, 0, 0, 1409),
+        _row(2021, 0, 0, 1470),
+        _row(2028, 0, 0, 2039),
+        _row(2029, 0, 0, 2040),
+    ]
+    coverage = coverage_years(
+        BORN_1985,
+        _career(1985, 2029, replace=rows),
+        date(2029, 6, 1),
+        quarter_amounts={2028: 2040, 2029: 2040},
+    )
+    assert coverage.years[2020].wages == coverage.years[2028].qc_count == 0
+    assert coverage.unknown == dict.fromkeys(
+        (2021, 2029), "coverage_unresolved"
+    )
+
+
 # --- Case 3: yearly pay before 1978 --------------------------------------
 
 
