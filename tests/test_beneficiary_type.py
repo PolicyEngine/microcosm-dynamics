@@ -678,8 +678,8 @@ def test_table_keeps_everyone_with_their_weight():
     ):
         with pytest.raises(BeneficiaryTypeError) as caught:
             type_table(people, bad)
-        assert "Al" not in str(caught.value)
-        assert "Zed" not in str(caught.value)
+        for name in (*weights, "Zed"):
+            assert name not in str(caught.value)
     with pytest.raises(BeneficiaryTypeError, match="twice") as caught:
         type_table([*people, people[0]], weights)
     assert "Al" not in str(caught.value)
