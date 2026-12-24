@@ -17,7 +17,8 @@ Nobody can answer questions while you work, so the briefs hold everything that y
 
 - New files only, unless the brief says otherwise.
 - Invented data only. No survey file, no download of data, and no request to a government site. If a rule or a figure is missing, raise a named refusal and list the question.
-- Don't open `runs/`, `gates.yaml`, `docs/analysis/`, `docs/parity-ledger.md` or `paper/`, and no file whose name holds `depletion_cut`, `adjusted_poverty` or `uniform_cut_track_u`. They hold results of finished tests, and a builder who knows those can't build a piece that a later test has to judge.
+- Don't open `runs/`, `gates.yaml`, `docs/analysis/`, `docs/parity-ledger.md` or `paper/`, and no file whose name holds `depletion_cut`, `adjusted_poverty`, `uniform_cut_track_u`, `mint8_table_user_guide`, `m6_projection_engine`, `minimum_benefits_comparison`, `urban2010_`, `boomers2004_` or `trust_fund_interest_rates`. Code and tests may import what they need. They hold results of finished tests, and a builder who knows those can't build a piece that a later test has to judge.
 - Each piece needs an independent review before it merges, so it stays a draft.
 - Two checks on GitHub fail until the owner adds two lines: the test counts (`tests/tier_counts.json`) and the birth-evidence file list. That's expected. Don't edit those files.
+- Work labels such as WP1, OP5 or R7, and the names of other models, stay out of titles, pull request texts, names and comments, unless a brief puts one into the code itself.
 - Don't comment on other pull requests or issues. Stop when your pieces are up.

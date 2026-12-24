@@ -27,7 +27,7 @@ Sources:
 
 - `money_income`: Census's official measure: relatives' cash before taxes, no capital gains or noncash benefits.
 - `annuitized_assets`: Butrica and Uccello, *How Will Boomers Fare at Retirement?* (2004), p. 24: the same, with an annuity for asset income, here for every relative.
-- `mint8_household`: SSA's MINT8 guide (`data/external/mint8_table_user_guide.source.html`) lists the marked amounts, with "asset income (annuitized)" and "non-spousal co-residents' income".
+- `mint8_household`: SSA's guide to its MINT8 tables lists the marked amounts (the table above holds all that you need from it; don't open the guide in the repository), with "asset income (annuitized)" and "non-spousal co-residents' income".
 - `dynasim3_total`: the 2004 report's list, p. 31. We read its financial assets and retirement accounts as the annuity.
 
 **Co-residents.** Under a household definition, a person's own part includes a spouse there; everybody else is a co-resident. The caller must choose how a co-resident's assets count: `"annuity"`, or `"received"` (`asset_income` and `retirement_account_income` instead).
