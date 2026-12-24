@@ -31,7 +31,7 @@ Microcosm Dynamics aims to follow a representative population of Americans throu
   - forward earnings in the projections (Track B, whose tests B1 v2 and B2 have run; section 4.1 gives their outcomes).
 
   The history work can start now. Any real-data projection waits for Track B.
-- **The schedule.** The draft 24-month plan shown at NASI builds the projected population through PolicyEngine in months 5 to 9, on the current PSID projections, after the earnings test and family maximum. It leaves running the dynamics on Microcosm's frame outside the 24 months. This plan proposes a lighter path: run the existing engine on frame persons, without the kernel changes Microcosm's design names, so the months 5 to 9 population can start from Microcosm. It needs about 70 to 109 agent-days of build work and 22 to 29.5 days of human review (assumptions, section 4.2).
+- **The schedule.** The draft 24-month plan shown at the National Academy of Social Insurance (NASI) builds the projected population through PolicyEngine in months 5 to 9, on the current PSID projections, after the earnings test and family maximum. It leaves running the dynamics on Microcosm's frame outside the 24 months. This plan proposes a lighter path: run the existing engine on frame persons, without the kernel changes Microcosm's design names, so the months 5 to 9 population can start from Microcosm. It needs about 70 to 109 agent-days of build work and 22 to 29.5 days of human review (assumptions, section 4.2).
 - **Risks.**
   - **Concentrated weights.** The frame gate w1 pins holds 166,302 people with an effective sample size of about 14,300 (`gates.yaml:4345`). A dense Microcosm build has about 180,000, but it lacks the asset columns and the derived disability, self-employment, hours and weeks variables this plan needs.
   - **Missing education.** No release checked has an education variable.
@@ -70,7 +70,7 @@ Microcosm builds the US population from manifest-defined source stages (Microcos
 
 ### What the 24-month plan says
 
-The draft 24-month plan Max showed as a backup slide at NASI on 1 October comes from a PlanGraph plan (`~/nasi-2026-slides/app/slides/MilestonesSlide.tsx`; `~/microcosm-launch-evidence/nasi-meeting-20261001/plangraph/dynamics-phase2.yaml`). The schedule:
+The draft 24-month plan Max showed as a backup slide at NASI on 1 October comes from a planning file on the project's computer (`dynamics-phase2.yaml`, not published). The schedule:
 
 - Month 0 is the start of funding, January 2027 in the plan's calendar.
 - Forward earnings in the projections run in months 2 to 5, on the critical path.
@@ -79,7 +79,7 @@ The draft 24-month plan Max showed as a backup slide at NASI on 1 October comes 
 
 Three details matter here:
 
-- **The months 5 to 9 item is built on the PSID.** Its PlanGraph item is labeled "built on the current projections", which start from the PSID (`dynamics-phase2.yaml`, item `pop-pipeline`).
+- **The months 5 to 9 item is built on the PSID.** Its item in that planning file is labeled "built on the current projections", which start from the PSID (`dynamics-phase2.yaml`, item `pop-pipeline`).
 - **It waits on two other items.** It depends on the real-PSID run and on the earnings test and family maximum in the projections (items `real-psid-run` and `ret-famax`, lines 150–152).
 - **Running on Microcosm's frame does not fit.** A separate item, "Run the dynamics as an operator on Microcosm's frame (person-period keys, entry and exit, household weight shares)", has six months of work and does not fit inside the 24 months; the leveling report says so (`dynamics-phase2.report.txt`, warning on `microcosm-port`). The speaker notes put it as "a further six months, or a third person".
 
@@ -348,7 +348,7 @@ The **effective sample size** (Kish) is the number of equally weighted people a 
 The [draft registration](microcosm-start-registration-draft.md) sets H1's rules in full. The other three are outlines, each for a registration of its own.
 
 - **H1, earnings histories for a cross-section (gate).** Can a method, given only what the frame observes in one year, produce careers that look like real ones?
-  - **The SSA arm.** The harness hides every year of an EPUF career except 2006 and gives each candidate the person's 2006 earnings, sex and birth year. It then compares the career the candidate returns with the real one. No candidate learns from these people's records. H-A and H-B match PSID donors by rank, and H-C predicts from the amount. All three convert to capped shares of the wage base, and fill the years the PSID lacks with gate_epuf_fill's adopted fills, refit on H1's donor file. H1 splits people with its own random key, so its test set differs from the one gate_epuf_fill published. **[Not settled]** The harness leaves that gate's test people out of H1's. For H-A, H-B and H-C, a report-only configuration with EPUF donors shows how much of any miss comes from the PSID donors. For H-D, the configuration that counts uses donor careers only through 1988 and shifts them 18 years, as on the frame, to 2006. H-D's report-only configuration uses donor careers through 2006. The two differ in donor cohort, cutoff, the source of levels, the pool's weights and draw keys, so the gap between them doesn't isolate any one of these.
+  - **The SSA arm.** The harness hides every year of an EPUF career except 2006 and gives each candidate the person's 2006 earnings, sex and birth year. It then compares the career the candidate returns with the real one. No candidate learns from these people's records. H-A and H-B match PSID donors by rank, and H-C predicts from the amount. All three convert to capped shares of the wage base, and fill the years the PSID lacks with gate_epuf_fill's adopted fills, refit on H1's donor file. H1 splits people with its own random key, so its test set differs from the one gate_epuf_fill published. The harness leaves that gate's test people out of H1's, as Max ruled on 24 December 2026. For H-A, H-B and H-C, a report-only configuration with EPUF donors shows how much of any miss comes from the PSID donors. For H-D, the configuration that counts uses donor careers only through 1988 and shifts them 18 years, as on the frame, to 2006. H-D's report-only configuration uses donor careers through 2006. The two differ in donor cohort, cutoff, the source of levels, the pool's weights and draw keys, so the gap between them doesn't isolate any one of these.
     - **Cells:** what the benefit formula reads, by sex and age: the distribution of top-35-year indexed earnings, the number of years with no earnings, the share at the taxable maximum, insured status for retirement and for disability, and the correlations of the anchor year with the career and with the year ten earlier. The correlations with the years two and four earlier are reported only.
     - **What a pass certifies:** only the configurations we score in the two arms. The registration lists the ages and the parts of each candidate's frame procedure that no arm scores. No pass certifies the transfer of ranks from CPS or PUF records. A later check, W2, would compare the frame's earnings distributions with the PSID's.
     - **Who counts toward a pass:** people aged 30 to 69 with earnings in 2006. EPUF records no deaths or emigration, so cells for people without earnings are report-only.
@@ -356,7 +356,7 @@ The [draft registration](microcosm-start-registration-draft.md) sets H1's rules 
   - **The PSID arm.** It does the same on PSID families held out by new splits, from 2022 earnings, age, sex, marital status, disability, hours and self-employment.
     - **Cells:** average indexed earnings over the recorded years, the share of years without earnings at ages 25 to 44, and the correlations of the anchor year with the career and of earnings two, four and ten years apart. We compute them for each sex by marital status and by disability. People without earnings in 2022 have cells for average earnings and the share of years without earnings alone. The couple cells of section 1.7 are extra. No cell splits by age. Reported only: cells by education, which show what leaving education out costs, and the agreement of the forward law's `u_w` between real and generated histories.
     - **Tolerance:** from resampled real panels, on the average over five splits, designed so that a right method fails about 5 percent of the time. On invented panels, right methods failed 33 of 400 in one set and 98 of 1,800 in another, and we haven't settled why the first is higher. On a small panel, or if lifetime earnings spread widely, H1 may be unable to lock.
-    - **Disclosure:** gate 1 selected rank-kNN on these same people, and gate_epuf_fill's authors chose its fills on EPUF people who include everyone in the SSA arm's test set (**[not settled]**; about 80 percent of it if Max rules the other way). The registration says both.
+    - **Disclosure:** gate 1 selected rank-kNN on these same people, and gate_epuf_fill's authors chose its fills on EPUF people who include everyone in the SSA arm's test set. The registration says both.
   - **Candidates.** We register all four before the harness scores them in one run, and adopt the first that passes, in the order section 1.4 gives.
 - **Gate 3, the first projected year (gate, later).** Project the frame one year forward, and score the projection's growth in retired- and disabled-worker counts against the growth in SSA's December figures. The gate has to catch an engine that changes nothing. On this frame, the version we drafted could do that only in a year when SSA's count of retired workers grew by more than 6 percent, and from 2005 to 2023 it never grew by as much as 4 percent.
 - **W2, the starting population against SSA's records (report-only, later).** Do the frame's beneficiaries, with their inferred PIAs, match SSA's December counts and averages for the start year by type, age and sex? These are Annual Statistical Supplement tables 5.B1, 5.D1 and 5.G1. Microcosm calibrates Social Security dollars by type but not beneficiary counts (Registration 19), so counts and average PIAs are held out.
@@ -366,10 +366,10 @@ The [draft registration](microcosm-start-registration-draft.md) sets H1's rules 
 
 In the registration we fix H1's question, held-out data, split, cells, statistics, tolerance rule, pass rule and candidates. Its constants stay drafts until Max ratifies them at lock, as he did for gate_epuf_fill's (d927). After posting:
 
-1. **Donor file and refit.** The donor script runs once, then the refit of the two fills. An amendment fixes the worker-status and marital-status rules before we build the floors.
+1. **Donor file and refit.** The donor script runs once, then the refit of the two fills. An amendment fixes the worker-status and marital-status rules before we build the floors. We also commit the code of all four candidates, the scoring code and the bite check's program, and name the commit on issue #42, before we build the floors.
 2. **Floors and partition.** They come from real data only, and score no candidate. The partition is fixed before any candidate runs.
 3. **Bite.** A method known to be wrong must fail by a clear margin. H1 uses gate 1's failed QRF baseline, with sex added, scored on people no registered run scores. In each arm it has to fail on a correlation over many years, because that is where a method that forgets early earnings goes wrong. If it doesn't, we don't lock H1, and going on would take a new registration.
-4. **Review and lock.** Referee rounds independent of the drafter, then Max's ratification, then the block enters `gates.yaml` locked.
+4. **Review and lock.** Two referee rounds independent of the drafter and of the session that added H-D, then Max's ratification, then the block enters `gates.yaml` locked.
 5. **The run.** A second comment posts the registered commit and a forecast for each candidate, and H1's candidates run once, together.
 
 **The later tests.** Each needs a registration of its own, and nobody runs one before then, even as a trial on the frame.
@@ -428,7 +428,7 @@ Effort is in agent-days of build work and days of human review. Every figure is 
 | T1 | Pin the frame and write its reader: the person table of section 1.2, spouse links, source year, support channel and weights; a refusal of the real frame outside registered entry points; tests on invented data | — | 3–5 | 1 |
 | T2 | File the four Microcosm requests with evidence | — | 1–2 | 0–0.5 |
 | T3 | PSID readers: annual hours and self-employment (built), marital status at the interview, education, and wealth for 1999–2021 | — | 4–6 | 1 |
-| T4 | H1's donor file and refit (one run each), the amendment on worker and marital status, floors, partition, bite checks and block draft; two referee rounds | the posted registration, T3, and T5's strawman for the bite checks | 8–12 | 3–4 |
+| T4 | H1's donor file and refit (one run each, and another start only by the registration's rules), the amendment on worker and marital status, floors, partition, bite checks and block draft; two referee rounds | the posted registration and T3; for the floors and the bite checks, all of T5 | 8–12 | 3–4 |
 | T5 | H1's four candidates and strawman, built on invented data | T4's interfaces | 8–12 | 2–3 |
 | T6 | H1's lock and its one run, after the second comment | T4, T5, d947 | 2–4 | 2 |
 | T7 | The starting stock: benefits as state, inferred PIAs for retired and disabled workers and their named limits, spouse and survivor links; then W2's registration, SSA captures for December of the start year, and its first run | T1 | 6–9 | 2 |
@@ -444,12 +444,12 @@ Effort is in agent-days of build work and days of human review. Every figure is 
 
 | When | Work | 24-month plan item it serves |
 |---|---|---|
-| October–December 2026, before funding | T1–T7 | none yet; this is the part that can start now |
+| From October 2026, before funding | T1–T7 | none yet; this is the part that can start now |
 | Months 0–5 | T8, T10, T13's AIME comparison | beside "forward earnings in the projections" (months 2–5) and the earnings test and family maximum (months 2–4) |
 | Month 5 onward | T9 | as Track B's refitted law lands |
 | Months 5–9 | T11, T12, the rest of T13 | "projected population through PolicyEngine: federal, state, local" (months 5–9), now starting from Microcosm |
 
-This changes one assumption of the PlanGraph draft. Its months 5 to 9 item is "built on the current projections", which start from the PSID. On this schedule it starts from Microcosm instead, without the kernel port. It still depends on the earnings test and family maximum (`ret-famax`) as the draft has it.
+This changes one assumption of the draft 24-month plan. Its months 5 to 9 item is "built on the current projections", which start from the PSID. On this schedule it starts from Microcosm instead, without the kernel port. It still depends on the earnings test and family maximum (`ret-famax`) as the draft has it.
 
 The registered real-PSID population run (d727, months 2 to 4) is unchanged. It is a static analysis of PSID people and needs no projection.
 
@@ -513,16 +513,16 @@ No variable outside `variables/gov/ssa/social_security/` reads `ss_pia`, `ss_ear
 
 ## Decisions needed
 
-1. **Post the registration?** Should we post the draft registration on issue #42? It registers H1 alone: its rules, its four candidates and its adoption order. Three things come before the go: one independent review of this whole plan and the draft, another of the donor script, and Max's answer to question 5 below. This plan's pull request will record both reviews. The go is queued as d947, and nobody posts anything before Max gives it.
-2. **Which frame for dynamics?** Max chose `populace-us-2024-spm-20260915` on 10 November 2026 (d2712). It holds the bytes of Registration 19's release, which has the columns at an effective size of about 27,000. The dense build has about 180,000 but lacks the columns, and T2 asks Microcosm for a dense release that has them. Moving to it later would leave H1's tolerances alone and tighten those of any test that scores the frame.
+1. **Post the registration?** Should we post the draft registration on issue #42? It registers H1 alone: its rules, its four candidates and its adoption order. One thing comes before the go: an independent review of this whole plan and the draft. The donor script has had its own independent review, which approved it. This plan's pull request will record both reviews. The go is queued as d947, and nobody posts anything before Max gives it.
+2. **Which frame for dynamics?** (settled) Max chose `populace-us-2024-spm-20260915` on 10 November 2026 (d2712). It holds the bytes of Registration 19's release, which has the columns at an effective size of about 27,000. The dense build has about 180,000 but lacks the columns, and T2 asks Microcosm for a dense release that has them. Moving to it later would leave H1's tolerances alone and tighten those of any test that scores the frame.
 3. **Tolerance constants.** H1's are drafts. Max ratifies them at lock, as for gate_epuf_fill (d927).
 4. **The 2010 question.** Section 5.2 recommends options A and B, and not C, for now.
-5. **Who does H1's SSA arm score?** The draft leaves the people in gate_epuf_fill's test set out of H1's. Those people then stay unread for a later design, and H1 scores about 16 percent of EPUF's people. If we keep them in, it scores about 20 percent. The text marked **[not settled]** depends on the answer.
+5. **Who does H1's SSA arm score?** (settled) Max ruled on 24 December 2026 that H1 leaves out the people in gate_epuf_fill's test set. H1 converts and scores none of their earnings, so a later design can still use them. Each of H1's two parts, DEV and TEST, then holds about 16 percent of EPUF's people.
 
 ## Sources
 
 - **Pinned commits.** Code and artifacts are cited at microcosm-dynamics `master` `492d5a60f`, Microcosm `main` `48fa06166`, and PolicyEngine-US `main` `a39cfa7136` (2.24.1). Package paths are under `src/populace_dynamics/` unless stated, and Microcosm's `us_runtime/` paths are under `packages/microcosm-build/src/microcosm/build/`.
 - **Registration 19** is issue #42 comment 5961843703.
-- **The 24-month plan** is the NASI backup slide (`~/nasi-2026-slides/app/slides/MilestonesSlide.tsx`) and its PlanGraph source (`~/microcosm-launch-evidence/nasi-meeting-20261001/plangraph/`), both local to Max's machine.
+- **The 24-month plan** is the NASI backup slide and its planning file, both on the project's computer and not published.
 - **Frame structure** (column lists, source years, support channels, and effective sample sizes from household weights) was read from cached Hugging Face files by `docs/plans/microcosm-start-evidence/frame_structure.py`. Its output, with each file's revision and SHA-256, is `docs/plans/microcosm-start-evidence/frame_structure.txt`. It summarizes no outcome variable.
-- **The October reviews** of this plan, and the responses to them, are in `~/reviews/microcosm-start-plan-20261004/review/`.
+- **The October reviews** of this plan, and the responses to them, are in a folder on the project's computer, not published.
