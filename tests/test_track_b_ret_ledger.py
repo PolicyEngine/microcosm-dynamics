@@ -598,21 +598,31 @@ def test_grace_nonservice_months_protect_own_benefit():
 
 
 @pytest.mark.parametrize(
-    "benefit_type", [BenefitType.DIB, BenefitType.DWB, BenefitType.CDB]
+    "beneficiary_id,benefit_type,kind",
+    [
+        ("nh", BenefitType.DIB, r.RecordKind.DISABILITY),
+        ("disabled", BenefitType.DWB, r.RecordKind.DECEASED),
+        ("disabled", BenefitType.CDB, r.RecordKind.RETIREMENT),
+    ],
 )
-def test_disability_benefits_are_exempt_from_their_own_work_test(benefit_type):
-    result = ledger(
-        beneficiary(),
+def test_disability_benefits_are_exempt_from_their_own_work_test(
+    beneficiary_id, benefit_type, kind
+):
+    members = [
         beneficiary(
-            "disabled",
+            beneficiary_id,
             rate=200,
             benefit_type=benefit_type,
             work=earnings(500_000),
-        ),
-    )
-    assert all(
-        row.own_deduction == 0 for row in result.for_beneficiary("disabled")
-    )
+        )
+    ]
+    if kind is r.RecordKind.RETIREMENT:
+        members.insert(0, beneficiary())
+    result = ledger(*members, kind=kind)
+    assert [
+        (row.deduction, row.payment)
+        for row in result.for_beneficiary(beneficiary_id)
+    ] == [(0, 200)] * 12
 
 
 def test_auxiliary_fra_protects_against_own_excess_but_not_nh_excess():
@@ -1280,6 +1290,7 @@ def test_survivors_own_excess_is_charged_on_a_deceased_record(benefit_type):
             benefit_type=benefit_type,
             work=earnings(lower_earnings_for_excess(300)),
         ),
+        beneficiary("child", rate=200, benefit_type=BenefitType.CHILD),
         kind=r.RecordKind.DECEASED,
     )
     assert [row.own_deduction for row in result.for_beneficiary("survivor")][

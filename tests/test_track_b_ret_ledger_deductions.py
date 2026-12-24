@@ -472,10 +472,19 @@ def test_family_context_invalidity_precedes_record_refusal():
     with pytest.raises(g.InvalidFamilyInput, match="does not match"):
         r.apply_ret_year(case, PARAMS)
 
-    living = fixed_nh_record(30, dual=True)
+    # Only an independently entitled divorced spouse can be paid while the
+    # living NH isn't entitled.
+    divorced = fixed_nh_record(30, dual=False)
+    context = divorced.family_months[1]
+    context = replace(
+        context,
+        beneficiaries=context.beneficiaries[:1],
+        households={"fixed": "one"},
+    )
     no_nh_entitlement = replace(
-        living,
+        divorced,
         fiscal_year=True,
+        family_months={1: context, 2: context},
         beneficiaries=tuple(
             (
                 replace(
@@ -484,12 +493,14 @@ def test_family_context_invalidity_precedes_record_refusal():
                 if b.beneficiary_id == "nh"
                 else b
             )
-            for b in living.beneficiaries
+            for b in divorced.beneficiaries
+            if b.beneficiary_id in ("nh", "fixed")
         ),
     )
     with pytest.raises(g.InvalidFamilyInput, match="NH entitlement"):
         r.apply_ret_year(no_nh_entitlement, PARAMS)
 
+    living = fixed_nh_record(30, dual=True)
     context = living.family_months[1]
     not_entitled = replace(
         context.beneficiaries[0],

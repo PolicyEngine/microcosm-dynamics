@@ -464,7 +464,7 @@ def test_no_month_due_and_no_chart_row_pays_nothing():
     )
     result = late(due_december_2000_to_june_2001=False)
     assert (result.part_2000, result.part_2001, result.total) == (0, 0, 0)
-    # The flag alone decides: the same amounts with a month due pay $3,045.
+    # With the same amounts and one qualifying month, the model pays $3,045.
     assert late(due_december_2000_to_june_2001=True).total == 7 * 435
 
 
