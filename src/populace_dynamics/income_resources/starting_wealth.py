@@ -641,7 +641,8 @@ def starting_state(wealth: pd.DataFrame, items: pd.DataFrame) -> StartingState:
         },
         index=items.index,
     )
-    families = wealth.index.union(items.index).rename("interview")
+    # Without sort=True, two equal indexes would keep their shared order.
+    families = wealth.index.union(items.index, sort=True).rename("interview")
     households = _wealth_columns(wealth, families, wave)
 
     adults = [_adult_tables(adult, wave, items, families) for adult in _ADULTS]

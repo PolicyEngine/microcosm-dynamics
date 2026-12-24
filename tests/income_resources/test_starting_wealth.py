@@ -553,6 +553,22 @@ def test_order_and_shape():
         assert set(concepts) <= set(items_of(wave))
 
 
+@pytest.mark.parametrize("empty", [None, 0, 1])
+def test_families_are_sorted_if_both_tables_share_an_order(empty):
+    """Both tables come from one family file, so both can keep its order."""
+    frames = [
+        wealth_frame(2019, {9: {"stocks": 900}, 4: {"stocks": 400}}),
+        items_frame(2019, {9: {}, 4: {}}),
+    ]
+    if empty is not None:
+        frames[empty] = frames[empty].iloc[:0]
+    state = starting_state(*frames)
+    assert state.households["interview"].tolist() == [4, 9]
+    assert state.people["interview"].tolist() == [4, 4, 9, 9]
+    if empty != 0:
+        assert state.households["net_worth"].tolist() == [400, 900]
+
+
 # --- refusals ----------------------------------------------------------------
 
 
