@@ -495,6 +495,16 @@ def test_two_files_of_one_version_are_refused(machine):
     assert not c.RECORD_PATH.exists()
 
 
+def test_swapped_files_are_refused(machine):
+    # The new release of a comparison has to be a current one.
+    old, new = machine.path / "old.json", machine.path / "new.json"
+    machine.run("pinned", old)
+    machine.run("current", new)
+    with pytest.raises(c.ReleaseRecordError):
+        _compare(new, old)
+    assert not c.RECORD_PATH.exists()
+
+
 def test_the_record_holds_thirteen_units(machine):
     old, new = machine.path / "old.json", machine.path / "new.json"
     machine.run("pinned", old)

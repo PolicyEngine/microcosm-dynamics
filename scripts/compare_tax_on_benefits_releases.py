@@ -144,13 +144,17 @@ def _release_from(content: Mapping[str, Any]) -> EngineRelease:
     )
 
 
-def read_release(path: Path) -> EngineRelease:
-    """The current release, as committed before the first run."""
-    release = _release_from(json.loads(Path(path).read_text()))
+def _require_current(release: EngineRelease) -> None:
     if _version_numbers(release.version) < OLDEST_CURRENT:
         raise ReleaseRecordError(
             f"{release.version} is older than 2.238.5, so it isn't current"
         )
+
+
+def read_release(path: Path) -> EngineRelease:
+    """The current release, as committed before the first run."""
+    release = _release_from(json.loads(Path(path).read_text()))
+    _require_current(release)
     return release
 
 
@@ -562,6 +566,7 @@ def _write_record(old_path: Path, new_path: Path, out: Path) -> None:
     new_release, new = _finished_run(new_path)
     if old_release.version == new_release.version:
         raise ReleaseRecordError(f"both files come from {old_release.version}")
+    _require_current(new_release)
     rows = compare(old, new)
     left_out = [row.unit for row in rows if row.result == "NOT_COMPARED"]
     commit = subprocess.run(
