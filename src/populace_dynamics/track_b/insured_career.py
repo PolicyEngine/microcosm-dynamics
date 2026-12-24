@@ -1,10 +1,13 @@
 """From a person's yearly pay to fully, currently and disability insured.
 
 ``insured_status`` decides insured status from a ``CoverageYear`` for every
-year since birth. This module builds those from a career of yearly rows and
-asks the rule once for each test. A year whose quarters of coverage can't be
-told from the row goes to the rule as unknown, never as zero: the rule then
-answers where the gap can't matter and refuses by name where it can.
+year since birth, or since 1937 if that's later. This module builds those from
+a career of yearly rows and asks the rule once for each test. A year whose
+quarters of coverage can't be told from the row goes to the rule as unknown,
+never as zero: the rule then answers if zero and four quarters there give the
+same answer, and refuses by name if they don't. So it also refuses some answers
+that are certain: a year with three sure quarters and a possible fourth goes in
+as unknown too.
 
 By 42 U.S.C. 413(a)(2), a quarter before 1978 needed "$50 or more in wages",
 which a year's total doesn't show. Self-employment income of $400, or pay at
@@ -251,8 +254,9 @@ def _coverage_year(
 ) -> CoverageYear | str:
     """A known row for the rule, or the reason why its quarters are unknown.
 
-    ``whole_year`` is false in a year whose four quarters can't all be
-    credited, because the person's record starts or ends in it.
+    ``whole_year`` is false in the last year that the rule wants, and in a
+    year of birth after March. Quarters there may lie outside the record. The
+    last year stays unknown even if its last quarter has begun.
     """
     year, pay = row.year, row.pay
     if row.origin is YearOrigin.FILLED:
