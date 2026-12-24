@@ -18,11 +18,15 @@ withholds is typed as if paid. An excess below $1 sets the type, although 42
 U.S.C. 415(g) rounds it away. MINT8 types people for a year, this module for
 one month. Its tables start at age 60, and the caller filters.
 
+A birth year gives no birthday. So a disability benefit stands until everybody
+born in that year is past full retirement age, which for some is up to 11
+months too long.
+
 A result names no worker, holds no kind for a benefit that stands only on a
 row, and holds no records if the household was refused. So these can't be
 checked against ``records``: worker IDs, such a benefit's kind, birth years,
-and a refused household's records. A refusal may name one person or record;
-that isn't compared either.
+and a refused household's records and month. A refusal may name one person or
+record; that isn't compared either.
 """
 
 from __future__ import annotations
