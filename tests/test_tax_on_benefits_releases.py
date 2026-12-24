@@ -145,12 +145,14 @@ def test_earned_income_credit_by_hand(monkeypatch):
     assert fund(outcome, "netted") == [500, 0, 500]
 
 
-def test_a_new_tax_term_is_noticed(monkeypatch):
+@pytest.mark.parametrize("label", STATES)
+def test_a_new_tax_term_is_noticed(monkeypatch, label):
     # A release that adds a tax we don't ask for breaks the first identity.
-    states = SINGLE | {"current": state(1606, before=1631)}
+    tax = SINGLE[label]["income_tax"]
+    states = SINGLE | {label: state(tax, before=tax + 25)}
     outcome = answer(monkeypatch, "base", engine(20_000, 30_000, states))
     assert outcome.status == "DEFINITION_DRIFT"
-    assert outcome.message == "current: income_tax_before_refundable_credits"
+    assert outcome.message == f"{label}: income_tax_before_refundable_credits"
     assert len(outcome.values) == 58
 
 
