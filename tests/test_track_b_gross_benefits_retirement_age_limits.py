@@ -1,7 +1,7 @@
 """Limits on months early under a higher full retirement age (FRA).
 
-Invented families only. Each law here is a schedule that gives every cohort
-from 1955 one FRA. ``TODAY`` is the schedule in 416(l). Amounts are worked
+Invented families only. ``law`` gives every cohort from 1955 one FRA.
+``TODAY`` is the schedule in 416(l), and one test gives a later cohort 69. Amounts are worked
 out from 402(q)(1)(A) and (9)(A): 5/9 of 1 percent (worker) or 25/36 of 1
 percent (spouse) for 36 months, then 5/12 of 1 percent for each further one.
 """
@@ -496,6 +496,46 @@ def test_each_persons_own_cohort_sets_the_limit():
     assert result.by_id()["s"].auxiliary_payable == 325
     with pytest.raises(g.InvalidFamilyInput, match="between 0 and 60$"):
         _family(younger, (_spouse(84, 1960),), params)
+
+
+def test_the_spouses_own_cohort_reduces_an_excess():
+    """The worker's FRA is 67 and the spouse's 69, with a PIA of $200.
+
+    55 percent of the excess of 500 - 200 = 300 is $165. With two children
+    the maximum leaves 750, 250 each. The spouse's excess is then $50 and
+    pays $27.50, and each child gets (750 - 50) / 2 = 350.
+    """
+    schedule = [*FULL_RETIREMENT_AGE_SCHEDULE, (1962, 828)]
+    params = ssa_params(fra_months_by_birth_year=schedule)
+    spouse = _spouse(
+        84,
+        1962,
+        own_benefit=_worker(84, 1962, pia=200),
+        own_benefit_first=True,
+    )
+    state = _state(_worker(60, 1960))
+    alone = _family(state, (spouse,), params).by_id()
+    assert alone["s"].auxiliary_payable == 165
+    children = [g.Beneficiary(name, g.Role.CHILD) for name in ("c1", "c2")]
+    rows = _family(state, (spouse, *children), params).by_id()
+    assert rows["s"].auxiliary_payable == F(55, 2)
+    assert [rows[c].auxiliary_payable for c in ("c1", "c2")] == [350, 350]
+
+
+def test_no_months_early_needs_no_fra():
+    """A spouse with a child in care, born before the schedule's first year.
+
+    The role is never reduced for age. The maximum leaves 750 for two.
+    """
+    members = (
+        _spouse(0, 1890, g.Role.SPOUSE_CHILD_IN_CARE),
+        g.Beneficiary("c", g.Role.CHILD),
+    )
+    rows = _family(_state(), members, TODAY).by_id()
+    assert [rows[k].auxiliary_payable for k in ("s", "c")] == [375, 375]
+    g.check_household_records(_records(_state(), members), params=TODAY)
+    paid = _household(_state(), members, TODAY)
+    assert paid.records["record"].by_id()["s"].auxiliary_payable == 375
 
 
 def test_an_earlier_cohort_keeps_its_lower_limit():

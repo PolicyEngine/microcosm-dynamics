@@ -128,8 +128,9 @@ MONEY_ERRORS = (True, None, F(-1, 10), F(1, 100), float("inf"))
 OPTIONAL_MONEY_ERRORS = (True, F(-1, 10), F(1, 100), float("inf"))
 YEAR_ERRORS = (True, "1940", 0, 10000)
 MONTH_COUNT_ERRORS = (True, "1", -1, 85)
-# The constructors read no parameters. With a birth year they take up to 96.
-DATED_REDUCTION_ERRORS = (True, "1", -1, 97)
+# With a birth year the constructors take up to 96, so 61 must fail later, at
+# the cohort's own limit.
+DATED_REDUCTION_ERRORS = (True, "1", -1, 61, 97)
 CATALOG = {
     g.YearMonth: {
         "year": YEAR_ERRORS,
@@ -145,7 +146,7 @@ CATALOG = {
     g.Beneficiary: {
         "beneficiary_id": ("", 1),
         "role": (g.FamilyKind.SURVIVOR, "widow"),
-        "reduction_months": DATED_REDUCTION_ERRORS,
+        "reduction_months": MONTH_COUNT_ERRORS,
         "reduction_period_months": (True, "60", 59, 61, 86),
         "original_benefit_basis": OPTIONAL_MONEY_ERRORS,
         "own_benefit": ("own", 1),

@@ -161,7 +161,9 @@ delayed-credit rates come from that bundle and must be finite when used.
 A schedule may set a full retirement age of up to 840 months (age 70). The
 person's own one, less 744 months (age 62), limits a worker's or spouse's
 months early. Without a birth year the limit is 60 under every schedule.
-A widow(er)'s period comes from the date of birth, not from the schedule.
+A widow(er)'s period comes from the date of birth and today's survivor ages,
+not from the schedule. So a widow(er)'s amounts hold only under a law that
+leaves survivors' retirement ages as they are.
 Delayed-credit months run from full retirement age to age 70
 (402(w)(2)(A)), at most ``840 - FRA`` months for each cohort (POMS RS
 00615.692E); the bundle's four-year ``max_delayed_months`` is not used,
@@ -180,8 +182,8 @@ computes one record only when the caller passes ``standalone=True``.
 It and :func:`household_benefits` report input errors
 (:class:`InvalidFamilyInput`) before any coverage refusal, so
 :func:`evaluate_family` never counts a row that they reject as a coverage gap.
-:func:`check_household_records` holds months early to 60 unless it gets the
-parameters. Constructors and entry points share one field-validation
+:func:`check_household_records` holds a worker's or spouse's months early to
+60 unless it gets the parameters. Constructors and entry points share one field-validation
 layer, including nested declarations, enum classes, calendar/cohort years,
 exact integer/Boolean types and all existing cross-field checks. Public
 result, refusal and outcome types are sealed with the package-private
@@ -384,7 +386,8 @@ __all__ = [
 
 # The version moves when G begins to compute a configuration that it used to
 # refuse or couldn't express. v3 adds the disabled surviving divorced spouse
-# and a disabled widow(er)'s declared reduction months.
+# and a disabled widow(er)'s declared reduction months. v4 takes a full
+# retirement age of up to 70.
 GROSS_BENEFITS_VERSION = "track-b-g-v4"
 
 # ---------------------------------------------------------------------------
@@ -438,9 +441,11 @@ _MAX_DELAYED_CREDIT_MONTHS = 84
 #: delayed credits stop (402(w)(2)(A)).
 _MAX_FRA_MONTHS = _AGE_70_MONTHS
 _AGE_62_MONTHS = 62 * 12
-#: 402(q)(6): the most worker's or spouse's months early that a dated
-#: declaration can hold. The person's own FRA sets the limit once the
-#: parameters are at hand (:func:`_cohort_reduction_months`).
+#: The most worker's or spouse's months early that a dated declaration can
+#: hold: from age 62, the earliest entitlement (20 CFR 404.310(a), .330(c),
+#: .331(d)), to the month before the FRA (402(q)(6)). The person's own FRA
+#: sets the limit once the parameters are at hand
+#: (:func:`_cohort_reduction_months`).
 _MAX_REDUCTION_MONTHS = _MAX_FRA_MONTHS - _AGE_62_MONTHS
 #: Without a birth year no FRA is known. The limit is then today's longest
 #: FRA, 67, less 62, whatever schedule the parameters hold.
@@ -1486,7 +1491,7 @@ def _delayed_credit_months(
 def _cohort_reduction_months(
     months: int, birth_year: int | None, params: SSAParameters, label: str
 ) -> int:
-    """402(q)(6): months run from age 62 to the cohort's FRA (RS 00615.010).
+    """Months run from age 62 at the earliest to the FRA (402(q)(6)).
 
     Without a birth year the limit is 60 under every schedule.
     """
@@ -3967,6 +3972,7 @@ def _beneficiary_age_factor(
         beneficiary.child_in_care, str
     ):
         return Fraction(1)
+    # No months early means no reduction, so no FRA is needed.
     if beneficiary.role in _SPOUSE_ROLES and beneficiary.reduction_months:
         return 1 - _spouse_reduction_fraction_validated(
             beneficiary.reduction_months,
@@ -5715,10 +5721,11 @@ def check_household_records(
       into immutable copies for subsequent family validation/computation.
 
     Every input error that this function checks is raised before either
-    refusal. With ``params``, each person's FRA limits the months early.
-    Without them the limit is 60, so a household with an FRA above 67 needs
-    them. It doesn't check the limit on delayed credits, as
-    :func:`household_benefits` does.
+    refusal. With ``params``, each worker's or spouse's own FRA limits their
+    months early. Without them that limit is 60, so a household with a longer
+    one needs them. It doesn't run the family checks of
+    :func:`household_benefits`, such as the limit on delayed credits or a
+    widow(er)'s period, so its refusal can come before those errors.
     """
     records, held = _check_household_inputs(records)
     for record in records.values():
@@ -5734,7 +5741,7 @@ def _check_record_reductions(
     if record.state.worker is not None:
         declared.append(record.state.worker)
     for beneficiary in record.beneficiaries:
-        if beneficiary.role in _SPOUSE_ROLES:
+        if beneficiary.role in _AGE_REDUCED_ROLES - _WIDOW_ROLES:
             declared.append(beneficiary)
         if beneficiary.own_benefit is not None:
             declared.append(beneficiary.own_benefit)
