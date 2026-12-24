@@ -183,6 +183,21 @@ def test_disability_ends_at_full_retirement_age():
     )
 
 
+@pytest.mark.parametrize(
+    ("born", "last", "first"),
+    [
+        # 66 on 31 December 2020, for those born on 1 January 1955.
+        (1954, (2020, 11), (2020, 12)),
+        # 67 on 31 December 2027, for those born on 1 January 1961.
+        (1960, (2027, 11), (2027, 12)),
+    ],
+)
+def test_each_cohort_has_its_own_full_retirement_age(born, last, first):
+    records = {"di": g.HouseholdRecord("Di", _disabled(1500, 2250, born))}
+    assert _types(records, g.YearMonth(*last))["Di"].status == "typed"
+    assert _types(records, g.YearMonth(*first))["Di"].status == "refused"
+
+
 def _di_and_kit(born, maximum=800):
     kit = g.Beneficiary("Kit", g.Role.CHILD)
     return {
