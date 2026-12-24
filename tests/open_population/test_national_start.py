@@ -615,6 +615,22 @@ def test_unborn_parent_is_refused(tmp_path, order):
     assert len(_start(acs).roster) == 3
 
 
+@pytest.mark.parametrize(
+    "people",
+    [
+        ("30 m n b . R M", "0 w n b . S M"),
+        ("30 m n b . R E", "0 w n b . U E"),
+        ("0 m n b . R E", "5 w n b . C E"),
+    ],
+)
+def test_every_tie_to_the_unborn_is_refused(tmp_path, people):
+    text = "\n".join(f"1-{i} 10 {line}" for i, line in enumerate(people, 1))
+    acs = _read(tmp_path, _csv(_records(text)))
+    with pytest.raises(UnbornPersonHoldsTie, match="1 living"):
+        _start(acs, younger=1.0)
+    assert len(_start(acs).roster) == 2
+
+
 # Schema.
 
 
