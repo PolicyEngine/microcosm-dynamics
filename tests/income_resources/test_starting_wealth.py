@@ -288,6 +288,22 @@ def test_no_spouse():
     assert household(state)["accounts_unknown"] == 0
 
 
+def test_the_single_code_of_2021_for_no_answer():
+    # That wave files "don't know" and "refused" as "unanswered".
+    state = one(
+        2021,
+        head_previous_coverage=1,
+        head_previous_plans=8,
+        head_another_plan=5,
+        head_1_type=1,
+        head_1_status_1=9,
+    )
+    assert plan(state, "head", "previous_1") == ("none", pd.NA, "unknown")
+    # No answer on the number, and no other plan, mean one plan.
+    for slot in ("previous_2", "previous_more"):
+        assert plan(state, "head", slot) == ("none", pd.NA, "none")
+
+
 # --- each rule ---------------------------------------------------------------
 
 
