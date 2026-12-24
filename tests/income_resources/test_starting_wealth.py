@@ -272,6 +272,22 @@ def test_an_unknown_balance_is_counted_and_not_read_as_zero():
     assert row["net_worth"] == 180_000
 
 
+@pytest.mark.parametrize(
+    "named",
+    [
+        {"head_coverage": 8},  # plan_unknown
+        {"head_1_type": 5, "head_1_dc_disposition": 7},  # outcome_unknown
+        {"head_current_type": 5},  # balance_unknown
+        {"head_tax_deferred": 1},  # balance_not_asked
+    ],
+)
+def test_each_kind_of_unknown_account_is_counted(named):
+    row = household(one(wealth=CASE_1_WEALTH, **named))
+    assert row["accounts_unknown"] == 1
+    assert row["net_worth_with_accounts"] is pd.NA
+    assert row["net_worth"] == 180_000
+
+
 def test_former_plans_with_a_formula():
     state = one(
         head_previous_coverage=1,
