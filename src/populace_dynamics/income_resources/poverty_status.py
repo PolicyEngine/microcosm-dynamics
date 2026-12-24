@@ -32,6 +32,7 @@ from populace_dynamics.income_resources.income_concepts import (
     FAMILY_DEFINITIONS,
     HOUSEHOLD_DEFINITIONS,
     UnknownIncomeDefinition,
+    _given,
     _numbers,
     _person_years,
     _require_columns,
@@ -143,7 +144,8 @@ def extend_thresholds(
         raise ValueError("index_name names no price index")
 
     def level(year: int) -> float:
-        value = float(price_index.get(year, math.nan))
+        given = _given(price_index.get(year))
+        value = math.nan if given is None else float(given)
         if not (value > 0 and math.isfinite(value)):
             raise ValueError(
                 f"the price index {index_name} has no level above zero "

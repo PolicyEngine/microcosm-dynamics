@@ -316,6 +316,18 @@ def test_index_refusals(table, year, value):
         )
 
 
+@pytest.mark.parametrize("blank", [None, pd.NA])
+def test_a_blank_index_level_is_a_missing_one(table, blank):
+    with pytest.raises(ValueError, match="no level above zero for 2023"):
+        extend_thresholds(
+            table,
+            base_year=2022,
+            years=[2023],
+            price_index={2022: 100.0, 2023: blank},
+            index_name="invented",
+        )
+
+
 def test_missing_years(table):
     for year in (1993, 2023):
         with pytest.raises(ThresholdYearMissingError):
