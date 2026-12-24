@@ -206,6 +206,8 @@ def test_case_3_the_years_maximum_fills_four_quarters():
         (_row(1972, 9000), True),
         (_row(1972, 8999), False),
         (_row(1977, 16500), True),
+        (_row(1976, 15000, 300), True),
+        (_row(1977, 0, 400), True),
         (_row(1950, 3000), False),
         (_row(1950, 0, 400), False),
     ],
@@ -276,6 +278,17 @@ def test_an_amount_for_one_later_year_says_nothing_of_another():
     assert coverage.unknown == {2028: "no_quarter_amount"}
     assert coverage.years[2029].qc_count == 1
     assert coverage.years[2030].qc_count == 0
+
+
+def test_self_employment_income_counts_after_2027():
+    rows = [_row(2028, 0, 4080), _row(2029, 2040, 2040)]
+    coverage = coverage_years(
+        _person(date(1997, 2, 2)),
+        _career(1997, 2029, replace=rows),
+        date(2029, 12, 1),
+        quarter_amounts={2028: 2040, 2029: 2040},
+    )
+    assert [coverage.years[y].qc_count for y in (2028, 2029)] == [2, 2]
 
 
 def test_later_years_without_pay_or_with_unresolved_pay():
