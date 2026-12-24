@@ -16,6 +16,9 @@ Sections are of 42 U.S.C.
 * The separated count as married, and so can be widowed.
 * A marriage has lasted the nine months before the death that 416(c) asks of
   a widow and 416(g) of a widower.
+* Whoever has a disability benefit of their own meets what 402(e)(1)(B)(ii)
+  asks of a disabled widow(er), the five months of waiting included.
+* The child that a row names as in care is the late partner's.
 * A row holds the payment received in December, which is the benefit for
   November. The law pays a survivor from the month of the death on. So for a
   death in December the survivor's payment starts a month early here.
@@ -38,6 +41,7 @@ import numpy as np
 import pandas as pd
 
 from populace_dynamics.engine.loop import MaritalStepResult, PeriodContext
+from populace_dynamics.from_2024.in_payment import DISABLED_WIDOW_FROM
 from populace_dynamics.household import survivor_months_early
 from populace_dynamics.ss.benefits import survivor_reduction
 from populace_dynamics.ss.params import SSAParameters
@@ -59,6 +63,8 @@ _MARRIAGE = [
 _YOUNGEST, _OLDEST = 18, 119
 #: Equal amounts can differ in the last digit, so "larger" means by a cent.
 _CENT = 0.01
+#: A mother's or father's part of the full benefit, 402(g)(2).
+_MOTHERS_SHARE = 0.75
 
 
 def mark_deaths(
@@ -159,18 +165,21 @@ def new_widow(
     survivor's full retirement age, 402(q), which goes by the year of birth.
     Beside an own disability benefit the cut is only on what the widow(er)'s
     benefit has above it, 402(q)(3)(C), and beside an own retirement benefit
-    on all of it, 402(q)(3)(E). If the partner claimed early, it can't be more
-    than the partner's own benefit or 82.5 percent of the full one, whichever
-    is larger, 402(e)(2)(D). The survivor's own benefit is paid first, and
-    only the rest comes on top of it, 402(k)(3)(A).
+    on all of it, 402(q)(3)(E). With the late partner's child in care the cut
+    stops at three quarters of the full benefit, 402(q)(5)(D). If the partner
+    claimed early, it can't be more than the partner's own benefit or 82.5
+    percent of the full one, whichever is larger, 402(e)(2)(D). The survivor's
+    own benefit is paid first, and only the rest comes on top of it,
+    402(k)(3)(A).
 
-    The benefit starts in the first year in which the person is 60 or over
-    and it pays more, by a cent at least, than the own benefit and any
-    survivors' amount already paid, which it replaces. The cut is the one
-    for the age in that year, and the later the smaller. So whoever is
-    "waiting", or has the outcome "own_is_larger" or "earlier_is_larger", is
-    to be asked again in the next year. Nothing is remembered: the answer
-    goes by the row alone.
+    The benefit starts in the first year in which the person is 60 or over,
+    or 50 or over with an own disability benefit, 402(e)(1)(B), and it pays
+    more, by a cent at least, than the own benefit and any survivors' amount
+    already paid, which it replaces. The cut is the one for the age in that
+    year, and the later the smaller. Before 60 it's the cut of 60,
+    402(q)(6)(A)(iii). So whoever is "waiting", or has the outcome
+    "own_is_larger" or "earlier_is_larger", is to be asked again in the next
+    year. Nothing is remembered: the answer goes by the row alone.
 
     The other four outcomes are final. In three of them the law can pay, but
     the row doesn't hold enough to say how much: "no_link" without
@@ -189,16 +198,19 @@ def new_widow(
     full, factor = row["partner_full_benefit"], row["partner_claim_factor"]
     if pd.isna(full) or pd.isna(factor):
         return paid, "no_full_benefit"
-    age = int(row["age"])
-    if age < params.survivor_earliest_claim_age:
+    age, disability = int(row["age"]), float(row["monthly_disability"])
+    first = params.survivor_earliest_claim_age
+    if age < (DISABLED_WIDOW_FROM if disability > 0 else first):
         return paid, "waiting"
     span = widow_reduction_period_months(date(int(row["birth_year"]), 7, 1))
     law = replace(params, survivor_reduction_period_months=span)
     full, factor = float(full), float(factor)
-    disability = float(row["monthly_disability"])
     cut = survivor_reduction(survivor_months_early(12 * age, law), law)
     whole = law.survivor_pia_share * full * max(1.0, factor)
+    # 20 CFR 404.411(e) asks for a "reduced" disability benefit, (C) for any.
     benefit = whole - cut * (whole - disability)
+    if pd.notna(row.get("care_child_person_id")):
+        benefit = max(benefit, _MOTHERS_SHARE * full)
     if factor < 1:
         benefit = min(benefit, full * max(factor, law.rib_lim_pia_share))
     more = benefit - float(row["monthly_retirement"]) - disability

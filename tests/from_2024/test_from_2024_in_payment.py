@@ -496,7 +496,7 @@ def test_the_question_has_this_years_amounts(example):
         assert [r[column] for r in rows] == pytest.approx(amounts)
 
 
-@pytest.mark.parametrize(("born", "age"), [(1963, 62), (1966, 60)])
+@pytest.mark.parametrize(("born", "age"), [(1963, 62), (1966, 60), (1967, 60)])
 def test_a_new_widows_benefit_when_her_own_ends(born, age):
     """It's worked out again with the cut of the start, not of today.
 
@@ -528,6 +528,79 @@ def test_a_new_widows_benefit_when_her_own_ends(born, age):
     }
     assert history.cell(1, 2027, "survivor_outcome") == "started"
     check_every_amount(history)
+
+
+@pytest.mark.parametrize("born", [1967, 1970])
+def test_a_widow_under_60_loses_it_with_her_own_benefit(born):
+    """She is 59 or 56 in 2026, so her right to it was the disability.
+
+    She waits again, and the question is about her as she is.
+    """
+    widow = person(
+        1,
+        born,
+        dis=900.0,
+        surv=300.0,
+        marital_status="widowed",
+        partner_died_year=2025,
+        survivor_outcome="started",
+    )
+    history = run(
+        [widow],
+        recovers={1: 2026},
+        answers={(1, 2026): (None, "waiting"), (1, 2027): (None, "waiting")},
+    )
+    assert history.paid(1, 2025) == cents(disability=918.0, survivors=306.0)
+    assert history.paid(1, 2026) == history.paid(1, 2027) == {}
+    assert history.why(1, 2026) == {
+        "disability": "recovered",
+        "survivors": "own_ended",
+    }
+    assert [row["age"] for row in history.questions] == [
+        2026 - born,
+        2027 - born,
+    ]
+    assert history.cell(1, 2026, "survivor_outcome") == "waiting"
+    check_every_amount(history)
+    check_states(history)
+
+
+def test_a_conversion_leaves_the_survivors_amount():
+    """As the printed list says. By law the cut for age may end then."""
+    widow = person(
+        1,
+        1959,
+        dis=900.0,
+        surv=300.0,
+        marital_status="widowed",
+        partner_died_year=2025,
+        survivor_outcome="started",
+    )
+    history = run([widow], converts={1: 2026})
+    assert history.paid(1, 2026) == cents(retirement=945.54, survivors=315.18)
+    assert history.why(1, 2026) == {
+        "retirement": "converted",
+        "disability": "converted",
+    }
+    assert history.asked == []
+
+
+@pytest.mark.parametrize(("child_born", "named"), [(2010, 3), (2009, None)])
+def test_the_question_names_the_child_in_care(child_born, named):
+    """The child is 15 or 16 in 2025, when her husband dies."""
+    history = run(
+        [
+            person(1, 1965, spouse=2, dep=200.0, role="carer", child=3),
+            person(2, 1950, spouse=1, ret=1400.0),
+            person(3, child_born),
+        ],
+        dead={2: 2025},
+        answers={(1, 2025): (1000.0, "started")},
+    )
+    (asked,) = history.questions
+    child = asked["care_child_person_id"]
+    assert (None if pd.isna(child) else child) == named
+    assert history.paid(1, 2025) == cents(survivors=1000.0)
 
 
 def test_wilmas_late_husbands_record_is_raised(example):

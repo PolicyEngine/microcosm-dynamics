@@ -46,6 +46,7 @@ from populace_dynamics.from_2024.columns import (
     check_table,
     copy_partners,
 )
+from populace_dynamics.from_2024.in_payment import DISABLED_WIDOW_FROM
 from populace_dynamics.from_2024.yearly_tables import LAST_AGE, SEXES
 from populace_dynamics.open_population.gates import GateRunRequest, run_gate
 from populace_dynamics.ss.params import SSAParameters
@@ -80,12 +81,18 @@ LEFT_OUT = """\
   (Pub. L. 118-273). Any that are in the file's amounts stay.
 - Survivors who are waiting, partner_not_paid, no_full_benefit or no_link get
   no more than they had (c). The law pays some who wait: parents with a child
-  in care, and disabled people from 50 on. A wife or husband under 60 even
-  loses the dependent's amount at the worker's death, with a child in care,
-  too.
+  in care, and disabled people from 50 on without a disability benefit of
+  their own. Whoever waits even loses the dependent's amount at the worker's
+  death, with a child in care, too.
 - A new widow or widower takes the survivor's benefit in the first year, from
-  60 on, in which it pays more than they have. By law, waiting for it up to
-  full retirement age can pay more a month.
+  60 on, in which it pays more than they have. With a disability benefit of
+  their own that is from 50 on. By law, waiting for it up to full retirement
+  age can pay more a month.
+- A widow or widower who was under 60 at the death and has a child in care gets
+  the full cut for age at 60, because the row no longer names the child. By
+  law three quarters of the full benefit are the least then.
+- By law the cut for age is worked out again at 62 and at full retirement age,
+  without months with a child in care. Here it stays.
 - Whoever was widowed before the run starts nothing at 60, even after losing a
   mother's or father's benefit.
 - Divorced people paid on a living former spouse's record keep that amount
@@ -108,7 +115,8 @@ LEFT_OUT = """\
 - Only people with a disability benefit of their own can recover. An adult
   child who does can keep a dependent's amount too long: by law it ends with
   the disability. So does the survivor's amount of a disabled widow or widower
-  under 60 without a child in care, but here it goes on.
+  under 60 without a child in care. Here it goes on if the file had it, and
+  ends if it started in the run.
 - A child's amount ends at 18, for pupils too. An own amount of somebody under
   18 doesn't end then (c).
 - When a carer's child is gone or grown, only a child under 16 at home can
@@ -119,8 +127,8 @@ LEFT_OUT = """\
   over, has on somebody else's record. By law a cut for age can apply to it.
   Only a survivor's benefit that started in the run is worked out again.
 - When a disability benefit becomes a retirement benefit, a survivor's benefit
-  beside it stays the same. Whether its cut for age changes then by law is an
-  open question here.
+  beside it stays the same. By the words of 402(q)(3) its cut for age ends
+  then, so the law may pay more.
 - Nothing ends the survivors' amounts of adult children, or of adults too
   young for an adult's benefit (c). Adults under 62 who are paid as
   dependents, without a child in care, go on being paid until the worker dies
@@ -204,7 +212,11 @@ def _open(
     # The law pays only the largest of the amounts on other people's records,
     # 42 U.S.C. 402(k)(2). ``pay`` ends an adult's and a carer's when the
     # partner dies, but not an adult child's.
-    from_age = params.survivor_earliest_claim_age
+    from_age = np.where(
+        table["monthly_disability"] > 0,
+        DISABLED_WIDOW_FROM,
+        params.survivor_earliest_claim_age,
+    )
     two = (
         (table["family_role"] == "adult_child")
         & (table["marital_status"] == "married")
@@ -213,9 +225,9 @@ def _open(
     )
     if two.any():
         raise ValueError(
-            "a married adult child with a dependent's amount who is "
-            f"{from_age} or over by {last}, and could have a survivor's "
-            f"benefit on top of it: {two.sum()} row(s)"
+            "a married adult child with a dependent's amount who is old "
+            f"enough by {last} to have a survivor's benefit on top of it: "
+            f"{two.sum()} row(s)"
         )
     return table
 
@@ -302,7 +314,8 @@ def _count(
         survivors = table["monthly_survivors"]
         dependents = table["monthly_dependents"]
         every = table[AMOUNTS].sum(axis=1)
-        too_young = (age < 50) | ((age < 60) & ~table["reports_disability"])
+        disabled = table["reports_disability"] | table["di_entitled"]
+        too_young = (age < 50) | ((age < 60) & ~disabled)
         lines = {
             "amounts from a source year before 2024": (
                 (table["source_year"] < START) & (every > 0),

@@ -120,6 +120,52 @@ def test_a_recovery_reaches_the_wifes_row():
     )
 
 
+def younger(first: pd.DataFrame, name: str, born: int, **cells):
+    """These people, with another year of birth for one of them."""
+    first = first.set_index("person_id")
+    cells |= {"birth_year": born, "age": 2024 - born}
+    for column, cell in cells.items():
+        first.loc[NUMBERS[name], column] = cell
+    return first.reset_index()
+
+
+@pytest.mark.parametrize(
+    ("born", "survivors", "outcomes"),
+    [
+        (1970, [0, 291.72, 0, 0], ["started", "waiting", "waiting"]),
+        # At 60 she starts again: 1,434.069 x 71.5%.
+        (1967, [0, 291.72, 0, 1025.36], ["started", "waiting", "started"]),
+    ],
+)
+def test_a_disabled_widow_under_60_recovers(born, survivors, outcomes):
+    """Her husband dies in 2025: (1,326 - 918) x 71.5%, 402(e)(1)(B)(ii).
+
+    She has a disability benefit and reports no disability. In 2026 she
+    recovers.
+    """
+    done = project(
+        younger(people("Dora", "Dirk"), "Dora", born),
+        deaths={2025: [NUMBERS["Dirk"]]},
+        di_rates=recovery_rates(women=[2025 - born]),
+    )
+    rows = [row(table, "Dora") for table in done.tables.values()]
+    paid = [cells["monthly_survivors"] for cells in rows]
+    assert paid == pytest.approx(survivors, abs=0.0051)
+    assert [cells["survivor_outcome"] for cells in rows[1:]] == outcomes
+
+
+def test_a_widow_of_60_with_a_child_in_care():
+    """Fay has 75 percent of 1,632, 402(q)(5)(D), and not 71.5."""
+    done = project(
+        younger(people("Finn", "Frank", "Fay"), "Fay", 1965),
+        deaths={2025: [NUMBERS["Frank"]]},
+    )
+    rows = [row(table, "Fay") for table in done.tables.values()]
+    paid = [cells["monthly_survivors"] for cells in rows]
+    # x 1.03, and x 1.05 a year later.
+    assert paid == pytest.approx([0, 1224, 1260.72, 1323.756])
+
+
 def test_the_published_tables_fit():
     tables = YearlyTables.published(
         SimpleNamespace(wage_base={}, pe_us_revision="none")
@@ -367,6 +413,25 @@ def test_a_married_adult_child_near_60_is_refused(adult_child, age):
         project(adult_child.reset_index(), death_step=None)
 
 
+@pytest.mark.parametrize(("age", "refused"), [(47, True), (46, False)])
+def test_a_disabled_adult_child_near_50_is_refused(adult_child, age, refused):
+    """With a disability benefit a survivor's benefit can start at 50."""
+    own = {
+        "monthly_disability": 900.0,
+        "full_benefit": 900.0,
+        "claim_factor": 1.0,
+        "claim_state": "paid",
+        "worker_type": "disabled_worker",
+        "di_entitled": True,
+    }
+    first = younger(adult_child.reset_index(), "Hilda", 2024 - age, **own)
+    if refused:
+        with pytest.raises(ValueError, match="a married adult child.*: 1 row"):
+            project(first, death_step=None)
+    else:
+        project(first)
+
+
 @pytest.mark.parametrize(
     ("cells", "last"),
     [
@@ -595,6 +660,26 @@ def test_a_disabled_person_moves_the_chances_of_lower_numbers():
     assert (more["person_id"] <= 200).sum() != len(alone)
 
 
+@pytest.mark.parametrize(
+    ("reports", "counted"), [(False, [0, 0, 1, 1]), (True, [0, 0, 0, 0])]
+)
+def test_a_disability_shows_that_a_widow_isnt_too_young(reports, counted):
+    """Dora, 55 to 58, has a disability benefit and recovers in 2026.
+
+    The file has 100 for her as a widow, so that goes on. From then on only
+    her own report can show a disability.
+    """
+    widow = {"monthly_survivors": 100.0, "family_role": "adult"}
+    widow["reports_disability"] = reports
+    first = younger(people("Dora"), "Dora", 1969, **widow)
+    first["marital_status"], first["spouse_person_id"] = "widowed", pd.NA
+    first["spouse_person_id"] = first["spouse_person_id"].astype("Int64")
+    done = project(first, di_rates=recovery_rates(women=[56]))
+    counts = done.left_out.set_index(["line", "year"])["people"]
+    too_young = counts["survivors' amounts of adults too young"]
+    assert too_young.tolist() == counted
+
+
 def test_what_the_run_leaves_out_is_counted_and_printed(capsys):
     numbers = NUMBERS | {"Mary": 101, "Mike": 102, "Nora": 103, "Neil": 104}
     usual = """Finn Frank Fay Gail Gwen Gus Gabe Hugo Hilda Ines Ivo Jo Edna
@@ -722,12 +807,18 @@ def test_what_the_run_leaves_out_is_counted_and_printed(capsys):
         "several times as much where the family maximum",
         "can keep a dependent's amount too long",
         "a disabled widow or widower under 60",
+        "ends if it started in the run",
+        "from 50 on without a disability benefit of their own",
+        "With a disability benefit of their own that is from 50 on",
+        "By law three quarters of the full benefit are the least",
+        "the cut for age is worked out again at 62",
         "by age, sex and disability benefits alone",
         "not an older disabled one",
         "keeps the whole amount",
         "added whole",
         "Only a survivor's benefit that started in the run",
         "When a disability benefit becomes a retirement benefit",
+        "By the words of 402(q)(3) its cut for age ends then",
         "a recovery on it ends nothing",
         "Nor does a death on it",
         "paid beside a spouse who isn't",

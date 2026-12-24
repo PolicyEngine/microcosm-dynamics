@@ -20,7 +20,10 @@ dependents' amount, unless somebody there still has an own amount or lost a
 partner in the run. When a carer's child is gone or grown, only children under
 16 can follow, not an older disabled one. An own amount that ends is added
 whole to what is paid on another record, though a cut for age can apply to it
-too. Only a survivors' amount that started in the run is worked out again.
+too. Only a survivors' amount that started in the run is worked out again or,
+under 60, ends. When a disability amount becomes a retirement amount, the
+survivors' amount beside it stays. By the words of 402(q)(3) its cut for age
+ends then.
 """
 
 from __future__ import annotations
@@ -85,7 +88,8 @@ def _own_record(work: _Year, year: int, new_widow: Callable) -> None:
     instead. The cut for age spared the part that the disability benefit
     covered, 402(q)(3)(C), and falls on all of it once that has ended, (D).
     It stays the cut of the start, which is taken to be the year of the death
-    or, if later, of turning 60.
+    or, if later, of turning 60. Under 60 the right to the amount was the
+    disability, 402(e)(1), so the amount ends and the person waits for 60.
     """
     table = work.table
     converts = _is(table["di_conversion_year"], year)
@@ -104,6 +108,10 @@ def _own_record(work: _Year, year: int, new_widow: Callable) -> None:
     table.loc[unpaid, ["full_benefit", "claim_factor"]] = np.nan
     started = recovers & table["survivor_outcome"].isin(["started"])
     for label, row in table[started].iterrows():
+        if row["age"] < WIDOW_FROM:
+            work.put([label], SURVIVORS, 0.0, "own_ended")
+            table.loc[label, "survivor_outcome"] = "waiting"
+            continue
         at_death = row["partner_died_year"] - row["birth_year"]
         row["age"] = max(WIDOW_FROM, at_death)
         work.put([label], SURVIVORS, new_widow(row)[0], "own_ended")
@@ -231,8 +239,9 @@ def pay(
     on, an earlier one included, and the outcome. It is asked once a year
     about each person whose outcome is waiting, own_is_larger or
     earlier_is_larger, after the year's other events. It is also asked about
-    somebody whose outcome is started when their own disability benefit ends,
-    with the age at the start in place of today's. The outcome stays then.
+    somebody of 60 or over whose outcome is started when their own disability
+    benefit ends, with the age at the start in place of today's. The outcome
+    stays then. Under 60 it becomes waiting, and the amount 0.
 
     ``changes[year]`` gets a row for each amount that isn't last year's
     raised one: ``person_id``, ``year``, ``kind``, ``reason``, ``before``

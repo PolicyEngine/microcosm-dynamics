@@ -458,6 +458,52 @@ def test_the_cut_for_age_beside_an_own_benefit(full, factor, own, expected):
     assert answer(2025, 1964, full, factor, **cells) == expected
 
 
+@pytest.mark.parametrize(
+    ("born", "factor", "own", "child", "expected"),
+    [
+        # At 60 her cut leaves 1,530 x 71.5% = 1,093.95. 75% are 1,147.50.
+        (1965, 1.0, 0.0, 3, 1147.50),
+        (1965, 1.0, 0.0, None, 1093.95),
+        # At 61 it leaves more: 1,530 x (1 - 28.5% x 72/84).
+        (1964, 1.0, 0.0, 3, 1156.24),
+        # His credits don't count in the 75%: 1,530 x 1.04 x 71.5% = 1,137.71.
+        (1965, 1.04, 0.0, 3, 1147.50),
+        # Beside a disability benefit of 102: 1,530 - 28.5% x 1,428 = 1,123.02
+        # is less than 1,147.50, and 102 come off that.
+        (1965, 1.0, 100.0, 3, 1045.50),
+        # Beside one of 408 it's more: 1,530 - 28.5% x 1,122 - 408.
+        (1965, 1.0, 400.0, 3, 802.23),
+    ],
+)
+def test_a_child_in_care_keeps_three_quarters(
+    born, factor, own, child, expected
+):
+    """No cut for age below a mother's or father's part, 402(q)(5)(D)."""
+    cells = {"monthly_disability": own, "care_child_person_id": child}
+    assert answer(2025, born, 1500.0, factor, **cells) == (
+        expected,
+        "started",
+    )
+
+
+@pytest.mark.parametrize(
+    ("born", "own", "expected"),
+    [
+        # (1,530 - 816) x 71.5% at 59, 55 and 50, 402(q)(6)(A)(iii).
+        (1966, 800.0, (510.51, "started")),
+        (1970, 800.0, (510.51, "started")),
+        (1975, 800.0, (510.51, "started")),
+        (1976, 800.0, (0.0, "waiting")),
+        # Her 1,632 are more than his 1,530.
+        (1970, 1600.0, (0.0, "own_is_larger")),
+        (1970, 0.0, (0.0, "waiting")),
+    ],
+)
+def test_a_disabled_widow_starts_at_50(born, own, expected):
+    """Her own disability benefit shows it, and the cut is that of 60."""
+    assert answer(2025, born, 1500.0, monthly_disability=own) == expected
+
+
 def test_wilma_waits_until_60():
     assert answer(2025, 1966, 1500.0) == (0.0, "waiting")
     # 1,575.90 x 71.5%, also when he died the year before.
