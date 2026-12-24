@@ -208,13 +208,16 @@ def test_units_without_an_answer(monkeypatch):
         assert outcome.values == {}
 
 
-def test_other_errors_end_the_run(monkeypatch):
-    with pytest.raises(bridge.UnpublishedSourceError):
-        answer(
-            monkeypatch,
-            "base",
-            _failing(bridge.UnpublishedSourceError("another release")),
-        )
+@pytest.mark.parametrize(
+    "error",
+    [
+        bridge.UnpublishedSourceError("another release"),
+        ValueError("garbled output"),
+    ],
+)
+def test_other_errors_end_the_run(monkeypatch, error):
+    with pytest.raises(type(error), match=str(error)):
+        answer(monkeypatch, "base", _failing(error))
 
 
 def test_a_failed_unit_is_not_unchanged(monkeypatch):
