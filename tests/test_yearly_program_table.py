@@ -302,9 +302,7 @@ def _outcome(records, weight=2):
 def _month(records, withheld=0, **changes):
     inputs = {
         "worker_ids": {k: r.worker_id for k, r in records.items()},
-        "own_withheld": {
-            k: F(withheld if k == "hal" else 0) for k in records
-        },
+        "own_withheld": {k: F(withheld if k == "hal" else 0) for k in records},
         "benefit_month": NOW,
         "outcome": _outcome(records),
         **changes,
@@ -397,9 +395,7 @@ def test_refused_months_stay_in_the_weight():
 
 def test_only_refusals_leave_no_amount():
     refused = [row for row in _families() if row.refusal]
-    (row,) = _build(
-        family_months=refused, people=[], unit_taxes=_units()[3:]
-    )
+    (row,) = _build(family_months=refused, people=[], unit_taxes=_units()[3:])
     for name in (*PAID, *CONTRIBUTIONS, *EARNINGS, *TAX):
         assert getattr(row, name) is None
     assert row.payment_coverage.refused_share == 1
@@ -492,9 +488,7 @@ def test_a_record_has_one_kind_a_month():
 def test_duplicate_rows():
     families = _families()
     other = replace(families[0], family_id="copy")
-    twice = replace(
-        families[0], payments=(families[0].payments[0],) * 2
-    )
+    twice = replace(families[0], payments=(families[0].payments[0],) * 2)
     refused = RefusedPersonYear("P1", 2030, F(1), "why")
     for changes in (
         {"family_months": [*families, families[0]]},
@@ -565,10 +559,9 @@ def _draw(rng):
         return rng.random() < 0.2
 
     families = []
+    # December 2028 to November 2030 are paid in 2029 and 2030.
     months = [
-        g.YearMonth(*divmod(12 * 2028 + 11 + i, 12)) for i in ()
-    ] or [
-        g.YearMonth((12 * 2028 + 11 + i) // 12, (11 + i) % 12 + 1)
+        g.YearMonth(2028 + (11 + i) // 12, (11 + i) % 12 + 1)
         for i in range(24)
     ]
     for f in range(int(rng.integers(2, 6))):
@@ -582,16 +575,18 @@ def _draw(rng):
                     f"F{f}",
                     month,
                     mass,
-                    ()
-                    if why
-                    else tuple(
-                        Payment(
-                            f"F{f}P{i}",
-                            f"F{f}P0",
-                            kind,
-                            100 * int(rng.integers(0, 3000)),
+                    (
+                        ()
+                        if why
+                        else tuple(
+                            Payment(
+                                f"F{f}P{i}",
+                                f"F{f}P0",
+                                kind,
+                                100 * int(rng.integers(0, 3000)),
+                            )
+                            for i in range(size)
                         )
-                        for i in range(size)
                     ),
                     why,
                 )
@@ -627,9 +622,7 @@ def _draw(rng):
                     UnitTax(f"U{u}", year, weight(), None, None, None, "why")
                 )
                 continue
-            oasi, di = [
-                (0, 900), (900, 0), (900, 900)
-            ][int(rng.integers(3))]
+            oasi, di = [(0, 900), (900, 0), (900, 900)][int(rng.integers(3))]
             split = _split(
                 str(int(rng.integers(-500, 5000)) / 100),
                 str(int(rng.integers(-500, 5000)) / 100),
@@ -746,7 +739,9 @@ def _refuse(inputs, block, i):
     if block == "family_months":
         rows.append(replace(row, payments=(), refusal="new"))
     elif block == "unit_taxes":
-        rows.append(UnitTax(row.unit_id, row.year, row.weight, None, None, None, "new"))
+        rows.append(
+            UnitTax(row.unit_id, row.year, row.weight, None, None, None, "new")
+        )
     else:
         changed["refused_people"] = [
             *inputs["refused_people"],
@@ -773,7 +768,12 @@ def test_refusing_a_row_takes_out_exactly_its_amount(block):
             else row.year
         )
         alone = _plain(
-            {"family_months": [], "people": [], "unit_taxes": [], block: [row]},
+            {
+                "family_months": [],
+                "people": [],
+                "unit_taxes": [],
+                block: [row],
+            },
             year,
         )
         names, coverage = BLOCKS[block]
