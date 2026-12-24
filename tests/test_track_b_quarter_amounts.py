@@ -84,6 +84,12 @@ def test_trustees_gap_for_2027(trustees):
     assert result.amounts[2027] == 1970
 
 
+def test_gap_for_2027_is_never_below_the_amount_for_2026(trustees):
+    # 250 x 60,000 / 9,226.48 = 1,625.76, and 2026's amount is 1,890.
+    result = project_quarter_amounts(_with(trustees, y2025=60000), 2028)
+    assert result.gaps == ((2027, 1970, 1890),)
+
+
 def test_no_gap_with_the_published_2025_wage(trustees):
     path = _with(trustees, y2025=SSA_2025)
     result = project_quarter_amounts(path, 2030)
