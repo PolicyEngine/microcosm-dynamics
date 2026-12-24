@@ -21,7 +21,8 @@ one month. Its tables start at age 60, and the caller filters.
 A result names no worker, holds no kind for a benefit that stands only on a
 row, and holds no records if the household was refused. So these can't be
 checked against ``records``: worker IDs, such a benefit's kind, birth years,
-and everything about a refused household's records.
+and a refused household's records. A refusal may name one person or record;
+that isn't compared either.
 """
 
 from __future__ import annotations
@@ -266,8 +267,9 @@ def household_types(
 
     ``records`` must be the mapping that went into
     :func:`~populace_dynamics.track_b.gross_benefits.household_benefits` or
-    ``household_month_outcome``, and ``outcome`` what came out. The result is
-    sorted by ID. In order, these refuse people instead of typing them:
+    ``household_month_outcome``, and ``outcome`` what came out, wrapped by
+    ``evaluate_family`` for the first. The result is sorted by ID. In order,
+    these refuse people instead of typing them:
 
     * a refusal of the payment rules, for the whole household;
     * any deduction, for the whole household, because the result doesn't show
