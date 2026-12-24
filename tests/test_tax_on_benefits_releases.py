@@ -1,0 +1,545 @@
+"""Comparing two releases' tax on benefits. No engine runs here.
+
+Every household and every engine answer is invented, except in the last
+test, which checks the committed record of the real runs.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from dataclasses import replace
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import compare_tax_on_benefits_releases as c  # noqa: E402
+
+from populace_dynamics import tax_on_benefits as tob  # noqa: E402
+from populace_dynamics.bridge import policyengine_us as bridge  # noqa: E402
+from populace_dynamics.section86 import section86_inclusions  # noqa: E402
+
+CURRENT = c.EngineRelease("2.300.0", "3.50.0", "a" * 64, "b" * 64)
+STATES = ("none", "pre_1993", "current")
+UNITS = {worked.name: worked for worked in c.worked_units()}
+
+
+def state(tax, *, credit=0, niit=0, before=None):
+    """One liability state in which both definitions hold."""
+    after = tax + niit if before is None else before
+    return dict.fromkeys(tob.LIABILITY_VARIABLES, 0) | {
+        "income_tax_before_credits": tax,
+        "net_investment_income_tax": niit,
+        "income_tax_before_refundable_credits": after,
+        "income_tax_refundable_credits": credit,
+        "income_tax": after - credit,
+    }
+
+
+def engine(benefits, magi, states, *, total=1, shift=0, seen=None):
+    """Answer the adapter's two requests in place of an engine."""
+    inclusions = section86_inclusions(benefits, magi, "SINGLE")
+    baseline = dict.fromkeys(tob.TAXABILITY_VARIABLES, 0) | {
+        "tax_unit_social_security_for_taxability": benefits,
+        "taxable_ss_magi": magi,
+        "tax_unit_taxable_social_security_pre_1993": inclusions.pre_1993,
+        "tax_unit_taxable_social_security": inclusions.current + shift,
+        "tob_revenue_total": total,
+    }
+
+    def run(cases, *, variables, **request):
+        if seen is not None:
+            seen.append(request)
+        runs = {}
+        for case in cases:
+            label = case.case_id.split("_", 3)[3]
+            values = baseline if label == "baseline" else states[label]
+            runs[case.case_id] = SimpleNamespace(
+                values={name: (float(values[name]),) for name in variables}
+            )
+        return SimpleNamespace(runs=runs, installation="INVENTED", source={})
+
+    return run
+
+
+def answer(monkeypatch, name, run, release=c.PINNED):
+    monkeypatch.setattr(tob.named_bridge, "run_policyengine_us_variables", run)
+    return c.run_unit(UNITS[name], release, "python")
+
+
+SINGLE = dict(zip(STATES, map(state, (585, 1354, 1606)), strict=True))
+
+
+def fund(outcome, reading="primary"):
+    return [outcome.values[f"{reading}.{x}"] for x in ("oasdi", "hi", "total")]
+
+
+def changed(rows):
+    return {row.value: row.change for row in rows if row.result == "CHANGED"}
+
+
+def test_single_filer_by_hand(monkeypatch):
+    # Interest 30,000 less deductions of 24,150 leaves 5,850; 10 percent
+    # up to 12,400, then 12.
+    def tax(benefits):
+        income = Decimal(30_000 - 24_150 + benefits)
+        low = min(income, Decimal(12_400))
+        return low / 10 + (income - low) * 12 / 100
+
+    assert [tax(b) for b in (0, 7500, 9600)] == [585, 1354, 1606]
+    old = answer(monkeypatch, "base", engine(20_000, 30_000, SINGLE))
+    assert (old.status, old.message) == ("OK", "")
+    assert len(old.values) == 58
+    assert old.values["inclusion.pre_1993"] == 7500
+    assert old.values["inclusion.current"] == 9600
+    assert fund(old) == fund(old, "netted") == [769, 252, 1021]
+
+    later = SINGLE | {"current": state(1630)}
+    new = answer(monkeypatch, "base", engine(20_000, 30_000, later), CURRENT)
+    rows = c.compare({"base": old}, {"base": new})
+    assert len(rows) == 58
+    moved = changed(rows)
+    assert moved["primary.hi"] == moved["primary.total"] == 24
+    assert "primary.oasdi" not in moved
+    assert moved["current.income_tax"] == 24
+    hand = {row.value: row.hand for row in rows if row.hand is not None}
+    assert hand == {
+        "primary.oasdi": 769,
+        "primary.hi": 252,
+        "primary.total": 1021,
+    }
+
+
+def test_investment_income_by_hand(monkeypatch):
+    states = {
+        "none": state(33_842),
+        "pre_1993": state(38_642, niit=380),
+        "current": state(42_328, niit=912),
+    }
+    outcome = answer(monkeypatch, "niit", engine(40_000, 190_000, states))
+    assert outcome.status == "OK"
+    assert fund(outcome) == [4800, 3686, 8486]
+    before = "income_tax_before_refundable_credits"
+    assert states["current"][before] == 43_240
+    assert c.definition_gaps(states["current"]) == ()
+    gap = state(42_328, niit=912, before=43_265)
+    assert c.definition_gaps(gap) == (before,)
+
+
+def test_earned_income_credit_by_hand(monkeypatch):
+    states = {
+        "none": state(500, credit=300),
+        "pre_1993": state(800, credit=100),
+        "current": state(800, credit=100),
+    }
+    run = engine(31_117.77777777778, 14_669.869281045752, states)
+    outcome = answer(monkeypatch, "eitc", run)
+    assert fund(outcome) == [300, 0, 300]
+    assert fund(outcome, "netted") == [500, 0, 500]
+
+
+def test_a_new_tax_term_is_noticed(monkeypatch):
+    # A release that adds a tax we don't ask for breaks the first identity.
+    states = SINGLE | {"current": state(1606, before=1631)}
+    outcome = answer(monkeypatch, "base", engine(20_000, 30_000, states))
+    assert outcome.status == "DEFINITION_DRIFT"
+    assert outcome.message == "current: income_tax_before_refundable_credits"
+    assert len(outcome.values) == 58
+
+
+@pytest.mark.parametrize("name", c.FIRST_IDENTITY + c.SECOND_IDENTITY)
+def test_every_term_of_both_identities_counts(name):
+    components = state(40_000, credit=300, niit=500)
+    components[name] += 1
+    assert c.definition_gaps(components)
+
+
+def test_an_ignored_inclusion_is_not_ok(monkeypatch):
+    states = dict.fromkeys(STATES, state(585))
+    outcome = answer(monkeypatch, "base", engine(20_000, 30_000, states))
+    assert outcome.status == "INCLUSION_IGNORED"
+    assert len(outcome.values) == 58
+    no_tax = engine(20_000, 30_000, states, total=0)
+    assert answer(monkeypatch, "base", no_tax).status == "OK"
+
+
+def test_drift_comes_before_an_ignored_inclusion(monkeypatch):
+    states = dict.fromkeys(STATES, state(585, before=600))
+    outcome = answer(monkeypatch, "base", engine(20_000, 30_000, states))
+    assert outcome.status == "DEFINITION_DRIFT"
+
+
+def _failing(error):
+    def run(cases, **_):
+        raise error
+
+    return run
+
+
+def test_units_without_an_answer(monkeypatch):
+    timed_out = bridge.PolicyEngineUSUnavailable("stopped")
+    timed_out.__cause__ = subprocess.TimeoutExpired("python", 1800)
+    for run, status in (
+        (engine(20_000, 30_000, SINGLE, shift=5), "SECTION_86_MISMATCH"),
+        (_failing(timed_out), "TIMED_OUT"),
+        (
+            _failing(bridge.PolicyEngineUSUnavailable("no such variable")),
+            "ENGINE_FAILED",
+        ),
+    ):
+        outcome = answer(monkeypatch, "base", run)
+        assert outcome.status == status
+        assert outcome.message
+        assert outcome.values == {}
+
+
+def test_other_errors_end_the_run(monkeypatch):
+    with pytest.raises(bridge.UnpublishedSourceError):
+        answer(
+            monkeypatch,
+            "base",
+            _failing(bridge.UnpublishedSourceError("another release")),
+        )
+
+
+def test_a_failed_unit_is_not_unchanged(monkeypatch):
+    good = answer(monkeypatch, "base", engine(20_000, 30_000, SINGLE))
+    failed = c.UnitOutcome("base", "ENGINE_FAILED", "stopped", {})
+    for old, new in ((good, failed), (failed, good), (failed, failed)):
+        rows = c.compare({"base": old}, {"base": new})
+        assert [row.result for row in rows] == ["NOT_COMPARED"]
+        assert rows[0].value is None and rows[0].change is None
+    ignored = replace(good, status="INCLUSION_IGNORED")
+    rows = c.compare({"base": good}, {"base": ignored})
+    assert [row.result for row in rows] == ["NOT_COMPARED"]
+
+
+def test_both_releases_must_have_answered_the_same_units():
+    unit = c.UnitOutcome("base", "OK", "", {})
+    with pytest.raises(c.ReleaseRecordError):
+        c.compare({"base": unit}, {})
+
+
+def test_each_run_asks_for_its_own_release(monkeypatch):
+    seen = []
+    run = engine(20_000, 30_000, SINGLE, seen=seen)
+    for release in (c.PINNED, CURRENT):
+        answer(monkeypatch, "base", run, release)
+    asked = [
+        (one["required_version"], one["expected_package_record_digest"])
+        for one in seen
+    ]
+    pinned = (tob.PE_US_VERSION, tob.PE_US_PACKAGE_RECORD_DIGEST)
+    assert asked == [pinned] * 2 + [("2.300.0", "a" * 64)] * 2
+
+
+def test_the_release_is_restored_after_an_error():
+    before = tob.PE_US_VERSION, tob.PE_US_PACKAGE_RECORD_DIGEST
+    with pytest.raises(RuntimeError):
+        with c.use_release(CURRENT):
+            assert tob.PE_US_VERSION == "2.300.0"
+            assert tob.PE_US_PACKAGE_RECORD_DIGEST == "a" * 64
+            raise RuntimeError
+    assert (tob.PE_US_VERSION, tob.PE_US_PACKAGE_RECORD_DIGEST) == before
+    assert before[0] == c.PINNED.version == "2.61.0"
+
+
+def test_worked_units():
+    names = {
+        2026: "base niit payroll JOINT HEAD_OF_HOUSEHOLD SEPARATE replay",
+        2024: "signed-0 signed-250 signed-1000 signed-2000 actc eitc",
+    }
+    assert [(w.year, w.name) for w in c.worked_units()] == [
+        (year, name) for year in names for name in names[year].split()
+    ]
+    for worked in c.worked_units():
+        oasdi, hi, total = worked.hand
+        assert oasdi + hi == total
+        assert all(isinstance(one, Decimal) for one in worked.hand)
+        # The adapter accepts each unit's facts.
+        assert tob._prepare_situation(worked.unit, worked.year)
+
+
+def drawn_outcomes(count=200):
+    rng = np.random.default_rng(20261224)
+    names = [f"unit-{n}" for n in range(count)]
+    template = c.VALUE_NAMES
+    outcomes = {}
+    for name in names:
+        cents = rng.integers(0, 5_000_000, len(template))
+        values = {
+            value: Decimal(int(cent)) / 100
+            for value, cent in zip(template, cents, strict=True)
+        }
+        outcomes[name] = c.UnitOutcome(name, "OK", "", values)
+    return outcomes
+
+
+def test_an_outcome_against_itself_is_the_same():
+    outcomes = drawn_outcomes()
+    rows = c.compare(outcomes, outcomes)
+    assert len(rows) == 200 * 58
+    assert {row.result for row in rows} == {"SAME"}
+    assert {row.change for row in rows} == {0}
+
+
+def test_swapping_the_releases_flips_every_change():
+    old = drawn_outcomes()
+    new = dict(zip(old, reversed(old.values()), strict=True))
+    new = {name: replace(one, name=name) for name, one in new.items()}
+    there, back = c.compare(old, new), c.compare(new, old)
+    assert [row.result for row in there] == [row.result for row in back]
+    assert [row.change for row in there] == [-row.change for row in back]
+    assert "CHANGED" in {row.result for row in there}
+
+
+def test_one_dollar_marks_only_its_own_row():
+    rng = np.random.default_rng(1)
+    old = drawn_outcomes()
+    for name, outcome in old.items():
+        value = c.VALUE_NAMES[rng.integers(58)]
+        values = dict(outcome.values)
+        values[value] += 1
+        rows = c.compare(
+            {name: outcome}, {name: replace(outcome, values=values)}
+        )
+        assert changed(rows) == {value: 1}
+
+
+def test_tolerance_grows_with_the_largest_liability():
+    small = {"current.income_tax": Decimal(100)}
+    large = {"current.income_tax": Decimal(200_000)}
+    assert c.tolerance(small) == Decimal("0.01")
+    # float32 values lie 1/64 apart from 131,072 to 262,144.
+    assert c.tolerance(small, large) == Decimal("0.0625")
+    # Benefits aren't liabilities.
+    assert c.tolerance({"pe_us.taxable_ss_magi": Decimal(200_000)}) == Decimal(
+        "0.01"
+    )
+
+
+GOOD = {
+    "version": "2.238.5",
+    "core_version": "3.40.0",
+    "package_record_digest": "0" * 64,
+    "wheel_sha256": "1" * 64,
+}
+
+
+def _written(path, content):
+    path.write_text(json.dumps(content))
+    return path
+
+
+def test_current_release_file(tmp_path):
+    release = c.read_release(_written(tmp_path / "r.json", GOOD))
+    assert release == c.EngineRelease(*GOOD.values())
+    committed = c.read_release(c.CURRENT_RELEASE_PATH)
+    assert committed.version != c.PINNED.version
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"version": None},
+        {"core_version": " "},
+        {"package_record_digest": "0" * 63},
+        {"wheel_sha256": "g" * 64},
+        {"version": "2.238.4"},
+        # As text it would sort after 2.238.5.
+        {"version": "2.61.0"},
+        {"version": "2.239.0rc1"},
+    ],
+)
+def test_bad_release_files(tmp_path, change):
+    path = _written(tmp_path / "r.json", GOOD | change)
+    with pytest.raises(c.ReleaseRecordError):
+        c.read_release(path)
+
+
+@pytest.mark.parametrize("name", GOOD)
+def test_release_fields_must_be_there(tmp_path, name):
+    content = {key: value for key, value in GOOD.items() if key != name}
+    with pytest.raises(c.ReleaseRecordError):
+        c.read_release(_written(tmp_path / "r.json", content))
+
+
+@pytest.fixture
+def machine(monkeypatch, tmp_path):
+    """The command line with an invented installation and invented runs."""
+    monkeypatch.setattr(
+        c, "CURRENT_RELEASE_PATH", _written(tmp_path / "current.json", GOOD)
+    )
+    monkeypatch.setattr(c, "RECORD_PATH", tmp_path / "record.json")
+    made = SimpleNamespace(core=c.PINNED.core_version, ran=[], statuses={})
+    monkeypatch.setattr(
+        c,
+        "inspect_installation",
+        lambda python: SimpleNamespace(core_version=made.core),
+    )
+    outcomes = list(drawn_outcomes(13).values())
+
+    def run_unit(worked, release, python):
+        made.ran.append(worked.name)
+        status = made.statuses.get(worked.name, "OK")
+        values = outcomes[len(made.ran) % 13].values if status == "OK" else {}
+        return c.UnitOutcome(worked.name, status, "", values)
+
+    monkeypatch.setattr(c, "run_unit", run_unit)
+
+    def run(release, out):
+        made.core = (
+            c.PINNED.core_version if release == "pinned" else "3.40.0"
+        )
+        c.main(
+            ["run", "--release", release, "--python", "p", "--out", str(out)]
+        )
+
+    made.run = run
+    made.path = tmp_path
+    return made
+
+
+def test_another_core_is_refused(machine):
+    machine.core = "3.33.13"
+    out = machine.path / "old.json"
+    arguments = ["--release", "pinned", "--python", "p", "--out", str(out)]
+    with pytest.raises(c.CoreVersionError):
+        c.main(["run", *arguments])
+    assert machine.ran == [] and not out.exists()
+
+
+def test_a_run_goes_on_where_it_stopped(machine):
+    out = machine.path / "old.json"
+    machine.statuses = {"niit": "TIMED_OUT", "actc": "ENGINE_FAILED"}
+    machine.run("pinned", out)
+    assert machine.ran == list(UNITS)
+    machine.ran.clear()
+    machine.statuses = {}
+    machine.run("pinned", out)
+    assert machine.ran == ["niit"]
+    release, outcomes = c.read_run(out)
+    assert release == c.PINNED
+    assert list(outcomes) == list(UNITS)
+    assert outcomes["actc"].status == "ENGINE_FAILED"
+
+
+def test_a_file_of_another_release_is_refused(machine):
+    out = machine.path / "old.json"
+    machine.run("pinned", out)
+    with pytest.raises(c.ReleaseRecordError):
+        machine.run("current", out)
+    # The same release with another core is another run as well.
+    content = json.loads(out.read_text())
+    content["release"]["core_version"] = "3.33.13"
+    _written(out, content)
+    with pytest.raises(c.ReleaseRecordError):
+        machine.run("pinned", out)
+
+
+def _compare(old, new):
+    c.main(
+        ["compare", "--old", str(old), "--new", str(new)]
+        + ["--out", str(c.RECORD_PATH)]
+    )
+
+
+def test_two_files_of_one_version_are_refused(machine):
+    old, new = machine.path / "old.json", machine.path / "new.json"
+    machine.run("pinned", old)
+    machine.run("pinned", new)
+    with pytest.raises(c.ReleaseRecordError):
+        _compare(old, new)
+    assert not c.RECORD_PATH.exists()
+
+
+def test_the_record_holds_thirteen_units(machine):
+    old, new = machine.path / "old.json", machine.path / "new.json"
+    machine.run("pinned", old)
+    machine.statuses = {"niit": "ENGINE_FAILED"}
+    machine.run("current", new)
+    _compare(old, new)
+    record = json.loads(c.RECORD_PATH.read_text())
+    assert record["compared"] == [name for name in UNITS if name != "niit"]
+    assert record["not_compared"] == ["niit"]
+    assert record["releases"]["new"] == GOOD
+    check_record(record)
+
+
+def test_an_unfinished_run_makes_no_record(machine):
+    old, new = machine.path / "old.json", machine.path / "new.json"
+    machine.run("pinned", old)
+    machine.statuses = {"niit": "TIMED_OUT"}
+    machine.run("current", new)
+    with pytest.raises(c.ReleaseRecordError):
+        _compare(old, new)
+    content = json.loads(old.read_text())
+    del content["outcomes"]["base"]
+    _written(old, content)
+    machine.statuses = {}
+    machine.run("current", new)
+    with pytest.raises(c.ReleaseRecordError):
+        _compare(old, new)
+
+
+def check_record(record):
+    """Work the record's changes and statuses out again from its amounts."""
+    sides = {
+        side: c.read_outcomes(record["outcomes"][side])
+        for side in ("old", "new")
+    }
+    for outcomes in sides.values():
+        assert list(outcomes) == list(UNITS)
+        for outcome in outcomes.values():
+            if outcome.values:
+                assert set(outcome.values) == set(c.VALUE_NAMES)
+    moved, skipped = [], []
+    for name in UNITS:
+        old, new = sides["old"][name], sides["new"][name]
+        if not old.status == new.status == "OK":
+            skipped.append(name)
+            continue
+        liabilities = [
+            abs(amount)
+            for one in (old, new)
+            for value, amount in one.values.items()
+            if value.split(".")[0] in STATES
+        ]
+        step = bridge.float32_step(float(max(liabilities)))
+        allowed = max(Decimal("0.01"), Decimal(4 * step))
+        for value in c.VALUE_NAMES:
+            change = new.values[value] - old.values[value]
+            if abs(change) > allowed:
+                moved.append((name, value, str(change)))
+    assert record["not_compared"] == skipped
+    assert record["compared"] == [n for n in UNITS if n not in skipped]
+    assert moved == [
+        (row["unit"], row["value"], row["change"]) for row in record["changed"]
+    ]
+    return sides
+
+
+def test_committed_record():
+    record = json.loads(c.RECORD_PATH.read_text())
+    assert c.EngineRelease(**record["releases"]["old"]) == c.PINNED
+    current = c.read_release(c.CURRENT_RELEASE_PATH)
+    assert c.EngineRelease(**record["releases"]["new"]) == current
+    sides = check_record(record)
+    for outcomes in sides.values():
+        for outcome in outcomes.values():
+            assert outcome.status != "TIMED_OUT"
+            if outcome.values:
+                again = c.settle(outcome.values)
+                assert again == (outcome.status, outcome.message)
+    for name, worked in UNITS.items():
+        old = sides["old"][name]
+        assert old.status == "OK"
+        for found, hand in zip(fund(old), worked.hand, strict=True):
+            assert abs(found - hand) <= Decimal("0.01")

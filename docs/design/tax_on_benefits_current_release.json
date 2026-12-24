@@ -1,0 +1,7 @@
+{
+  "version": "2.273.0",
+  "core_version": "3.49.53",
+  "package_record_digest": "681084239fc40526ea3702724ac705b446cba1b7d1d93f81c8755919fc58d6f2",
+  "wheel_sha256": "cfb543598f803b260b94980cec0f074466be170ecf36113dcf2c82d61636caf3",
+  "chosen": "PyPI's newest release on 2026-12-24, neither yanked nor a pre-release, with the policyengine-core that it resolved to that day"
+}
