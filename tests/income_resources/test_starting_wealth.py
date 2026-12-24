@@ -240,6 +240,22 @@ def test_each_missing_part_blanks_only_its_own_group(wave):
         assert [name for name in groups if row[name] is pd.NA] == [group]
 
 
+def test_the_second_total_is_checked_against_the_first():
+    whole = wealth_frame(2019, {7: CASE_1_WEALTH})
+    items = items_frame(2019, {7: CASE_1_ITEMS})
+    # wealth1 is 10 off its parts, and wealth2 10, 11 and -11 off wealth1.
+    for second, state in (
+        (20, "complete"),
+        (21, "does_not_add_up"),
+        (-1, "does_not_add_up"),
+    ):
+        moved = whole.assign(
+            wealth1=whole["wealth1"] + 10, wealth2=whole["wealth2"] + second
+        )
+        row = household(starting_state(moved, items))
+        assert row["wealth_state"] == state
+
+
 def test_an_unknown_balance_is_counted_and_not_read_as_zero():
     state = one(
         wealth=CASE_1_WEALTH,
