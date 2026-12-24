@@ -169,9 +169,11 @@ def test_every_term_of_both_identities_counts(name):
 
 def test_an_ignored_inclusion_is_not_ok(monkeypatch):
     states = dict.fromkeys(STATES, state(585))
-    outcome = answer(monkeypatch, "base", engine(20_000, 30_000, states))
-    assert outcome.status == "INCLUSION_IGNORED"
-    assert len(outcome.values) == 58
+    for total in (1, -1):
+        run = engine(20_000, 30_000, states, total=total)
+        outcome = answer(monkeypatch, "base", run)
+        assert outcome.status == "INCLUSION_IGNORED"
+        assert len(outcome.values) == 58
     no_tax = engine(20_000, 30_000, states, total=0)
     assert answer(monkeypatch, "base", no_tax).status == "OK"
 
