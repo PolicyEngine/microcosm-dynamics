@@ -189,6 +189,14 @@ def test_refused_household_keeps_everyone():
     assert [p.own_record_here for p in people.values()] == [True, True, False]
 
 
+def test_the_payment_rules_own_reason_is_kept():
+    offset = g.RecordCondition.WORKERS_COMPENSATION_OFFSET
+    state = _retired(2000, 3500, 1955, conditions={offset})
+    al = _types({"al": g.HouseholdRecord("Al", state)})["Al"]
+    assert al.reason == "workers_compensation_offset"
+    assert al.mint8_code == "unclassified:workers_compensation_offset"
+
+
 def test_disability_ends_at_full_retirement_age():
     records = {"di": g.HouseholdRecord("Di", _disabled(1500, 2250, 1956))}
     march = _types(records, g.YearMonth(2023, 3))["Di"]
