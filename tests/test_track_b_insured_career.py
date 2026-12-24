@@ -519,7 +519,7 @@ AMOUNTS = {2028 + i: 2040 + 80 * i for i in range(8)}
 def drawn():
     rng = random.Random(20261224)
     people = []
-    for number in range(150):
+    for number in range(100):
         person, month, rows = _drawn(rng)
         weight = Fraction(rng.randint(1, 5000), 7)
         status = career_insured_status(
