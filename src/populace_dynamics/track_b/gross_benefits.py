@@ -2375,12 +2375,13 @@ class Beneficiary:
       of entitlement if later, to full retirement age (402(q)(6)). So a
       person first entitled to the aged benefit after 60, who then switches
       to the disabled one, has fewer months before 62 too (RS 00615.315).
-      From the month the person attains 62, credited months from that start through the month before 62 leave
-      them (402(q)(1)(B)(ii)(I), (7)). Months before 60 are outside the
-      period, so the caller doesn't subtract them. With a birth year, more
-      missing months than have passed since the cohort could first be 60
-      (January of cohort year + 60) are an input error. The caller certifies
-      the rest, a later birthday included.
+      From the month the person attains 62, credited months from that start
+      through the month before 62 leave them (402(q)(1)(B)(ii)(I), (7)).
+      Months before 60 are outside the period, so the caller doesn't
+      subtract them. With a birth year, more missing months than have passed
+      since the cohort could first be 60 (January of cohort year + 60) are
+      an input error. The caller certifies the rest, a later birthday
+      included.
     * ``original_benefit_basis``: a widow(er)'s OB when it exceeds the death
       PIA (deceased's delayed credits or windexing, POMS RS 00615.301A.3,
       .302, .710); defaults to the PIA.
