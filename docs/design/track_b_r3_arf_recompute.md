@@ -437,7 +437,7 @@ amount. The chart starts at $1.
 | --- | --- | --- |
 | Worker (`None`) | `RETIREMENT` | 1 without DRCs, 2 with |
 | Worker (`None`) | `DISABILITY` | 1 |
-| `WIDOW`, `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW` | `SURVIVOR` | 1 without DRCs, 2 with |
+| `WIDOW`, `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW`, `DISABLED_SURVIVING_DIVORCED_SPOUSE` | `SURVIVOR` | 1 without DRCs, 2 with |
 | `CHILD` | `SURVIVOR` | 3 |
 | `MOTHER_FATHER` | `SURVIVOR` | 3 |
 | `CHILD`, `SPOUSE`, `DIVORCED_SPOUSE` | `RETIREMENT` or `DISABILITY` | 4 |
