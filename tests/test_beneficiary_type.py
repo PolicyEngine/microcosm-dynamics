@@ -469,6 +469,15 @@ def test_records_must_be_the_ones_behind_the_result():
         _types({"al": al.state, "bea": bea}, outcome=outcome)
 
 
+def test_one_worker_on_two_records_stops_the_call():
+    """Otherwise Al's own 2,000 would vanish behind Bea's record."""
+    records = _al_and_bea()
+    outcome = _outcome(records)
+    records["bea"] = g.HouseholdRecord("Al", records["bea"].state)
+    with pytest.raises(BeneficiaryTypeError, match="two records"):
+        _types(records, outcome=outcome)
+
+
 def test_only_household_outcomes_are_read():
     records = _al_and_bea()
     family = g.evaluate_family(
