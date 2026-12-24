@@ -12,7 +12,12 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from joined_run_invented import checks  # noqa: E402
-from joined_run_invented.book import HEADING, Lives, month  # noqa: E402
+from joined_run_invented.book import (  # noqa: E402
+    HEADING,
+    Lives,
+    family_of,
+    month,
+)
 from joined_run_invented.dates import event_dates  # noqa: E402
 from joined_run_invented.families import (  # noqa: E402
     changed_law,
@@ -60,10 +65,10 @@ def yearly_dollars(
     A family without any known amount has one line, for the role "all".
     """
     lines, years = [], range(first // 12, last // 12 + 1)
-    for family in sorted(set(lives.people["person_id"] // 10)):
+    for family in sorted(set(family_of(lives.people["person_id"]))):
         for law in ("changed", "today"):
             paid = priced[law].paid
-            paid = paid[paid["group"] // 10 == family]
+            paid = paid[family_of(paid["group"]) == family]
             of = {year: paid[paid["month"] // 12 == year] for year in years}
             for role in sorted(set(paid["role"]) - {"refused"}) or ["all"]:
                 cells = [cell(of[year], role) for year in years]

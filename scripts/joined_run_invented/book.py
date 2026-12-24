@@ -59,6 +59,11 @@ def month_text(value: int) -> str:
     return f"{value // 12}-{value % 12 + 1:02d}"
 
 
+def family_of(number: object) -> object:
+    """The family of a person's number, or of a column of them."""
+    return number // 10
+
+
 def need(condition: object, message: str) -> None:
     if not condition:
         raise ValueError(message)
@@ -103,6 +108,9 @@ class Lives:
         for column in ("parent_person_id", "second_parent_person_id"):
             known = p[column].dropna().isin(p["person_id"])
             need(known.all(), "an unknown parent")
+            home = p[p[column].notna()]
+            same = family_of(home["person_id"]) == family_of(home[column])
+            need(same.all(), "a parent whose number is another family's")
         need(p["sex"].isin(["female", "male"]).all(), "sex")
         need((np.isfinite(p["weight"]) & (p["weight"] >= 0)).all(), "weight")
         need((born <= last).all(), "a birth after known_through")
@@ -127,6 +135,8 @@ class Lives:
             rows == {tuple(r) for r in mirror.to_numpy()},
             "the two partners of a marriage disagree",
         )
+        same = family_of(m[both[0]]) == family_of(m[both[1]])
+        need(same.all(), "a spouse whose number is another family's")
         open_ = m["end_month"].isna()
         need((open_ == m["ended"].eq("")).all(), "an end without a reason")
         need(m["ended"].isin(["", "divorce", "death"]).all(), "ended")
@@ -143,6 +153,16 @@ class Lives:
         later = m.groupby("person_id")["start_month"].shift(-1)
         over = (m["end_month"] <= later).fillna(False)
         need((later.isna() | over).all(), "two marriages at once")
+        # Whether a child's benefit can start after a marriage has ended
+        # depends on whether it had started before, 402(d)(1)(B) and (D).
+        parents = ["parent_person_id", "second_parent_person_id"]
+        known = self.people[parents].notna().any(axis=1)
+        born = self.people[known].set_index("person_id")["birth_month"]
+        over = m["end_month"] < m["person_id"].map(born) + 216
+        need(
+            not over.fillna(False).any(),
+            "a marriage that ended before 18, of somebody with a parent here",
+        )
 
     def _check_careers(self) -> None:
         """Every year from the one in which the person turns 22.

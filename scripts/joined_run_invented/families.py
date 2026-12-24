@@ -145,6 +145,25 @@ _ASKED = [
 ]
 
 
+#: 42 U.S.C. 402(w)(6), by the year in which a person turns 62: 1/12 of 1
+#: percent for each month before 1979, 1/4 from 1979 to 1986, then 1/24 more
+#: in every odd year, and 2/3 from 2005 on. Here by year of birth, for a year.
+CREDITS = [
+    (1900, 0.01),
+    (1917, 0.03),
+    (1925, 0.035),
+    (1927, 0.04),
+    (1929, 0.045),
+    (1931, 0.05),
+    (1933, 0.055),
+    (1935, 0.06),
+    (1937, 0.065),
+    (1939, 0.07),
+    (1941, 0.075),
+    (1943, 0.08),
+]
+
+
 def wage_index(year: int) -> float:
     return 2800 * 1.04 ** (year - 1951)
 
@@ -172,7 +191,7 @@ def todays_law() -> SSAParameters:
         ],
         early_monthly_rates=(5 / 900, 5 / 1200),
         early_first_bracket_months=36,
-        delayed_credit_by_birth_year=[(1900, 0.08)],
+        delayed_credit_by_birth_year=CREDITS,
         pe_us_revision="INVENTED DATA - NOT A COMPARISON",
     )
 
