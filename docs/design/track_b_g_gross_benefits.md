@@ -2994,6 +2994,13 @@ change—only total benefits payable are affected."
 Under `SSA_OPERATIONAL`, the prior month must have two or more entitled
 persons governed by the maximum, a binding maximum, and at least one
 governed age-reduced beneficiary. The NH counts as a governed person.
+A spouse whose own benefit began early is age-reduced too: 402(q)(3)(B)(i) and
+(C)(i) take that benefit's reduction from the spouse's benefit (RS 00615.250).
+`age_reduction_factor` is 1 when the spouse's own months are zero, so
+`_reduced_for_age` compares the spouse's two rates. Both are whole dimes, and
+the reduction is at least a dime, so they differ unless the share is zero. At
+a zero share the governed total is an unreduced worker's PIA, which no PIA
+increase lowers.
 Divorced spouses and surviving divorced spouses outside the maximum are
 absent from every operational predicate under Act 203(a)(3)(C): the person
 count, membership, age trigger, age-factor comparison, deductions,
@@ -3035,14 +3042,17 @@ carried protection refuses, including later months after the change.
 
 ### Skipped months
 
-A month that G refuses reaches the guard through `skip`, directly or from
-`evaluate` or `household_month_outcome`. The guard gets its PIA, if the
-caller gives one, but no total and no members. Under `SSA_OPERATIONAL` a
-skipped month makes the history unknown in three cases:
+A month whose formula G can't compute reaches the guard through `skip`,
+directly or from `evaluate` or `household_month_outcome`. The guard gets its
+PIA, if the caller gives one, but no total and no members. A month that G
+computes and the guard then refuses goes through `admit`, which keeps its
+total and members. Under `SSA_OPERATIONAL` a skipped month makes the history
+unknown in three cases:
 
 - **The month before can start a protection.** G computed it, the maximum
-  reduced it, two or more governed persons were entitled, one was reduced for
-  age, and the skipped month's PIA is higher or not given. RS 00630.400's
+  reduced it, two or more governed persons were entitled, counting an
+  entitled worker, one was reduced for age, and the skipped month's PIA is
+  higher or not given. RS 00630.400's
   last condition, a lower total after the increase, stays open because the
   skipped month has no total. `_operational_can_start` holds these
   conditions for both `skip` and `admit`. `unknown_since` names the skipped
@@ -3069,9 +3079,10 @@ child $1,040.40. G refuses January, because the guard can't tell whether
 November's $2,986.60 is protected.
 
 **Known over-refusal.** The guard can't see that a skipped month's total
-didn't fall. In these two kinds of family, for example, no protection could
-start, yet G refuses January and every later month with a beneficiary subject
-to the maximum:
+didn't fall. So it refuses some families in which no protection could start,
+in January and every later month with a beneficiary subject to the maximum.
+Members can also change, or the total can stay equal, without a fall. Two
+examples:
 
 - **The members stay the same and the total rises.** If both children stay in
   the example, December's total would be $1,456.50 + 2 x $794.90 = $3,046.30.
@@ -3099,7 +3110,8 @@ the PIA then rises, it doesn't mark the history unknown. Invented example: a
 worker reduced for 60 months and two children have PIA and maximum
 $1,000/$1,500, $1,010/$1,500, $1/$1 and $1,010/$1,500. G refuses the third
 month and pays the fourth $1,200.00. The third month's equal dime rates
-would have totaled $1,200.10.
+would have totaled $1,200.10. They exceed the children's original benefits,
+so this shows the path and not a lawful amount (issue #688).
 
 `tests/test_track_b_gross_benefits_savings_skipped_month.py` works these
 rules out from November's declared facts. Its Hypothesis property

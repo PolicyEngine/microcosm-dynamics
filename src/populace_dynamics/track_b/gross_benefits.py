@@ -5904,10 +5904,26 @@ def _savings_membership(result: FamilyBenefits) -> tuple:
     )
 
 
+def _reduced_for_age(row: BeneficiaryBenefit) -> bool:
+    """Whether 402(q) reduces this beneficiary's rate.
+
+    402(q)(3)(B)(i) and (C)(i) also take the reduction of a spouse's own
+    benefit from the spouse's benefit (RS 00615.201, .250). It is an amount,
+    not a factor, so ``age_reduction_factor`` can be 1 beside it. Only 402(q)
+    separates a spouse's two rates, and by a dime or more unless the share
+    itself is zero.
+    """
+    return row.age_reduction_factor < 1 or (
+        row.role is Role.SPOUSE
+        and row.own_benefit is not None
+        and row.age_adjusted_rate < row.family_maximum_rate
+    )
+
+
 def _operational_age_reduced(result: FamilyBenefits) -> bool:
     """An outside spouse cannot supply another person's age trigger."""
     return result.worker_reduced_for_age or any(
-        row.subject_to_family_maximum and row.age_reduction_factor < 1
+        row.subject_to_family_maximum and _reduced_for_age(row)
         for row in result.beneficiaries
     )
 

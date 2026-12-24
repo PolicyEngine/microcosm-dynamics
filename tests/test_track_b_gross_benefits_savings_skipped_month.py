@@ -1,16 +1,19 @@
 """A refused month after a month that 403(a)(5) can protect (issue 682).
 
 Verification class: statutory conformance on invented families. No
-population, behavioral or forecast claim. Every expected amount is worked
-out in a comment from the Act, not read from the module.
+population, behavioral or forecast claim. The worked examples take their
+amounts from the Act, in comments. The Hypothesis property works out from the
+declared facts whether a protection could start, and then compares the
+guard's payment with the formula's own result.
 
 RS 00630.400 starts the 1972 Family Payment Saving Clause on four
 conditions: two or more persons entitled; benefits reduced for the maximum
 and at least one of them for age; a PIA increase the following month; and a
-lower total after it. A month that G refuses has no total, so the fourth
-condition stays open and a protection may exist.
+lower total after it. A month whose formula G can't compute has no total, so
+the fourth condition stays open and a protection may exist.
 """
 
+from dataclasses import replace
 from fractions import Fraction as F
 
 import pytest
@@ -282,6 +285,95 @@ def test_household_refused_before_any_record_is_computed():
     # The second record's maximum didn't bind in November (one child at
     # 75% of 1,000 = 750, below 1,500), so its history stays known.
     assert values["second"].unknown_since is None
+
+
+OCT = g.YearMonth(2026, 10)
+
+
+def linked_household(month):
+    """Two divorced workers whose former spouses have open care histories.
+
+    Child 6 leaves record 3 in November and child 5 leaves record 1 in
+    December. Each former spouse cared for that child, so record 3 refuses
+    in November and record 1 in December. Both remarry in January.
+    """
+    increases = month.year - 2025 + (month.month == 12)
+    state = g.record_state(
+        g.WorkerRecord(
+            g.FamilyKind.RETIREMENT,
+            2025,
+            F("1892.8"),
+            cola_percents=(2,) * increases,
+            worker_reduction_months=60,
+            worker_birth_year=1963,
+        ),
+        PARAMS,
+    )
+
+    def former(name, child, in_care):
+        return g.Beneficiary(
+            name,
+            g.Role.DIVORCED_SPOUSE,
+            birth_year=1963,
+            reduction_months=60,
+            child_in_care=child if in_care else False,
+            first_entitlement_child_in_care=True,
+        )
+
+    before_december = month in (OCT, NOV)
+    one = children("child 7", *(("child 5",) if before_december else ()))
+    three = children(*(("child 6",) if month == OCT else ()))
+    if before_december or month == DEC:
+        one.append(former("adult 2", "child 5", before_december))
+        three.append(former("adult 4", "child 6", month == OCT))
+    return {
+        "one": g.HouseholdRecord("worker 1", state, one),
+        "three": g.HouseholdRecord("worker 3", state, three),
+    }
+
+
+@pytest.mark.parametrize(
+    "november, unknown_since",
+    [("refused for record 3", DEC), ("not computed", NOV)],
+)
+def test_a_linked_records_refusal_doesnt_hide_novembers_cut(
+    november, unknown_since
+):
+    """Record 1 stays refused however its November result is lost.
+
+    150% x 1,567 + 272% x (1,892.80 - 1,567) = 3,236.67, floored to 3,236.60.
+    One 2 percent increase gives a PIA of 1,930.60 and a maximum of 3,301.30,
+    so the two children share 1,370.70 in October and November. December's
+    increase could start a protection that nobody can check.
+    """
+    values = {key: guard(first=OCT) for key in linked_household(OCT)}
+    seen = {}
+    for month in (OCT, NOV, DEC, JAN, FEB):
+        records = linked_household(month)
+        if month == NOV and november == "not computed":
+            for key, value in values.items():
+                value.skip(month, pia=records[key].state.pia)
+            continue
+        seen[month] = g.household_month_outcome(
+            records, payment_month=month, params=PARAMS, guards=values
+        )
+    october = seen[OCT].benefits.records["one"]
+    assert october.worker_benefit == F("1351.4")
+    assert [
+        row.auxiliary_payable
+        for row in october.beneficiaries
+        if row.beneficiary_id.startswith("child")
+    ] == [F("685.3")] * 2
+    care = REASON.DIVORCED_SPOUSE_CARE_HISTORY
+    if NOV in seen:
+        assert reason(seen[NOV]) is care
+        assert seen[NOV].unsupported.record_id == "three"
+    assert reason(seen[DEC]) is care
+    assert seen[DEC].unsupported.record_id == "one"
+    for month in (JAN, FEB):
+        assert reason(seen[month]) is UNKNOWN
+        assert seen[month].unsupported.record_id == "one"
+    assert values["one"].unknown_since == unknown_since
 
 
 def test_one_refused_record_leaves_the_other_records_history_known():
@@ -561,6 +653,173 @@ def disabled_state(month, *, hold=False):
         ),
         PARAMS,
     )
+
+
+def method_c_state(month, *, hold=False):
+    """An unreduced worker, born in 1963, with a $2,000 PIA for 2025."""
+    return g.record_state(
+        g.WorkerRecord(
+            g.FamilyKind.RETIREMENT,
+            2025,
+            F(2000),
+            cola_percents=(2,) * (month.year - 2030 + (month.month == 12) + 1),
+            worker_birth_year=1963,
+            conditions={FINALITY} if hold else set(),
+        ),
+        PARAMS,
+    )
+
+
+def method_c_members(month):
+    """A spouse whose own benefit began 36 months early, and children.
+
+    The spouse first claimed the spouse's benefit at full retirement age,
+    so ``reduction_months`` is zero.
+    """
+    first = month == g.YearMonth(2030, 11)
+    spouse = g.Beneficiary(
+        "spouse",
+        g.Role.SPOUSE,
+        own_benefit_first=True,
+        own_benefit=g.OwnBenefit(
+            g.OwnBenefitKind.OLD_AGE,
+            F("394.7") if first else F("402.5"),
+            reduction_months=36,
+            birth_year=1962,
+        ),
+    )
+    return [spouse, *children(*(("a", "b") if first else ("a",)))]
+
+
+def test_a_spouses_own_early_benefit_reduces_the_spouses_benefit():
+    # November: 3,598.70 - 2,040 = 1,558.70 for three people, so the spouse's
+    # share is 519.50. The own benefit is 80% of 394.70, floored to 315.70,
+    # and 402(q)(3)(B)(i) takes the difference of 79.00: 440.50. The spouse
+    # uses 440.50 - 315.70 = 124.80 of the maximum, so each child gets
+    # (1,558.70 - 124.80) / 2, floored to 716.90. In all 3,914.30.
+    # December: 3,670.60 - 2,080.80 = 1,589.80 for two people, 794.90 each.
+    # 402.50 - 322.00 = 80.50 leaves 714.40 and uses 392.40, and the child
+    # gets the original benefit, 1,040.40. In all 3,835.60, which is lower.
+    november, december = g.YearMonth(2030, 11), g.YearMonth(2030, 12)
+    totals = []
+    for month, rate, reduced in (
+        (november, "519.5", "440.5"),
+        (december, "794.9", "714.4"),
+    ):
+        result = benefits(
+            method_c_state(month), method_c_members(month), month
+        )
+        row = result.beneficiaries[0]
+        assert row.age_reduction_factor == 1
+        assert (row.family_maximum_rate, row.age_adjusted_rate) == (
+            F(rate),
+            F(reduced),
+        )
+        totals.append(g.savings_clause_total(result))
+    assert totals == [F("3914.3"), F("3835.6")]
+
+
+@settings(max_examples=60, deadline=None)
+@given(
+    own_pia=st.integers(1, 9000),
+    own_months=st.integers(0, 60),
+    months=st.integers(0, 60),
+    first=st.booleans(),
+    maximum=st.integers(2001, 3600),
+)
+def test_a_spouses_two_rates_differ_exactly_when_402q_reduces(
+    own_pia, own_months, months, first, maximum
+):
+    spouse = g.Beneficiary(
+        "spouse",
+        g.Role.SPOUSE,
+        months,
+        own_benefit_first=first,
+        own_benefit=g.OwnBenefit(
+            g.OwnBenefitKind.OLD_AGE,
+            F(own_pia, 10),
+            reduction_months=own_months,
+        ),
+    )
+    result = benefits(
+        retired(2000, maximum, months=0), [spouse, *children("a")], NOV
+    )
+    row = result.beneficiaries[0]
+    if not row.entitled:
+        return
+    # 402(q)(3) applies when the own benefit came first: its reduction, plus
+    # the spouse's own reduction of an excess above zero.
+    excess = row.family_maximum_rate > F(own_pia, 10)
+    reduced = (own_months or (months and excess)) if first else months
+    assert (row.age_adjusted_rate < row.family_maximum_rate) == bool(reduced)
+
+
+@pytest.mark.parametrize("route", ("skip", "evaluate", "household"))
+def test_that_reduction_can_start_a_protection_in_a_refused_month(route):
+    november, december = g.YearMonth(2030, 11), g.YearMonth(2030, 12)
+    january = g.YearMonth(2031, 1)
+    value = guard(first=november)
+    seen = {}
+    for month in (november, december, january):
+        held = month == december
+        seen[month] = step(
+            value,
+            route if held or route != "skip" else "evaluate",
+            method_c_state(month, hold=held),
+            method_c_members(month),
+        )
+    assert seen[november].supported
+    assert value.unknown_since == december
+    assert reason(seen[january]) is UNKNOWN
+
+
+def test_that_reduction_counts_when_every_month_is_computed():
+    november, december = g.YearMonth(2030, 11), g.YearMonth(2030, 12)
+    value = guard(first=november)
+    outcomes = [
+        step(value, "evaluate", method_c_state(month), method_c_members(month))
+        for month in (november, december)
+    ]
+    assert outcomes[0].supported
+    # One child left as the PIA rose and the total fell.
+    assert reason(outcomes[1]) is MEMBERSHIP
+
+
+def test_without_the_spouses_early_claim_nobody_is_reduced():
+    """The control: the same family, with the own benefit at full age."""
+    november, december = g.YearMonth(2030, 11), g.YearMonth(2030, 12)
+    january = g.YearMonth(2031, 1)
+    value = guard(first=november)
+    for month in (november, december, january):
+        spouse, *rest = method_c_members(month)
+        spouse = replace(
+            spouse, own_benefit=replace(spouse.own_benefit, reduction_months=0)
+        )
+        outcome = step(
+            value,
+            "evaluate",
+            method_c_state(month, hold=month == december),
+            [spouse, *rest],
+        )
+    assert outcome.supported
+    assert value.unknown_since is None
+
+
+def test_a_skipped_month_under_a_running_protection():
+    # 700 + 2 x 250 = 1,200 in November. In December the formula gives
+    # 707 + 2 x 245 = 1,197, so 1,200 is protected and paid.
+    value = guard()
+    for pia, total in ((1000, 1200), (1010, 1200)):
+        outcome = step(
+            value, "evaluate", retired(pia, 1500), children("a", "b")
+        )
+        assert outcome.benefits.record_total == total
+    assert value.protected_total == 1200
+    value.skip(JAN, pia=1010)
+    assert value.unknown_since == JAN
+    assert (value.protected_total, value.protected_since) == (1200, NOV)
+    february = step(value, "evaluate", retired(1010, 1500), children("a", "b"))
+    assert reason(february) is UNKNOWN
 
 
 def test_known_over_refusal_a_maximum_equal_to_the_pia():
