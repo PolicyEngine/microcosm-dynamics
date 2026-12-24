@@ -110,6 +110,13 @@ def test_invented_amounts_keep_last_years_and_round_ties_up(invented):
     assert unrounded == 2815
 
 
+def test_wages_before_1976_change_nothing(trustees):
+    path = _with(trustees, y1975="8630.92")
+    assert list(path.wages)[:2] == [1975, 1976]
+    result = project_quarter_amounts(path, 2030)
+    assert dict(result.later_amounts) == {2028: 2040, 2029: 2120, 2030: 2210}
+
+
 def test_published_years_stay_published(trustees, invented):
     for path in (trustees, invented):
         amounts = project_quarter_amounts(path, 2028).amounts
