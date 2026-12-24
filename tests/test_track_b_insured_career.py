@@ -325,6 +325,25 @@ def test_origins_and_conventions():
     assert coverage.unknown == {2012: "declared_unknown", 2013: "no_row"}
 
 
+def test_filled_years_keep_their_convention_in_each_period():
+    pay = {1970: 7800, 1978: 0, 1979: 500, 2028: 0, 2029: 2040}
+    rows = [
+        _row(year, dollars, origin=YearOrigin.FILLED, note=f"rule {year}")
+        for year, dollars in ({1969: 0} | pay).items()
+    ]
+    coverage = coverage_years(
+        _person(date(1948, 2, 2)),
+        _career(1948, 2029, replace=rows),
+        date(2029, 6, 1),
+        quarter_amounts={2028: 2040, 2029: 2040},
+    )
+    assert coverage.unknown == {}
+    for row in rows:
+        declared = coverage.years[row.year]
+        assert declared.provenance is EarningsProvenance.CONVENTION_FILLED
+        assert declared.convention_id == row.note
+
+
 def test_zero_rows_in_each_period():
     coverage = coverage_years(
         _person(date(1970, 2, 2)), _career(1970, 2030), date(2030, 1, 1)
