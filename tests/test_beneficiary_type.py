@@ -269,6 +269,25 @@ def test_late_disability_on_a_row_refuses_only_that_person_if_it_types():
     assert (paid.status, paid.beneficiary_type) == ("typed", "spouse")
 
 
+def test_a_late_worker_is_refused_even_when_paid_as_a_spouse():
+    """Half of 3,000 less Di's own 900 would pay her 600 from Al's record."""
+    own = g.OwnBenefit(DISABILITY, F(900), birth_year=1950)
+    di = g.Beneficiary(
+        "Di", g.Role.SPOUSE, own_benefit=own, own_benefit_first=True
+    )
+    kit = g.Beneficiary("Kit", g.Role.CHILD)
+    records = {
+        "al": g.HouseholdRecord("Al", _retired(3000, 6000, 1950), (di,)),
+        "di": g.HouseholdRecord("Di", _disabled(900, 1350, 1950), (kit,)),
+    }
+    row = _outcome(records).benefits.records["al"].by_id()["Di"]
+    assert row.auxiliary_payable == F(600)
+    people = _types(records)
+    assert people["Al"].status == "typed"
+    assert people["Di"].reason == people["Kit"].reason
+    assert people["Di"].reason == "disability_past_full_retirement_age"
+
+
 def test_a_birth_year_on_another_record_counts():
     """Di's own record has no birth year; her row on Al's record has one."""
     own = g.OwnBenefit(DISABILITY, F(700))
