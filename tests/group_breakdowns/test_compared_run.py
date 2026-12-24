@@ -9,6 +9,7 @@ import os
 import sys
 from collections import Counter
 from dataclasses import replace
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -28,10 +29,13 @@ import run_track_u_groups_registered as track
 
 from populace_dynamics.cohorts import (
     age67,
+    psid2010,
 )
 from populace_dynamics.cohorts import (
     group_attributes as ga,
 )
+from populace_dynamics.cola_track_a import opening
+from populace_dynamics.cola_track_a import runner as tr2008_runner
 from populace_dynamics.estimates import (
     uniform_cut_tabulation as ut,
 )
@@ -1246,7 +1250,6 @@ def test_projection_career_cutoff(inputs):
     careers = dict(cohort.careers)
     careers[person] = {
         **careers[person],
-        START: rng.random(),
         WAVE: rng.random(),
     }
     extended = replace(data, cohort=replace(cohort, careers=careers))
@@ -1259,6 +1262,317 @@ def test_projection_career_cutoff(inputs):
         replay, extended, config=projection.TrackAConfig(), raw_inputs=raw
     )
     assert pop.careers.year.max() == START
+
+
+def read_opening(data, raws):
+    """What the program makes of the starting cohort, before any projection."""
+    replay = SimpleNamespace(
+        exercise="cola",
+        benefit_rows={"R0": data.cohort.persons},
+        result={"rows": {"R0": {"tabulation": {}}}},
+    )
+    return cr.people(
+        replay, data, config=projection.TrackAConfig(), raw_inputs=raws
+    )
+
+
+def survey(inputs, answers):
+    """Read the cohort as if these people had given only these answers.
+
+    ``answers`` has each person's pay by year. The project's own builder
+    makes every career, and nobody else's answers change.
+    """
+    data, raws = inputs
+    raw, births = raws[WAVE], data.cohort.persons_by_id.birth_year
+    told = pd.DataFrame(
+        [
+            (person, year, pay, year - births[person])
+            for person, record in answers.items()
+            for year, pay in record.items()
+        ],
+        columns=["person_id", "period", "earnings", "age"],
+    )
+    others = raw.observed_earnings
+    others = others[~others.person_id.isin(answers)]
+    raw = replace(
+        raw,
+        observed_earnings=pd.concat([others, told], ignore_index=True),
+        provenance={},
+    )
+    careers = opening._careers(psid2010.build_psid2010_cohort(raw))
+    cohort = replace(data.cohort, careers=careers)
+    return read_opening(replace(data, cohort=cohort), {WAVE: raw})
+
+
+def choose(inputs, ending, rng):
+    """Somebody whose marriage has this ending, and their spouse.
+
+    Both are born from 1948 to 1958, so they're aged 22 to 62 in every year
+    from 1980 to 2010. A couple marries when the younger one is 24.
+    """
+    history = inputs[1][WAVE].marriage_history.set_index("person_id")
+    history = history[
+        history.birth_year.between(1948, 1958) & history.how_ended.eq(ending)
+    ]
+    spouses = history.spouse_person_id
+    if ending == "intact":
+        history = history[spouses.isin(history.index)]
+        assert history.start_year.max() < 1985
+    person = rng.choice(history.index)
+    spouse = spouses[person]
+    return int(person), None if pd.isna(spouse) else int(spouse)
+
+
+def adjusted_pay(inputs, person, pay):
+    """Pay at the wage level of the year in which the person turns 60."""
+    data, _ = inputs
+    year = data.cohort.persons_by_id.birth_year[person] + INDEX_AGE
+    nawi = data.params.nawi
+    return np.array([v * nawi[year] / nawi[min(y, year)] for y, v in pay])
+
+
+def record_of(pop, person):
+    """The pay that the program holds for this person, by year."""
+    rows = pop.careers[pop.careers.person_id == person]
+    return rows.set_index("year").earnings.to_dict()
+
+
+def check_averages(pop, expected):
+    """Compare own and shared averages, and the numbers of the cases."""
+    for person, option, own, shared, numbers in expected:
+        values = cr._averaged(pop, option, None).set_index("person_id")
+        row = values.loc[person]
+        assert [row.own, row.shared] == pytest.approx(
+            [own, shared], rel=1e-12, nan_ok=True
+        )
+        cases = enumerate(cr.CASES, start=1)
+        assert {n for n, case in cases if row[case]} == numbers
+
+
+def test_person_never_asked_has_no_average(inputs, register):
+    rng = random_stream(41)
+    person, spouse = choose(inputs, "intact", rng)
+    pay = {1990: rng.random()}
+    pop = survey(inputs, {person: pay, spouse: {}})
+    own = adjusted_pay(inputs, person, pay.items()).item()
+    none = np.nan
+    check_averages(
+        pop,
+        [
+            # Case 1 is a person without a record.
+            (spouse, cr.MAIN, none, none, {1}),
+            (spouse, cr.ALL, none, none, {1}),
+            (spouse, cr.OWN_ONLY, none, none, {1}),
+            # Case 5 is a spouse without one. OWN_ONLY then takes own pay.
+            (person, cr.MAIN, own, none, {5}),
+            (person, cr.ALL, own / WINDOW, none, {5}),
+            (person, cr.OWN_ONLY, own, own, {5}),
+        ],
+    )
+    assert spouse not in set(pop.careers.person_id)
+    ranks = cr.Assignments(register, pop).build(cr.SHARED, cr.MAIN).frame
+    fifth = register.groups[cr.SHARED].inputs[FIRST]
+    assert ranks.set_index("person_id")[fifth].isna()[spouse]
+
+
+def test_years_without_an_answer_are_no_zeros(inputs):
+    rng = random_stream(42)
+    person, _ = choose(inputs, "never_married", rng)
+    # Zero pay is an answer. The other 28 years or more have none.
+    pay = {1985: rng.random(), 1990: 0.0, 1995: rng.random()}
+    pop = survey(inputs, {person: pay})
+    total = adjusted_pay(inputs, person, pay.items()).sum()
+    check_averages(
+        pop,
+        [
+            (person, cr.MAIN, total / 3, total / 3, set()),
+            (person, cr.ALL, total / WINDOW, total / WINDOW, set()),
+            (person, cr.OWN_ONLY, total / 3, total / 3, set()),
+        ],
+    )
+    assert record_of(pop, person) == pay
+
+
+def test_married_year_with_only_the_spouse_unknown(inputs):
+    rng = random_stream(43)
+    person, spouse = choose(inputs, "intact", rng)
+    years = 1985, 1990, 1995
+    pay = rng.random((HALVES, len(years)))
+    theirs = pay[1][:-1]
+    pop = survey(
+        inputs,
+        {
+            person: dict(zip(years, pay[0], strict=True)),
+            spouse: dict(zip(years[:-1], theirs, strict=True)),
+        },
+    )
+    own = adjusted_pay(inputs, person, zip(years, pay[0], strict=True))
+    # The spouse gave no answer for the last year, so half of own pay stays.
+    half = np.array([*theirs, 0]) + pay[0]
+    half = adjusted_pay(inputs, person, zip(years, half, strict=True)) / 2
+    other = adjusted_pay(inputs, spouse, zip(years, theirs, strict=False))
+    both = pay.sum(axis=0)[:-1] / HALVES
+    both = adjusted_pay(inputs, spouse, zip(years, both, strict=False))
+    none = np.nan
+    check_averages(
+        pop,
+        [
+            # Case 6 is a married year missing from the spouse's record.
+            (person, cr.MAIN, own.mean(), none, {6}),
+            (person, cr.ALL, own.sum() / WINDOW, none, {6}),
+            (person, cr.OWN_ONLY, own.mean(), half.mean(), {6}),
+            # The spouse's own record lacks that year, so it can't matter.
+            (spouse, cr.MAIN, other.mean(), both.mean(), set()),
+            (spouse, cr.ALL, other.sum() / WINDOW, both.sum() / WINDOW, set()),
+            (spouse, cr.OWN_ONLY, other.mean(), both.mean(), set()),
+        ],
+    )
+
+
+def test_skipped_survey_years_take_their_neighbors_pay(inputs):
+    rng = random_stream(44)
+    person, _ = choose(inputs, "never_married", rng)
+    a, b, c, d, e = rng.random(5)
+    pay = {1994: a, 1996: b, 1998: c, 2002: d, 2010: e}
+    pop = survey(inputs, {person: pay})
+    # 1995 isn't a skipped year. Neither year beside 2005 or 2007 is known.
+    record = pay | {
+        1997: (b + c) / 2,
+        1999: c,
+        2001: d,
+        2003: d,
+        2009: e,
+    }
+    mean = adjusted_pay(inputs, person, record.items()).mean()
+    check_averages(pop, [(person, cr.MAIN, mean, mean, set())])
+    assert record_of(pop, person) == record
+
+
+@pytest.mark.parametrize("change", ("cent", "gap", "year", "person", "empty"))
+def test_other_pay_than_the_cohorts_is_refused(inputs, change):
+    data, raws = inputs
+    rng = random_stream(45)
+    careers = {p: dict(c) for p, c in data.cohort.careers.items()}
+    changed = replace(data, cohort=replace(data.cohort, careers=careers))
+    assert len(read_opening(changed, raws).pool) == len(careers)
+    # In these invented careers, only a year without an answer is zero.
+    places = [
+        (person, year)
+        for person, career in careers.items()
+        for year, pay in career.items()
+        if (pay == 0) == (change == "gap")
+    ]
+    person, year = rng.choice(places)
+    if change in ("cent", "gap"):
+        careers[person][year] += 0.01
+    elif change == "year":
+        del careers[person][year]
+    else:
+        careers[max(careers) + 1] = {START: 0.0} if change == "person" else {}
+    with pytest.raises(common.GroupBreakdownRefusal, match="careers differ"):
+        read_opening(changed, raws)
+
+
+def test_reading_people_changes_no_input(inputs):
+    data, raws = inputs
+    pop = read_opening(data, raws)
+    assert opening.track_a_cohort_sha256(data.cohort) == data.cohort.seal
+    made = raws[WAVE].provenance["input_frames_sha256"]
+    assert psid2010.input_frames_sha256(raws[WAVE]) == made
+    # The builder adds its own columns to the people that it's given.
+    assert list(pop.pool) == [
+        "person_id",
+        "birth_year",
+        "weight",
+        "birth_cohort",
+    ]
+
+
+@pytest.mark.parametrize("test", (*cr.PROJECTIONS, "uniform_cut"))
+def test_file_says_which_years_are_on_record(test, register):
+    results = cr.Results(cr.SETTINGS[test], [], None, {}, (START,))
+    document = cr.public_document(results, cr.Marks({}, {}), register)
+    for sentence in (
+        "A record starts no earlier than 1968 and age 22.",
+        "A year is on it if our survey data give the person's pay for that "
+        "year, even if that's zero.",
+        "From 1997 on, the survey skips every other year.",
+        "A skipped year gets the average of the pay in the year before and "
+        "the year after it, or the pay of the one that we have.",
+        "No other year is on record, so the main option leaves it out and "
+        "doesn't take it for zero pay.",
+        "A spouse's record works the same way.",
+    ):
+        # Test 2 reads the survey's answers, with no skipped year filled in.
+        assert (sentence in document["earnings"]) == (test in cr.PROJECTIONS)
+
+
+@pytest.mark.parametrize("test", (*cr.PROJECTIONS, "uniform_cut"))
+def test_only_a_filled_in_year_can_raise_the_average(test, register):
+    _, block = synthetic_group(register, random_stream(46))
+    table, group = cr.FIG3, cr.SHARED
+    if test == "uniform_cut":
+        table, group = cr.T19, cr.COUPLE
+    block = replace(block, table=table, group=group, option=cr.ALL)
+    results = cr.Results(cr.SETTINGS[test], [block], None, {}, (START,))
+    marks = cr.Marks({group: set()}, {})
+    text = cr.public_document(results, marks, register)["earnings"]
+    below = "So a person with gaps can come out below their true average, "
+    above = f"{below}or above it if a filled-in year is too high. The people "
+    never = f"{below}but never above it. The people "
+    # Test 2 reads the survey's answers, with no skipped year filled in.
+    assert (above in text) == (test in cr.PROJECTIONS)
+    assert (never in text) == (test not in cr.PROJECTIONS)
+
+
+@pytest.mark.parametrize("test", (*cr.PROJECTIONS, "uniform_cut"))
+@pytest.mark.parametrize(
+    "sentence",
+    (
+        "Pay for 1993 and later years, and for wives also 1992, leaves out "
+        "what people earn from their own unincorporated business or farm.",
+        "We take marital status from the dates of a person's marriages. A "
+        "marriage without a reported end goes on, also after the person's "
+        "last report. Between marriages, the person is widowed or divorced. "
+        "If a marriage lacks a date, or nobody knows how it ended, the status "
+        "can be unknown in years that no dated marriage covers.",
+        "Case shares overlap, but a missing wage index counts only people "
+        "whom no other case leaves out in that option.",
+    ),
+    ids=("business", "marriages", "index"),
+)
+def test_file_says_what_the_survey_leaves_open(test, sentence, register):
+    results = cr.Results(cr.SETTINGS[test], [], None, {}, (START,))
+    document = cr.public_document(results, cr.Marks({}, {}), register)
+    assert sentence in document["earnings"]
+
+
+def test_last_known_marital_status_lasts(inputs):
+    data, raws = inputs
+    rng = random_stream(47)
+    person, spouse = choose(inputs, "intact", rng)
+    single, _ = choose(inputs, "never_married", rng)
+    # Nobody reports on marriages after 1986, but they report pay for 1995.
+    history = raws[WAVE].marriage_history.assign(most_recent_report_year=1986)
+    raw = replace(raws[WAVE], marriage_history=history)
+    years = 1985, 1995
+    first, second, third = rng.random((3, len(years)))
+    people = {person: first, spouse: second, single: third}
+    pop = survey(
+        (data, {WAVE: raw}),
+        {p: dict(zip(years, v, strict=True)) for p, v in people.items()},
+    )
+    expected = []
+    for who, own, shared in (
+        (person, first, (first + second) / HALVES),
+        (single, third, third),
+    ):
+        means = [
+            adjusted_pay(inputs, who, zip(years, v, strict=True)).mean()
+            for v in (own, shared)
+        ]
+        expected.append((who, cr.MAIN, *means, set()))
+    check_averages(pop, expected)
 
 
 def test_future_spouse_record(inputs):
@@ -1652,7 +1966,7 @@ def test_dropped_option_releases_only_notice(register):
         }
     }
     assert (
-        "An alternative that isn't printed hides nothing."
+        "An alternative that isn't printed hides no row."
         in doc["small_groups"]
     )
     entry["not_printed"][cr.SHARED][cr.ALL] = dict(
@@ -2677,3 +2991,761 @@ def test_small_row_is_checked_in_its_own_draws(register):
                 checked_document(results, register)
         else:
             checked_document(results, register)
+
+
+def marry(inputs, person, spouse, start, **fields):
+    """Make this the only marriage on the person's record.
+
+    It goes on unless ``fields`` give its end.
+    """
+    data, raws = inputs
+    history = raws[WAVE].marriage_history
+    mine = history[history.person_id == person].iloc[[FIRST]]
+    marriage = dict(
+        spouse_person_id=spouse,
+        start_year=start,
+        how_ended="intact",
+        is_marriage=True,
+        marriage_order=1,
+    )
+    mine = mine.assign(**{**marriage, **fields})
+    rest = history[history.person_id != person]
+    history = pd.concat([rest, mine], ignore_index=True).astype(history.dtypes)
+    return data, {WAVE: replace(raws[WAVE], marriage_history=history)}
+
+
+def outsider(inputs, person, born, start, pay, *, ages=True, **fields):
+    """Marry the person to somebody who isn't in the starting cohort.
+
+    ``born`` is the birth year on the spouse's own record of marriages, and
+    ``pay`` their answers by year, with their age unless ``ages`` is false.
+    """
+    data, raws = inputs
+    raw = raws[WAVE]
+    spouse = int(raw.marriage_history.person_id.max()) + 1
+    # The next two numbers are a couple with nobody in the cohort.
+    strangers = spouse + 1, spouse + 2
+    ids = [spouse, *strangers]
+    assert not data.cohort.persons.person_id.isin(ids).any()
+    # The same person's record, under the new numbers.
+    copied = raw.marriage_history[raw.marriage_history.person_id == person]
+    history = pd.concat(
+        [raw.marriage_history, *(copied.assign(person_id=i) for i in ids)],
+        ignore_index=True,
+    )
+    told = raw.observed_earnings.iloc[[FIRST] * len(pay)].assign(
+        period=list(pay),
+        earnings=list(pay.values()),
+        # A survey's code for an age that nobody gave.
+        age=[y - born if ages else 999 for y in pay],
+    )
+    earnings = pd.concat(
+        [raw.observed_earnings, *(told.assign(person_id=i) for i in ids)],
+        ignore_index=True,
+    )
+    raw = replace(raw, marriage_history=history, observed_earnings=earnings)
+    linked = marry((data, {WAVE: raw}), person, spouse, start, **fields)
+    known = born if ages else pd.NA
+    for one, other in ((spouse, person), strangers, strangers[::-1]):
+        linked = marry(linked, one, other, start, birth_year=known, **fields)
+    return spouse, linked
+
+
+def check_outsider(inputs, linked, person, spouse, pay, expected, register):
+    """The spouse counts in the averages and in nothing else."""
+    pop = survey(linked, {person: pay})
+    check_averages(pop, [(person, *row) for row in expected])
+    # Nobody else's record, rank or place in the ranking changes.
+    alone = survey(inputs, {person: pay})
+    assert pop.pool.equals(alone.pool)
+    ours = pop.careers[pop.careers.person_id != spouse]
+    assert ours.equals(alone.careers)
+    assert set(ours.person_id) <= set(pop.pool.person_id)
+    ranks = cr.Assignments(register, pop).build(cr.SHARED, cr.MAIN).frame
+    assert set(ranks.person_id) == set(pop.pool.person_id)
+    return pop
+
+
+def test_late_spouse_outside_the_cohort_shares_pay(inputs, register):
+    rng = random_stream(48)
+    person, _ = choose(inputs, "never_married", rng)
+    years = 1986, 1990, 1994
+    pay, theirs = rng.random((HALVES, len(years)))
+    spouse, linked = outsider(
+        inputs,
+        person,
+        1955,
+        1985,
+        dict(zip(years, theirs, strict=True)),
+        # The spouse died before the 2011 wave, and so isn't in the cohort.
+        how_ended="widowhood",
+        end_year=1992,
+    )
+    own = adjusted_pay(inputs, person, zip(years, pay, strict=True))
+    # Married at the end of 1986 and 1990, and widowed by the end of 1994.
+    both = [*(pay + theirs)[:-1] / HALVES, pay[-1]]
+    both = adjusted_pay(inputs, person, zip(years, both, strict=True))
+    check_outsider(
+        inputs,
+        linked,
+        person,
+        spouse,
+        dict(zip(years, pay, strict=True)),
+        [
+            (cr.MAIN, own.mean(), both.mean(), set()),
+            (cr.ALL, own.sum() / WINDOW, both.sum() / WINDOW, set()),
+            (cr.OWN_ONLY, own.mean(), both.mean(), set()),
+        ],
+        register,
+    )
+
+
+def test_young_spouse_outside_the_cohort_shares_pay(inputs, register):
+    rng = random_stream(49)
+    person, _ = choose(inputs, "never_married", rng)
+    # Too young for the cohort, and 22 in 2007. They marry in 2008.
+    (a, b), (c, d) = rng.random((HALVES, 2))
+    spouse, linked = outsider(
+        inputs, person, 1985, 2008, {2008: c, START: d, WAVE: rng.random()}
+    )
+    # 2007 and 2009 are skipped years, and 2011 is after the last one.
+    own = [a, a, (a + b) / 2, b]
+    theirs = [c, c, (c + d) / 2, d]
+    both = [a, *np.add(own, theirs)[1:] / HALVES]
+    years = range(2007, START + 1)
+    own = adjusted_pay(inputs, person, zip(years, own, strict=True))
+    both = adjusted_pay(inputs, person, zip(years, both, strict=True))
+    pop = check_outsider(
+        inputs,
+        linked,
+        person,
+        spouse,
+        {2008: a, START: b},
+        [(cr.MAIN, own.mean(), both.mean(), set())],
+        register,
+    )
+    assert record_of(pop, spouse) == dict(zip(years, theirs, strict=True))
+
+
+@pytest.mark.parametrize(
+    "born, ages, year, case",
+    [
+        # They gave no answer for the second year, so it isn't on record.
+        (1955, True, 1986, 6),
+        # Neither their marriage record nor an age gives a birth year.
+        (1955, False, 1986, 5),
+        # Aged 20 in 2010. A record starts at 22.
+        (1990, True, START, 5),
+    ],
+    ids=("no_answer", "no_birth_year", "never_22"),
+)
+def test_outsider_without_a_record(inputs, register, born, ages, year, case):
+    rng = random_stream(50)
+    person, _ = choose(inputs, "never_married", rng)
+    years = (1986, 1990) if year != START else (START - 2, START)
+    pay = dict(zip(years, rng.random(HALVES), strict=True))
+    theirs = rng.random()
+    spouse, linked = outsider(
+        inputs, person, born, years[FIRST], {year: theirs}, ages=ages
+    )
+    pop = survey(linked, {person: pay})
+    record = record_of(pop, person)
+    own = adjusted_pay(inputs, person, record.items())
+    shared = own.mean()
+    if case == 6:
+        halves = pay[1986] + theirs, pay[1990]
+        halves = adjusted_pay(inputs, person, zip(years, halves, strict=True))
+        shared = halves.mean() / HALVES
+    check_outsider(
+        inputs,
+        linked,
+        person,
+        spouse,
+        pay,
+        [
+            (cr.MAIN, own.mean(), np.nan, {case}),
+            (cr.OWN_ONLY, own.mean(), shared, {case}),
+        ],
+        register,
+    )
+    assert record_of(pop, spouse) == ({year: theirs} if case == 6 else {})
+
+
+@pytest.mark.parametrize("record", ("single", "other", "nobody", "same", None))
+@pytest.mark.parametrize("paid", (True, False), ids=("paid", "unpaid"))
+def test_spouse_record_that_disagrees(inputs, record, paid):
+    rng = random_stream(51)
+    person, _ = choose(inputs, "never_married", rng)
+    pay, theirs = rng.random(HALVES)
+    year = 1990
+    spouse, linked = outsider(
+        inputs, person, 1955, 1985, {year: theirs} if paid else {}
+    )
+    if record == "other":
+        linked = marry(linked, spouse, spouse + 1, 1985)
+    elif record == "nobody":
+        linked = marry(linked, spouse, pd.NA, 1985)
+    elif record in ("single", None):
+        history = linked[1][WAVE].marriage_history
+        rows = history.person_id == spouse
+        if record is None:
+            history = history[~rows]
+        else:
+            # The file has one such row for somebody who never married.
+            never = history[history.how_ended == "never_married"].iloc[[FIRST]]
+            never = never.assign(person_id=spouse, birth_year=1955)
+            history = pd.concat([history[~rows], never], ignore_index=True)
+            assert not history[history.person_id == spouse].is_marriage.any()
+        raw = replace(linked[1][WAVE], marriage_history=history)
+        linked = linked[0], {WAVE: raw}
+    pop = survey(linked, {person: {year: pay}})
+    own, both = (
+        adjusted_pay(inputs, person, [(year, v)]).item()
+        for v in (pay, (pay + theirs) / HALVES)
+    )
+    cases = set() if paid else {5}
+    main, kept = (both, both) if paid else (np.nan, own)
+    # No record at all doesn't disagree.
+    if record in ("single", "other", "nobody"):
+        cases.add(7)
+        main = kept = np.nan
+    ages = [v / WINDOW for v in (own, main)]
+    check_averages(
+        pop,
+        [
+            (person, cr.MAIN, own, main, cases),
+            (person, cr.ALL, *ages, cases),
+            (person, cr.OWN_ONLY, own, kept, cases),
+        ],
+    )
+
+
+def test_single_spouse_of_the_cohort_disagrees(inputs):
+    rng = random_stream(58)
+    person, _ = choose(inputs, "never_married", rng)
+    spouse = person
+    while spouse == person:
+        spouse, _ = choose(inputs, "never_married", rng)
+    pay = rng.random(HALVES)
+    linked = marry(inputs, person, spouse, 1985)
+    pop = survey(linked, {person: {1990: pay[0]}, spouse: {1990: pay[1]}})
+    own, theirs = (
+        adjusted_pay(inputs, who, [(1990, v)]).item()
+        for who, v in ((person, pay[0]), (spouse, pay[1]))
+    )
+    for option, years in ((cr.MAIN, 1), (cr.ALL, WINDOW), (cr.OWN_ONLY, 1)):
+        check_averages(
+            pop,
+            [
+                (person, option, own / years, np.nan, {7}),
+                # By their own record, the spouse is single.
+                (spouse, option, theirs / years, theirs / years, set()),
+            ],
+        )
+
+
+def test_missing_index_counts_nobody_whom_another_case_leaves_out(inputs):
+    args, *_ = example_careers(inputs[FIRST].params)
+    careers, persons, params, marriages = args
+    # Now nobody's age-60 year has an index.
+    params = replace(
+        params,
+        nawi={
+            year: value
+            for year, value in params.nawi.items()
+            if year not in set(persons.birth_year + INDEX_AGE)
+        },
+    )
+    # One person for each case in turn, and somebody whom no other case has.
+    others = np.eye(len(cr.CASES), dtype=bool)[:-1].tolist()
+    others += [[False] * len(cr.CASES)] * HALVES
+    for option in (cr.MAIN, cr.ALL, cr.OWN_ONLY):
+        out = cr.averages(careers, persons, params, marriages, option)
+        # OWN_ONLY keeps the people of cases 3, 5 and 6, until this one.
+        kept = {3, 5, 6} if option == cr.OWN_ONLY else set()
+        expected = [
+            row[:-1] + [case in kept or case >= len(cr.CASES)]
+            for case, row in enumerate(others, start=1)
+        ]
+        assert out[list(cr.CASES)].to_numpy().tolist() == expected
+        assert out.shared.isna().all()
+
+
+def move_along(register, count, families, rest=0):
+    """Each row gives 100 people to the next, and ``count`` others join.
+
+    After them come ``rest`` people without a row, before or after.
+    """
+    rng = random_stream(52)
+    rows = len(register.groups[cr.SHARED].rows)
+    size = 3 * PEOPLE
+    place = np.repeat(np.arange(rows), size)
+    order = np.tile(np.arange(size), rows)
+    nowhere = np.full(rest, -1)
+    before = np.concatenate([place, np.full(count, -1), nowhere])
+    after = np.where(order < PEOPLE, (place + 1) % rows, place)
+    after = np.concatenate([after, np.zeros(count, dtype=int), nowhere])
+    ids = np.arange(len(before))
+    family = ids.copy()
+    joining = slice(len(place), len(place) + count)
+    family[joining] = len(ids) + np.arange(count) % families
+    frame = pd.DataFrame(
+        dict(person_id=ids, family_unit_id=family, weight=rng.random(len(ids)))
+    )
+    everyone = (np.ones(len(ids), dtype=bool),)
+    estimates = tuple(
+        cr.Estimate(s, *rng.random(3)) for s in cr.PROJECTION_STATS
+    )
+
+    def masks(places):
+        return [places == row for row in range(rows)]
+
+    # Every row has enough people who join and enough who leave.
+    for old, new in zip(masks(before), masks(after), strict=True):
+        assert min((old & ~new).sum(), (new & ~old).sum()) >= PEOPLE
+    sample = cr.Sample(frame, everyone, everyone)
+    return sample, masks(before), masks(after), estimates
+
+
+NOT_PRINTED = (
+    "Not printed: beside the other results, this option could show something "
+    "about a small group."
+)
+
+
+@pytest.mark.parametrize("side", ("gain", "lose"))
+@pytest.mark.parametrize(
+    "count, families, dropped",
+    [
+        (0, 1, False),
+        (1, 1, True),
+        (PEOPLE - 1, PEOPLE - 1, True),
+        (PEOPLE, FAMILIES - 1, True),
+        (PEOPLE, FAMILIES, False),
+    ],
+)
+def test_few_who_gain_or_lose_any_row_drop_an_option(
+    register, count, families, dropped, side
+):
+    sample, *rows, estimates = move_along(register, count, families)
+    main, option = rows if side == "gain" else rows[::-1]
+    results = figures(register, sample, main, estimates)
+    block = figures(register, sample, option, estimates).blocks[-1]
+    results.blocks.append(replace(block, option=cr.OWN_ONLY))
+    entry = checked_document(results, register)["tables"][cr.FIG3]
+    kept = [cr.MAIN] if dropped else [cr.MAIN, cr.OWN_ONLY]
+    assert [b["option"] for b in entry["groups"]] == kept
+    notice = {cr.SHARED: {cr.OWN_ONLY: NOT_PRINTED}} if dropped else {}
+    assert entry["not_printed"] == notice
+
+
+def test_the_later_of_two_alternatives_is_dropped(register):
+    # Beside the main option, 100 more people have a fifth in the first
+    # alternative, and the same 100 and one more in the second.
+    count = PEOPLE + 1
+    sample, main, last, estimates = move_along(register, count, FAMILIES)
+    ids = sample.frame.person_id.to_numpy()
+    order = ids % (3 * PEOPLE)
+    joining = ids >= len(ids) - count
+    # The first one moves the next 100 people of each fifth.
+    moving = (order >= PEOPLE) & (order < 2 * PEOPLE) & ~joining
+    first = [
+        (here & ~moving) | (before & moving)
+        for here, before in zip(main, [main[-1], *main[:-1]], strict=True)
+    ]
+    first[FIRST] = first[FIRST] | (joining & (ids != ids.max()))
+    for old, new in zip(first, last, strict=True):
+        assert min((old & ~new).sum(), (new & ~old).sum()) >= PEOPLE
+    results = figures(register, sample, main, estimates)
+    for option, masks in ((cr.OWN_ONLY, last), (cr.ALL, first)):
+        block = figures(register, sample, masks, estimates).blocks[-1]
+        results.blocks.append(replace(block, option=option))
+    assert cr.suppress(results).dropped.keys() == {(cr.SHARED, cr.OWN_ONLY)}
+
+
+LEFT = "all left out"
+SHARE_WITHHELD = (
+    "Not printed: beside the other results, this share could show something "
+    "about a small group."
+)
+
+
+@pytest.mark.parametrize("dropped", (False, True))
+@pytest.mark.parametrize("test", ("cola", "fra68", "uniform_cut"))
+def test_shares_of_two_options_show_a_small_group(register, test, dropped):
+    # 200 people are out by case 2, 150 by case 5, and OWN_ONLY keeps 100 of
+    # the 150. Its share shows them, and so the other 50 beside case 5.
+    second, fifth = 200, FAMILIES
+    sample, main, option, _ = move_along(
+        register, PEOPLE, FAMILIES, second + fifth
+    )
+    if dropped:
+        # One person loses their fifth, so OWN_ONLY isn't printed.
+        option[FIRST] = option[FIRST].copy()
+        option[FIRST][np.flatnonzero(option[FIRST])[FIRST]] = False
+    table, group = cr.FIG3, cr.SHARED
+    if test == "uniform_cut":
+        table, group = cr.T19, cr.COUPLE
+    ids = sample.frame.person_id.to_numpy()
+    out = {
+        name: ~np.logical_or.reduce(rows)
+        for name, rows in ((cr.MAIN, main), (cr.OWN_ONLY, option))
+    }
+    in_second = ids >= len(ids) - second
+    lines = {
+        cr.MAIN: {
+            cr.CASES[1]: in_second,
+            cr.CASES[4]: out[cr.MAIN] & ~in_second,
+            LEFT: out[cr.MAIN],
+        },
+        cr.OWN_ONLY: {cr.CASES[1]: in_second, LEFT: out[cr.OWN_ONLY]},
+    }
+    blocks = []
+    for name, rows in ((cr.MAIN, main), (cr.OWN_ONLY, option)):
+        cells = [
+            cr.Cell(key, sample.counts(mask), (), mask)
+            for key, mask in zip(cr._rows(register, group), rows, strict=True)
+        ]
+        shares = {n: sample.share(m)[FIRST] for n, m in lines[name].items()}
+        blocks.append(cr.Block(table, group, name, cells, shares))
+        blocks[-1].lines = lines[name]
+    settings = cr.SETTINGS[test]
+    results = cr.Results(settings, blocks, sample, {}, (START,))
+    document = cr.public_document(results, cr.suppress(results), register)
+    printed = {
+        (b["option"], name): share == SHARE_WITHHELD
+        for b in document["tables"][table]["groups"]
+        for name, share in b["left_out_percent"].items()
+    }
+    # The two projections have the same people, and the other file may print
+    # OWN_ONLY. No other file has the people of the uniform cut.
+    withheld = not dropped or test != "uniform_cut"
+    expected = {
+        (cr.MAIN, cr.CASES[1]): withheld,
+        (cr.MAIN, cr.CASES[4]): withheld,
+        (cr.MAIN, LEFT): False,
+    }
+    if not dropped:
+        expected |= {
+            (cr.OWN_ONLY, cr.CASES[1]): True,
+            (cr.OWN_ONLY, LEFT): False,
+        }
+    assert printed == expected
+
+
+def print_shares(register, sizes, groups, absent=0):
+    """Print the shares of people in blocks of these sizes.
+
+    ``groups`` gives the numbers of the blocks behind each line of a group.
+    Five more people are behind every line, but they get no benefit. If
+    ``absent`` isn't zero, that many people of the last block aren't there
+    in a second draw.
+    """
+    rng = random_stream(53)
+    place = np.repeat(np.arange(len(sizes) + 1), [*sizes, 5])
+    unpaid = place == len(sizes)
+    ids = np.arange(len(place))
+    frame = pd.DataFrame(
+        dict(person_id=ids, family_unit_id=ids, weight=rng.random(len(ids)))
+    )
+    everyone = (~unpaid,)
+    if absent:
+        everyone += (ids < sum(sizes) - absent,)
+    sample = cr.Sample(frame, everyone, everyone)
+    blocks = []
+    for group, lines in groups.items():
+        masks = {n: np.isin(place, of) | unpaid for n, of in lines.items()}
+        shares = {n: sample.share(m)[FIRST] for n, m in masks.items()}
+        rows = [
+            cr.Cell(key, sample.counts(everyone[0]), (), everyone[0])
+            for key in cr._rows(register, group)
+        ]
+        blocks.append(cr.Block(cr.T19, group, cr.MAIN, rows, shares))
+        blocks[-1].lines = masks
+    results = cr.Results(cut_settings(), blocks, sample, {}, (START,))
+    document = cr.public_document(results, cr.suppress(results), register)
+    printed = {
+        (b["group"], name): share
+        for b in document["tables"][cr.T19]["groups"]
+        for name, share in b["left_out_percent"].items()
+    }
+    weights = np.bincount(place, frame.weight)[:-1]
+    return printed, weights / weights.sum()
+
+
+@pytest.mark.parametrize(
+    "sizes, groups, withheld",
+    [
+        # Case 2 has 500 of the 502 people left out.
+        (
+            [1000, 500, 2],
+            {cr.COUPLE: {2: [1], 5: [2], LEFT: [1, 2]}},
+            {(cr.COUPLE, 2)},
+        ),
+        ([1000, 500, 100], {cr.COUPLE: {2: [1], 5: [2], LEFT: [1, 2]}}, set()),
+        # Cases 1 and 2 have all but 30 of them.
+        (
+            [1000, 150, 200, 30],
+            {cr.COUPLE: {1: [1], 2: [2], 5: [3], LEFT: [1, 2, 3]}},
+            {(cr.COUPLE, 2)},
+        ),
+        # Both shares together exceed that of all left out by 40 people's.
+        (
+            [1000, 300, 40, 300],
+            {cr.COUPLE: {5: [1, 2], 6: [2, 3], LEFT: [1, 2, 3]}},
+            {(cr.COUPLE, 6)},
+        ),
+        # Only 60 people have a row.
+        ([60, 900], {cr.EDUCATION: {LEFT: [1]}}, {(cr.EDUCATION, LEFT)}),
+        # 50 people have an average of their own pay, but no shared one.
+        (
+            [1000, 120, 50],
+            {cr.OWN: {LEFT: [1]}, cr.COUPLE: {LEFT: [1, 2]}},
+            {(cr.COUPLE, LEFT)},
+        ),
+    ],
+    ids=("case", "enough", "cases", "overlap", "nearly_all", "two_groups"),
+)
+def test_share_that_shows_a_small_group_is_withheld(
+    register, sizes, groups, withheld
+):
+    named = {
+        group: {
+            name if name == LEFT else cr.CASES[name - 1]: blocks
+            for name, blocks in lines.items()
+        }
+        for group, lines in groups.items()
+    }
+    printed, weights = print_shares(register, sizes, named)
+    expected = {}
+    for group, lines in groups.items():
+        for name, blocks in lines.items():
+            case = name if name == LEFT else cr.CASES[name - 1]
+            share = round(PERCENT * weights[blocks].sum())
+            if sum(sizes[i] for i in blocks) < PEOPLE:
+                share = "fewer than 100 people"
+            if (group, name) in withheld:
+                share = SHARE_WITHHELD
+            expected[group, case] = share
+    assert printed == expected
+
+
+@pytest.mark.parametrize("absent", (0, 1))
+def test_small_group_in_one_draw_withholds_a_share(register, absent):
+    # 100 people are left out by case 5 alone, or 99 in the second draw.
+    lines = {cr.CASES[1]: [1], cr.CASES[4]: [2], LEFT: [1, 2]}
+    sizes = [1000, 500, PEOPLE]
+    printed, _ = print_shares(register, sizes, {cr.COUPLE: lines}, absent)
+    second, fifth, everybody = printed.values()
+    assert (second == SHARE_WITHHELD) == bool(absent)
+    assert (fifth == "fewer than 100 people") == bool(absent)
+    assert isinstance(everybody, int)
+
+
+@pytest.mark.parametrize(
+    "option, stops", ((cr.MAIN, False), (cr.OWN_ONLY, True))
+)
+def test_left_out_without_a_case_that_excludes_stops(register, option, stops):
+    sample, block = synthetic_group(register, random_stream(59))
+    missing = block.cells[FIRST].mask
+    frame = sample.frame.assign(
+        observation_id=sample.frame.person_id, sex="male"
+    )
+    # Case 5 leaves people out of the main option alone.
+    for number, case in enumerate(cr.CASES, start=1):
+        frame[case] = missing & (number == 5)
+    builder = cr.Assignments(
+        register, cr.Population(frame, frame, None, (), None, {})
+    )
+    builder.pools[option] = frame
+    about = (
+        cr.COUPLE,
+        SimpleNamespace(unclassified_mask=lambda group: missing),
+        builder,
+        option,
+        replace(sample, frame=frame),
+    )
+    if stops:
+        with pytest.raises(common.GroupBreakdownRefusal, match="unexplained"):
+            cr._coverage(*about)
+    else:
+        shares, _ = cr._coverage(*about)
+        assert shares[cr.CASES[4]] == shares[LEFT] > FIRST
+
+
+def show_small_group(lines, sizes):
+    """Whether sums and differences of these shares give 1 to 99 people."""
+    known = np.array([np.ones(len(sizes)), *lines], dtype=int)
+    # A block without people tells nothing.
+    known = np.unique(known[:, sizes > 0], axis=0)
+    sizes = sizes[sizes > 0]
+    times = np.array(list(product(range(-2, 3), repeat=len(known))))
+    sums = times @ known
+    people = sums[np.isin(sums, (0, 1)).all(axis=1)] @ sizes
+    return ((people > 0) & (people < PEOPLE)).any()
+
+
+def test_printed_shares_never_show_a_small_group(register):
+    rng = random_stream(54)
+    counts = Counter()
+    for _ in range(PEOPLE):
+        # Four cases that can overlap, and some people whom none leaves out.
+        cases = rng.integers(2, size=(4, 6))
+        cases[:, FIRST] = 0
+        sizes = rng.choice([0, 1, 60, 99, 100, 250, 600], 6)
+        sizes[FIRST] = rng.choice([50, 500])
+        names = [*rng.choice(cr.CASES, 4, replace=False), LEFT]
+        lines = dict(zip(names, [*cases, cases.any(axis=0)], strict=True))
+        groups = {n: np.flatnonzero(line) for n, line in lines.items()}
+        shares, _ = print_shares(register, sizes, {cr.COUPLE: groups})
+        shares = {name: share for (_, name), share in shares.items()}
+        shown = [lines[n] for n in names if isinstance(shares[n], int)]
+        assert not show_small_group(shown, sizes)
+        for name, share in shares.items():
+            size = lines[name] @ sizes
+            few = share == "fewer than 100 people"
+            assert few == (0 < size < PEOPLE)
+            if share == SHARE_WITHHELD:
+                # Beside the printed ones, this share would show some group.
+                assert show_small_group([*shown, lines[name]], sizes)
+            counts[type(share), few] += 1
+    # Every kind of line has come up.
+    assert len(counts) == 3
+
+
+def test_two_people_who_alone_gain_a_fifth_stay_hidden(
+    projected, register, monkeypatch
+):
+    config, _, replay, pop = projected
+    # 1,000 people who never married, 400 without a marriage history and two
+    # whose spouse has no record. The two have a quarter of all the weight,
+    # so with them every fifth loses or gains at least 100 people.
+    single, absent = 1000, 400
+    weight = np.repeat([1.0, 5.0, 500.0], [single, absent, 2])
+    place = np.arange(single + absent + 2)
+    pay = place + 1.0
+    pay[-2:] = 500.5, 900.5
+    ids = random_stream(55).permutation(len(place))
+    year, birth = 1990, 1950
+    pool = pd.DataFrame(
+        dict(person_id=ids, birth_year=birth, weight=weight, birth_cohort=1950)
+    )
+    careers = pd.DataFrame(dict(person_id=ids, year=year, earnings=pay))
+    history = (
+        pop.marriages[FIRST]
+        .iloc[[FIRST, FIRST]]
+        .assign(
+            person_id=ids[-2:],
+            spouse_person_id=len(ids) + np.arange(2),
+            marriage_order=1,
+            start_year=1980,
+            episode_end_year=pd.NA,
+            separation_year=pd.NA,
+            how_ended="intact",
+        )
+    )
+    with_history = set(ids) - set(ids[single : single + absent])
+    paid = random_stream(56).uniform(1, 2, (HALVES, len(ids)))
+    component = pop.config.components[FIRST]
+    people = pool.drop(columns="birth_cohort").assign(
+        family_unit_id=ids,
+        age=END - birth,
+        beneficiary_base=True,
+        beneficiary_reform=True,
+        benefit_base=paid[0],
+        benefit_reform=paid[1],
+        benefit_components=[
+            {component: dict(base=a, reform=b)} for a, b in paid.T
+        ],
+    )
+    frame = pd.concat(
+        [people.assign(draw=draw) for draw in config.draw_indices],
+        ignore_index=True,
+    )
+    invented = replace(
+        pop,
+        frame=frame,
+        pool=pool,
+        careers=careers,
+        marriages=(history, with_history),
+    )
+    monkeypatch.setattr(cr, "_check_age", lambda *args: None)
+    settings = cr.SETTINGS[replay.exercise]
+    results = cr.tabulate(invented, settings, register)
+    moved = {
+        side.sum() // len(config.draw_indices)
+        for option in results.blocks
+        if option.option == cr.OWN_ONLY
+        for main in results.blocks
+        if main.group == cr.SHARED and main.option == cr.MAIN
+        for a, b in zip(main.cells, option.cells, strict=True)
+        for side in (a.mask & ~b.mask, b.mask & ~a.mask)
+    }
+    assert min(moved - {FIRST}) >= PEOPLE
+    entry = checked_document(results, register)["tables"][cr.FIG3]
+    assert entry["not_printed"] == {cr.SHARED: {cr.OWN_ONLY: NOT_PRINTED}}
+    # Case 2 leaves out half of the weight, and the two another quarter.
+    expected = dict.fromkeys(cr.CASES, FIRST) | {
+        cr.CASES[1]: SHARE_WITHHELD,
+        cr.CASES[4]: "fewer than 100 people",
+        LEFT: 75,
+    }
+    assert [b["option"] for b in entry["groups"]] == [
+        cr.MAIN,
+        cr.POOLED,
+        cr.ALL,
+    ]
+    assert all(b["left_out_percent"] == expected for b in entry["groups"])
+
+
+def test_undated_marriage_leaves_the_status_unknown(inputs):
+    rng = random_stream(57)
+    person, _ = choose(inputs, "never_married", rng)
+    spouse, _ = choose(inputs, "intact", rng)
+    pay = {1984: rng.random(), 1990: rng.random()}
+    own = adjusted_pay(inputs, person, pay.items()).mean()
+    for start, fields, shared, cases in (
+        # Reported as married, but nobody knows since when.
+        (pd.NA, dict(last_known_status="married"), np.nan, {3}),
+        # Divorced in some year after 1985, and nobody knows in which.
+        (1985, dict(how_ended="divorce"), np.nan, {3}),
+        # Married from 1985 to 1988, so single in both of the years.
+        (1985, dict(how_ended="divorce", end_year=1988), own, set()),
+    ):
+        linked = marry(inputs, person, spouse, start, **fields)
+        pop = survey(linked, {person: pay})
+        check_averages(pop, [(person, cr.MAIN, own, shared, cases)])
+
+
+@pytest.mark.parametrize("test", cr.PROJECTIONS)
+def test_file_names_both_sources_of_the_wage_index(test, register):
+    results = cr.Results(cr.SETTINGS[test], [], None, {}, (START,))
+    document = cr.public_document(results, cr.Marks({}, {}), register)
+    first = tr2008_runner._TR2008_AWI_FIRST_YEAR
+    assert document["inputs"]["SSA parameters: wages"]["released"] == (
+        f"From {first} on, the wage index comes from the Trustees Report "
+        "2008. The index for earlier years and the taxable maximum come from "
+        "SSA's own series. Our copy of those is in newer software."
+    )
+
+
+def test_file_says_that_the_finished_test_has_no_unknown_sex(
+    cut, cut_inputs, register
+):
+    results = cr.Results(cut_settings(), [], None, {}, (START,))
+    document = cr.public_document(results, cr.Marks({}, {}), register)
+    assert document["marriage"] == (
+        "Separated counted as married. The finished test leaves out people "
+        "whose sex isn't on record. If there were any, they would be in "
+        "Total only."
+    )
+    person = cut.members.person_id.iloc[FIRST]
+    records = cut_inputs.death_records
+    unknown = records.assign(sex=records.sex.mask(records.person_id == person))
+    cohort = age67.build_age67_cohort(
+        replace(cut_inputs, death_records=unknown, provenance={}),
+        age67.Age67Spec(),
+    )
+    assert set(cut.members.person_id) - set(cohort.observations.person_id) == {
+        person
+    }
