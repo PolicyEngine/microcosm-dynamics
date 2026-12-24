@@ -82,3 +82,9 @@ Add only these two files: `src/populace_dynamics` is sealed, except for files on
 For the owner: window, family rule, age rule, parity seed, pooling of survey years, whether couples need one weight, and §3.1's disability proxy. Both family rules follow ties, not shared homes: an immigrant child of natives gets a household alone. The codes above need checking against the public dictionary. Ages and ties are the interview's, not the arrival's. This claims nothing about real immigrants or legal status.
 
 **How to work.** Branch from `master`. Python 3.14, NumPy, pandas, pytest; no new dependency. Run your new tests and the test files of the modules that you call, not the whole suite. Format with Black at 79 characters and Ruff. Use invented data only: no survey file, no download, no result of the project's own comparisons, and don't open `runs/`, `gates.yaml`, `docs/analysis/`, `docs/parity-ledger.md` or `paper/`. If the law, a table or this brief leaves two readings, take none: raise a named refusal, and list the question in the pull request. Open a draft pull request with a plain title of at most ten words, and a description of at most 250 words: what it does, what it refuses, how it was tested with the numbers, what stays open, and which AI model wrote it. It needs an independent review before it merges, so leave it a draft and stop when its tests pass.
+
+## Added on 24 December, after all pieces were read together
+
+This replaces what the sections above say about the same thing. Each rule gets a test of its own, written first.
+
+`entry_age` is the age on 31 December of the year before the arrival; pass `entry_age_as_of="december_31_before_arrival"`. Whoever comes out at −1 was born in the year of arrival: list them with their weight. `link_families(…, parity=None)` takes earlier births by donor `person_id`; whoever is missing there stays missing.

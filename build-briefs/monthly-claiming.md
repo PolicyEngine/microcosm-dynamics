@@ -65,3 +65,9 @@ Existing files stay as they are. The owner adds the new module to `POST_REVIEW_S
 It doesn't show that insured people claim at these rates, or how they respond to policy. It leaves out spouse-only claims (issue 680).
 
 **How to work.** Branch from `master`. Python 3.14, NumPy, pandas, pytest; no new dependency. Run your new tests and the test files of the modules that you call, not the whole suite. Format with Black at 79 characters and Ruff. Use invented data only: no survey file, no download, no result of the project's own comparisons, and don't open `runs/`, `gates.yaml`, `docs/analysis/`, `docs/parity-ledger.md` or `paper/`. If the law, a table or this brief leaves two readings, take none: raise a named refusal, and list the question in the pull request. Open a draft pull request with a plain title of at most ten words, and a description of at most 250 words: what it does, what it refuses, how it was tested with the numbers, what stays open, and which AI model wrote it. It needs an independent review before it merges, so leave it a draft and stop when its tests pass.
+
+## Added on 24 December, after all pieces were read together
+
+This replaces what the sections above say about the same thing. Each rule gets a test of its own, written first.
+
+Somebody who is past the first claim month when the run starts enters at their month of age then; months that are past get no chance. The caller takes the weights from the shares at the person's own FRA (`for_claim_chances(at_own_fra(…))`). Each month's chances come from the table row of the calendar year in which that year of age begins, or of `last_row` if that's earlier. The caller names `last_row`: 2020, and 2019 in a second run.

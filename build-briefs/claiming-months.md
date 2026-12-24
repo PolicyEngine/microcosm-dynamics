@@ -74,3 +74,9 @@ Existing files stay as they are, and nothing in `engine/` imports the new module
 The month weights, and which quiet row stands for later births. All three runs start from `at_own_fra`. Whether people respond this way is for a later survey test. Widows' own FRA and responses to credits or cuts are left out.
 
 **How to work.** Branch from `master`. One pull request holds all three modules, with at least one commit for each. Python 3.14, pytest, Black at 79 characters, Ruff, no new dependency. Run your new tests and those of the modules that you call. Use the committed table and invented people: no survey file, no download; don't open `runs/`, `gates.yaml`, `docs/analysis/`, `docs/parity-ledger.md` or `paper/`. If the law, the table or this page leaves two readings, take none: raise a named refusal and list the question. Open it as a draft, described in at most 300 words: what it does and refuses, the tests' numbers, what stays open, which AI model wrote it. It needs an independent review before it merges.
+
+## Added on 24 December, after all pieces were read together
+
+This replaces what the sections above say about the same thing. Each rule gets a test of its own, written first.
+
+`draw_month(months, word, *, not_before=None)`: with `not_before`, the first month of age that's still ahead when the plan is drawn, earlier months count 0 and the rest is divided by its sum. If nothing is left, raise `NO_MONTH_LEFT`. By hand (men, 2020, even weights, FRA at 804): with `not_before` 792, month 804 holds 3545/6768. Offer `at_fra(month, months)`, true if the month is the person's own FRA: that claim is an outcome of its own and has a factor of 1.

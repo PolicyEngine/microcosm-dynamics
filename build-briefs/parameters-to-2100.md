@@ -79,3 +79,9 @@ No existing file has to change. Files under `src/populace_dynamics` are sealed u
 - **What this doesn't claim:** that the forecast is right, or that a projection of real people may use it.
 
 **How to work.** Branch from `master`. Python 3.14, NumPy, pandas, pytest; no new dependency. Run your new tests and the test files of the modules that you call, not the whole suite. Format with Black at 79 characters and Ruff. Use invented data only: no survey file, no download, no result of the project's own comparisons, and don't open `runs/`, `gates.yaml`, `docs/analysis/`, `docs/parity-ledger.md` or `paper/`. If the law, a table or this brief leaves two readings, take none: raise a named refusal, and list the question in the pull request. Open a draft pull request with a plain title of at most ten words, and a description of at most 250 words: what it does, what it refuses, how it was tested with the numbers, what stays open, and which AI model wrote it. It needs an independent review before it merges, so leave it a draft and stop when its tests pass.
+
+## Added on 24 December, after all pieces were read together
+
+This replaces what the sections above say about the same thing. Each rule gets a test of its own, written first.
+
+`baseline.ssa_parameters(params)` still repeats the last listed base. The pull request that repairs `baselines/base.py` calls `contribution_base` from here; `replace_awi` keeps its name and its result. `december_percent(year)` gives the increase in percent as an exact `Fraction`, rounded to a tenth.
