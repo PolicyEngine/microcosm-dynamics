@@ -1,0 +1,274 @@
+# S seed, R sourced limit, D draw bound, N size, L loop count, P position
+compared_tables	SS	RNG = np.random.default_rng([2376621269, 1])
+compared_tables	PP	LAST_GROUP = len(RAW["tables"][BOOMERS[0]]["groups"]) - 1
+compared_tables	P	LAST_GROUP = f"tables.{BOOMERS[0]}.groups.{LAST_GROUP}"
+compared_tables	DD	return int(RNG.integers(1_000, 1_000_000))
+compared_tables	P	return text[:at] + str(RNG.choice(others)) + text[at + 1 :]
+compared_tables	DD	blank = " " * int(RNG.integers(1, 9))
+compared_tables	P	twice = f"{{{json.dumps(name)}: {json.dumps(value)}, {part[1:]}"
+compared_tables	L	text = text.replace(part, twice, 1)
+compared_tables	DD	json.dumps(RAW).encode()[: int(RNG.integers(1, 1_000))],
+compared_tables	P	return [*items, items[0]]
+compared_tables	P	return items[::-1]
+compared_tables	P	(RAW["not_covered"][0]["table"], "status", ("not_covered.0.status", NEW)),
+compared_tables	R	(key, "bad quote line", (f"{path}.{key}.quotes.0.line", 0)),
+compared_tables	R	(key, "bad gap line", (f"{path}.{key}.gaps.0.line", 0)),
+compared_tables	R	(AGE, "bad gap line", (f"groups.{AGE}.gaps.1.line", 0)),
+compared_tables	R	(FIGURE, "invalid table", (f"tables.{FIGURE}.label_line", 0)),
+compared_tables	P	RAW["tables"][MINIMUM]["columns"][0]["option"],
+compared_tables	P	(BOOMERS[0], f"unknown group {NEW}", (LAST_GROUP, NEW)),
+compared_tables	P	(BOOMERS[0], f"wrong source for {AGE}", (LAST_GROUP, AGE)),
+compared_tables	P	(f"{group}.{RAW['groups'][group]['rows'][0]['key']}", "wrong row rule")
+compared_tables	R	(FIFTHS, "bad fifths", (f"groups.{FIFTHS}.rows.4.rank", more(1))),
+compared_tables	R	(AGE, ORDER, (f"{ROWS}.1.lower", more(1))),
+compared_tables	R	(AGE, ORDER, (f"{ROWS}.1.lower", more(-1))),
+compared_tables	R	(ORDER, (f"{BOUNDS}.1.0", more(1))),
+compared_tables	R	(ORDER, (f"{BOUNDS}.1.0", more(-1))),
+compared_tables	R	(ORDER, (f"{OPTIONS}.SC_IN_COLLEGE.bounds.1.1", more(1))),
+compared_tables	N	(spoken(BOUNDS) + "[0]", "a pair", (f"{BOUNDS}.0", [None] * 3)),
+compared_tables	R	(f"tables.{FIGURE}.label_line", 1),
+compared_tables	R	(f"tables.{FIGURE}.quotes.0.line", 1),
+compared_tables	R	(f"tables.{FIGURE}.gaps.0.line", 1),
+compared_tables	PR	(f"{ROWS}.3.lower", RAW["groups"][AGE]["rows"][2]["lower"] + 1),
+compared_tables	P	(f"{ROWS}.2.upper", RAW["groups"][AGE]["rows"][2]["lower"]),
+compared_tables	DD	return re.sub(" ", lambda _: " " * int(RNG.integers(2, 4)), text)
+compared_tables	PP	if total and blocks[0][0]:
+compared_tables	P	blocks.insert(0, (total, []))
+compared_tables	PP	blocks = [(table["period"], [total, *blocks[0][1]])]
+compared_tables	DD	lines = [word() for _ in range(size + int(RNG.integers(1, 9)))]
+compared_tables	P	lines[quote["line"] - 1] += f" {quote['text']} {word()}"
+compared_tables	P	lines[table["label_line"] - 1] = json.dumps(block)
+compared_tables	P	old = lines[line - 1]
+compared_tables	P	lines[line - 1 : line] = {
+compared_tables	P	first = block["columns"][0]
+compared_tables	PP	FIRST, LAST = 1, -2  # the places of the register's columns in label_line
+compared_tables	P	"heading": lambda b: b["groups"][0].update(group=word()),
+compared_tables	D	"row": lambda b: respelled(longest(b), int(RNG.integers(2))),
+compared_tables	P	"a row too many at the top": lambda b: b["groups"][0]["labels"].append(
+compared_tables	P	"first group left out": lambda b: b["groups"].pop(0),
+compared_tables	PP	"first group doubled": lambda b: b["groups"].insert(0, b["groups"][0]),
+compared_tables	P	"heading in other capitals": lambda b: b["groups"][-1].update(
+compared_tables	P	group=b["groups"][-1]["group"].swapcase()
+compared_tables	P	block["groups"].insert(0, {"group": str(year), "labels": [word()]})
+compared_tables	P	"another year": lambda b: b["groups"][-1]["labels"].append(word()),
+compared_tables	DD	"an earlier year": lambda b: add_year(b, -int(RNG.integers(1, 100))),
+compared_tables	DD	"a later year": lambda b: add_year(b, int(RNG.integers(1, 100))),
+compared_tables	R	if len(table["columns"]) > 1:  # one column is the same backwards
+compared_tables	P	source, at = table["source"], table["label_line"] - 1
+compared_tables	DD	json.dumps(good)[: int(RNG.integers(1, 99))],
+compared_tables	PP	@pytest.mark.parametrize("beside", [-1, 1])
+compared_tables	P	text, at = f"{quote['text']} {word()}", quote["line"] - 1
+source_groups	SS	RNG = np.random.default_rng([2376621269, 2])
+source_groups	RR	OLDEST, MOST_SCHOOL = 120, 17  # the module's highest age and school years
+source_groups	RR	LARGEST = 2**51
+source_groups	D	return 1 - float(RNG.random())
+source_groups	P	return shuffled(items)[0]
+source_groups	P	return [*values[:at], new, *values[at + 1 :]]
+source_groups	L	OWN_VALUE, SHARED_VALUE, WEIGHT, DRAW = (word() for _ in range(4))
+source_groups	DD	labels = RNG.integers(0, len(out) + 1, len(out))
+source_groups	PP	labels[-1:] = labels[:1]
+source_groups	P	return out.set_axis(labels, axis=0)
+source_groups	DD	first = whole(15, 30)
+source_groups	DD	return first, first + years, whole(1, 100) if share else None
+source_groups	DD	first, last, margin = rule.first_age, rule.last_age, whole(1, 3)
+source_groups	R	width, rows = last - first + 1, []
+source_groups	D	seen, clear, busy = (some((1, part())) for _ in "abc")
+source_groups	R	for age in range(first - margin, last + margin + 1):
+source_groups	DDDD	pay = [whole(1, 2_000), whole(1, 2_000)]
+source_groups	R	pay[worked[age - first]] = 0
+source_groups	R	pay = [x if part() <= busy else 0 for x in pay]
+source_groups	DDN	cohorts = shuffled(range(1, 128))[:3]  # as in an int8
+source_groups	DD	bounds = -2 * len(ids), 4 * len(ids)
+source_groups	DD	weights[first] = whole(1, 9)
+source_groups	D	weights |= zip(others, spread(range(10), len(others)), strict=True)
+source_groups	DD	blank = shuffled(near)[: whole(1, 2)]
+source_groups	DDDD	start = whole(2**60, 2**61)
+source_groups	N	ids = shuffled(range(start, start + size + size // 2))
+source_groups	DD	born = [whole(1900, 1950) for _ in ids]
+source_groups	RNRRR	0 if counted and i < size // 2 else some((-1, 0, 1))
+source_groups	DD	people[name][-whole(1, 3)] = None
+source_groups	NN	PEOPLE, SAMPLE = 12, 18  # the sizes of a small scene
+source_groups	DD	case = table, choices, drawn_rule(choices, years=whole(4, 9))
+source_groups	DD	ids = ids or shuffled(range(1, 128))[:SAMPLE]
+source_groups	PR	return None, numbers[0] - 1
+source_groups	P	return numbers[0], None
+source_groups	P	if ":" in keys[1]:
+source_groups	P	return keys[1]
+source_groups	R	ages = range(rule.first_age, rule.last_age + 1)  # both ends count
+source_groups	R	worked = sum(amount > 0 for amount in known)  # "positive" earnings
+source_groups	R	if 100 * len(known) < rule.min_observed_percent * len(ages):
+source_groups	N	return (int(Fraction(worked, len(known)) * len(ages)),) * 2
+source_groups	R	upto, running = {}, 0
+source_groups	RR	for k in range(1, 5):  # four cuts make five fifths
+source_groups	R	low = next(v for v in upto if 5 * upto[v] >= k * total)
+source_groups	R	high = next(v for v in upto if 5 * upto[v] > k * total)
+source_groups	R	yield (low + high) / 2
+source_groups	R	ranks[i] = 1 + sum(cut < value for cut in found)
+source_groups	P	values = people.get(GROUPS[name]["inputs"][0])
+source_groups	R	unsure if len(e) > 1 or "missing" in e else e.pop()
+source_groups	DD	case = table, choices, drawn_rule(choices, years=whole(40, 60))
+source_groups	N	plain = scene(case, size=150, counted=True)  # more than there are ages
+source_groups	P	name[-1] += f"_share_{share}" if share else ""
+source_groups	P	"kind": gb.CATEGORICAL if "codes" in taken[0] else gb.BAND,
+source_groups	DD	numbers = drawn_numbers(choices, years=whole(1, 60))
+source_groups	R	WIDE = np.dtype(np.longdouble).itemsize > 8
+source_groups	RRRR	NULLABLE = [f"{u}Int{n}" for u in ("", "U") for n in (8, 16, 32, 64)]
+source_groups	P	chosen = [c for c in COLUMNS if keep(*c[2:])]
+source_groups	DD	unused = [pd.Timestamp(whole(0, 9), unit="D")]
+source_groups	DD	unused += [word() for _ in range(whole(128, 300))]
+source_groups	R	codes = [-1 if v is None else levels.index(v) for v in values]
+source_groups	DD	full = [whole(1, 99) for _ in values]
+source_groups	DD	ends = n + whole(1, 9)
+source_groups	P	yield from storages([*n[1:].tolist(), None], kind)
+source_groups	P	yield from storages([*(secret() for _ in n[1:]), None], kind)
+source_groups	DD	return "".join(some(kinds) for _ in range(whole(1, 5)))
+source_groups	DD	yield LARGEST ** whole(21, 40)
+source_groups	DDDD	yield from (-LARGEST * whole(2, 99), -(LARGEST ** whole(2, 20)))
+source_groups	P	taken = [listed(g) for g in groups if column in GROUPS[g]["inputs"]][0]
+source_groups	DDDDDD	yield from (whole(1, 99), np.int64(whole(1, 99)), float(whole(1, 99)))
+source_groups	DDDD	yield from ("", spaces(), whole(1, 99), np.int64(whole(1, 99)))
+source_groups	RRRRR	yield from (2**64, -(2**63) - 1)
+source_groups	DD	n = whole(1, 99) if isinstance(value, str) else value
+source_groups	R	"age": (0, OLDEST),
+source_groups	R	"education_years": (0, MOST_SCHOOL),
+source_groups	DD	at, cases = whole(0, len(values) - 1), each_way(case, column)
+source_groups	R	low, high = LIMITS.get(column, (0, LARGEST))
+source_groups	RR	past = [low - 1, high + 1, -inf, inf]
+source_groups	D	past.append(broken(0, MOST_SCHOOL))
+source_groups	P	deep = frames[place].set_axis(levels, axis=1)
+source_groups	DD	numbers = [whole(1, 9) for _ in range(PEOPLE)]
+source_groups	N	bad = [*PERSON, None, [], (), set(PERSON), iter(PERSON), PERSON * 2]
+source_groups	DD	bad += [(None,), (whole(1, 9),), ("",), (spaces(),), (*PERSON, None)]
+source_groups	PP	for new in (old.iloc[:0], pd.concat([old, old.iloc[-1:]])):
+source_groups	RRRR	ends = -(2**63), 2**64 - SAMPLE
+source_groups	RRNDDDD	for start in (*ends, 2**63 - SAMPLE // 2, whole(2**60, 2**61)):
+source_groups	L	for _ in range(4):
+source_groups	P	for table in (TABLE_19, FIGURE_3)[: 1 + (place != "history")]:
+source_groups	DDDD	rule, born = drawn_rule(choices, years=whole(4, 9)), whole(1900, 1950)
+source_groups	RN	size = len(range(rule.first_age, rule.last_age + 1)) + 1
+source_groups	DD	ids = shuffled(range(1, 128))[:size]
+source_groups	P	"person_idx": ids[::-1],
+source_groups	N	order = shuffled(range(2 * size))
+source_groups	DDDD	(_, choices, rule), draws = case, (whole(1, 9), whole(10, 99))
+source_groups	DD	low, *rest, high = sorted(shuffled(range(-999, 1_000))[:size])
+source_groups	D	numbers = shuffled(range(2 * PEOPLE))
+source_groups	P	plain = changed(plain, "people", **{key[0]: numbers})
+source_groups	D	for bad in (text, put(plain["people"][DRAW], whole(0, PEOPLE), None)):
+source_groups	DDDD	draws = whole(1, 9), whole(10, 99)
+source_groups	P	first = plain["people"]["person_id"][0]
+source_groups	P	refit(group, frame=lambda f: f.iloc[:0]),
+source_groups	P	refit(group, frame=lambda f: pd.concat([f, f.iloc[:1]])),
+source_groups	N	*(refit(group, key=k) for k in ((), PERSON * 2, *PERSON)),
+source_groups	RR	ranks = spread([*range(1, 6), None], SAMPLE)
+source_groups	DD	good = whole(1, 5)
+source_groups	RRDD	for cell in (0, 6, broken(1, 5), *odd_cells(good), *loud_cells(good)):
+source_groups	DD	series = cells(put(ranks, whole(0, SAMPLE - 1), cell))
+source_groups	P	frames, rule = frames_of(plain), case[2]
+source_groups	R	width = rule.last_age - rule.first_age + 1
+source_groups	D	lows = [whole(0, width) for _ in range(PEOPLE)]
+source_groups	PP	lows[0], highs[1] = None, None  # one end blank is as good as both
+source_groups	PN	rows[LABOR][:2] = ["code:history_incomplete"] * 2
+source_groups	DDDD	at, middle = whole(2, PEOPLE - 1), whole(1, width - 1)
+source_groups	RR	for high in (middle - 1, width + 1):
+source_groups	RD	for cell in (-1, broken(0, width), *odd):
+source_groups	R	wrong = edit(put(lows, at, 0), put(highs, at, cell))
+source_groups	DD	rule = drawn_rule(choices, years=whole(4, 9))
+source_groups	DD	for bad in (secret(), None, whole(0, 9), [pick], pick.lower()):
+source_groups	DD	choices["missing_years"], first = missing, whole(1, 60)
+source_groups	DD	share = whole(1, 99) if missing == "OBSERVED_SHARE" else None
+source_groups	DR	rules = [(first, whole(first, 119), share), (0, OLDEST, share)]
+source_groups	RR	rules += [(first, first, share and 1), (OLDEST, OLDEST, share and 100)]
+source_groups	P	plain, scheme = scene(case, PEOPLE), scheme_of(*case[:2], numbers)
+source_groups	DDDD	first, last = whole(1, 50), whole(51, 119)
+source_groups	DD	share = whole(1, 100) if missing == "OBSERVED_SHARE" else None
+source_groups	RRD	bad = [(x, last, share) for x in (-1, last + 1, broken(0, last), *odd)]
+source_groups	RR	outside = OLDEST + 1, first - 1, broken(first, OLDEST)
+source_groups	R	shares = 0, first, nan, False
+source_groups	RRDD	shares = 0, 101, broken(1, 100), *odd
+source_groups	P	alike = SimpleNamespace(**vars(case[2]))  # the same fields, another type
+source_groups	P	for rule in (*rules, None, (first, last, share), vars(case[2]), alike):
+source_groups	DD	case = table, choices, drawn_rule(choices, years=whole(20, 40))
+source_groups	N	plain = scene(case, size=40)
+source_groups	P	given, rule = own(group, choices), case[2]
+source_groups	RR	@pytest.mark.parametrize("share", [None, *range(1, 101)])
+source_groups	DD	first = whole(0, 21)  # the last age is 120 at most
+source_groups	NDD	ages, born = range(first, first + 100), whole(1900, 1950)
+source_groups	PDD	end, enough = born + ages[-1], share or whole(1, 100)
+source_groups	R	"too few years": (born, end, enough - 1),
+source_groups	N	"every year": (born, end, 100),
+source_groups	R	"never observed": (born, end, 0),
+source_groups	DDN	"goes on after the last age": (born, end + whole(1, 9), 100),
+source_groups	RN	"stops before the last age": (born, end - 1, 100),
+source_groups	N	"no birth year": (None, end, 100),
+source_groups	N	"no last year": (born, None, 100),
+source_groups	R	paid = [some((0, part())) for _ in range(count)]
+source_groups	R	done = sum(amount > 0 for amount in paid)
+source_groups	DD	paid += [None] * whole(0, 100 - count)
+source_groups	RR	rows += [(person, y, part()) for y in (born + first - 1, end + 1)]
+source_groups	N	wanted.append((done, done + 100 - count))
+source_groups	NN	wanted.append((100 * done // count,) * 2)
+source_groups	P	rule = sg.YearsRule(first, ages[-1], share)
+source_groups	PP	more["person_id"][-1], more["year"][-1] = again, when
+source_groups	DDLDD	size = whole(1, 4) if turn % 2 else whole(5, 30)
+source_groups	DD	scale, unit, full = whole(-20, 20), part(), part()
+source_groups	DD	values = [ldexp(whole(-4, 9), scale) for _ in range(size)]
+source_groups	L	for _ in range(20):
+source_groups	DD	each, weight = whole(1, 9), part()
+source_groups	R	size = 5 * each  # five fifths
+source_groups	DD	starts = sorted(shuffled(range(-999, 1_000))[:size])
+source_groups	D	values, order = [n + part() / 2 for n in starts], shuffled(range(size))
+source_groups	R	assert ranked(group, *given) == [1 + i // each for i in order]
+source_groups	PP	tied = [values[0]] * size, *given[1:]
+source_groups	R	assert ranked(group, *tied) == [1] * size
+source_groups	R	for start in (-LARGEST, LARGEST + 1 - size):
+source_groups	P	near = [start + i for i in order], *given[1:]
+source_groups	R	assert ranked(group, *near) == [1 + i // each for i in order]
+source_groups	DDD	row = [whole(1, 9) + part() / 2]
+source_groups	P	row.append(float(np.nextafter(row[-1], inf)))
+source_groups	R	return float((Fraction(low) + Fraction(high)) / 2)
+source_groups	DDN	steps = sorted(shuffled(range(1, 100))[:3])
+source_groups	P	under = [low - step for step in steps[: cut - 1]]
+source_groups	P	return [*reversed(under), low, high, *(high + s for s in steps[cut - 1 :])]
+source_groups	RR	@pytest.mark.parametrize("cut", range(1, 5))  # four cuts make five fifths
+source_groups	N	low, middle, high = neighbors(3)
+source_groups	R	fifth = {value: i for i, value in enumerate(values, start=1)}
+source_groups	RR	@pytest.mark.parametrize("cut", range(1, 5))  # four cuts make five fifths
+source_groups	N	row, weight, moved = neighbors(5), part(), []
+source_groups	PP	for below, lower, upper, above in (row[:-1], row[1:]):
+source_groups	R	fifth = {value: i for i, value in enumerate(heavy, start=1)}
+source_groups	R	weights = [weight if value in heavy else 0 for value in values]
+source_groups	N	plain = scene(case, size=60)  # enough for somebody in every fifth
+source_groups	P	ranks = fifths_of(FIGURE_FIFTHS, case[1], sample)
+source_groups	RR	for fifth in range(1, 6):  # the register's ranks
+source_groups	N	plain = scene(case, size=60)  # more than there are pairs of codes
+source_groups	L	for i in range(5):  # the kinds of text in typed
+source_groups	DD	raise gb.GroupBreakdownError(f"{secret()} {whole(1, 99)}")
+source_groups	PP	person, birth = people["person_id"][0], people["birth_year"][0]
+source_groups	R	window = range(birth + first, birth + last + 1)  # both ends count
+source_groups	P	"people": 0,
+source_groups	R	wanted = {None: (1, width)}
+source_groups	R	share = 100 // width
+source_groups	R	wanted = {share: (width, width), share + 1: (None, None)}
+source_groups	P	assert built_numbers(build(LABOR, frames, given, case[2])) == [years]
+source_groups	P	CROSSED: [named if p[0] == code else crossed(*p) for p in pairs],
+source_groups	N	return shuffled([None, *spread(items, size - 1)])
+source_groups	PPP	sure = whole(first, last) if i in (0, 1, len(ids) - 1) else None
+source_groups	P	elif i == 1:
+source_groups	R	schooling = [*range(MOST_SCHOOL + 1), None]
+source_groups	R	ages = [*range(OLDEST + 1), None]
+source_groups	DD	hidden = whole(0, 99)  # any of these types holds it
+source_groups	P	for under in (hidden, largest)[: 1 + blank.any()]:
+compared_tables	DD	SHORTEST, LONGEST = 10, 15  # letters of a drawn word
+compared_tables	P	starts = range(len(text) - SHORTEST + 1)
+source_groups	DD	SHORTEST, LONGEST = 10, 15  # letters of a drawn word
+source_groups	P	starts = range(len(text) - SHORTEST + 1)
+compared_tables	P	assert words not in "".join(lines[n - 1 : n])
+compared_tables	P	key, n, _ = wrong[0]
+compared_tables	P	lines, at = extract(RAW, source), line - 1
+compared_tables	P	key = next(k for k, n, text in quotes if text not in lines[n - 1])
+source_groups	LL	kinds += ["no weight"] * 20 + ["as drawn"] * 200
+source_groups	DD	weights = [whole(0, 4) * unit for _ in range(size)]
+source_groups	DD	weights = [whole(1, 4) * unit for _ in range(size)]
+source_groups	R	weights = [0] * size
+source_groups	L	outcomes[option]["ranked" if any(wanted) else "blank"] += 1
+source_groups	L	outcomes[option]["refused"] += 1
