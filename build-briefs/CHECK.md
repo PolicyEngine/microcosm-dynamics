@@ -19,4 +19,4 @@ Read `README.md` beside this file first. Its rules for all pieces hold for you t
 5. **Run** the piece's tests, your own, and the test files of the modules that it calls. Black at 79 characters, and Ruff.
 6. **Add a section "Second check"** to the end of the pull request's description, above its last line, at most 150 words: what you checked, each fault that you found and repaired, how many of your five faults the tests caught before and after, and what stays open. If you found nothing, say what you tried.
 
-Push after each piece. Commit messages end with `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`. Don't comment on pull requests or issues, and stop when your pieces are done.
+Push after each piece. Commit messages end with `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`. Don't comment on pull requests or issues, and stop when your pieces are done. Don't wait for GitHub's checks: run the tests here, push, and stop.

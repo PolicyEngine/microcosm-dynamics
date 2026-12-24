@@ -21,4 +21,5 @@ Nobody can answer questions while you work, so the briefs hold everything that y
 - Each piece needs an independent review before it merges, so it stays a draft.
 - Two checks on GitHub fail until the owner adds two lines: the test counts (`tests/tier_counts.json`) and the birth-evidence file list. That's expected. Don't edit those files.
 - Work labels such as WP1, OP5 or R7, and the names of other models, stay out of titles, pull request texts, names and comments, unless a brief puts one into the code itself.
-- Don't comment on other pull requests or issues. Stop when your pieces are up.
+- Don't comment on other pull requests or issues.
+- **Don't wait for GitHub's checks.** They take about an hour, and other sessions need your place in the cloud. Run the tests here, push, and stop as soon as your last pull request is up. If a notice about a check wakes you later, answer in one line and stop again.
