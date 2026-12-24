@@ -461,9 +461,7 @@ def test_a_known_target_needs_an_available_cell():
     grid.loc[row, "available"] = False
     grid.loc[row, "reason"] = "not published"
     with pytest.raises(AlignmentCoverage):
-        _aligned(
-            _birth_inputs, 2026, ("births", 2026, "all", 3.0), grid=grid
-        )
+        _aligned(_birth_inputs, 2026, ("births", 2026, "all", 3.0), grid=grid)
 
 
 def test_a_unit_needs_one_label():
@@ -773,9 +771,9 @@ def test_targets_set_one_choice_at_a_time_are_met(seed):
         checked = pair.fidelity[margin, year].set_index("stratum").loc[label]
         cell = pair.choices[margin, year].cells.set_index("stratum")
         assert checked["status"] == "checked"
-        assert abs(checked["total"] - total) <= cell.loc[
-            label, "floor"
-        ] * (1 + 1e-12)
+        assert abs(checked["total"] - total) <= cell.loc[label, "floor"] * (
+            1 + 1e-12
+        )
     for year in range(START + 1, END + 1):
         arrived = [
             _people(each, KIND.SCHEDULED_ENTRY, year)
@@ -824,7 +822,7 @@ def test_departures_match_an_independent_ranking(seed):
     units = {}
     for person in range(1, size + 1):
         units.setdefault(leads.get(person, person), []).append(person)
-    ranked = []
+    ranked, fixed = [], []
     for lead, members in units.items():
         uniform = registry.tagged_child_generator(
             1, ProjectionModule.MORTALITY, EMIGRATION_STREAM_TAG, lead - 1
@@ -833,6 +831,9 @@ def test_departures_match_an_independent_ranking(seed):
         if chance[lead] > 0 and mass > 0:
             gap = Fraction(chance[lead]) - Fraction(uniform)
             ranked.append((-gap, members, mass))
+        elif uniform < chance[lead]:
+            # A weightless unit can't help a target, so its own draw stands.
+            fixed += members
     ranked.sort(key=lambda row: row[0])
     maximum = sum(row[2] for row in ranked)
     target = float(maximum) * float(rng.choice([0, 0.25, 0.5, 0.8, 1]))
@@ -846,19 +847,14 @@ def test_departures_match_an_independent_ranking(seed):
             k,
         ),
     )
-    chosen = sorted(m for row in ranked[:best] for m in row[1])
+    chosen = fixed + [m for row in ranked[:best] for m in row[1]]
     pair = _aligned(
         inputs,
         2026,
         ("emigration", 2026, "all", target),
         request=_request(2026, draw),
     )
-    actual = _people(pair.aligned, KIND.EMIGRATION, 2026)
-    weightless = [m for m in actual if weights[m - 1] == 0]
-    alone = {m for v in units.values() if len(v) == 1 for m in v}
-    assert [m for m in actual if m not in alone or weights[m - 1] > 0] == [
-        m for m in chosen if m not in weightless or m not in alone
-    ]
+    assert _people(pair.aligned, KIND.EMIGRATION, 2026) == sorted(chosen)
 
 
 def test_hand_uniforms_come_from_the_leads_stream():
@@ -896,6 +892,6 @@ def test_schedule_builder_frames_become_cohorts():
     pair = _aligned(inputs, 2026)
     assert _cell(pair.aligned_table, "immigration", 2026) == 12.0
     cohort = _frames({2026: _roster([4, 8], person_id=[51, 52])})
-    assert margin_totals(pair.aligned, cohort, _rules())[
-        "total"
-    ].tolist() == [math.fsum([4, 8])]
+    assert margin_totals(pair.aligned, cohort, _rules())["total"].tolist() == [
+        math.fsum([4, 8])
+    ]
