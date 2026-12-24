@@ -357,6 +357,18 @@ def test_late_disability_on_a_row_refuses_only_that_person_if_it_types():
     assert (paid.status, paid.beneficiary_type) == ("typed", "spouse")
 
 
+def test_an_old_age_benefit_on_a_row_never_ends():
+    records = _late_row(1200)
+    own = g.OwnBenefit(OLD_AGE, F(1200), birth_year=1950)
+    bea = g.Beneficiary(
+        "Bea", g.Role.SPOUSE, own_benefit=own, own_benefit_first=True
+    )
+    records["al"] = g.HouseholdRecord("Al", records["al"].state, (bea,))
+    people = _types(records)
+    assert people["Bea"].beneficiary_type == "retired_worker"
+    assert people["Bea"].own_amount == F(1200)
+
+
 def test_a_late_worker_is_refused_even_when_paid_as_a_spouse():
     """Half of 3,000 less Di's own 900 would pay her 600 from Al's record."""
     own = g.OwnBenefit(DISABILITY, F(900), birth_year=1950)
