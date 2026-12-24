@@ -218,11 +218,19 @@ def test_baseline_errors_pass_through():
         wage_path_from_baseline(SimpleNamespace(name="x", awi=awi), 2300)
 
 
+def test_2026_long_term_baseline():
+    path = wage_path_from_baseline(get_baseline("cbo2026_long_term"), 2028)
+    result = project_quarter_amounts(path, 2030)
+    assert dict(result.later_amounts) == {2028: 2050, 2029: 2130, 2030: 2210}
+    assert result.gaps == ()
+
+
 def test_2008_baseline_is_refused():
     path = wage_path_from_baseline(get_baseline("tr2008_intermediate"), 2028)
     with pytest.raises(QuarterAmountUnavailable) as caught:
         project_quarter_amounts(path, 2030)
     assert caught.value.reason == "wage_path_misses_published_amounts"
+    assert caught.value.years == tuple(range(2010, 2027))
 
 
 # --- Refusals ------------------------------------------------------------
@@ -355,7 +363,8 @@ def test_quarters_through_the_insured_status_rule(trustees):
     status = insured_status(
         person, years, date(2029, 12, 1), test=InsuredTest.FULLY
     )
-    assert status.fully.required_qcs == 6
+    assert status.fully.required == 6
+    assert status.fully.qc_count_upper == 5
     assert status.fully.insured is False
 
 
@@ -407,7 +416,7 @@ def test_a_higher_wage_lowers_no_amount(drawn):
 
 
 def test_a_higher_2025_wage_changes_only_the_gaps(drawn):
-    for path, before in drawn[:40]:
+    for path, before in drawn:
         after = project_quarter_amounts(_with(path, y2025=80000), 2067)
         assert after.amounts == before.amounts
         assert after.later_amounts == before.later_amounts
