@@ -2912,8 +2912,22 @@ worker's widow(er) after the death. No month is deemed unless `deemed_entitled`
 and `deemed_married_to_nh` are both set.
 
 **Surviving divorced spouses.** They use `WIDOW`, `MOTHER_FATHER` or, when
-disabled, `DWB` (20 CFR 404.336(c)). G has no role for the last
-([issue 660](https://github.com/PolicyEngine/microcosm-dynamics/issues/660)).
+disabled, `DWB` (20 CFR 404.336(c)). G's role for the last is
+`DISABLED_SURVIVING_DIVORCED_SPOUSE`
+([issue 660](https://github.com/PolicyEngine/microcosm-dynamics/issues/660)),
+and RET accepts no other type beside it. The family maximum doesn't cover this
+person (Act 203(a)(3)(C); RS 00615.682). RET charges none of a person's own
+excess to a `DWB` month (Act 203(f)(1)), and G moves nothing to the family for
+someone outside the maximum (GN 02603.020B, note). The children's benefits
+therefore stay the same whatever this person earns. A child's own excess raises
+the family members inside the maximum (GN 02603.050B.3), and this person only
+through the child-in-care minimum (402(q)(5)(D); RS 00615.340).
+The tests are in
+`test_track_b_gross_benefits_disabled_divorced.py`:
+`test_ret_the_ex_spouses_own_excess_changes_no_childs_benefit`,
+`test_ret_a_childs_excess_raises_only_the_other_children`,
+`test_ret_a_childs_excess_can_raise_the_care_minimum` and
+`test_ret_pairs_the_ex_spouse_only_with_dwb`.
 
 **The year of death.** A retirement or disability record can give the worker's
 `death_month`. A spouse can then become a widow(er) on the same record, and

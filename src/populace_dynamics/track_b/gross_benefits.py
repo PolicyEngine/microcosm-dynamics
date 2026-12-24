@@ -42,11 +42,11 @@ This contract does not cover access to private names, monkeypatching modules,
 or another thread mutating an input during the call. It admits no broader
 security or population claim.
 
-Only a survivor record can declare insured_at_death. A widow(er), surviving
-divorced spouse, disabled widow(er) or parent needs a worker who died fully
-insured. G rejects CURRENTLY_ONLY for these roles and refuses the family
-when the caller omits the status. A child or a mother or father caring for
-a child can qualify on either fully or currently insured records, so those
+Only a survivor record can declare insured_at_death. A widow(er) or
+surviving divorced spouse, disabled or not, and a parent need a worker who
+died fully insured. G rejects CURRENTLY_ONLY for these roles and refuses the
+family when the caller omits the status. A child or a mother or father caring
+for a child can qualify on either fully or currently insured records, so those
 roles alone need no declaration (42 U.S.C. 402(d)-(h), POMS RS 00301.101).
 
 What this layer computes, for one insured worker's record and one month:
@@ -76,9 +76,9 @@ What this layer computes, for one insured worker's record and one month:
    worker's own is decreased proportionately (POMS RS 00615.756: OB x
    available / total OB, not to exceed OB, dime-floored). In a life case the
    worker's PIA (never the DRC-increased benefit, RS 00615.695) is deducted
-   from the maximum first. Divorced spouses and surviving divorced spouses
-   are paid outside the maximum and ignored in everyone else's computation
-   (403(a)(3)(C); RS 00615.680-.682).
+   from the maximum first. Divorced spouses and surviving divorced spouses,
+   disabled ones included, are paid outside the maximum and ignored in
+   everyone else's computation (403(a)(3)(C); RS 00615.680-.682).
 4. **Dual-entitlement redistribution.** For payment months from October
    1999, other auxiliaries are reduced only by what a dually entitled
    beneficiary is actually paid before any age reduction; the maximum is
@@ -374,7 +374,9 @@ __all__ = [
     "worker_reduction_fraction",
 ]
 
-GROSS_BENEFITS_VERSION = "track-b-g-v2"
+# The version moves when G begins to compute a configuration that it used to
+# refuse or couldn't express. v3 adds the disabled surviving divorced spouse.
+GROSS_BENEFITS_VERSION = "track-b-g-v3"
 
 # ---------------------------------------------------------------------------
 # Statutory constants (each cited; none is a fitted or chosen value)
@@ -1648,6 +1650,8 @@ class Role(Enum):
     MOTHER_FATHER = "mother_father"  # 402(g), incl. surviving divorced
     PARENT = "parent"  # 402(h): one or two entitled parents
     DISABLED_WIDOW = "disabled_widow"  # 402(e)/(f): fixed 28.5% from 1/1984
+    # 402(e)/(f), W6/WR: the DWB rate, outside the maximum (RS 00615.682)
+    DISABLED_SURVIVING_DIVORCED_SPOUSE = "disabled_surviving_divorced_spouse"
 
 
 @dataclass(frozen=True)
@@ -1676,6 +1680,9 @@ _ROLE_COMPATIBILITY = MappingProxyType(
             _DEATH_RECORDS, accepts_parent_count=True
         ),
         Role.DISABLED_WIDOW: _RoleCompatibility(
+            _DEATH_RECORDS, accepts_basis=True
+        ),
+        Role.DISABLED_SURVIVING_DIVORCED_SPOUSE: _RoleCompatibility(
             _DEATH_RECORDS, accepts_basis=True
         ),
     }
@@ -1711,13 +1718,20 @@ def _check_role_arguments(
 
 
 _OUTSIDE_MAXIMUM = frozenset(
-    {Role.DIVORCED_SPOUSE, Role.SURVIVING_DIVORCED_SPOUSE}
+    {
+        Role.DIVORCED_SPOUSE,
+        Role.SURVIVING_DIVORCED_SPOUSE,
+        Role.DISABLED_SURVIVING_DIVORCED_SPOUSE,
+    }
 )
 _SPOUSE_ROLES = frozenset(
     {Role.SPOUSE, Role.SPOUSE_CHILD_IN_CARE, Role.DIVORCED_SPOUSE}
 )
 _AGED_WIDOW_ROLES = frozenset({Role.WIDOW, Role.SURVIVING_DIVORCED_SPOUSE})
-_WIDOW_ROLES = _AGED_WIDOW_ROLES | {Role.DISABLED_WIDOW}
+_DISABLED_WIDOW_ROLES = frozenset(
+    {Role.DISABLED_WIDOW, Role.DISABLED_SURVIVING_DIVORCED_SPOUSE}
+)
+_WIDOW_ROLES = _AGED_WIDOW_ROLES | _DISABLED_WIDOW_ROLES
 _FULLY_INSURED_ONLY_ROLES = _WIDOW_ROLES | {Role.PARENT}
 _AGE_REDUCED_ROLES = frozenset({Role.SPOUSE, Role.DIVORCED_SPOUSE}) | (
     _AGED_WIDOW_ROLES
@@ -2473,7 +2487,7 @@ class Beneficiary:
                 f"A {read('role').value} benefit is not reduced for age"
             )
         if read("reduction_period_months") is not None:
-            if read("role") is Role.DISABLED_WIDOW:
+            if read("role") in _DISABLED_WIDOW_ROLES:
                 raise InvalidFamilyInput(
                     "DWB uses a fixed reduction, not reduction months"
                 )
@@ -2512,11 +2526,12 @@ class WorkerRecord:
     None when the deceased never received a reduced benefit.
 
     Only a SURVIVOR record accepts ``insured_at_death``. Declare FULLY for
-    WIDOW, SURVIVING_DIVORCED_SPOUSE, DISABLED_WIDOW or PARENT. G rejects
-    CURRENTLY_ONLY for these roles and refuses the family if the caller
-    omits the declaration. CHILD and MOTHER_FATHER accept either status or
-    None. Use MOTHER_FATHER for a widow(er) who qualifies through care on
-    a currently insured record (POMS RS 00301.101).
+    WIDOW, SURVIVING_DIVORCED_SPOUSE, DISABLED_WIDOW,
+    DISABLED_SURVIVING_DIVORCED_SPOUSE or PARENT. G rejects CURRENTLY_ONLY
+    for these roles and refuses the family if the caller omits the
+    declaration. CHILD and MOTHER_FATHER accept either status or None. Use
+    MOTHER_FATHER for a widow(er) who qualifies through care on a currently
+    insured record (POMS RS 00301.101).
 
     WORKER_NOT_ENTITLED attests the living worker's eligibility and a
     divorce of at least two continuous years for every divorced spouse
@@ -3353,7 +3368,7 @@ def _refuse_beneficiary(
     bid = beneficiary.beneficiary_id
     if beneficiary.own_benefit is not None:
         _refuse_own_benefit(beneficiary.own_benefit)
-    if beneficiary.role is Role.DISABLED_WIDOW:
+    if beneficiary.role in _DISABLED_WIDOW_ROLES:
         if payment_month < _construct_declared(YearMonth, 1984, 1):
             raise _computed(
                 FamilyConfigurationUnsupported,
@@ -3446,7 +3461,7 @@ def _dwb_under_60(beneficiary: Beneficiary, payment_month: YearMonth) -> bool:
     depend on the unsupplied birth month and are not treated as under 60.
     """
     return (
-        beneficiary.role is Role.DISABLED_WIDOW
+        beneficiary.role in _DISABLED_WIDOW_ROLES
         and beneficiary.birth_year is not None
         and payment_month.year <= beneficiary.birth_year + 59
     )
@@ -3677,7 +3692,7 @@ def _refuse_historical_auxiliary(
         first_age = 62
         if isinstance(beneficiary.child_in_care, str):
             return
-    elif role is Role.DISABLED_WIDOW:
+    elif role in _DISABLED_WIDOW_ROLES:
         # Source conflict us:oasdi-dwb-1984-pre-1978-history
         # RS 00615.301B.1.e: "all disabled widow(er)s under age 60 receive
         # .715 of the full unreduced WIB for 1/84 and later", whatever the
@@ -3694,7 +3709,7 @@ def _refuse_historical_auxiliary(
         year is None
         or year + first_age >= 1978
         or (
-            role is not Role.DISABLED_WIDOW
+            role not in _DISABLED_WIDOW_ROLES
             and not beneficiary.reduction_months
         )
     ):
@@ -3758,7 +3773,7 @@ def _beneficiary_age_factor(
         return 1 - _spouse_reduction_fraction_validated(
             beneficiary.reduction_months, params
         )
-    if beneficiary.role is Role.DISABLED_WIDOW:
+    if beneficiary.role in _DISABLED_WIDOW_ROLES:
         return Fraction(715, 1000)
     if beneficiary.role in _WIDOW_ROLES and beneficiary.reduction_months:
         return 1 - _survivor_reduction_fraction_validated(
@@ -3827,7 +3842,7 @@ def _reduce_and_offset(
         return age_adjusted, max(Fraction(0), age_adjusted - row.own_mba)
     if beneficiary.role in _WIDOW_ROLES:
         reduced = rate
-        if beneficiary.role is Role.DISABLED_WIDOW:
+        if beneficiary.role in _DISABLED_WIDOW_ROLES:
             # 402(e)/(f), 402(q)(8); RS 00615.310B.1/B.3 and .301:
             # fixed 28.5% from January 1984, reduction rounded up to dime.
             reduced = rate - _ceil_dime_validated(rate * Fraction(285, 1000))
@@ -4077,7 +4092,8 @@ def _mother_father_care_rate(
     its maximum share, and any settled Parisi redistribution. The
     hypothetical 202(g) mother/father is subject to the maximum, including
     for a surviving divorced caregiver (RS 00615.682). Only the actual
-    202(e)/(f) surviving divorced spouse stays outside (403(a)(3)(C)).
+    202(e)/(f) surviving divorced spouse, aged or disabled, stays outside
+    (403(a)(3)(C)).
     The comparison has no age reduction or RIB-LIM; its own-benefit offset
     is applied by the actual widow computation. 402(q)(5)(D) substitutes
     only this caregiver's entitlement, so another caregiver keeps its care

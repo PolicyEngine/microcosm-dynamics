@@ -701,6 +701,7 @@ class RecordYear:
                 g.Role.SURVIVING_DIVORCED_SPOUSE: (BenefitType.WIDOW,),
                 g.Role.MOTHER_FATHER: (BenefitType.MOTHER_FATHER,),
                 g.Role.DISABLED_WIDOW: (BenefitType.DWB,),
+                g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE: (BenefitType.DWB,),
             }
             ret_people = {b.beneficiary_id: b for b in beneficiaries}
             if self.kind is not RecordKind.DECEASED:
