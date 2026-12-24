@@ -130,9 +130,12 @@ def test_unpaid_role_gives_no_type():
 
 
 def test_an_excess_below_a_dollar_sets_the_type():
-    bea = _types(_al_and_bea("999.8"))["Bea"]
-    assert bea.auxiliary_amount == F(1, 5)
-    assert bea.beneficiary_type == "spouse"
+    people = _types(_al_and_bea("999.8"))
+    assert people["Bea"].auxiliary_amount == F(1, 5)
+    assert people["Bea"].beneficiary_type == "spouse"
+    table = type_table(people.values(), {"Al": 1, "Bea": 1})
+    assert table["own_amount"].tolist() == [2000.0, 999.8]
+    assert table["auxiliary_amount"].tolist() == [0.0, 0.2]
 
 
 def test_dead_worker_is_nobody():
