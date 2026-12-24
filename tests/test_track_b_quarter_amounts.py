@@ -237,6 +237,13 @@ def test_baseline_values_sources_and_name():
     assert path.sources[2025] == baseline.value_sources(2025)["awi"]
 
 
+@pytest.mark.parametrize("last", [True, 2050.9, "2050", None])
+def test_last_wage_year_is_never_cut_to_a_whole_year(last):
+    # This baseline would read 2050.9 and "2050" as 2050.
+    with pytest.raises(TypeError, match="last_wage_year"):
+        wage_path_from_baseline(get_baseline("cbo2026_long_term"), last)
+
+
 def test_baseline_errors_pass_through():
     class Gap(LookupError):
         pass

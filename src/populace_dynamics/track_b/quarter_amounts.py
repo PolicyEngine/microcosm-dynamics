@@ -160,6 +160,7 @@ def wage_path_from_baseline(baseline: Any, last_wage_year: int) -> WagePath:
     ``populace_dynamics.baselines``, which source modules don't import. Its
     own errors pass through.
     """
+    last_wage_year = _year(last_wage_year, "last_wage_year")
     wages = baseline.awi(_BASE_YEAR, last_wage_year)
     return WagePath(
         name=baseline.name,
