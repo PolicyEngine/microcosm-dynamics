@@ -202,6 +202,10 @@ def test_case_3_the_years_maximum_fills_four_quarters():
         (_row(1960, 4799, 0, 10000), False),
         (_row(1960, 0, 0, 10000), False),
         (_row(1951, 3600), True),
+        # 9,000 is the maximum of 1972, and 7,800 that of 1971.
+        (_row(1972, 9000), True),
+        (_row(1972, 8999), False),
+        (_row(1977, 16500), True),
         (_row(1950, 3000), False),
         (_row(1950, 0, 400), False),
     ],
