@@ -1,0 +1,112 @@
+"""What Social Security's table 6.B5.1 says about the pile of claims."""
+
+from dataclasses import replace
+from fractions import Fraction
+
+import pytest
+
+from populace_dynamics import claim_table_tests as t
+from populace_dynamics.claim_months import ClaimMonthError
+from populace_dynamics.claiming import (
+    claim_age_distribution,
+    load_claim_age_reference,
+)
+
+SEXES = ("male", "female")
+
+
+@pytest.fixture(scope="module")
+def found():
+    return t.table_tests(t.load_2026_table())
+
+
+def rounded(found, name, digits, scale=1):
+    values = [getattr(found.by_sex[sex], name) for sex in SEXES]
+    assert all(type(value) is Fraction for value in values)
+    return [round(float(value * scale), digits) for value in values]
+
+
+def test_pile_kept(found):
+    assert rounded(found, "pile_kept_2021", 3) == [0.936, 0.944]
+    assert rounded(found, "pile_kept_2003", 3) == [0.784, 0.741]
+    assert rounded(found, "pile_kept_2003_by_months", 3) == [0.852, 0.831]
+
+
+def test_place(found):
+    assert rounded(found, "place_at_zero", 2) == [-0.14, -0.16]
+    assert all(found.by_sex[sex].place_holds for sex in SEXES)
+
+
+def test_false_age(found):
+    assert rounded(found, "false_age_rise", 2) == [0.42, 0.83]
+    assert all(found.by_sex[sex].false_age_holds for sex in SEXES)
+
+
+def test_the_piles_differ_across_the_two_rises(found):
+    # This one fails in the table, and the module has to say so.
+    assert rounded(found, "gap_across_rises", 2) == [0.15, 0.2]
+    assert not any(found.by_sex[sex].across_rises_holds for sex in SEXES)
+
+
+def test_later_years_are_not_2022_again():
+    # claim_age_distribution gives 2022 for them; .row() doesn't.
+    table = t.load_2026_table()
+    snapped = claim_age_distribution("male", 2023, reference=table)
+    assert snapped.entitlement_year == 2022
+    assert t.count(table, "male", 2023, "age63") == Fraction(11434500, 10**5)
+    assert t.count(table, "male", 2022, "age63") == Fraction(11065600, 10**5)
+
+
+def test_revisions(found):
+    for sex in SEXES:
+        revisions = found.by_sex[sex].revisions
+        assert list(revisions) == list(range(1998, 2023))
+    men, women = (found.by_sex[sex].revisions for sex in SEXES)
+    # Men, 2022: conversions fall from 14.5 to 13.3 percent, and awards
+    # rise from 1,580 to 1,729 thousand: 67 to 69 from 110.6 to 145.236.
+    assert men[2022].share_points == Fraction(12, 10)
+    assert men[2022].thousands == Fraction(34636, 1000)
+    # Women, 2020: only the number of awards changed, by one thousand.
+    assert women[2020].share_points == 0
+    assert women[2020].thousands == Fraction(257, 1000)
+
+
+def changed(table, sex, year, **raw):
+    data = {s: dict(rows) for s, rows in table._data.items()}
+    row = data[sex][str(year)]
+    data[sex][str(year)] = row | {"raw": row["raw"] | raw}
+    return replace(table, _data=data)
+
+
+def test_failing_tables_are_reported():
+    table = t.load_2026_table()
+    line = {year: 5.0 for year in range(2021, 2026)}
+    for year, value in line.items():
+        table = changed(table, "male", year, age66_before_fra=value)
+    table = changed(table, "male", 2023, age63=9.0)
+    result = t.table_tests(table).by_sex
+    assert result["male"].place_at_zero == 5
+    assert not result["male"].place_holds
+    assert not result["male"].false_age_holds
+    assert result["female"].place_holds
+
+
+def test_missing_years():
+    with pytest.raises(ClaimMonthError) as caught:
+        t.table_tests(load_claim_age_reference())
+    assert caught.value.code == "YEAR_MISSING"
+
+
+def test_missing_numbers():
+    table = changed(t.load_2026_table(), "male", 2021, age66_at_fra=None)
+    with pytest.raises(ClaimMonthError) as caught:
+        t.table_tests(table)
+    assert caught.value.code == "BAD_SHARE"
+
+
+def test_another_file_is_refused(tmp_path, monkeypatch):
+    copy = tmp_path / "table.json"
+    copy.write_bytes(t.TABLE_2026_PATH.read_bytes() + b"\n")
+    monkeypatch.setattr(t, "TABLE_2026_PATH", copy)
+    with pytest.raises(ValueError, match="SHA-256"):
+        t.load_2026_table()
