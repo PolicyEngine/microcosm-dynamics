@@ -933,6 +933,22 @@ def test_a_fresh_query_confirms_the_date_last_insured(month, dollars, prior):
     assert answered
 
 
+def test_a_farm_qc_waits_when_death_comes_later_in_the_year():
+    """Coverage ends in March 1977, when the query is made. Death is in August.
+
+    19 QCs from 1972Q2 and one in 1977 make 20. It can sit in Q1, Q2 or Q3,
+    and until Q2 or Q3 begins it counts in Q1. The date stops at the death.
+    """
+    person = _person(date(1935, 2, 2), death_date=date(1977, 8, 7))
+    month = date(1977, 3, 1)
+    years = _history(
+        person, month, FULL, ((1972, 2), (1976, 4)), y1977=_farm(100)
+    )
+    result = _ended(person, years, month, DISABILITY)
+    assert result.qcs_by_year[1977] == (1, 1)
+    assert result.dli.lower == result.dli.upper == date(1977, 9, 30)
+
+
 def test_a_date_before_1968_stands_though_a_query_then_refuses():
     """19 QCs from 1955Q2 and one in 1960 are last 20 of 40 in 1965Q1.
 

@@ -4023,8 +4023,8 @@ Act 213(a)(2)(B)(iv) turns covered farm pay for 1955 to 1977 into QCs: one for
 each $100, up to four. It assigns them to the last quarters that aren't
 otherwise QCs. The sentence after (vii) assigns them to other quarters for a
 worker who has attained 62, died or is under a disability, where a named
-requirement isn't met otherwise. 404.141(c)(2) adds a move that meets a
-requirement earlier in the year. Each test used to place these QCs for itself.
+requirement isn't met under (iv) but would be met by the move. 404.141(c)(2)
+adds a move that meets a requirement earlier in the year. Each test used to place these QCs for itself.
 A result could therefore mix a count from one placement with a date from
 another, and #612 lists wrong answers that came from that.
 
@@ -4036,7 +4036,7 @@ be a move that SSA could make: the module doesn't test the conditions for a
 move, so it can refuse a record whose QCs would stay where (iv) puts them. There
 the rule is stricter than the law.
 
-1. **The law can fix the quarters.** Four QCs fill the year. A quarter that
+1. **The law can fix the quarters.** Pay under $100 gives no QC. Four QCs fill the year. A quarter that
    already counts can't take another QC (iv), nor can one after the quarter of
    death ((i); 404.146(b)) or one that hasn't begun by the query ((v);
    404.146(a)). If the year has no more free quarters than QCs, there's one
@@ -4062,7 +4062,8 @@ A "result" is everything the returned object reports except which quarters hold
 the QCs (`assigned_quarters` and `upper_assigned_quarters`). Those quarters are
 an example. They come from the placement that shows the most QCs and, among
 those, the one with the latest quarters. They aren't a finding that SSA would
-assign them there, and no code in this repository reads them.
+assign them there. The module only counts them, to pick the example, and no
+status, count or date rests on them.
 
 Only the credits of a year whose QCs can move are replaced. The declared rows
 stay, because some checks read them: a railroad, fiscal-year or short-year flag
@@ -4093,7 +4094,8 @@ A quarter that begins after the query can decide the date. A worker has four QCs
 a year from 1951 to 1959, 18 from 1972Q1 to 1976Q2, a prior period from 1976Q4
 to 1977Q3 and $200 of farm pay in 1977. Coverage ends in 1977Q3. Every pair of
 quarters begun by then gives 1981-12-31. The last two quarters of the year give
-1982-09-30, so the record refuses.
+1982-09-30, so the record refuses. (That prior period has too few QCs before it
+for 404.130(b), so it could only rest on blindness, 404.130(e).)
 
 **UNKNOWN years.** If the farm QCs can move and any other declared year is
 UNKNOWN, whether before 1978 or later, the record refuses without trying the ways to
@@ -4104,9 +4106,7 @@ would then be in one of the sets of quarters that its bounds already cover.
 
 **The limit.** More than 256 placements refuse before any is worked out. If the
 record also has an UNKNOWN year, the refusal for that year comes first. The limit is this
-module's, and it bounds the work. Most records take well under a second, but
-with a prior period of disability a single placement can take several seconds.
-A run on GitHub's runners had 7,893 invented records with known earnings and 2
+module's, and it bounds the work. A run on GitHub's runners had 7,893 invented records with known earnings and 2
 to 256 placements. Half took under 0.05 seconds, 28 took more than 10, and the
 slowest took almost four minutes. Four farm years of $200 make 1,296 placements
 and refuse.
@@ -4143,18 +4143,19 @@ master refuses have an answer here. All 20 are among the 5,652 with ended covera
 and none among the older 14,353. On each, every placement written as an ordinary
 record in December gives the same dates.
 
-For example, a worker has four QCs a year from 1951 to 1959, 18 from 1972Q3 to
-1976Q4 and $200 of farm pay in 1977. Coverage ends in March 1977, when the query is
-made. The 40 quarters that end in 1982Q2 begin in 1972Q3. They hold 18 + 2 = 20 QCs
+For example, a worker's earlier periods of disability are UNKNOWN. She has four QCs
+a year from 1951 to 1959, 18 from 1972Q3 to 1976Q4 and $200 of farm pay in 1977.
+Coverage ends in March 1977, when the query is made. The 40 quarters that end in 1982Q2 begin in 1972Q3. They hold 18 + 2 = 20 QCs
 wherever the two sit in 1977, so the lower date is 1982-06-30.
 
 A second query can check a date last insured: with the same earnings, a worker who
 becomes disabled on that date is insured, and one who becomes disabled the next day
-isn't. Two kinds of date can't be checked this way, though the record has an answer.
-The module takes no query before 1968
+isn't. Some dates can't be checked this way, though the record has an answer. The
+module takes no query before 1968
 (`test_a_date_before_1968_stands_though_a_query_then_refuses`), and it takes no onset
-before a prior period.
-Both limits are older than this rule.
+before a prior period. Where the date is the last day before the quarter of full
+retirement age, disability insurance stops there, so only the first half of the check
+applies. These limits are older than this rule.
 
 `tests/test_track_b_insured_status_farm_placement.py` lists the candidate quarters
 itself and writes each placement as an ordinary record with $50 of nonfarm
