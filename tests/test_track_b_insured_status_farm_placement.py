@@ -13,9 +13,10 @@ that holds a QC. The ordinary records go through the same public function,
 so they check the placements and not the law behind each answer.
 """
 
+import dataclasses
 import random
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 from fractions import Fraction
 from itertools import combinations, product
 
@@ -344,6 +345,7 @@ SETTLED = (((1950, 1), (1959, 4)), ((1964, 1), (1969, 4)))
         # (iv): only a quarter that isn't otherwise a QC can take one.
         (_farm(100, 1, 3, 4), (1, 2, 3, 4), {}, date(1975, 3, 1)),
         (_farm(350, 1, 4), (1, 2, 3, 4), {}, date(1975, 3, 1)),
+        # (iv): less than $100 gives none.
         (_farm(99, 2), (2,), {}, date(1975, 3, 1)),
         # (i) and 404.146(b): no quarter after the quarter of death.
         (
@@ -450,7 +452,7 @@ def test_288_placements_refuse_before_any_is_worked_out(monkeypatch):
     assert "not the law, stops at 256" in error.detail
 
 
-@pytest.mark.parametrize("unknown", (1949, 1960, 1966, 1980))
+@pytest.mark.parametrize("unknown", (1949, 1960, 1966, 1980, 1985))
 @pytest.mark.parametrize("dollars", (100, 400))
 def test_an_unknown_year_refuses_only_beside_qcs_that_can_move(
     monkeypatch, unknown, dollars
@@ -528,6 +530,44 @@ def test_placements_that_all_refuse_alike_keep_their_own_reason():
     assert _refused(person, years, month, FULLY).reason is (
         Reason.ALIEN_WORKER
     )
+
+
+def test_foreign_credits_beside_farm_pay_keep_their_own_reason():
+    person, years, month = _wide(y1962=_farm(100))
+    with pytest.raises(i.InsuredConfigurationUnsupported) as error:
+        i.insured_status(
+            person,
+            years,
+            month,
+            test=FULLY,
+            totalization_credits=("UK:1970",),
+        )
+    assert error.value.reason is Reason.TOTALIZATION
+
+
+def _with(record, name, value):
+    """A copy of a result with one field changed, past its own checks."""
+    copy = object.__new__(type(record))
+    for field in dataclasses.fields(record):
+        object.__setattr__(copy, field.name, getattr(record, field.name))
+    object.__setattr__(copy, name, value)
+    return copy
+
+
+def test_only_the_example_quarters_are_left_out_of_the_comparison():
+    person, years, month = _wide(y1962=_farm(400))
+    result = i.insured_status(person, years, month)
+    whole, other = i._reported(result), "another value"
+    for field in dataclasses.fields(result):
+        same = i._reported(_with(result, field.name, other)) == whole
+        assert same is (field.name == "assigned_quarters"), field.name
+    for kind in ("fully", "currently", "disability"):
+        decision = getattr(result, kind)
+        for field in dataclasses.fields(decision):
+            changed = _with(decision, field.name, other)
+            same = i._reported(_with(result, kind, changed)) == whole
+            example = field.name.endswith("assigned_quarters")
+            assert same is example, (kind, field.name)
 
 
 def test_placements_that_are_all_input_errors_stay_an_input_error():
@@ -652,8 +692,10 @@ def test_no_quarter_after_death_shows_a_farm_qc(dollars):
     result = i.insured_status(person, years, month, test=FULLY)
     assert result.qcs_by_year[1970] == (count, count)
     assert result.assigned_quarters[1970] == held
-    ended = _ended(person, years, month, FULLY, date(1970, 8, 1))
-    assert ended.assigned_quarters[1970] == held
+    # With ALL, the date last insured looks past the end of coverage.
+    for test in (FULLY, ALL):
+        ended = _ended(person, years, month, test, date(1970, 8, 1))
+        assert ended.assigned_quarters[1970] == held
 
 
 # QCs in 1951 to 1959 keep her fully insured throughout.
@@ -706,29 +748,93 @@ def test_a_qc_waits_in_a_begun_quarter_until_its_own_begins(
     )
 
 
+@pytest.mark.parametrize("month", (3, 6, 9, 12))
+def test_a_paid_quarter_keeps_its_qc_beside_the_farm_qc(month):
+    """18 QCs from 1972Q3, one paid in 1977Q1 and one from farm pay.
+
+    That makes 20, and the 40 quarters end in 1982Q2. In March the farm QC has
+    no begun quarter left, so the year shows one QC. From June it shows two.
+    """
+    person, month = _person(date(1935, 2, 2)), date(1977, month, 1)
+    years = _history(
+        person, month, FULL, ((1972, 3), (1976, 4)), y1977=_farm(100, 1)
+    )
+    result = _ended(person, years, month)
+    assert result.dli.lower == result.dli.upper == date(1982, 6, 30)
+    count = 1 if month.month == 3 else 2
+    assert result.qcs_by_year[1977] == (count, count)
+
+
+@pytest.mark.parametrize(
+    "dollars,first,month,last",
+    (
+        # 18 QCs from 1972Q3, and two in 1977. 40 quarters end in 1982Q2.
+        (200, (1972, 3), 3, date(1982, 6, 30)),
+        # 17 QCs from 1972Q4, and three in 1977. 40 quarters end in 1982Q3.
+        (300, (1972, 4), 3, date(1982, 9, 30)),
+        (300, (1972, 4), 6, date(1982, 9, 30)),
+    ),
+)
+def test_an_unknown_history_keeps_the_date_that_every_placement_gives(
+    dollars, first, month, last
+):
+    """Her earlier periods are UNKNOWN, and coverage ended by the query.
+
+    A period can be disregarded (404.130(f)), so the date without one is the
+    earliest that any history gives. By then all of 1977 has begun, so its pay
+    counts in full: 20 QCs in 40 quarters, wherever they sit in the year. A
+    test that saw only the quarters begun by the query would be short of 20.
+    Her onset in 1960 follows 36 QCs, so no history changes her status.
+    """
+    person = _person(date(1935, 2, 2), date(1960, 2, 15))
+    month = date(1977, month, 1)
+    unknown = dataclasses.replace(
+        person, prior_disability_periods_provenance=UNKNOWN
+    )
+    spans = FULL, (first, (1976, 4))
+    years = _history(person, month, *spans, y1977=_farm(dollars))
+    assert _ended(person, years, month, DISABILITY).dli.lower == last
+    dates = _ended(unknown, years, month, DISABILITY).dli
+    assert dates.lower == last
+    # In December every quarter has begun, so each placement can be written.
+    december = date(1977, 12, 1)
+    full = _history(person, december, *spans, y1977=_farm(dollars))
+    placed = _placements(unknown, full, december)
+    assert len(placed) == (6 if dollars == 200 else 4)
+    for rows in placed:
+        assert _ended(unknown, rows, december, DISABILITY).dli == dates
+
+
 @pytest.mark.parametrize(
     "month,end,last",
     (
         # Coverage goes on past the query, so the date stops at the query.
         (3, date(1977, 6, 1), date(1977, 3, 31)),
         (3, date(1978, 1, 1), date(1977, 3, 31)),
-        # Coverage ended earlier in the year, or in the year before.
+        # Coverage ended earlier in the year.
         (6, date(1977, 1, 1), date(1982, 3, 31)),
         (12, date(1977, 1, 1), date(1982, 3, 31)),
     ),
 )
-def test_coverage_that_ends_away_from_the_query(month, end, last):
-    """19 QCs from 1972Q2 and one in 1977, as in the first case above."""
+def test_coverage_that_ends_away_from_the_query(month, end, last, monkeypatch):
+    """19 QCs from 1972Q2 and one in 1977, as in the first case above.
+
+    Later quarters are candidates only once coverage has ended. In March that
+    leaves one candidate while coverage goes on, and four when it has ended.
+    """
     person, month = _person(date(1935, 2, 2)), date(1977, month, 1)
     years = _history(
         person, month, FULL, ((1972, 2), (1976, 4)), y1977=_farm(100)
     )
+    seen = _calls(monkeypatch)
     result = _ended(person, years, month, end=end)
+    assert len(seen) == (1 if end > month else 4)
     assert result.dli.lower == result.dli.upper == last
     assert result.dli.right_censored is (end > month)
 
 
-def test_a_quarter_after_the_query_can_decide_the_date_last_insured():
+@pytest.mark.parametrize("end", (date(1977, 7, 1), date(1977, 9, 1)))
+def test_a_quarter_after_the_query_can_decide_the_date_last_insured(end):
     """A prior period runs from 1976Q4 to 1977Q3, and coverage ends in Q3.
 
     She has 18 QCs from 1972Q1 and two in 1977. If the period isn't used,
@@ -743,16 +849,103 @@ def test_a_quarter_after_the_query_can_decide_the_date_last_insured():
     spans = FULL, ((1972, 1), (1976, 2))
     begun = _history(person, month, *spans, y1977=_farm(200))
     for placed in _placements(person, begun, month):
-        dates = _ended(person, placed, month, DISABILITY).dli
+        dates = _ended(person, placed, month, DISABILITY, end).dli
         assert dates.lower == dates.upper == date(1981, 12, 31)
     with pytest.raises(i.InsuredConfigurationUnsupported) as error:
-        _ended(person, begun, month, DISABILITY)
+        _ended(person, begun, month, DISABILITY, end)
     assert error.value.reason is Reason.FARM_QC_PLACEMENT
     # In December every quarter has begun, so Q3 and Q4 can be written out.
     december = date(1977, 12, 1)
     late = _history(person, december, *spans, y1977=_wages(3, 4))
     dates = _ended(person, late, december, DISABILITY).dli
     assert dates.lower == dates.upper == date(1982, 9, 30)
+
+
+@pytest.mark.parametrize("onset,quarters", ((2, (1, 4, 7)), (5, (4, 4, 7))))
+def test_an_onset_early_in_the_exit_year_keeps_each_quarter_apart(
+    onset, quarters
+):
+    """She becomes disabled in 1977Q1 or Q2, and coverage ends in Q3.
+
+    19 QCs from 1972Q2 need one more. She can qualify in a later quarter while
+    she's disabled (404.131(a)), so she qualifies in the farm QC's quarter if
+    that comes after her onset. A QC in Q2 or Q3 had begun by the query, so it
+    doesn't move back to an earlier quarter.
+    """
+    person = _person(date(1935, 2, 2), date(1977, onset, 15))
+    month = date(1977, 9, 1)
+    years = _history(
+        person, month, FULL, ((1972, 2), (1976, 4)), y1977=_farm(100)
+    )
+    qualifying = [
+        _ended(person, placed, month, DISABILITY).disability.qualifying_quarter
+        for placed in _placements(person, years, month)
+    ]
+    assert qualifying == [date(1977, first, 1) for first in quarters]
+    with pytest.raises(i.InsuredConfigurationUnsupported) as error:
+        _ended(person, years, month, DISABILITY)
+    assert error.value.reason is Reason.FARM_QC_PLACEMENT
+
+
+def _fresh(person, years, end, onset):
+    """Whether she is insured if she becomes disabled on ``onset``."""
+    person = dataclasses.replace(
+        person,
+        disability_onset=onset,
+        current_disability_period_established=False,
+        current_disability_period_provenance=OBSERVED,
+    )
+    month = onset.replace(day=1)
+    years = {year: row for year, row in years.items() if year <= month.year}
+    return _ended(person, years, month, DISABILITY, end).disability.insured
+
+
+@pytest.mark.parametrize("month", (3, 6, 9, 12))
+@pytest.mark.parametrize("dollars", (100, 200, 300, 400))
+@pytest.mark.parametrize("prior", (False, True))
+def test_a_fresh_query_confirms_the_date_last_insured(month, dollars, prior):
+    """Insured on that date and not on the next day, on the same earnings.
+
+    1977 is the last year and a farm year. The run of QCs before it starts
+    in each quarter of 1971, so the date moves with what 1977 adds. With a
+    prior, a period of disability covers 1974 and the run starts in 1970.
+    """
+    month, answered = date(1977, month, 1), 0
+    periods = ((date(1974, 1, 1), date(1974, 12, 31)),) if prior else ()
+    person = _person(date(1935, 2, 2), None, *periods)
+    recent = [((1975, 1), (1976, 4))] if prior else []
+    for start in (1, 2, 3, 4):
+        first = (1970 if prior else 1971, start)
+        run = (first, (1973, 4) if prior else (1976, 4))
+        years = _history(
+            person, month, FULL, run, *recent, y1977=_farm(dollars)
+        )
+        try:
+            dates = _ended(person, years, month, DISABILITY).dli
+        except i.InsuredConfigurationUnsupported as error:
+            assert error.reason is Reason.FARM_QC_PLACEMENT
+            continue
+        answered += 1
+        assert dates.lower == dates.upper
+        assert _fresh(person, years, month, dates.lower) is True
+        following = dates.lower + timedelta(days=1)
+        assert _fresh(person, years, month, following) is False
+    assert answered
+
+
+def test_a_date_before_1968_stands_though_a_query_then_refuses():
+    """19 QCs from 1955Q2 and one in 1960 are last 20 of 40 in 1965Q1.
+
+    The module takes no entitlement query before 1968, so a second query on
+    the date can't check it. The date itself needs no such query.
+    """
+    person, month = _person(date(1925, 2, 2)), date(1972, 3, 1)
+    years = _history(person, month, FULL, y1960=_farm(100))
+    dates = _ended(person, years, month, DISABILITY).dli
+    assert dates.lower == dates.upper == date(1965, 3, 31)
+    with pytest.raises(i.InsuredConfigurationUnsupported) as error:
+        _fresh(person, years, month, dates.lower)
+    assert error.value.reason is Reason.HISTORICAL_ENTITLEMENT
 
 
 def test_the_quarters_after_the_query_matter_only_to_the_date():

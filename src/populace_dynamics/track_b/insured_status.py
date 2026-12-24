@@ -59,10 +59,11 @@ alternatives cannot silently produce ordinary-only uninsured answers. With
 no declared death, RIB or DIB month, the query month is a hypothetical
 entitlement month; a declared one replaces it for currently insured status,
 even where the worker has earned QCs since. Neither is medical or
-administrative adjudication. Annual QC assignment is favorable and
-retrospective; callers must supply only information available at their
+administrative adjudication. Annual QC assignment after 1977 is favorable
+and retrospective; callers must supply only information available at their
 decision time. Each test returns its own assignment witness, except that
-agricultural QCs for 1955-77 share one placement across every test.
+agricultural QCs for 1955-77 share one placement across every test. A record
+whose candidate placements give different results refuses.
 
 All public declarations use the shared exact-type schema. Ordered sequences
 retain multiplicity; conditions are membership collections. Computed values,
@@ -1210,8 +1211,11 @@ class _ExitYearCredits(tuple):
     """The query year's credits once coverage has ended, farm QCs placed.
 
     The date last insured looks past the query, so a farm QC can sit in a
-    later quarter. 404.146(a) bars a quarter not yet begun: until it begins,
-    the QC takes the last free quarter that has, at the query or after it.
+    later quarter. No quarter is a QC before it begins (Act 213(a)(2)(B)(v);
+    404.146(a)), and the year's pay fixes how many there are. Until then the
+    QC takes the last free quarter that has begun (``_farm_choices``). Every
+    other set of begun quarters is a candidate of its own, so a date that
+    turns on this choice refuses.
     """
 
     def begun_by(self, qid):
@@ -2105,8 +2109,9 @@ def _completions(lower, upper, last):
     """Credits for each completion of the years open through ``last``.
 
     A year before 1978 credits fixed quarters, so each set of its quarters
-    within the bounds is a completion, and agricultural QCs that a test may
-    place support a prior wherever every set they can fill does. A later
+    within the bounds is a completion. Agricultural QCs that could move are
+    already in their candidate quarters here, and the others have no choice
+    of quarter, so they add no open set. A later
     year's count takes any placement (RS00301.230 B). More than 4096
     completions refuse by name.
     """
@@ -3262,11 +3267,13 @@ def insured_status(
     own conditions remain declared facts and are not tested.
     History validation runs first. Uncomputable QC rows use bounded
     unknown credits only for this proof; a possible declaration retains
-    its original conversion refusal, including its reason and detail.
+    its original conversion refusal, including its reason and detail, unless
+    agricultural QCs that can move refuse the record first.
     No entry date, imputation, or pre-entry zero convention exists.
     Agricultural QCs for 1955-77 that could occupy other quarters refuse
     unless every candidate placement gives one result. Its quarters are then
-    an example, and not a finding that SSA would assign those quarters.
+    an example, and not a finding that SSA would assign those quarters. No
+    status, count or date rests on them.
     """
     _validate_history(
         person, years, month, coverage_end_month, totalization_credits
@@ -3330,11 +3337,13 @@ def insured_status(
 def _farm_choices(year, row, person, month, later):
     """A year's credits for each candidate placement of its farm QCs.
 
-    Act 213(a)(2)(B)(iv) assigns them to the last quarters that aren't
-    otherwise QCs, so that choice comes first. 404.146 bars a quarter not
-    yet begun and one after death. A quarter inside a prior disability period
-    stays, because (d)(2) lets it be a QC where the period isn't used, and
-    ``_world`` drops it where it is. ``later`` adds quarters after the query.
+    Act 213(a)(2)(B)(iv) assigns them to the last quarters "which can be but"
+    aren't otherwise QCs, so that choice comes first. 404.146 bars a quarter
+    after death and one not yet begun, which "cannot be a QC" (RS 00301.240),
+    so the last quarters are the last ones begun by the query. A quarter inside
+    a prior disability period stays, because (d)(2) lets it be a QC where the
+    period isn't used, and ``_world`` drops it where it is. ``later`` adds
+    quarters after the query.
     """
     fixed, flexible = _credits(year, row, False)
     free = [
@@ -3361,7 +3370,11 @@ def _farm_choices(year, row, person, month, later):
 
 
 def _shown(outcome):
-    """How many QCs the quarters in a result show, over its whole report."""
+    """How many QCs the quarters in a result show, over its whole report.
+
+    This picks which equal result to return, so it changes only the quarters
+    given as an example.
+    """
     if isinstance(outcome, Exception):
         return 0
     decisions = outcome.fully, outcome.currently, outcome.disability
