@@ -371,15 +371,23 @@ def test_late_disability_on_a_row_refuses_only_that_person_if_it_types():
     assert (paid.status, paid.beneficiary_type) == ("typed", "spouse")
 
 
-def test_an_old_age_benefit_on_a_row_never_ends():
+@pytest.mark.parametrize(
+    ("kind", "born", "expected"),
+    [
+        (OLD_AGE, 1950, "retired_worker"),
+        (DISABILITY, 1980, "disabled_worker"),
+        (DISABILITY, None, "disabled_worker"),
+    ],
+)
+def test_other_benefits_on_a_row_stand(kind, born, expected):
     records = _late_row(1200)
-    own = g.OwnBenefit(OLD_AGE, F(1200), birth_year=1950)
+    own = g.OwnBenefit(kind, F(1200), birth_year=born)
     bea = g.Beneficiary(
         "Bea", g.Role.SPOUSE, own_benefit=own, own_benefit_first=True
     )
     records["al"] = g.HouseholdRecord("Al", records["al"].state, (bea,))
     people = _types(records)
-    assert people["Bea"].beneficiary_type == "retired_worker"
+    assert people["Bea"].beneficiary_type == expected
     assert people["Bea"].own_amount == F(1200)
 
 
