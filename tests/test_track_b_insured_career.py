@@ -660,6 +660,7 @@ def test_pay_after_death_or_coverage_end(row):
         {2027: 1960},
         {1977: 250},
         {2028: 1960},
+        {2030: 1969},
         {2028: 2040, 2030: 2030},
         {2028: 2040.0},
         {2028: True},
@@ -676,6 +677,16 @@ def test_bad_quarter_amounts(amounts):
             JUNE_2022,
             quarter_amounts=amounts,
         )
+
+
+def test_an_amount_may_stay_the_same():
+    coverage = coverage_years(
+        _person(date(1997, 2, 2)),
+        _career(1997, 2029, {2028: 1970, 2029: 1970}),
+        date(2029, 12, 1),
+        quarter_amounts={2028: 1970, 2029: 1970},
+    )
+    assert [coverage.years[y].qc_count for y in (2028, 2029)] == [1, 1]
 
 
 # --- Properties on drawn careers -----------------------------------------
