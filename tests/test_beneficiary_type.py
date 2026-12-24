@@ -245,6 +245,31 @@ def test_deductions_refuse_everyone():
     assert {p.status for p in people.values()} == {"refused"}
 
 
+def test_a_deduction_from_nothing_refuses_everyone_too():
+    """Sam gets nothing beside Di, so the row shows a reason and no amount."""
+    records = _di_and_kit(1980)
+    sam = g.Beneficiary("Sam", g.Role.SPOUSE_CHILD_IN_CARE, birth_year=1982)
+    kit = records["di"].beneficiaries[0]
+    records["di"] = g.HouseholdRecord("Di", records["di"].state, (kit, sam))
+    outcome = g.evaluate_family(
+        "invented",
+        1,
+        lambda: g.household_benefits_after_deductions(
+            records,
+            payment_month=JUNE,
+            params=PARAMS,
+            deductions={
+                "Sam": g.BenefitDeduction(g.DeductionReason.NO_CHILD_IN_CARE)
+            },
+            households={},
+        ),
+    )
+    rows = outcome.benefits.records["di"].beneficiaries
+    assert not any(r.deduction or r.reserved_work_deduction for r in rows)
+    people = _types(records, outcome=outcome)
+    assert [p.reason for p in people.values()] == ["deductions_applied"] * 3
+
+
 def test_deductions_are_named_before_a_late_disability():
     records = _di_and_kit(1950)
     records["al"] = g.HouseholdRecord(
