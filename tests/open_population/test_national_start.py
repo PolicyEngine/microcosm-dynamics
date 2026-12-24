@@ -767,7 +767,9 @@ def test_a_changed_origin_is_not_reproduced(ten, younger):
     wrong = [
         origin.iloc[::-1].reset_index(drop=True),
         origin.iloc[1:].reset_index(drop=True),
+        origin.assign(household=origin["household"] + 1),
         origin.assign(person_number=origin["person_number"] + 1),
+        origin.assign(weight=origin["weight"] + 1),
         origin.assign(person_id=origin["person_id"] + 1),
         origin.assign(person_id=origin["person_id"].mask(origin.index == 0)),
         origin.assign(
