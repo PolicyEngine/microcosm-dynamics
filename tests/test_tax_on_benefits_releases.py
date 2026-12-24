@@ -325,6 +325,20 @@ def test_tolerance_grows_with_the_largest_liability():
     )
 
 
+def test_either_release_can_set_the_tolerance():
+    (small,) = drawn_outcomes(1).values()
+    small = replace(small, values=dict.fromkeys(c.VALUE_NAMES, Decimal(3)))
+    # Four float32 steps are 1/32 of a dollar at 70,000 dollars.
+    moved = small.values | {
+        "current.income_tax": Decimal(70_000),
+        "pe_us.taxable_ss_magi": Decimal("3.03"),
+    }
+    large = replace(small, values=moved)
+    for old, new in ((small, large), (large, small)):
+        rows = c.compare({"unit-0": old}, {"unit-0": new})
+        assert list(changed(rows)) == ["current.income_tax"]
+
+
 GOOD = {
     "version": "2.238.5",
     "core_version": "3.40.0",
