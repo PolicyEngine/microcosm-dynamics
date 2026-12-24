@@ -129,6 +129,12 @@ def test_unpaid_role_gives_no_type():
     assert bea.mint8_code == "retired_worker_only"
 
 
+def test_an_excess_below_a_dollar_sets_the_type():
+    bea = _types(_al_and_bea("999.8"))["Bea"]
+    assert bea.auxiliary_amount == F(1, 5)
+    assert bea.beneficiary_type == "spouse"
+
+
 def test_dead_worker_is_nobody():
     records = {
         "dan": g.HouseholdRecord(
