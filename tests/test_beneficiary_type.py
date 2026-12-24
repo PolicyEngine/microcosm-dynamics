@@ -519,6 +519,14 @@ def test_records_must_be_the_ones_behind_the_result():
         },
         "role": {**records, "al": g.HouseholdRecord("Al", retired, (kit,))},
         "people": {**records, "al": g.HouseholdRecord("Al", retired)},
+        "the second record": {
+            **records,
+            "bea": g.HouseholdRecord("Bea", _retired(600, 901, 1956)),
+        },
+        "a record too many": {
+            **records,
+            "di": g.HouseholdRecord("Di", _disabled(700, 1050)),
+        },
     }
     for case in changed.values():
         with pytest.raises(BeneficiaryTypeError) as caught:
