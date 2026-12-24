@@ -823,6 +823,33 @@ def test_unlisted_base_comes_after_input_errors_and_other_refusals():
     )
 
 
+@pytest.mark.parametrize(
+    ("pay", "aime"),
+    [
+        (0, 0),
+        (1_500, 4),  # 1,500 x 63,795.13 / 54,099.99 = 1,768.81; / 420 = 4.21
+        (250_000, None),  # above the last listed base, so refused
+    ],
+)
+def test_a_missing_index_is_an_input_error_whatever_the_pay(pay, aime):
+    # 2019 comes before the indexing year 2022, so its pay needs the index
+    # of 2019. The bases stop at 2018, so 2019 has no listed base either.
+    complete = ssa_params(wage_base={1951: 3_600, 2018: 128_400})
+    params = ssa_params(
+        nawi={k: v for k, v in complete.nawi.items() if k != 2019},
+        wage_base=complete.wage_base,
+    )
+    history = {year: 0 for year in range(1951, 2031)} | {2019: pay}
+    with pytest.raises(InvalidFamilyInput, match="AIME parameter"):
+        late_pay(0, history=history, params=params)
+    if aime is None:
+        with pytest.raises(r.RecomputationConfigurationUnsupported):
+            late_pay(0, history=history, params=complete)
+    else:
+        result = late_pay(0, history=history, params=complete)
+        assert result.aime == aime
+
+
 def test_unlisted_base_keeps_the_row_and_its_weight():
     rows = [
         r.evaluate_recomputation("known", 2, lambda: late_pay(100_000)),
@@ -836,7 +863,7 @@ def test_unlisted_base_keeps_the_row_and_its_weight():
 
 
 def test_a_base_holds_between_two_listed_years():
-    # Only the years after 2020 are unlisted: 2019 keeps the base of 2018,
+    # Only the years after 2020 are unlisted: 2019 keeps the base of 1951,
     # so pay of 5,000 counts as 1,000. 0 + 1,000 + 3,000 = 4,000; / 420 = 9.
     capped = ssa_params(wage_base={1951: 1000, 2020: 3000})
     result = annual(history={2018: 0, 2019: 5000, 2020: 5000}, params=capped)

@@ -69,7 +69,11 @@ which it changes. After the last listed year the base is unknown, but it is
 never below the last listed one: the new base is the old base "or, if
 larger," an indexed amount (42 U.S.C. 430(b)). So pay in such a year up to
 the last listed base counts in full. Higher pay is refused instead of being
-capped at an old base.
+capped at an old base. An old list looks the same as a base that stayed
+constant, so a caller who forgot the newer years gets this refusal only for
+pay above the last listed base. A base left out between two listed years
+can't be seen at all. A wage index that is needed and missing stays an input
+error, whatever the pay.
 """
 
 from __future__ import annotations
