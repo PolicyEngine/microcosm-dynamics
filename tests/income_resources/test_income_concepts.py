@@ -450,6 +450,18 @@ def test_refused_people(change):
         add_up_income(change(couple()), "money_income")
 
 
+@pytest.mark.parametrize("name", TEN)
+def test_only_earnings_and_asset_income_can_be_a_loss(name):
+    people = couple()
+    people.loc[1, name] = -1.0
+    if name in ("earnings", "asset_income"):
+        result = add_up_income(people, "money_income")
+        assert result[f"counted_{name}"].tolist() == [people[name].sum()] * 2
+    else:
+        with pytest.raises(ValueError, match=name):
+            add_up_income(people, "money_income")
+
+
 def test_imports_nothing_barred():
     barred = {
         name
