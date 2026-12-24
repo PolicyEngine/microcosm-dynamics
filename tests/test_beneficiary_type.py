@@ -564,6 +564,21 @@ def test_records_must_be_the_ones_behind_the_result():
         _types({"al": al.state, "bea": bea}, outcome=outcome)
 
 
+def test_an_own_benefit_that_no_record_declares_stops_the_call():
+    """Otherwise Bea's own 1,000 would count as nothing."""
+    own = g.OwnBenefit(OLD_AGE, F(1000), birth_year=1956)
+    bea = g.Beneficiary(
+        "Bea", g.Role.SPOUSE, own_benefit=own, own_benefit_first=True
+    )
+    state = _retired(2000, 3500)
+    outcome = _outcome({"al": g.HouseholdRecord("Al", state, (bea,))})
+    bare = g.Beneficiary("Bea", g.Role.SPOUSE)
+    with pytest.raises(BeneficiaryTypeError, match="own benefit"):
+        _types(
+            {"al": g.HouseholdRecord("Al", state, (bare,))}, outcome=outcome
+        )
+
+
 def test_one_worker_on_two_records_stops_the_call():
     """Otherwise Al's own 2,000 would vanish behind Bea's record."""
     records = _al_and_bea()
