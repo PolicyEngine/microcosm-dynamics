@@ -1,0 +1,716 @@
+"""Check that every beneficiary gets one type a month, on invented families.
+
+The worked cases declare each record directly, for June 2024 unless they say
+otherwise. The properties draw 200 households that cover every role and every
+status. An older mapping, ``group_breakdowns.common.benefit_type``, gives an
+independent answer from the amounts that the payment rules return.
+"""
+
+from __future__ import annotations
+
+from fractions import Fraction as F
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from populace_dynamics import beneficiary_type as bt
+from populace_dynamics.beneficiary_type import (
+    MINT8_CODES,
+    BeneficiaryTypeError,
+    count_types,
+    household_types,
+    payment_type,
+    type_table,
+)
+from populace_dynamics.estimates.group_breakdown import (
+    BENEFIT_TYPE_DIMENSION,
+)
+from populace_dynamics.group_breakdowns.common import benefit_type
+from populace_dynamics.track_b import gross_benefits as g
+from tests.track_b_gross_benefit_support import ssa_params
+
+PARAMS = ssa_params()
+JUNE = g.YearMonth(2024, 6)
+OLD_AGE, DISABILITY = g.OwnBenefitKind.OLD_AGE, g.OwnBenefitKind.DISABILITY
+
+
+def _retired(pia, maximum, born=None, **fields):
+    return g.RecordState(
+        g.FamilyKind.RETIREMENT,
+        F(pia),
+        F(maximum),
+        worker=g.OwnBenefit(OLD_AGE, F(pia), birth_year=born),
+        worker_birth_year=born,
+        **fields,
+    )
+
+
+def _disabled(pia, maximum, born=None):
+    return g.RecordState(
+        g.FamilyKind.DISABILITY, F(pia), F(maximum), worker_birth_year=born
+    )
+
+
+def _dead(pia, maximum, **fields):
+    return g.RecordState(
+        g.FamilyKind.SURVIVOR,
+        F(pia),
+        F(maximum),
+        widow_drc_savings_clause=False,
+        **fields,
+    )
+
+
+def _outcome(records, month=JUNE):
+    return g.evaluate_family(
+        "invented",
+        1,
+        lambda: g.household_benefits(
+            records, payment_month=month, params=PARAMS
+        ),
+    )
+
+
+def _types(records, month=JUNE, outcome=None):
+    outcome = _outcome(records, month) if outcome is None else outcome
+    people = household_types(
+        records, outcome, payment_month=month, params=PARAMS
+    )
+    return {person.person_id: person for person in people}
+
+
+def _al_and_bea(own="600", maximum=3500, extra=()):
+    own = g.OwnBenefit(OLD_AGE, F(own), birth_year=1956)
+    bea = g.Beneficiary(
+        "Bea",
+        g.Role.SPOUSE,
+        own_benefit=own,
+        own_benefit_first=True,
+        birth_year=1956,
+    )
+    return {
+        "al": g.HouseholdRecord(
+            "Al", _retired(2000, maximum, 1955), (bea, *extra)
+        ),
+        "bea": g.HouseholdRecord(
+            "Bea", _retired(own.pia, own.pia * F(3, 2), 1956)
+        ),
+    }
+
+
+# ---- cases worked by hand -------------------------------------------------
+
+
+def test_dual_spouse_is_spousal():
+    people = _types(_al_and_bea())
+    assert list(people) == ["Al", "Bea"]
+    al, bea = people["Al"], people["Bea"]
+    assert (al.beneficiary_type, al.mint8_code) == (
+        "retired_worker",
+        "retired_worker_only",
+    )
+    assert (al.own_amount, al.auxiliary_amount) == (F(2000), F(0))
+    assert (bea.status, bea.beneficiary_type, bea.mint8_code) == (
+        "typed",
+        "spouse",
+        "spousal",
+    )
+    assert (bea.own_amount, bea.auxiliary_amount) == (F(600), F(400))
+    assert bea.own_record_here and bea.reason is None
+
+
+def test_unpaid_role_gives_no_type():
+    bea = _types(_al_and_bea("1000"))["Bea"]
+    assert bea.auxiliary_amount == 0
+    assert bea.beneficiary_type == "retired_worker"
+    assert bea.mint8_code == "retired_worker_only"
+
+
+def test_dead_worker_is_nobody():
+    records = {
+        "dan": g.HouseholdRecord(
+            "Dan",
+            _dead(1000, 1500),
+            (
+                g.Beneficiary("Mia", g.Role.MOTHER_FATHER),
+                g.Beneficiary("Kit", g.Role.CHILD),
+                g.Beneficiary("Lou", g.Role.CHILD),
+            ),
+        )
+    }
+    people = _types(records)
+    assert {k: v.mint8_code for k, v in people.items()} == {
+        "Kit": "unclassified:child",
+        "Lou": "unclassified:child",
+        "Mia": "widower",
+    }
+    assert {v.auxiliary_amount for v in people.values()} == {F(500)}
+    assert people["Mia"].beneficiary_type == "mother_father"
+
+
+def test_refused_household_keeps_everyone():
+    records = _al_and_bea()
+    kit = g.Beneficiary("Kit", g.Role.CHILD)
+    records = {
+        "al": g.HouseholdRecord("Al", records["al"].state, (kit,)),
+        "bea": g.HouseholdRecord("Bea", records["bea"].state, (kit,)),
+    }
+    people = _types(records)
+    assert list(people) == ["Al", "Bea", "Kit"]
+    for person in people.values():
+        assert person.status == "refused"
+        assert person.reason == "combined_family_maximum"
+        assert person.mint8_code == "unclassified:combined_family_maximum"
+        assert person.beneficiary_type is None
+        assert person.own_amount is person.auxiliary_amount is None
+    assert [p.own_record_here for p in people.values()] == [True, True, False]
+
+
+def test_disability_ends_at_full_retirement_age():
+    records = {"di": g.HouseholdRecord("Di", _disabled(1500, 2250, 1956))}
+    march = _types(records, g.YearMonth(2023, 3))["Di"]
+    assert (march.status, march.mint8_code) == (
+        "typed",
+        "disabled_worker_only",
+    )
+    april = _types(records, g.YearMonth(2023, 4))["Di"]
+    assert (april.status, april.reason) == (
+        "refused",
+        "disability_past_full_retirement_age",
+    )
+
+
+def _di_and_kit(born, maximum=800):
+    kit = g.Beneficiary("Kit", g.Role.CHILD)
+    return {
+        "di": g.HouseholdRecord("Di", _disabled(800, maximum, born), (kit,))
+    }
+
+
+def test_unpaid_child_is_counted():
+    people = _types(_di_and_kit(1980))
+    assert people["Di"].beneficiary_type == "disabled_worker"
+    kit = people["Kit"]
+    assert (kit.status, kit.reason) == ("unpaid", "nothing_paid")
+    assert kit.beneficiary_type is kit.mint8_code is None
+    assert kit.own_amount == kit.auxiliary_amount == 0
+
+
+def test_late_disability_refuses_the_family():
+    people = _types(_di_and_kit(1950))
+    assert {p.reason for p in people.values()} == {
+        "disability_past_full_retirement_age"
+    }
+    assert {p.status for p in people.values()} == {"refused"}
+    # The right record would have paid the child.
+    retired = {
+        "di": g.HouseholdRecord(
+            "Di",
+            _retired(800, 1200, 1950),
+            (g.Beneficiary("Kit", g.Role.CHILD),),
+        )
+    }
+    assert _types(retired)["Kit"].auxiliary_amount == F(400)
+
+
+def test_deductions_refuse_everyone():
+    records = {
+        "al": g.HouseholdRecord(
+            "Al",
+            _retired(2000, 3000, 1955),
+            (
+                g.Beneficiary("Bea", g.Role.SPOUSE, birth_year=1955),
+                g.Beneficiary("Kit", g.Role.CHILD),
+            ),
+        )
+    }
+    outcome = g.evaluate_family(
+        "invented",
+        1,
+        lambda: g.household_benefits_after_deductions(
+            records,
+            payment_month=JUNE,
+            params=PARAMS,
+            deductions={},
+            households={},
+            worker_deductions={"Bea": F(100), "Kit": F(100)},
+        ),
+    )
+    family = outcome.benefits.records["al"]
+    assert family.worker_benefit == F(2000)
+    assert {r.auxiliary_payable for r in family.beneficiaries} == {F(400)}
+    people = _types(records, outcome=outcome)
+    assert [p.reason for p in people.values()] == ["deductions_applied"] * 3
+    assert {p.status for p in people.values()} == {"refused"}
+
+
+# ---- smaller rules --------------------------------------------------------
+
+
+def _late_row(own_pia):
+    """Bea's disability benefit stands only on her row, past her age."""
+    own = g.OwnBenefit(DISABILITY, F(own_pia), birth_year=1950)
+    bea = g.Beneficiary(
+        "Bea", g.Role.SPOUSE, own_benefit=own, own_benefit_first=True
+    )
+    kit = g.Beneficiary("Kit", g.Role.CHILD)
+    return {
+        "al": g.HouseholdRecord("Al", _retired(2000, 4000, 1950), (bea, kit))
+    }
+
+
+def test_late_disability_on_a_row_refuses_only_that_person_if_it_types():
+    people = _types(_late_row(1200))
+    assert people["Bea"].reason == "disability_past_full_retirement_age"
+    assert people["Al"].status == people["Kit"].status == "typed"
+    assert not people["Bea"].own_record_here
+    paid = _types(_late_row(600))["Bea"]
+    assert (paid.status, paid.beneficiary_type) == ("typed", "spouse")
+
+
+def test_a_birth_year_on_another_record_counts():
+    """Di's own record has no birth year; her row on Al's record has one."""
+    own = g.OwnBenefit(DISABILITY, F(700))
+    records = {
+        "al": g.HouseholdRecord(
+            "Al",
+            _retired(1000, 1800, 1950),
+            (
+                g.Beneficiary(
+                    "Di",
+                    g.Role.SPOUSE,
+                    own_benefit=own,
+                    own_benefit_first=True,
+                    birth_year=1950,
+                ),
+            ),
+        ),
+        "di": g.HouseholdRecord("Di", _disabled(700, 1050)),
+    }
+    people = _types(records)
+    assert people["Di"].reason == "disability_past_full_retirement_age"
+    assert people["Al"].status == "typed"
+    alone = {"di": records["di"]}
+    assert _types(alone)["Di"].beneficiary_type == "disabled_worker"
+
+
+def test_unclaimed_worker_is_unpaid():
+    state = g.RecordState(
+        g.FamilyKind.RETIREMENT,
+        F(2000),
+        F(3500),
+        conditions={g.RecordCondition.WORKER_NOT_ENTITLED},
+        worker_birth_year=1958,
+    )
+    dee = g.Beneficiary(
+        "Dee",
+        g.Role.DIVORCED_SPOUSE,
+        birth_year=1955,
+        child_in_care=False,
+        first_entitlement_child_in_care=False,
+    )
+    people = _types({"al": g.HouseholdRecord("Al", state, (dee,))})
+    assert (people["Al"].status, people["Al"].reason) == (
+        "unpaid",
+        "nothing_paid",
+    )
+    assert people["Al"].own_record_here
+    assert people["Dee"].mint8_code == "spousal"
+
+
+def _widow_family(role, **fields):
+    return {
+        "dan": g.HouseholdRecord(
+            "Dan",
+            _dead(1000, 1800, insured_at_death=g.InsuredAtDeath.FULLY),
+            (
+                g.Beneficiary("Win", role, **fields),
+                g.Beneficiary("Kit", g.Role.CHILD),
+            ),
+        )
+    }
+
+
+def test_a_role_outside_the_table_refuses_that_person(monkeypatch):
+    records = _widow_family(
+        g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE, child_in_care=False
+    )
+    people = _types(records)
+    assert (people["Win"].status, people["Win"].reason) == (
+        "refused",
+        "role_without_type",
+    )
+    assert people["Win"].mint8_code == "unclassified:role_without_type"
+    assert people["Win"].auxiliary_amount is None
+    assert people["Kit"].status == "typed"
+    codes = {k: v for k, v in MINT8_CODES.items() if k != "child"}
+    monkeypatch.setattr(bt, "MINT8_CODES", codes)
+    assert _types(records)["Kit"].reason == "role_without_type"
+
+
+def test_payment_type_puts_a_paid_role_first():
+    spouse = g.Role.SPOUSE
+    assert payment_type(OLD_AGE, F(600), spouse, F(400)) == "spouse"
+    assert payment_type(OLD_AGE, F(600), spouse, F(0)) == "retired_worker"
+    assert payment_type(DISABILITY, F(1), None, F(0)) == "disabled_worker"
+    assert payment_type(None, F(0), spouse, F(0)) is None
+    assert payment_type(None, F(0), None, F(0)) is None
+    for bad in (
+        ("old_age", F(1), None, F(0)),
+        (OLD_AGE, F(1), "spouse", F(0)),
+        (None, F(1), None, F(0)),
+        (None, F(0), None, F(1)),
+        (OLD_AGE, F(-1), None, F(0)),
+        (OLD_AGE, float("nan"), None, F(0)),
+    ):
+        with pytest.raises(BeneficiaryTypeError):
+            payment_type(*bad)
+
+
+def test_codes_are_the_tables_own():
+    published = {
+        code
+        for category in BENEFIT_TYPE_DIMENSION.categories
+        for code in category.codes
+    }
+    own = {c for c in MINT8_CODES.values() if ":" not in c}
+    assert own == {
+        "retired_worker_only",
+        "disabled_worker_only",
+        "spousal",
+        "widower",
+    }
+    assert own <= published
+    roles = {role.value for role in g.Role}
+    assert roles - set(MINT8_CODES) == {"disabled_surviving_divorced_spouse"}
+
+
+# ---- calls that stop ------------------------------------------------------
+
+
+def test_records_must_be_the_ones_behind_the_result():
+    records = _al_and_bea()
+    outcome = _outcome(records)
+    al, bea = records["al"], records["bea"]
+    spouse = al.beneficiaries[0]
+    kit = g.Beneficiary("Bea", g.Role.CHILD)
+    retired = _retired(2000, 3500, 1955)
+    changed = {
+        "ids": {"al": al},
+        "kind": {
+            **records,
+            "al": g.HouseholdRecord("Al", _disabled(2000, 3500), (spouse,)),
+        },
+        "pia": {
+            **records,
+            "al": g.HouseholdRecord("Al", _retired(1999, 3500), (spouse,)),
+        },
+        "maximum": {
+            **records,
+            "al": g.HouseholdRecord("Al", _retired(2000, 3499), (spouse,)),
+        },
+        "role": {**records, "al": g.HouseholdRecord("Al", retired, (kit,))},
+        "people": {**records, "al": g.HouseholdRecord("Al", retired)},
+    }
+    for case in changed.values():
+        with pytest.raises(BeneficiaryTypeError) as caught:
+            _types(case, outcome=outcome)
+        assert "Al" not in str(caught.value) and "Bea" not in str(caught.value)
+    with pytest.raises(BeneficiaryTypeError, match="month"):
+        _types(records, g.YearMonth(2024, 7), outcome)
+    with pytest.raises(BeneficiaryTypeError):
+        _types({"al": al.state, "bea": bea}, outcome=outcome)
+
+
+def test_only_household_outcomes_are_read():
+    records = _al_and_bea()
+    family = g.evaluate_family(
+        "invented",
+        1,
+        lambda: g.family_benefits(
+            records["bea"].state, (), payment_month=JUNE, params=PARAMS
+        ),
+    )
+    for bad in (None, "refused", _outcome(records).benefits, family):
+        with pytest.raises(BeneficiaryTypeError):
+            _types(records, outcome=bad or object())
+    altered = _outcome(records)
+    object.__setattr__(altered, "weight", F(2))
+    with pytest.raises(Exception, match="(?i)alter|seal|chang|differ"):
+        _types(records, outcome=altered)
+
+
+def test_table_keeps_everyone_with_their_weight():
+    people = [*_types(_al_and_bea()).values()]
+    people += _types(_di_and_kit(1980)).values()
+    weights = {"Al": 2, "Bea": F(3), "Di": 4.0, "Kit": 5}
+    table = type_table(people, weights)
+    assert table["person_id"].tolist() == ["Al", "Bea", "Di", "Kit"]
+    assert table["weight"].tolist() == [2.0, 3.0, 4.0, 5.0]
+    assert table["own_amount"].dtype == np.float64
+    assert table["auxiliary_amount"].tolist() == [0.0, 400.0, 0.0, 0.0]
+    counts = count_types(table)
+    assert counts["people"].sum() == 4
+    assert counts["weight"].sum() == 14
+    unpaid = counts.loc[counts["status"].eq("unpaid")]
+    assert unpaid["reason"].tolist() == ["nothing_paid"]
+    assert unpaid["beneficiary_type"].isna().all()
+    for bad in (
+        {**weights, "Zed": 1},
+        {"Al": 1},
+        {**weights, "Al": -1},
+        {**weights, "Al": float("inf")},
+        {**weights, "Al": float("nan")},
+        {**weights, "Al": True},
+        {**weights, "Al": "1"},
+    ):
+        with pytest.raises(BeneficiaryTypeError) as caught:
+            type_table(people, bad)
+        assert "Al" not in str(caught.value)
+        assert "Zed" not in str(caught.value)
+    with pytest.raises(BeneficiaryTypeError, match="twice"):
+        type_table([*people, people[0]], weights)
+    empty = type_table([], {})
+    assert empty.empty and count_types(empty).empty
+
+
+# ---- properties and the independent comparison ----------------------------
+
+
+def _money(rng, low, high):
+    return F(int(rng.integers(low * 10, high * 10)), 10)
+
+
+def _living_member(rng, name, role, records):
+    """Draw one auxiliary on a living worker's record."""
+    if role is g.Role.CHILD:
+        return g.Beneficiary(name, role)
+    born = int(rng.integers(1950, 1960))
+    fields = {"birth_year": born}
+    if role is g.Role.DIVORCED_SPOUSE:
+        fields |= {
+            "child_in_care": False,
+            "first_entitlement_child_in_care": False,
+        }
+    if rng.random() < 0.5:
+        kind = OLD_AGE if rng.random() < 0.8 else DISABILITY
+        own = g.OwnBenefit(kind, _money(rng, 200, 1500), birth_year=born)
+        fields |= {"own_benefit": own}
+        if role is not g.Role.SPOUSE_CHILD_IN_CARE:
+            fields |= {"own_benefit_first": True}
+        if rng.random() < 0.6:
+            state = (_retired if kind is OLD_AGE else _disabled)(
+                own.pia, own.pia * F(3, 2), born
+            )
+            records[f"own {name}"] = g.HouseholdRecord(name, state)
+    return g.Beneficiary(name, role, **fields)
+
+
+def _survivor(rng, name, role):
+    born = int(rng.integers(1945, 1955))
+    fields = {}
+    if role in (g.Role.WIDOW, g.Role.SURVIVING_DIVORCED_SPOUSE):
+        fields = {"birth_year": born, "child_in_care": False}
+        if rng.random() < 0.5:
+            fields["own_benefit"] = g.OwnBenefit(
+                OLD_AGE, _money(rng, 200, 3000), birth_year=born
+            )
+    elif role in (
+        g.Role.DISABLED_WIDOW,
+        g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE,
+    ):
+        fields = {"child_in_care": False}
+    return g.Beneficiary(name, role, **fields)
+
+
+LIVING = (
+    g.Role.SPOUSE,
+    g.Role.SPOUSE_CHILD_IN_CARE,
+    g.Role.DIVORCED_SPOUSE,
+    g.Role.CHILD,
+)
+SURVIVING = tuple(role for role in g.Role if role not in LIVING) + (
+    g.Role.CHILD,
+)
+
+
+def _household(rng):
+    records = {}
+    pia = _money(rng, 400, 3000)
+    maximum = F(int(pia * 10 * F(int(rng.integers(100, 189)), 100)), 10)
+    size = int(rng.integers(0, 4))
+    if rng.random() < 0.6:
+        born = int(rng.integers(1945, 1962))
+        retired = rng.random() < 0.6
+        state = (_retired if retired else _disabled)(pia, maximum, born)
+        roles = [LIVING[int(i)] for i in rng.integers(0, 4, size)]
+        members = tuple(
+            _living_member(rng, f"M{i}", role, records)
+            for i, role in enumerate(roles)
+        )
+        records["main"] = g.HouseholdRecord("W", state, members)
+        if g.Role.CHILD in roles and rng.random() < 0.3:
+            child = members[roles.index(g.Role.CHILD)]
+            records["other"] = g.HouseholdRecord(
+                "X", _retired(900, 1350, 1955), (child,)
+            )
+        return records
+    roles = [SURVIVING[int(i)] for i in rng.integers(0, 7, max(size, 1))]
+    state = _dead(pia, maximum, insured_at_death=g.InsuredAtDeath.FULLY)
+    records["main"] = g.HouseholdRecord(
+        "W",
+        state,
+        tuple(_survivor(rng, f"M{i}", r) for i, r in enumerate(roles)),
+    )
+    return records
+
+
+@pytest.fixture(scope="module")
+def drawn():
+    rng = np.random.default_rng(20261224)
+    households = []
+    for _ in range(200):
+        records = _household(rng)
+        outcome = _outcome(records)
+        households.append((records, outcome, _types(records, outcome=outcome)))
+    return households
+
+
+def test_drawn_households_cover_every_role_and_status(drawn):
+    roles = {
+        member.role
+        for records, _, _ in drawn
+        for record in records.values()
+        for member in record.beneficiaries
+    }
+    assert roles == set(g.Role)
+    people = [p for _, _, types in drawn for p in types.values()]
+    assert {p.status for p in people} == {"typed", "unpaid", "refused"}
+    typed = {p.beneficiary_type for p in people} - {None}
+    assert typed == set(MINT8_CODES)
+    assert len({p.reason for p in people if p.status == "refused"}) >= 3
+
+
+def test_everybody_appears_once_and_counts_add_up(drawn):
+    rng = np.random.default_rng(5)
+    for records, _, types in drawn:
+        expected = {
+            record.worker_id
+            for record in records.values()
+            if record.state.kind is not g.FamilyKind.SURVIVOR
+        } | {
+            member.beneficiary_id
+            for record in records.values()
+            for member in record.beneficiaries
+        }
+        assert list(types) == sorted(expected)
+        weights = {name: int(rng.integers(0, 1000)) for name in types}
+        table = type_table(types.values(), weights)
+        counts = count_types(table)
+        assert counts["people"].sum() == len(expected)
+        assert counts["weight"].sum() == sum(weights.values())
+
+
+def test_amounts_add_up_to_the_records(drawn):
+    compared = 0
+    for _, outcome, types in drawn:
+        if any(person.status == "refused" for person in types.values()):
+            continue
+        compared += 1
+        paid = sum(
+            person.auxiliary_amount
+            + (person.own_amount if person.own_record_here else 0)
+            for person in types.values()
+        )
+        assert paid == outcome.benefits.record_total
+    assert compared > 50
+
+
+def _components(records, outcome):
+    """Read each person's amounts from the result, in the older names."""
+    names = {
+        "spouse": "spouse",
+        "spouse_child_in_care": "spouse",
+        "divorced_spouse": "spouse",
+        "widow": "aged_widow",
+        "surviving_divorced_spouse": "aged_widow",
+        "disabled_widow": "disabled_widow",
+    }
+    kinds = {OLD_AGE: "retired_worker", DISABILITY: "disabled_worker"}
+    found, left_out = {}, set()
+    for record_id, family in outcome.benefits.records.items():
+        record = records[record_id]
+        if family.worker_benefit is not None:
+            name = (
+                "retired_worker"
+                if family.kind is g.FamilyKind.RETIREMENT
+                else "disabled_worker"
+            )
+            found.setdefault(record.worker_id, {})[name] = {
+                "base": float(family.worker_benefit)
+            }
+        elif family.kind is not g.FamilyKind.SURVIVOR:
+            found.setdefault(record.worker_id, {})
+        declared = {m.beneficiary_id: m for m in record.beneficiaries}
+        for row in family.beneficiaries:
+            person = found.setdefault(row.beneficiary_id, {})
+            if row.role.value not in names:
+                left_out.add(row.beneficiary_id)
+                continue
+            person[names[row.role.value]] = {
+                "base": float(row.auxiliary_payable)
+            }
+            if row.own_benefit is not None:
+                own = declared[row.beneficiary_id].own_benefit
+                person[kinds[own.kind]] = {"base": float(row.own_benefit)}
+    return {k: v for k, v in found.items() if k not in left_out}
+
+
+def test_codes_agree_with_the_older_mapping(drawn):
+    records = _al_and_bea()
+    outcome = _outcome(records)
+    assert _components(records, outcome)["Bea"] == {
+        "retired_worker": {"base": 600.0},
+        "spouse": {"base": 400.0},
+    }
+    compared = set()
+    for records, outcome, types in [
+        (records, outcome, _types(records)),
+        *drawn,
+    ]:
+        if not outcome.supported:
+            continue
+        for name, components in _components(records, outcome).items():
+            if types[name].status == "refused":
+                continue
+            assert benefit_type(components) == types[name].mint8_code
+            compared.add(types[name].mint8_code)
+    assert compared == {
+        "retired_worker_only",
+        "disabled_worker_only",
+        "spousal",
+        "widower",
+        None,
+    } or compared == {
+        "retired_worker_only",
+        "disabled_worker_only",
+        "spousal",
+        "widower",
+    }
+
+
+def test_the_table_has_plain_columns():
+    table = type_table(_types(_al_and_bea()).values(), {"Al": 1, "Bea": 1})
+    assert list(table) == [
+        "person_id",
+        "status",
+        "beneficiary_type",
+        "mint8_code",
+        "reason",
+        "own_amount",
+        "auxiliary_amount",
+        "own_record_here",
+        "weight",
+    ]
+    assert isinstance(table, pd.DataFrame)
