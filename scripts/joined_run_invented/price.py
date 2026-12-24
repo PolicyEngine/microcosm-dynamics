@@ -47,6 +47,8 @@ START = month(2025, 1)
 #: Ages in months. A child counts until 18 and as in care until 16, 42 U.S.C.
 #: 402(d)(1) and (s)(1); widows from 60, 402(e)(1); retirement from 62.
 AGE_3, AGE_16, AGE_18, AGE_60, AGE_62 = (12 * n for n in (3, 16, 18, 60, 62))
+#: No credit for waiting is earned from 70 on, 402(w)(2)(A).
+AGE_70 = 12 * 70
 #: The month for which POMS RS 00615.712 protects a survivor.
 MAY_1978 = month(1978, 5)
 #: 416(d): how long a divorced spouse has to have been married.
@@ -283,6 +285,18 @@ def record_kind(worker: Person, now: int) -> FamilyKind | None:
     return None
 
 
+def credits_at(worker: Person, now: int) -> int:
+    """The months of waiting that a living worker's benefit is raised for.
+
+    42 U.S.C. 402(w)(3): those from before January of this year, and all of
+    them from the month of turning 70 on.
+    """
+    if worker.retire is None or now - worker.born >= AGE_70:
+        return worker.late
+    january = now - now % 12
+    return max(0, worker.late - max(0, worker.retire - january))
+
+
 def record_at(
     worker: Person,
     basis: Basis,
@@ -290,7 +304,10 @@ def record_at(
     law: SSAParameters,
     increases: Mapping[int, object],
 ) -> tuple[RecordState, object]:
-    """The month's record, and a dead worker's amount with credits, if any."""
+    """The month's record, and a dead worker's amount with credits, if any.
+
+    A widow or widower gets all credits at once, 42 U.S.C. 402(e)(2)(C).
+    """
     kind, birth_year = record_kind(worker, now), worker.born // 12
     first_dib = worker.disable and year_month(worker.disable)
     facts = {
@@ -305,7 +322,7 @@ def record_at(
     }
     if kind is FamilyKind.RETIREMENT:
         facts["worker_reduction_months"] = worker.early
-        facts["worker_delayed_credit_months"] = worker.late
+        facts["worker_delayed_credit_months"] = credits_at(worker, now)
     elif kind is FamilyKind.DISABILITY:
         facts["aime"] = basis.aime
     else:
@@ -688,6 +705,8 @@ def small_child_year(people: Mapping[int, Person], worker: Person) -> int:
     who lived together then. So one month is enough, and the month in which a
     child dies or a marriage ends counts too. 0 if there's no such year.
     """
+    if worker.disable is None:
+        return 0
     award = worker.disable // 12
     elapsed = elapsed_years(worker.born // 12, disability_year=award)
     for now in range(12 * 1951, 12 * award) if elapsed // 5 < 3 else ():
@@ -741,13 +760,6 @@ def case_of(
     check_reach(people, lives, law, increases, first, last)
     begun = [p for p in people.values() if p.begun(last)]
     bases = {p.id: basis for p in begun if (basis := first_amount(p, law))}
-    for w in bases:
-        year = people[w].disable and small_child_year(people, people[w])
-        need(
-            not year,
-            f"careers: person {w} had no pay in {year} and perhaps a child"
-            " under 3 at home, section 215(b)(2)(A)",
-        )
     return Case(people, bases, law, increases)
 
 
@@ -761,9 +773,18 @@ def price(
     """Every family's benefits for each month from ``first`` to ``last``.
 
     A later ``first`` changes no row: all months from ``START`` on are priced,
-    because 42 U.S.C. 403(a)(5) can carry an amount into the next month.
+    because 42 U.S.C. 403(a)(5) can carry an amount into the next month. Of
+    the families that ``cover.not_covered`` names it stops only for a small
+    child's year without pay. It can pay the others wrongly.
     """
     case, guards = case_of(lives, law, increases, first, last), new_guards()
+    for w in case.bases:
+        year = small_child_year(case.people, case.people[w])
+        need(
+            not year,
+            f"careers: person {w} had no pay in {year} and perhaps a child"
+            " under 3 at home, section 215(b)(2)(A)",
+        )
     paid, outcomes, records, calls, given = [], [], [], Counter(), {}
     clock, first_100, cut, doubt = perf_counter(), 0.0, {}, set()
     for now, places, open_ in follow(case, last):

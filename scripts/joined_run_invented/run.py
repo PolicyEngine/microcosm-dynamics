@@ -15,9 +15,11 @@ from joined_run_invented import checks  # noqa: E402
 from joined_run_invented.book import (  # noqa: E402
     HEADING,
     Lives,
-    family_of,
+    family_numbers,
     month,
+    month_text,
 )
+from joined_run_invented.cover import REASONS, not_covered  # noqa: E402
 from joined_run_invented.dates import event_dates  # noqa: E402
 from joined_run_invented.families import (  # noqa: E402
     changed_law,
@@ -30,6 +32,21 @@ from joined_run_invented.price import START, Priced, price  # noqa: E402
 MOST_SECONDS, MOST_BYTES = 180, 2e9
 FIRST, LAST = START, month(2034, 12)
 LAWS = {"today": todays_law, "changed": changed_law, "again": todays_law}
+
+
+def stop_if_not_covered(
+    lives: Lives, first: int = FIRST, last: int = LAST
+) -> None:
+    """Stops, and names the families of the five kinds of ``not_covered``."""
+    laws = [law() for law in dict.fromkeys(LAWS.values())]
+    found = not_covered(lives, laws, increases(), first, last)
+    if len(found):
+        lines = (
+            f"family {row.family}, {month_text(row.month)}, person"
+            f" {row.person_id}: {REASONS[row.reason]}"
+            for row in found.itertuples()
+        )
+        raise SystemExit("\n".join(["This program can't price", *lines]))
 
 
 def three_runs(
@@ -62,16 +79,22 @@ def yearly_dollars(
 ) -> pd.DataFrame:
     """By family, law and role, with every family and year of the window.
 
-    A family without any known amount has one line, for the role "all".
+    A family has the lowest number of its members. One without any known
+    amount has one line, for the role "all".
     """
     lines, years = [], range(first // 12, last // 12 + 1)
+    families = family_numbers(lives)
     for one in priced.values():
-        same = family_of(one.paid["person_id"]) == family_of(one.paid["group"])
-        assert same.all(), "a row's person and group are of two families"
-    for family in sorted(set(family_of(lives.people["person_id"]))):
+        people, groups = (
+            one.paid[name].map(families) for name in ("person_id", "group")
+        )
+        assert (
+            people == groups
+        ).all(), "a row's person and group are of two families"
+    for family in sorted(set(families.values())):
         for law in ("changed", "today"):
             paid = priced[law].paid
-            paid = paid[family_of(paid["group"]) == family]
+            paid = paid[paid["group"].map(families) == family]
             of = {year: paid[paid["month"] // 12 == year] for year in years}
             for role in sorted(set(paid["role"]) - {"refused"}) or ["all"]:
                 cells = [cell(of[year], role) for year in years]
@@ -97,6 +120,7 @@ def main(last: int = LAST) -> None:
     clock = perf_counter()
     print(HEADING, end="\n\n")
     lives = invented_lives()
+    stop_if_not_covered(lives, last=last)
     priced = three_runs(lives, last=last)
     for name, law in LAWS.items():
         given = lives, law(), increases(), FIRST, last
