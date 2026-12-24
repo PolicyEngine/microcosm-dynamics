@@ -277,6 +277,15 @@ def test_wage_path_misses_published_amounts(trustees):
     ) == ("wage_path_misses_published_amounts", (1982, 2025))
 
 
+@pytest.mark.parametrize("year", [1979, 2026])
+def test_the_check_covers_its_first_and_last_year(trustees, year):
+    path = _with(trustees, **{f"y{year - 2}": 200000})
+    assert _refusal(project_quarter_amounts, path, 2028) == (
+        "wage_path_misses_published_amounts",
+        (year,),
+    )
+
+
 @pytest.mark.parametrize("year", [1977, 2031])
 def test_amount_year_missing(trustees, year):
     amounts = project_quarter_amounts(trustees, 2030)
