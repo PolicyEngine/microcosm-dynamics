@@ -290,6 +290,11 @@ def test_extension_is_unrounded(table):
     for row, value in table.weighted_average[2022].items():
         expected = pytest.approx(value * ratio, rel=1e-12)
         assert moved.weighted_average[2050][row] == expected
+    for row, cells in table.matrix[2022].items():
+        assert set(moved.matrix[2050][row]) == set(cells)
+        for children, value in cells.items():
+            expected = pytest.approx(value * ratio, rel=1e-12)
+            assert moved.matrix[2050][row][children] == expected
     assert judge(family(1, year=2050), moved)["status"][0] == "poor"
 
 
