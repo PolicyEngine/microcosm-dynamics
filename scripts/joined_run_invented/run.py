@@ -65,6 +65,9 @@ def yearly_dollars(
     A family without any known amount has one line, for the role "all".
     """
     lines, years = [], range(first // 12, last // 12 + 1)
+    for one in priced.values():
+        same = family_of(one.paid["person_id"]) == family_of(one.paid["group"])
+        assert same.all(), "a row's person and group are of two families"
     for family in sorted(set(family_of(lives.people["person_id"]))):
         for law in ("changed", "today"):
             paid = priced[law].paid

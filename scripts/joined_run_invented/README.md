@@ -23,7 +23,7 @@ The agent worked from an earlier version of `facts.md`. The page here is the ame
 
 ## What the checks cover
 
-`checks.accounts` compares every row with the answer that the payment rules gave: record, person, month and amount, zeros included. A refused month has to have a reason and one row for each living member, on a record of theirs. It takes the roles from the same function that `price` uses, so it finds lost or changed rows, but no wrong rule about who gets what. For the eleven families the tests hold the months of every role, worked out by hand from `facts.md`.
+`checks.accounts` compares every row with the answer that the payment rules gave: record, person, month and amount, zeros included. A refused month has to have a reason in words and one row for each living member, on a record of theirs. It takes the roles from the same function that `price` uses, so it finds lost or changed rows, but no wrong rule about who gets what. For the eleven families the tests hold the months of every role, worked out by hand from `facts.md`.
 
 The number of calls in the output counts group months, paid or refused, whether the payment rules refused them or this program did. It leaves out the questions about who is entitled.
 
@@ -43,17 +43,17 @@ The number of calls in the output counts group months, paid or refused, whether 
 
 ## Books that it refuses
 
-It stops before it prices anything, and names what is wrong:
+It checks the tables that it gets, also if they were changed after the book was built. It stops before it prices anything, and names what is wrong:
 
-- **A child under 3 and a year without pay,** for a worker disabled before about 37. Section 215(b)(2)(A) can leave such a year out of the average if the two lived together, and the book doesn't say that.
+- **A child under 3 and a year without pay,** for a worker disabled before about 37. Section 215(b)(2)(A) can leave such a year out of the average if the two lived together, and the book doesn't say that. The child can be the worker's or, during a marriage, the spouse's. One month of the year is enough, also the one in which the child dies or the marriage ends. This covers the records that it prices in the months asked for, so not a worker who isn't insured or whose award comes later.
 - **Pay above the made-up ceiling** of a billion dollars a year.
 - **A spouse or parent whose number is another family's.** The family is the number without its last digit.
-- **A marriage that ended before 18,** of somebody with a parent in the book. Whether a child's benefit can start after it depends on what came before (section 202(d)(1)).
+- **A marriage that ended before 18,** of somebody with a parent in the book. Whether a child's benefit can start after it depends on what came before (section 202(d)(1)). It refuses all these books, also where the parent's record could never have paid.
 - **Awards from 62 on or before 18, and claims outside 62 to 70.**
 - **Inputs that are too short:** careers, wage index, increases or the book itself. The increases start in 1983, so nobody can have become eligible before that year.
 - **Lives that contradict themselves,** such as two marriages at once or pay after a death.
 
-A family can also be refused month by month. The payment rules do that, for example for a child of two paid workers. The program does it for one reason of its own, described last below.
+A family can also be refused month by month. The payment rules do that, for example for a child of two paid workers. The program does it in two cases. One is described last below. The other follows a refused December: if the family maximum cut the benefits in November, section 203(a)(5) can protect that total from the increase on, and the payment rules don't look back over a refused month. So all later months in which somebody's benefit could be higher for it are refused too.
 
 ## What it can't show
 
@@ -61,6 +61,6 @@ A family can also be refused month by month. The payment rules do that, for exam
 - Anything about real people: wages, lives and laws are invented.
 - A full retirement age above 67, or a change to survivors' full retirement ages.
 - Recovery from disability, the earnings test, short marriages, or a divorced spouse who is paid before the worker is.
-- Some moves from one former spouse's record to another's. The program picks the record of the latest marriage on which the person is entitled, and stays with it while that lasts. When the person's own benefit starts, or the role changes, it picks again. If an increase ends the entitlement and an earlier marriage's record would pay, it refuses the family, until the person marries again or no former spouse's record is left. If no earlier one would pay, it looks for a record again, month by month.
+- Some moves from one former spouse's record to another's. The program picks the record of the latest marriage on which the person is entitled, and stays with it while that lasts. When the role changes, it picks again. The person's own claim leads to another record only if it ends the benefit that is being paid. If an increase ends the entitlement and an earlier marriage's record would pay, it refuses the family, until the person marries again or no former spouse's record is left. If no earlier one would pay, it looks for a record again, month by month.
 
 Nothing here enters the model. A component that faces a gate enters only after it passes.

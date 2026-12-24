@@ -65,8 +65,8 @@ def accounts(priced: Priced, *given) -> None:
     refused = set(outcomes.loc[gone, keys].itertuples(index=False, name=None))
     calls = Counter(paid=len(outcomes) - len(refused), refused=len(refused))
     assert priced.calls == calls, "paid or refused months got lost"
-    reason = outcomes["reason"].ne("")
-    assert (reason == gone).all(), "a refusal has no reason, or a payment has"
+    text = [isinstance(r, str) and r.strip() != "" for r in outcomes["reason"]]
+    assert text == list(gone), "a refusal has no reason, or a payment has"
     assert (
         paid["dollars"].isna() == paid["role"].eq("refused")
     ).all(), "an amount is missing, or a refused month has one"
@@ -89,7 +89,7 @@ def accounts(priced: Priced, *given) -> None:
         assert got == rows, f"{where} has the rows {got}, not {rows}"
         if key not in refused:
             got = sorted((w, p, dollars) for w, p, _, dollars in there)
-            right = amounts(priced.given[key])
+            right = amounts(priced.given[key][0])
             assert got == right, f"{where} pays {got}, not {right}"
     assert not found, f"rows of no group: {found}"
 
@@ -109,21 +109,19 @@ def same_result(one: Priced, other: Priced) -> None:
         assert same, f"{name}: the same law gave two results"
 
 
-def older_groups_match(lives: Lives, today: Priced, changed: Priced) -> None:
+def older_groups_match(lives: Lives, today: Priced, changed: Priced) -> int:
     """Nobody born before 1965 is touched, unless a later birth is with them.
 
-    Who is with whom is settled for each month over both laws: everybody who
-    is priced together under one law or the other.
+    Who is with whom is settled for each month over both laws, by everybody
+    on each record, also in a refused month. Returns how many rows it compared.
     """
     born = lives.people.set_index("person_id")["birth_month"]
     later = set(born.index[born >= 12 * 1965])
-    links = pd.concat([today.paid, changed.paid])
-    touched = set()
-    for now, rows in links.groupby("month"):
-        members = {}
-        ids = rows[["group", "worker_id", "person_id"]]
-        for group, *there in ids.itertuples(index=False):
-            members.setdefault(group, {group}).update(there)
+    months, touched = {}, set()
+    for given in (today.given, changed.given):
+        for (now, group), (_, there) in given.items():
+            months.setdefault(now, {}).setdefault(group, set()).update(there)
+    for now, members in months.items():
         for groups in linked(members):
             people = set().union(*(members[g] for g in groups))
             touched |= {(now, p) for p in people if people & later}
@@ -133,8 +131,8 @@ def older_groups_match(lives: Lives, today: Priced, changed: Priced) -> None:
         return paid[~pairs.isin(touched)].reset_index(drop=True)
 
     left, right = older(today.paid), older(changed.paid)
-    assert len(left), "no group to compare"
     assert left.equals(right), "a group without a later birth has changed"
+    return len(left)
 
 
 def conversion_year(lives: Lives, dates: pd.DataFrame, year: int) -> None:
