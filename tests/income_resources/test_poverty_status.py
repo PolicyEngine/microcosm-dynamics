@@ -76,6 +76,7 @@ def test_couple_poor_on_annuitized_assets_only(table):
 
 def test_income_at_the_line_is_not_poor(table):
     at = judge(three_people(), table)
+    assert at["income"].tolist() == [14973, 14973, 30000]
     assert at["threshold"].tolist()[:2] == [14973, 14973]
     assert at["status"].tolist() == ["not_poor"] * 3
     assert at["family_size"].tolist() == [2, 2, 1]
