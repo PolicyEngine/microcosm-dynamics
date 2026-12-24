@@ -524,7 +524,10 @@ def test_results_are_read_only():
 
 @pytest.mark.parametrize(
     "amount",
-    [None, -1, -0.01, True, np.True_, float("nan"), float("inf"), "100"],
+    [
+        *(None, -1, -0.01, Fraction(-1, 2), True, np.True_),
+        *(float("nan"), float("inf"), "100"),
+    ],
 )
 @pytest.mark.parametrize("place", range(3))
 def test_bad_amounts(place, amount):
