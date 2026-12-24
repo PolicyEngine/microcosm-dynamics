@@ -145,11 +145,11 @@ class CareerYear:
             )
 
     @property
-    def pay(self) -> Fraction:
-        """Wages plus self-employment income, 0 for an UNKNOWN year."""
-        return (self.wages or Fraction(0)) + (
-            self.self_employment_income or Fraction(0)
-        )
+    def pay(self) -> Fraction | None:
+        """Wages plus self-employment income, None for an UNKNOWN year."""
+        if self.origin is YearOrigin.UNKNOWN:
+            return None
+        return self.wages + self.self_employment_income
 
 
 def zero_years(

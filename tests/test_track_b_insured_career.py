@@ -537,6 +537,12 @@ def test_bad_amounts(place, amount):
         CareerYear(2000, REPORTED, *amounts)
 
 
+def test_the_pay_of_an_unknown_year_is_unknown():
+    assert _row(2000, 700, 500).pay == 1200
+    assert _row(2000).pay == 0
+    assert _unknown(2000).pay is None
+
+
 def test_bad_rows():
     for amounts in ({"wages": 0}, {"unresolved_pay": 5}):
         with pytest.raises(ValueError):
