@@ -304,6 +304,13 @@ def test_the_single_code_of_2021_for_no_answer():
         assert plan(state, "head", slot) == ("none", pd.NA, "none")
 
 
+@pytest.mark.parametrize("wave", WAVES[1:])
+def test_from_2015_code_zero_everywhere_means_no_wife(wave):
+    state = one(wave, wife=False)
+    assert person(state, "wife") == ("no", "no_such_adult")
+    assert plan(state, "wife", "job")[0] == "no_such_adult"
+
+
 # --- each rule ---------------------------------------------------------------
 
 
