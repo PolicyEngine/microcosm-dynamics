@@ -27,7 +27,10 @@ def rounded(found, name, digits, scale=1):
 
 
 def test_pile_kept(found):
-    assert rounded(found, "pile_kept_2021", 3) == [0.936, 0.944]
+    # Awards cancel: 14.1/17.2 over 13.8/15.9 for women is 0.94451.
+    women = found.by_sex["female"].pile_kept_2021
+    assert women == Fraction(141, 172) / Fraction(138, 159)
+    assert rounded(found, "pile_kept_2021", 3) == [0.936, 0.945]
     assert rounded(found, "pile_kept_2003", 3) == [0.784, 0.741]
     assert rounded(found, "pile_kept_2003_by_months", 3) == [0.852, 0.831]
 
@@ -62,9 +65,9 @@ def test_revisions(found):
         revisions = found.by_sex[sex].revisions
         assert list(revisions) == list(range(1998, 2023))
     men, women = (found.by_sex[sex].revisions for sex in SEXES)
-    # Men, 2022: conversions fall from 14.5 to 13.3 percent, and awards
-    # rise from 1,580 to 1,729 thousand: 67 to 69 from 110.6 to 145.236.
-    assert men[2022].share_points == Fraction(12, 10)
+    # Men, 2022: claims at 67 to 69 rise from 7.0 to 8.4 percent of awards,
+    # which rise from 1,580 to 1,729 thousand: from 110.6 to 145.236.
+    assert men[2022].share_points == Fraction(14, 10)
     assert men[2022].thousands == Fraction(34636, 1000)
     # Women, 2020: only the number of awards changed, by one thousand.
     assert women[2020].share_points == 0
