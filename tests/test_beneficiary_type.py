@@ -520,6 +520,8 @@ def test_a_role_outside_the_table_comes_last(monkeypatch):
     # Bea is a spouse in name only: Al's record pays her nothing.
     unpaid = _types(_al_and_bea("1000"))["Bea"]
     assert unpaid.beneficiary_type == "retired_worker"
+    # Paid as a spouse, she isn't a retired worker instead.
+    assert _types(_al_and_bea())["Bea"].reason == "role_without_type"
 
 
 def test_payment_type_puts_a_paid_role_first():
