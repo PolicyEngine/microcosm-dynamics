@@ -1,0 +1,954 @@
+{
+ "part": 2,
+ "title": "Claims and first benefits",
+ "module": "tests/known_answers/test_claims.py",
+ "status_words": {
+  "pass": "today's code should give the answer",
+  "fail": "today's code gives another answer: mark the test as an expected failure with the fault's number",
+  "waits": "nothing can take the check yet, or another check shows the same: skip it with the reason"
+ },
+ "shared": {
+  "start": "31 December 2026",
+  "first_projected_year": 2027,
+  "people": "single, alive to the end and fully insured unless a case says otherwise; nobody arrives or leaves",
+  "births_on_2_january": "the age is the same in all twelve months: calendar year minus birth year",
+  "claim_month": "the first month of entitlement",
+  "claim_shares_percent": {
+   "ages": [62, 63, 64, 65, 66, 67, 68, 69, 70],
+   "male": [25, 15, 10, 10, 10, 15, 5, 2, 8],
+   "female": [40, 10, 10, 5, 5, 20, 5, 2, 3]
+  },
+  "claim_shares_hold": "in every year",
+  "tables_for_amounts": {
+   "wage_index": {"1977": 9779.44, "1978 and later": 58676.64},
+   "taxable_maximum": 155100,
+   "bend_points": [1080, 6510],
+   "increases_percent_by_december": {
+    "2027": 3.0,
+    "2028": 2.0,
+    "2029": 2.5,
+    "2030": 1.0,
+    "2031": 3.0,
+    "2032": 2.0,
+    "2033": 2.5,
+    "2034": 2.0,
+    "2035": 1.0
+   },
+   "increases_before_2027": 0
+  },
+  "increases_note": "put 0 for every year before 2027, not only for 2026: some people became eligible in 2020, 2022 and 2024",
+  "rounding": "PIA and each increase down to a dime, the monthly benefit down to a dollar",
+  "tolerance_rule": "exact binomial bands that share one miss in 10,000 runs over the case's numbers"
+ },
+ "cases": [
+  {
+   "id": "2.1",
+   "name": "three_ages_at_the_start",
+   "title": "Three ages at the start",
+   "people": {
+    "groups": [
+     {"name": "A", "count": 10000, "sex": "male", "born": "2 January 1965", "claimed": false, "disabled": false},
+     {"name": "A", "count": 10000, "sex": "female", "born": "2 January 1965", "claimed": false, "disabled": false},
+     {"name": "B", "count": 10000, "sex": "male", "born": "2 January 1963", "claimed": false, "disabled": false},
+     {"name": "B", "count": 10000, "sex": "female", "born": "2 January 1963", "claimed": false, "disabled": false},
+     {"name": "C", "count": 10000, "sex": "male", "born": "2 January 1960", "claimed": false, "disabled": false},
+     {"name": "C", "count": 10000, "sex": "female", "born": "2 January 1960", "claimed": false, "disabled": false}
+    ]
+   },
+   "tables": {"claim_shares": "the two tables of shared"},
+   "expected": {
+    "years": [2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035],
+    "new_claims": {
+     "A": {
+      "born": 1965,
+      "male": [2500, 1500, 1000, 1000, 1000, 1500, 500, 200, 800],
+      "female": [4000, 1000, 1000, 500, 500, 2000, 500, 200, 300],
+      "male_bands": [
+       [2298, 2706],
+       [1334, 1671],
+       [862, 1144],
+       [862, 1144],
+       [862, 1144],
+       [1334, 1671],
+       [401, 606],
+       [138, 269],
+       [675, 931]
+      ],
+      "female_bands": [
+       [3770, 4231],
+       [862, 1144],
+       [862, 1144],
+       [401, 606],
+       [401, 606],
+       [1814, 2190],
+       [401, 606],
+       [138, 269],
+       [223, 384]
+      ]
+     },
+     "B": {
+      "born": 1963,
+      "male": [1666.7, 1666.7, 1666.7, 2500, 833.3, 333.3, 1333.3, 0, 0],
+      "female": [2000, 1000, 1000, 4000, 1000, 400, 600, 0, 0],
+      "male_bands": [[1494, 1844], [1494, 1844], [1494, 1844], [2298, 2706], [706, 966], [252, 421], [1176, 1496], [0, 0], [0, 0]],
+      "female_bands": [[1814, 2190], [862, 1144], [862, 1144], [3770, 4231], [862, 1144], [311, 495], [491, 715], [0, 0], [0, 0]]
+     },
+     "C": {
+      "born": 1960,
+      "male": [5000, 1666.7, 666.7, 2666.7, 0, 0, 0, 0, 0],
+      "female": [6666.7, 1666.7, 666.7, 1000, 0, 0, 0, 0, 0],
+      "male_bands": [[4765, 5235], [1494, 1844], [552, 787], [2460, 2876], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]],
+      "female_bands": [[6444, 6887], [1494, 1844], [552, 787], [862, 1144], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]
+     }
+    },
+    "each_column_adds_up_to": 10000,
+    "claims_twice": 0
+   },
+   "tolerance": {"bands": "the smallest and largest count allowed", "comparisons": 40},
+   "size": {"use": 10000, "divide_by": 1},
+   "checks": [
+    {
+     "id": "2.1a",
+     "step": 2,
+     "compares": "group A, both sexes, all years",
+     "feed": "closed run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the plan is drawn from ages that are all ahead"
+    },
+    {
+     "id": "2.1b",
+     "step": 2,
+     "compares": "groups B and C, both sexes, all years",
+     "feed": "closed run",
+     "today": "fail",
+     "fault": [1],
+     "new": [],
+     "because": "a plan that is already past becomes a claim this year",
+     "gives_today": {"new_claims_2027": {"B": {"male": 5000, "female": 6000}, "C": {"male": 8500, "female": 9000}}}
+    }
+   ],
+   "wrong_models": [
+    {
+     "mistake": "the whole table for people who are past part of it",
+     "gives": {"B_men_2027": 5000, "C_men_2027": 8500}
+    }
+   ],
+   "misses": "everything about months; the first group's table used for another year, since the tables never change",
+   "why": "The chance of claiming at an age is its share divided by the sum of the shares still ahead: 100 for A, 60 (men) and 50 (women) for B, 30 for C.",
+   "law": ["42 USC 402(a)(2)"]
+  },
+  {
+   "id": "2.2",
+   "name": "the_first_year_is_a_year_like_any_other",
+   "title": "The first year is a year like any other",
+   "people": {
+    "groups": [
+     {
+      "born": "2 January 1957",
+      "count": 10000,
+      "sex": "male",
+      "already_claimed": 9200,
+      "claim_year": "birth year + claim age, by the men's table"
+     },
+     {
+      "born": "2 January 1958",
+      "count": 10000,
+      "sex": "male",
+      "already_claimed": 9000,
+      "claim_year": "birth year + claim age, by the men's table"
+     },
+     {
+      "born": "2 January 1959",
+      "count": 10000,
+      "sex": "male",
+      "already_claimed": 8500,
+      "claim_year": "birth year + claim age, by the men's table"
+     },
+     {
+      "born": "2 January 1960",
+      "count": 10000,
+      "sex": "male",
+      "already_claimed": 7000,
+      "claim_year": "birth year + claim age, by the men's table"
+     },
+     {
+      "born": "2 January 1961",
+      "count": 10000,
+      "sex": "male",
+      "already_claimed": 6000,
+      "claim_year": "birth year + claim age, by the men's table"
+     },
+     {
+      "born": "2 January 1962",
+      "count": 10000,
+      "sex": "male",
+      "already_claimed": 5000,
+      "claim_year": "birth year + claim age, by the men's table"
+     },
+     {
+      "born": "2 January 1963",
+      "count": 10000,
+      "sex": "male",
+      "already_claimed": 4000,
+      "claim_year": "birth year + claim age, by the men's table"
+     },
+     {
+      "born": "2 January 1964",
+      "count": 10000,
+      "sex": "male",
+      "already_claimed": 2500,
+      "claim_year": "birth year + claim age, by the men's table"
+     },
+     {
+      "born": "2 January 1965",
+      "count": 10000,
+      "sex": "male",
+      "already_claimed": 0,
+      "claim_year": "birth year + claim age, by the men's table"
+     },
+     {
+      "born": "2 January 1966",
+      "count": 10000,
+      "sex": "male",
+      "already_claimed": 0,
+      "claim_year": "birth year + claim age, by the men's table"
+     },
+     {
+      "born": "2 January 1967",
+      "count": 10000,
+      "sex": "male",
+      "already_claimed": 0,
+      "claim_year": "birth year + claim age, by the men's table"
+     },
+     {
+      "born": "2 January 1968",
+      "count": 10000,
+      "sex": "male",
+      "already_claimed": 0,
+      "claim_year": "birth year + claim age, by the men's table"
+     }
+    ]
+   },
+   "tables": {"claim_shares": "the men's table of shared"},
+   "expected": {
+    "new_claims_each_year_2027_to_2030": 10000,
+    "by_age": {"62": 2500, "63": 1500, "64": 1000, "65": 1000, "66": 1000, "67": 1500, "68": 500, "69": 200, "70": 800},
+    "claimed_before_keep_their_claim_year": 51200
+   },
+   "tolerance": {
+    "new_claims": {"2027": 385, "2028": 403, "2029": 416, "2030": 426},
+    "by_age": "4.7 standard errors, variance U p (1 - p): U the unclaimed at the start, p their chance from the start of claiming at that age",
+    "at_70_in_2027": 0
+   },
+   "size": {"use": 10000, "divide_by": 1},
+   "checks": [
+    {
+     "id": "2.2a",
+     "step": 2,
+     "compares": "new claims by year and by age",
+     "feed": "closed run, claimed and claim_year from the start",
+     "today": "fail",
+     "fault": [1],
+     "new": [],
+     "because": "19,920 expected claims in 2027 and 6,710 in 2028",
+     "gives_today": {"new_claims": {"2027": 19920, "2028": 6710}}
+    },
+    {
+     "id": "2.2b",
+     "step": 2,
+     "compares": "the 51,200 keep their claim year and never claim again",
+     "feed": "closed run, claimed and claim_year from the start",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the claiming step leaves claimed people alone",
+     "note": "fault 8 is the starting stock that comes without claimed; 6.1 and 6.8 have it"
+    }
+   ],
+   "wrong_models": [
+    {
+     "mistake": "a first year that makes up for all earlier ages",
+     "gives": {"new_claims_2027": 19920, "new_claims_2028": 6710}
+    }
+   ],
+   "misses": "claims given to the wrong people of one age",
+   "why": "Of each birth year the table's share claims at each age, before or after the start, and every calendar year sees one birth year at each age.",
+   "law": []
+  },
+  {
+   "id": "2.3",
+   "name": "claim_month_and_factor",
+   "title": "The claim month and the factor",
+   "people": {
+    "columns": ["id", "born", "full_age_reached_in", "claims_in", "months_before_or_after", "factor_at_the_claim", "later_factor_and_first_month"],
+    "rows": [
+     [1, "1965-01-02", "2032-01", "2027-01", -60, "7/10", null],
+     [2, "1965-01-01", "2031-12", "2027-01", -59, "169/240", null],
+     [3, "1965-01-15", "2032-01", "2027-02", -59, "169/240", null],
+     [4, "1965-02-01", "2032-01", "2027-02", -59, "169/240", null],
+     [5, "1965-02-02", "2032-02", "2027-02", -60, "7/10", null],
+     [6, "1965-06-15", "2032-06", "2028-06", -48, "3/4", null],
+     [7, "1965-06-15", "2032-06", "2029-06", -36, "4/5", null],
+     [8, "1965-06-15", "2032-06", "2032-01", -5, "35/36", null],
+     [9, "1965-06-15", "2032-06", "2032-06", 0, "1", null],
+     [10, "1960-01-01", "2026-10", "2027-01", 3, "51/50", null],
+     [11, "1960-01-02", "2027-01", "2027-01", 0, "1", null],
+     [12, "1960-01-02", "2027-01", "2027-07", 6, "1", ["26/25", "2028-01"]],
+     [13, "1960-01-02", "2027-01", "2028-07", 18, "27/25", ["28/25", "2029-01"]],
+     [14, "1960-01-02", "2027-01", "2030-01", 36, "31/25", null],
+     [15, "1960-01-02", "2027-01", "2030-06", 36, "31/25", null],
+     [16, "1959-03-10", "2026-01", "2028-01", 24, "29/25", null],
+     [17, "1959-03-10", "2026-01", "2027-07", 18, "27/25", ["28/25", "2028-01"]],
+     [18, "1958-05-15", "2025-01", "2028-05", 40, "19/15", null],
+     [19, "1959-05-15", "2026-03", "2029-02", 35, "92/75", ["37/30", "2029-05"]],
+     [20, "1959-05-15", "2026-03", "2029-05", 38, "94/75", null]
+    ]
+   },
+   "expected": {
+    "factor_at_the_claim": {
+     "1": "7/10",
+     "2": "169/240",
+     "3": "169/240",
+     "4": "169/240",
+     "5": "7/10",
+     "6": "3/4",
+     "7": "4/5",
+     "8": "35/36",
+     "9": "1",
+     "10": "51/50",
+     "11": "1",
+     "12": "1",
+     "13": "27/25",
+     "14": "31/25",
+     "15": "31/25",
+     "16": "29/25",
+     "17": "27/25",
+     "18": "19/15",
+     "19": "92/75",
+     "20": "94/75"
+    },
+    "later": {"12": ["26/25", "2028-01"], "13": ["28/25", "2029-01"], "17": ["28/25", "2028-01"], "19": ["37/30", "2029-05"]}
+   },
+   "tolerance": {"factor": 1e-06},
+   "checks": [
+    {
+     "id": "2.3a",
+     "step": 1,
+     "compares": "the factor at the claim, all twenty, with the months handed in",
+     "feed": "function: claiming.benefit_factor(full age in months + months_before_or_after, birth year, parameters); for 12, 13, 17 and 19 the months paid at the claim are 0, 12, 12 and 34",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the function counts months; the full age of a birth on 1 January is the year before's"
+    },
+    {
+     "id": "2.3b",
+     "step": 1,
+     "compares": "the factor at the claim from the claim year, numbers 1, 5, 6, 7, 9, 11, 12, 13, 14, 15, 18, 20",
+     "feed": "yearly reader",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "whole years give the same",
+     "only": [1, 5, 6, 7, 9, 11, 12, 13, 14, 15, 18, 20]
+    },
+    {
+     "id": "2.3c",
+     "step": 1,
+     "compares": "the factor at the claim, numbers 2, 3, 4, 8, 10, 16, 17 and 19",
+     "feed": "yearly reader",
+     "today": "fail",
+     "fault": [6],
+     "new": [],
+     "because": "it takes 12 x (claim year - birth year) months; the repair brings the claim month, and the test then hands it in",
+     "only": [2, 3, 4, 8, 10, 16, 17, 19],
+     "gives_today": {"2": 0.7, "3": 0.7, "4": 0.7, "8": 1, "10": 1, "16": 1.173, "17": 1.093, "19": 1.253}
+    },
+    {
+     "id": "2.3d",
+     "step": null,
+     "compares": "the later factor of 12, 13, 17 and 19, from its month",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": ["credits-not-held-to-january"],
+     "because": "no claim month and no later step",
+     "only": [12, 13, 17, 19]
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "whole years instead of months", "gives": {"3": 0.7, "8": 1}},
+    {"mistake": "a cap of 36 months of credits for everybody", "gives": {"18": "31/25", "20": "31/25"}}
+   ],
+   "misses": "a wrong PIA under a right factor; months withheld by the earnings test (6.2 has them)",
+   "why": "Before full age the benefit falls by 5/9 of 1 percent for each of the first 36 months and by 5/12 beyond; after it rises by 2/3 of 1 percent a month, never for a month from age 70 on. A credit earned in a calendar year is paid from the next January, and all of them at once in the month of the 70th birthday.",
+   "law": ["42 USC 402(a)(B), (q)(1), (q)(6), (q)(9), (w)(2), (w)(3), (w)(6)", "42 USC 416(l)", "20 CFR 404.2(c)(4), 404.313, 404.409"]
+  },
+  {
+   "id": "2.4",
+   "name": "first_amounts_by_hand",
+   "title": "First amounts by hand",
+   "people": {
+    "columns": ["id", "born", "pay_a_year", "years_with_pay", "claims_in", "months_before_or_after_full_age"],
+    "rows": [
+     ["D1", "1965-01-02", 48000, [1990, 2024], "2027-01", -60],
+     ["D2", "1965-01-02", 48000, [1990, 2024], "2029-01", -36],
+     ["D3", "1965-01-02", 48000, [1990, 2024], "2030-07", -18],
+     ["D4", "1965-01-02", 48000, [1990, 2024], "2032-01", 0],
+     ["D5", "1965-01-02", 48000, [1990, 2024], "2033-07", 18],
+     ["D6", "1965-01-02", 48000, [1990, 2024], "2035-01", 36],
+     ["L", "1965-01-02", 9600, [1990, 2024], "2027-01", -60],
+     ["H", "1965-01-02", 96000, [1990, 2024], "2027-01", -60],
+     ["S", "1965-01-02", 48000, [1990, 2009], "2027-01", -60]
+    ]
+   },
+   "expected": {
+    "average_and_pia": {
+     "D": {"average": 4000, "pia": 1906.4},
+     "L": {"average": 800, "pia": 720.0},
+     "H": {"average": 8000, "pia": 2933.1},
+     "S": {"average": 2285, "pia": 1357.6}
+    },
+    "pia_of_D_from_december_of": {
+     "2026": 1906.4,
+     "2027": 1963.5,
+     "2028": 2002.7,
+     "2029": 2052.7,
+     "2030": 2073.2,
+     "2031": 2135.3,
+     "2032": 2178.0,
+     "2033": 2232.4,
+     "2034": 2277.0,
+     "2035": 2299.7
+    },
+    "first_amounts": {
+     "columns": ["id", "pia_then", "factor", "product", "first_month", "in_december", "sum_for_the_claim_year", "sum_for_the_year_after"],
+     "rows": [
+      ["D1", 1906.4, 0.7, 1334.48, 1334, ["2027-12", 1374], 16048, 16515],
+      ["D2", 2002.7, 0.8, 1602.16, 1602, ["2029-12", 1642], 19264, 19720],
+      ["D3", 2052.7, 0.9, 1847.43, 1847, ["2030-12", 1865], 11100, 22436],
+      ["D4", 2135.3, 1, 2135.3, 2135, ["2032-12", 2178], 25663, 26190],
+      ["D5", 2178.0, 1.08, 2352.24, 2352, ["2033-12", 2410], 14170, 30050],
+      ["D6", 2277.0, 1.24, 2823.48, 2823, ["2035-12", 2851], 33904, null],
+      ["L", 720.0, 0.7, 504.0, 504, ["2027-12", 519], 6063, null],
+      ["H", 2933.1, 0.7, 2053.17, 2053, ["2027-12", 2114], 24697, null],
+      ["S", 1357.6, 0.7, 950.32, 950, ["2027-12", 978], 11428, null]
+     ]
+    },
+    "D5_from_january_2034": 2500
+   },
+   "tolerance": {"with_the_law's_rounding": 0, "without_rounding": "compare with product; D3's half year is then 11,103.03"},
+   "checks": [
+    {
+     "id": "2.4a",
+     "step": 1,
+     "compares": "averages, PIAs and D's path of increases",
+     "feed": "function: ss.statutory_aime.aime, ss.benefits.pia",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "average, formula and increases rest on the same rules"
+    },
+    {
+     "id": "2.4b",
+     "step": 1,
+     "compares": "the factor of D1, D2, D4, D5 and D6 at the claim",
+     "feed": "yearly reader",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "whole years before and after full age",
+     "only": ["D1", "D2", "D4", "D5", "D6"]
+    },
+    {
+     "id": "2.4c",
+     "step": 1,
+     "compares": "D3's factor",
+     "feed": "yearly reader",
+     "today": "fail",
+     "fault": [6],
+     "new": [],
+     "because": "0.8667, 65 in whole years: 1,779.00 a month",
+     "only": ["D3"],
+     "gives_today": {"D3": 0.8667}
+    },
+    {
+     "id": "2.4d",
+     "step": null,
+     "compares": "every first month, December, the sums, and D5 in January 2034",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": ["credits-not-held-to-january"],
+     "because": "a yearly reader has twelve equal months at January's PIA: D1 has 16,012.80"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "an average over the years worked", "gives": {"S_average": 4000}},
+    {"mistake": "twelve equal months", "gives": {"D1_2027": 16012.8}}
+   ],
+   "misses": "everything that a flat index hides (3.2, 3.5, 3.7 have growing wages)",
+   "why": "Elapsed years 1987 to 2026 are 40, less 5 are 35, 420 months. The PIA grows from the year of 62, claimed or not, cut to a dime each time; the benefit is cut to a dollar last.",
+   "law": ["42 USC 402(a), (q), (w)", "42 USC 415(a)(1), (b)(2), (g), (i)(2)(A)", "20 CFR 404.313, 404.410"]
+  },
+  {
+   "id": "2.5",
+   "name": "pay_in_the_claim_year",
+   "title": "Pay in the claim year",
+   "people": {
+    "columns": ["id", "born", "pay", "claims_in"],
+    "rows": [
+     ["E", "1960-01-02", "48,000 a year 1993 to 2026, 90,000 in 2027, then none", "2027-01"],
+     ["F", "1960-01-02", "48,000 a year 1992 to 2026, 30,000 in 2027, then none", "2027-01"]
+    ]
+   },
+   "expected": {
+    "E": {
+     "pia_2027": 1869.6,
+     "january_to_november_2027": 1869,
+     "december_2027": 1925,
+     "sum_2027": 22484,
+     "pia_from_january_2028": 1996.5,
+     "january_to_november_2028": 1996,
+     "december_2028": 2036,
+     "sum_2028": 23992
+    },
+    "F": {
+     "january_to_november_2027": 1906,
+     "december_2027": 1963,
+     "december_2028": 2002,
+     "sum_2027": 22929,
+     "sum_2028": 23595
+    }
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "2.5a",
+     "step": 1,
+     "compares": "E's and F's PIA with pay to 2026, then with 2027 from January 2028",
+     "feed": "function: track_b.recompute.recompute_sequence",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the monthly recomputation follows the law, by its description"
+    },
+    {
+     "id": "2.5b",
+     "step": 1,
+     "compares": "E's first award",
+     "feed": "function: estimates.career, estimates.ledgers",
+     "today": "fail",
+     "fault": [52],
+     "new": [],
+     "because": "pay of the claim year counts at once: 1,938",
+     "gives_today": {"E_2027": 1938}
+    },
+    {
+     "id": "2.5c",
+     "step": null,
+     "compares": "every month of 2027 and 2028 from one run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "nothing recomputes benefits in a run"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "pay in the claim year counted at once", "gives": {"E_2027": 1938}},
+    {"mistake": "pay after the claim never counted", "gives": {"E_january_2028": 1925}}
+   ],
+   "misses": "a gain between 0 and 1 dollar",
+   "why": "The years that count end before the year of the first month of entitlement; pay of 2027 counts from January 2028 with the old bend points and the increases since. E: 1,632,000/420 = 3,885, then 1,722,000/420 = 4,100. F's 30,000 is below each of the 35 years.",
+   "law": ["42 USC 403(f)(1)(B), 415(b)(2)(B)(ii)(I), 415(f)(2), 415(f)(4)"]
+  },
+  {
+   "id": "2.6",
+   "name": "stopped_and_started_again",
+   "title": "A run that is stopped and started again",
+   "people": {
+    "known": {
+     "columns": ["id", "born", "pay", "claims_in", "factor"],
+     "rows": [
+      ["R1", "1962-01-02", "48,000 a year 1990 to 2024", "2025-01", "3/4"],
+      ["R2", "1965-01-02", "the same", "2027-01", "7/10"],
+      ["R3", "1960-01-02", "the same", "2028-07", "27/25, then 28/25"],
+      ["R4", "1963-12-15", "the same", "2028-12", "13/15"],
+      ["R5", "1965-01-02", "the same", "2029-01", "4/5"],
+      ["R6", "1965-01-02", "the same", "2030-07", "9/10"],
+      ["R7", "1960-01-02", "48,000 a year 1993 to 2026, none in 2027, 90,000 in 2028", "2027-01", "1"]
+     ]
+    },
+    "group": "group A of 2.1, 10,000 men"
+   },
+   "events": {"one_piece": [2027, 2031], "two_pieces": [[2027, 2028], [2029, 2031]]},
+   "expected": {
+    "months": ["2027-01", "2027-12", "2028-07", "2028-12", "2029-01", "2029-12", "2030-12"],
+    "benefit": {
+     "R1": [1429, 1472, 1472, 1502, 1502, 1539, 1554],
+     "R2": [1334, 1374, 1374, 1401, 1401, 1436, 1451],
+     "R3": [null, null, 2120, 2162, 2243, 2299, 2321],
+     "R4": [null, null, null, 1735, 1735, 1779, 1796],
+     "R5": [null, null, null, null, 1602, 1642, 1658],
+     "R6": [null, null, null, null, null, null, 1865],
+     "R7": [1869, 1925, 1925, 1964, 2036, 2087, 2108]
+    },
+    "R6_july_to_november_2030": 1847,
+    "group_new_claims": {"2027": 2500, "2028": 1500, "2029": 1000, "2030": 1000, "2031": 1000},
+    "difference_between_the_two_ways": 0
+   },
+   "tolerance": {"known": 0, "group": "the bands of 2.1", "between_the_two_ways": 0},
+   "checks": [
+    {
+     "id": "2.6a",
+     "step": 2,
+     "compares": "the group: the same person claims in the same year in both",
+     "feed": "closed run twice, claim_age kept in the saved slice",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "a saved plan isn't drawn again"
+    },
+    {
+     "id": "2.6b",
+     "step": 2,
+     "compares": "the group without claim_age in the saved slice",
+     "feed": "closed run twice, claim_age dropped",
+     "today": "fail",
+     "fault": [1],
+     "new": [],
+     "because": "the restart draws again from the whole table"
+    },
+    {
+     "id": "2.6c",
+     "step": 2,
+     "compares": "ten thousand people of 60 with a death chance of 0.1 a year: the same people die in the same years in both",
+     "feed": "closed run twice",
+     "today": "fail",
+     "fault": [],
+     "new": ["restart-repeats-draws"],
+     "because": "the restart counts its periods from 1 again, so 2029 and 2030 get the random numbers of 2027 and 2028",
+     "note": "added after the two checks of the cases; the audit has no number for this fault"
+    },
+    {
+     "id": "2.6d",
+     "step": null,
+     "compares": "the seven known people, to the dollar",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": ["credits-not-held-to-january"],
+     "because": "no months, no credits held to January, no recomputation in a run"
+    }
+   ],
+   "wrong_models": [
+    {
+     "mistake": "credits or recomputation lost at the turn of the year",
+     "gives": {"R3_january_2029": 2162, "R7_january_2029": 1964}
+    }
+   ],
+   "misses": "a fault that both ways share: that's what the dollars are for",
+   "why": "The law knows no stop. In January 2029 R3 gets the credits of January to June 2028, R7 the recomputation for 2028's pay, and R5 the first month.",
+   "law": ["42 USC 402(w)(3), 415(f)(2)(D)"]
+  },
+  {
+   "id": "2.7",
+   "name": "births_spread_over_the_year",
+   "title": "Births spread over the year",
+   "people": {
+    "twelve": "born on the 15th of each month of 1965, 48,000 a year 1990 to 2024; each claims as soon as possible",
+    "group": "12,000 men, 1,000 born on the 15th of each month of 1965"
+   },
+   "tables": {
+    "claim_shares": "the men's table of shared",
+    "month_weights": {
+     "62": "0 for the birthday month, 1/11 for each of the next eleven",
+     "63_to_69": "1/12 for each month from the birthday month on",
+     "70": "the birthday month"
+    }
+   },
+   "expected": {
+    "twelve": {
+     "claims_2027": 11,
+     "claims_2028": 1,
+     "factor": "169/240",
+     "first_amount": 1342,
+     "amount_from_december_2027": 1382,
+     "months_paid_for_2027": 66,
+     "benefits_for_2027": 89012
+    },
+    "group_new_claims": {
+     "years": [2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035],
+     "claims": [1500, 2475, 1475, 1200, 1200, 1525, 1150, 405, 1070],
+     "bands": [
+      [1338, 1667],
+      [2276, 2678],
+      [1315, 1640],
+      [1054, 1351],
+      [1054, 1351],
+      [1362, 1693],
+      [1007, 1299],
+      [318, 498],
+      [931, 1214]
+     ]
+    },
+    "group_mean_factor": {
+     "ages": [62, 63, 64, 65, 66, 67, 68, 69, 70],
+     "factor": ["29/40", "371/480", "299/360", "323/360", "347/360", "311/300", "67/60", "359/300", "31/25"],
+     "off_by_at_most": [0.0011, 0.0015, 0.0025, 0.0025, 0.0025, 0.0025, 0.0043, 0.0067, 0]
+    },
+    "group_mean_factor_all": 0.900821
+   },
+   "tolerance": {"twelve": 0, "group": "the bands and off_by_at_most"},
+   "size": {"use": 12000, "divide_by": 1},
+   "checks": [
+    {
+     "id": "2.7a",
+     "step": null,
+     "compares": "the twelve",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "the engine has no months: all twelve would claim in 2027 at a factor of 0.7"
+    },
+    {
+     "id": "2.7b",
+     "step": null,
+     "compares": "the group by year and the mean factors",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "the same: 3,000, 1,800, 1,200 in the years of the birthdays"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "all claims in the year of the birthday", "gives": {"2027": 3000}},
+    {"mistake": "whole-year factors", "gives": {"62": 0.7, "63": 0.75}}
+   ],
+   "misses": "a pile of claims in the first month or at full age, which real people show",
+   "why": "Born on the 15th, he turns 62 on the 14th, so the next month is the first throughout which he is 62. Of birth month b and month of age k, the claim falls in the birthday's year if b + k is at most 12: 66 of 132 pairs at 62, 78 of 144 at 63 to 69.",
+   "law": ["42 USC 402(a), (q), (w)", "20 CFR 404.2(c)(4)"]
+  },
+  {
+   "id": "2.8",
+   "name": "who_may_not_claim",
+   "title": "Who may not claim",
+   "people": {
+    "columns": ["id", "born", "sex", "known", "copies"],
+    "rows": [
+     ["a", "1965-01-02", "male", "48,000 a year 2000 to 2008, 6,400 in 2009: 40 quarters of coverage", 10],
+     ["b", "1965-01-02", "male", "48,000 a year 2000 to 2008, 3,200 in 2009: 38 quarters", 10],
+     ["c", "1965-01-02", "male", "disability benefits since January 2020, 48,000 a year 1990 to 2018", 10],
+     ["d", "1962-01-02", "male", "in payment since January 2025, 48,000 a year 1990 to 2024", 10],
+     ["e", "1966-01-02", "male", "dies in 2027", 10],
+     ["f", "1967-01-02", "female", "48,000 a year 1992 to 2026", 10]
+    ]
+   },
+   "tables": {
+    "claim_shares": {"both": {"62": 100}},
+    "q": [{"sex": "male", "year": 2027, "ages": [60, 60], "q": 1}],
+    "q_elsewhere": 0,
+    "awards": 0,
+    "recoveries": 0
+   },
+   "expected": {
+    "new_claims": {"2027": {"a": 10}, "2028": {}, "2029": {"f": 10}, "after": {}},
+    "conversions": {"2032": {"c": 10}},
+    "never_claim": ["b", "e"],
+    "claim_year_of_d": 2025,
+    "amounts": {
+     "a": {"pia": 938.7, "january_2027": 657, "december_2027": 676, "sum_2027": 7903},
+     "c": {"january_2027": 1906, "december_2031": 2135, "january_2032": 2135, "factor": 1},
+     "d": {"january_2027": 1429, "december_2027": 1472},
+     "f": {"january_2029": 1334}
+    }
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "2.8a",
+     "step": 2,
+     "compares": "claims by year for a, c, d, e and f, and c's conversion",
+     "feed": "closed run, c with di_entitled, d with claimed",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "di_aware_claiming leaves disabled workers out, claimed people don't claim again, the dead are gone"
+    },
+    {
+     "id": "2.8b",
+     "step": 2,
+     "compares": "b never claims",
+     "feed": "closed run",
+     "today": "fail",
+     "fault": [],
+     "new": ["uninsured-claim"],
+     "because": "nobody asks who is insured, so ten more people claim in 2027"
+    },
+    {
+     "id": "2.8c",
+     "step": null,
+     "compares": "the amounts by month",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no monthly amounts in a run"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the uninsured claim", "gives": {"new_claims_2027": 20}},
+    {"mistake": "a disabled worker claims at 62", "gives": {"new_claims_2027": 20}}
+   ],
+   "misses": "somebody who becomes insured after 62",
+   "why": "b needs 40 quarters, one for each year from 1987 to 2026, and has 38 (a quarter costs 1,590 on the flat index). c had 32 years before the disability, a fifth but at most 5 drop out, 27 count.",
+   "law": ["42 USC 402(a), 413(d), 414(a), 415(a)(2)(B), 415(b)(2)(A)(ii), 415(i)(2)(A)(iii), 423(a)(1)"],
+   "corrected": ["2.8a: the page expects c to be counted as a claimant today. That holds for engine/claiming.py alone; the closed run uses cola_track_a.adapters.di_aware_claiming, which leaves disabled workers out (read, not run)"]
+  },
+  {
+   "id": "2.9",
+   "name": "arithmetic_on_the_published_row_peak_at_66",
+   "title": "The published row, with the claims at full age left at 66",
+   "people": {
+    "groups": [
+     {
+      "name": "A",
+      "count": 9990,
+      "sex": "each",
+      "born": "2 January 1965",
+      "disabled_at_the_start": {"male": 1260, "female": 1240}
+     },
+     {"name": "B", "count": 10000, "sex": "each", "born": "2 January 1963"},
+     {"name": "C", "count": 10000, "sex": "each", "born": "2 January 1960"}
+    ]
+   },
+   "tables": {
+    "row_2025_percent": {
+     "columns": ["sex", "62", "63", "64", "65", "66 before", "66 at", "66 after", "conversion", "67 to 69", "70 and over"],
+     "rows": [
+      ["male", 22.3, 6.5, 6.7, 12.3, 5.2, 13.2, 3.1, 12.6, 10.4, 7.6],
+      ["female", 23.8, 6.9, 7.3, 13.1, 4.9, 12.1, 2.7, 12.4, 9.7, 7.0]
+     ]
+    },
+    "use": "the 2025 row for every year; 67 to 69 as one class",
+    "q": 0
+   },
+   "expected": {
+    "new_claims": {
+     "A": {
+      "ages": ["62", "63", "64", "65", "66", "67 to 69", "70"],
+      "male": [2230, 650, 670, 1230, 2150, 1040, 760],
+      "male_bands": [[2043, 2420], [539, 767], [558, 788], [1082, 1383], [1965, 2338], [902, 1183], [641, 885]],
+      "female": [2380, 690, 730, 1310, 1970, 970, 700],
+      "female_bands": [[2189, 2574], [576, 810], [613, 853], [1158, 1467], [1791, 2153], [837, 1109], [585, 820]],
+      "conversions_january_2032": {"male": 1260, "female": 1240}
+     },
+     "B": {
+      "ages": ["64", "65", "66", "67 to 69", "70"],
+      "years": ["2027", "2028", "2029", "2030 to 2032", "2033"],
+      "male": [1145.3, 2102.6, 3675.2, 1777.8, 1299.1],
+      "male_bands": [[1000, 1295], [1916, 2293], [3453, 3900], [1603, 1957], [1146, 1457]],
+      "female": [1285.2, 2306.3, 3468.3, 1707.7, 1232.4],
+      "female_bands": [[1133, 1443], [2113, 2503], [3249, 3690], [1536, 1884], [1083, 1387]]
+     },
+     "C": {
+      "ages": ["67 to 69", "70"],
+      "years": ["2027 to 2029", "2030"],
+      "male": [5777.8, 4222.2],
+      "male_bands": [[5548, 6006], [3994, 4452]],
+      "female": [5808.4, 4191.6],
+      "female_bands": [[5579, 6036], [3964, 4421]]
+     }
+    }
+   },
+   "tolerance": {"bands": "the smallest and largest count allowed", "comparisons": 28},
+   "size": {"use": 9990, "divide_by": 1},
+   "checks": [
+    {
+     "id": "2.9a",
+     "step": 2,
+     "compares": "group A: claims by age, and conversions",
+     "feed": "closed run, shares from baselines.claim_tables.claim_row_pmf, disabled people with di_entitled",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the shares leave the conversion column out, and disabled workers draw no plan"
+    },
+    {
+     "id": "2.9b",
+     "step": 2,
+     "compares": "groups B and C",
+     "feed": "closed run, shares from baselines.claim_tables.claim_row_pmf",
+     "today": "fail",
+     "fault": [1],
+     "new": [],
+     "because": "4,066 men of B claim in 2027, and 8,335 men of C",
+     "gives_today": {"men_2027": {"B": 4066, "C": 8335}}
+    }
+   ],
+   "wrong_models": [{"mistake": "conversions left in the sum", "gives": {"A_men_62": 1949, "B_men_64": 942}}],
+   "misses": "how 67 to 69 splits; where the claims at full age belong for people whose full age is 67 (fault 6, which this case can't settle); the row corrected for deaths before the claim",
+   "why": "People who convert make no choice, so the shares are the row over 87.3 (men) and 87.5 (women); for B over 58.5 and 56.8, for C over 18.0 and 16.7.",
+   "law": ["SSA, Annual Statistical Supplement 2026, Table 6.B5.1, row 2025", "42 USC 402(a)(3), 423(a)(1)"],
+   "corrected": ["settled: the peak stays at 66, so the case checks the arithmetic on the row and nothing else"]
+  },
+  {
+   "id": "2.10",
+   "name": "deaths_thin_out_the_claims",
+   "title": "Deaths thin out the claims",
+   "people": {"groups": [{"count": 10000, "sex": "male", "born": "2 January 1965", "claimed": false}]},
+   "tables": {
+    "claim_shares": "the men's table of shared: what share would claim at each age if nobody died",
+    "q": [{"sex": "male", "year": 2029, "ages": [0, 120], "q": 0.5}],
+    "q_elsewhere": 0,
+    "claims_at_64": "evenly on the twelve months"
+   },
+   "expected": {
+    "years": [2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035],
+    "new_claims": [2500, 1500, 729.2, 500, 500, 750, 250, 100, 400],
+    "bands": [[2311, 2692], [1345, 1659], [618, 846], [407, 598], [407, 598], [637, 868], [184, 321], [59, 147], [317, 489]],
+    "all": 7229.2,
+    "die_without_a_claim": 2770.8,
+    "exact_in_every_run": ["nobody has a benefit for the month of death or later", "everybody alive at the end of 2035 has claimed"]
+   },
+   "tolerance": {"bands": "the smallest and largest count allowed"},
+   "size": {"use": 10000, "divide_by": 1},
+   "checks": [
+    {
+     "id": "2.10a",
+     "step": 2,
+     "compares": "every year but 2029, and the two exact rules by year",
+     "feed": "closed run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the living claim as planned"
+    },
+    {
+     "id": "2.10b",
+     "step": null,
+     "compares": "2029",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": ["no-claim-in-death-year"],
+     "because": "needs claim and death months. In whole years the code gives 500, because whoever dies in a year can't claim in it",
+     "gives_today": {"2029": 500}
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "claims filled up to the table's share after the deaths", "gives": {"2030": 1000}},
+    {"mistake": "no claims in the year of death", "gives": {"2029": 500}}
+   ],
+   "misses": "deaths that depend on having claimed, or on pay",
+   "why": "At 64 the half who live claim as planned; a man who dies claims only if the claim month comes before the month of death: 66 of 144 pairs. 0.10 x (1/2 + 1/2 x 11/24) = 7/96.",
+   "law": ["42 USC 402(a)"],
+   "corrected": ["a model in whole years leaves 2029 out; a band from 500 to 1,000 would let the fault through"]
+  }
+ ]
+}

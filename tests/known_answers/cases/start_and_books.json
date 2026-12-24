@@ -1,0 +1,742 @@
+{
+ "part": 6,
+ "title": "The starting population and the books",
+ "module": "tests/known_answers/test_start_and_books.py",
+ "status_words": {
+  "pass": "today's code should give the answer",
+  "fail": "today's code gives another answer: mark the test as an expected failure with the fault's number",
+  "waits": "nothing can take the check yet, or another check shows the same: skip it with the reason"
+ },
+ "shared": {
+  "start": "December 2026; the amounts in the file are those for December 2026 and hold that December's 20 percent already",
+  "last_year": "2030; 2031 in 6.2 and 6.5",
+  "increases_percent_by_december": {"2024": 0, "2025": 0, "2026": 20, "2027": 5, "2028": 0, "2029": 10, "2030": 0},
+  "increases_apply_to": "6.1, 6.6 and 6.9; 6.7 has its own; all others 0",
+  "due_and_paid": "'due' counts the months January to December of a year; a model's payment year holds December of the year before to November. Compare 'due' and say so in the test's name",
+  "wage_average": "flat",
+  "taxable_maximum": 200000,
+  "earnings_test_limits": {"below_the_year_of_full_age": 24000, "year_of_full_age": 60000},
+  "family_maximum": "150 percent of the worker's PIA in 6.3, 175 elsewhere; it never binds",
+  "switched_off_unless_named": ["deaths", "births", "moves", "marriage", "divorce", "new disability", "recovery"],
+  "dates": "don't move any: full age changes with the birth year",
+  "tolerance_rule": "z(n) standard errors for the n checks of a case, z(n) the two-sided normal point at 0.0001/n"
+ },
+ "cases": [
+  {
+   "id": "6.1",
+   "name": "five_people_already_in_payment",
+   "title": "Five people already in payment",
+   "people": {
+    "columns": ["name", "born", "sex", "in_payment_since", "kind", "pia", "factor", "amount_for_december_2026", "pay_record_in_the_file"],
+    "rows": [
+     ["Rosa", "1950-05-15", "female", "2013-05", "retired worker", 1500, 0.8, 1200, "none at all"],
+     ["Sam", "1954-02-15", "male", "2022-08", "retired worker", 2500, 1.2, 3000, "35 years at 20,000"],
+     ["Tess", "1948-07-15", "female", "2019-03", "widow; the late husband isn't in the file", 1400, 1.0, 1400, "none"],
+     ["Uri", "1980-10-15", "male", "2019-03", "disabled worker", 1000, 1.0, 1000, "10 years at 90,000"],
+     ["Vera", "1963-04-15", "female", "2026-04", "retired worker", 800, 0.75, 600, "1985 to 2025 at 100,000"]
+    ]
+   },
+   "tables": {"increases": "the table of shared; the pay records disagree with the amounts on purpose"},
+   "expected": {
+    "a_month": {
+     "columns": ["from", "to", "Rosa", "Sam", "Tess", "Uri", "Vera", "together"],
+     "rows": [
+      ["2027-01", "2027-11", 1200, 3000, 1400, 1000, 600, 7200],
+      ["2027-12", "2029-11", 1260, 3150, 1470, 1050, 630, 7560],
+      ["2029-12", "2030-12", 1386, 3465, 1617, 1155, 693, 8316]
+     ]
+    },
+    "due": {"2027": 86760, "2028": 90720, "2029": 91476, "2030": 99792},
+    "paid_if_each_month_is_paid_in_the_next": {"2027": 86400, "2028": 90720, "2029": 90720, "2030": 99792},
+    "claim_years": {"Rosa": 2013, "Sam": 2022, "Tess": 2019, "Uri": 2019, "Vera": 2026},
+    "new_claims_2027_to_2030": 0,
+    "factors": "stay, Vera's 0.75 too when she is 67 in 2030-04",
+    "without_Sam_a_month": [4200, 4410, 4851]
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "6.1a",
+     "step": 1,
+     "compares": "the amounts by payment year",
+     "feed": "function: starting_stock.pia.benefit_from_pia",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the increases go on once"
+    },
+    {
+     "id": "6.1b",
+     "step": 1,
+     "compares": "nobody claims again",
+     "feed": "assemble_starting_stock, then engine.claiming.apply_claiming",
+     "today": "fail",
+     "fault": [8],
+     "new": [],
+     "because": "four new claims in 2027: the table has no 'claimed'",
+     "gives_today": {"new_claims_2027": 4}
+    },
+    {
+     "id": "6.1c",
+     "step": null,
+     "compares": "everything from a run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "nothing joins the starting stock to the yearly loop"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "December 2026's increase put on again", "gives": {"together_january_2027": 8640}},
+    {"mistake": "worked out again from the pay record", "gives": {"Rosa": 0}}
+   ],
+   "misses": "roundings (6.7); a wrong first amount for somebody who claims in the run (6.6)",
+   "why": "36 months early are 20 percent, 48 months 25 percent, 30 months of credits 20 percent. The increase goes on the PIA once, for months after November; a PIA is worked out again only for new pay, and nobody has any.",
+   "law": ["42 USC 402(q)(1)(A), (q)(9)(A), 415(f), 415(i)(2)(A)(ii), (i)(2)(B)", "20 CFR 404.313(b)(2)"],
+   "corrected": ["don't move the dates: Sam's credits hang on his birth year"]
+  },
+  {
+   "id": "6.2",
+   "name": "withheld_and_given_back",
+   "title": "What the earnings test withheld, and what comes back at 67",
+   "people": {
+    "columns": ["name", "sex", "born", "full_age_in", "in_payment_since", "pia", "amount", "months_withheld_before", "2027", "2028", "2029", "2030", "2031"],
+    "rows": [
+     ["Ada", "female", "1963-05-15", "2030-05", "2026-05", 2000, 1500, 0, 37000, 42000, 24000, 193500, 193500],
+     ["Bea", "female", "1963-01-15", "2030-01", "2026-01", 1600, 1200, 12, 0, 0, 0, 0, 0],
+     ["Cal", "male", "1963-06-15", "2030-06", "2026-06", 1200, 900, 0, 124000, 0, 0, 0, 0]
+    ]
+   },
+   "tables": {
+    "pay": "the columns 2027 to 2031, spread evenly over the year; Bea earned 100,000 in 2026 and received 0",
+    "limits": "of shared",
+    "increases": 0,
+    "pay_records": "full, so that later pay raises no PIA"
+   },
+   "expected": {
+    "by_year": {
+     "columns": ["year", "Ada withheld", "Ada paid", "Bea withheld", "Bea paid", "Cal withheld", "Cal paid", "withheld", "paid"],
+     "rows": [
+      [2027, 6500, 11500, 0, 14400, 10800, 0, 17300, 25900],
+      [2028, 9000, 9000, 0, 14400, 0, 10800, 9000, 34200],
+      [2029, 0, 18000, 0, 14400, 0, 10800, 0, 43200],
+      [2030, 1500, 17300, 0, 15360, 0, 11220, 1500, 43880],
+      [2031, 0, 19200, 0, 15360, 0, 11520, 0, 46080]
+     ]
+    },
+    "a_month_from_full_age": {"Ada": 1600, "Bea": 1280, "Cal": 960},
+    "claim_year": 2026,
+    "new_claims": 0
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "6.2a",
+     "step": 1,
+     "compares": "each person and year by hand, then the months given back",
+     "feed": "function: track_b.ret_ledger.apply_ret_year, then track_b.arf.apply_arf in the month of full age",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "read, not run"
+    },
+    {
+     "id": "6.2b",
+     "step": 1,
+     "compares": "Bea stays in payment",
+     "feed": "assemble_starting_stock",
+     "today": "fail",
+     "fault": [16, 8],
+     "new": ["zero-received-no-beneficiary"],
+     "because": "0 received comes out as no beneficiary, so she would claim again",
+     "only": ["Bea"]
+    },
+    {
+     "id": "6.2c",
+     "step": null,
+     "compares": "2027 to 2031 from one run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "nothing runs the earnings test year after year"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the whole year's pay counted in 2030", "gives": {"Ada_charge": 44500}},
+    {"mistake": "parts of months given back", "gives": {"Ada": 1594.44}},
+    {"mistake": "nothing given back", "gives": {"Ada": 1500, "Bea": 1200}}
+   ],
+   "misses": "the rule for months without work in the first year; the limits' yearly growth",
+   "why": "Below the year of full age half of the pay over 24,000 is charged, in that year a third of the pay before full age over 60,000. The charge takes whole months from January on, a last one in part, never more than the year's benefits. Every month touched drops out of the reduction: 12 of 48 for each.",
+   "law": ["42 USC 402(q)(1)(B)(ii), (q)(7)(A), 403(b), 403(f)(1), 403(f)(3)", "20 CFR 404.412, 404.434"]
+  },
+  {
+   "id": "6.3",
+   "name": "which_fund_pays",
+   "title": "Which fund pays, month by month",
+   "people": {
+    "columns": ["home", "name", "sex", "born", "a_month", "on_whose_record", "status"],
+    "rows": [
+     [1, "Dan", "male", "1961-03-15", 1600, "own", "disabled worker since 2020"],
+     [1, "Kim", "female", "2015-09-15", 800, "Dan", "child"],
+     [2, "Eli", "male", "1975-10-15", 1400, "own", "disabled worker since 2019"],
+     [2, "Fay", "female", "1958-01-15", 700, "500 own, 200 on Eli's", "claimed in 2024-09 at full age"],
+     [3, "Gwen", "female", "1970-06-15", 715, "late husband, not in the file", "disabled widow since 2024"],
+     [4, "Hana", "female", "2014-09-15", 900, "late father, not in the file", "orphan"],
+     [5, "Ian", "male", "1950-05-15", 1500, "own", "retired worker"],
+     [6, "Jon", "male", "1970-11-15", 1200, "own", "disabled worker since 2020; dies on 20 August 2028"],
+     [6, "Lia", "female", "2016-01-15", 600, "Jon", "child"]
+    ]
+   },
+   "tables": {
+    "increases": 0,
+    "pay": 0,
+    "pia_of_the_late_husband": 1000,
+    "pia_of_the_late_father": 1200,
+    "average_monthly_pay_of_the_disabled_workers": 4000
+   },
+   "expected": {
+    "a_month": {
+     "columns": ["from", "to", "disability", "old_age_and_survivors", "together"],
+     "rows": [
+      ["2027-01", "2028-02", 5800, 3615, 9415],
+      ["2028-03", "2028-07", 3400, 6015, 9415],
+      ["2028-08", "2030-12", 1600, 6915, 8515]
+     ]
+    },
+    "due": {
+     "columns": ["year", "disability", "old_age_and_survivors", "together"],
+     "rows": [
+      [2027, 69600, 43380, 112980],
+      [2028, 36600, 71880, 108480],
+      [2029, 19200, 82980, 102180],
+      [2030, 19200, 82980, 102180]
+     ]
+    },
+    "2028_if_each_month_is_paid_in_the_next": [40800, 68580, 109380],
+    "in_every_month": "the two funds' payments equal the sum over the nine people",
+    "if_the_month_m_of_Jons_death_is_drawn": {"disability_2028": "24,000 + 1,800 (m - 1)", "old_age_and_survivors_2028": "67,380 + 900 (13 - m)"}
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "6.3a",
+     "step": 1,
+     "compares": "each home and month by hand, the fund from the record's kind",
+     "feed": "months: track_b.gross_benefits.household_benefits",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "it prices each home's month"
+    },
+    {
+     "id": "6.3b",
+     "step": 1,
+     "compares": "homes 1, 2 and 6 with the guard on",
+     "feed": "months, with SavingsClauseGuard",
+     "today": "fail",
+     "fault": [46],
+     "new": [],
+     "because": "it refuses families who were in payment before the run",
+     "raises": "FamilyConfigurationUnsupported"
+    },
+    {
+     "id": "6.3c",
+     "step": 1,
+     "compares": "Gwen from the starting stock",
+     "feed": "assemble_starting_stock",
+     "today": "fail",
+     "fault": [17],
+     "new": [],
+     "because": "a disabled worker with a PIA of 715",
+     "only": ["Gwen"]
+    },
+    {
+     "id": "6.3d",
+     "step": null,
+     "compares": "the sums by fund from a run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no total by fund for families"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the fund picked by who receives", "gives": {"disability_january_2027": 4200}},
+    {"mistake": "Gwen on the disability fund", "gives": {"a_year": 8580}},
+    {"mistake": "one fund for the whole year of Dan's 67th birthday", "gives": {"off_by": 4800}}
+   ],
+   "misses": "anything that swaps equal amounts within one fund; the maximum for disabled workers, which never binds here",
+   "why": "The disability fund pays disabled workers and the spouse's and child's benefits on their records; everything else, a disabled widow's too, is paid by the other. Dan turns 67 in March 2028: he and Kim move. Jon's last month is July 2028, and from August Lia gets three quarters of 1,200.",
+   "law": ["42 USC 401(h), 402(a)(3), 402(b), (c), (d), (d)(2), (e), (k)(3)(A), 415(a)(2)(B)(i), 423(a)(1)"],
+   "corrected": ["don't move the dates: Fay's full age is 66 years and 8 months"]
+  },
+  {
+   "id": "6.4",
+   "name": "the_year_somebody_dies_still_pays",
+   "title": "The year somebody dies still pays, and weights go with the person paid",
+   "people": {
+    "columns": ["home", "weight", "name", "sex", "born", "in_payment_since", "pia", "dies"],
+    "rows": [
+     ["A", 2500, "Moe", "male", "1950-01-15", "2016-01", 2000, "2028-06-10"],
+     ["A", 2500, "Nina", "female", "1952-03-15", "2018-03", 800, "2029-02-05"],
+     ["B", 500, "Omar", "male", "1948-05-15", "2014-05", 1500, "2027-12-25"],
+     ["C", 1000, "Pia", "female", "1947-05-15", "2013-05", 1000, "2028-01-03"]
+    ]
+   },
+   "tables": {"increases": 0},
+   "events": {"Nina": "Moe's wife, 200 on top as wife; everybody claimed at full age"},
+   "expected": {
+    "due_one_of_each": {
+     "columns": ["name", 2027, 2028, 2029, 2030],
+     "rows": [["Moe", 24000, 10000, 0, 0], ["Nina", 12000, 19000, 2000, 0], ["Omar", 16500, 0, 0, 0], ["Pia", 12000, 0, 0, 0]]
+    },
+    "due_weighted": {
+     "columns": ["kind", 2027, 2028, 2029, 2030],
+     "rows": [
+      ["own", 104250000, 49000000, 2000000, 0],
+      ["on top as wife", 6000000, 2500000, 0, 0],
+      ["on top as widow", 0, 21000000, 3000000, 0],
+      ["paid out = received", 110250000, 72500000, 5000000, 0]
+     ]
+    },
+    "paid_weighted_if_each_month_is_paid_in_the_next": [111000000, 76000000, 10000000, 0],
+    "fund": "old age and survivors"
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "6.4a",
+     "step": null,
+     "compares": "everything from a run",
+     "feed": null,
+     "today": "waits",
+     "fault": [5],
+     "new": [],
+     "because": "the dead leave the frame and no month of death exists: 102,000,000, 47,500,000 and 0",
+     "gives_today": {"2027": 102000000, "2028": 47500000, "2029": 0},
+     "note": "fault 5 comes on top once births are switched on"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "only people alive at the end of the year", "gives": {"2027": 102000000}},
+    {"mistake": "the widow's benefit added to her own", "gives": {"Nina_a_month": 2800}}
+   ],
+   "misses": "a widow with a higher benefit of her own; a husband who claimed early",
+   "why": "A benefit ends with the month before the death; the wife's part ends with May 2028 and the widow's starts with June, 2,000 less her own 800.",
+   "law": ["42 USC 402(a), (b)(1)(F), (e)(1)(E), (e)(2)(A), (k)(3)(A)"],
+   "corrected": ["dates may move by two years at most, so don't move them"]
+  },
+  {
+   "id": "6.5",
+   "name": "whose_benefit_a_charge_takes",
+   "title": "Whose benefit a charge takes: the family's, the wife's own, the divorced wife's",
+   "people": {
+    "columns": ["name", "sex", "born", "full_age_in", "in_payment_since", "a_month_in_december_2026", "pay_2027", "who"],
+    "rows": [
+     ["Hal", "male", "1963-05-15", "2030-05", "2026-05", 1500, 39000, "retired worker, PIA 2,000, 48 months early"],
+     ["Ida", "female", "1958-01-15", "2024-09", "2026-05", 1000, 0, "Hal's wife, no record of her own"],
+     ["Gail", "female", "1958-01-15", "2024-09", "2026-05", 1000, 0, "Hal's divorced wife, married 1985 to 2010"],
+     ["Jo", "male", "1958-01-15", "2024-09", "2024-09", 2000, 0, "retired worker, PIA 2,000"],
+     ["Kay", "female", "1963-05-15", "2030-05", "2026-05", 700, 40800, "Jo's wife, no record of her own, 48 months early"]
+    ]
+   },
+   "tables": {"pay": "spread evenly over 2027, none in another year", "limits": "of shared", "increases": 0},
+   "expected": {
+    "by_person": {
+     "columns": ["name", "withheld_2027", "paid_2027", "paid_2028_and_2029_each", "a_month_from_2030_05", "paid_2030", "paid_2031"],
+     "rows": [
+      ["Hal", 4500, 13500, 18000, 1525, 18200, 18300],
+      ["Ida", 3000, 9000, 12000, 1000, 12000, 12000],
+      ["Gail", 0, 12000, 12000, 1000, 12000, 12000],
+      ["Jo", 0, 24000, 24000, 2000, 24000, 24000],
+      ["Kay", 8400, 0, 8400, 750, 8800, 9000],
+      ["all", 15900, 58500, 74400, null, 75000, 75300]
+     ]
+    },
+    "due_2027_before_the_test": 74400
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "6.5a",
+     "step": 1,
+     "compares": "each record and year by hand, then the months given back",
+     "feed": "function: track_b.ret_ledger.apply_ret_year (Gail in divorced_months), then track_b.arf.apply_arf",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "read, not run"
+    },
+    {
+     "id": "6.5b",
+     "step": 1,
+     "compares": "Hal's and Jo's families with the guard on",
+     "feed": "months, with SavingsClauseGuard",
+     "today": "fail",
+     "fault": [46],
+     "new": [],
+     "because": "it refuses families who were in payment before the run",
+     "raises": "FamilyConfigurationUnsupported"
+    },
+    {
+     "id": "6.5c",
+     "step": null,
+     "compares": "2027 to 2031 from one run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "nothing carries the lost months to 2030"
+    }
+   ],
+   "wrong_models": [
+    {
+     "mistake": "Hal charged alone",
+     "gives": {"Hal_paid_2027": 10500, "Ida_paid_2027": 12000, "Hal_a_month_2030": 1541.67}
+    },
+    {"mistake": "a worker's rate for Kay", "gives": {"Kay_now": 750, "Kay_later": 800}}
+   ],
+   "misses": "a month taken in part from a family; a wife with a record of her own; children on the record",
+   "why": "Hal's charge of 7,500 takes his and Ida's 2,500 a month for January to March; Gail is left out, divorced for two years or more. Kay's 8,400 takes only her own benefit. Hal gets 3 months back: 45 months are 23.75 percent. Kay gets 12 back: 36 months are 25 percent.",
+   "law": ["42 USC 402(q)(1)(A), (q)(7), (q)(9)(A), 403(b)(1), (b)(2), 403(f)(1)", "20 CFR 404.410(b), 404.434(b)"],
+   "corrected": ["Jo is in payment since September 2024, his full age (the page says May 2026, which would give him 20 months of late credits: 2,266 a month and 61,692 for all in 2027)", "don't move the dates"]
+  },
+  {
+   "id": "6.6",
+   "name": "increases_before_and_after_the_claim",
+   "title": "Increases before and after the claim, each one once",
+   "people": {
+    "columns": ["name", "sex", "born", "turns_62_in", "claims_in", "months_early", "pay"],
+    "rows": [
+     ["Quin", "female", "1962-02-15", 2024, "2026-02", 36, "72,000 a year 1989 to 2023; in payment at the start"],
+     ["Rae", "female", "1962-02-15", 2024, "2029-02", 0, "the same"],
+     ["Sol", "male", "1965-06-15", 2027, "2029-06", 36, "72,000 a year 1990 to 2024"],
+     ["Uma", "female", "1966-01-15", 2028, "2030-01", 36, "72,000 a year 1990 to 2024"]
+    ]
+   },
+   "tables": {
+    "increases": "the table of shared",
+    "benefit_formula_for_every_year": "90 percent to 1,000, 32 to 6,000, 15 above",
+    "if_only_the_wage_average_can_be_handed_in": 54330.22
+   },
+   "expected": {
+    "pia_and_amount": {
+     "columns": ["from", "to", "Quin", "Rae", "Sol", "Uma"],
+     "rows": [
+      ["2026-12", "2027-11", [3000, 2400], [3000, null], [2500, null], null],
+      ["2027-12", "2029-11", [3150, 2520], [3150, "3,150 from 2029-02"], [2625, "2,100 from 2029-06"], [2500, null]],
+      ["2029-12", "2030-12", [3465, 2772], [3465, 3465], [2887.5, 2310], [2750, "2,200 from 2030-01"]]
+     ]
+    },
+    "due": {
+     "columns": ["year", "Quin", "Rae", "Sol", "Uma"],
+     "rows": [
+      [2027, 28920, 0, 0, 0],
+      [2028, 30240, 0, 0, 0],
+      [2029, 30492, 34965, 14910, 0],
+      [2030, 33264, 41580, 27720, 26400]
+     ]
+    },
+    "always": "the twins' PIAs are equal in every month"
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "6.6a",
+     "step": 1,
+     "compares": "the PIA of each month, claimed or not",
+     "feed": "function: track_b.gross_benefits.applicable_cola_percents (percents) and starting_stock.pia.cola_factor (fractions), each fed its own unit",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "both start with December of the year of 62"
+    },
+    {
+     "id": "6.6b",
+     "step": 1,
+     "compares": "one and the same table of increases for both",
+     "feed": "the same two functions",
+     "today": "fail",
+     "fault": [26],
+     "new": [],
+     "because": "5 becomes 500 percent, or 0.05 percent",
+     "right_after_the_repair": "the same PIAs, or a refusal"
+    },
+    {
+     "id": "6.6c",
+     "step": null,
+     "compares": "everything from a run",
+     "feed": null,
+     "today": "waits",
+     "fault": [8],
+     "new": [],
+     "because": "no module prices them in one run; Quin meets fault 8, drawn claims meet 1 and 6"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "increases that start at the claim", "gives": {"Rae": 2500}},
+    {"mistake": "December 2026's increase on Quin's PIA again", "gives": {"Quin_pia": 3600}},
+    {"mistake": "an increase from the year before 62, or from the year after", "gives": {"Uma": 2887.5, "Sol": 2750}},
+    {"mistake": "the file's amount read as a PIA", "gives": {"Quin": 1920}}
+   ],
+   "misses": "a wrong wage index or a bend point of the wrong year, since wages are flat",
+   "why": "0.90 x 1,000 + 0.32 x 5,000 = 2,500 at 62; each increase from the year of 62 on, for months after November. Uma turns 62 in 2028, so 2027's 5 percent isn't hers.",
+   "law": ["42 USC 402(q), 415(a)(1)(A), (b), 415(i)(2)(A)(iii)"]
+  },
+  {
+   "id": "6.7",
+   "name": "the_laws_rounding_four_increases_long",
+   "title": "The law's rounding, four increases long",
+   "people": {
+    "columns": ["name", "sex", "born", "in_payment_since", "months_early", "pia_for_december_2026", "amount_for_december_2026"],
+    "rows": [
+     ["Wes", "male", "1960-05-15", "2025-01", 28, 1847.3, 1559],
+     ["Xena", "female", "1960-05-15", "2022-06", 59, 912.7, 642]
+    ]
+   },
+   "tables": {"increases_percent_by_december": {"2027": 2.8, "2028": 3.1, "2029": 2.6, "2030": 2.4}},
+   "expected": {
+    "Wes": {
+     "columns": ["from", "pia", "taken_off", "left", "paid"],
+     "rows": [
+      ["2026-12", 1847.3, 287.4, 1559.9, 1559],
+      ["2027-12", 1899.0, 295.4, 1603.6, 1603],
+      ["2028-12", 1957.8, 304.6, 1653.2, 1653],
+      ["2029-12", 2008.7, 312.5, 1696.2, 1696],
+      ["2030-12", 2056.9, 320.0, 1736.9, 1736]
+     ]
+    },
+    "Xena": {
+     "columns": ["from", "pia", "taken_off", "left", "paid"],
+     "rows": [
+      ["2026-12", 912.7, 270.1, 642.6, 642],
+      ["2027-12", 938.2, 277.6, 660.6, 660],
+      ["2028-12", 967.2, 286.2, 681.0, 681],
+      ["2029-12", 992.3, 293.6, 698.7, 698],
+      ["2030-12", 1016.1, 300.6, 715.5, 715]
+     ]
+    },
+    "due": {
+     "columns": ["name", 2027, 2028, 2029, 2030],
+     "rows": [["Wes", 18752, 19286, 19879, 20392], ["Xena", 7722, 7941, 8189, 8393]]
+    }
+   },
+   "tolerance": {"with_the_law's_rounding": 0, "without_rounding": "above the paid amount by 0.00 to 1.36 a month"},
+   "checks": [
+    {
+     "id": "6.7a",
+     "step": 1,
+     "compares": "all ten amounts and the sums",
+     "feed": "function: starting_stock.pia.benefit_from_pia, statutory_rounding=True, eligibility_year=2027, factors 38/45 and 169/240",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "it cuts the PIA to a dime and the product to a dollar; its payment year 2028 has the amounts from December 2027"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "increases put on the whole-dollar payment", "gives": {"december_2030": [1733, 712]}},
+    {"mistake": "one rounding at the end, or the reduction rounded down", "gives": {"Wes_december_2030": 1737}},
+    {"mistake": "the PIA cut to whole dollars for the payment", "gives": {"Wes": [1652, 1695]}},
+    {"mistake": "the last step to the nearest dollar", "gives": {"Wes_december_2027": 1604}}
+   ],
+   "misses": "a reduction rounded to the nearest dime; a Medicare premium taken off; rounding inside a family",
+   "why": "Increase the PIA and round down to a dime; round the reduction up to a dime; round what is left down to a dollar, last of all. The next increase starts from the PIA.",
+   "law": ["42 USC 402(q)(8), 415(g), 415(i)(2)(A)(ii)", "20 CFR 404.304(f)"]
+  },
+  {
+   "id": "6.8",
+   "name": "nobody_claims_twice",
+   "title": "People in payment don't claim again; the others claim at the share that is left",
+   "people": {
+    "groups": [
+     {
+      "count": 10000,
+      "sex": "half of each",
+      "born": "15 January 1962",
+      "in_payment": {"since 2024": 3600, "since 2025": 1200, "since 2026": 1200},
+      "unclaimed": 4000
+     }
+    ]
+   },
+   "tables": {"claim_shares_percent": {"62": 30, "63": 10, "64": 10, "65": 15, "66": 15, "67": 20}, "q": 0},
+   "expected": {
+    "new_claims": {"2027": 1200, "2028": 1200, "2029": 1600, "2030": 0},
+    "exact_in_every_run": ["the three years add up to 4,000", "the 6,000 make no new claim and keep their claim years", "10,000 in payment at the end of 2029"]
+   },
+   "tolerance": {"new_claims": {"2027": 120, "2028": 120, "2029": 129, "2030": 0}, "comparisons": 3},
+   "size": {"use": 10000, "divide_by": 1},
+   "checks": [
+    {
+     "id": "6.8a",
+     "step": 2,
+     "compares": "the 4,000: new claims by year",
+     "feed": "closed run, claimed and claim_year from the start",
+     "today": "fail",
+     "fault": [1],
+     "new": [],
+     "because": "about 2,600 in 2027, 600 in 2028 and 800 in 2029",
+     "gives_today": {"new_claims": {"2027": 2600, "2028": 600, "2029": 800}}
+    },
+    {
+     "id": "6.8b",
+     "step": 2,
+     "compares": "the 6,000, with claimed handed in",
+     "feed": "closed run, claimed and claim_year from the start",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "claimed people are left alone"
+    },
+    {
+     "id": "6.8c",
+     "step": 1,
+     "compares": "the 6,000 through the starting stock",
+     "feed": "assemble_starting_stock, then engine.claiming.apply_claiming",
+     "today": "fail",
+     "fault": [8],
+     "new": [],
+     "because": "6,000 more claims in 2027",
+     "gives_today": {"new_claims_2027_more": 6000}
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the plain share as a chance", "gives": {"2027": 600}},
+    {"mistake": "the chance used on everybody", "gives": {"2027": 3000}},
+    {"mistake": "the file ignored", "gives": {"2027": 1500}},
+    {"mistake": "the first year counted twice", "gives": {"2027": 2400}}
+   ],
+   "misses": "the month of the claim; men and women, since the table has no difference",
+   "why": "15/(15 + 15 + 20) = 30 percent; then 15/35; then all who are left.",
+   "law": [],
+   "corrected": ["the tolerances share one miss in 10,000 over the three checks, as in the other parts (the page has 113, 113 and 121, one miss for each)"]
+  },
+  {
+   "id": "6.9",
+   "name": "ten_thousand_in_payment_with_ordinary_deaths",
+   "title": "Ten thousand in payment, with ordinary deaths",
+   "people": {
+    "groups": [
+     {
+      "count": 10000,
+      "sex": "half of each",
+      "born": "15 May 1950",
+      "in_payment_since": "2016-05",
+      "pia_and_amount": "1,000 people at each of 1,000, 1,200, ... 2,800"
+     }
+    ]
+   },
+   "tables": {"q": [{"sex": "both", "year": "all", "ages": [0, 120], "q": 0.1}], "increases": "the table of shared"},
+   "expected": {
+    "alive": {"2027": 9000, "2028": 8100, "2029": 7290, "2030": 6561},
+    "months_paid_in_2027": 113500,
+    "exact_in_every_run": ["everybody alive has the file's amount x 1.05 from December 2027 and x 1.155 from December 2029", "the sum over the people alive in a month is the fund's payment for it", "12 months in 2027 for a survivor, m - 1 for somebody who dies in month m"]
+   },
+   "tolerance": {"alive": {"2027": 128, "2028": 167, "2029": 190, "2030": 203}, "months_paid_in_2027": 953, "comparisons": 5},
+   "size": {"use": 10000, "divide_by": 1},
+   "checks": [
+    {
+     "id": "6.9a",
+     "step": 2,
+     "compares": "people alive",
+     "feed": "closed run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "one chance for all ages, so half a year can't show"
+    },
+    {
+     "id": "6.9b",
+     "step": null,
+     "compares": "amounts by person, the fund's sum, months paid",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "the stock isn't joined, and there is no month of death"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "paid only if alive at the end of the year", "gives": {"months_2027": 108000}},
+    {"mistake": "the whole year of death paid", "gives": {"months_2027": 120000}},
+    {"mistake": "the chance used twice", "gives": {"alive_2027": 8100}}
+   ],
+   "misses": "the month of death paid (114,500 months) lies inside the tolerance in some runs, so the check by person has to carry that",
+   "why": "10,000 x 0.9^t; 10,000 x (0.9 x 12 + 0.1 x 5.5) months.",
+   "law": ["42 USC 402(a), 415(i)(2)(A)"],
+   "corrected": ["the tolerances share one miss in 10,000 over the five checks (the page has 117, 153, 173, 185 and 870, one miss for each)"]
+  },
+  {
+   "id": "6.10",
+   "name": "two_funds_three_years",
+   "title": "Two funds, three years, to the dollar",
+   "people": {
+    "in_payment": "the nine of 6.3",
+    "workers": "ten born 15 May 1985, five women and five men, single, 100,000 of pay in each of 2027, 2028 and 2029"
+   },
+   "tables": {
+    "opening_balance_each_fund": 100000,
+    "interest": 0,
+    "running_costs": 0,
+    "tax_on_benefits": 0,
+    "other_flows": 0,
+    "rates_percent": {"disability": 1.8, "old_age_and_survivors": 10.6}
+   },
+   "expected": {
+    "by_month_due": {
+     "columns": ["year", "pay_taxed", "into_disability", "into_old_age", "paid_by_disability", "paid_by_old_age", "disability_at_the_end", "old_age_at_the_end", "both"],
+     "rows": [
+      [2027, 1000000, 18000, 106000, 69600, 43380, 48400, 162620, 211020],
+      [2028, 1000000, 18000, 106000, 36600, 71880, 29800, 196740, 226540],
+      [2029, 1000000, 18000, 106000, 19200, 82980, 28600, 219760, 248360]
+     ]
+    },
+    "at_the_end_if_each_month_is_paid_in_the_next": {
+     "columns": ["year", "disability", "old_age_and_survivors"],
+     "rows": [[2027, 48400, 162620], [2028, 25600, 200040], [2029, 24400, 223060]]
+    }
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "6.10a",
+     "step": 1,
+     "compares": "the balances from these flows",
+     "feed": "function: trust_fund_accounts.account_funds, flows in cents, rate Fraction(0)",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the last step alone"
+    },
+    {
+     "id": "6.10b",
+     "step": 1,
+     "compares": "124,000 a year from the ten workers",
+     "feed": "function: covered_payroll.build_annual_payroll",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "no pay is above the maximum"
+    },
+    {
+     "id": "6.10c",
+     "step": null,
+     "compares": "both from one run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "nothing joins payroll and family benefits to the accounts"
+    }
+   ],
+   "wrong_models": [{"mistake": "only the worker's half", "gives": {"into_both": 62000}}],
+   "misses": "interest, running costs, tax on benefits, the exchange with the railroad fund",
+   "why": "200,000 + 3 x 124,000 - 323,640 = 248,360.",
+   "law": ["26 USC 3101(a), 3111(a)", "42 USC 401(b)(1)(T), 401(h)"]
+  }
+ ]
+}
