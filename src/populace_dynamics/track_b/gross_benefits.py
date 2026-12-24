@@ -2368,20 +2368,20 @@ class Beneficiary:
       surviving divorced spouse who declares neither field, or zero months
       without a period, has the full 28.5 percent reduction. That states
       that entitlement began by 60 and, from 62, that no month at 60 or 61
-      was credited. A period without months counts as zero months, so
-      nothing is reduced. Otherwise the caller declares both: this field for
-      every month from 60 to full retirement age, and ``reduction_months``
-      for the months that remain. Those run from 60, or from the first month
-      of entitlement if later, to full retirement age (402(q)(6)). So a
-      person first entitled to the aged benefit after 60, who then switches
-      to the disabled one, has fewer months before 62 too (RS 00615.315).
-      From the month the person attains 62, credited months from that start
-      through the month before 62 leave them (402(q)(1)(B)(ii)(I), (7)).
-      Months before 60 are outside the period, so the caller doesn't
-      subtract them. With a birth year, more missing months than have passed
-      since the cohort could first be 60 (January of cohort year + 60) are
-      an input error. The caller certifies the rest, a later birthday
-      included.
+      was credited. A period with zero months is an input error: below full
+      retirement age, the payment month itself is still in the period.
+      Otherwise the caller declares both: this field for every month from 60 to
+      full retirement age, and ``reduction_months`` for the months that remain.
+      Those run from 60, or from the first month of entitlement if later, to
+      full retirement age (402(q)(6)). So a person first entitled to the aged
+      benefit after 60, who then switches to the disabled one, has fewer months
+      before 62 too (RS 00615.315). From the month the person attains 62,
+      credited months from that start through the month before 62 leave them
+      (402(q)(1)(B)(ii)(I), (7)). Months before 60 are outside the period, so
+      the caller doesn't subtract them. With a birth year, more missing months
+      than have passed since the cohort could first be 60 (January of cohort
+      year + 60) are an input error. The caller certifies the rest, a later
+      birthday included.
     * ``original_benefit_basis``: a widow(er)'s OB when it exceeds the death
       PIA (deceased's delayed credits or windexing, POMS RS 00615.301A.3,
       .302, .710); defaults to the PIA.
@@ -2517,6 +2517,16 @@ class Beneficiary:
                 f"A {read('role').value} with reduction_months needs "
                 "reduction_period_months; with neither, the reduction is "
                 "28.5 percent"
+            )
+        if (
+            read("role") in _DISABLED_WIDOW_ROLES
+            and read("reduction_period_months") is not None
+            and not read("reduction_months")
+        ):
+            raise InvalidFamilyInput(
+                f"A {read('role').value} with reduction_period_months needs "
+                "at least one of reduction_months; with neither, the "
+                "reduction is 28.5 percent"
             )
         if read("reduction_period_months") is not None:
             if read("role") not in _WIDOW_ROLES:

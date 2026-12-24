@@ -1372,8 +1372,8 @@ caller certifies the months. `reduction_period_months` counts every month from
 | Declared | Reduction |
 |---|---|
 | Neither field, or zero months without a period | 28.5 percent. This states that entitlement began by 60 and, from 62, that no month at 60 or 61 was credited |
-| Both | 28.5 percent x months / period, rounded up to a dime. With zero months, nothing |
-| A period without months | The same as zero months: nothing |
+| Both, with at least one month | 28.5 percent x months / period, rounded up to a dime |
+| A period with zero months, or without months | `InvalidFamilyInput`. Below full retirement age, the payment month itself is still in the period |
 | Positive months without a period | `InvalidFamilyInput` |
 | Months above the period, or a period that doesn't fit the birth cohort | `InvalidFamilyInput`, as for an aged widow(er) |
 | More missing months than have passed since the birth cohort could first be 60 | `InvalidFamilyInput` |
@@ -1420,7 +1420,7 @@ tests execute these rules and the January 1984 boundary. The tests of the
 missing months are in `test_track_b_gross_benefits_disabled_divorced.py`:
 `test_credited_months_leave_the_reduction_from_62`,
 `test_a_switch_from_the_aged_benefit_keeps_its_months`,
-`test_a_period_with_zero_months_reduces_nothing`, Hypothesis
+`test_a_period_needs_a_month`, Hypothesis
 `test_the_adjusted_reduction_in_whole_dimes`,
 `test_no_more_months_are_missing_than_have_passed_since_60`,
 `test_the_bound_covers_only_the_disabled_roles`,
@@ -2140,9 +2140,8 @@ for a disabled role whose missing months prove a first entitlement after 1977
 ("Reading taken: DWB after January 1984").
 Zero reduction, no payable rate, current spouse care, a zero method-C
 excess, and clipping that settles both endpoints remain supported. DWB has
-an automatic reduction even when its input RF is zero, unless a reduction
-period is declared with it. No month below full retirement age has zero months
-of a period left, but G accepts that input.
+an automatic reduction when its input RF is zero. A declared reduction period
+with zero months is an input error.
 
 For a beneficiary subject to the maximum, the pre-offset age-adjusted
 amount must also be settled: it enters the 203(a)(5) savings-clause total
@@ -2189,8 +2188,8 @@ every payment month in a year before the SSA birth cohort can attain 60
 (cohort year plus 59 or earlier); in the year it can attain 60 the birth
 month decides and is not supplied, and from 60 the money history governs
 again. Those months keep `reduced_benefit_history_before_1978`, except where a
-declared period has zero months or its missing months prove that the first
-entitlement came after 1977. Before the year in which the cohort can attain 62,
+declared period's missing months prove that the first entitlement came after
+1977. Before the year in which the cohort can attain 62,
 one missing month proves it. From that year until the cohort can attain full
 retirement age, more than 24 do. After that no count proves it. For
 cohort 1927 in January 1984, with invented PIA and unreduced rate $1,000,

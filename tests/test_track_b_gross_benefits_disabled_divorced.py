@@ -435,12 +435,17 @@ def test_a_switch_from_the_aged_benefit_keeps_its_months(role):
 
 
 @BOTH
-def test_a_period_with_zero_months_reduces_nothing(role):
-    # G accepts this input. The law gives no such count below full retirement
-    # age: the payment month itself is still in the period.
-    result = _family([_adjusted(role, months=0)])
-    assert _paid(result) == {"ex": 1000}
-    assert result.beneficiaries[0].age_reduction_factor == 1
+def test_a_period_needs_a_month(role):
+    # Below full retirement age, the payment month itself is still in the
+    # period, so the law leaves no person with zero months.
+    needs = f"{role.value} with reduction_period_months needs at least one"
+    for period, birth_year in ((84, None), (60, 1927), (80, 1960)):
+        with pytest.raises(g.InvalidFamilyInput, match=needs):
+            _adjusted(role, 0, period, birth_year=birth_year)
+    # 285 x 1/84 is 3.392..., up to 3.40.
+    assert _paid(_family([_adjusted(role, 1)])) == {"ex": F("996.60")}
+    # An aged role with zero months still has nothing to reduce.
+    assert _paid(_family([_adjusted(AGED[role], 0)])) == {"ex": 1000}
 
 
 @BOTH
@@ -453,7 +458,7 @@ def test_a_period_with_zero_months_reduces_nothing(role):
 def test_the_adjusted_reduction_in_whole_dimes(role, dimes, period, data):
     pia = F(dimes, 10)
     state = _state(pia, pia * 2)
-    months = data.draw(st.integers(0, period))
+    months = data.draw(st.integers(1, period))
     paid = _paid(_family([_adjusted(role, months, period)], state))["ex"]
     # Rounded up: 28.5 percent x months / period of the rate.
     reduction = -(-dimes * 285 * months // (1000 * period))
@@ -526,15 +531,12 @@ def test_the_months_and_the_period_must_fit(role):
 
 @BOTH
 def test_one_field_alone(role):
-    # Zero months without a period is the default: the whole 28.5 percent. A
-    # period without months counts as zero months, so nothing is reduced.
+    # Zero months without a period is the default: the whole 28.5 percent.
     assert _paid(_family([_ex(role, reduction_months=0)])) == {"ex": 715}
-    member = _ex(role, reduction_period_months=84)
-    assert _paid(_family([member])) == {"ex": 1000}
-    # Cohort 1964 can't have lost all 84 months by January 2026.
-    member = _ex(role, reduction_period_months=84, birth_year=1964)
-    with pytest.raises(g.InvalidFamilyInput, match="missing 84 of 84"):
-        _family([member])
+    # A caller who fills in only the period has left the months out.
+    for birth_year in (None, 1964):
+        with pytest.raises(g.InvalidFamilyInput, match="needs at least one"):
+            _ex(role, reduction_period_months=84, birth_year=birth_year)
 
 
 @BOTH
@@ -581,15 +583,10 @@ def test_months_and_history_before_1978(role):
         assert _refusal([member], month=january) is (
             REASON.REDUCED_BENEFIT_HISTORY_BEFORE_1978
         )
-    # At most 36 months have passed since 60, so 60 can't be missing. By
-    # January 1992, 60 months can have passed and G accepts the input, though
-    # no month below full retirement age has zero months left. With nothing
-    # to reduce, G needs no history.
-    member = _adjusted(role, 0, 60, birth_year=1927)
+    # At most 36 months have passed since 60, so 37 can't be missing.
+    member = _adjusted(role, 23, 60, birth_year=1927)
     with pytest.raises(g.InvalidFamilyInput, match="at most 36 months"):
         _family([member], month=january)
-    result = _family([member], month=g.YearMonth(1992, 1))
-    assert _paid(result) == {"ex": 1000}
 
 
 @BOTH
