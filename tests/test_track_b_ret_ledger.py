@@ -1290,6 +1290,7 @@ def test_survivors_own_excess_is_charged_on_a_deceased_record(benefit_type):
             benefit_type=benefit_type,
             work=earnings(lower_earnings_for_excess(300)),
         ),
+        beneficiary("child", rate=200, benefit_type=BenefitType.CHILD),
         kind=r.RecordKind.DECEASED,
     )
     assert [row.own_deduction for row in result.for_beneficiary("survivor")][
