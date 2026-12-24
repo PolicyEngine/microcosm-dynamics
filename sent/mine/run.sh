@@ -1,0 +1,5 @@
+ours="src/populace_dynamics/mortality_ses/earnings_check.py src/populace_dynamics/mortality_ses/earnings_check_cases.py tests/mortality_ses/test_earnings_check.py"
+python -m black --check --diff $ours 2>&1 | head -60
+python -m ruff check --no-cache $ours
+time python -m pytest -q -p no:warnings -p no:cacheprovider -o tmp_path_retention_policy=none tests/mortality_ses/test_earnings_check.py --durations=12 2>&1 | tail -90
+time python mine/take_out.py
