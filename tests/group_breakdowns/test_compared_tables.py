@@ -61,7 +61,7 @@ USED = {run for text in (*texts_of(RAW), *STATUSES) for run in runs(text)}
 
 
 def word():
-    """A drawn word that shares no run of letters with what is used already.
+    """A drawn word without any run of ten letters that is used already.
 
     So it's no name and no text of the register, and no part of one. No drawn
     word is a part of another either.

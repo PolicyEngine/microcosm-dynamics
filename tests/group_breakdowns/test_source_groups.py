@@ -97,7 +97,7 @@ USED = {run for text in texts_of(RAW) for run in runs(text)}
 
 
 def word():
-    """A drawn word that shares no run of letters with what is used already.
+    """A drawn word without any run of ten letters that is used already.
 
     So it's no name and no text of the register, and no part of one. No drawn
     word is a part of another either, and none holds what no message may hold.
@@ -200,9 +200,10 @@ def cells_of(arguments):
 def refused(names, call, *args, supplied=(), **kwargs):
     """Refused by name, with nothing of a person's in it or behind it.
 
-    The name is a whole word of the message. No secret, no code, and no value
+    The name is a whole word of the message. No secret, no code and no value
     of the frames or of what is supplied is anywhere in it, and no digit is,
-    except a digit of a name. No hostile cell had a method called.
+    except a digit of a name. The code "unknown" counts only as such a value.
+    No hostile cell had a method called.
     """
     CALLED.clear()
     with pytest.raises(sg.SourceGroupError) as caught:
@@ -684,7 +685,7 @@ def run(case, frames, key=PERSON, edit=dict.values):
     return assign(case, frames["people"], shuffled(edit(built)), key)
 
 
-def same(result, rows, plain, key=PERSON):
+def same(result, table, rows, plain, key=PERSON):
     """Every person is in the expected row, once, or counted by reason.
 
     Each group lists the people by position, all of them, and so does Total.
@@ -692,6 +693,7 @@ def same(result, rows, plain, key=PERSON):
     """
     keys = [*zip(*(plain["people"][c] for c in key), strict=True)]
     assigned, size = result.assignment, len(keys)
+    assert result.provenance["table_id"] == table
     assert assigned.n_rows == size
     assert assigned.key_digest == sha256(repr(keys).encode()).hexdigest()
     told = {s["key"]: s for s in assigned.dimension_summaries}
@@ -700,7 +702,7 @@ def same(result, rows, plain, key=PERSON):
     assert len(assigned.long) == size * len(told)
     for name, wanted in {"total": ["total"] * size, **rows}.items():
         # The one row of Total has its name.
-        labels = {name: total_label(result.provenance["table_id"])}
+        labels = {name: total_label(table)}
         if name in GROUPS:
             labels = {r["key"]: r["label"] for r in GROUPS[name]["rows"]}
         long = assigned.long[assigned.long["dimension"] == name]
@@ -724,7 +726,7 @@ def agree(case, plain, frames=None, key=PERSON):
     result = run(case, frames, key)
     called = [*CALLED]  # nor does it call a method of a cell that it takes
     assert not called, called
-    same(result, answer(case, plain), plain, key)
+    same(result, case[0], answer(case, plain), plain, key)
     return result
 
 
@@ -753,7 +755,11 @@ def test_each_person_is_in_the_row_that_the_register_gives(table, choices):
         assert name == LABOR or "missing" in found
     frames = frames_of(plain)
     before = {place: f.copy() for place, f in frames.items()}
-    agree(case, plain, frames)
+    result = agree(case, plain, frames)
+    # Two tables have the same groups, so the scheme says which table it is.
+    scheme = scheme_of(table, choices, vars(case[2]).values())
+    assert result.scheme.as_dict() == scheme
+    assert result.assignment.scheme.as_dict() == scheme
     for place, unchanged in before.items():
         pd.testing.assert_frame_equal(frames[place], unchanged)
 
@@ -1071,9 +1077,12 @@ def pretender(kind):
 
 
 def hostile(kind, *value):
-    """A cell whose class, methods and type write down that they are called.
+    """A cell that writes down what of it is called.
 
-    Then they raise an error that tells a secret.
+    That is its class, its type's equality and hash, and every method that a
+    comparison, a conversion to a number, printing, a loop or arithmetic calls.
+
+    Each then raises an error that tells a secret.
     """
     told = secret()
 
@@ -1084,13 +1093,16 @@ def hostile(kind, *value):
 
         return shout
 
-    names = """__eq__ __ne__ __hash__ __bool__ __len__ __iter__ __str__
-        __repr__ __format__ __float__ __int__ __index__ __lt__ __le__ __gt__
-        __ge__ __neg__ __array__ __getattribute__ strip __add__ __radd__
-        __sub__ __rsub__ __mul__ __rmul__ __truediv__ __floordiv__ __mod__
-        __abs__ __round__ __trunc__ __floor__ __ceil__ __contains__
-        __getitem__"""
-    methods = {name: loud(name) for name in names.split()}
+    names = """__eq__ __ne__ __lt__ __le__ __gt__ __ge__ __hash__ __bool__
+        __len__ __iter__ __contains__ __getitem__ __getattribute__ strip
+        __str__ __repr__ __format__ __array__ __float__ __int__ __index__
+        __complex__ __neg__ __pos__ __invert__ __abs__ __round__ __trunc__
+        __floor__ __ceil__""".split()
+    # Arithmetic with two values, with the cell on the left or on the right.
+    pairs = """add sub mul matmul truediv floordiv mod divmod pow lshift
+        rshift and xor or""".split()
+    names += [f"__{side}{name}__" for side in ("", "r") for name in pairs]
+    methods = {name: loud(name) for name in names}
     methods["__class__"] = property(loud("__class__"))
     of_type = {name: loud(name) for name in ("__eq__", "__hash__")}
     meta = type(word(), (type,), of_type)
@@ -1497,13 +1509,15 @@ def test_a_built_is_matched_on_its_own_key_in_any_order():
     assert len({rank[person, draw] for draw in draws}) == len(draws)
     ids = zip(*(plain["people"][c] for c in key), strict=True)
     rows = {FIGURE_FIFTHS: [fifth_row(FIGURE_FIFTHS, rank[p]) for p in ids]}
-    same(assign(case, frames["people"], [built], key), rows, plain, key)
+    found = assign(case, frames["people"], [built], key)
+    same(found, FIGURE_3, rows, plain, key)
     # A column of the Built's key that isn't in the caller's is read too.
     key = (word(),)
     numbers = shuffled(range(2 * PEOPLE))
     plain = changed(plain, "people", **{key[0]: numbers})
     people = frame(plain["people"])
-    same(assign(case, people, [built], key), rows, plain, key)
+    found = assign(case, people, [built], key)
+    same(found, FIGURE_3, rows, plain, key)
     text = [str(d) for d in plain["people"][DRAW]]
     for bad in (text, put(plain["people"][DRAW], whole(0, PEOPLE), None)):
         wrong = with_column(people, DRAW, cells(bad))
@@ -1522,7 +1536,7 @@ def test_the_same_person_may_stand_in_two_draws():
         for g in prepared(TABLE_19)
     ]
     found = assign(case, frames["people"], built, key)
-    same(found, answer(case, plain), plain, key)
+    same(found, TABLE_19, answer(case, plain), plain, key)
 
 
 # A Built that doesn't fit the table, the people or the choices.
@@ -1607,7 +1621,7 @@ def test_a_rank_is_a_whole_number_from_1_to_5(group):
         return refit(group, frame=lambda f: with_column(f, column, series))
 
     for series in storages(ranks, "number"):
-        same(run(case, frames, edit=edit(series)), rows, plain)
+        same(run(case, frames, edit=edit(series)), case[0], rows, plain)
     good = whole(1, 5)
     for cell in (0, 6, broken(1, 5), *odd_cells(good), *loud_cells(good)):
         series = cells(put(ranks, whole(0, SAMPLE - 1), cell))
@@ -1633,7 +1647,8 @@ def test_labor_years_lie_inside_the_window():
     rows = answer(case, plain)
     rows[LABOR] = ["years_under_20"] * PEOPLE
     rows[LABOR][:2] = ["code:history_incomplete"] * 2
-    same(run(case, frames, edit=edit(lows, highs)), rows, plain)
+    found = run(case, frames, edit=edit(lows, highs))
+    same(found, TABLE_19, rows, plain)
     at, middle = whole(2, PEOPLE - 1), whole(1, width - 1)
     # The most years are neither under the fewest nor over the window's.
     for high in (middle - 1, width + 1):
@@ -1718,7 +1733,7 @@ def test_a_rule_is_recorded_as_plain_whole_numbers(missing):
             rule = [None if n is None else kind(n) for n in numbers]
             typed_case = TABLE_19, choices, sg.YearsRule(*rule)
             found = run(typed_case, frames_of(plain))
-            same(found, rows, plain)
+            same(found, TABLE_19, rows, plain)
             assert found.scheme.as_dict() == scheme
             keeps_its_form(found.scheme, TABLE_19)
             told = found.provenance
@@ -2064,7 +2079,7 @@ def test_a_ranking_is_carried_over_and_never_cut_again():
         among = shuffled(person for person, rank in ids if rank == fifth)
         plain["people"] = {"person_id": among}
         rows = {FIGURE_FIFTHS: [f"fifth_{fifth}"] * len(among)}
-        same(run(case, frames_of(plain)), rows, plain)
+        same(run(case, frames_of(plain)), FIGURE_3, rows, plain)
 
 
 @pytest.mark.parametrize("table", [TABLE_19, TABLE_21, TABLE_6])
@@ -2166,7 +2181,7 @@ def test_another_register_decides_its_own_groups_and_codes(tmp_path):
     found = sg.assign_table(
         register, TABLE_19, frame(people), key=PERSON, choices={}
     )
-    same(found, rows, {"people": people})
+    same(found, TABLE_19, rows, {"people": people})
     (_, choices, rule), plain = small(TABLE_19)
     frames = frames_of(plain)
     refused(
