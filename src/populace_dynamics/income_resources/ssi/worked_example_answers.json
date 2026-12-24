@@ -1,0 +1,7521 @@
+{
+  "about": [
+    "The law's answers for the invented households in worked_example_facts.json, with the clause and the arithmetic. Anyone answering those households independently must not see this file.",
+    "Amounts are exact: a decimal, or a fraction such as 994/3. A step may use the rates and published amounts of its household, the named amounts below, and the steps before it.",
+    "SSA's printed figure is kept only where it differs from the exact answer.",
+    "Groups: A, printed by SSA, and B, invented, should give a number. C is accepted today and should be refused. D, printed, and E, invented, are refused today. F needs a fact that no input holds.",
+    "A runner entry gives each person's inputs where they differ from the runner defaults. Income and shelter values are monthly there. Balances are not."
+  ],
+  "amounts": {
+    "general_exclusion": {
+      "amount": "20",
+      "clause": "20 CFR 416.1124(c)(12)"
+    },
+    "earned_exclusion": {
+      "amount": "65",
+      "clause": "20 CFR 416.1112(c)(5)"
+    },
+    "facility_rate": {
+      "amount": "30",
+      "clause": "20 CFR 416.414(b)(1)"
+    },
+    "facility_couple_rate": {
+      "amount": "60",
+      "clause": "20 CFR 416.414(b)(2)"
+    },
+    "facility_percent": {
+      "amount": "50",
+      "clause": "20 CFR 416.414(a)"
+    },
+    "resource_limit": {
+      "amount": "2000",
+      "clause": "20 CFR 416.1205(c)"
+    },
+    "couple_resource_limit": {
+      "amount": "3000",
+      "clause": "20 CFR 416.1205(c)"
+    },
+    "minimum_payment": {
+      "amount": "1",
+      "clause": "20 CFR 416.503"
+    },
+    "infrequent_exclusion": {
+      "amount": "60",
+      "clause": "20 CFR 416.1124(c)(6)"
+    },
+    "self_employment_share": {
+      "amount": "0.9235",
+      "clause": "POMS SI 00820.210 A.3"
+    },
+    "sharing_tolerance": {
+      "amount": "20",
+      "clause": "POMS SI 00835.160 C.2"
+    },
+    "quarters_needed": {
+      "amount": "40",
+      "clause": "8 U.S.C. 1612(a)(2)(B)"
+    },
+    "refugee_years": {
+      "amount": "7",
+      "clause": "8 U.S.C. 1612(a)(2)(A)(i)"
+    },
+    "bar_years": {
+      "amount": "5",
+      "clause": "8 U.S.C. 1613(a)"
+    }
+  },
+  "refusals": {
+    "couple": {
+      "condition": "RULES_ENGINE_GAP",
+      "inputs": [
+        "resource_ownership"
+      ],
+      "detail": "Resource deeming absent; spousal-income cap and take-up classification unresolved (#10138, #10243)",
+      "in_runner": true,
+      "stops": "A two-person marital unit, unless both are 65 or over, citizens and taking up SSI"
+    },
+    "under_65": {
+      "condition": "RULES_ENGINE_GAP",
+      "inputs": [
+        "meets_ssi_disability_criteria"
+      ],
+      "detail": "Blind and disabled recipients below age 65 await SSI7",
+      "in_runner": true,
+      "stops": "Anyone under 65"
+    },
+    "retirement_account": {
+      "condition": "RULES_ENGINE_GAP",
+      "inputs": [
+        "retirement_accounts"
+      ],
+      "detail": "Retirement-fund access and periodic-payment rules unresolved",
+      "in_runner": true,
+      "stops": "An account with a balance, or periodic payments available"
+    },
+    "interest": {
+      "condition": "RULES_ENGINE_GAP",
+      "inputs": [
+        "interest_income",
+        "dividend_income"
+      ],
+      "detail": "Interest and dividend exclusion absent",
+      "in_runner": false,
+      "stops": "Interest or dividends above zero"
+    },
+    "negative_income": {
+      "condition": "RULES_ENGINE_GAP",
+      "inputs": [
+        "rental_income"
+      ],
+      "detail": "Negative unearned income unsupported",
+      "in_runner": false,
+      "stops": "Any unearned input below zero"
+    },
+    "veterans_benefits": {
+      "condition": "RULES_ENGINE_GAP",
+      "inputs": [
+        "veterans_benefits"
+      ],
+      "detail": "Veterans benefit basis unrecorded",
+      "in_runner": false,
+      "stops": "Veterans benefits above zero"
+    },
+    "immigration": {
+      "condition": "RULES_ENGINE_GAP",
+      "inputs": [
+        "immigration_status"
+      ],
+      "detail": "Immigration status needs facts the contract lacks",
+      "in_runner": false,
+      "stops": "Refugees, asylees, people with deportation withheld, Cuban or Haitian entrants, parolees and conditional entrants"
+    },
+    "withdrawal": {
+      "condition": "RULES_ENGINE_GAP",
+      "inputs": [
+        "retirement_distributions"
+      ],
+      "detail": "Retirement withdrawal source unrecorded",
+      "in_runner": false,
+      "stops": "Retirement withdrawals above zero"
+    },
+    "shelter_inputs": {
+      "condition": "RULES_ENGINE_GAP",
+      "inputs": [
+        "ssi_receives_outside_shelter_support"
+      ],
+      "detail": "Spouses' shelter inputs differ",
+      "in_runner": false,
+      "stops": "A couple calculated together whose shelter inputs differ"
+    },
+    "minimum": {
+      "condition": "RULES_ENGINE_GAP",
+      "inputs": [
+        "ssi"
+      ],
+      "detail": "Positive benefit below the one-dollar minimum",
+      "in_runner": false,
+      "stops": "A result above zero and below one dollar a month"
+    },
+    "food_2024": {
+      "condition": "RULES_ENGINE_GAP",
+      "inputs": [
+        "ssi_receives_food_from_others"
+      ],
+      "detail": "Food rule changes during 2024",
+      "in_runner": false,
+      "stops": "Food from others in 2024"
+    },
+    "joint_income": {
+      "condition": "RULES_ENGINE_GAP",
+      "inputs": [
+        "ssi_lives_in_medical_treatment_facility"
+      ],
+      "detail": "Joint income test absent with one spouse in a facility",
+      "in_runner": false,
+      "stops": "Exactly one spouse in a facility, when a second calculation pays the pair nothing. That calculation turns the facility inputs off and gives both spouses the shelter inputs of the one at home"
+    }
+  },
+  "runner_defaults": {
+    "age": 70,
+    "alimony_income": "0",
+    "bank_account_assets": "0",
+    "bond_assets": "0",
+    "child_support_received": "0",
+    "disability_benefits": "0",
+    "dividend_income": "0",
+    "employment_income": "0",
+    "financial_assistance": "0",
+    "gi_cash_assistance": "0",
+    "immigration_status": "CITIZEN",
+    "interest_income": "0",
+    "is_blind": false,
+    "is_full_time_college_student": false,
+    "is_in_medicaid_facility": false,
+    "is_tax_unit_head": true,
+    "is_tax_unit_spouse": false,
+    "meets_ssi_disability_criteria": false,
+    "own_children_in_household": 0,
+    "pension_income": "0",
+    "receives_ssi": false,
+    "rental_income": "0",
+    "retirement_distributions": "0",
+    "self_employment_income": "0",
+    "social_security": "0",
+    "ssi_lives_in_another_persons_household": false,
+    "ssi_lives_in_medical_treatment_facility": false,
+    "ssi_medicaid_pays_majority_of_care": false,
+    "ssi_others_pay_all_meals": false,
+    "ssi_qualifying_quarters_earnings": 40,
+    "ssi_receives_food_from_others": false,
+    "ssi_receives_outside_shelter_support": false,
+    "ssi_receives_shelter_from_others_in_household": false,
+    "ssi_shelter_support_value": "0",
+    "sstb_self_employment_income": "0",
+    "stock_assets": "0",
+    "survivor_benefits": "0",
+    "takes_up_ssi_if_eligible": true,
+    "unemployment_compensation": "0",
+    "veterans_benefits": "0",
+    "workers_compensation": "0"
+  },
+  "rows": [
+    {
+      "id": "household-001",
+      "key": "B36",
+      "group": "B",
+      "configuration": "Excluded property",
+      "clauses": [
+        "20 CFR 416.1212",
+        "20 CFR 416.1218(b)(1)"
+      ],
+      "steps": [
+        {
+          "name": "within_limit",
+          "says": "Resources don't exceed the limit",
+          "expression": "1500 <= resource_limit",
+          "value": true
+        },
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "bank_account_assets": "1500"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-002",
+      "key": "B41",
+      "group": "B",
+      "configuration": "Self-employment profit",
+      "clauses": [
+        "POMS SI 00820.210 A.3",
+        "20 CFR 416.1111(b)"
+      ],
+      "steps": [
+        {
+          "name": "net_earnings",
+          "says": "Net earnings a month, from the profit for the year",
+          "expression": "6000 * self_employment_share / 12",
+          "value": "461.75"
+        },
+        {
+          "name": "countable",
+          "says": "Earned income after both exclusions, then half",
+          "expression": "(net_earnings - general_exclusion - earned_exclusion) / 2",
+          "value": "188.375"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "805.625"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "805.625"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "self_employment_income": "461.75"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-003",
+      "key": "B42",
+      "group": "B",
+      "configuration": "Bill paid by someone else",
+      "clauses": [
+        "20 CFR 416.1103(g)"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {}
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-004",
+      "key": "C8",
+      "group": "C",
+      "configuration": "Minimum payment",
+      "clauses": [
+        "20 CFR 416.503"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "1013.50 - general_exclusion",
+          "value": "993.5"
+        },
+        {
+          "name": "unrounded",
+          "says": "Benefit before the minimum",
+          "expression": "individual_rate - countable",
+          "value": "0.5"
+        },
+        {
+          "name": "benefit",
+          "says": "Raised to the minimum",
+          "expression": "max(unrounded, minimum_payment)",
+          "value": "1"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "1"
+        }
+      ],
+      "refusal": "minimum",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "1013.50"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-005",
+      "key": "B44a",
+      "group": "B",
+      "configuration": "Nursing home for good",
+      "clauses": [
+        "20 CFR 416.1830(a)",
+        "20 CFR 416.414(b)(1)",
+        "POMS SI 02005.050 D.2"
+      ],
+      "steps": [
+        {
+          "name": "within_limit",
+          "says": "Resources don't exceed the limit",
+          "expression": "1900 <= resource_limit",
+          "value": true
+        },
+        {
+          "name": "benefit",
+          "says": "The facility rate",
+          "expression": "facility_rate",
+          "value": "30"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "30"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "bank_account_assets": "1900",
+              "ssi_lives_in_medical_treatment_facility": true,
+              "ssi_medicaid_pays_majority_of_care": true,
+              "is_in_medicaid_facility": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-006",
+      "key": "A9",
+      "group": "A",
+      "configuration": "Couple",
+      "clauses": [
+        "POMS SI 02005.030 C.2, example 2",
+        "20 CFR 416.1806(a)(3)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "400 - general_exclusion",
+          "value": "380"
+        },
+        {
+          "name": "couple_benefit",
+          "says": "Benefit for the couple",
+          "expression": "couple_rate - countable",
+          "value": "631"
+        },
+        {
+          "name": "benefit",
+          "says": "Half for each",
+          "expression": "couple_benefit / 2",
+          "value": "315.5"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "315.5"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "315.5"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "400"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {}
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ],
+          [
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-007",
+      "key": "B20",
+      "group": "B",
+      "configuration": "One spouse in a facility",
+      "clauses": [
+        "20 CFR 416.1147(d)(1)",
+        "20 CFR 416.414(b)(3)"
+      ],
+      "steps": [
+        {
+          "name": "presumed",
+          "says": "Presumed value: one-third of the rate plus the general exclusion",
+          "expression": "individual_rate / 3 + general_exclusion",
+          "value": "1054/3"
+        },
+        {
+          "name": "joint",
+          "says": "Joint income after the general exclusion",
+          "expression": "120 + presumed - general_exclusion",
+          "value": "1354/3"
+        },
+        {
+          "name": "eligible",
+          "says": "Joint income is within the couple rate",
+          "expression": "joint <= couple_rate",
+          "value": true
+        },
+        {
+          "name": "facility_benefit",
+          "says": "The spouse in the facility",
+          "expression": "facility_rate",
+          "value": "30"
+        },
+        {
+          "name": "home_benefit",
+          "says": "The spouse at home",
+          "expression": "individual_rate - joint",
+          "value": "1628/3"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "facility_benefit",
+          "value": "30"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "home_benefit",
+          "value": "1628/3"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_lives_in_medical_treatment_facility": true,
+              "ssi_medicaid_pays_majority_of_care": true,
+              "is_in_medicaid_facility": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "pension_income": "120",
+              "ssi_receives_outside_shelter_support": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-008",
+      "key": "B22",
+      "group": "B",
+      "configuration": "Presumed value",
+      "clauses": [
+        "20 CFR 416.1131(a)(3)",
+        "20 CFR 416.1140(a)(1)"
+      ],
+      "steps": [
+        {
+          "name": "presumed",
+          "says": "Presumed value: one-third of the rate plus the general exclusion",
+          "expression": "individual_rate / 3 + general_exclusion",
+          "value": "1054/3"
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "120 + presumed - general_exclusion",
+          "value": "1354/3"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "1628/3"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "1628/3"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "120",
+              "ssi_lives_in_another_persons_household": true,
+              "ssi_receives_shelter_from_others_in_household": true,
+              "ssi_others_pay_all_meals": false,
+              "ssi_receives_food_from_others": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-009",
+      "key": "D22",
+      "group": "D",
+      "configuration": "Student",
+      "clauses": [
+        "POMS SI 00820.510",
+        "20 CFR 416.1112(c)(3)"
+      ],
+      "steps": [
+        {
+          "name": "summer_excluded",
+          "says": "Student exclusion in each summer month",
+          "expression": "min(2540, student_month)",
+          "value": "2350"
+        },
+        {
+          "name": "summer",
+          "says": "June to August: the rest after both exclusions, then half",
+          "expression": "(2540 - summer_excluded - general_exclusion - earned_exclusion) / 2",
+          "value": "52.5"
+        },
+        {
+          "name": "september_excluded",
+          "says": "September, with room left in the year",
+          "expression": "min(1270, student_month, student_year - 3 * summer_excluded)",
+          "value": "1270"
+        },
+        {
+          "name": "september",
+          "says": "Nothing is left to count",
+          "expression": "max(1270 - september_excluded - general_exclusion - earned_exclusion, 0) / 2",
+          "value": "0"
+        },
+        {
+          "name": "october_excluded",
+          "says": "October, up to the yearly limit",
+          "expression": "min(1270, student_month, student_year - 3 * summer_excluded - september_excluded)",
+          "value": "1140"
+        },
+        {
+          "name": "october",
+          "says": "The rest after both exclusions, then half",
+          "expression": "(1270 - october_excluded - general_exclusion - earned_exclusion) / 2",
+          "value": "22.5"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "countable_earned_income",
+          "months": "June to August",
+          "step": "summer",
+          "value": "52.5"
+        },
+        {
+          "person": "p1",
+          "quantity": "countable_earned_income",
+          "months": "September",
+          "step": "september",
+          "value": "0"
+        },
+        {
+          "person": "p1",
+          "quantity": "countable_earned_income",
+          "months": "October",
+          "step": "october",
+          "value": "22.5"
+        }
+      ],
+      "refusal": "under_65",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "age": 17,
+              "meets_ssi_disability_criteria": true,
+              "is_full_time_college_student": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      },
+      "note": "The runner takes one annual amount and can't hold wages that change. This record leaves them out, and the household is refused for age."
+    },
+    {
+      "id": "household-010",
+      "key": "B18",
+      "group": "B",
+      "configuration": "Both spouses in a facility",
+      "clauses": [
+        "20 CFR 416.414(b)(2)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "50 - general_exclusion",
+          "value": "30"
+        },
+        {
+          "name": "couple_benefit",
+          "says": "Benefit for the couple",
+          "expression": "facility_couple_rate - countable",
+          "value": "30"
+        },
+        {
+          "name": "benefit",
+          "says": "Half for each",
+          "expression": "couple_benefit / 2",
+          "value": "15"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "15"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "15"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "50",
+              "ssi_lives_in_medical_treatment_facility": true,
+              "ssi_medicaid_pays_majority_of_care": true,
+              "is_in_medicaid_facility": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "ssi_lives_in_medical_treatment_facility": true,
+              "ssi_medicaid_pays_majority_of_care": true,
+              "is_in_medicaid_facility": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-011",
+      "key": "B4",
+      "group": "B",
+      "configuration": "Basic income",
+      "clauses": [
+        "20 CFR 416.1112(c)(4)",
+        "20 CFR 416.1112(c)(5)",
+        "20 CFR 416.1112(c)(7)"
+      ],
+      "steps": [
+        {
+          "name": "unused",
+          "says": "General exclusion the pension leaves unused",
+          "expression": "general_exclusion - 12",
+          "value": "8"
+        },
+        {
+          "name": "countable",
+          "says": "Earned income after what is left of it, the earned exclusion, then half",
+          "expression": "(400 - unused - earned_exclusion) / 2",
+          "value": "163.5"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "830.5"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "830.5"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "12",
+              "employment_income": "400"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-012",
+      "key": "B40",
+      "group": "B",
+      "configuration": "Medicare premium",
+      "clauses": [
+        "20 CFR 416.1123(b)(2)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "900 - general_exclusion",
+          "value": "880"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "114"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "114"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "900"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-013",
+      "key": "B33",
+      "group": "B",
+      "configuration": "Owns the home",
+      "clauses": [
+        "20 CFR 416.1132(c)(1)",
+        "20 CFR 416.1141"
+      ],
+      "steps": [
+        {
+          "name": "presumed",
+          "says": "Presumed value: one-third of the rate plus the general exclusion",
+          "expression": "individual_rate / 3 + general_exclusion",
+          "value": "1054/3"
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "120 + presumed - general_exclusion",
+          "value": "1354/3"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "1628/3"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "1628/3"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "120",
+              "ssi_lives_in_another_persons_household": false,
+              "ssi_receives_shelter_from_others_in_household": true,
+              "ssi_others_pay_all_meals": true,
+              "ssi_receives_food_from_others": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-014",
+      "key": "B14b",
+      "group": "B",
+      "configuration": "Couple's resource limit",
+      "clauses": [
+        "20 CFR 416.1205(b)",
+        "20 CFR 416.1205(c)"
+      ],
+      "steps": [
+        {
+          "name": "within_limit",
+          "says": "Resources don't exceed the limit",
+          "expression": "1500 + 1501 <= couple_resource_limit",
+          "value": false
+        },
+        {
+          "name": "benefit",
+          "says": "Over the limit, so nothing is paid",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "bank_account_assets": "1500"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "bank_account_assets": "1501"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-015",
+      "key": "B28c",
+      "group": "B",
+      "configuration": "Permanent resident",
+      "clauses": [
+        "8 U.S.C. 1612(a)(2)(B)",
+        "8 U.S.C. 1613(a)"
+      ],
+      "steps": [
+        {
+          "name": "enough_quarters",
+          "says": "Work quarters reach the number needed",
+          "expression": "40 >= quarters_needed",
+          "value": true
+        },
+        {
+          "name": "bar_over",
+          "says": "Years since entry reach the bar's length",
+          "expression": "2026 - 2010 >= bar_years",
+          "value": true
+        },
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_qualifying_quarters_earnings": 40,
+              "immigration_status": "LEGAL_PERMANENT_RESIDENT"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-016",
+      "key": "B3",
+      "group": "B",
+      "configuration": "Basic income",
+      "clauses": [
+        "20 CFR 416.1124(a)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income never falls below zero",
+          "expression": "max(15 - general_exclusion, 0)",
+          "value": "0"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "15"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-017",
+      "key": "B9a",
+      "group": "B",
+      "configuration": "Basic income",
+      "clauses": [
+        "20 CFR 416.410"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "1012 - general_exclusion",
+          "value": "992"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "2"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "2"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "1012"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-018",
+      "key": "C5a",
+      "group": "C",
+      "configuration": "Time-limited status",
+      "clauses": [
+        "8 U.S.C. 1612(a)(1)",
+        "8 U.S.C. 1612(a)(2)(A)(i)"
+      ],
+      "steps": [
+        {
+          "name": "within",
+          "says": "Years since admission are within the limit",
+          "expression": "2026 - 2018 < refugee_years",
+          "value": false
+        },
+        {
+          "name": "benefit",
+          "says": "The exception has ended",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "refusal": "immigration",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_qualifying_quarters_earnings": 8,
+              "immigration_status": "REFUGEE"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      },
+      "note": "The runner's record holds the status but not the date of admission, which decides the answer."
+    },
+    {
+      "id": "household-019",
+      "key": "A6",
+      "group": "A",
+      "configuration": "Another's household",
+      "clauses": [
+        "POMS SI 02005.010 D.6",
+        "20 CFR 416.1131"
+      ],
+      "steps": [
+        {
+          "name": "reduction",
+          "says": "One-third reduction",
+          "expression": "individual_rate / 3",
+          "value": "545/3"
+        },
+        {
+          "name": "countable",
+          "says": "Pension after the general exclusion, plus the reduction",
+          "expression": "200 - general_exclusion + reduction",
+          "value": "1085/3"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "550/3"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "550/3",
+          "printed": "183.34"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "200",
+              "ssi_lives_in_another_persons_household": true,
+              "ssi_receives_shelter_from_others_in_household": true,
+              "ssi_others_pay_all_meals": true,
+              "ssi_receives_food_from_others": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-020",
+      "key": "F17",
+      "group": "F",
+      "configuration": "Second car",
+      "clauses": [
+        "20 CFR 416.1218(b)(2)",
+        "20 CFR 416.1205(c)"
+      ],
+      "steps": [
+        {
+          "name": "within_limit",
+          "says": "Resources don't exceed the limit",
+          "expression": "2500 <= resource_limit",
+          "value": false
+        },
+        {
+          "name": "benefit",
+          "says": "Over the limit, so nothing is paid",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "missing_fact": "Vehicles"
+    },
+    {
+      "id": "household-021",
+      "key": "E7b",
+      "group": "E",
+      "configuration": "SNAP and deeming",
+      "clauses": [
+        "20 CFR 416.1161(a)(2)",
+        "20 CFR 416.1163(d)(2)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "1500 - general_exclusion",
+          "value": "1480"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit at the couple rate, but no more than the individual rate",
+          "expression": "min(couple_rate - countable, individual_rate)",
+          "value": "11"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "11"
+        }
+      ],
+      "refusal": "couple",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {}
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 60,
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "takes_up_ssi_if_eligible": false,
+              "pension_income": "1500"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-022",
+      "key": "D18",
+      "group": "D",
+      "configuration": "Spouse who doesn't file",
+      "clauses": [
+        "POMS SI 01320.100 B note",
+        "20 CFR 416.1161(a)(2)"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "The spouse's pension isn't deemed",
+          "expression": "individual_rate",
+          "value": "943"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "943"
+        }
+      ],
+      "refusal": "couple",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {}
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 60,
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "takes_up_ssi_if_eligible": false,
+              "veterans_benefits": "850"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-023",
+      "key": "B34a",
+      "group": "B",
+      "configuration": "Joint account",
+      "clauses": [
+        "20 CFR 416.1208(c)(1)"
+      ],
+      "steps": [
+        {
+          "name": "owned",
+          "says": "All of it is taken to be the claimant's",
+          "expression": "3000",
+          "value": "3000"
+        },
+        {
+          "name": "within_limit",
+          "says": "Resources don't exceed the limit",
+          "expression": "owned <= resource_limit",
+          "value": false
+        },
+        {
+          "name": "benefit",
+          "says": "Over the limit, so nothing is paid",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "bank_account_assets": "3000"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-024",
+      "key": "D10",
+      "group": "D",
+      "configuration": "Spouse, then child",
+      "clauses": [
+        "20 CFR 416.1166",
+        "20 CFR 416.1166(f) example 2"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Earned income after both exclusions, then half",
+          "expression": "(1065 - general_exclusion - earned_exclusion) / 2",
+          "value": "490"
+        },
+        {
+          "name": "spouse_benefit",
+          "says": "The disabled spouse, never below zero",
+          "expression": "max(couple_rate - countable, 0)",
+          "value": "0"
+        },
+        {
+          "name": "deemed",
+          "says": "What passes to the child",
+          "expression": "countable - couple_rate",
+          "value": "18"
+        },
+        {
+          "name": "child_countable",
+          "says": "After the child's general exclusion",
+          "expression": "max(deemed - general_exclusion, 0)",
+          "value": "0"
+        },
+        {
+          "name": "child_benefit",
+          "says": "The child",
+          "expression": "individual_rate - child_countable",
+          "value": "314"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "spouse_benefit",
+          "value": "0"
+        },
+        {
+          "person": "p3",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "child_benefit",
+          "value": "314"
+        }
+      ],
+      "refusal": "couple",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "age": 45,
+              "own_children_in_household": 1,
+              "meets_ssi_disability_criteria": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 45,
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "own_children_in_household": 1,
+              "takes_up_ssi_if_eligible": false,
+              "employment_income": "1065"
+            }
+          },
+          {
+            "person": "p3",
+            "inputs": {
+              "age": 10,
+              "is_tax_unit_head": false,
+              "meets_ssi_disability_criteria": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ],
+          [
+            "p3"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2",
+            "p3"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-025",
+      "key": "A1",
+      "group": "A",
+      "configuration": "Basic income",
+      "clauses": [
+        "20 CFR 416.1111(b)",
+        "20 CFR 416.1112(c)",
+        "20 CFR 416.410"
+      ],
+      "steps": [
+        {
+          "name": "month",
+          "says": "Net earnings a month",
+          "expression": "2400 / 12",
+          "value": "200"
+        },
+        {
+          "name": "countable",
+          "says": "Earned income after both exclusions, then half",
+          "expression": "(month - general_exclusion - earned_exclusion) / 2",
+          "value": "57.5"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "936.5"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "936.5"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "self_employment_income": "200"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-026",
+      "key": "B24",
+      "group": "B",
+      "configuration": "Food",
+      "clauses": [
+        "20 CFR 416.1130(b)(1)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "120 - general_exclusion",
+          "value": "100"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "894"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "894"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "120",
+              "ssi_receives_food_from_others": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-027",
+      "key": "B27",
+      "group": "B",
+      "configuration": "Medical facility",
+      "clauses": [
+        "20 CFR 416.414(a)",
+        "20 CFR 416.1103(a)(2)"
+      ],
+      "steps": [
+        {
+          "name": "reduced",
+          "says": "More than half would be needed for the lower rate",
+          "expression": "50 > facility_percent",
+          "value": false
+        },
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_lives_in_medical_treatment_facility": true,
+              "is_in_medicaid_facility": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-028",
+      "key": "A8b",
+      "group": "A",
+      "configuration": "Separated couple",
+      "clauses": [
+        "POMS SI 02005.030 B.2"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "250 - general_exclusion",
+          "value": "230"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "444"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "444"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "250"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-029",
+      "key": "A7",
+      "group": "A",
+      "configuration": "Couple",
+      "clauses": [
+        "POMS SI 02005.005 B"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "225 - general_exclusion",
+          "value": "205"
+        },
+        {
+          "name": "couple_benefit",
+          "says": "Benefit for the couple",
+          "expression": "couple_rate - countable",
+          "value": "664"
+        },
+        {
+          "name": "benefit",
+          "says": "Half for each",
+          "expression": "couple_benefit / 2",
+          "value": "332"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "332"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "332"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "225"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-030",
+      "key": "B23",
+      "group": "B",
+      "configuration": "Presumed value",
+      "clauses": [
+        "20 CFR 416.1140(a)(2)"
+      ],
+      "steps": [
+        {
+          "name": "presumed",
+          "says": "Presumed value: one-third of the rate plus the general exclusion",
+          "expression": "individual_rate / 3 + general_exclusion",
+          "value": "1054/3"
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "120 + min(presumed, 200) - general_exclusion",
+          "value": "300"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "694"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "694"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "120",
+              "ssi_receives_outside_shelter_support": true,
+              "ssi_shelter_support_value": "200"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-031",
+      "key": "E19",
+      "group": "E",
+      "configuration": "Own retirement account",
+      "clauses": [
+        "POMS SI 01120.210 C.1"
+      ],
+      "steps": [
+        {
+          "name": "fund",
+          "says": "A fund reachable only by leaving the job isn't a resource",
+          "expression": "5000 - 5000",
+          "value": "0"
+        },
+        {
+          "name": "within_limit",
+          "says": "Resources don't exceed the limit",
+          "expression": "fund <= resource_limit",
+          "value": true
+        },
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "refusal": "retirement_account",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {},
+            "retirement_accounts": [
+              {
+                "balance": "5000",
+                "lump_sum_access": false,
+                "employment_exit_required": true,
+                "withdrawal_penalty": "0",
+                "taxes": "0",
+                "periodic_payment_eligible": false
+              }
+            ]
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-032",
+      "key": "A5",
+      "group": "A",
+      "configuration": "Presumed value",
+      "clauses": [
+        "POMS SI 02005.010 D.5",
+        "20 CFR 416.1140(a)(1)"
+      ],
+      "steps": [
+        {
+          "name": "presumed",
+          "says": "Presumed value: one-third of the rate plus the general exclusion",
+          "expression": "individual_rate / 3 + general_exclusion",
+          "value": "605/3"
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "200 + presumed - general_exclusion",
+          "value": "1145/3"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "490/3"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "490/3",
+          "printed": "163.34"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "200",
+              "ssi_receives_outside_shelter_support": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-033",
+      "key": "C9",
+      "group": "C",
+      "configuration": "Food in 2024",
+      "clauses": [
+        "89 FR 21199",
+        "20 CFR 416.1130(b)"
+      ],
+      "steps": [
+        {
+          "name": "presumed",
+          "says": "Presumed value: one-third of the rate plus the general exclusion",
+          "expression": "individual_rate / 3 + general_exclusion",
+          "value": "1003/3"
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "presumed - general_exclusion",
+          "value": "943/3"
+        },
+        {
+          "name": "before",
+          "says": "While food counted",
+          "expression": "individual_rate - countable",
+          "value": "1886/3"
+        },
+        {
+          "name": "after",
+          "says": "Once food stopped counting",
+          "expression": "individual_rate",
+          "value": "943"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit_by_income_month",
+          "months": "January to September",
+          "step": "before",
+          "value": "1886/3"
+        },
+        {
+          "person": "p1",
+          "quantity": "federal_benefit_by_income_month",
+          "months": "October to December",
+          "step": "after",
+          "value": "943"
+        }
+      ],
+      "refusal": "food_2024",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_receives_food_from_others": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-034",
+      "key": "C11",
+      "group": "C",
+      "configuration": "Parolee",
+      "clauses": [
+        "8 U.S.C. 1612(a)(1)",
+        "8 U.S.C. 1641(b)(4)"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "Qualified, but parole isn't among the exceptions",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "refusal": "immigration",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_qualifying_quarters_earnings": 0,
+              "immigration_status": "PAROLED_ONE_YEAR"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-035",
+      "key": "F2",
+      "group": "F",
+      "configuration": "State supplement",
+      "clauses": [
+        "20 CFR 416.2025(b)(3)",
+        "POMS SI 01415.058"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "1120 - general_exclusion",
+          "value": "1100"
+        },
+        {
+          "name": "excess",
+          "says": "Income above the federal rate",
+          "expression": "countable - individual_rate",
+          "value": "106"
+        },
+        {
+          "name": "total",
+          "says": "The excess comes off the supplement",
+          "expression": "california_aged_supplement - excess",
+          "value": "133.94"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_and_state_benefit",
+          "months": "every month",
+          "step": "total",
+          "value": "133.94"
+        }
+      ],
+      "missing_fact": "State"
+    },
+    {
+      "id": "household-036",
+      "key": "B43",
+      "group": "B",
+      "configuration": "Loan",
+      "clauses": [
+        "20 CFR 416.1103(f)"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {}
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-037",
+      "key": "A2b",
+      "group": "A",
+      "configuration": "Basic income",
+      "clauses": [
+        "20 CFR 416.1123(b)(1), exception",
+        "20 CFR 416.1124(c)(12)"
+      ],
+      "steps": [
+        {
+          "name": "received",
+          "says": "Social Security that counts",
+          "expression": "200 - 20",
+          "value": "180"
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "received - general_exclusion",
+          "value": "160"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "834"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "834"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "180"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-038",
+      "key": "A13",
+      "group": "A",
+      "configuration": "Couple",
+      "clauses": [
+        "POMS SI 02005.050 D.1, June"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "400 + 200 - general_exclusion",
+          "value": "580"
+        },
+        {
+          "name": "couple_benefit",
+          "says": "Benefit for the couple",
+          "expression": "couple_rate - countable",
+          "value": "189"
+        },
+        {
+          "name": "benefit",
+          "says": "Half for each",
+          "expression": "couple_benefit / 2",
+          "value": "94.5"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "94.5"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "94.5"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "400"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "social_security": "200"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-039",
+      "key": "F30",
+      "group": "F",
+      "configuration": "Irregular income",
+      "clauses": [
+        "POMS SI 00810.410 F.1",
+        "20 CFR 416.1124(c)(6)"
+      ],
+      "steps": [
+        {
+          "name": "counted",
+          "says": "Both receipts less the exclusion for the quarter",
+          "expression": "50 + 100 - infrequent_exclusion",
+          "value": "90"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "unearned_income_before_general_exclusion",
+          "months": "July and August together",
+          "step": "counted",
+          "value": "90"
+        }
+      ],
+      "missing_fact": "How often income comes"
+    },
+    {
+      "id": "household-040",
+      "key": "A11",
+      "group": "A",
+      "configuration": "Couple",
+      "clauses": [
+        "POMS SI 02005.030 C.3, example 2"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "400 + 200 - general_exclusion",
+          "value": "580"
+        },
+        {
+          "name": "couple_benefit",
+          "says": "Benefit for the couple",
+          "expression": "couple_rate - countable",
+          "value": "431"
+        },
+        {
+          "name": "benefit",
+          "says": "Half for each",
+          "expression": "couple_benefit / 2",
+          "value": "215.5"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "215.5"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "215.5"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "400"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "pension_income": "200"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-041",
+      "key": "C3",
+      "group": "C",
+      "configuration": "Need-based payment, federal",
+      "clauses": [
+        "20 CFR 416.1124(c)(12)"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "The general exclusion doesn't apply to it",
+          "expression": "individual_rate - 300",
+          "value": "694"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "694"
+        }
+      ],
+      "refusal": "veterans_benefits",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "veterans_benefits": "300"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-042",
+      "key": "B39",
+      "group": "B",
+      "configuration": "Regular cash gift",
+      "clauses": [
+        "20 CFR 416.1121(g)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "200 - general_exclusion",
+          "value": "180"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "814"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "814"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "financial_assistance": "200"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-043",
+      "key": "B16",
+      "group": "B",
+      "configuration": "Couple, presumed value",
+      "clauses": [
+        "20 CFR 416.1147(c)"
+      ],
+      "steps": [
+        {
+          "name": "presumed",
+          "says": "Presumed value: one-third of the couple rate plus the general exclusion",
+          "expression": "couple_rate / 3 + general_exclusion",
+          "value": "517"
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "120 + presumed - general_exclusion",
+          "value": "617"
+        },
+        {
+          "name": "couple_benefit",
+          "says": "Benefit for the couple",
+          "expression": "couple_rate - countable",
+          "value": "874"
+        },
+        {
+          "name": "benefit",
+          "says": "Half for each",
+          "expression": "couple_benefit / 2",
+          "value": "437"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "437"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "437"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "120",
+              "ssi_receives_outside_shelter_support": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "ssi_receives_outside_shelter_support": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-044",
+      "key": "B32a",
+      "group": "B",
+      "configuration": "Public-assistance household",
+      "clauses": [
+        "20 CFR 416.1142"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "Help from inside such a home doesn't count",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_lives_in_another_persons_household": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-045",
+      "key": "C5b",
+      "group": "C",
+      "configuration": "Time-limited status",
+      "clauses": [
+        "8 U.S.C. 1612(a)(2)(A)(i)",
+        "8 U.S.C. 1613(b)(1)(A)"
+      ],
+      "steps": [
+        {
+          "name": "within",
+          "says": "Years since admission are within the limit",
+          "expression": "2026 - 2023 < refugee_years",
+          "value": true
+        },
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "refusal": "immigration",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_qualifying_quarters_earnings": 8,
+              "immigration_status": "REFUGEE"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      },
+      "note": "The runner's record holds the status but not the date of admission, which decides the answer."
+    },
+    {
+      "id": "household-046",
+      "key": "B26",
+      "group": "B",
+      "configuration": "Medical facility",
+      "clauses": [
+        "20 CFR 416.414(b)(1)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "40 - general_exclusion",
+          "value": "20"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit at the facility rate",
+          "expression": "facility_rate - countable",
+          "value": "10"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "10"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "40",
+              "ssi_lives_in_medical_treatment_facility": true,
+              "ssi_medicaid_pays_majority_of_care": true,
+              "is_in_medicaid_facility": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-047",
+      "key": "B1",
+      "group": "B",
+      "configuration": "Basic income",
+      "clauses": [
+        "20 CFR 416.410"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {}
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-048",
+      "key": "B28a",
+      "group": "B",
+      "configuration": "Permanent resident",
+      "clauses": [
+        "8 U.S.C. 1612(a)(2)(B)"
+      ],
+      "steps": [
+        {
+          "name": "enough_quarters",
+          "says": "Work quarters reach the number needed",
+          "expression": "40 >= quarters_needed",
+          "value": true
+        },
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_qualifying_quarters_earnings": 40,
+              "immigration_status": "LEGAL_PERMANENT_RESIDENT"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-049",
+      "key": "F16",
+      "group": "F",
+      "configuration": "Residence",
+      "clauses": [
+        "20 CFR 416.202(b)",
+        "20 CFR 416.1603"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "Not resident in the United States for SSI",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "missing_fact": "Place of residence"
+    },
+    {
+      "id": "household-050",
+      "key": "A12",
+      "group": "A",
+      "configuration": "Medical facility",
+      "clauses": [
+        "POMS SI 02005.020 E",
+        "20 CFR 416.414(b)(1)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "240 - general_exclusion",
+          "value": "220"
+        },
+        {
+          "name": "eligible",
+          "says": "Still eligible, because the full rate is the test",
+          "expression": "countable <= individual_rate",
+          "value": true
+        },
+        {
+          "name": "benefit",
+          "says": "Never below zero",
+          "expression": "max(facility_rate - countable, 0)",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "240",
+              "ssi_lives_in_medical_treatment_facility": true,
+              "ssi_medicaid_pays_majority_of_care": true,
+              "is_in_medicaid_facility": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-051",
+      "key": "B44b",
+      "group": "B",
+      "configuration": "Spouse left at home",
+      "clauses": [
+        "20 CFR 416.1830(a)",
+        "20 CFR 416.410"
+      ],
+      "steps": [
+        {
+          "name": "within_limit",
+          "says": "Resources don't exceed the limit",
+          "expression": "1900 <= resource_limit",
+          "value": true
+        },
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "bank_account_assets": "1900"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-052",
+      "key": "D2",
+      "group": "D",
+      "configuration": "Spouse deeming",
+      "clauses": [
+        "20 CFR 416.1163(d)(2)",
+        "20 CFR 416.1163(g) example 2"
+      ],
+      "steps": [
+        {
+          "name": "allocation",
+          "says": "Couple rate less individual rate",
+          "expression": "couple_rate - individual_rate",
+          "value": "168"
+        },
+        {
+          "name": "unearned",
+          "says": "Unearned income after the allocation and general exclusion",
+          "expression": "252 - allocation - general_exclusion",
+          "value": "64"
+        },
+        {
+          "name": "earned",
+          "says": "Earned income after its exclusion, then half",
+          "expression": "(401 - earned_exclusion) / 2",
+          "value": "168"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit at the couple rate, but no more than without the spouse's income",
+          "expression": "min(couple_rate - unearned - earned, individual_rate)",
+          "value": "272"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "272"
+        }
+      ],
+      "refusal": "couple",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "age": 50,
+              "own_children_in_household": 1,
+              "meets_ssi_disability_criteria": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 60,
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "own_children_in_household": 1,
+              "takes_up_ssi_if_eligible": false,
+              "pension_income": "252",
+              "employment_income": "401"
+            }
+          },
+          {
+            "person": "p3",
+            "inputs": {
+              "age": 10,
+              "is_tax_unit_head": false,
+              "takes_up_ssi_if_eligible": false
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ],
+          [
+            "p3"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2",
+            "p3"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-053",
+      "key": "C7",
+      "group": "C",
+      "configuration": "Spouses described differently",
+      "clauses": [
+        "20 CFR 416.1147(c)"
+      ],
+      "steps": [
+        {
+          "name": "presumed",
+          "says": "Presumed value: one-third of the couple rate plus the general exclusion",
+          "expression": "couple_rate / 3 + general_exclusion",
+          "value": "517"
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "presumed - general_exclusion",
+          "value": "497"
+        },
+        {
+          "name": "couple_benefit",
+          "says": "Benefit for the couple",
+          "expression": "couple_rate - countable",
+          "value": "994"
+        },
+        {
+          "name": "benefit",
+          "says": "Half for each",
+          "expression": "couple_benefit / 2",
+          "value": "497"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "497"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "497"
+        }
+      ],
+      "refusal": "shelter_inputs",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_receives_outside_shelter_support": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      },
+      "note": "The runner's record sets the shelter input for one spouse only, on purpose."
+    },
+    {
+      "id": "household-054",
+      "key": "C1",
+      "group": "C",
+      "configuration": "Interest and dividends",
+      "clauses": [
+        "20 CFR 416.1124(c)(22)"
+      ],
+      "steps": [
+        {
+          "name": "interest",
+          "says": "Interest on a countable account doesn't count",
+          "expression": "5 - 5",
+          "value": "0"
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "120 + interest - general_exclusion",
+          "value": "100"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "894"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "894"
+        }
+      ],
+      "refusal": "interest",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "120",
+              "interest_income": "5",
+              "bank_account_assets": "1500"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-055",
+      "key": "B15",
+      "group": "B",
+      "configuration": "Couple, another's household",
+      "clauses": [
+        "20 CFR 416.1147(a)",
+        "20 CFR 416.1131(b)"
+      ],
+      "steps": [
+        {
+          "name": "reduction",
+          "says": "One-third reduction for a couple",
+          "expression": "couple_rate / 3",
+          "value": "497"
+        },
+        {
+          "name": "countable",
+          "says": "Pension after the general exclusion, plus the reduction",
+          "expression": "120 - general_exclusion + reduction",
+          "value": "597"
+        },
+        {
+          "name": "couple_benefit",
+          "says": "Benefit for the couple",
+          "expression": "couple_rate - countable",
+          "value": "894"
+        },
+        {
+          "name": "benefit",
+          "says": "Half for each",
+          "expression": "couple_benefit / 2",
+          "value": "447"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "447"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "447"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "120",
+              "ssi_lives_in_another_persons_household": true,
+              "ssi_receives_shelter_from_others_in_household": true,
+              "ssi_others_pay_all_meals": true,
+              "ssi_receives_food_from_others": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "ssi_lives_in_another_persons_household": true,
+              "ssi_receives_shelter_from_others_in_household": true,
+              "ssi_others_pay_all_meals": true,
+              "ssi_receives_food_from_others": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-056",
+      "key": "D5",
+      "group": "D",
+      "configuration": "Parent deeming",
+      "clauses": [
+        "20 CFR 416.1165",
+        "20 CFR 416.1165(h) example 1"
+      ],
+      "steps": [
+        {
+          "name": "allocation",
+          "says": "Couple rate less individual rate",
+          "expression": "couple_rate - individual_rate",
+          "value": "211"
+        },
+        {
+          "name": "unearned",
+          "says": "Parents' unearned income after the brother's allocation and general exclusion",
+          "expression": "365 - allocation - general_exclusion",
+          "value": "134"
+        },
+        {
+          "name": "earned",
+          "says": "Parents' earned income after its exclusion, then half",
+          "expression": "(1165 - earned_exclusion) / 2",
+          "value": "550"
+        },
+        {
+          "name": "deemed",
+          "says": "What passes to the child",
+          "expression": "unearned + earned - couple_rate",
+          "value": "51"
+        },
+        {
+          "name": "countable",
+          "says": "After the child's own general exclusion",
+          "expression": "deemed - general_exclusion",
+          "value": "31"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "391"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "391"
+        }
+      ],
+      "refusal": "couple",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "age": 10,
+              "is_tax_unit_head": false,
+              "meets_ssi_disability_criteria": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 40,
+              "own_children_in_household": 2,
+              "takes_up_ssi_if_eligible": false,
+              "pension_income": "365"
+            }
+          },
+          {
+            "person": "p3",
+            "inputs": {
+              "age": 42,
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "own_children_in_household": 2,
+              "takes_up_ssi_if_eligible": false,
+              "employment_income": "1165"
+            }
+          },
+          {
+            "person": "p4",
+            "inputs": {
+              "age": 12,
+              "is_tax_unit_head": false,
+              "takes_up_ssi_if_eligible": false
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ],
+          [
+            "p2",
+            "p3"
+          ],
+          [
+            "p4"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2",
+            "p3",
+            "p4"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-057",
+      "key": "B32b",
+      "group": "B",
+      "configuration": "Another's household",
+      "clauses": [
+        "20 CFR 416.1131",
+        "20 CFR 416.1142"
+      ],
+      "steps": [
+        {
+          "name": "reduction",
+          "says": "One-third reduction",
+          "expression": "individual_rate / 3",
+          "value": "994/3"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - reduction",
+          "value": "1988/3"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "1988/3"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_lives_in_another_persons_household": true,
+              "ssi_receives_shelter_from_others_in_household": true,
+              "ssi_others_pay_all_meals": true,
+              "ssi_receives_food_from_others": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-058",
+      "key": "D7",
+      "group": "D",
+      "configuration": "Parent deeming, sponsored noncitizen",
+      "clauses": [
+        "20 CFR 416.1165(e)",
+        "20 CFR 416.1165(h) example 3"
+      ],
+      "steps": [
+        {
+          "name": "allocation",
+          "says": "Couple rate less individual rate",
+          "expression": "couple_rate - individual_rate",
+          "value": "211"
+        },
+        {
+          "name": "left",
+          "says": "Parent's income after both allocations and the general exclusion",
+          "expression": "924 - allocation - general_exclusion - individual_rate",
+          "value": "271"
+        },
+        {
+          "name": "deemed",
+          "says": "What passes to the child",
+          "expression": "left / 2",
+          "value": "135.5"
+        },
+        {
+          "name": "countable",
+          "says": "After the child's own general exclusion",
+          "expression": "deemed - general_exclusion",
+          "value": "115.5"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "306.5"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "306.5"
+        },
+        {
+          "person": "p3",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "306.5"
+        }
+      ],
+      "refusal": "under_65",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "age": 10,
+              "is_tax_unit_head": false,
+              "meets_ssi_disability_criteria": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 40,
+              "own_children_in_household": 2,
+              "takes_up_ssi_if_eligible": false,
+              "pension_income": "924"
+            }
+          },
+          {
+            "person": "p3",
+            "inputs": {
+              "age": 8,
+              "is_tax_unit_head": false,
+              "meets_ssi_disability_criteria": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ],
+          [
+            "p2"
+          ],
+          [
+            "p3"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2",
+            "p3"
+          ]
+        ]
+      },
+      "note": "The runner's record can't hold the person whose stay the parent sponsors, so the allocation for that person has no input."
+    },
+    {
+      "id": "household-059",
+      "key": "E2",
+      "group": "E",
+      "configuration": "Under 65",
+      "clauses": [
+        "20 CFR 416.202(a)",
+        "20 CFR 416.410"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "refusal": "under_65",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "age": 40,
+              "meets_ssi_disability_criteria": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-060",
+      "key": "B10b",
+      "group": "B",
+      "configuration": "Resource limit",
+      "clauses": [
+        "20 CFR 416.1205(a)",
+        "20 CFR 416.1205(c)"
+      ],
+      "steps": [
+        {
+          "name": "within_limit",
+          "says": "Resources don't exceed the limit",
+          "expression": "2001 <= resource_limit",
+          "value": false
+        },
+        {
+          "name": "benefit",
+          "says": "Over the limit, so nothing is paid",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "bank_account_assets": "2001"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-061",
+      "key": "B38",
+      "group": "B",
+      "configuration": "Not a qualified noncitizen",
+      "clauses": [
+        "8 U.S.C. 1611(a)",
+        "8 U.S.C. 1641(b)"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "The status isn't on the list of qualified ones",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_qualifying_quarters_earnings": 0,
+              "immigration_status": "TPS"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-062",
+      "key": "D8",
+      "group": "D",
+      "configuration": "Parent deeming",
+      "clauses": [
+        "20 CFR 416.1165",
+        "20 CFR 416.1165(h) example 4"
+      ],
+      "steps": [
+        {
+          "name": "allocation",
+          "says": "Couple rate less individual rate",
+          "expression": "couple_rate - individual_rate",
+          "value": "211"
+        },
+        {
+          "name": "unearned",
+          "says": "Parents' unearned income after two allocations",
+          "expression": "max(350 - 2 * allocation, 0)",
+          "value": "0"
+        },
+        {
+          "name": "left",
+          "says": "Parents' wages after the rest of the allocations",
+          "expression": "1525 - (2 * allocation - 350)",
+          "value": "1453"
+        },
+        {
+          "name": "earned",
+          "says": "After both exclusions, then half",
+          "expression": "(left - general_exclusion - earned_exclusion) / 2",
+          "value": "684"
+        },
+        {
+          "name": "deemed",
+          "says": "What passes to the child",
+          "expression": "unearned + earned - couple_rate",
+          "value": "51"
+        },
+        {
+          "name": "countable",
+          "says": "After the child's own general exclusion",
+          "expression": "deemed - general_exclusion",
+          "value": "31"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "391"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "391"
+        }
+      ],
+      "refusal": "couple",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "age": 10,
+              "is_tax_unit_head": false,
+              "meets_ssi_disability_criteria": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 40,
+              "own_children_in_household": 3,
+              "takes_up_ssi_if_eligible": false,
+              "pension_income": "350"
+            }
+          },
+          {
+            "person": "p3",
+            "inputs": {
+              "age": 42,
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "own_children_in_household": 3,
+              "takes_up_ssi_if_eligible": false,
+              "employment_income": "1525"
+            }
+          },
+          {
+            "person": "p4",
+            "inputs": {
+              "age": 12,
+              "is_tax_unit_head": false,
+              "takes_up_ssi_if_eligible": false
+            }
+          },
+          {
+            "person": "p5",
+            "inputs": {
+              "age": 8,
+              "is_tax_unit_head": false,
+              "takes_up_ssi_if_eligible": false
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ],
+          [
+            "p2",
+            "p3"
+          ],
+          [
+            "p4"
+          ],
+          [
+            "p5"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2",
+            "p3",
+            "p4",
+            "p5"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-063",
+      "key": "B12",
+      "group": "B",
+      "configuration": "Couple",
+      "clauses": [
+        "20 CFR 416.412",
+        "20 CFR 416.1124(c)(12)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "500 + 300 - general_exclusion",
+          "value": "780"
+        },
+        {
+          "name": "couple_benefit",
+          "says": "Benefit for the couple",
+          "expression": "couple_rate - countable",
+          "value": "711"
+        },
+        {
+          "name": "benefit",
+          "says": "Half for each",
+          "expression": "couple_benefit / 2",
+          "value": "355.5"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "355.5"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "355.5"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "500"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "social_security": "300"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-064",
+      "key": "F11",
+      "group": "F",
+      "configuration": "Sponsor deeming",
+      "clauses": [
+        "POMS SI 01320.950 G.1",
+        "20 CFR 416.1166a"
+      ],
+      "steps": [
+        {
+          "name": "deemed",
+          "says": "Sponsor's income after the sponsor's and spouse's allocations",
+          "expression": "1919.50 - individual_rate - individual_rate / 2",
+          "value": "469"
+        },
+        {
+          "name": "countable",
+          "says": "After the general exclusion",
+          "expression": "deemed - general_exclusion",
+          "value": "449"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "518"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "518"
+        }
+      ],
+      "missing_fact": "Sponsor",
+      "note": "The facts say that SSA's rules for sponsored noncitizens apply, so this row tests only their arithmetic. It doesn't settle newer affidavits of support, where 8 U.S.C. 1631(a) attributes the sponsor's income and names no allowance."
+    },
+    {
+      "id": "household-065",
+      "key": "B31b",
+      "group": "B",
+      "configuration": "Another's household",
+      "clauses": [
+        "20 CFR 416.1133",
+        "20 CFR 416.1131",
+        "POMS SI 00835.160"
+      ],
+      "steps": [
+        {
+          "name": "share",
+          "says": "An equal share of the household's costs",
+          "expression": "900 / 3",
+          "value": "300"
+        },
+        {
+          "name": "sharing",
+          "says": "The payment is within the tolerance of the share",
+          "expression": "share - 200 <= sharing_tolerance",
+          "value": false
+        },
+        {
+          "name": "reduction",
+          "says": "One-third reduction",
+          "expression": "individual_rate / 3",
+          "value": "994/3"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - reduction",
+          "value": "1988/3"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "1988/3"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_lives_in_another_persons_household": true,
+              "ssi_receives_shelter_from_others_in_household": true,
+              "ssi_others_pay_all_meals": true,
+              "ssi_receives_food_from_others": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-066",
+      "key": "F33",
+      "group": "F",
+      "configuration": "Permanent resident, former refugee",
+      "clauses": [
+        "8 U.S.C. 1612(a)(2)(A)(i)",
+        "8 U.S.C. 1613(b)(1)(A)",
+        "POMS SI 00502.135 B.2"
+      ],
+      "steps": [
+        {
+          "name": "enough_quarters",
+          "says": "Work quarters reach the number needed",
+          "expression": "8 >= quarters_needed",
+          "value": false
+        },
+        {
+          "name": "within",
+          "says": "Years since admission as a refugee are within the limit",
+          "expression": "2026 - 2023 < refugee_years",
+          "value": true
+        },
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "missing_fact": "Entry route and date"
+    },
+    {
+      "id": "household-067",
+      "key": "A8a",
+      "group": "A",
+      "configuration": "Separated couple",
+      "clauses": [
+        "POMS SI 02005.030 B.2"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "500 - general_exclusion",
+          "value": "480"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "194"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "194"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "500"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-068",
+      "key": "E7a",
+      "group": "E",
+      "configuration": "SNAP and deeming",
+      "clauses": [
+        "20 CFR 416.1161(a)(2)",
+        "20 CFR 416.1142(a)(8)"
+      ],
+      "steps": [
+        {
+          "name": "deemed",
+          "says": "Income counted for SNAP isn't deemed",
+          "expression": "1500 - 1500",
+          "value": "0"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - deemed",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "refusal": "couple",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {}
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 60,
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "takes_up_ssi_if_eligible": false,
+              "pension_income": "1500"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      },
+      "note": "The runner's record can't say that the couple gets SNAP, so it matches the record of the same couple without it."
+    },
+    {
+      "id": "household-069",
+      "key": "B2",
+      "group": "B",
+      "configuration": "Basic income",
+      "clauses": [
+        "20 CFR 416.1124(c)(12)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "500 - general_exclusion",
+          "value": "480"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "514"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "514"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "500"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-070",
+      "key": "E26",
+      "group": "E",
+      "configuration": "Couple, one under 65",
+      "clauses": [
+        "20 CFR 416.412",
+        "20 CFR 416.1801(c)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "500 - general_exclusion",
+          "value": "480"
+        },
+        {
+          "name": "couple_benefit",
+          "says": "Benefit for the couple",
+          "expression": "couple_rate - countable",
+          "value": "1011"
+        },
+        {
+          "name": "benefit",
+          "says": "Half for each",
+          "expression": "couple_benefit / 2",
+          "value": "505.5"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "505.5"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "505.5"
+        }
+      ],
+      "refusal": "couple",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "500"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 50,
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "meets_ssi_disability_criteria": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-071",
+      "key": "F23",
+      "group": "F",
+      "configuration": "Change within the year",
+      "clauses": [
+        "42 U.S.C. 1382(c)(1)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Earned income after both exclusions, then half",
+          "expression": "(4000 - general_exclusion - earned_exclusion) / 2",
+          "value": "1957.5"
+        },
+        {
+          "name": "working",
+          "says": "Never below zero",
+          "expression": "max(individual_rate - countable, 0)",
+          "value": "0"
+        },
+        {
+          "name": "after",
+          "says": "Months without wages",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit_by_income_month",
+          "months": "January to June",
+          "step": "working",
+          "value": "0"
+        },
+        {
+          "person": "p1",
+          "quantity": "federal_benefit_by_income_month",
+          "months": "July to December",
+          "step": "after",
+          "value": "994"
+        }
+      ],
+      "missing_fact": "Monthly income"
+    },
+    {
+      "id": "household-072",
+      "key": "A10",
+      "group": "A",
+      "configuration": "Basic income",
+      "clauses": [
+        "POMS SI 02005.030 E, example 2"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "240 - general_exclusion",
+          "value": "220"
+        },
+        {
+          "name": "earned",
+          "says": "Earned income after its exclusion, then half",
+          "expression": "(500 - earned_exclusion) / 2",
+          "value": "217.5"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable - earned",
+          "value": "236.5"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "236.5",
+          "printed": "256.50"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "240",
+              "employment_income": "500"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      },
+      "note": "SSA takes the general exclusion off twice."
+    },
+    {
+      "id": "household-073",
+      "key": "A15",
+      "group": "A",
+      "configuration": "Rent below market",
+      "clauses": [
+        "POMS SI 00835.380 D",
+        "20 CFR 416.1130(b)(1)"
+      ],
+      "steps": [
+        {
+          "name": "presumed",
+          "says": "Presumed value: one-third of the rate plus the general exclusion",
+          "expression": "individual_rate / 3 + general_exclusion",
+          "value": "1003/3"
+        },
+        {
+          "name": "subsidy",
+          "says": "Rent below the lower of the presumed value and the market rent",
+          "expression": "min(presumed, 410) - 280",
+          "value": "163/3"
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "subsidy - general_exclusion",
+          "value": "103/3"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "2726/3"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "2726/3"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_receives_outside_shelter_support": true,
+              "ssi_shelter_support_value": "163/3"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-074",
+      "key": "B14a",
+      "group": "B",
+      "configuration": "Couple's resource limit",
+      "clauses": [
+        "20 CFR 416.1205(b)",
+        "20 CFR 416.1205(c)"
+      ],
+      "steps": [
+        {
+          "name": "within_limit",
+          "says": "Resources don't exceed the limit",
+          "expression": "1500 + 1500 <= couple_resource_limit",
+          "value": true
+        },
+        {
+          "name": "benefit",
+          "says": "Half of the couple rate for each",
+          "expression": "couple_rate / 2",
+          "value": "745.5"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "745.5"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "745.5"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "bank_account_assets": "1500"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "bank_account_assets": "1500"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-075",
+      "key": "B7",
+      "group": "B",
+      "configuration": "Basic income",
+      "clauses": [
+        "20 CFR 416.1111(b)"
+      ],
+      "steps": [
+        {
+          "name": "loss",
+          "says": "Loss a month, which reduces only earned income",
+          "expression": "-1200 / 12",
+          "value": "-100"
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "320 - general_exclusion",
+          "value": "300"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "694"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "694"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "320",
+              "self_employment_income": "-100"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-076",
+      "key": "C10",
+      "group": "C",
+      "configuration": "One spouse in a facility, joint income too high",
+      "clauses": [
+        "POMS SI 02005.050 B.3"
+      ],
+      "steps": [
+        {
+          "name": "joint",
+          "says": "Joint income after the general exclusion",
+          "expression": "1600 - general_exclusion",
+          "value": "1580"
+        },
+        {
+          "name": "eligible",
+          "says": "Joint income is within the couple rate",
+          "expression": "joint <= couple_rate",
+          "value": false
+        },
+        {
+          "name": "benefit",
+          "says": "Neither is eligible",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "refusal": "joint_income",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "1600",
+              "ssi_lives_in_medical_treatment_facility": true,
+              "ssi_medicaid_pays_majority_of_care": true,
+              "is_in_medicaid_facility": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-077",
+      "key": "B37",
+      "group": "B",
+      "configuration": "One spouse in a facility",
+      "clauses": [
+        "POMS SI 02005.050 B.3",
+        "20 CFR 416.414(b)(3)"
+      ],
+      "steps": [
+        {
+          "name": "joint",
+          "says": "Joint income after the general exclusion",
+          "expression": "1510 - general_exclusion",
+          "value": "1490"
+        },
+        {
+          "name": "eligible",
+          "says": "Joint income is within the couple rate",
+          "expression": "joint <= couple_rate",
+          "value": true
+        },
+        {
+          "name": "facility_benefit",
+          "says": "The spouse in the facility, never below zero",
+          "expression": "max(facility_rate - joint, 0)",
+          "value": "0"
+        },
+        {
+          "name": "home_benefit",
+          "says": "The spouse at home",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "facility_benefit",
+          "value": "0"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "home_benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "1510",
+              "ssi_lives_in_medical_treatment_facility": true,
+              "ssi_medicaid_pays_majority_of_care": true,
+              "is_in_medicaid_facility": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-078",
+      "key": "B8",
+      "group": "B",
+      "configuration": "Basic income",
+      "clauses": [
+        "20 CFR 416.1111(b)"
+      ],
+      "steps": [
+        {
+          "name": "loss",
+          "says": "Loss a month",
+          "expression": "-1200 / 12",
+          "value": "-100"
+        },
+        {
+          "name": "countable",
+          "says": "Earned income after both exclusions, then half",
+          "expression": "(485 + loss - general_exclusion - earned_exclusion) / 2",
+          "value": "150"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "844"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "844"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "employment_income": "485",
+              "self_employment_income": "-100"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-079",
+      "key": "B17",
+      "group": "B",
+      "configuration": "Couple, presumed value",
+      "clauses": [
+        "20 CFR 416.1147(c)",
+        "20 CFR 416.1140(a)(2)"
+      ],
+      "steps": [
+        {
+          "name": "presumed",
+          "says": "Presumed value: one-third of the couple rate plus the general exclusion",
+          "expression": "couple_rate / 3 + general_exclusion",
+          "value": "517"
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "120 + min(presumed, 200) - general_exclusion",
+          "value": "300"
+        },
+        {
+          "name": "couple_benefit",
+          "says": "Benefit for the couple",
+          "expression": "couple_rate - countable",
+          "value": "1191"
+        },
+        {
+          "name": "benefit",
+          "says": "Half for each",
+          "expression": "couple_benefit / 2",
+          "value": "595.5"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "595.5"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "595.5"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "120",
+              "ssi_receives_outside_shelter_support": true,
+              "ssi_shelter_support_value": "200"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "ssi_receives_outside_shelter_support": true,
+              "ssi_shelter_support_value": "200"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-080",
+      "key": "D19",
+      "group": "D",
+      "configuration": "Spouse's resources",
+      "clauses": [
+        "POMS SI 01330.180 case 2",
+        "20 CFR 416.1202(a)"
+      ],
+      "steps": [
+        {
+          "name": "within_limit",
+          "says": "Resources don't exceed the limit",
+          "expression": "1000 <= couple_resource_limit",
+          "value": true
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "within_resource_limit",
+          "months": "every month",
+          "step": "within_limit",
+          "value": true
+        }
+      ],
+      "refusal": "couple",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "age": 50,
+              "meets_ssi_disability_criteria": true,
+              "bank_account_assets": "1000"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 60,
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "takes_up_ssi_if_eligible": false
+            },
+            "retirement_accounts": [
+              {
+                "balance": "5000",
+                "withdrawal_penalty": "0",
+                "taxes": "0",
+                "lump_sum_access": true,
+                "periodic_payment_eligible": false,
+                "employment_exit_required": false
+              }
+            ]
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      },
+      "note": "The runner's record puts the joint account on one spouse. Either way the pair is refused first."
+    },
+    {
+      "id": "household-081",
+      "key": "F13",
+      "group": "F",
+      "configuration": "Public institution",
+      "clauses": [
+        "20 CFR 416.211(a)"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "Not eligible while in a public institution",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "missing_fact": "Public institution"
+    },
+    {
+      "id": "household-082",
+      "key": "B29",
+      "group": "B",
+      "configuration": "Two single people",
+      "clauses": [
+        "20 CFR 416.1806(a)(3)"
+      ],
+      "steps": [
+        {
+          "name": "p1_benefit",
+          "says": "The person with Social Security",
+          "expression": "individual_rate - (500 - general_exclusion)",
+          "value": "514"
+        },
+        {
+          "name": "p2_benefit",
+          "says": "The person with no income",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "p1_benefit",
+          "value": "514"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "p2_benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "500"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {}
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ],
+          [
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ],
+          [
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-083",
+      "key": "B35",
+      "group": "B",
+      "configuration": "Money that isn't income",
+      "clauses": [
+        "20 CFR 416.1112(c)(1)",
+        "20 CFR 416.1124(c)(8)",
+        "20 CFR 416.1124(c)(14)"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {}
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-084",
+      "key": "F8",
+      "group": "F",
+      "configuration": "Work expenses, disabled",
+      "clauses": [
+        "20 CFR 416.1112(c)(6)",
+        "20 CFR 416.1112(c)(7)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Earned income after the exclusions and the work expense, then half",
+          "expression": "(885 - general_exclusion - earned_exclusion - 100) / 2",
+          "value": "350"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "644"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "644"
+        }
+      ],
+      "missing_fact": "Work expenses"
+    },
+    {
+      "id": "household-085",
+      "key": "B10a",
+      "group": "B",
+      "configuration": "Resource limit",
+      "clauses": [
+        "20 CFR 416.1205(a)",
+        "20 CFR 416.1205(c)"
+      ],
+      "steps": [
+        {
+          "name": "within_limit",
+          "says": "Resources don't exceed the limit",
+          "expression": "2000 <= resource_limit",
+          "value": true
+        },
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "bank_account_assets": "2000"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-086",
+      "key": "D6",
+      "group": "D",
+      "configuration": "Parent deeming, two children",
+      "clauses": [
+        "20 CFR 416.1165(e)",
+        "20 CFR 416.1165(h) example 2"
+      ],
+      "steps": [
+        {
+          "name": "left",
+          "says": "Parent's income after the general exclusion and the parent's allocation",
+          "expression": "542 - general_exclusion - individual_rate",
+          "value": "100"
+        },
+        {
+          "name": "deemed",
+          "says": "What passes to the child",
+          "expression": "left / 2",
+          "value": "50"
+        },
+        {
+          "name": "countable",
+          "says": "After the child's own general exclusion",
+          "expression": "deemed - general_exclusion",
+          "value": "30"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "392"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "392"
+        },
+        {
+          "person": "p3",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "392"
+        }
+      ],
+      "refusal": "under_65",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "age": 10,
+              "is_tax_unit_head": false,
+              "meets_ssi_disability_criteria": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 40,
+              "own_children_in_household": 2,
+              "takes_up_ssi_if_eligible": false,
+              "pension_income": "542"
+            }
+          },
+          {
+            "person": "p3",
+            "inputs": {
+              "age": 8,
+              "is_tax_unit_head": false,
+              "meets_ssi_disability_criteria": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ],
+          [
+            "p2"
+          ],
+          [
+            "p3"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2",
+            "p3"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-087",
+      "key": "E18",
+      "group": "E",
+      "configuration": "Own retirement account",
+      "clauses": [
+        "20 CFR 416.1201(a)(1)",
+        "POMS SI 01120.210"
+      ],
+      "steps": [
+        {
+          "name": "within_limit",
+          "says": "Resources don't exceed the limit",
+          "expression": "50000 <= resource_limit",
+          "value": false
+        },
+        {
+          "name": "benefit",
+          "says": "Over the limit, so nothing is paid",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "refusal": "retirement_account",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {},
+            "retirement_accounts": [
+              {
+                "balance": "50000",
+                "lump_sum_access": true,
+                "employment_exit_required": false,
+                "withdrawal_penalty": "0",
+                "taxes": "0",
+                "periodic_payment_eligible": false
+              }
+            ]
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-088",
+      "key": "A3",
+      "group": "A",
+      "configuration": "Basic income",
+      "clauses": [
+        "POMS SI 02005.010 D.1"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "205 - general_exclusion",
+          "value": "185"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "360"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "360"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "205"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-089",
+      "key": "E1",
+      "group": "E",
+      "configuration": "Age",
+      "clauses": [
+        "20 CFR 416.202(a)"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "Neither aged, blind nor disabled",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "refusal": "under_65",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "age": 64
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-090",
+      "key": "A4",
+      "group": "A",
+      "configuration": "Couple",
+      "clauses": [
+        "POMS SI 02005.010 D.3"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "320 + 151 - general_exclusion",
+          "value": "451"
+        },
+        {
+          "name": "couple_benefit",
+          "says": "Benefit for the couple",
+          "expression": "couple_rate - countable",
+          "value": "366"
+        },
+        {
+          "name": "benefit",
+          "says": "Half for each",
+          "expression": "couple_benefit / 2",
+          "value": "183"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "183"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "183"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "320"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "social_security": "151"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-091",
+      "key": "B34b",
+      "group": "B",
+      "configuration": "Joint account",
+      "clauses": [
+        "20 CFR 416.1208(c)(1)"
+      ],
+      "steps": [
+        {
+          "name": "owned",
+          "says": "An equal share, because both claim",
+          "expression": "3000 / 2",
+          "value": "1500"
+        },
+        {
+          "name": "within_limit",
+          "says": "Resources don't exceed the limit",
+          "expression": "owned <= resource_limit",
+          "value": true
+        },
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "bank_account_assets": "1500"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-092",
+      "key": "C6",
+      "group": "C",
+      "configuration": "Withdrawals from a counted fund",
+      "clauses": [
+        "20 CFR 416.1207(e)",
+        "20 CFR 416.1201(a)(1)",
+        "POMS SI 01120.210"
+      ],
+      "steps": [
+        {
+          "name": "within_limit",
+          "says": "Resources don't exceed the limit",
+          "expression": "1900 <= resource_limit",
+          "value": true
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "120 - general_exclusion",
+          "value": "100"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "894"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "894"
+        }
+      ],
+      "refusal": "withdrawal",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "120",
+              "retirement_distributions": "100"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      },
+      "note": "The runner's record leaves the account out, which is why it accepts the household."
+    },
+    {
+      "id": "household-093",
+      "key": "B28b",
+      "group": "B",
+      "configuration": "Permanent resident",
+      "clauses": [
+        "8 U.S.C. 1612(a)(1)",
+        "8 U.S.C. 1612(a)(2)(B)"
+      ],
+      "steps": [
+        {
+          "name": "enough_quarters",
+          "says": "Work quarters reach the number needed",
+          "expression": "39 >= quarters_needed",
+          "value": false
+        },
+        {
+          "name": "benefit",
+          "says": "Too few quarters and no other exception",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_qualifying_quarters_earnings": 39,
+              "immigration_status": "LEGAL_PERMANENT_RESIDENT"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-094",
+      "key": "D3",
+      "group": "D",
+      "configuration": "Spouse deeming, cap",
+      "clauses": [
+        "20 CFR 416.1163(e)(2)",
+        "20 CFR 416.1163(g) example 3"
+      ],
+      "steps": [
+        {
+          "name": "unearned",
+          "says": "Unearned income after the general exclusion",
+          "expression": "100 - general_exclusion",
+          "value": "80"
+        },
+        {
+          "name": "earned",
+          "says": "Earned income after its exclusion, then half",
+          "expression": "(201 - earned_exclusion) / 2",
+          "value": "68"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit at the couple rate, but no more than without the spouse's income",
+          "expression": "min(couple_rate - unearned - earned, individual_rate - unearned)",
+          "value": "256"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "256"
+        }
+      ],
+      "refusal": "couple",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "age": 50,
+              "meets_ssi_disability_criteria": true,
+              "pension_income": "100"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 60,
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "takes_up_ssi_if_eligible": false,
+              "employment_income": "201"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-095",
+      "key": "D1",
+      "group": "D",
+      "configuration": "Spouse deeming",
+      "clauses": [
+        "20 CFR 416.1163(b)",
+        "20 CFR 416.1163(g) example 1"
+      ],
+      "steps": [
+        {
+          "name": "allocation",
+          "says": "Couple rate less individual rate",
+          "expression": "couple_rate - individual_rate",
+          "value": "168"
+        },
+        {
+          "name": "left",
+          "says": "Spouse's income after the child's allocation",
+          "expression": "252 - allocation",
+          "value": "84"
+        },
+        {
+          "name": "too_little",
+          "says": "What is left doesn't exceed the threshold, so nothing is deemed",
+          "expression": "left <= allocation",
+          "value": true
+        },
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "336"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "336"
+        }
+      ],
+      "refusal": "couple",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "own_children_in_household": 1
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 60,
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "own_children_in_household": 1,
+              "takes_up_ssi_if_eligible": false,
+              "pension_income": "252"
+            }
+          },
+          {
+            "person": "p3",
+            "inputs": {
+              "age": 10,
+              "is_tax_unit_head": false,
+              "takes_up_ssi_if_eligible": false
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ],
+          [
+            "p3"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2",
+            "p3"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-096",
+      "key": "A14",
+      "group": "A",
+      "configuration": "One spouse in a facility",
+      "clauses": [
+        "POMS SI 02005.050 B.3",
+        "POMS SI 02005.050 D.1, July",
+        "20 CFR 416.414(b)(3)"
+      ],
+      "steps": [
+        {
+          "name": "joint",
+          "says": "Joint income after the general exclusion",
+          "expression": "400 + 200 - general_exclusion",
+          "value": "580"
+        },
+        {
+          "name": "eligible",
+          "says": "Joint income is within the couple rate",
+          "expression": "joint <= couple_rate",
+          "value": true
+        },
+        {
+          "name": "facility_benefit",
+          "says": "The spouse in the facility, never below zero",
+          "expression": "max(facility_rate - (400 - general_exclusion), 0)",
+          "value": "0"
+        },
+        {
+          "name": "home_benefit",
+          "says": "The spouse at home",
+          "expression": "individual_rate - (200 - general_exclusion)",
+          "value": "332"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "facility_benefit",
+          "value": "0"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "home_benefit",
+          "value": "332"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "400",
+              "ssi_lives_in_medical_treatment_facility": true,
+              "ssi_medicaid_pays_majority_of_care": true,
+              "is_in_medicaid_facility": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "social_security": "200"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-097",
+      "key": "F31",
+      "group": "F",
+      "configuration": "Need-based payment, state",
+      "clauses": [
+        "20 CFR 416.1124(c)(2)"
+      ],
+      "steps": [
+        {
+          "name": "aid",
+          "says": "The aid is excluded whole",
+          "expression": "200 - 200",
+          "value": "0"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - aid",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "missing_fact": "Need-based aid"
+    },
+    {
+      "id": "household-098",
+      "key": "E17",
+      "group": "E",
+      "configuration": "Spouse barred by status",
+      "clauses": [
+        "20 CFR 416.1160(d)",
+        "20 CFR 416.1801(c)",
+        "POMS SI 00501.154 A.1"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "500 - general_exclusion",
+          "value": "480"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "514"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "514"
+        }
+      ],
+      "refusal": "couple",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "500"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "ssi_qualifying_quarters_earnings": 0,
+              "immigration_status": "TPS"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-099",
+      "key": "C2",
+      "group": "C",
+      "configuration": "Negative income",
+      "clauses": [
+        "20 CFR 416.1124(a)",
+        "20 CFR 416.1112(c)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Earned income after both exclusions, then half",
+          "expression": "(1000 - general_exclusion - earned_exclusion) / 2",
+          "value": "457.5"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "536.5"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "536.5"
+        }
+      ],
+      "refusal": "negative_income",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "employment_income": "1000",
+              "rental_income": "-100"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-100",
+      "key": "D9",
+      "group": "D",
+      "configuration": "Spouse, then child",
+      "clauses": [
+        "20 CFR 416.1166",
+        "20 CFR 416.1166(f) example 1"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Earned income after both exclusions, then half",
+          "expression": "(605 - general_exclusion - earned_exclusion) / 2",
+          "value": "260"
+        },
+        {
+          "name": "spouse_benefit",
+          "says": "The blind spouse",
+          "expression": "min(couple_rate - countable, individual_rate)",
+          "value": "212"
+        },
+        {
+          "name": "child_benefit",
+          "says": "The spouse stays eligible, so nothing passes to the child",
+          "expression": "individual_rate",
+          "value": "314"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "spouse_benefit",
+          "value": "212"
+        },
+        {
+          "person": "p3",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "child_benefit",
+          "value": "314"
+        }
+      ],
+      "refusal": "couple",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "age": 45,
+              "own_children_in_household": 1,
+              "is_blind": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 45,
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "own_children_in_household": 1,
+              "takes_up_ssi_if_eligible": false,
+              "employment_income": "605"
+            }
+          },
+          {
+            "person": "p3",
+            "inputs": {
+              "age": 10,
+              "is_tax_unit_head": false,
+              "meets_ssi_disability_criteria": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ],
+          [
+            "p3"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2",
+            "p3"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-101",
+      "key": "B5",
+      "group": "B",
+      "configuration": "Basic income",
+      "clauses": [
+        "20 CFR 416.1112(a)",
+        "20 CFR 416.1124(c)(12)"
+      ],
+      "steps": [
+        {
+          "name": "earned",
+          "says": "Earned income never falls below zero",
+          "expression": "max(40 - earned_exclusion, 0) / 2",
+          "value": "0"
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "600 - general_exclusion",
+          "value": "580"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable - earned",
+          "value": "414"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "414"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "600",
+              "employment_income": "40"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-102",
+      "key": "F1",
+      "group": "F",
+      "configuration": "State supplement",
+      "clauses": [
+        "20 CFR 416.2025(b)(1)",
+        "20 CFR 416.2025(b)(2)",
+        "POMS SI 01415.058"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "1013 - general_exclusion",
+          "value": "993"
+        },
+        {
+          "name": "federal",
+          "says": "Federal benefit",
+          "expression": "individual_rate - countable",
+          "value": "1"
+        },
+        {
+          "name": "total",
+          "says": "With the full supplement",
+          "expression": "federal + california_aged_supplement",
+          "value": "240.94"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_and_state_benefit",
+          "months": "every month",
+          "step": "total",
+          "value": "240.94"
+        }
+      ],
+      "missing_fact": "State"
+    },
+    {
+      "id": "household-103",
+      "key": "A2a",
+      "group": "A",
+      "configuration": "Basic income",
+      "clauses": [
+        "20 CFR 416.1123(b)(1)",
+        "20 CFR 416.1124(c)(12)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "200 - general_exclusion",
+          "value": "180"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "814"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "814"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "200"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-104",
+      "key": "D4",
+      "group": "D",
+      "configuration": "Spouse deeming, sponsored noncitizen",
+      "clauses": [
+        "20 CFR 416.1163(c)",
+        "20 CFR 416.1163(e)(2)",
+        "20 CFR 416.1163(g) example 4"
+      ],
+      "steps": [
+        {
+          "name": "allocation",
+          "says": "Couple rate less individual rate",
+          "expression": "couple_rate - individual_rate",
+          "value": "168"
+        },
+        {
+          "name": "left",
+          "says": "Spouse's wages after the sponsored person's allocation",
+          "expression": "405 - allocation",
+          "value": "237"
+        },
+        {
+          "name": "unearned",
+          "says": "Unearned income after the general exclusion",
+          "expression": "100 - general_exclusion",
+          "value": "80"
+        },
+        {
+          "name": "earned",
+          "says": "Earned income after its exclusion, then half",
+          "expression": "(left - earned_exclusion) / 2",
+          "value": "86"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit at the couple rate, but no more than without the spouse's income",
+          "expression": "min(couple_rate - unearned - earned, individual_rate - unearned)",
+          "value": "256"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "256"
+        }
+      ],
+      "refusal": "couple",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "age": 50,
+              "meets_ssi_disability_criteria": true,
+              "pension_income": "100"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "age": 60,
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "takes_up_ssi_if_eligible": false,
+              "employment_income": "405"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      },
+      "note": "The runner's record can't hold the person whose stay the spouse sponsors, so the allocation for that person has no input."
+    },
+    {
+      "id": "household-105",
+      "key": "F32",
+      "group": "F",
+      "configuration": "Permanent resident, first five years",
+      "clauses": [
+        "8 U.S.C. 1613(a)",
+        "POMS SI 00502.135 B.1"
+      ],
+      "steps": [
+        {
+          "name": "enough_quarters",
+          "says": "Work quarters reach the number needed",
+          "expression": "40 >= quarters_needed",
+          "value": true
+        },
+        {
+          "name": "bar_over",
+          "says": "Years since becoming a permanent resident reach the bar's length",
+          "expression": "2026 - 2023 >= bar_years",
+          "value": false
+        },
+        {
+          "name": "benefit",
+          "says": "The five-year bar still applies",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "missing_fact": "Entry date"
+    },
+    {
+      "id": "household-106",
+      "key": "B30",
+      "group": "B",
+      "configuration": "Net rent",
+      "clauses": [
+        "20 CFR 416.1121(d)"
+      ],
+      "steps": [
+        {
+          "name": "net_rent",
+          "says": "Rent less the interest; depreciation doesn't come off",
+          "expression": "500 - 200",
+          "value": "300"
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "net_rent - general_exclusion",
+          "value": "280"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "714"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "714"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "rental_income": "300"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-107",
+      "key": "B11",
+      "group": "B",
+      "configuration": "Couple",
+      "clauses": [
+        "20 CFR 416.412",
+        "20 CFR 416.502"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "Half of the couple rate for each",
+          "expression": "couple_rate / 2",
+          "value": "745.5"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "745.5"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "745.5"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {}
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-108",
+      "key": "B25",
+      "group": "B",
+      "configuration": "Rent at the maximum",
+      "clauses": [
+        "20 CFR 416.1130(b)(1)"
+      ],
+      "steps": [
+        {
+          "name": "presumed",
+          "says": "Presumed value: one-third of the rate plus the general exclusion",
+          "expression": "individual_rate / 3 + general_exclusion",
+          "value": "1054/3"
+        },
+        {
+          "name": "business",
+          "says": "The rent is at least the presumed value, so it is a business arrangement",
+          "expression": "352 >= presumed",
+          "value": true
+        },
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "120 - general_exclusion",
+          "value": "100"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "894"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "894"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "120"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-109",
+      "key": "C12",
+      "group": "C",
+      "configuration": "Conditional entrant",
+      "clauses": [
+        "8 U.S.C. 1612(a)(1)",
+        "8 U.S.C. 1641(b)(6)"
+      ],
+      "steps": [
+        {
+          "name": "benefit",
+          "says": "Qualified, but not among the exceptions",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "refusal": "immigration",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_qualifying_quarters_earnings": 0,
+              "immigration_status": "CONDITIONAL_ENTRANT"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-110",
+      "key": "B31a",
+      "group": "B",
+      "configuration": "Sharing costs",
+      "clauses": [
+        "20 CFR 416.1133",
+        "POMS SI 00835.160"
+      ],
+      "steps": [
+        {
+          "name": "share",
+          "says": "An equal share of the household's costs",
+          "expression": "900 / 3",
+          "value": "300"
+        },
+        {
+          "name": "sharing",
+          "says": "The payment is within the tolerance of the share",
+          "expression": "share - 285 <= sharing_tolerance",
+          "value": true
+        },
+        {
+          "name": "benefit",
+          "says": "Nothing counts, so the full rate is paid",
+          "expression": "individual_rate",
+          "value": "994"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "994"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_lives_in_another_persons_household": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-111",
+      "key": "B13",
+      "group": "B",
+      "configuration": "Couple",
+      "clauses": [
+        "20 CFR 416.1112(c)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Earned income after both exclusions, then half",
+          "expression": "(285 + 285 - general_exclusion - earned_exclusion) / 2",
+          "value": "242.5"
+        },
+        {
+          "name": "couple_benefit",
+          "says": "Benefit for the couple",
+          "expression": "couple_rate - countable",
+          "value": "1248.5"
+        },
+        {
+          "name": "benefit",
+          "says": "Half for each",
+          "expression": "couple_benefit / 2",
+          "value": "624.25"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "624.25"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "624.25"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "employment_income": "285"
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "employment_income": "285"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-112",
+      "key": "B19",
+      "group": "B",
+      "configuration": "One spouse in a facility",
+      "clauses": [
+        "20 CFR 416.1147(b)(1)",
+        "20 CFR 416.414(b)(3)"
+      ],
+      "steps": [
+        {
+          "name": "facility_benefit",
+          "says": "The spouse in the facility",
+          "expression": "facility_rate",
+          "value": "30"
+        },
+        {
+          "name": "reduction",
+          "says": "One-third reduction",
+          "expression": "individual_rate / 3",
+          "value": "994/3"
+        },
+        {
+          "name": "home_benefit",
+          "says": "The spouse at home",
+          "expression": "individual_rate - reduction",
+          "value": "1988/3"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "facility_benefit",
+          "value": "30"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "home_benefit",
+          "value": "1988/3"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "ssi_lives_in_medical_treatment_facility": true,
+              "ssi_medicaid_pays_majority_of_care": true,
+              "is_in_medicaid_facility": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "ssi_lives_in_another_persons_household": true,
+              "ssi_receives_shelter_from_others_in_household": true,
+              "ssi_others_pay_all_meals": true,
+              "ssi_receives_food_from_others": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-113",
+      "key": "C13",
+      "group": "C",
+      "configuration": "One spouse in a facility, shelter help at home",
+      "clauses": [
+        "POMS SI 02005.050 B.3",
+        "20 CFR 416.1147(d)(1)"
+      ],
+      "steps": [
+        {
+          "name": "presumed",
+          "says": "Presumed value: one-third of the rate plus the general exclusion",
+          "expression": "individual_rate / 3 + general_exclusion",
+          "value": "1054/3"
+        },
+        {
+          "name": "joint",
+          "says": "Joint income after the general exclusion",
+          "expression": "1300 + presumed - general_exclusion",
+          "value": "4894/3"
+        },
+        {
+          "name": "eligible",
+          "says": "Joint income is within the couple rate",
+          "expression": "joint <= couple_rate",
+          "value": false
+        },
+        {
+          "name": "benefit",
+          "says": "Neither is eligible",
+          "expression": "0",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        },
+        {
+          "person": "p2",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "refusal": "joint_income",
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "social_security": "1300",
+              "ssi_lives_in_medical_treatment_facility": true,
+              "ssi_medicaid_pays_majority_of_care": true,
+              "is_in_medicaid_facility": true
+            }
+          },
+          {
+            "person": "p2",
+            "inputs": {
+              "is_tax_unit_head": false,
+              "is_tax_unit_spouse": true,
+              "ssi_receives_outside_shelter_support": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1",
+            "p2"
+          ]
+        ]
+      },
+      "note": "The couple's presumed value would also put them over the couple rate."
+    },
+    {
+      "id": "household-114",
+      "key": "B6",
+      "group": "B",
+      "configuration": "Basic income",
+      "clauses": [
+        "20 CFR 416.1112(c)(4)",
+        "20 CFR 416.1112(c)(5)",
+        "20 CFR 416.1112(c)(7)"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Earned income after both exclusions, then half",
+          "expression": "(485 - general_exclusion - earned_exclusion) / 2",
+          "value": "200"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "794"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "794"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "employment_income": "485"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-115",
+      "key": "B21",
+      "group": "B",
+      "configuration": "Another's household",
+      "clauses": [
+        "20 CFR 416.1131(a)",
+        "20 CFR 416.1131(b)"
+      ],
+      "steps": [
+        {
+          "name": "reduction",
+          "says": "One-third reduction",
+          "expression": "individual_rate / 3",
+          "value": "994/3"
+        },
+        {
+          "name": "countable",
+          "says": "Pension after the general exclusion, plus the reduction",
+          "expression": "120 - general_exclusion + reduction",
+          "value": "1294/3"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "1688/3"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "1688/3"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "120",
+              "ssi_lives_in_another_persons_household": true,
+              "ssi_receives_shelter_from_others_in_household": true,
+              "ssi_others_pay_all_meals": true,
+              "ssi_receives_food_from_others": true
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "household-116",
+      "key": "B9b",
+      "group": "B",
+      "configuration": "Basic income",
+      "clauses": [
+        "20 CFR 416.410"
+      ],
+      "steps": [
+        {
+          "name": "countable",
+          "says": "Unearned income after the general exclusion",
+          "expression": "1014 - general_exclusion",
+          "value": "994"
+        },
+        {
+          "name": "benefit",
+          "says": "Benefit for one person",
+          "expression": "individual_rate - countable",
+          "value": "0"
+        }
+      ],
+      "answers": [
+        {
+          "person": "p1",
+          "quantity": "federal_benefit",
+          "months": "every month",
+          "step": "benefit",
+          "value": "0"
+        }
+      ],
+      "runner": {
+        "people": [
+          {
+            "person": "p1",
+            "inputs": {
+              "pension_income": "1014"
+            }
+          }
+        ],
+        "marital_units": [
+          [
+            "p1"
+          ]
+        ],
+        "tax_units": [
+          [
+            "p1"
+          ]
+        ]
+      }
+    }
+  ]
+}
