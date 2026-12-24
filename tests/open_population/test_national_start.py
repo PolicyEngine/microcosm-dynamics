@@ -710,6 +710,13 @@ def test_an_invalid_concept_is_refused(ten, column, value):
         _start(_year(persons))
 
 
+@pytest.mark.parametrize("column", ["relationship", "marital_status"])
+def test_the_check_needs_the_same_columns_as_the_build(ten, column):
+    bare = _year(ten.persons.drop(columns=column))
+    with pytest.raises(InvalidStartConcept, match=column):
+        check_reproduction(bare, _start(ten))
+
+
 def test_an_empty_file_is_refused(ten):
     with pytest.raises(InvalidStartConcept):
         _start(_year(ten.persons.iloc[:0]))

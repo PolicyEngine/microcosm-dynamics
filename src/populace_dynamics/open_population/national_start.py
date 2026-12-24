@@ -297,6 +297,7 @@ def check_reproduction(acs: AcsYear, start: NationalStart) -> pd.DataFrame:
     if type(start) is not NationalStart:
         raise StartNotReproduced("supply a NationalStart")
     persons = acs.persons
+    _check_concepts(persons)
     _check_people(persons, start)
     aside = start.origin["person_id"].isna().to_numpy(dtype=bool)
     file_weight = persons["person_weight"].to_numpy()
