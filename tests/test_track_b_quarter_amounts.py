@@ -11,6 +11,7 @@ from fractions import Fraction
 from types import MappingProxyType, SimpleNamespace
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from populace_dynamics.baselines import get_baseline
@@ -211,6 +212,17 @@ def test_wage_path_labels():
     for year in (True, "1976", 1976.0, np.int64(1976)):
         with pytest.raises(TypeError):
             _path({year: 1})
+
+
+def test_wages_and_sources_must_be_mappings():
+    # A Series can hold a year twice, and one of the two wages would be lost.
+    twice = pd.Series([1.0, 2.0], index=[1976, 1976])
+    for wages in (twice, [(1976, 1)], None):
+        with pytest.raises(TypeError, match="wages"):
+            WagePath("invented", wages, {1976: "a"})
+    for sources in (pd.Series({1976: "a"}), "SSA", None):
+        with pytest.raises(TypeError, match="sources"):
+            WagePath("invented", {1976: 1}, sources)
 
 
 # --- Baselines -----------------------------------------------------------

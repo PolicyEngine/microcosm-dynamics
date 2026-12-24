@@ -120,6 +120,12 @@ class WagePath:
             raise TypeError(f"a path's name must be text, not {self.name!r}")
         if not self.name.strip():
             raise ValueError("a wage path needs a name")
+        for label in ("wages", "sources"):
+            given = type(getattr(self, label))
+            if not issubclass(given, Mapping):
+                raise TypeError(
+                    f"{label} must be a mapping by year, not {given.__name__}"
+                )
         wages: dict[int, Fraction] = {}
         for year, value in self.wages.items():
             wage = _dollars(value, f"the wage of {_year(year, 'wage year')}")
