@@ -725,6 +725,17 @@ def test_a_changed_roster_is_not_reproduced(ten, column, value, names):
         check_reproduction(ten, replace(start, roster=roster))
 
 
+def test_a_person_without_weight_counts_too(ten):
+    persons = ten.persons
+    persons.loc[0, "person_weight"] = 0.0
+    acs = _year(persons)
+    start = _start(acs)
+    roster = start.roster.copy()
+    roster.loc[0, "sex"] = "female"
+    with pytest.raises(StartNotReproduced, match="sex"):
+        check_reproduction(acs, replace(start, roster=roster))
+
+
 def test_a_tiny_weight_change_is_not_tolerated(ten):
     start = _start(ten)
     roster = start.roster.copy()
