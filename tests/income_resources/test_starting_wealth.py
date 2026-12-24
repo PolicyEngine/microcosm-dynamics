@@ -741,6 +741,8 @@ def test_states_outside_the_codes(key, state):
         ("head_current_amount", 5, "top_code"),
         ("head_current_amount", 10.5, "reported"),
         ("head_previous_plans", 6, "reported"),
+        ("wife_coverage", 1, "no"),
+        ("wife_2_dc_amount", None, "reported"),
     ],
 )
 def test_values_that_contradict_their_state(key, value, state):
