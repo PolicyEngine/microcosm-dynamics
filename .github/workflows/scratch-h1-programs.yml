@@ -1,0 +1,23 @@
+name: H1 program checks on invented files
+on:
+  push:
+    branches: ["scratch/h1-programs-*"]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.job.name }}
+    runs-on: ${{ matrix.job.os }}
+    timeout-minutes: ${{ fromJSON(matrix.job.minutes) }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        job: [{"name": "bite-linux", "os": "ubuntu-latest", "minutes": "20", "run": "python -m pytest -q -rfEs --durations=5 tests/test_run_gate_h1_bite.py"}, {"name": "bite-mac", "os": "macos-latest", "minutes": "25", "run": "python -m pytest -q -rfEs --durations=5 tests/test_run_gate_h1_bite.py"}, {"name": "count-bite", "os": "ubuntu-latest", "minutes": "10", "run": "python scratch_checks/count_module.py tests/test_run_gate_h1_bite.py"}, {"name": "bite-faults-1", "os": "ubuntu-latest", "minutes": "60", "run": "python scratch_checks/bite_faults.py --part 1 --parts 9"}, {"name": "bite-faults-2", "os": "ubuntu-latest", "minutes": "60", "run": "python scratch_checks/bite_faults.py --part 2 --parts 9"}, {"name": "bite-faults-3", "os": "ubuntu-latest", "minutes": "60", "run": "python scratch_checks/bite_faults.py --part 3 --parts 9"}, {"name": "bite-faults-4", "os": "ubuntu-latest", "minutes": "60", "run": "python scratch_checks/bite_faults.py --part 4 --parts 9"}, {"name": "bite-faults-5", "os": "ubuntu-latest", "minutes": "60", "run": "python scratch_checks/bite_faults.py --part 5 --parts 9"}, {"name": "bite-faults-6", "os": "ubuntu-latest", "minutes": "60", "run": "python scratch_checks/bite_faults.py --part 6 --parts 9"}, {"name": "bite-faults-7", "os": "ubuntu-latest", "minutes": "60", "run": "python scratch_checks/bite_faults.py --part 7 --parts 9"}, {"name": "bite-faults-8", "os": "ubuntu-latest", "minutes": "60", "run": "python scratch_checks/bite_faults.py --part 8 --parts 9"}, {"name": "bite-faults-9", "os": "ubuntu-latest", "minutes": "60", "run": "python scratch_checks/bite_faults.py --part 9 --parts 9"}]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14.7"
+      - run: pip install -q -e . numpy==2.5.5 pandas==3.1.1 scipy==1.18.1 scikit-learn==1.8.0 quantile-forest==1.4.2 pytest==9.2.0 hypothesis==6.170.17
+      - run: ${{ matrix.job.run }}
