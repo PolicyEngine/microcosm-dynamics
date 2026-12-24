@@ -2,9 +2,11 @@
 
 Verification class: statutory conformance. These cases admit gross rates
 for the supported disabled-widow configurations, with no population,
-behavioral or forecast claim. RS 00615.310B.1/B.3 fix the reduction at
-28.5 percent from January 1984, including earlier entitlements. The
-reduction is rounded up to a dime under 402(q)(8) and RS 00615.301.
+behavioral or forecast claim. RS 00615.310B.1/B.3 set the reduction at
+28.5 percent from January 1984, including earlier entitlements. No case
+here declares missing months; those are in
+test_track_b_gross_benefits_disabled_divorced.py. The reduction is
+rounded up to a dime under 402(q)(8) and RS 00615.301.
 
 The captures contain no numerical DWB worked example. Hand references:
 1000 - 285 = 715; 1000.10 - ceil_dime(285.0285) = 715.00. With a PIA of
@@ -266,12 +268,9 @@ def test_dwb_input_errors_precede_the_historical_refusal(month):
         _family(_survivor(), [member, member], month)
 
 
-@pytest.mark.parametrize(
-    "kwargs", [{"reduction_months": 1}, {"reduction_period_months": 60}]
-)
-def test_dwb_does_not_accept_arf_or_extra_reduction_inputs(kwargs):
+def test_dwb_does_not_accept_months_without_a_period():
     with pytest.raises(g.InvalidFamilyInput):
-        _dwb(**kwargs)
+        _dwb(reduction_months=1)
 
 
 @pytest.mark.parametrize(
