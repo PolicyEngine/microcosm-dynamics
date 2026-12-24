@@ -297,6 +297,17 @@ def test_each_year_stands_alone():
     assert result["status"].tolist() == ["resolved", "unresolved"]
 
 
+def test_a_family_can_move_house_between_two_years():
+    people = frame(
+        person(1, year=2011, household=1, earnings=5),
+        person(2, year=2011, household=1, earnings=6),
+        person(1, year=2012, household=2, earnings=7),
+        person(2, year=2012, household=2, earnings=8),
+    )
+    result = add_up_income(people, "money_income")
+    assert result["income"].tolist() == [11, 11, 15, 15]
+
+
 def test_an_unknown_family_leaves_other_years_alone():
     people = frame(
         person(1, year=2011, family=np.nan, earnings=5),
