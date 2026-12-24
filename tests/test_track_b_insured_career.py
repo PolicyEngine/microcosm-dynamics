@@ -428,8 +428,10 @@ def test_zero_rows_in_each_period():
 
 def test_years_run_from_1937_or_birth_to_the_earliest_end():
     old = _person(date(1930, 2, 2))
-    coverage = coverage_years(old, _career(1930, 2000), date(1995, 3, 1))
+    career = _career(1930, 2000, {1936: 500, 1999: 500})
+    coverage = coverage_years(old, career, date(1995, 3, 1))
     assert list(coverage.years) == list(range(1937, 1996))
+    assert list(coverage.origins) == list(range(1937, 1996))
     assert coverage.left_out == (*range(1930, 1937), *range(1996, 2001))
 
     career = _career(1985, 2022)
