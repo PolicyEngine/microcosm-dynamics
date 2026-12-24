@@ -8,6 +8,7 @@ independent answer from the amounts that the payment rules return.
 
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
 from fractions import Fraction as F
 
 import numpy as np
@@ -120,6 +121,16 @@ def test_dual_spouse_is_spousal():
     )
     assert (bea.own_amount, bea.auxiliary_amount) == (F(600), F(400))
     assert bea.own_record_here and bea.reason is None
+
+
+def test_the_result_is_a_tuple_of_frozen_rows():
+    records = _al_and_bea()
+    people = household_types(
+        records, _outcome(records), payment_month=JUNE, params=PARAMS
+    )
+    assert type(people) is tuple
+    with pytest.raises(FrozenInstanceError):
+        people[0].status = "refused"
 
 
 def test_unpaid_role_gives_no_type():
