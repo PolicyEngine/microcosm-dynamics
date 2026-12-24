@@ -245,6 +245,33 @@ def test_deductions_refuse_everyone():
     assert {p.status for p in people.values()} == {"refused"}
 
 
+def test_deductions_are_named_before_a_late_disability():
+    records = _di_and_kit(1950)
+    records["al"] = g.HouseholdRecord(
+        "Al",
+        _retired(2000, 3000, 1955),
+        (g.Beneficiary("Bea", g.Role.SPOUSE, birth_year=1955),),
+    )
+    assert _types(records)["Di"].reason == (
+        "disability_past_full_retirement_age"
+    )
+    outcome = g.evaluate_family(
+        "invented",
+        1,
+        lambda: g.household_benefits_after_deductions(
+            records,
+            payment_month=JUNE,
+            params=PARAMS,
+            deductions={},
+            households={},
+            worker_deductions={"Bea": F(100)},
+        ),
+    )
+    people = _types(records, outcome=outcome)
+    assert list(people) == ["Al", "Bea", "Di", "Kit"]
+    assert {p.reason for p in people.values()} == {"deductions_applied"}
+
+
 # ---- smaller rules --------------------------------------------------------
 
 
