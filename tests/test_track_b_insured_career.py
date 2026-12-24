@@ -394,6 +394,39 @@ def test_years_run_from_1937_or_birth_to_the_earliest_end():
     assert max(coverage_years(dead, career, JUNE_2022).years) == 2012
 
 
+@pytest.mark.parametrize(
+    ("month", "death", "end", "last"),
+    [
+        (2018, 2015, 2012, 2012),
+        (2018, 2012, 2015, 2012),
+        (2010, 2015, 2012, 2010),
+        (2010, 2012, 2015, 2010),
+        (1985, 2015, 2012, 1985),
+    ],
+)
+def test_the_earliest_of_month_death_and_coverage_end_is_last(
+    month, death, end, last
+):
+    person = _person(date(1985, 2, 2), date(death, 6, 15))
+    month, end_month = date(month, 6, 1), date(end, 6, 1)
+    career = _career(1985, 2012, {2012: 9000})
+    # A row without pay may follow either end.
+    career += [_unknown(2016), _row(2017)]
+    coverage = coverage_years(
+        person, career, month, coverage_end_month=end_month
+    )
+    assert list(coverage.years) == list(range(1985, last + 1))
+    assert set(coverage.left_out) == {*range(last + 1, 2013), 2016, 2017}
+    # 2013 follows the earlier end, though not the later one.
+    with pytest.raises(ValueError, match="2013"):
+        coverage_years(
+            person,
+            [*career, _row(2013, 1)],
+            month,
+            coverage_end_month=end_month,
+        )
+
+
 def test_coverage_end_and_foreign_credits_reach_the_rule():
     career = _career(1985, 2015, PAY_1985 | {2016: 0, 2017: 0, 2018: 0})
     status = _status(
