@@ -489,6 +489,8 @@ def test_codes_are_the_tables_own():
         "widower",
     }
     assert own <= published
+    assert MINT8_CODES["child"] == "unclassified:child"
+    assert MINT8_CODES["parent"] == "unclassified:parent"
     roles = {role.value for role in g.Role}
     assert roles - set(MINT8_CODES) == {"disabled_surviving_divorced_spouse"}
 
