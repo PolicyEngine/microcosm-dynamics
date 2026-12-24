@@ -226,8 +226,8 @@ def test_no_quarter_before_1978_is_credited_before_birth():
     # the month asked for.
     row = _row(1960, 0, 400)
     for birth, unknown in (
-        (date(1960, 2, 2), {}),
-        (date(1960, 5, 2), {1960: "quarters_before_1978"}),
+        (date(1960, 3, 31), {}),
+        (date(1960, 4, 1), {1960: "quarters_before_1978"}),
     ):
         status = _status(
             _person(birth),
