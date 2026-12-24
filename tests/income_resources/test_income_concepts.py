@@ -204,6 +204,14 @@ def test_unknown_earnings_are_not_zero():
     assert result["not_counted"].tolist() == [0, 0, 0]
 
 
+@pytest.mark.parametrize("blank", [None, pd.NA, math.nan])
+def test_every_kind_of_blank_is_unknown(blank):
+    people = three_people().astype({"earnings": object})
+    people.loc[1, "earnings"] = blank
+    result = add_up_income(people, "money_income")
+    assert result["reason"].tolist() == ["unknown:earnings"] * 2 + [""]
+
+
 def test_unknown_co_resident_amount():
     result = add_up_income(
         three_people(earnings=np.nan),
