@@ -1,14 +1,16 @@
 """Start a national roster from the American Community Survey of 2013.
 
-Implement docs/design/open_population.md §3.1 (the national start) and
-§5.4. One call links household members, moves ages to the rule's date and
-returns an opening roster for harness.py, with every weight unchanged.
+Implement part of docs/design/open_population.md §3.1 (the national start)
+and §5.4. One call links household members, moves ages to the rule's date and
+returns an opening roster for harness.py, with every weight unchanged. The
+comparison with the Census Bureau's estimates for 2013 isn't here.
 
 The engine takes age as year less birth year, so birth_year here is 2013
 less the age at the rule's date. Whoever wasn't born by that date is set
 aside: origin keeps the record, and check_reproduction counts it. Nobody
 born after the interview is added. Unknown links, missing entry years and
-group quarters stay in the roster and are counted, never filled.
+group quarters stay in the roster and are counted, never filled. An entry
+year before the birth year stays as reported, without a count of its own.
 
 This module doesn't check whether the rule is frozen. The roster has no
 parity, so live fertility refuses it until something seeds that column.
@@ -69,7 +71,7 @@ class UnbornPersonHoldsTie(OpenPopulationError):
 
 
 class StartNotReproduced(OpenPopulationError):
-    """Refuse a start that doesn't give back the file's people."""
+    """Refuse a start whose people or margins differ from the file's."""
 
     code = "START_NOT_REPRODUCED"
 
@@ -291,7 +293,8 @@ def check_reproduction(acs: AcsYear, start: NationalStart) -> pd.DataFrame:
     The roster's side reads the roster, and origin only for the interview
     age and relationship that the roster lacks. The values of people set
     aside come from the file. The roster and those set aside must add up
-    to the file's weighted total in each cell, without a tolerance.
+    to the file's weighted total in each cell, without a tolerance. Nothing
+    here reads the roster's ages, birth years, households, links or strata.
     """
     _require_start_year(acs)
     if type(start) is not NationalStart:
