@@ -597,8 +597,9 @@ def test_table_keeps_everyone_with_their_weight():
             type_table(people, bad)
         assert "Al" not in str(caught.value)
         assert "Zed" not in str(caught.value)
-    with pytest.raises(BeneficiaryTypeError, match="twice"):
+    with pytest.raises(BeneficiaryTypeError, match="twice") as caught:
         type_table([*people, people[0]], weights)
+    assert "Al" not in str(caught.value)
     empty = type_table([], {})
     assert empty.empty and count_types(empty).empty
 
