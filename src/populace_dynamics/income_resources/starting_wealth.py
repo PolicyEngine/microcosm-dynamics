@@ -1,7 +1,7 @@
 """Each family's starting wealth, employer accounts and pension status.
 
-Implement docs/design/income_and_resources.md §4.1 (WP1) for the PSID
-waves 2013 to 2023. The readers give each family's answers; this module
+Implement docs/design/income_and_resources.md §4.1 for the PSID waves
+2013 to 2023. The readers give each family's answers; this module
 turns one wave of them into a state to project from: the parts of net
 worth, up to five employer plans for each adult, and whether an adult has
 a pension paid by a formula. A household is a PSID family unit, and
