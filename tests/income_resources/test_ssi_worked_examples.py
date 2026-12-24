@@ -7,6 +7,7 @@ checker and the description handed to the runner.
 
 import ast
 import copy
+import hashlib
 import json
 import math
 import re
@@ -14,6 +15,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import replace
 from fractions import Fraction
+from functools import cache
 
 import pytest
 from hypothesis import given, settings
@@ -32,7 +34,6 @@ from populace_dynamics.income_resources.ssi.worked_examples import (
     evaluate,
     load_examples,
     match_examples,
-    read_facts,
     read_strict_json,
 )
 
@@ -56,6 +57,24 @@ def test_rows_by_group():
         "F": 12,
     }
     assert len(FACTS["households"]) == len(ANSWERS["rows"]) == 116
+
+
+# Both files are fixed on purpose. The tests below check what each part
+# says. This one notices any other change.
+FILE_HASHES = {
+    "worked_example_facts.json": "b907d249d923a632f2cd41b8dd4eed9926d0e06dee9022ffa41d71313e4cc617",
+    "worked_example_answers.json": "ed0ad9ecbbc647680fc9293cf68defdf7eb9bf401f314497dae1ba070b2ef8db",
+}
+
+
+@pytest.mark.parametrize("path", [FACTS_PATH, ANSWERS_PATH])
+def test_neither_file_changes_unnoticed(path):
+    found = hashlib.sha256(path.read_bytes()).hexdigest()
+    assert found == FILE_HASHES[path.name], (
+        f"{path.name} has changed. If you meant that, check the change "
+        "against the law and the other tests in this module. Then set its "
+        f"hash in FILE_HASHES to {found}."
+    )
 
 
 def test_facts_say_the_households_are_invented():
@@ -128,28 +147,77 @@ def leaks(facts):
     return found - INNOCENT
 
 
-# "1,988 / 3", "662 2/3" and "662 and 2/3", or else "662.67" and "1,200".
-FRACTION = re.compile(
-    r"(?:(\d[\d,]*)(?:\s+and\s+|[\s-]+))?(\d[\d,]*)\s*/\s*([1-9]\d*)"
+# Names that hold a digit without stating an amount.
+NAMES = re.compile(r"\bp[1-9]\b|\bhousehold-\d{3}\b|\bForm I-(?:134|864)\b")
+WHOLE = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)"
+# "$1,988 / 3", "662 and 2/3", "5 dollars and 50 cents", "-$.50", "50 cents".
+FIGURE = re.compile(
+    rf"""
+    (?<![\w.,/$%+-])
+    (?P<sign>[+-]?)(?:\$\s?(?P<inner_sign>[+-]?))?
+    (?:
+        (?:(?P<whole>{WHOLE})(?:\s+and\s+|[\s-]+))?
+        (?P<top>{WHOLE})\s*/\s*(?P<bottom>[1-9][0-9]*)
+    |
+        (?P<dollars>{WHOLE})\s+dollars?,?(?:\s+and)?
+        \s+(?P<and_cents>[0-9]{{1,2}})\s+cents?\b
+    |
+        (?P<plain>{WHOLE}(?:\.[0-9]+)?|\.[0-9]+)
+        (?P<cents>\s?\N{{CENT SIGN}}|\s+cents?\b)?
+    )
+    (?![\w/]|[.,-][0-9]|\s*/\s*[0-9])
+    (?!\s+(?:hundred|thousand|million|billion|dozen)\b)
+    """,
+    re.IGNORECASE | re.VERBOSE,
 )
-DECIMAL = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 
 def spelled_out(character):
     """A character such as "\N{VULGAR FRACTION TWO THIRDS}" as " 2/3"."""
     if unicodedata.decomposition(character).startswith("<fraction>"):
         character = " " + unicodedata.normalize("NFKC", character)
-    return character.replace("\N{FRACTION SLASH}", "/")
+    return character.replace("\N{FRACTION SLASH}", "/").replace(
+        "\N{MINUS SIGN}", "-"
+    )
 
 
+def figures(words):
+    """Each amount written in figures, in order, with the parts it holds.
+
+    A digit that belongs to no amount and no known name is an error, so
+    none is skipped. An amount written in words isn't read.
+    """
+    found = []
+
+    def read(match):
+        def part(name):
+            return Fraction((match[name] or "0").replace(",", ""))
+
+        if match["top"]:
+            share = part("top") / part("bottom")
+            amount = part("whole") + share
+            parts = {part("whole"), part("top"), part("bottom"), share}
+        elif match["dollars"]:
+            amount = part("dollars") + part("and_cents") / 100
+            parts = {part("dollars"), part("and_cents") / 100}
+        else:
+            amount = part("plain") / (100 if match["cents"] else 1)
+            parts = {part("plain")}
+        minus = "-" in (match["sign"], match["inner_sign"])
+        found.append((-amount if minus else amount, parts | {amount}))
+        return " "
+
+    plain = NAMES.sub("name", "".join(map(spelled_out, words)))
+    left = FIGURE.sub(read, plain)
+    if any(character.isnumeric() for character in left):
+        raise ValueError(f"a digit in {words!r} is part of no amount")
+    return found
+
+
+@cache
 def numbers_in(words):
-    """Every number written in the words: fraction, decimal or whole."""
-    words = "".join(map(spelled_out, words))
-    plain = {Fraction(n.replace(",", "")) for n in DECIMAL.findall(words)}
-    for whole, top, bottom in FRACTION.findall(words):
-        part = Fraction(int(top.replace(",", "")), int(bottom))
-        plain |= {part, part + int(whole.replace(",", "") or 0)}
-    return plain
+    """Every number that the words hold, parts of an amount included."""
+    return frozenset().union(*(parts for _, parts in figures(words)))
 
 
 def answers_given_away(facts):
@@ -251,7 +319,11 @@ def ways_to_write(amount):
         yield f"{whole} {ONE_CHARACTER[rest]}"
         yield f"{whole} and {ONE_CHARACTER[rest]}"
     for cents in {math.floor(amount * 100), math.ceil(amount * 100)}:
-        yield f"{cents // 100}.{cents % 100:02d}"
+        dollars, cents_left = divmod(cents, 100)
+        yield f"{dollars}.{cents_left:02d}"
+        yield f"${dollars:,}.{cents_left:02d}"
+        yield f"{dollars} dollars and {cents_left} cents"
+        yield f"{cents:,} cents"
 
 
 def test_a_planted_answer_is_found_however_it_is_written():
@@ -270,6 +342,9 @@ def test_a_planted_answer_is_found_however_it_is_written():
         ("B32b", "662 and 2/3"),
         ("B32b", "662\N{VULGAR FRACTION TWO THIRDS}"),
         ("B41", "805.63"),
+        ("B41", "$805.63"),
+        ("B41", "805 dollars and 63 cents"),
+        ("B41", "80,563 cents"),
     } < planted
     facts = copy.deepcopy(FACTS)
     for key, words in planted:
@@ -280,357 +355,836 @@ def test_a_planted_answer_is_found_however_it_is_written():
         item["circumstances"] = kept
 
 
-# Facts that an answer, or a household that could exist, depends on.
-SPONSORED = (
-    "Form I-134, as a condition of that person's admission",
-    "never signed the newer one, Form I-864",
-    "admitted for permanent residence in March 2024 and first claimed SSI "
-    "after that",
-    "has never been a refugee or been granted asylum",
-    "receives SSI and has no other income",
+@pytest.mark.parametrize(
+    ("words", "amounts"),
+    [
+        ("A friend gives p1 $.50 a month.", ["1/2"]),
+        ("It costs .5 or 0.50.", ["1/2", "1/2"]),
+        ("It costs 50 cents or 50\N{CENT SIGN}.", ["1/2", "1/2"]),
+        ("It costs 5 dollars and 50 cents.", ["11/2"]),
+        ("It costs $1,250.50, or $ 1,250.", ["2501/2", "1250"]),
+        ("It changed by -$50, $-50 or \N{MINUS SIGN}50.", ["-50"] * 3),
+        ("It changed by +50 (then 1,234,567).", ["50", "1234567"]),
+        ("It costs 1,988 / 3 or $662 and 2/3.", ["1988/3", "1988/3"]),
+        ("It costs 12\N{VULGAR FRACTION ONE HALF}.", ["25/2"]),
+        ("p1 signed Form I-134 in 2024, as household-016 did.", ["2024"]),
+    ],
+)
+def test_an_amount_in_figures_is_read_whole(words, amounts):
+    assert [amount for amount, _ in figures(words)] == [
+        Fraction(amount) for amount in amounts
+    ]
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "US$50",
+        "50USD",
+        "1,25",
+        "1,2500",
+        "1.2.3",
+        "10-20",
+        "1e3",
+        "2 thousand",
+        "5/0",
+        "p12",
+        "Form I-135",
+        "3\N{SUPERSCRIPT TWO}",
+        "\N{ARABIC-INDIC DIGIT FIVE}",
+        "\N{ROMAN NUMERAL FIVE}",
+    ],
+)
+def test_a_digit_that_cant_be_placed_is_an_error(words):
+    with pytest.raises(ValueError, match="is part of no amount"):
+        figures(f"A friend gives p1 {words} a month.")
+
+
+# Words that more than one household uses.
+NOTHING_MORE = (
+    "p1 owns nothing else of value beyond the home and everyday household "
+    "goods."
+)
+NO_OTHER_AID = (
+    "Nobody in the home receives any other payment based on need.",
+    "Only the people listed as applying might receive SSI.",
 )
 CLEARED = (
-    "never served in the armed forces, nor has any spouse or parent",
-    "wasn't receiving SSI in August 1996",
-)
-HOUSING_ONLY = (
-    "The household's housing costs are 900 a month",
-    "The friends buy all the food and provide every meal p1 eats",
-    "has confirmed these amounts to SSA",
-)
-NO_AID = (
-    "Nobody in the home receives SNAP, TANF or any other payment based on need"
-)
-HOSTED_FREE = (
-    "p1 neither owns nor rents it",
-    "gives p1 housing and every meal, and p1 pays nothing",
-)
-APART_FOR_GOOD = "They don't intend to live together again"
-SEPARATED = (
-    "separated in the spring of the year before",
-    "The spouse lives in another home",
-    "claims SSI separately",
-    "p1 rents a home alone at the market rent from someone who isn't a "
-    "relative",
-)
-SPOUSE_AT_HOME = (
-    "p1 and p2 own a home",
-    "p2 lives there alone while p1 is away, pays all the housing costs and "
-    "buys all the food",
-)
-SON_PAYS_RENT = (
-    "Nobody else lives there. They buy all their own food",
-    "Their son, who lives elsewhere, pays all the rent of 900 a month",
-)
-SON_PAYS_SPOUSES_RENT = (
-    "p2 lives there alone while p1 is away",
-    "A son who lives elsewhere pays all the rent of 900 a month",
-)
-FED_BY_NEIGHBOUR = (
-    "p1 owns a home, lives there alone and pays all the housing costs",
-    "A neighbour gives p1 all the food p1 eats",
-)
-LODGER = (
-    "a lodger, who isn't a relative or listed here and buys their own food",
-    "There is no other expense",
-)
-JOINT_ACCOUNT = (
-    "Either may withdraw all of it",
-    "Nobody has shown whose money it is",
+    "p1 has never served in the armed forces, nor has any spouse or parent.",
+    "p1 wasn't receiving SSI in August 1996.",
 )
 NO_AIDED_QUARTER = (
-    "earned no work quarter while receiving a federal benefit based on need"
+    "p1 earned no work quarter while receiving a federal benefit based on "
+    "need."
 )
+RESIDENT_SINCE_1990 = "Lawful permanent resident since 1990"
 PROTECTED = "Temporary protected status since 2015, and no other status"
+SPONSORED = (
+    "p2 sponsors one noncitizen, who isn't listed here or related to anyone "
+    "listed.",
+    "p2 signed the older affidavit of support, Form I-134, as a condition "
+    "of that person's admission.",
+    "p2 never signed the newer one, Form I-864.",
+    "That person has no other sponsor.",
+    "The sponsored person was admitted for permanent residence in March "
+    "2024 and first claimed SSI after that.",
+    "The person is 70, isn't blind or disabled, and has never been a "
+    "refugee or been granted asylum.",
+    "The person's late husband, a US soldier, died on active duty after ten "
+    "years of marriage, and she hasn't remarried.",
+    "The sponsored person lives elsewhere, receives SSI and has no other "
+    "income.",
+)
+NOT_THEIRS = "p1 neither owns nor rents it."
+WITH_A_SISTER = (
+    "p1 lives in the home of a sister, who owns it and isn't listed here.",
+    NOT_THEIRS,
+    "The sister gives p1 housing and every meal, and p1 pays nothing.",
+)
+WITH_FRIENDS = (
+    "p1 lives with two friends, who aren't listed here, in a home that one "
+    "of them owns.",
+    NOT_THEIRS,
+    "The household's housing costs are 900 a month.",
+)
+FRIENDS_GIVE_MEALS = (
+    "The friends buy all the food and provide every meal p1 eats.",
+    "The friend who owns the home has confirmed these amounts to SSA.",
+)
+SPOUSE_AT_HOME = (
+    "p1 and p2 own a home.",
+    "p2 lives there alone while p1 is away, pays all the housing costs and "
+    "buys all the food.",
+)
+SON_PAYS_SPOUSES_RENT = (
+    "p1 and p2 rent the home at the market rent from someone who isn't a "
+    "relative.",
+    "p2 lives there alone while p1 is away, pays the other housing costs "
+    "and buys all the food.",
+    "A son who lives elsewhere pays all the rent of 900 a month.",
+)
+MARKET_RENT = (
+    "The people listed rent the home at the market rent from someone who "
+    "isn't a relative.",
+    "Nobody else lives there.",
+    "They buy all their own food.",
+)
+SON_PAYS_RENT = (
+    *MARKET_RENT,
+    "Their son, who lives elsewhere, pays all the rent of 900 a month.",
+    "They pay the other housing costs.",
+)
+RENTS_ALONE = (
+    "p1 rents a home alone at the market rent from someone who isn't a "
+    "relative, pays all the housing costs and buys all the food.",
+)
+SEPARATED = "p1 is married but separated in the spring of the year before."
+APART_FOR_GOOD = "They don't intend to live together again."
+WITHHELD = (
+    "Social Security withholds 20 of p1's benefit each month to recover an "
+    "old overpayment, and pays the other 180."
+)
+FED_BY_NEIGHBOUR = (
+    "p1 owns a home, lives there alone and pays all the housing costs.",
+    "A neighbour gives p1 all the food p1 eats.",
+)
+LODGER = (
+    "p1 owns the home and lets one room to a lodger, who isn't a relative "
+    "or listed here and buys their own food.",
+    "p1 pays all the housing costs and buys all p1's food.",
+)
+NO_OTHER_EXPENSE = "There is no other expense."
+JOINT_ACCOUNT = (
+    "p1 and p1's brother, who lives elsewhere, both own a bank account "
+    "holding 3000 at the start of every month.",
+    "Either may withdraw all of it.",
+    "Nobody has shown whose money it is.",
+)
+FORMER_HOME = "p1 gave up the former home on entering the facility."
+LOSS = (
+    "p1 is also self-employed.",
+    "The business makes a net loss of 1200 for the year, spread evenly over "
+    "the months.",
+)
+NO_REGULAR_PAYMENTS = "It offers no regular payments."
 IN_CALIFORNIA = (
     "p1 lives in California all year, on their own and with cooking "
-    "facilities",
+    "facilities.",
+    "p1 isn't in a prison or other public institution.",
 )
-# Every row that adds words of its own to the defaults.
-DECIDING_WORDS = {
-    "A1": (
-        "Net earnings from self-employment, as defined for Social Security tax",
-        "are 2400 for the year",
-    ),
-    "A2a": ("p1 wasn't on SSI when the overpayment arose",),
-    "A2b": (
-        "p1 was on SSI when the overpayment arose",
-        "SSI counted the overpaid amount as income then",
-    ),
-    "A5": (
-        "at the market rent of 700 from someone who isn't a relative",
-        "A relative who lives elsewhere pays all the rent",
-    ),
-    "A6": (*HOSTED_FREE, NO_AID),
-    "A8a": SEPARATED,
-    "A8b": SEPARATED,
-    "A9": (
-        "p1 is a man and p2 is a woman",
-        "They aren't legally married",
-        "They aren't related",
-        "present themselves to their community as married",
-    ),
-    "A10": ("died in the spring of the year before",),
-    "A12": ("p1 gave up the former home on entering the nursing home",),
-    "A14": SPOUSE_AT_HOME,
-    "A15": (
-        "from p1's child, who lives elsewhere",
-        "The child charges less because they are family",
-    ),
-    "B7": ("a net loss of 1200 for the year",),
-    "B8": ("a net loss of 1200 for the year",),
-    "B15": (
-        "They neither own nor rent it",
-        "both of them housing and every meal",
-        "they pay nothing",
-        NO_AID,
-    ),
-    "B16": SON_PAYS_RENT,
-    "B17": (
-        "Nobody else lives there. They buy all their own food",
-        "Their son, who lives elsewhere, pays all the rent of 200 a month",
-        "they have shown SSA the rent receipts",
-    ),
-    "B18": ("keep it while they are away, and pay its costs",),
-    "B19": (
-        "Neither p1 nor p2 owns or rents it",
-        "The sister gives p2 housing and every meal, and p2 pays nothing",
-        NO_AID,
-    ),
-    "B20": SON_PAYS_SPOUSES_RENT,
-    "B21": (*HOSTED_FREE, NO_AID),
-    "B22": (
-        "p1 neither owns nor rents it",
-        "and some meals",
-        "p1 pays nothing for housing but buys the other meals",
-        NO_AID,
-    ),
-    "B23": (
-        "p1 owns a home and lives there alone",
-        "A daughter who lives elsewhere pays the heating bills of 200 a month",
-        "p1 has shown SSA the bills",
-    ),
-    "B24": FED_BY_NEIGHBOUR,
-    "B25": (
-        "from a daughter, who lives elsewhere",
-        "The rent is 352 a month and the market rent is 700",
-        "p1 pays the rent, all the other housing costs and all the food",
-    ),
-    "B26": ("p1 gave up the former home on entering the facility",),
-    "B27": ("p1 gave up the former home on entering the facility",),
-    "B28a": (
-        *CLEARED,
-        NO_AIDED_QUARTER,
-        "Lawful permanent resident since 1990",
-    ),
-    "B28b": (
-        *CLEARED,
-        NO_AIDED_QUARTER,
-        "Lawful permanent resident since 1990",
-        "no quarters from a spouse's or parent's work",
-    ),
-    "B28c": (
-        *CLEARED,
-        NO_AIDED_QUARTER,
-        "Entered as a lawful permanent resident in 2010",
-    ),
-    "B29": (
-        "split all housing costs equally. Each buys their own food",
-        "never been a couple or presented themselves as one",
-    ),
-    "B30": (
-        *LODGER,
-        "mortgage interest of 200 a month and claims depreciation of 100 a "
-        "month on the tax return",
-    ),
-    "B31a": (*HOUSING_ONLY, "p1 pays 300 a month toward them", NO_AID),
-    "B31b": (*HOUSING_ONLY, "p1 pays 200 a month toward them", NO_AID),
-    "B32a": (*HOSTED_FREE, "p1 and the sister both receive SNAP"),
-    "B32b": (*HOSTED_FREE, NO_AID),
-    "B33": (
-        "p1 owns the home",
-        "The son pays all the housing costs of 900 a month and provides every "
-        "meal",
-        "p1 pays nothing",
-        NO_AID,
-    ),
-    "B34a": (*JOINT_ACCOUNT, "The brother neither receives nor claims SSI"),
-    "B34b": (*JOINT_ACCOUNT, "The brother also claims SSI"),
-    "B35": (
-        "p1 receives one tax refund in the year",
-        "All of it comes from the earned income tax credit",
-        "for wages from a job p1 had the year before",
-        "p1 stopped work in June of that year and hasn't worked since",
-        "A public child placement agency pays p1 600 a month for fostering the "
-        "child",
-        "under the United States Housing Act of 1937",
-    ),
-    "B36": ("p1 owns the home", "used for daily transport"),
-    "B37": SPOUSE_AT_HOME,
-    "B38": (*CLEARED, PROTECTED, "isn't a citizen of Cuba or Haiti"),
-    "B39": ("200 in cash every month", "p1 may spend it on anything"),
-    "B40": ("withholds 200 of p1's benefit each month for Medicare premiums",),
-    "B41": (
-        "p1 files the tax return that is due and pays Social Security tax on "
-        "the profit",
-    ),
-    "B42": ("to mow p1's lawn", "He pays the service directly"),
-    "B43": ("a loan that must be repaid", "spends it in the month it arrives"),
-    "B44a": (
-        "p1 moved out of the couple's home for good and pays nothing toward it",
-        APART_FOR_GOOD,
-    ),
-    "B44b": (
-        "In the summer of the year before",
-        "the spouse moved for good to a nursing home",
-        APART_FOR_GOOD,
-    ),
-    "C2": (*LODGER, "p1 pays mortgage interest of 150 a month"),
-    "C3": (
-        "based on need and paid for by the federal government",
-        "p1 served in the armed forces and has no dependants",
-    ),
-    "C5a": (*CLEARED, "refugee in January 2018, and still a refugee"),
-    "C5b": (*CLEARED, "refugee in January 2023, and still a refugee"),
-    "C6": (
-        "p1 can cash at any time without a penalty",
-        "It held 1900 until January",
-        "p1 withdraws 100 every month and spends it that month",
-    ),
-    "C7": SON_PAYS_RENT,
-    "C8": ("p1 gets no state supplement",),
-    "C9": FED_BY_NEIGHBOUR,
-    "C10": SPOUSE_AT_HOME,
-    "C11": (
-        *CLEARED,
-        "Paroled into the United States in March 2025 for two years",
-        "and no other status",
-        "a citizen of Brazil and of no other country",
-    ),
-    "C12": (*CLEARED, "Conditional entrant since 1979, and no other status"),
-    "C13": SON_PAYS_SPOUSES_RENT,
-    "D4": SPONSORED,
-    "D7": SPONSORED,
-    "D18": (
-        "Department of Veterans Affairs, based on need",
-        "The pension includes no amount for p1",
-    ),
-    "D19": (
-        "p1 and p2 own a joint bank account of 1000 at the start of every "
-        "month and two burial plots worth 500 each, meant for themselves",
-        "a pension fund that holds 5000 for p2, who can withdraw it at any "
-        "time",
-    ),
-    "D22": (
-        "p1 attends college full time",
-        "Classes stop from June to August, and p1 goes back in September",
-        "p1 pays an equal share of all housing and food costs",
-        "p1's parents live elsewhere",
-        "p1 is paid each month's wages in that month and can't get at them "
-        "sooner",
-    ),
-    "E7a": (
-        "p1 and p2 receive SNAP together",
-        "p2's pension was counted in setting the amount",
-    ),
-    "E17": (
-        "p2 has never served in the armed forces, nor has p1 or any parent of "
-        "p2",
-        "p2 wasn't receiving SSI in August 1996",
-        PROTECTED,
-        "p2 isn't a citizen of Cuba or Haiti",
-    ),
-    "E18": ("p1 can cash at any time without a penalty",),
-    "E19": (
-        "p1 could get at it only by leaving the job",
-        "it offers no regular payments",
-        "p1 is still employed there",
-    ),
-    "F1": IN_CALIFORNIA,
-    "F2": IN_CALIFORNIA,
-    "F8": (
-        "The disability keeps p1 from driving and from using public transport",
-        "Each month p1 pays 100 in money, from wages earned and paid in that "
-        "month, for that month's taxi rides to and from work",
-        "p1 needs the rides to work, and they cost the ordinary local fare",
-        "No other source pays or could repay any of it",
-        "p1 isn't blind",
-    ),
-    "F11": (
-        "Suppose that p1's immigration status allows SSI",
-        "SSA counts the sponsor's income under its older sponsor rules, with "
-        "no exception",
-        "The spouse has no income and isn't a sponsor",
-        "the sponsor may claim the spouse as a dependent for federal income "
-        "tax",
-        "Nobody else depends on them, and they give p1 nothing",
-    ),
-    "F13": ("p1 is in a state prison all year",),
-    "F16": ("p1 lives in Puerto Rico all year",),
-    "F17": (
-        "One is used for daily transport",
-        "with nothing owed on it, and p1 doesn't need it",
-    ),
-    "F23": (
-        "p1 had no income in the year before and had applied for SSI well "
-        "before then",
-        "from January to June and nothing from July to December",
-        "p1 is paid each month's wages in that month, can't get at them "
-        "sooner, and spends them in that month",
-    ),
-    "F30": (
-        "They made it when p1 lent the money",
-        "It legally binds the friend to repay the 500 with interest, as both "
-        "of them acknowledge, and p1 could have sold it to someone else",
-        "to repay from wages on a set schedule that the friend could afford",
-        "with nothing due before the next year",
-        "long before anything is due, the friend repays the 500 that p1 had "
-        "lent, with 50 in interest",
-        "gives p1 football tickets that p1 could sell for 100",
-        "p1 couldn't have expected either receipt",
-    ),
-    "F31": (
-        "based on need and paid for wholly by the state",
-        "It isn't a supplement to SSI",
-    ),
-    "F32": (
-        *CLEARED,
-        "Lawful permanent resident since January 2023",
-        "Lived and worked here on temporary work visas from 2005 until then",
-    ),
-    "F33": (
-        *CLEARED,
-        "Admitted as a refugee in January 2023",
-        "Lawful permanent resident since January 2025",
-    ),
+SUPPLEMENT = (
+    "california_aged_supplement is the full monthly supplement for an aged "
+    "person living this way."
+)
+# Every word that a household adds to the defaults, sentence by sentence. The
+# words on timing and on stays in a facility have tables of their own below.
+OWN_WORDS = {
+    "A1": {
+        "circumstances": (
+            "p1 is self-employed.",
+            "Net earnings from self-employment, as defined for Social "
+            "Security tax, are 2400 for the year, the same in every month.",
+        ),
+    },
+    "A2a": {
+        "circumstances": (
+            WITHHELD,
+            "p1 wasn't on SSI when the overpayment arose.",
+        ),
+    },
+    "A2b": {
+        "circumstances": (
+            WITHHELD,
+            "p1 was on SSI when the overpayment arose, and SSI counted the "
+            "overpaid amount as income then.",
+        ),
+    },
+    "A5": {
+        "home": (
+            "p1 rents a home alone at the market rent of 700 from someone "
+            "who isn't a relative.",
+            "A relative who lives elsewhere pays all the rent.",
+            "p1 pays the other housing costs and buys all the food.",
+        ),
+    },
+    "A6": {
+        "home": (
+            "p1 lives in the home of a cousin, who owns it and isn't listed "
+            "here.",
+            NOT_THEIRS,
+            "The cousin gives p1 housing and every meal, and p1 pays nothing.",
+        ),
+    },
+    "A8a": {
+        "circumstances": (
+            SEPARATED,
+            "The spouse lives in another home, has Social Security of 250 a "
+            "month and claims SSI separately.",
+        ),
+        "home": RENTS_ALONE,
+    },
+    "A8b": {
+        "circumstances": (
+            SEPARATED,
+            "The spouse lives in another home, has Social Security of 500 a "
+            "month and claims SSI separately.",
+        ),
+        "home": RENTS_ALONE,
+    },
+    "A9": {
+        "circumstances": (
+            "p1 is a man and p2 is a woman.",
+            "They aren't legally married.",
+            "They aren't related.",
+            "They live together and present themselves to their community "
+            "as married.",
+        ),
+    },
+    "A10": {
+        "circumstances": (
+            "p1's spouse died in the spring of the year before.",
+        ),
+    },
+    "A12": {
+        "home": ("p1 gave up the former home on entering the nursing home.",),
+    },
+    "A14": {
+        "home": SPOUSE_AT_HOME,
+    },
+    "A15": {
+        "home": (
+            "p1 rents a home alone from p1's child, who lives elsewhere.",
+            "The rent is 280 a month and the market rent is 410.",
+            "The child charges less because they are family.",
+            "p1 pays all the other housing costs and buys all the food.",
+        ),
+    },
+    "B7": {
+        "circumstances": LOSS,
+    },
+    "B8": {
+        "circumstances": LOSS,
+    },
+    "B15": {
+        "home": (
+            "p1 and p2 live in the home of a cousin, who owns it and isn't "
+            "listed here.",
+            "They neither own nor rent it.",
+            "The cousin gives both of them housing and every meal, and they "
+            "pay nothing.",
+        ),
+    },
+    "B16": {
+        "home": SON_PAYS_RENT,
+    },
+    "B17": {
+        "home": (
+            *MARKET_RENT,
+            "Their son, who lives elsewhere, pays all the rent of 200 a "
+            "month, and they have shown SSA the rent receipts.",
+            "They pay the other housing costs.",
+        ),
+    },
+    "B18": {
+        "home": (
+            "p1 and p2 own a home, keep it while they are away, and pay its "
+            "costs.",
+            "Nobody else lives there.",
+        ),
+    },
+    "B19": {
+        "home": (
+            "p2 lives in the home of p2's sister, who owns it and isn't "
+            "listed here, as p1 did before the nursing home.",
+            "Neither p1 nor p2 owns or rents it.",
+            "The sister gives p2 housing and every meal, and p2 pays nothing.",
+        ),
+    },
+    "B20": {
+        "home": SON_PAYS_SPOUSES_RENT,
+    },
+    "B21": {
+        "home": WITH_A_SISTER,
+    },
+    "B22": {
+        "home": (
+            "p1 lives in the home of a sister, who owns it and isn't listed "
+            "here.",
+            NOT_THEIRS,
+            "The sister gives p1 housing, worth 600 a month as p1's share "
+            "of the costs, and some meals.",
+            "p1 pays nothing for housing but buys the other meals.",
+        ),
+    },
+    "B23": {
+        "home": (
+            "p1 owns a home and lives there alone.",
+            "A daughter who lives elsewhere pays the heating bills of 200 a "
+            "month, and p1 has shown SSA the bills.",
+            "p1 pays the other housing costs and buys all the food.",
+        ),
+    },
+    "B24": {
+        "home": FED_BY_NEIGHBOUR,
+    },
+    "B25": {
+        "home": (
+            "p1 rents a home alone from a daughter, who lives elsewhere.",
+            "The rent is 352 a month and the market rent is 700.",
+            "p1 pays the rent, all the other housing costs and all the food.",
+        ),
+    },
+    "B26": {
+        "home": (FORMER_HOME,),
+    },
+    "B27": {
+        "home": (FORMER_HOME,),
+    },
+    "B28a": {
+        "circumstances": (
+            *CLEARED,
+            NO_AIDED_QUARTER,
+        ),
+        "p1 immigration": (RESIDENT_SINCE_1990,),
+    },
+    "B28b": {
+        "circumstances": (
+            *CLEARED,
+            NO_AIDED_QUARTER,
+            "p1 has no quarters from a spouse's or parent's work.",
+        ),
+        "p1 immigration": (RESIDENT_SINCE_1990,),
+    },
+    "B28c": {
+        "circumstances": (
+            *CLEARED,
+            NO_AIDED_QUARTER,
+        ),
+        "p1 immigration": ("Entered as a lawful permanent resident in 2010",),
+    },
+    "B29": {
+        "circumstances": (
+            "p1 and p2 are friends.",
+            "They have never been a couple or presented themselves as one.",
+        ),
+        "home": (
+            "p1 and p2 own the home together and split all housing costs "
+            "equally.",
+            "Each buys their own food.",
+            "Nobody else lives there.",
+        ),
+    },
+    "B30": {
+        "circumstances": (
+            "The lodger pays rent of 500 a month.",
+            "For the rented room, p1 pays mortgage interest of 200 a month "
+            "and claims depreciation of 100 a month on the tax return.",
+            NO_OTHER_EXPENSE,
+        ),
+        "home": LODGER,
+    },
+    "B31a": {
+        "home": (
+            *WITH_FRIENDS,
+            "p1 pays 300 a month toward them, and the friends pay the rest.",
+            *FRIENDS_GIVE_MEALS,
+        ),
+    },
+    "B31b": {
+        "home": (
+            *WITH_FRIENDS,
+            "p1 pays 200 a month toward them, and the friends pay the rest.",
+            *FRIENDS_GIVE_MEALS,
+        ),
+    },
+    "B32a": {
+        "home": WITH_A_SISTER,
+        "public_assistance": (
+            "p1 and the sister both receive SNAP.",
+            *NO_OTHER_AID,
+        ),
+    },
+    "B32b": {
+        "home": WITH_A_SISTER,
+    },
+    "B33": {
+        "home": (
+            "p1 owns the home.",
+            "A son, who isn't listed here, lives there too.",
+            "The son pays all the housing costs of 900 a month and provides "
+            "every meal.",
+            "p1 pays nothing.",
+        ),
+    },
+    "B34a": {
+        "property": (
+            *JOINT_ACCOUNT,
+            "The brother neither receives nor claims SSI.",
+            NOTHING_MORE,
+        ),
+    },
+    "B34b": {
+        "property": (
+            *JOINT_ACCOUNT,
+            "The brother also claims SSI.",
+            NOTHING_MORE,
+        ),
+    },
+    "B35": {
+        "circumstances": (
+            "In March p1 receives a federal income tax refund of 300.",
+            "All of it comes from the earned income tax credit, for wages "
+            "from a job p1 had the year before.",
+            "p1 stopped work in June of that year and hasn't worked since.",
+            "A public child placement agency pays p1 600 a month for "
+            "fostering the child, whom it placed there three years before.",
+            "The Department of Housing and Urban Development pays 400 a "
+            "month of the rent under the United States Housing Act of 1937.",
+            "p1 spends all of this money in the month it arrives.",
+        ),
+        "home": (
+            "p1 rents a home from a private landlord.",
+            "The only other person there is a foster child of 8, who isn't "
+            "listed here and doesn't claim SSI.",
+            "p1 pays the rent that the housing subsidy doesn't cover, all "
+            "other housing costs and all the food.",
+        ),
+        "public_assistance": (
+            "The housing subsidy described in this row is the only help "
+            "based on need that anyone in the home receives.",
+        ),
+    },
+    "B36": {
+        "property": (
+            "p1 owns the home, worth 400000, and one car, worth 30000 and "
+            "used for daily transport.",
+            "p1 owns nothing else of value beyond everyday household goods "
+            "and the balance listed.",
+        ),
+    },
+    "B37": {
+        "home": SPOUSE_AT_HOME,
+    },
+    "B38": {
+        "circumstances": (
+            *CLEARED,
+            "p1 isn't a citizen of Cuba or Haiti.",
+        ),
+        "p1 immigration": (PROTECTED,),
+    },
+    "B39": {
+        "circumstances": (
+            "A daughter who lives elsewhere gives p1 200 in cash every month.",
+            "p1 may spend it on anything.",
+        ),
+    },
+    "B40": {
+        "circumstances": (
+            "Social Security withholds 200 of p1's benefit each month for "
+            "Medicare premiums, and pays the other 700.",
+        ),
+    },
+    "B41": {
+        "circumstances": (
+            "p1 is self-employed.",
+            "The business makes a net profit of 6000 for the year after its "
+            "expenses, the same in every month.",
+            "p1 files the tax return that is due and pays Social Security "
+            "tax on the profit.",
+            "The 6000 hasn't been reduced for that tax.",
+        ),
+    },
+    "B42": {
+        "circumstances": (
+            "A brother who lives elsewhere pays a lawn service 60 a month "
+            "to mow p1's lawn.",
+            "He pays the service directly.",
+        ),
+    },
+    "B43": {
+        "circumstances": (
+            "p1 borrows 800 a month from a bank against the home, under a "
+            "loan that must be repaid, and spends it in the month it "
+            "arrives.",
+        ),
+    },
+    "B44a": {
+        "circumstances": (
+            "p1 is married.",
+            "The spouse still lives in the couple's home, has no income, "
+            "and has a bank account of 1900.",
+            APART_FOR_GOOD,
+        ),
+        "home": (
+            "p1 moved out of the couple's home for good and pays nothing "
+            "toward it.",
+        ),
+    },
+    "B44b": {
+        "circumstances": (
+            "p1 is married.",
+            "In the summer of the year before, the spouse moved for good to "
+            "a nursing home, where Medicaid pays most of the cost, and has "
+            "no income and a bank account of 1900.",
+            APART_FOR_GOOD,
+        ),
+    },
+    "C2": {
+        "circumstances": (
+            "The lodger pays rent of 50 a month.",
+            "For the rented room, p1 pays mortgage interest of 150 a month.",
+            NO_OTHER_EXPENSE,
+        ),
+        "home": LODGER,
+    },
+    "C3": {
+        "circumstances": (
+            "p1 served in the armed forces and has no dependants.",
+        ),
+        "public_assistance": (
+            "p1 receives a veterans pension of 300 a month from the "
+            "Department of Veterans Affairs.",
+            "It is based on need and paid for by the federal government.",
+            *NO_OTHER_AID,
+        ),
+    },
+    "C5a": {
+        "circumstances": CLEARED,
+        "p1 immigration": (
+            "Admitted as a refugee in January 2018, and still a refugee",
+        ),
+    },
+    "C5b": {
+        "circumstances": CLEARED,
+        "p1 immigration": (
+            "Admitted as a refugee in January 2023, and still a refugee",
+        ),
+    },
+    "C6": {
+        "property": (
+            "p1 owns an individual retirement account, which p1 can cash at "
+            "any time without a penalty.",
+            NO_REGULAR_PAYMENTS,
+            "It held 1900 until January.",
+            "From January, p1 withdraws 100 every month and spends it that "
+            "month.",
+            NOTHING_MORE,
+        ),
+    },
+    "C7": {
+        "home": SON_PAYS_RENT,
+    },
+    "C8": {
+        "circumstances": ("p1 gets no state supplement.",),
+    },
+    "C9": {
+        "home": (
+            *FED_BY_NEIGHBOUR,
+            "The food would cost 400 a month.",
+        ),
+    },
+    "C10": {
+        "home": SPOUSE_AT_HOME,
+    },
+    "C11": {
+        "circumstances": (
+            *CLEARED,
+            "p1 is a citizen of Brazil and of no other country, and was "
+            "paroled in to see a sick relative.",
+        ),
+        "p1 immigration": (
+            "Paroled into the United States in March 2025 for two years, "
+            "and no other status",
+        ),
+    },
+    "C12": {
+        "circumstances": CLEARED,
+        "p1 immigration": (
+            "Conditional entrant since 1979, and no other status",
+        ),
+    },
+    "C13": {
+        "home": SON_PAYS_SPOUSES_RENT,
+    },
+    "D4": {
+        "circumstances": SPONSORED,
+    },
+    "D7": {
+        "circumstances": SPONSORED,
+    },
+    "D18": {
+        "public_assistance": (
+            "p2 receives a veterans pension of 850 a month from the "
+            "Department of Veterans Affairs, based on need.",
+            "The pension includes no amount for p1.",
+            *NO_OTHER_AID,
+        ),
+    },
+    "D19": {
+        "property": (
+            "p1 and p2 own a joint bank account of 1000 at the start of "
+            "every month and two burial plots worth 500 each, meant for "
+            "themselves.",
+            "p2's employer runs a pension fund that holds 5000 for p2, who "
+            "can withdraw it at any time.",
+            "They own nothing else of value beyond the home and everyday "
+            "household goods.",
+        ),
+    },
+    "D22": {
+        "circumstances": (
+            "p1 attends college full time.",
+            "Classes stop from June to August, and p1 goes back in September.",
+            "p1 earns 2540 a month in June, July and August, 1270 a month "
+            "in September and October, and nothing in the other months.",
+            "p1 is paid each month's wages in that month and can't get at "
+            "them sooner.",
+            "student_month and student_year are the monthly and yearly "
+            "amounts that SSA published for students for this year.",
+        ),
+        "home": (
+            "p1 lives with grandparents, who aren't listed here.",
+            "p1 pays an equal share of all housing and food costs.",
+            "p1's parents live elsewhere.",
+        ),
+    },
+    "E7a": {
+        "public_assistance": (
+            "p1 and p2 receive SNAP together, as one SNAP household, and "
+            "p2's pension was counted in setting the amount.",
+            *NO_OTHER_AID,
+        ),
+    },
+    "E17": {
+        "circumstances": (
+            "p2 has never served in the armed forces, nor has p1 or any "
+            "parent of p2.",
+            "p2 wasn't receiving SSI in August 1996.",
+            "p2 isn't a citizen of Cuba or Haiti.",
+        ),
+        "p2 immigration": (PROTECTED,),
+    },
+    "E18": {
+        "property": (
+            "p1 owns an individual retirement account holding 50000, which "
+            "p1 can cash at any time without a penalty.",
+            NO_REGULAR_PAYMENTS,
+            NOTHING_MORE,
+        ),
+    },
+    "E19": {
+        "circumstances": (
+            "p1 is still employed there, on unpaid leave all year.",
+        ),
+        "property": (
+            "p1 has 5000 in a retirement fund at work.",
+            "p1 could get at it only by leaving the job, and it offers no "
+            "regular payments.",
+            NOTHING_MORE,
+        ),
+    },
+    "F1": {
+        "circumstances": (SUPPLEMENT,),
+        "residence": IN_CALIFORNIA,
+    },
+    "F2": {
+        "circumstances": (SUPPLEMENT,),
+        "residence": IN_CALIFORNIA,
+    },
+    "F8": {
+        "circumstances": (
+            "The disability keeps p1 from driving and from using public "
+            "transport.",
+            "Each month p1 pays 100 in money, from wages earned and paid in "
+            "that month, for that month's taxi rides to and from work.",
+            "p1 needs the rides to work, and they cost the ordinary local "
+            "fare.",
+            "No other source pays or could repay any of it.",
+            "p1 isn't blind.",
+        ),
+    },
+    "F11": {
+        "circumstances": (
+            "Suppose that p1's immigration status allows SSI, and that SSA "
+            "counts the sponsor's income under its older sponsor rules, "
+            "with no exception.",
+            "p1's sponsor is p1's child, who lives elsewhere with a spouse.",
+            "The sponsor has 1919.50 a month.",
+            "The spouse has no income and isn't a sponsor, and the sponsor "
+            "may claim the spouse as a dependent for federal income tax.",
+            "Nobody else depends on them, and they give p1 nothing.",
+        ),
+        "p1 immigration": (
+            "Lawful permanent resident with a sponsor.",
+            "See the row's premise.",
+        ),
+    },
+    "F13": {
+        "home": ("p1 has no home outside the prison.",),
+        "residence": ("p1 is in a state prison all year.",),
+    },
+    "F16": {
+        "residence": (
+            "p1 lives in Puerto Rico all year, and has never lived elsewhere.",
+            "p1 isn't in a prison or other public institution.",
+        ),
+    },
+    "F17": {
+        "property": (
+            "p1 owns two cars.",
+            "One is used for daily transport.",
+            "The other could be sold for 2500, with nothing owed on it, and "
+            "p1 doesn't need it.",
+            NOTHING_MORE,
+        ),
+    },
+    "F23": {
+        "circumstances": (
+            "p1 earns wages of 4000 a month from January to June and "
+            "nothing from July to December.",
+            "p1 is paid each month's wages in that month, can't get at them "
+            "sooner, and spends them in that month.",
+        ),
+    },
+    "F30": {
+        "circumstances": (
+            "In July, long before anything is due, the friend repays the "
+            "500 that p1 had lent, with 50 in interest.",
+            "In August the same friend gives p1 football tickets that p1 "
+            "could sell for 100.",
+            "The friend gives or pays p1 nothing else in the year, and p1 "
+            "couldn't have expected either receipt.",
+        ),
+        "property": (
+            "Until July a friend owed p1 500 under a loan agreement.",
+            "They made it when p1 lent the money.",
+            "It legally binds the friend to repay the 500 with interest, as "
+            "both of them acknowledge, and p1 could have sold it to someone "
+            "else.",
+            "The friend was to repay from wages on a set schedule that the "
+            "friend could afford, with nothing due before the next year.",
+            "Nobody owns anything else of value beyond the home and "
+            "everyday household goods.",
+        ),
+    },
+    "F31": {
+        "public_assistance": (
+            "p1 receives 200 a month from a state program that is based on "
+            "need and paid for wholly by the state.",
+            "It isn't a supplement to SSI.",
+            *NO_OTHER_AID,
+        ),
+    },
+    "F32": {
+        "circumstances": (
+            *CLEARED,
+            NO_AIDED_QUARTER,
+        ),
+        "p1 immigration": (
+            "Lawful permanent resident since January 2023.",
+            "Lived and worked here on temporary work visas from 2005 until "
+            "then.",
+        ),
+    },
+    "F33": {
+        "circumstances": CLEARED,
+        "p1 immigration": (
+            "Admitted as a refugee in January 2023.",
+            "Lawful permanent resident since January 2025.",
+        ),
+    },
 }
 
 
-def rows_missing_a_deciding_fact(facts):
-    """Rows whose words, defaults included, lack one of their phrases.
+def sentences(text):
+    """The sentences of a text whose full stops all end one."""
+    return re.split(r"(?<=\.)\s+", text)
 
-    A phrase has to run to the end of its clause. One that stopped short
-    would still match if the words after it changed the fact.
-    """
-    read = read_facts(facts)
+
+# Every field that holds words, but for the two with tables of their own.
+WORDED = {
+    name
+    for part in FACTS["defaults"].values()
+    for name, value in part.items()
+    if isinstance(value, str)
+} - {"timing", "medical_facility"} | {"circumstances"}
+
+
+def own_words(item):
+    """The words that a household adds to the defaults, by field."""
+    found = {}
+    for holder in (item, *item["people"]):
+        who = f"{holder['person']} " if "person" in holder else ""
+        for name in WORDED:
+            if name in holder:
+                words = holder[name]
+                found[who + name] = tuple(
+                    sentence
+                    for text in ([words] if isinstance(words, str) else words)
+                    for sentence in sentences(text)
+                )
+    return found
+
+
+def rows_worded_otherwise(facts):
+    """Rows whose own words aren't, from end to end, the ones above."""
+    raw = {item["id"]: item for item in facts["households"]}
     return {
         key
-        for key, phrases in DECIDING_WORDS.items()
-        for phrase in phrases
-        if not any(
-            re.search(re.escape(phrase) + r"(?=[.,]|$)", text)
-            for text in strings(read[ROW[key]["id"]])
-        )
+        for key, row in ROW.items()
+        if own_words(raw[row["id"]]) != OWN_WORDS.get(key, {})
     }
 
 
-def test_deciding_facts_are_stated():
-    assert not rows_missing_a_deciding_fact(FACTS)
+def test_every_row_says_what_its_answer_rests_on():
+    assert not rows_worded_otherwise(FACTS)
+    assert OWN_WORDS.keys() <= ROW.keys()
 
 
 @pytest.mark.parametrize(
     ("key", "old", "new"),
     [
+        ("A9", "together and present", "together and do not present"),
         ("A9", "as married", "as roommates"),
         ("A9", "p2 is a woman", "p2 is a man"),
         ("B31a", "pays 300 a month", "pays 285 a month"),
@@ -639,29 +1193,68 @@ def test_deciding_facts_are_stated():
         ("F11", "may claim the spouse", "can't claim the spouse"),
         ("F23", "in that month, can't", "a month later, can't"),
         ("F30", "p1 could have sold", "p1 couldn't have sold"),
+        # The first words of each fact stay as they are in these.
+        ("B27", "p1 gave up", "The nursing home denies that p1 gave up"),
+        ("B29", "They have never been", "Few believe they have never been"),
+        ("B39", "p1 may spend", "The daughter doubts that p1 may spend"),
+        ("C11", "of Brazil and of no", "of Brazil and, p1 says, of no"),
+        ("C12", "since 1979, and", "since 1979, it is claimed, and"),
+        ("D18", "The pension includes", "p2 denies that the pension includes"),
+        ("F13", "prison all year", "prison all year, except in May"),
+        # No figure changes in these.
+        ("B41", "The 6000 hasn't been", "The 6000 has already been"),
+        ("B16", "They pay the other", "The son pays the other"),
+        ("B34a", "p1 owns nothing else", "p1 owns something else"),
+        ("B44a", "has no income", "has an income"),
+        ("C6", "It offers no regular", "It offers regular"),
+        ("E18", "It offers no regular", "It offers regular"),
+        # Nor in these, which add a sentence.
+        ("B24", "all the food p1 eats.", "all the food p1 eats. Not in May."),
+        ("B40", "the other 700.", "the other 700. A friend gives p1 fifty."),
     ],
 )
-def test_a_changed_deciding_fact_is_noticed(key, old, new):
+def test_a_changed_fact_is_noticed(key, old, new):
     facts = copy.deepcopy(FACTS)
     text = json.dumps(household(facts, key))
     assert text.count(old) == 1
     household(facts, key).update(json.loads(text.replace(old, new)))
-    assert rows_missing_a_deciding_fact(facts) == {key}
+    assert rows_worded_otherwise(facts) == {key}
 
 
-def test_every_row_with_words_of_its_own_has_its_deciding_facts_listed():
-    said = {
-        name
-        for name, value in FACTS["defaults"]["household"].items()
-        if isinstance(value, str)
-    } | {"circumstances", "immigration"}
-    own = {
-        key
-        for key, row in ROW.items()
-        for item in [RAW_FACTS[row["id"]]]
-        if any(said & holder.keys() for holder in (item, *item["people"]))
-    }
-    assert own == DECIDING_WORDS.keys()
+def test_words_added_to_a_row_with_none_are_noticed():
+    for field in ("circumstances", "home", "other_income_and_help"):
+        facts = copy.deepcopy(FACTS)
+        household(facts, "B1")[field] = "A friend pays the rent."
+        assert rows_worded_otherwise(facts) == {"B1"}
+
+
+def test_a_sentence_denied_left_out_or_added_is_noticed_in_every_row():
+    changed = 0
+    facts = copy.deepcopy(FACTS)
+    for key in OWN_WORDS:
+        item = household(facts, key)
+        for holder in (item, *item["people"]):
+            for name in WORDED:
+                if name not in holder:
+                    continue
+                kept = holder[name]
+                said = sentences(
+                    kept if isinstance(kept, str) else " ".join(kept)
+                )
+                for n, fact in enumerate(said):
+                    before, after = said[:n], said[n + 1 :]
+                    for new in (
+                        [f"It isn't true that {fact}"],
+                        [],
+                        [fact, "That isn't so."],
+                    ):
+                        holder[name] = " ".join([*before, *new, *after])
+                        assert rows_worded_otherwise(facts) == {key}, fact
+                    changed += 1
+                holder[name] = kept
+    assert changed == sum(
+        len(said) for words in OWN_WORDS.values() for said in words.values()
+    )
 
 
 IN_CARE = (
@@ -671,9 +1264,15 @@ IN_CARE = (
 STAYING = IN_CARE + "The person doesn't expect to leave."
 RETURNING = (
     IN_CARE + "The stay is meant to end, and the person intends to return to "
-    "the shared home."
+    "the shared home. SSA had no word, from a doctor or anyone else, that the "
+    "stay was likely to last three months or less. The person had no earnings "
+    "in the year before the stay or during it."
 )
-# Each stay in a facility, person by person.
+# Each stay in a facility, person by person. A stay that is meant to end is
+# temporary (20 CFR 416.1149(c)(1)(i)) only if it brought no full benefits
+# under 416.212. Those need earnings, or a doctor's word that the stay will be
+# short. 42 U.S.C. 1382(e)(1)(J) lets a data match stand in for that word. The
+# other stays are for good, or Medicaid pays only half.
 STAYS = {
     "A12": [STAYING],
     "A14": [RETURNING],
@@ -693,23 +1292,120 @@ STAYS = {
 }
 
 
-def test_each_stay_says_who_pays_and_how_long_it_lasts():
+def stays_in(facts):
+    raw = {item["id"]: item for item in facts["households"]}
     stays = defaultdict(list)
     for key, row in ROW.items():
-        for person in RAW_FACTS[row["id"]]["people"]:
+        for person in raw[row["id"]]["people"]:
             if "medical_facility" in person:
                 stays[key].append(person["medical_facility"])
-    assert stays == STAYS
+    return stays
+
+
+def test_each_stay_says_who_pays_and_how_long_it_lasts():
+    assert stays_in(FACTS) == STAYS
+
+
+NO_WORD = (
+    " SSA had no word, from a doctor or anyone else, that the stay was likely "
+    "to last three months or less."
+)
+NO_EARNINGS = (
+    " The person had no earnings in the year before the stay or during it."
+)
+
+
+@pytest.mark.parametrize(
+    "key", [key for key in STAYS if RETURNING in STAYS[key]]
+)
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (NO_WORD, ""),
+        (NO_EARNINGS, ""),
+        (NO_WORD + NO_EARNINGS, ""),
+        ("SSA had no word,", "SSA had word,"),
+        (" or anyone else", ""),
+        ("three months or less", "more than three months"),
+        ("had no earnings", "had earnings"),
+        (" or during it", ""),
+    ],
+)
+def test_a_stay_that_may_have_brought_full_benefits_is_noticed(key, old, new):
+    """In B18, that is so when only one of the two spouses has the words."""
+    for place, stay in enumerate(STAYS[key]):
+        facts = copy.deepcopy(FACTS)
+        away = [
+            person
+            for person in household(facts, key)["people"]
+            if "medical_facility" in person
+        ]
+        assert stay.count(old) == 1
+        away[place]["medical_facility"] = stay.replace(old, new)
+        found = stays_in(facts)
+        assert {name for name in STAYS if found[name] != STAYS[name]} == {key}
+        assert [
+            n for n, words in enumerate(found[key]) if words != STAYS[key][n]
+        ] == [place]
+
+
+TEMPORARY_STAY = {"20 CFR 416.1149(c)(1)(i)", "20 CFR 416.212"}
+# What the two would get if the stay weren't temporary and so ended the
+# couple. The other stays that are meant to end give the same answers then.
+IF_NOT_A_COUPLE = {
+    "B18": ("0", "30"),
+    "C10": ("0", "994"),
+    "C13": ("0", "1988/3"),
+}
+
+
+def rows_silent_on_the_stay(answers):
+    """Rows that turn on a temporary stay without the law or a note on it."""
+    silent = set()
+    for key, (away, other) in IF_NOT_A_COUPLE.items():
+        row = answer(answers, key)
+        said = f"If they weren't a couple, p1 would get {away} and p2 would "
+        if (
+            not TEMPORARY_STAY <= set(row["clauses"])
+            or f"{said}get {other}." not in row["note"]
+        ):
+            silent.add(key)
+    return silent
+
+
+def test_each_answer_that_turns_on_a_temporary_stay_says_so():
+    assert not rows_silent_on_the_stay(ANSWERS)
+    for key in STAYS:
+        cited = " ".join(ROW[key]["clauses"])
+        assert ("416.212" in cited) == (key in IF_NOT_A_COUPLE)
+        if RETURNING in STAYS[key]:
+            assert "20 CFR 416.1149(c)(1)(i)" in cited
+    for key, others in IF_NOT_A_COUPLE.items():
+        assert [item["value"] for item in ROW[key]["answers"]] != list(others)
+
+
+@pytest.mark.parametrize("key", IF_NOT_A_COUPLE)
+def test_a_row_silent_on_its_temporary_stay_is_noticed(key):
+    for rule in TEMPORARY_STAY:
+        answers = copy.deepcopy(ANSWERS)
+        answer(answers, key)["clauses"].remove(rule)
+        assert rows_silent_on_the_stay(answers) == {key}
+    answers = copy.deepcopy(ANSWERS)
+    row = answer(answers, key)
+    row["note"] = row["note"].replace("If they weren't", "If they were")
+    assert rows_silent_on_the_stay(answers) == {key}
 
 
 # How the year began, word for word. January and February are paid on the
 # income of the two months before. Self-employment is spread over its
-# taxable year, and housing costs are averaged over twelve months.
+# taxable year. Housing costs are averaged over twelve months, so an average
+# that ends in the November before can reach back to the December of the year
+# before that. Two whole years cover every average that a payment uses.
 NOBODY_NEW = (
     "p1 had applied well before then, so no month is a first month. "
     "Nobody was self-employed in the year or in the taxable year before. "
     "Housing costs, and what each person paid toward them, were the same for "
-    "the twelve months before."
+    "the two years before."
 )
 NOTHING_ELSE = (
     "Nothing else changes in the year, and nothing else was different in the "
@@ -722,7 +1418,7 @@ TIMING = {
     "applied well before then, so no month is a first month. Results from "
     "self-employment, the tax returns filed and the tax paid were the same in "
     "the taxable year before. Housing costs, and what each person paid toward "
-    "them, were the same for the twelve months before, unless the row dates a "
+    "them, were the same for the two years before, unless the row dates a "
     "change then.",
     "B35": "p1 receives one tax refund in the year, as stated. "
     + NOTHING_ELSE
@@ -750,6 +1446,235 @@ def test_every_row_says_how_things_stood_before_the_year():
     }
     timing["default"] = FACTS["defaults"]["household"]["timing"]
     assert timing == TIMING
+
+
+# What the facts file says for every row: what each field means, then defaults.
+SHARED_WORDS = {
+    "about": [
+        (
+            "Every household here is invented. None describes a real "
+            "person, and none comes from a survey or a case file."
+        ),
+        (
+            "Each row asks what federal law gives an invented household. "
+            "Its own words, plus the defaults below for every field it "
+            "leaves out, are all the facts there are."
+        ),
+        (
+            "A sentence that begins with 'Suppose' states a premise. Take "
+            "it as given and work out the amount from there. The file also "
+            "takes as given whether a person meets SSI's definitions of "
+            "blindness and disability."
+        ),
+        (
+            "The numbers hide the order the rows were written in and the "
+            "result each should have, and nothing more. Some rows use the "
+            "benefit rates of an earlier year. A reader who knows SSA's "
+            "published examples could recognise those rows by their rates. "
+            "In this set, seven pairs of rates belong only to rows based on "
+            "SSA's examples."
+        ),
+        "All amounts are dollars, written as strings so that they stay exact.",
+    ],
+    "fields": {
+        "id": (
+            "The household's number. It hides the order the rows were "
+            "written in and the result each should have."
+        ),
+        "year": "The calendar year whose rules apply.",
+        "individual_rate": (
+            "The monthly federal benefit rate for one person. Use it in "
+            "every month, in place of the published rate for the year."
+        ),
+        "couple_rate": (
+            "The monthly federal benefit rate for a couple. Use it in every "
+            "month, in place of the published rate for the year."
+        ),
+        "people": (
+            "The people whose income, property or claim matters. Others are "
+            "described in the row's words."
+        ),
+        "asked": (
+            "Whose figure is wanted, which quantity, and for which months."
+        ),
+        "timing": (
+            "Whether anything changes during the year, and how things stood "
+            "before it."
+        ),
+        "residence": (
+            "Where the people live, and whether anyone is in a public "
+            "institution."
+        ),
+        "home": (
+            "Who owns or rents the home, who lives there, and who pays for "
+            "housing and food."
+        ),
+        "public_assistance": (
+            "Payments based on need that anyone in the home receives."
+        ),
+        "property": "What the people own beyond the balances listed.",
+        "other_income_and_help": (
+            "Whether there is income or help that this row doesn't state."
+        ),
+        "published_amounts": "Other official dollar amounts for the year.",
+        "circumstances": "Further facts about this household.",
+        "person": "The person's name in this row.",
+        "age": "Age in years, the same all year.",
+        "applies_for_ssi": "Whether the person claims SSI.",
+        "blind": "Whether the person meets SSI's definition of blindness.",
+        "disabled": "Whether the person meets SSI's definition of disability.",
+        "student": "Whether the person regularly attends school.",
+        "couple_with": (
+            "The person listed whom this person is married to, or presents "
+            "as a spouse, and lives with. Null means neither."
+        ),
+        "parents_in_home": "The person's parents among the people listed.",
+        "immigration": (
+            "Citizenship or immigration status, with dates where they "
+            "matter."
+        ),
+        "work_quarters": (
+            "Social Security quarters of coverage from the person's own "
+            "work, by the start of the year. Null means the row leaves it "
+            "out because the person is a citizen or the count can't matter."
+        ),
+        "medical_facility": (
+            "Any stay in a hospital or nursing home, and who pays for it."
+        ),
+        "monthly_income": (
+            "Dollars received in every month of the year, by kind."
+        ),
+        "balances": (
+            "Dollars held at the start of every month, by kind. These are "
+            "not monthly income."
+        ),
+    },
+    "quantities": {
+        "federal_benefit": (
+            "The person's monthly federal SSI payment in dollars, without "
+            "any state supplement. Zero if the person isn't eligible."
+        ),
+        "federal_benefit_by_income_month": (
+            "The monthly federal SSI payment worked out from the income of "
+            "the months named. Don't assign it a payment date."
+        ),
+        "federal_and_state_benefit": (
+            "The person's monthly federal SSI payment plus the state "
+            "supplement that SSA pays with it, in dollars."
+        ),
+        "within_resource_limit": (
+            "Whether the person meets the SSI limit on resources: true or "
+            "false."
+        ),
+        "countable_earned_income": (
+            "The person's monthly earned income in dollars after every "
+            "exclusion that applies, the general one included."
+        ),
+        "unearned_income_before_general_exclusion": (
+            "Unearned income in dollars over the months named, after every "
+            "exclusion that applies except the monthly general one."
+        ),
+    },
+    "kinds": {
+        "monthly_income": {
+            "social_security": (
+                "Social Security benefit before anything is withheld from it"
+            ),
+            "pension": (
+                "Private, union or government pension that isn't based on "
+                "need"
+            ),
+            "wages": "Gross wages",
+            "interest": "Interest paid on the balances listed",
+        },
+        "balances": {
+            "bank_account": (
+                "Money in a bank account the person owns alone, at the "
+                "start of every month"
+            ),
+        },
+    },
+    "defaults": {
+        "household": {
+            "timing": TIMING["default"],
+            "residence": (
+                "Everyone lives in one of the 50 states all year, and "
+                "nobody is in a prison or other public institution."
+            ),
+            "home": (
+                "The people listed live together in a home that one of the "
+                "adults listed owns. Nobody else lives there. They pay all "
+                "their own housing costs and buy all their own food."
+            ),
+            "public_assistance": (
+                "Nobody in the home receives SNAP, TANF or any other "
+                "payment based on need. Only the people listed as applying "
+                "might receive SSI."
+            ),
+            "property": (
+                "Nobody owns anything of value beyond any home they are "
+                "said to own, everyday household goods and the balances "
+                "listed."
+            ),
+            "other_income_and_help": (
+                "Nobody has any income, gift, loan or help beyond what this "
+                "row states."
+            ),
+            "published_amounts": {},
+            "circumstances": [],
+        },
+        "person": {
+            "applies_for_ssi": True,
+            "blind": False,
+            "disabled": False,
+            "student": False,
+            "couple_with": None,
+            "parents_in_home": [],
+            "immigration": "US citizen",
+            "work_quarters": None,
+            "medical_facility": "Not in one at any time in the year.",
+            "monthly_income": {},
+            "balances": {},
+        },
+    },
+}
+
+
+def shared_words(facts):
+    return {name: facts[name] for name in facts if name != "households"}
+
+
+def test_what_the_file_says_for_every_row_is_pinned():
+    assert shared_words(FACTS) == SHARED_WORDS
+
+
+@pytest.mark.parametrize(
+    ("place", "old", "new"),
+    [
+        (
+            ("defaults", "household", "other_income_and_help"),
+            "this row states.",
+            "this row states. Everybody gets a gift of 100 a month.",
+        ),
+        (
+            ("defaults", "household", "home"),
+            "They pay all their own",
+            "Friends pay all their",
+        ),
+        (("defaults", "household", "property"), "Nobody owns", "All own"),
+        (("defaults", "person", "medical_facility"), "Not in one", "In one"),
+        (("fields", "monthly_income"), "every month", "one month"),
+    ],
+)
+def test_a_change_to_what_every_row_shares_is_noticed(place, old, new):
+    facts = copy.deepcopy(FACTS)
+    *outer, name = place
+    part = facts
+    for holder in outer:
+        part = part[holder]
+    assert part[name].count(old) == 1
+    part[name] = part[name].replace(old, new)
+    assert shared_words(facts) != SHARED_WORDS
 
 
 # The rule on public assistance households changed in September 2024, and so
@@ -810,13 +1735,202 @@ def test_the_files_say_which_rates_show_a_group():
     assert alone == RATES_OF_ONE_GROUP
     shown = set().union(*alone.values())
     assert len(shown) == 7 and sum(rows[rates] for rates in shown) == 23
-    said = next(text for text in ANSWERS["about"] if "seven pairs" in text)
-    only_a, only_d = said.partition("seven pairs")[2].split("only in A")
-    for text, group in ((only_a, "A"), (only_d, "D")):
-        assert set(re.findall(r"\d+/\d+", text)) == RATES_OF_ONE_GROUP[group]
-    assert "seven pairs of rates belong only to rows based on SSA's" in (
-        " ".join(FACTS["about"])
+    assert groups_disclosed(ANSWERS) == RATES_OF_ONE_GROUP
+    assert (
+        "In this set, seven pairs of rates belong only to rows based on SSA's "
+        "examples."
+    ) in [said for text in FACTS["about"] for said in sentences(text)]
+
+
+def holds_rates(sentence):
+    """Whether a sentence holds a pair of rates, however it's joined."""
+    numbers = set(re.findall(r"\d+", sentence))
+    return bool(re.search(r"\d{3}\s*/\s*\d{3}", sentence)) or any(
+        set(pair.split("/")) <= numbers
+        for pairs in RATES_OF_ONE_GROUP.values()
+        for pair in pairs
     )
+
+
+def groups_disclosed(answers):
+    """The pairs of rates that the answers file gives each group, by label.
+
+    One sentence says it all. A second one with a pair in it is an error.
+    """
+    pairs = r"\d+/\d+(?:, \d+/\d+)* and \d+/\d+"
+    (said,) = (
+        sentence
+        for text in answers["about"]
+        for sentence in sentences(text)
+        if holds_rates(sentence)
+    )
+    read = re.fullmatch(
+        "In this set, seven pairs of rates show the group: "
+        rf"({pairs}) appear only in ([A-F]), and ({pairs}) only in ([A-F])\.",
+        said,
+    )
+    assert read, said
+    first, first_group, second, second_group = read.groups()
+    return {
+        first_group: set(re.findall(r"\d+/\d+", first)),
+        second_group: set(re.findall(r"\d+/\d+", second)),
+    }
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("only in D.", "only in E."),
+        ("only in A,", "only in B,"),
+        ("512/769", "422/633"),
+    ],
+)
+def test_rates_disclosed_for_another_group_are_noticed(old, new):
+    answers = copy.deepcopy(ANSWERS)
+    (place,) = (n for n, text in enumerate(answers["about"]) if old in text)
+    answers["about"][place] = answers["about"][place].replace(old, new)
+    assert groups_disclosed(answers) != RATES_OF_ONE_GROUP
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "The pair 422/633 also appears in group E.",
+        "Group E uses 422 and 633 too.",
+        "Group B has rates of 512 / 769.",
+        "Group C has 994/1491.",
+    ],
+)
+def test_a_second_sentence_with_rates_is_refused(words):
+    for place in range(len(ANSWERS["about"])):
+        answers = copy.deepcopy(ANSWERS)
+        answers["about"][place] += f" {words}"
+        with pytest.raises(ValueError, match="too many values"):
+            groups_disclosed(answers)
+
+
+# Words in quotation marks, with the source each is quoted from.
+QUOTED = {
+    "Suppose": "the facts file itself",
+    "dependents": "42 U.S.C. 1382j(b)(1)(B)",
+    "have been sponsored by and have income deemed from": "20 CFR 416.1165(c)",
+    "who is sponsored by and who has income deemed from": (
+        "20 CFR 416.1163(c)(1)"
+    ),
+}
+
+
+# The only rows that cite SSA's manual, each with the section and with what the
+# note says rests on it. The rest stand on statutes and regulations alone.
+ON_THE_MANUAL = {
+    "A5": ("SI 02005.010 D.5", "Only that figure rests on the manual."),
+    "A6": ("SI 02005.010 D.6", "Only that figure rests on the manual."),
+    "A10": (
+        "SI 02005.030 E, example 2",
+        "Only that figure rests on the manual.",
+    ),
+    "A14": ("SI 02005.050 D.1, July", "p2's answer rests on that."),
+    "E19": ("SI 01120.210 C.1", "the answer rests on that."),
+    "F1": ("SI 01415.058 B.2.a", "Only that amount rests on the manual."),
+    "F2": ("SI 01415.058 B.2.a", "the answer rests on that too."),
+    "F30": ("SI 00810.410 F.1", "the answer rests on that."),
+}
+# Rows whose note names a section that their answer doesn't rest on.
+ONLY_IN_A_NOTE = {
+    "B15": "SI 00835.130 G.1.b",
+    "B19": "SI 00835.130 G.1.b",
+    "C10": "SI 02005.050 B.3",
+    "C13": "SI 02005.050 B.3",
+}
+
+
+def rows_that_misuse_the_manual(answers):
+    """Rows that lean on the manual otherwise than the two tables say."""
+    wrong = {
+        name
+        for name, amount in answers["amounts"].items()
+        if "POMS" in amount["clause"]
+    }
+    for row in answers["rows"]:
+        key, clauses, note = row["key"], row["clauses"], row.get("note", "")
+        section, rests = ON_THE_MANUAL.get(key, (None, ""))
+        cited = [clause for clause in clauses if "POMS" in clause]
+        # The law comes first, and the manual last.
+        if cited != ([f"POMS {section}"] if section else []) or (
+            section and (len(clauses) < 2 or clauses[-1] != cited[0])
+        ):
+            wrong.add(key)
+        named = section or ONLY_IN_A_NOTE.get(key)
+        if note.count("SSA's manual") != (1 if named else 0) or (
+            named and f"SSA's manual, {named}, " not in note
+        ):
+            wrong.add(key)
+        if rests not in note:
+            wrong.add(key)
+        if key in ONLY_IN_A_NOTE and "no answer here rests on it" not in note:
+            wrong.add(key)
+    return wrong
+
+
+def test_the_manual_is_cited_only_where_a_point_rests_on_it():
+    assert not rows_that_misuse_the_manual(ANSWERS)
+
+
+@pytest.mark.parametrize(
+    ("key", "place", "old", "new"),
+    [
+        ("A14", "note", "p2's answer rests", "nothing here rests"),
+        ("A14", "note", "02005.050 D.1", "02005.050 D.2"),
+        ("B15", "note", "but no answer here", "and each answer here"),
+        ("C13", "note", "02005.050 B.3", "02005.050 B.1"),
+        ("E19", "note", "SSA's manual, SI 01120.210 C.1,", "SSA"),
+        ("F30", "clauses", "00810.410 F.1", "00810.410 F.2"),
+        ("F2", "clauses", "POMS SI 01415.058 B.2.a", "20 CFR 416.2025(a)"),
+        ("B27", "clauses", "20 CFR 416.1103(a)(2)", "POMS SI 00520.011 C.1"),
+        ("C8", "note", "With one,", "SSA's manual agrees. With one,"),
+    ],
+)
+def test_a_misuse_of_the_manual_is_noticed(key, place, old, new):
+    answers = copy.deepcopy(ANSWERS)
+    row = answer(answers, key)
+    text = json.dumps(row[place])
+    assert text.count(old) == 1
+    row[place] = json.loads(text.replace(old, new))
+    assert rows_that_misuse_the_manual(answers) == {key}
+
+
+def test_the_manual_put_before_the_law_or_behind_an_amount_is_noticed():
+    answers = copy.deepcopy(ANSWERS)
+    answer(answers, "A5")["clauses"].reverse()
+    assert rows_that_misuse_the_manual(answers) == {"A5"}
+    answers = copy.deepcopy(ANSWERS)
+    share = answers["amounts"]["self_employment_share"]
+    assert share["clause"] == "42 U.S.C. 411(a)(11) with 26 U.S.C. 1401"
+    share["clause"] = "POMS SI 00820.210 A.3"
+    assert rows_that_misuse_the_manual(answers) == {"self_employment_share"}
+
+
+def test_the_manual_is_cited_and_never_quoted():
+    about = [said for text in ANSWERS["about"] for said in sentences(text)]
+    place = about.index(
+        "SSA's manual (POMS) was read as Axiom's library captured it on 10 "
+        "September 2026."
+    )
+    assert about[place - 1] == (
+        "Where a point rests on SSA's manual, the note says so."
+    )
+    assert about[place + 1] == (
+        "Most of the sections cited here aren't in this repository, so they "
+        "are cited by number."
+    )
+    texts = [*strings(FACTS), *strings(ANSWERS)]
+    assert not [text for text in texts if set(text) & set('"\u201c\u201d')]
+    quoted = {
+        words
+        for text in texts
+        for words in re.findall(r"(?<!\w)'([^']+)'(?!\w)", text)
+    }
+    assert quoted == QUOTED.keys()
 
 
 # The amounts a step takes from a household's sentences, and the field that
@@ -862,74 +1976,134 @@ DATES = {
     "F33": ("immigration", "2023"),
 }
 PERCENTS = {"B27": ("medical_facility", "50")}
-# What each named limit measures. A year, a count of quarters or a percent
-# may stand only against its own kind of limit, never among the dollars.
+# Limits that aren't money: the unit, the comparison and the rows of each. A
+# limit may stand only on the right of its own comparison, against a count of
+# its own unit.
 LIMITS = {
-    "bar_years": "years",
-    "refugee_years": "years",
-    "sponsor_years": "years",
-    "quarters_needed": "quarters",
-    "facility_percent": "percent",
+    "bar_years": ("years", ast.GtE, {"B28c", "F32"}),
+    "refugee_years": ("years", ast.Lt, {"C5a", "C5b", "F33"}),
+    "sponsor_years": ("years", ast.Lt, {"D4", "D7"}),
+    "quarters_needed": (
+        "quarters",
+        ast.GtE,
+        {"B28a", "B28b", "B28c", "F32", "F33"},
+    ),
+    "facility_percent": ("percent", ast.Gt, {"B27"}),
 }
+# Every place in an expression where dollars may stand.
+DOLLAR_PLACES = {
+    "alone",  # the whole expression, or a choice in max or min
+    "start",  # what something is taken off
+    "taken off",
+    "added",
+    "multiplier",
+    "multiplied",
+    "divided",
+    "compared",  # the left of a comparison with dollars
+}
+# Every other name that a step may use, and every place where each may stand.
+# A name or a place that isn't here is refused.
+RATE_PLACES = {"alone", "start", "taken off", "divided", "compared with"}
+NAME_PLACES = {
+    "individual_rate": RATE_PLACES,
+    "couple_rate": RATE_PLACES,
+    "general_exclusion": {"start", "taken off", "added"},
+    "earned_exclusion": {"taken off"},
+    "infrequent_exclusion": {"taken off"},
+    "facility_rate": {"alone", "start"},
+    "facility_couple_rate": {"start"},
+    "self_employment_share": {"multiplied"},
+    "minimum_payment": {"alone"},
+    "resource_limit": {"compared with"},
+    "couple_resource_limit": {"compared with"},
+    "student_month": {"alone"},
+    "student_year": {"start"},
+    "california_aged_supplement": {"start", "added"},
+}
+EARLIER_STEP = (DOLLAR_PLACES - {"multiplier"}) | {"compared with"}
 # Counts of children who claim no SSI, and of summer months.
 MULTIPLIERS = {"D8": {2}, "D22": {3}}
 # C1 states the balance that earns the interest. Its steps don't need it.
 AMOUNT_NO_STEP_USES = {("C1", Fraction(1500))}
 
 
-def numbers_by_place(expression):
-    """Each number written in an expression, with where it stands."""
+def terms_by_place(expression):
+    """Each number and name in an expression, with where it stands."""
 
     def walk(node, place):
         if isinstance(node, ast.Constant):
-            text = ast.get_source_segment(expression, node)
-            yield Fraction(text), place
+            yield Fraction(ast.get_source_segment(expression, node)), place
+        elif isinstance(node, ast.Name):
+            yield node.id, place
         elif isinstance(node, ast.BinOp):
-            divides = isinstance(node.op, ast.Div)
-            multiplies = isinstance(node.op, ast.Mult)
-            yield from walk(node.left, "multiplier" if multiplies else "")
-            yield from walk(node.right, "divisor" if divides else "")
+            left, right = {
+                ast.Add: ("added", "added"),
+                ast.Sub: ("start", "taken off"),
+                ast.Mult: ("multiplier", "multiplied"),
+                ast.Div: ("divided", "divisor"),
+            }[type(node.op)]
+            yield from walk(node.left, left)
+            yield from walk(node.right, right)
+        elif isinstance(node, ast.UnaryOp):
+            yield from walk(node.operand, "taken off")
         elif isinstance(node, ast.Call):
             for item in node.args:
-                yield from walk(item, "bound")
-        elif isinstance(node, ast.Compare):
-            left, (right,) = node.left, node.comparators
-            kind = LIMITS.get(getattr(right, "id", None), "")
+                yield from walk(item, "alone")
+        else:
+            left, (sign,), (right,) = node.left, node.ops, node.comparators
+            limit = getattr(right, "id", None)
+            if limit not in LIMITS:
+                yield from walk(left, "compared")
+                yield from walk(right, "compared with")
+                return
+            unit, own_sign, _ = LIMITS[limit]
+            own = isinstance(sign, own_sign)
+            yield limit, "its own comparison" if own else "another's"
             if (
-                kind == "years"
+                unit == "years"
                 and isinstance(left, ast.BinOp)
                 and isinstance(left.op, ast.Sub)
             ):
                 yield from walk(left.left, "this year")
                 yield from walk(left.right, "date")
             else:
-                yield from walk(left, kind)
-            yield from walk(right, "")
-        else:
-            for item in ast.iter_child_nodes(node):
-                yield from walk(item, "")
+                yield from walk(left, unit)
 
-    yield from walk(ast.parse(expression, mode="eval").body, "bound")
+    yield from walk(ast.parse(expression, mode="eval").body, "alone")
+
+
+def places_for(name, row, item, earlier):
+    """Where a row's step may use a name: nowhere, if it's unknown."""
+    if name in LIMITS:
+        return {"its own comparison"} if row["key"] in LIMITS[name][2] else ()
+    if name in earlier:
+        # A yes or no is an answer, never a term.
+        return () if isinstance(earlier[name], bool) else EARLIER_STEP
+    known = {
+        "individual_rate",
+        "couple_rate",
+        *ANSWERS["amounts"],
+        *item.get("published_amounts", {}),
+    }
+    return NAME_PLACES[name] if name in known & NAME_PLACES.keys() else ()
 
 
 def stated_in(item, field):
-    """The whole numbers and decimals in one field's words, in order."""
-    holders = (item, *item["people"])
-    words = " ".join(
-        text
-        for holder in holders
+    """The amounts in one field's words, in order."""
+    return [
+        amount
+        for holder in (item, *item["people"])
         if field in holder
         for text in strings(holder[field])
-    )
-    # Neither "p1" nor "household-016" holds a number.
-    return [
-        Fraction(n)
-        for n in re.findall(r"(?<![\w.-])\d+(?:\.\d+)?(?!\w)", words)
+        for amount, _ in figures(text)
     ]
 
 
-def unsupported_numbers(facts, answers):
-    """Step numbers that no fact gives, and given numbers no step uses."""
+def unsupported_terms(facts, answers):
+    """Terms of a step out of their place, and given numbers no step uses.
+
+    A number in a step has to be a fact, and a name one of those above.
+    """
     raw = {item["id"]: item for item in facts["households"]}
     wrong = {
         (key, number)
@@ -961,21 +2135,28 @@ def unsupported_numbers(facts, answers):
             },
         }
         plain = {
-            "bound": {0},
-            "divisor": {2, 3, 12},
+            "alone": {0},
             "multiplier": MULTIPLIERS.get(key, set()),
         }
         used = defaultdict(set)
+        earlier = {}
         for step in row["steps"]:
-            for number, place in numbers_by_place(step["expression"]):
+            for term, place in terms_by_place(step["expression"]):
+                if isinstance(term, str):
+                    if place not in places_for(term, row, item, earlier):
+                        wrong.add((key, term))
+                    continue
                 if place in measured:
                     allowed = measured[place]
-                    used[place].add(number)
-                else:
+                    used[place].add(term)
+                elif place in DOLLAR_PLACES:
                     allowed = dollars | plain.get(place, set())
-                    used["dollars"].add(number)
-                if number not in allowed:
-                    wrong.add((key, number))
+                    used["dollars"].add(term)
+                else:
+                    allowed = {2, 3, 12} if place == "divisor" else ()
+                if term not in allowed:
+                    wrong.add((key, term))
+            earlier[step["name"]] = step["value"]
         unused = dollars - used["dollars"]
         for place in ("date", "percent"):
             unused |= measured[place] - used[place]
@@ -983,9 +2164,31 @@ def unsupported_numbers(facts, answers):
     return wrong - AMOUNT_NO_STEP_USES
 
 
-def test_every_number_in_a_step_is_a_fact_or_a_plain_divisor():
+def test_every_term_of_a_step_stands_in_its_place():
     """A mistyped fact would otherwise pass the arithmetic."""
-    assert not unsupported_numbers(FACTS, ANSWERS)
+    assert not unsupported_terms(FACTS, ANSWERS)
+
+
+def test_no_name_is_allowed_in_a_place_it_never_takes():
+    used = defaultdict(set)
+    rows = defaultdict(set)
+    for row in ANSWERS["rows"]:
+        steps = {step["name"] for step in row["steps"]}
+        for step in row["steps"]:
+            for term, place in terms_by_place(step["expression"]):
+                if isinstance(term, str) and term not in steps:
+                    used[term].add(place)
+                    rows[term].add(row["key"])
+    rates = used.pop("individual_rate") | used.pop("couple_rate")
+    assert rates == RATE_PLACES
+    assert {name: used[name] for name in used.keys() - LIMITS.keys()} == {
+        name: places
+        for name, places in NAME_PLACES.items()
+        if places is not RATE_PLACES
+    }
+    assert {name: rows[name] for name in LIMITS} == {
+        name: limited for name, (_, _, limited) in LIMITS.items()
+    }
 
 
 @pytest.mark.parametrize(
@@ -1012,15 +2215,35 @@ def test_every_number_in_a_step_is_a_fact_or_a_plain_divisor():
         ("B28c", "2026 - 2010", "2026 - 40"),
         ("B28c", "2026 - 2010", "2010 - 2010"),
         ("B27", "50 >", "2026 >"),
+        # Each limit that isn't money, taken off dollars.
+        ("B3", "exclusion, 0", "exclusion - quarters_needed, 0"),
+        ("B28c", "individual_rate", "individual_rate - bar_years"),
+        ("C5b", "individual_rate", "individual_rate - refugee_years"),
+        ("D4", "405 - allocation", "405 - allocation - sponsor_years"),
+        ("B27", "individual_rate", "individual_rate - facility_percent"),
+        # One in its own place, but against dollars or a sum.
+        ("B28a", "40 >=", "individual_rate >="),
+        ("F33", "8 >=", "8 + 0 >="),
+        # Another limit of the same unit, and a comparison turned round.
+        ("D4", "< sponsor_years", "< refugee_years"),
+        ("B28a", "40 >= quarters_needed", "quarters_needed <= 40"),
+        # Money named in a place that isn't its own.
+        ("B3", "general_exclusion", "resource_limit"),
+        ("B3", "general_exclusion", "facility_rate"),
+        ("B3", "exclusion, 0", "exclusion - minimum_payment, 0"),
+        ("B14a", "couple_rate / 2", "couple_rate / earned_exclusion"),
+        # A name that nothing defines there, and a yes or no.
+        ("B3", "exclusion, 0", "exclusion - student_month, 0"),
+        ("B28a", "individual_rate", "individual_rate - enough_quarters"),
     ],
 )
-def test_a_number_from_nowhere_is_found(key, old, new):
+def test_a_term_out_of_its_place_is_found(key, old, new):
     answers = copy.deepcopy(ANSWERS)
     row = answer(answers, key)
     changed = [item for item in row["steps"] if old in item["expression"]]
     assert len(changed) == 1
     changed[0]["expression"] = changed[0]["expression"].replace(old, new)
-    assert {found for found, _ in unsupported_numbers(FACTS, answers)} == {key}
+    assert {found for found, _ in unsupported_terms(FACTS, answers)} == {key}
 
 
 # Numbers that a row's sentences state and its steps don't use: a date, an
@@ -1105,6 +2328,15 @@ def test_every_number_in_a_sentence_is_used_or_known_to_be_left_over():
         ("B1", "A friend gives p1 100 a month."),
         ("B40", "A friend gives p1 100 a month."),
         ("B40", "A friend gives p1 200 a month."),
+        ("B40", "A friend gives p1 $.50 a month."),
+        ("B40", "A friend gives p1 $0.50 a month."),
+        ("B40", "A friend gives p1 .5 dollars a month."),
+        ("B40", "A friend gives p1 50 cents a month."),
+        ("B40", "A friend gives p1 50\N{CENT SIGN} a month."),
+        ("B40", "A friend gives p1 +50 a month."),
+        ("B40", "A friend takes p1's -$50 a month."),
+        ("B40", "A friend gives p1 $ 1,250 a month."),
+        ("B40", "A friend gives p1 12\N{VULGAR FRACTION ONE HALF} a month."),
         ("B41", "A friend gives p1 $1,250.50 a month."),
     ],
 )
@@ -1474,91 +2706,358 @@ def test_two_pairs_look_alike_to_the_runner():
     assert sorted(map(sorted, differ)) == [["C5a", "C5b"], ["E7a", "E7b"]]
 
 
-IN_A_FACILITY = ("Medicaid pays most of the cost", "how long the stay lasts")
-HOSTED = ("another person's household", "no input for the host")
-APART = ("leaves out the spouse, who no longer lives with p1",)
-RENTED = ("shelter from outside the home", "no input for the rent")
-SHARED = ("no input for the costs or the payment", "counts shelter alone")
-IN_2023 = (
-    "SI 00835.130 G.1.b and SI 01415.059 B, then point to no one-third",
-    "20 CFR 416.1147 and the older SI 00835.200 A.1 still state one for a",
-    "No SSA text we found reconciles them",
+# Words that more than one note uses.
+PAYS_MOST = (
+    "The runner's record says that Medicaid pays most of the cost. It has "
+    "no input for the share or for how long the stay lasts."
 )
-# What each note has to say, by row: the fact that the runner's record
-# leaves out or changes. A10's and F11's notes are about SSA's text.
-NOTES_SAY = {
-    "A1": ("net earnings by the month",),
-    "A2a": ("before withholding", "no input for the overpayment"),
-    "A2b": ("in place of the 200", "no input for the overpayment"),
-    "A5": RENTED,
-    "A6": HOSTED,
+HOSTED = (
+    "The runner's record puts p1 in another person's household, with "
+    "shelter and all meals from there. It has no input for the host."
+)
+APART = (
+    "The runner's record leaves out the spouse, who no longer lives with p1."
+)
+RENTED = (
+    "The runner's record flags help with shelter from outside the home and "
+    "shows no value for it. It has no input for the rent."
+)
+SHARE = "The share follows 416.1133(c), which counts shelter alone."
+RENT_FLAGGED = (
+    "It flags p2's help with shelter from outside the home and has no input "
+    "for the rent."
+)
+IN_2023 = (
+    "The year is 2023 on purpose. Since 30 September 2024, someone on SSI "
+    "and at least one other member on a listed payment make a public "
+    "assistance household (20 CFR 416.1142(a)). SSI is on that list, and "
+    "416.1142(b) then leaves out help from inside the household. For two "
+    "spouses on SSI who live together, that points to no one-third "
+    "reduction. SSA's manual, SI 00835.130 G.1.b, points the same way, but no "
+    "answer here rests on it. 20 CFR 416.1147 still states the reduction for "
+    "a couple."
+)
+
+
+def turns_on(stay, away, other):
+    """What a note says where the answer turns on a stay being temporary."""
+    return (
+        f"The answer turns on the {stay} being temporary under 20 CFR "
+        "416.1149(c)(1)(i), because that keeps the two a couple. The facts "
+        "on the doctor and on earnings rule out full benefits under 416.212 "
+        f"during the {stay}, which would leave that open. If they weren't a "
+        f"couple, p1 would get {away} and p2 would get {other}."
+    )
+
+
+OUR_READING = (
+    "That the two are still a couple, though p1's own income is over the rate "
+    "for one person, is our reading. 42 U.S.C. 1382c(b) asks that both "
+    "spouses be aged, blind or disabled and that they live together. It "
+    "doesn't ask that either be eligible. But 20 CFR 416.1149(c)(1)(i) speaks "
+    "of a person who is eligible for the reduced benefits, and 416.1801(c) of "
+    "a spouse who is eligible for SSI. Taken at their word, those would make "
+    "p1's stay not temporary, and the two not a couple. SSA's manual, SI "
+    "02005.050 B.3, points the same way as our reading, but no answer here "
+    "rests on it. SI 00835.043 E.2 says that an ineligible person's absence "
+    "of more than a month can't be temporary. E.1 limits that to a person who "
+    "neither gets SSI nor files for it, so it doesn't settle this."
+)
+
+
+# Every other note, word for word: what the runner's record holds, leaves out
+# or changes, and what rests on SSA's manual.
+NOTES = {
+    "A1": (
+        "The runner's record holds net earnings by the month, already "
+        "divided by twelve."
+    ),
+    "A2a": (
+        "The runner's record holds the 200 before withholding. It has no "
+        "input for the overpayment."
+    ),
+    "A2b": (
+        "The runner's record holds 180, the amount that counts, in place of "
+        "the 200 benefit. It has no input for the overpayment, so this row "
+        "can't test that rule."
+    ),
+    "A5": " ".join(
+        [
+            "SSA's manual, SI 02005.010 D.5, prints 163.34. Only that figure "
+            "rests on the manual.",
+            RENTED,
+        ]
+    ),
+    "A6": " ".join(
+        [
+            "SSA's manual, SI 02005.010 D.6, prints 183.34. Only that figure "
+            "rests on the manual.",
+            HOSTED,
+        ]
+    ),
     "A8a": APART,
     "A8b": APART,
-    "A9": ("one marital unit and two tax units", "of the opposite sex"),
-    "A10": ("SSA prints 256.50", "second general exclusion"),
-    "A12": IN_A_FACILITY,
-    "A14": IN_A_FACILITY,
-    "A15": ("holds the subsidy", "no input for either rent"),
-    "B7": ("the loss by the month",),
-    "B8": ("the loss by the month",),
-    "B15": (*IN_2023, *HOSTED),
+    "A9": (
+        "The facts give their sexes because the statute and the regulation "
+        "speak of the opposite sex. The runner's record gives them one "
+        "marital unit and two tax units, because they aren't legally "
+        "married."
+    ),
+    "A10": (
+        "SSA's manual, SI 02005.030 E, example 2, prints 256.50. Only that "
+        "figure rests on the manual. The example first gives Social Security "
+        "of 240 and later uses 220. The printed amount is what a second "
+        "general exclusion would give."
+    ),
+    "A12": PAYS_MOST,
+    "A14": " ".join(
+        [
+            "20 CFR 416.414(b)(3) takes off each spouse's own countable "
+            "income. It doesn't say whether each of them gets a general "
+            "exclusion. SSA's manual, SI 02005.050 D.1, July, gives one to "
+            "each, and p2's answer rests on that.",
+            PAYS_MOST,
+        ]
+    ),
+    "A15": (
+        "The runner's record holds the subsidy worked out from the two "
+        "rents. It has no input for either rent."
+    ),
+    "B7": "The runner's record holds the loss by the month.",
+    "B8": "The runner's record holds the loss by the month.",
+    "B15": " ".join(
+        [
+            IN_2023,
+            "The runner's record puts both spouses in another person's "
+            "household, with shelter and all meals from there. It has no "
+            "input for the host.",
+        ]
+    ),
     "B16": RENTED,
-    "B17": ("200 on both spouses", "no input for the rent receipts"),
-    "B18": IN_A_FACILITY,
-    "B19": (*IN_2023, *IN_A_FACILITY, "no input for the sister"),
-    "B20": (*IN_A_FACILITY, *RENTED),
+    "B17": (
+        "The runner's record puts the couple's 200 on both spouses. It has "
+        "no input for the rent receipts."
+    ),
+    "B18": " ".join([turns_on("stays", "0", "30"), PAYS_MOST]),
+    "B19": " ".join(
+        [
+            IN_2023,
+            "Whether a spouse in a nursing home still counts as a member is "
+            "a separate question.",
+            PAYS_MOST,
+            "It puts p2 in another person's household, with shelter and all "
+            "meals from there, and has no input for the sister.",
+        ]
+    ),
+    "B20": " ".join(
+        [
+            PAYS_MOST,
+            RENT_FLAGGED,
+        ]
+    ),
     "B21": HOSTED,
-    "B22": ("some meals", "no input for the sister or for the 600"),
-    "B23": ("the 200 as the value shown", "no input for the bills"),
-    "B25": ("no help with shelter", "no input for the rent"),
-    "B26": IN_A_FACILITY,
+    "B22": (
+        "The runner's record puts p1 in another person's household, with "
+        "shelter and some meals from there. It has no input for the sister "
+        "or for the 600."
+    ),
+    "B23": (
+        "The runner's record holds the 200 as the value shown. It has no "
+        "input for the bills."
+    ),
+    "B25": (
+        "The runner's record shows no help with shelter. It has no input "
+        "for the rent, so the finding that this is a business arrangement "
+        "is made outside it."
+    ),
+    "B26": PAYS_MOST,
     "B27": (
-        "Medicaid doesn't pay most",
-        "exact share",
-        "charity",
-        "SI 00520.011 C.1 ask for more than 50 percent",
-        "The statute, 42 U.S.C. 1382(e)(1)(B), names no share",
-        "both blind readers followed it to 30",
+        "The runner's record says that Medicaid doesn't pay most of the "
+        "cost. It has no input for the exact share or for the charity's "
+        "payment. The texts differ on the share. The regulation, 20 CFR "
+        "416.414(a), asks for more than 50 percent, and this answer follows "
+        "it. The statute, 42 U.S.C. 1382(e)(1)(B), names no share, and both "
+        "blind readers followed it to 30."
     ),
-    "B30": ("holds the net rent", "the rent, the interest or the deprec"),
-    "B31a": (*SHARED, "p1's own household", "pays the whole share"),
-    "B31b": (*SHARED, "another person's household", "the same without it"),
-    "B32a": ("p1's own household", "no input for SNAP or for the sister"),
+    "B30": (
+        "The runner's record holds the net rent of 300. It has no input for "
+        "the rent, the interest or the depreciation."
+    ),
+    "B31a": " ".join(
+        [
+            SHARE,
+            "The runner's record puts p1 in p1's own household with no help "
+            "with shelter, because p1 pays the whole share. It has no input "
+            "for the costs or the payment.",
+        ]
+    ),
+    "B31b": " ".join(
+        [
+            "The payment misses the share.",
+            SHARE,
+            "The runner's record puts p1 in another person's household, "
+            "with shelter and all meals from there. It has no input for the "
+            "costs or the payment.",
+        ]
+    ),
+    "B32a": (
+        "The runner's record puts p1 in p1's own household with no help "
+        "with shelter, because the law disregards help from inside a public "
+        "assistance household. It has no input for SNAP or for the sister."
+    ),
     "B32b": HOSTED,
-    "B33": ("isn't another person's", "no input for the son"),
-    "B34a": ("the whole account as p1's", "no input for the brother"),
-    "B34b": ("p1's half of the account", "no input for the brother"),
-    "B35": ("tax refund, the foster payments and the housing subsidy",),
-    "B36": ("leaves out the home and the car",),
-    "B37": IN_A_FACILITY,
-    "B39": ("the gift as financial assistance",),
-    "B40": ("before withholding", "no input for the premiums"),
-    "B41": ("7.65 percent", "no input for the profit"),
-    "B42": ("leaves out the lawn service",),
-    "B43": ("leaves out the loan",),
-    "B44a": (*APART, "no input for the share"),
+    "B33": (
+        "The runner's record flags shelter and all meals from inside a home "
+        "that isn't another person's. It has no input for the son or for "
+        "the costs he pays."
+    ),
+    "B34a": (
+        "The runner's record holds the whole account as p1's. It has no "
+        "input for the brother or for the rule on who owns a joint account."
+    ),
+    "B34b": (
+        "The runner's record holds p1's half of the account. It has no "
+        "input for the brother, his claim, or the rule on who owns a joint "
+        "account."
+    ),
+    "B35": (
+        "The runner's record leaves out the tax refund, the foster payments "
+        "and the housing subsidy, because the law doesn't count them. It "
+        "has no input for the foster child."
+    ),
+    "B36": (
+        "The runner's record leaves out the home and the car, because the "
+        "law doesn't count them."
+    ),
+    "B37": PAYS_MOST,
+    "B39": "The runner's record enters the gift as financial assistance.",
+    "B40": (
+        "The runner's record holds the 900 before withholding. It has no "
+        "input for the premiums."
+    ),
+    "B41": (
+        "The runner's record holds net earnings after the 7.65 percent "
+        "adjustment. It has no input for the profit, the tax or the return."
+    ),
+    "B42": (
+        "The runner's record leaves out the lawn service, because the law "
+        "doesn't count it."
+    ),
+    "B43": (
+        "The runner's record leaves out the loan, because the law doesn't "
+        "count it."
+    ),
+    "B44a": " ".join(
+        [
+            "p1 doesn't mean to return, so the stay isn't temporary under 20 "
+            "CFR 416.1149(c)(1)(i), and the two are no longer a couple.",
+            APART,
+            "It says that Medicaid pays most of the cost, and has no input "
+            "for the share.",
+        ]
+    ),
     "B44b": APART,
-    "C2": ("the loss of 100", "no input for the rent or the interest"),
-    "C3": ("no input for the need test or the federal funding",),
-    "C6": ("leaves the account out",),
+    "C2": (
+        "The runner's record holds the loss of 100. It has no input for the "
+        "rent or the interest."
+    ),
+    "C3": (
+        "The runner's record holds the amount of the pension. It has no "
+        "input for the need test or the federal funding, on which the "
+        "answer turns. With a pension not based on need, the general "
+        "exclusion would apply and p1 would get 714."
+    ),
+    "C6": (
+        "Neither 20 CFR 416.1103(c) nor 416.1207(e) names a withdrawal from "
+        "an account that p1 can already cash. That a withdrawal only changes "
+        "the form of a resource, and isn't income, is our reading of them. "
+        "The runner's record leaves the account out, which is why it accepts "
+        "the household."
+    ),
     "C7": (
-        "the shelter input for one spouse only",
-        "no input for the rent of 900 or for the son",
+        "The runner's record sets the shelter input for one spouse only, on "
+        "purpose. It has no input for the rent of 900 or for the son who "
+        "pays it."
     ),
-    "C8": ("no input for a state supplement",),
-    "C9": ("for the whole year", "a rule that changes within the year"),
-    "C10": IN_A_FACILITY,
-    "C13": (*IN_A_FACILITY, *RENTED),
-    "D4": ("can't hold the person whose stay the spouse sponsors",),
-    "D7": ("can't hold the person whose stay the parent sponsors",),
+    "C8": (
+        "The runner's record has no input for a state supplement. With one, "
+        "the minimum might not apply."
+    ),
+    "C9": (
+        "The runner's record flags the food for the whole year. It has no "
+        "input for its value or for a rule that changes within the year."
+    ),
+    "C10": " ".join([turns_on("stay", "0", "994"), OUR_READING, PAYS_MOST]),
+    "C13": " ".join(
+        [
+            turns_on("stay", "0", "1988/3"),
+            "The couple's presumed value would also put them over the "
+            "couple rate.",
+            OUR_READING,
+            PAYS_MOST,
+            RENT_FLAGGED,
+        ]
+    ),
+    "D4": (
+        "The runner's record can't hold the person whose stay the spouse "
+        "sponsors, so the allocation for that person has no input."
+    ),
+    "D7": (
+        "The runner's record can't hold the person whose stay the parent "
+        "sponsors, so the allocation for that person has no input."
+    ),
     "D18": (
-        "no input for the need test",
-        "takes none of the 850 to be a dependent's portion for p1",
+        "The runner's record holds the amount of p2's pension. It has no "
+        "input for the need test, which is why the pension isn't deemed. It "
+        "also takes none of the 850 to be a dependent's portion for p1, and "
+        "has no input for one."
     ),
-    "D19": ("the joint account on one spouse", "leaves out the burial plots"),
-    "D22": ("can't hold wages that change", "leaves them out"),
-    "E7a": ("can't say that the couple gets SNAP",),
-    "F11": ("as a premise", "tests only their arithmetic"),
+    "D19": (
+        "The runner's record puts the joint account on one spouse. Either "
+        "way the pair is refused first. It leaves out the burial plots, "
+        "because the law doesn't count them."
+    ),
+    "D22": (
+        "The runner takes one annual amount and can't hold wages that "
+        "change. This record leaves them out, and the household is refused "
+        "for age."
+    ),
+    "E7a": (
+        "The runner's record can't say that the couple gets SNAP, so it "
+        "matches the record of the same couple without it."
+    ),
+    "E19": (
+        "The regulation counts property that p1 has the right, authority or "
+        "power to liquidate. It doesn't say whether that covers a fund that "
+        "p1 could reach only by leaving the job. SSA's manual, SI 01120.210 "
+        "C.1, says that such a fund isn't a resource, and the answer rests "
+        "on that."
+    ),
+    "F1": (
+        "SSA's manual, SI 01415.058 B.2.a, gives the amount of the "
+        "supplement. Only that amount rests on the manual."
+    ),
+    "F2": (
+        "SSA's manual, SI 01415.058 B.2.a, gives the amount of the "
+        "supplement. 20 CFR 416.2025(c) lets a state leave out more income. "
+        "The section on California names no such exclusion, and the answer "
+        "rests on that too."
+    ),
+    "F30": (
+        "20 CFR 416.1103(j) and 416.1216(b) leave open whether the tickets "
+        "are income, or personal effects that don't count. SSA's manual, SI "
+        "00810.410 F.1, counts them, and the answer rests on that."
+    ),
+    "F11": (
+        "The facts state as a premise that SSA's older sponsor rules apply, "
+        "so this row tests only their arithmetic. 20 CFR 416.1166a(e), "
+        "examples 1 and 2, gives a sponsor's wife half of the individual "
+        "rate. That the sponsor may claim the spouse for tax is a premise "
+        "too, so that the statute's word 'dependents' also fits. It isn't a "
+        "finding about tax law. The row doesn't settle newer affidavits of "
+        "support, where 8 U.S.C. 1631(a) attributes the sponsor's income "
+        "and names no allowance."
+    ),
 }
 # The notes on a noncitizen's status, word for word: what the record holds,
 # then what it can't. It can't show that neither exception applies.
@@ -1588,21 +3087,919 @@ STATUS_NOTES = {
     "C12": STATUS + "the date, " + EXCEPTIONS,
     "E17": STATUS + "citizenship, the date, " + EXCEPTIONS,
 }
-# The runner's record of these holds every fact that their answers turn on.
+# These need no note: the runner's record holds every fact that their answers
+# turn on, and none of them rests on SSA's manual.
 RECORD_IS_WHOLE = set(
     "A3 A4 A7 A11 A13 B1 B2 B3 B4 B5 B6 B9a B9b B10a B10b B11 B12 B13 B14a "
-    "B14b B24 B29 C1 D1 D2 D3 D5 D6 D8 D9 D10 E1 E2 E7b E18 E19 E26".split()
+    "B14b B24 B29 C1 D1 D2 D3 D5 D6 D8 D9 D10 E1 E2 E7b E18 E26".split()
 )
 
 
+def notes_worded_otherwise(answers):
+    """Rows whose note isn't, from end to end, the one above."""
+    expected = NOTES | STATUS_NOTES
+    return {
+        row["key"]
+        for row in answers["rows"]
+        if row.get("note") != expected.get(row["key"])
+    }
+
+
 def test_each_note_says_what_the_record_leaves_out_or_changes():
-    notes = {key: row["note"] for key, row in ROW.items() if "note" in row}
-    assert not NOTES_SAY.keys() & STATUS_NOTES.keys()
-    assert notes.keys() == NOTES_SAY.keys() | STATUS_NOTES.keys()
-    for key, phrases in NOTES_SAY.items():
-        assert phrases and all(phrase in notes[key] for phrase in phrases), key
+    assert not NOTES.keys() & STATUS_NOTES.keys()
+    assert not notes_worded_otherwise(ANSWERS)
+    noted = {key for key, row in ROW.items() if "note" in row}
     described = {key for key, row in ROW.items() if "runner" in row}
-    assert described - notes.keys() == RECORD_IS_WHOLE
+    assert noted == NOTES.keys() | STATUS_NOTES.keys()
+    assert described - noted == RECORD_IS_WHOLE
+
+
+@pytest.mark.parametrize(
+    ("key", "old", "new"),
+    [
+        ("B26", "says that Medicaid", "doesn't say that Medicaid"),
+        ("B15", "one-third reduction.", "one-third reduction. It doesn't."),
+        ("B31b", "misses the share.", "misses the share. That isn't so."),
+        ("B19", "is a separate question", "isn't a separate question"),
+        ("C8", "might not apply", "always applies"),
+        ("F11", "half of the individual", "all of the individual"),
+        ("C12", "the date, military", "military"),
+        ("C10", "is our reading. 42", "is settled law. 42"),
+        ("C13", "doesn't ask that either", "asks that either"),
+        ("B44a", "the stay isn't temporary", "the stay is temporary"),
+    ],
+)
+def test_a_changed_note_is_noticed(key, old, new):
+    answers = copy.deepcopy(ANSWERS)
+    row = answer(answers, key)
+    assert row["note"].count(old) == 1
+    row["note"] = row["note"].replace(old, new)
+    assert notes_worded_otherwise(answers) == {key}
+
+
+# The law that settles F11, and how it settled each blind reading. The
+# regulation's own examples come first.
+SPONSOR_LAW = {
+    "clauses": [
+        "20 CFR 416.1166a(e) examples 1 and 2",
+        "20 CFR 416.1166a",
+        "20 CFR 416.1160(d), Dependent",
+        "42 U.S.C. 1382j(b)(1)",
+    ],
+    "first_blind_reading": {
+        "difference": (
+            "The reader reached 518 under the older sponsor rules, but left "
+            "the answer open because the spouse might be a second sponsor "
+            "and a newer affidavit has an exception for hardship. Either "
+            "would give 967."
+        ),
+        "clause": (
+            "20 CFR 416.1166a(e), examples 1 and 2, gives a sponsor's wife "
+            "half of the individual rate."
+        ),
+        "changed_fact": (
+            "The row now says openly that it supposes the older rules with "
+            "no exception, and that the spouse isn't a sponsor."
+        ),
+    },
+    "second_blind_reading": {
+        "difference": (
+            "The reader left the answer open, because the facts didn't say "
+            "whether the sponsor may claim the spouse as a dependent for "
+            "tax: 518 if so, 34.50 if not."
+        ),
+        "clause": (
+            "20 CFR 416.1166a(e), examples 1 and 2, gives a sponsor's wife "
+            "half of the individual rate. 42 U.S.C. 1382j(b)(1)(B) gives it "
+            "for each dependent, and 20 CFR 416.1160(d) defines a dependent "
+            "by federal income tax."
+        ),
+        "changed_fact": (
+            "The facts now say, as a premise, that the sponsor may claim "
+            "the spouse, who has no income."
+        ),
+    },
+}
+
+
+def sponsor_law(answers):
+    row = answer(answers, "F11")
+    settled = {
+        reading: {
+            name: words
+            for name, words in row[reading].items()
+            if name != "answers"
+        }
+        for reading in BLIND_READINGS
+    }
+    return {"clauses": row["clauses"], **settled}
+
+
+def test_the_sponsor_row_rests_on_the_regulations_examples():
+    assert sponsor_law(ANSWERS) == SPONSOR_LAW
+
+
+@pytest.mark.parametrize(
+    ("place", "old", "new"),
+    [
+        (("first_blind_reading", "clause"), "wife half of", "wife all of"),
+        (("second_blind_reading", "clause"), "wife half of", "wife all of"),
+        (("second_blind_reading", "difference"), "518 if so", "518 if not"),
+        (("first_blind_reading", "changed_fact"), "isn't", "is"),
+        (("clauses", 0), "(e) examples 1 and 2", "(a)"),
+    ],
+)
+def test_a_change_to_the_sponsor_rows_law_is_noticed(place, old, new):
+    answers = copy.deepcopy(ANSWERS)
+    outer, name = place
+    part = answer(answers, "F11")[outer]
+    assert part[name].count(old) == 1
+    part[name] = part[name].replace(old, new)
+    assert sponsor_law(answers) != SPONSOR_LAW
+
+
+# What each row's answer rests on, whole and in order.
+CLAUSES = {
+    "A1": "20 CFR 416.1111(b); 20 CFR 416.1112(c); 20 CFR 416.410",
+    "A2a": "20 CFR 416.1123(b)(1); 20 CFR 416.1124(c)(12)",
+    "A2b": "20 CFR 416.1123(b)(1), exception; 20 CFR 416.1124(c)(12)",
+    "A3": "20 CFR 416.410; 20 CFR 416.1124(c)(12)",
+    "A4": "20 CFR 416.412; 42 U.S.C. 1382a(b)(2)(A); 20 CFR 416.502",
+    "A5": (
+        "20 CFR 416.1130(b)(1); 20 CFR 416.1140(a)(1); 20 CFR 416.1141(b); 20 "
+        "CFR 416.1124(c)(12); POMS SI 02005.010 D.5"
+    ),
+    "A6": (
+        "20 CFR 416.1131(a); 20 CFR 416.1131(b); 20 CFR 416.1124(c)(12); POMS "
+        "SI 02005.010 D.6"
+    ),
+    "A7": "20 CFR 416.412; 42 U.S.C. 1382a(b)(2)(A); 20 CFR 416.502",
+    "A8a": (
+        "20 CFR 416.1830(a); 20 CFR 416.1801(c); 20 CFR 416.410; 20 CFR "
+        "416.1124(c)(12)"
+    ),
+    "A8b": (
+        "20 CFR 416.1830(a); 20 CFR 416.1801(c); 20 CFR 416.410; 20 CFR "
+        "416.1124(c)(12)"
+    ),
+    "A9": (
+        "20 CFR 416.1806(a)(3); 42 U.S.C. 1382c(d)(2); 20 CFR 416.412; 42 "
+        "U.S.C. 1382a(b)(2)(A); 20 CFR 416.502"
+    ),
+    "A10": (
+        "20 CFR 416.1832(a); 20 CFR 416.1112(c); 20 CFR 416.1124(c)(12); POMS "
+        "SI 02005.030 E, example 2"
+    ),
+    "A11": "20 CFR 416.412; 42 U.S.C. 1382a(b)(2)(A); 20 CFR 416.502",
+    "A12": (
+        "42 U.S.C. 1382(a)(1)(A); 20 CFR 416.414(b)(1); 20 CFR "
+        "416.1124(c)(12)"
+    ),
+    "A13": "20 CFR 416.412; 42 U.S.C. 1382a(b)(2)(A); 20 CFR 416.502",
+    "A14": (
+        "42 U.S.C. 1382(a)(2)(A); 42 U.S.C. 1382c(b); 20 CFR "
+        "416.1149(c)(1)(i); 20 CFR 416.414(b)(3); POMS SI 02005.050 D.1, July"
+    ),
+    "A15": "20 CFR 416.1130(b)(1); 20 CFR 416.1140(a)(1)",
+    "B1": "20 CFR 416.410",
+    "B2": "20 CFR 416.1124(c)(12)",
+    "B3": "20 CFR 416.1124(a)",
+    "B4": (
+        "20 CFR 416.1112(c)(4); 20 CFR 416.1112(c)(5); 20 CFR 416.1112(c)(7)"
+    ),
+    "B5": "20 CFR 416.1112(a); 20 CFR 416.1124(c)(12)",
+    "B6": (
+        "20 CFR 416.1112(c)(4); 20 CFR 416.1112(c)(5); 20 CFR 416.1112(c)(7)"
+    ),
+    "B7": "20 CFR 416.1111(b)",
+    "B8": "20 CFR 416.1111(b)",
+    "B9a": "20 CFR 416.410",
+    "B9b": "20 CFR 416.410",
+    "B10a": "20 CFR 416.1205(a); 20 CFR 416.1205(c)",
+    "B10b": "20 CFR 416.1205(a); 20 CFR 416.1205(c)",
+    "B11": "20 CFR 416.412; 20 CFR 416.502",
+    "B12": "20 CFR 416.412; 20 CFR 416.1124(c)(12)",
+    "B13": "20 CFR 416.1112(c)",
+    "B14a": "20 CFR 416.1205(b); 20 CFR 416.1205(c)",
+    "B14b": "20 CFR 416.1205(b); 20 CFR 416.1205(c)",
+    "B15": (
+        "20 CFR 416.1147(a), as in effect before 30 September 2024; 20 CFR "
+        "416.1131, as in effect before 30 September 2024; 20 CFR 416.1142(a), "
+        "as in effect before 30 September 2024"
+    ),
+    "B16": "20 CFR 416.1147(c)",
+    "B17": "20 CFR 416.1147(c); 20 CFR 416.1140(a)(2)",
+    "B18": (
+        "20 CFR 416.414(b)(2); 20 CFR 416.1801(c); 20 CFR 416.1149(c)(1)(i); "
+        "20 CFR 416.212"
+    ),
+    "B19": (
+        "20 CFR 416.1147(b)(1), as in effect before 30 September 2024; 20 CFR "
+        "416.1142(a), as in effect before 30 September 2024; 20 CFR "
+        "416.1149(c)(1)(i), as in effect before 30 September 2024; 20 CFR "
+        "416.414(b)(3)"
+    ),
+    "B20": (
+        "42 U.S.C. 1382(a)(2)(A); 42 U.S.C. 1382c(b); 20 CFR "
+        "416.1149(c)(1)(i); 20 CFR 416.1147(d)(1); 20 CFR 416.414(b)(3)"
+    ),
+    "B21": "20 CFR 416.1131(a); 20 CFR 416.1131(b)",
+    "B22": "20 CFR 416.1131(a)(3); 20 CFR 416.1140(a)(1)",
+    "B23": "20 CFR 416.1140(a)(2)",
+    "B24": "20 CFR 416.1130(b)(1)",
+    "B25": "20 CFR 416.1130(b)(1)",
+    "B26": "20 CFR 416.414(b)(1)",
+    "B27": "20 CFR 416.414(a); 20 CFR 416.1103(a)(1); 20 CFR 416.1103(a)(2)",
+    "B28a": "8 U.S.C. 1612(a)(2)(B)",
+    "B28b": "8 U.S.C. 1612(a)(1); 8 U.S.C. 1612(a)(2)(B)",
+    "B28c": "8 U.S.C. 1612(a)(2)(B); 8 U.S.C. 1613(a)",
+    "B29": "20 CFR 416.1806(a)(3)",
+    "B30": "20 CFR 416.1121(d)",
+    "B31a": "20 CFR 416.1133; 20 CFR 416.1132(c)(4)",
+    "B31b": "20 CFR 416.1132(c)(4); 20 CFR 416.1133; 20 CFR 416.1131",
+    "B32a": "20 CFR 416.1142",
+    "B32b": "20 CFR 416.1131; 20 CFR 416.1142",
+    "B33": "20 CFR 416.1132(c)(1); 20 CFR 416.1141",
+    "B34a": "20 CFR 416.1208(c)(1)",
+    "B34b": "20 CFR 416.1208(c)(1)",
+    "B35": (
+        "20 CFR 416.1112(c)(1); 20 CFR 416.1124(c)(8); 20 CFR 416.1124(c)(14)"
+    ),
+    "B36": "20 CFR 416.1212; 20 CFR 416.1218(b)(1)",
+    "B37": (
+        "42 U.S.C. 1382(a)(2)(A); 42 U.S.C. 1382c(b); 20 CFR "
+        "416.1149(c)(1)(i); 20 CFR 416.414(b)(3)"
+    ),
+    "B38": "8 U.S.C. 1611(a); 8 U.S.C. 1641(b)",
+    "B39": "20 CFR 416.1121(g)",
+    "B40": "20 CFR 416.1123(b)(2)",
+    "B41": (
+        "42 U.S.C. 1382a(a)(1)(B); 42 U.S.C. 411(a)(11); 26 U.S.C. 1401(a); "
+        "26 U.S.C. 1401(b)(1); 20 CFR 416.1111(b)"
+    ),
+    "B42": "20 CFR 416.1103(g)",
+    "B43": "20 CFR 416.1103(f)",
+    "B44a": (
+        "20 CFR 416.1830(a); 20 CFR 416.1801(c); 20 CFR 416.1149(c)(1)(i); 20 "
+        "CFR 416.414(b)(1); 20 CFR 416.1205(c)"
+    ),
+    "B44b": "20 CFR 416.1830(a); 20 CFR 416.410",
+    "C1": "20 CFR 416.1124(c)(22)",
+    "C2": "20 CFR 416.1121(d); 20 CFR 416.1124(a); 20 CFR 416.1112(c)",
+    "C3": "20 CFR 416.1124(c)(12)",
+    "C5a": "8 U.S.C. 1612(a)(1); 8 U.S.C. 1612(a)(2)(A)(i)",
+    "C5b": "8 U.S.C. 1612(a)(2)(A)(i); 8 U.S.C. 1613(b)(1)(A)",
+    "C6": "20 CFR 416.1201(a)(1); 20 CFR 416.1103(c); 20 CFR 416.1207(e)",
+    "C7": "20 CFR 416.1147(c)",
+    "C8": "20 CFR 416.503",
+    "C9": (
+        "89 FR 21199; 20 CFR 416.1130(b), as in effect before 30 September "
+        "2024; 20 CFR 416.1140(a)(1), as in effect before 30 September 2024; "
+        "20 CFR 416.1130(b)(1)"
+    ),
+    "C10": (
+        "42 U.S.C. 1382(a)(2)(A); 42 U.S.C. 1382c(b); 20 CFR 416.1801(c); 20 "
+        "CFR 416.1149(c)(1)(i); 20 CFR 416.212"
+    ),
+    "C11": "8 U.S.C. 1612(a)(1); 8 U.S.C. 1641(b)(4)",
+    "C12": "8 U.S.C. 1612(a)(1); 8 U.S.C. 1641(b)(6)",
+    "C13": (
+        "42 U.S.C. 1382(a)(2)(A); 42 U.S.C. 1382c(b); 20 CFR 416.1801(c); 20 "
+        "CFR 416.1149(c)(1)(i); 20 CFR 416.212; 20 CFR 416.1147(d)(1)"
+    ),
+    "D1": "20 CFR 416.1163(b); 20 CFR 416.1163(g) example 1",
+    "D2": "20 CFR 416.1163(d)(2); 20 CFR 416.1163(g) example 2",
+    "D3": "20 CFR 416.1163(e)(2); 20 CFR 416.1163(g) example 3",
+    "D4": (
+        "20 CFR 416.1160(a)(3); 20 CFR 416.1160(c)(2); 20 CFR 416.1163(c); 20 "
+        "CFR 416.1163(e)(2); 20 CFR 416.1163(g) example 4"
+    ),
+    "D5": "20 CFR 416.1165; 20 CFR 416.1165(h) example 1",
+    "D6": "20 CFR 416.1165(e); 20 CFR 416.1165(h) example 2",
+    "D7": (
+        "20 CFR 416.1160(a)(3); 20 CFR 416.1160(c)(2); 20 CFR 416.1165(c); 20 "
+        "CFR 416.1165(e); 20 CFR 416.1165(h) example 3"
+    ),
+    "D8": "20 CFR 416.1165; 20 CFR 416.1165(h) example 4",
+    "D9": "20 CFR 416.1166; 20 CFR 416.1166(f) example 1",
+    "D10": "20 CFR 416.1166; 20 CFR 416.1166(f) example 2",
+    "D18": (
+        "20 CFR 416.1161(a)(2); 20 CFR 416.1142(a)(7); 20 CFR 416.1163(d)(1)"
+    ),
+    "D19": "20 CFR 416.1202(a)(1); 20 CFR 416.1231(a); 20 CFR 416.1205(c)",
+    "D22": (
+        "20 CFR 416.1111(a); 20 CFR 416.1112(a); 20 CFR 416.1112(c); 20 CFR "
+        "416.1861(a)(1); 20 CFR 416.1861(d)(1)"
+    ),
+    "E1": "20 CFR 416.202(a)",
+    "E2": "20 CFR 416.202(a); 20 CFR 416.410",
+    "E7a": "20 CFR 416.1161(a)(2); 20 CFR 416.1142(a)(8)",
+    "E7b": "20 CFR 416.1161(a)(2); 20 CFR 416.1163(d)(2)",
+    "E17": (
+        "20 CFR 416.1160(d); 20 CFR 416.1163(d)(1); 20 CFR 416.1801(c); 8 "
+        "U.S.C. 1611(a); 8 U.S.C. 1641(b)"
+    ),
+    "E18": "20 CFR 416.1201(a)(1); 20 CFR 416.1210; 20 CFR 416.1205(c)",
+    "E19": "20 CFR 416.1201(a)(1); POMS SI 01120.210 C.1",
+    "E26": "20 CFR 416.412; 20 CFR 416.1801(c)",
+    "F1": (
+        "20 CFR 416.2025(b)(1); 20 CFR 416.2025(b)(2); POMS SI 01415.058 "
+        "B.2.a"
+    ),
+    "F2": (
+        "20 CFR 416.2025(b)(1); 20 CFR 416.2025(b)(3); 20 CFR 416.2025(c); "
+        "POMS SI 01415.058 B.2.a"
+    ),
+    "F8": (
+        "20 CFR 416.1112(c)(6); 20 CFR 416.1112(c)(7); 20 CFR 416.976(b); 20 "
+        "CFR 416.976(c)(6)(iii)(B); 20 CFR 416.976(d)(2)"
+    ),
+    "F13": "20 CFR 416.211(a)",
+    "F16": "20 CFR 416.202(b); 20 CFR 416.1603",
+    "F17": "20 CFR 416.1218(b)(2); 20 CFR 416.1205(c)",
+    "F23": "42 U.S.C. 1382(c)(1); 20 CFR 416.1111(a); 20 CFR 416.1112(c)",
+    "F30": (
+        "20 CFR 416.1103(f); 20 CFR 416.1124(a); 20 CFR 416.1124(c)(6); 20 "
+        "CFR 416.1124(c)(22); POMS SI 00810.410 F.1"
+    ),
+    "F31": "20 CFR 416.1124(c)(2)",
+    "F32": "8 U.S.C. 1613(a); 62 FR 45284",
+    "F33": (
+        "8 U.S.C. 1612(a)(2)(A)(i); 8 U.S.C. 1613(b)(1)(A); 8 U.S.C. "
+        "1641(b)(1)"
+    ),
+}
+# The law behind each named amount.
+AMOUNT_LAW = {
+    "general_exclusion": ("20", "20 CFR 416.1124(c)(12)"),
+    "earned_exclusion": ("65", "20 CFR 416.1112(c)(5)"),
+    "facility_rate": ("30", "20 CFR 416.414(b)(1)"),
+    "facility_couple_rate": ("60", "20 CFR 416.414(b)(2)"),
+    "facility_percent": ("50", "20 CFR 416.414(a)"),
+    "resource_limit": ("2000", "20 CFR 416.1205(c)"),
+    "couple_resource_limit": ("3000", "20 CFR 416.1205(c)"),
+    "minimum_payment": ("1", "20 CFR 416.503"),
+    "infrequent_exclusion": ("60", "20 CFR 416.1124(c)(6)"),
+    "self_employment_share": (
+        "0.9235",
+        "42 U.S.C. 411(a)(11) with 26 U.S.C. 1401",
+    ),
+    "quarters_needed": ("40", "8 U.S.C. 1612(a)(2)(B)"),
+    "refugee_years": ("7", "8 U.S.C. 1612(a)(2)(A)(i)"),
+    "bar_years": ("5", "8 U.S.C. 1613(a)"),
+    "sponsor_years": ("3", "20 CFR 416.1160(a)(3)"),
+}
+# What each step is called and says, with the rows that have such a step.
+STEP_WORDS = {
+    ("month", "Net earnings a month"): "A1",
+    ("countable", "Earned income after both exclusions, then half"): (
+        "A1 B6 B8 B13 B41 C2 D9 D10 F23"
+    ),
+    ("benefit", "Benefit for one person"): (
+        "A1 A2a A2b A3 A5 A6 A8a A8b A10 A15 B2 B3 B4 B5 B6 B7 B8 B9a B9b B21 "
+        "B22 B23 B24 B25 B30 B31b B32b B33 B39 B40 B41 C1 C2 C6 D5 D6 D7 D8 "
+        "E7a E17 F8 F11 F31"
+    ),
+    ("countable", "Unearned income after the general exclusion"): (
+        "A2a A2b A3 A4 A5 A7 A8a A8b A9 A10 A11 A12 A13 A15 B2 B5 B7 B9a B9b "
+        "B12 B16 B17 B18 B22 B23 B24 B25 B26 B30 B33 B39 B40 C1 C6 C7 C8 C9 "
+        "E7b E17 E26 F1 F2"
+    ),
+    ("received", "Social Security that counts"): "A2b",
+    ("couple_benefit", "Benefit for the couple"): (
+        "A4 A7 A9 A11 A13 B12 B13 B15 B16 B17 B18 C7 E26"
+    ),
+    ("benefit", "Half for each"): (
+        "A4 A7 A9 A11 A13 B12 B13 B15 B16 B17 B18 C7 E26"
+    ),
+    (
+        "presumed",
+        "Presumed value: one-third of the rate plus the general exclusion",
+    ): ("A5 A15 B20 B22 B23 B25 B33 C9 C13"),
+    ("reduction", "One-third reduction"): "A6 B19 B21 B31b B32b",
+    ("countable", "Pension after the general exclusion, plus the reduction"): (
+        "A6 B15 B21"
+    ),
+    ("earned", "Earned income after its exclusion, then half"): (
+        "A10 D2 D3 D4"
+    ),
+    ("eligible", "Still eligible, because the full rate is the test"): "A12",
+    ("benefit", "Never below zero"): "A12",
+    ("joint", "Joint income after the general exclusion"): (
+        "A14 B20 B37 C10 C13"
+    ),
+    ("eligible", "Joint income is within the couple rate"): (
+        "A14 B20 B37 C10 C13"
+    ),
+    ("facility_benefit", "The spouse in the facility, never below zero"): (
+        "A14 B37"
+    ),
+    ("home_benefit", "The spouse at home"): "A14 B19 B20 B37",
+    (
+        "subsidy",
+        "Rent below the lower of the presumed value and the market rent",
+    ): ("A15"),
+    ("benefit", "Nothing counts, so the full rate is paid"): (
+        "B1 B10a B27 B28a B28c B31a B34b B35 B36 B42 B43 B44b C5b D1 E2 E19 "
+        "F33"
+    ),
+    ("countable", "Unearned income never falls below zero"): "B3",
+    ("unused", "General exclusion the pension leaves unused"): "B4",
+    (
+        "countable",
+        (
+            "Earned income after what is left of it, the earned exclusion, "
+            "then half"
+        ),
+    ): ("B4"),
+    ("earned", "Earned income never falls below zero"): "B5",
+    ("loss", "Loss a month, which reduces only earned income"): "B7",
+    ("loss", "Loss a month"): "B8",
+    ("within_limit", "Resources don't exceed the limit"): (
+        "B10a B10b B14a B14b B34a B34b B36 B44a B44b C6 D19 E18 E19 F17"
+    ),
+    ("benefit", "Over the limit, so nothing is paid"): (
+        "B10b B14b B34a E18 F17"
+    ),
+    ("benefit", "Half of the couple rate for each"): "B11 B14a",
+    ("reduction", "One-third reduction for a couple"): "B15",
+    (
+        "presumed",
+        (
+            "Presumed value: one-third of the couple rate plus the general "
+            "exclusion"
+        ),
+    ): ("B16 B17 C7"),
+    ("facility_benefit", "The spouse in the facility"): "B19 B20",
+    (
+        "business",
+        (
+            "The rent is at least the presumed value, so it is a business "
+            "arrangement"
+        ),
+    ): ("B25"),
+    ("benefit", "Benefit at the facility rate"): "B26",
+    ("reduced", "More than half would be needed for the lower rate"): "B27",
+    ("enough_quarters", "Work quarters reach the number needed"): (
+        "B28a B28b B28c F32 F33"
+    ),
+    ("benefit", "Too few quarters and no other exception"): "B28b",
+    ("bar_over", "Years since entry reach the bar's length"): "B28c",
+    ("p1_benefit", "The person with Social Security"): "B29",
+    ("p2_benefit", "The person with no income"): "B29",
+    ("net_rent", "Rent less the interest; depreciation doesn't come off"): (
+        "B30"
+    ),
+    ("share", "An equal share of the household's housing costs"): "B31a B31b",
+    ("sharing", "The payment covers the share"): "B31a",
+    ("short", "The payment misses the share"): "B31b",
+    ("benefit", "Help from inside such a home doesn't count"): "B32a",
+    ("owned", "All of it is taken to be the claimant's"): "B34a",
+    ("owned", "An equal share, because both claim"): "B34b",
+    ("benefit", "The status isn't on the list of qualified ones"): "B38",
+    ("net_earnings", "Net earnings a month, from the profit for the year"): (
+        "B41"
+    ),
+    ("benefit", "The facility rate"): "B44a",
+    ("interest", "Interest on a countable account doesn't count"): "C1",
+    ("net_rent", "Rent less the interest"): "C2",
+    (
+        "unearned",
+        (
+            "Unearned income never falls below zero, and the loss doesn't "
+            "come off wages"
+        ),
+    ): ("C2"),
+    ("benefit", "The general exclusion doesn't apply to it"): "C3",
+    ("within", "Years since admission are within the limit"): "C5a C5b",
+    ("benefit", "The exception has ended"): "C5a",
+    ("unrounded", "Benefit before the minimum"): "C8",
+    ("benefit", "Raised to the minimum"): "C8",
+    ("before", "While food counted"): "C9",
+    ("after", "Once food stopped counting"): "C9",
+    ("benefit", "Neither is eligible"): "C10 C13",
+    ("benefit", "Qualified, but parole isn't among the exceptions"): "C11",
+    ("benefit", "Qualified, but not among the exceptions"): "C12",
+    ("allocation", "Couple rate less individual rate"): "D1 D2 D4 D5 D7 D8",
+    ("left", "Spouse's income after the child's allocation"): "D1",
+    (
+        "too_little",
+        "What is left doesn't exceed the threshold, so nothing is deemed",
+    ): ("D1"),
+    (
+        "unearned",
+        "Unearned income after the allocation and general exclusion",
+    ): ("D2"),
+    (
+        "benefit",
+        (
+            "Benefit at the couple rate, but no more than without the "
+            "spouse's income"
+        ),
+    ): ("D2 D3 D4"),
+    ("unearned", "Unearned income after the general exclusion"): "D3 D4",
+    (
+        "within",
+        (
+            "The sponsored person is still subject to sponsor deeming, so "
+            "there is an allocation"
+        ),
+    ): ("D4 D7"),
+    ("left", "Spouse's wages after the sponsored person's allocation"): "D4",
+    (
+        "unearned",
+        (
+            "Parents' unearned income after the brother's allocation and "
+            "general exclusion"
+        ),
+    ): ("D5"),
+    ("earned", "Parents' earned income after its exclusion, then half"): "D5",
+    ("deemed", "What passes to the child"): "D5 D6 D7 D8 D10",
+    ("countable", "After the child's own general exclusion"): "D5 D6 D7 D8",
+    (
+        "left",
+        (
+            "Parent's income after the general exclusion and the parent's "
+            "allocation"
+        ),
+    ): ("D6"),
+    (
+        "left",
+        "Parent's income after both allocations and the general exclusion",
+    ): ("D7"),
+    ("unearned", "Parents' unearned income after two allocations"): "D8",
+    ("left", "Parents' wages after the rest of the allocations"): "D8",
+    ("earned", "After both exclusions, then half"): "D8",
+    ("spouse_benefit", "The blind spouse"): "D9",
+    (
+        "child_benefit",
+        "The spouse stays eligible, so nothing passes to the child",
+    ): ("D9"),
+    ("spouse_benefit", "The disabled spouse, never below zero"): "D10",
+    ("child_countable", "After the child's general exclusion"): "D10",
+    ("child_benefit", "The child"): "D10",
+    ("benefit", "The spouse's pension isn't deemed"): "D18",
+    ("summer_excluded", "Student exclusion in each summer month"): "D22",
+    ("summer", "June to August: the rest after both exclusions, then half"): (
+        "D22"
+    ),
+    ("september_excluded", "September, with room left in the year"): "D22",
+    ("september", "Nothing is left to count"): "D22",
+    ("october_excluded", "October, up to the yearly limit"): "D22",
+    ("october", "The rest after both exclusions, then half"): "D22",
+    ("benefit", "Neither aged, blind nor disabled"): "E1",
+    ("deemed", "Income counted for SNAP isn't deemed"): "E7a",
+    (
+        "benefit",
+        "Benefit at the couple rate, but no more than the individual rate",
+    ): ("E7b"),
+    ("fund", "A fund reachable only by leaving the job isn't a resource"): (
+        "E19"
+    ),
+    ("federal", "Federal benefit"): "F1",
+    ("total", "With the full supplement"): "F1",
+    ("excess", "Income above the federal rate"): "F2",
+    ("total", "The excess comes off the supplement"): "F2",
+    (
+        "countable",
+        "Earned income after the exclusions and the work expense, then half",
+    ): ("F8"),
+    (
+        "deemed",
+        "Sponsor's income after the sponsor's and spouse's allocations",
+    ): ("F11"),
+    ("countable", "After the general exclusion"): "F11",
+    ("benefit", "Not eligible while in a public institution"): "F13",
+    ("benefit", "Not resident in the United States for SSI"): "F16",
+    ("working", "Never below zero"): "F23",
+    ("after", "Months without wages"): "F23",
+    ("counted", "Both receipts less the exclusion for the quarter"): "F30",
+    ("aid", "The aid is excluded whole"): "F31",
+    (
+        "bar_over",
+        "Years since becoming a permanent resident reach the bar's length",
+    ): ("F32"),
+    ("benefit", "The five-year bar still applies"): "F32",
+    ("within", "Years since admission as a refugee are within the limit"): (
+        "F33"
+    ),
+}
+# Each comparison that a step makes, with the rows that make it.
+COMPARISONS = {
+    "countable <= individual_rate": "A12",
+    "joint <= couple_rate": "A14 B20 B37 C10 C13",
+    "2000 <= resource_limit": "B10a",
+    "2001 <= resource_limit": "B10b",
+    "1500 + 1500 <= couple_resource_limit": "B14a",
+    "1500 + 1501 <= couple_resource_limit": "B14b",
+    "352 >= presumed": "B25",
+    "50 > facility_percent": "B27",
+    "40 >= quarters_needed": "B28a B28c F32",
+    "39 >= quarters_needed": "B28b",
+    "2026 - 2010 >= bar_years": "B28c",
+    "300 >= share": "B31a",
+    "200 < share": "B31b",
+    "owned <= resource_limit": "B34a B34b",
+    "1500 <= resource_limit": "B36",
+    "1900 <= resource_limit": "B44a B44b C6",
+    "2026 - 2018 < refugee_years": "C5a",
+    "2026 - 2023 < refugee_years": "C5b F33",
+    "left <= allocation": "D1",
+    "2026 - 2024 < sponsor_years": "D4 D7",
+    "1000 <= couple_resource_limit": "D19",
+    "50000 <= resource_limit": "E18",
+    "fund <= resource_limit": "E19",
+    "2500 <= resource_limit": "F17",
+    "2026 - 2023 >= bar_years": "F32",
+    "8 >= quarters_needed": "F33",
+}
+# How each blind reader's answer differed, and what settled it.
+READINGS = {
+    "first_blind_reading": {
+        "A9": {
+            "difference": (
+                "The reader left open whether the two are a couple, because "
+                "their sexes and kinship weren't given: 315.50 each if they "
+                "are, 294 and 674 if they aren't."
+            ),
+            "clause": "20 CFR 416.1806(a)(3)",
+            "changed_fact": (
+                "The facts now say that the two aren't related, and that one "
+                "is a man and the other a woman."
+            ),
+        },
+        "B15": {
+            "difference": (
+                "The reader treated the couple as a public assistance "
+                "household of their own, because each spouse lives with "
+                "someone else on SSI. That ends the one-third reduction."
+            ),
+            "clause": (
+                "20 CFR 416.1142(a), as in effect before 30 September 2024: "
+                "every member had to receive a listed payment, and the cousin "
+                "receives none."
+            ),
+            "changed_fact": "The year is now 2023. It was 2026.",
+        },
+        "B19": {
+            "difference": (
+                "The reader treated the sister's home as a public assistance "
+                "household, because p1 is on SSI and only temporarily away. "
+                "That ends p2's one-third reduction."
+            ),
+            "clause": (
+                "20 CFR 416.1142(a), as in effect before 30 September 2024: "
+                "every member had to receive a listed payment, and the sister "
+                "receives none."
+            ),
+            "changed_fact": "The year is now 2023. It was 2026.",
+        },
+        "B27": {
+            "difference": (
+                "The reader followed the statute, which names no share, over "
+                "the regulation, which asks for more than 50 percent."
+            ),
+            "clause": "20 CFR 416.414(a)",
+            "changed_fact": (
+                "A charity now pays the other half. Before, the nursing home "
+                "wrote it off, which left Medicaid as the only payer."
+            ),
+        },
+        "B31a": {
+            "difference": (
+                "The reader left the answer open, because the costs mixed "
+                "housing with food and the facts didn't say who provided the "
+                "meals."
+            ),
+            "clause": "20 CFR 416.1133(c) counts shelter costs only.",
+            "changed_fact": (
+                "The facts now give the housing costs alone, p1's payment "
+                "toward them, and who provides the meals."
+            ),
+        },
+        "B31b": {
+            "difference": (
+                "The reader left the answer open, because the costs mixed "
+                "housing with food and the facts didn't say who provided the "
+                "meals: 994 if p1 pays a full share of the housing, 1988/3 if "
+                "not and the friends provide every meal, and otherwise a "
+                "figure that depends on the shortfall."
+            ),
+            "clause": "20 CFR 416.1133(c) counts shelter costs only.",
+            "changed_fact": (
+                "The facts now give the housing costs alone, p1's payment "
+                "toward them, and who provides the meals."
+            ),
+        },
+        "C9": {
+            "difference": (
+                "The reader agreed on January to August and left September "
+                "open, because the rule changed on its last day."
+            ),
+            "changed_fact": (
+                "The question now leaves September out. No SSA text we found "
+                "settles it."
+            ),
+        },
+        "D4": {
+            "difference": (
+                "The reader left open whether the sponsored person is subject "
+                "to sponsor deeming, and so whether there is an allocation: "
+                "256 with one, 254 without."
+            ),
+            "clause": (
+                "20 CFR 416.1163(c)(1) gives the allocation for a person 'who "
+                "is sponsored by and who has income deemed from' the spouse. "
+                "Those words don't say what happens when nothing is deemed. "
+                "Example 4 in 416.1163(g) has the same incomes and makes the "
+                "allocation without asking."
+            ),
+            "changed_fact": (
+                "The facts now give the affidavit, the admission date and the "
+                "absence of any exception."
+            ),
+        },
+        "D7": {
+            "difference": (
+                "The reader left open whether the sponsored person is subject "
+                "to sponsor deeming, and so whether there is an allocation: "
+                "306.50 each with one, 201 each without."
+            ),
+            "clause": (
+                "20 CFR 416.1165(c) gives the allocation for people who 'have "
+                "been sponsored by and have income deemed from' the parent. "
+                "Those words don't say what happens when nothing is deemed. "
+                "Example 3 in 416.1165(h) has the same income and makes the "
+                "allocation without asking."
+            ),
+            "changed_fact": (
+                "The facts now give the affidavit, the admission date and the "
+                "absence of any exception."
+            ),
+        },
+        "F8": {
+            "difference": (
+                "The reader left the answer open, because the facts didn't "
+                "name the transport: 644 for a hired ride, 594 if the cost "
+                "doesn't qualify, and another figure for a mileage allowance."
+            ),
+            "clause": "20 CFR 416.976(c)(6)(iii)(B)",
+            "changed_fact": (
+                "The facts now say that p1 pays for taxi rides and why."
+            ),
+        },
+        "F30": {
+            "difference": (
+                "The reader left the answer open: 40 if the interest is first "
+                "excluded as interest on a countable resource, 90 if it "
+                "isn't, and 0 if the tickets are personal effects."
+            ),
+            "clause": (
+                "20 CFR 416.1124(a) applies the exclusions in the order "
+                "listed, and (c)(6) comes before (c)(22). POMS SI 00810.410 "
+                "H.1 applies the exclusion only to income that no other "
+                "exclusion covers, which gives 40. Example F.1 in the same "
+                "section has these receipts and prints 90, and it counts the "
+                "tickets."
+            ),
+            "changed_fact": (
+                "The facts now give the amount lent and say that p1 held the "
+                "loan until July."
+            ),
+        },
+    },
+    "second_blind_reading": {
+        "A9": {
+            "difference": (
+                "The reader left open whether the two are a couple, because "
+                "their sexes weren't given. The statute and the regulation "
+                "speak of the opposite sex, and the manual covers any couple: "
+                "315.50 each as a couple, 294 and 674 if they aren't one."
+            ),
+            "clause": "20 CFR 416.1806(a)(3)",
+            "changed_fact": (
+                "The facts now say that p1 is a man and p2 is a woman."
+            ),
+        },
+        "B27": {
+            "difference": (
+                "The reader followed the statute, which names no share, over "
+                "the regulation, which asks for more than 50 percent. The "
+                "reader noted that the regulation gives 994."
+            ),
+            "clause": (
+                "20 CFR 416.414(a) asks for more than 50 percent, and our "
+                "answer follows it. 42 U.S.C. 1382(e)(1)(B) can also be read "
+                "the reader's way. The facts didn't change."
+            ),
+        },
+        "B31a": {
+            "difference": (
+                "p1 then paid 285 toward a share of 300. The reader followed "
+                "the regulation, which asks for the whole share, over the "
+                "manual, which accepts a payment within 20 dollars of it."
+            ),
+            "clause": "20 CFR 416.1133(a)",
+            "changed_fact": "p1 now pays the whole share, 300.",
+        },
+    },
+}
+
+
+def texts_in(answers):
+    """What each row says of the law, its steps and the blind readings."""
+    return {
+        row["key"]: {
+            "clauses": row["clauses"],
+            "steps": {(step["name"], step["says"]) for step in row["steps"]},
+            "comparisons": {
+                step["expression"]
+                for step in row["steps"]
+                if isinstance(step["value"], bool)
+            },
+            "readings": {
+                reading: {
+                    name: words
+                    for name, words in row[reading].items()
+                    if name != "answers"
+                }
+                for reading in BLIND_READINGS
+                if reading in row
+            },
+        }
+        for row in answers["rows"]
+    }
+
+
+def texts_expected():
+    """The same, from the tables above and the law of the sponsor row."""
+    clauses = {key: law.split("; ") for key, law in CLAUSES.items()}
+    expected = {
+        key: {
+            "clauses": law,
+            "steps": set(),
+            "comparisons": set(),
+            "readings": {},
+        }
+        for key, law in (clauses | {"F11": SPONSOR_LAW["clauses"]}).items()
+    }
+    for part, table in (("steps", STEP_WORDS), ("comparisons", COMPARISONS)):
+        for said, keys in table.items():
+            for key in keys.split():
+                expected[key][part].add(said)
+    for reading, rows in READINGS.items():
+        for key, words in (rows | {"F11": SPONSOR_LAW[reading]}).items():
+            expected[key]["readings"][reading] = words
+    return expected
+
+
+def rows_saying_otherwise(answers):
+    found, expected = texts_in(answers), texts_expected()
+    assert found.keys() == expected.keys()
+    return {key for key, said in found.items() if said != expected[key]}
+
+
+OLDER = ", as in effect before 30 September 2024"
+
+
+def test_the_law_the_steps_and_the_readings_are_worded_as_above():
+    assert not rows_saying_otherwise(ANSWERS)
+    assert AMOUNT_LAW == {
+        name: (amount["amount"], amount["clause"])
+        for name, amount in ANSWERS["amounts"].items()
+    }
+
+
+@pytest.mark.parametrize(
+    ("key", "place", "old", "new"),
+    [
+        ("C10", "clauses", "416.1801(c)", "416.1801(a)"),
+        ("B19", "clauses", f"1149(c)(1)(i){OLDER}", "1149(c)(1)(i)"),
+        ("B41", "clauses", "411(a)(11)", "411(a)(12)"),
+        ("F2", "clauses", ', "20 CFR 416.2025(c)"', ""),
+        ("F32", "clauses", "62 FR 45284", "62 FR 45248"),
+        ("A11", "clauses", ', "20 CFR 416.502"', ""),
+        ("B44a", "clauses", ', "20 CFR 416.1149(c)(1)(i)"', ""),
+        ("A8b", "clauses", "416.1830(a)", "416.1830(b)"),
+        ("D4", "steps", "an allocation", "an allocation, even if none"),
+        ("D7", "steps", "still subject", "no longer subject"),
+        ("C13", "steps", "Neither is eligible", "Only p2 is eligible"),
+        ("B31b", "steps", "200 < share", "200 <= share"),
+        ("B10a", "steps", "2000 <= resource", "2000 < resource"),
+        ("B27", "second_blind_reading", "follows it.", "follows the manual."),
+        ("D7", "first_blind_reading", "Example 3 in", "Example 4 in"),
+        ("C9", "first_blind_reading", "leaves September", "keeps September"),
+    ],
+)
+def test_a_change_to_the_law_a_step_or_a_reading_is_noticed(
+    key, place, old, new
+):
+    answers = copy.deepcopy(ANSWERS)
+    row = answer(answers, key)
+    text = json.dumps(row[place])
+    assert text.count(old) == 1
+    row[place] = json.loads(text.replace(old, new))
+    assert rows_saying_otherwise(answers) == {key}
 
 
 def test_each_note_on_a_noncitizen_names_the_exceptions_ruled_out():

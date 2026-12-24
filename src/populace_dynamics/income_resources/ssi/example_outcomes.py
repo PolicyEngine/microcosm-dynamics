@@ -121,11 +121,13 @@ def _as_printed(amount: float) -> Fraction:
     held as a little less, which can move an amount across the tolerance.
     Where single precision holds the same value, the decimal is the one
     that names it there, so 11927.8798828125 is read as 11927.88 too.
-    The runner returns floats. ``True`` would pass as 1, so nothing but a
-    float will do.
+    The runner returns plain floats. ``True`` would pass as 1, so nothing
+    else will do, not even a subclass of ``float``.
     """
     if type(amount) is not float:
-        raise TypeError(f"An engine's dollars must be a float, not {amount!r}")
+        raise TypeError(
+            f"An engine's dollars must be a plain float, not {amount!r}"
+        )
     single = np.float32(amount)
     return Fraction(str(single if float(single) == amount else amount))
 

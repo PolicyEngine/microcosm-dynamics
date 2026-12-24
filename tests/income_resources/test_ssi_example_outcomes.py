@@ -305,11 +305,27 @@ def test_an_amount_cant_change_once_it_is_checked():
     assert observed == MonthlyAmounts({"p1": Fraction(5)})
 
 
+class Dollars(float):
+    """A float with a name of its own."""
+
+
 @pytest.mark.parametrize(
-    "amount", [False, True, np.bool_(False), 0, "0", None]
+    "amount",
+    [
+        False,
+        True,
+        np.bool_(False),
+        0,
+        "0",
+        None,
+        # Both are floats to ``isinstance``, but neither is the plain type.
+        Dollars(0),
+        np.float64(0),
+        np.float32(0),
+    ],
 )
-def test_only_a_float_is_read_from_an_engine(amount):
-    with pytest.raises(TypeError, match="must be a float"):
+def test_only_a_plain_float_is_read_from_an_engine(amount):
+    with pytest.raises(TypeError, match="must be a plain float"):
         read_engine_result(annual_result(amount))
 
 

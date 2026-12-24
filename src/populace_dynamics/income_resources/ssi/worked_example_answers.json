@@ -6,7 +6,8 @@
     "Groups: A, based on SSA's printed examples, and B, invented, should give a number. C is accepted today and should be refused. D, based on the examples of SSA or its regulations, and E, invented, are refused today. F needs a fact that no input holds. In this set, seven pairs of rates show the group: 512/769, 545/817, 579/869 and 674/1011 appear only in A, and 314/472, 336/504 and 422/633 only in D.",
     "A row whose facts begin with 'Suppose' tests only the arithmetic that follows from its premise.",
     "Two blind readings were made, one after the other. In each, a reader answered every household from the facts and the law, without seeing this file. Where that reader's answer differed, or the reader found the question not settled, first_blind_reading or second_blind_reading keeps the reader's answer, the difference, and the clause or the changed fact that settled it. Each reader worked from the facts as they stood before that change.",
-    "A note says what the runner entry leaves out, adds or settles.",
+    "A note says what the runner entry leaves out, adds or settles. Where a point rests on SSA's manual, the note says so.",
+    "SSA's manual (POMS) was read as Axiom's library captured it on 10 September 2026. Most of the sections cited here aren't in this repository, so they are cited by number.",
     "A runner entry gives each person's inputs where they differ from the runner defaults. Income and shelter values are monthly there. Balances are not."
   ],
   "amounts": {
@@ -48,11 +49,7 @@
     },
     "self_employment_share": {
       "amount": "0.9235",
-      "clause": "POMS SI 00820.210 A.3"
-    },
-    "sharing_tolerance": {
-      "amount": "20",
-      "clause": "POMS SI 00835.160 C.2"
+      "clause": "42 U.S.C. 411(a)(11) with 26 U.S.C. 1401"
     },
     "quarters_needed": {
       "amount": "40",
@@ -286,7 +283,10 @@
       "group": "B",
       "configuration": "Self-employment profit",
       "clauses": [
-        "POMS SI 00820.210 A.3",
+        "42 U.S.C. 1382a(a)(1)(B)",
+        "42 U.S.C. 411(a)(11)",
+        "26 U.S.C. 1401(a)",
+        "26 U.S.C. 1401(b)(1)",
         "20 CFR 416.1111(b)"
       ],
       "steps": [
@@ -452,8 +452,10 @@
       "configuration": "Nursing home for good",
       "clauses": [
         "20 CFR 416.1830(a)",
+        "20 CFR 416.1801(c)",
+        "20 CFR 416.1149(c)(1)(i)",
         "20 CFR 416.414(b)(1)",
-        "POMS SI 02005.050 D.2"
+        "20 CFR 416.1205(c)"
       ],
       "steps": [
         {
@@ -501,7 +503,7 @@
           ]
         ]
       },
-      "note": "The runner's record leaves out the spouse, who no longer lives with p1. It says that Medicaid pays most of the cost, and has no input for the share."
+      "note": "p1 doesn't mean to return, so the stay isn't temporary under 20 CFR 416.1149(c)(1)(i), and the two are no longer a couple. The runner's record leaves out the spouse, who no longer lives with p1. It says that Medicaid pays most of the cost, and has no input for the share."
     },
     {
       "id": "household-006",
@@ -509,9 +511,11 @@
       "group": "A",
       "configuration": "Couple",
       "clauses": [
-        "POMS SI 02005.030 C.2, example 2",
         "20 CFR 416.1806(a)(3)",
-        "POMS SI 00501.152 A"
+        "42 U.S.C. 1382c(d)(2)",
+        "20 CFR 416.412",
+        "42 U.S.C. 1382a(b)(2)(A)",
+        "20 CFR 416.502"
       ],
       "steps": [
         {
@@ -577,7 +581,7 @@
           ]
         ]
       },
-      "note": "The facts give their sexes because the statute and the regulation speak of the opposite sex. SSA's manual covers same-sex couples too, so all three agree on this pair. The runner's record gives them one marital unit and two tax units, because they aren't legally married.",
+      "note": "The facts give their sexes because the statute and the regulation speak of the opposite sex. The runner's record gives them one marital unit and two tax units, because they aren't legally married.",
       "first_blind_reading": {
         "answers": [
           {
@@ -594,8 +598,8 @@
           }
         ],
         "difference": "The reader left open whether the two are a couple, because their sexes and kinship weren't given: 315.50 each if they are, 294 and 674 if they aren't.",
-        "clause": "POMS SI 00501.152 A: the test of presenting as married also covers same-sex couples.",
-        "changed_fact": "The facts now say that the two aren't related."
+        "clause": "20 CFR 416.1806(a)(3)",
+        "changed_fact": "The facts now say that the two aren't related, and that one is a man and the other a woman."
       },
       "second_blind_reading": {
         "answers": [
@@ -625,6 +629,7 @@
       "clauses": [
         "42 U.S.C. 1382(a)(2)(A)",
         "42 U.S.C. 1382c(b)",
+        "20 CFR 416.1149(c)(1)(i)",
         "20 CFR 416.1147(d)(1)",
         "20 CFR 416.414(b)(3)"
       ],
@@ -781,10 +786,11 @@
       "group": "D",
       "configuration": "Student",
       "clauses": [
-        "POMS SI 00820.510",
         "20 CFR 416.1111(a)",
-        "20 CFR 416.1112(c)(3)",
-        "20 CFR 416.1861"
+        "20 CFR 416.1112(a)",
+        "20 CFR 416.1112(c)",
+        "20 CFR 416.1861(a)(1)",
+        "20 CFR 416.1861(d)(1)"
       ],
       "steps": [
         {
@@ -878,7 +884,10 @@
       "group": "B",
       "configuration": "Both spouses in a facility",
       "clauses": [
-        "20 CFR 416.414(b)(2)"
+        "20 CFR 416.414(b)(2)",
+        "20 CFR 416.1801(c)",
+        "20 CFR 416.1149(c)(1)(i)",
+        "20 CFR 416.212"
       ],
       "steps": [
         {
@@ -951,7 +960,7 @@
           ]
         ]
       },
-      "note": "The runner's record says that Medicaid pays most of the cost. It has no input for the share or for how long the stay lasts."
+      "note": "The answer turns on the stays being temporary under 20 CFR 416.1149(c)(1)(i), because that keeps the two a couple. The facts on the doctor and on earnings rule out full benefits under 416.212 during the stays, which would leave that open. If they weren't a couple, p1 would get 0 and p2 would get 30. The runner's record says that Medicaid pays most of the cost. It has no input for the share or for how long the stay lasts."
     },
     {
       "id": "household-011",
@@ -1428,8 +1437,10 @@
       "group": "A",
       "configuration": "Another's household",
       "clauses": [
-        "POMS SI 02005.010 D.6",
-        "20 CFR 416.1131"
+        "20 CFR 416.1131(a)",
+        "20 CFR 416.1131(b)",
+        "20 CFR 416.1124(c)(12)",
+        "POMS SI 02005.010 D.6"
       ],
       "steps": [
         {
@@ -1485,7 +1496,7 @@
           ]
         ]
       },
-      "note": "The runner's record puts p1 in another person's household, with shelter and all meals from there. It has no input for the host."
+      "note": "SSA's manual, SI 02005.010 D.6, prints 183.34. Only that figure rests on the manual. The runner's record puts p1 in another person's household, with shelter and all meals from there. It has no input for the host."
     },
     {
       "id": "household-020",
@@ -1591,9 +1602,9 @@
       "group": "D",
       "configuration": "Spouse who doesn't file",
       "clauses": [
-        "POMS SI 01320.100 B note",
-        "POMS SI 00830.314 C.3",
-        "20 CFR 416.1161(a)(2)"
+        "20 CFR 416.1161(a)(2)",
+        "20 CFR 416.1142(a)(7)",
+        "20 CFR 416.1163(d)(1)"
       ],
       "steps": [
         {
@@ -1932,8 +1943,7 @@
       "clauses": [
         "20 CFR 416.414(a)",
         "20 CFR 416.1103(a)(1)",
-        "20 CFR 416.1103(a)(2)",
-        "POMS SI 00520.011 C.1"
+        "20 CFR 416.1103(a)(2)"
       ],
       "steps": [
         {
@@ -1979,7 +1989,7 @@
           ]
         ]
       },
-      "note": "The runner's record says that Medicaid doesn't pay most of the cost. It has no input for the exact share or for the charity's payment. The texts differ on the share. 20 CFR 416.414(a) and SI 00520.011 C.1 ask for more than 50 percent, and this answer follows them. The statute, 42 U.S.C. 1382(e)(1)(B), names no share, and both blind readers followed it to 30.",
+      "note": "The runner's record says that Medicaid doesn't pay most of the cost. It has no input for the exact share or for the charity's payment. The texts differ on the share. The regulation, 20 CFR 416.414(a), asks for more than 50 percent, and this answer follows it. The statute, 42 U.S.C. 1382(e)(1)(B), names no share, and both blind readers followed it to 30.",
       "first_blind_reading": {
         "answers": [
           {
@@ -2003,7 +2013,7 @@
           }
         ],
         "difference": "The reader followed the statute, which names no share, over the regulation, which asks for more than 50 percent. The reader noted that the regulation gives 994.",
-        "clause": "20 CFR 416.414(a) and POMS SI 00520.011 C.1 ask for more than 50 percent, and our answer follows them. 42 U.S.C. 1382(e)(1)(B) can also be read the reader's way. The facts didn't change."
+        "clause": "20 CFR 416.414(a) asks for more than 50 percent, and our answer follows it. 42 U.S.C. 1382(e)(1)(B) can also be read the reader's way. The facts didn't change."
       }
     },
     {
@@ -2012,7 +2022,10 @@
       "group": "A",
       "configuration": "Separated couple",
       "clauses": [
-        "POMS SI 02005.030 B.2"
+        "20 CFR 416.1830(a)",
+        "20 CFR 416.1801(c)",
+        "20 CFR 416.410",
+        "20 CFR 416.1124(c)(12)"
       ],
       "steps": [
         {
@@ -2065,7 +2078,9 @@
       "group": "A",
       "configuration": "Couple",
       "clauses": [
-        "POMS SI 02005.005 B"
+        "20 CFR 416.412",
+        "42 U.S.C. 1382a(b)(2)(A)",
+        "20 CFR 416.502"
       ],
       "steps": [
         {
@@ -2200,6 +2215,7 @@
       "group": "E",
       "configuration": "Own retirement account",
       "clauses": [
+        "20 CFR 416.1201(a)(1)",
         "POMS SI 01120.210 C.1"
       ],
       "steps": [
@@ -2259,7 +2275,8 @@
             "p1"
           ]
         ]
-      }
+      },
+      "note": "The regulation counts property that p1 has the right, authority or power to liquidate. It doesn't say whether that covers a fund that p1 could reach only by leaving the job. SSA's manual, SI 01120.210 C.1, says that such a fund isn't a resource, and the answer rests on that."
     },
     {
       "id": "household-032",
@@ -2267,8 +2284,11 @@
       "group": "A",
       "configuration": "Presumed value",
       "clauses": [
-        "POMS SI 02005.010 D.5",
-        "20 CFR 416.1140(a)(1)"
+        "20 CFR 416.1130(b)(1)",
+        "20 CFR 416.1140(a)(1)",
+        "20 CFR 416.1141(b)",
+        "20 CFR 416.1124(c)(12)",
+        "POMS SI 02005.010 D.5"
       ],
       "steps": [
         {
@@ -2321,7 +2341,7 @@
           ]
         ]
       },
-      "note": "The runner's record flags help with shelter from outside the home and shows no value for it. It has no input for the rent."
+      "note": "SSA's manual, SI 02005.010 D.5, prints 163.34. Only that figure rests on the manual. The runner's record flags help with shelter from outside the home and shows no value for it. It has no input for the rent."
     },
     {
       "id": "household-033",
@@ -2467,8 +2487,10 @@
       "group": "F",
       "configuration": "State supplement",
       "clauses": [
+        "20 CFR 416.2025(b)(1)",
         "20 CFR 416.2025(b)(3)",
-        "POMS SI 01415.058"
+        "20 CFR 416.2025(c)",
+        "POMS SI 01415.058 B.2.a"
       ],
       "steps": [
         {
@@ -2499,7 +2521,8 @@
           "value": "133.94"
         }
       ],
-      "missing_fact": "State"
+      "missing_fact": "State",
+      "note": "SSA's manual, SI 01415.058 B.2.a, gives the amount of the supplement. 20 CFR 416.2025(c) lets a state leave out more income. The section on California names no such exclusion, and the answer rests on that too."
     },
     {
       "id": "household-036",
@@ -2612,7 +2635,9 @@
       "group": "A",
       "configuration": "Couple",
       "clauses": [
-        "POMS SI 02005.050 D.1, June"
+        "20 CFR 416.412",
+        "42 U.S.C. 1382a(b)(2)(A)",
+        "20 CFR 416.502"
       ],
       "steps": [
         {
@@ -2687,13 +2712,11 @@
       "group": "F",
       "configuration": "Irregular income",
       "clauses": [
-        "POMS SI 00810.410 F.1",
-        "POMS SI 01120.220 C.2.a",
-        "POMS SI 01120.220 D",
         "20 CFR 416.1103(f)",
         "20 CFR 416.1124(a)",
         "20 CFR 416.1124(c)(6)",
-        "20 CFR 416.1124(c)(22)"
+        "20 CFR 416.1124(c)(22)",
+        "POMS SI 00810.410 F.1"
       ],
       "steps": [
         {
@@ -2713,6 +2736,7 @@
         }
       ],
       "missing_fact": "How often income comes",
+      "note": "20 CFR 416.1103(j) and 416.1216(b) leave open whether the tickets are income, or personal effects that don't count. SSA's manual, SI 00810.410 F.1, counts them, and the answer rests on that.",
       "first_blind_reading": {
         "answers": [
           {
@@ -2733,7 +2757,9 @@
       "group": "A",
       "configuration": "Couple",
       "clauses": [
-        "POMS SI 02005.030 C.3, example 2"
+        "20 CFR 416.412",
+        "42 U.S.C. 1382a(b)(2)(A)",
+        "20 CFR 416.502"
       ],
       "steps": [
         {
@@ -3278,8 +3304,9 @@
       "group": "A",
       "configuration": "Medical facility",
       "clauses": [
-        "POMS SI 02005.020 E",
-        "20 CFR 416.414(b)(1)"
+        "42 U.S.C. 1382(a)(1)(A)",
+        "20 CFR 416.414(b)(1)",
+        "20 CFR 416.1124(c)(12)"
       ],
       "steps": [
         {
@@ -3715,7 +3742,7 @@
           ]
         ]
       },
-      "note": "The year is 2023 on purpose. Since 30 September 2024 it takes only one other member on a listed payment to make a public assistance household, and a spouse on SSI may be that member. Two newer sections of SSA's manual, SI 00835.130 G.1.b and SI 01415.059 B, then point to no one-third reduction. 20 CFR 416.1147 and the older SI 00835.200 A.1 still state one for a couple. No SSA text we found reconciles them. The runner's record puts both spouses in another person's household, with shelter and all meals from there. It has no input for the host.",
+      "note": "The year is 2023 on purpose. Since 30 September 2024, someone on SSI and at least one other member on a listed payment make a public assistance household (20 CFR 416.1142(a)). SSI is on that list, and 416.1142(b) then leaves out help from inside the household. For two spouses on SSI who live together, that points to no one-third reduction. SSA's manual, SI 00835.130 G.1.b, points the same way, but no answer here rests on it. 20 CFR 416.1147 still states the reduction for a couple. The runner's record puts both spouses in another person's household, with shelter and all meals from there. It has no input for the host.",
       "first_blind_reading": {
         "answers": [
           {
@@ -3918,15 +3945,15 @@
       "configuration": "Parent deeming, sponsored noncitizen",
       "clauses": [
         "20 CFR 416.1160(a)(3)",
+        "20 CFR 416.1160(c)(2)",
         "20 CFR 416.1165(c)",
         "20 CFR 416.1165(e)",
-        "20 CFR 416.1165(h) example 3",
-        "POMS SI 01320.500 B.3"
+        "20 CFR 416.1165(h) example 3"
       ],
       "steps": [
         {
           "name": "within",
-          "says": "The sponsored person is still subject to sponsor deeming, so there is an allocation, even if nothing is deemed",
+          "says": "The sponsored person is still subject to sponsor deeming, so there is an allocation",
           "expression": "2026 - 2024 < sponsor_years",
           "value": true
         },
@@ -4042,7 +4069,7 @@
           }
         ],
         "difference": "The reader left open whether the sponsored person is subject to sponsor deeming, and so whether there is an allocation: 306.50 each with one, 201 each without.",
-        "clause": "20 CFR 416.1165(c) gives the allocation for people who 'have been sponsored by and have income deemed from' the parent. Those words don't say what happens when nothing is deemed. POMS SI 01320.500 B.3 gives the allocation even then.",
+        "clause": "20 CFR 416.1165(c) gives the allocation for people who 'have been sponsored by and have income deemed from' the parent. Those words don't say what happens when nothing is deemed. Example 3 in 416.1165(h) has the same income and makes the allocation without asking.",
         "changed_fact": "The facts now give the affidavit, the admission date and the absence of any exception."
       }
     },
@@ -4415,10 +4442,9 @@
       "group": "F",
       "configuration": "Sponsor deeming",
       "clauses": [
-        "POMS SI 01320.950 A.2",
-        "POMS SI 01320.950 G.1",
-        "20 CFR 416.1160(d), Dependent",
+        "20 CFR 416.1166a(e) examples 1 and 2",
         "20 CFR 416.1166a",
+        "20 CFR 416.1160(d), Dependent",
         "42 U.S.C. 1382j(b)(1)"
       ],
       "steps": [
@@ -4451,7 +4477,7 @@
         }
       ],
       "missing_fact": "Sponsor",
-      "note": "The facts state as a premise that SSA's older sponsor rules apply, so this row tests only their arithmetic. It doesn't settle newer affidavits of support, where 8 U.S.C. 1631(a) attributes the sponsor's income and names no allowance.",
+      "note": "The facts state as a premise that SSA's older sponsor rules apply, so this row tests only their arithmetic. 20 CFR 416.1166a(e), examples 1 and 2, gives a sponsor's wife half of the individual rate. That the sponsor may claim the spouse for tax is a premise too, so that the statute's word 'dependents' also fits. It isn't a finding about tax law. The row doesn't settle newer affidavits of support, where 8 U.S.C. 1631(a) attributes the sponsor's income and names no allowance.",
       "first_blind_reading": {
         "answers": [
           {
@@ -4462,7 +4488,7 @@
           }
         ],
         "difference": "The reader reached 518 under the older sponsor rules, but left the answer open because the spouse might be a second sponsor and a newer affidavit has an exception for hardship. Either would give 967.",
-        "clause": "POMS SI 01320.950 A.2.b gives a spouse who isn't a sponsor half of the individual rate.",
+        "clause": "20 CFR 416.1166a(e), examples 1 and 2, gives a sponsor's wife half of the individual rate.",
         "changed_fact": "The row now says openly that it supposes the older rules with no exception, and that the spouse isn't a sponsor."
       },
       "second_blind_reading": {
@@ -4475,8 +4501,8 @@
           }
         ],
         "difference": "The reader left the answer open, because the facts didn't say whether the sponsor may claim the spouse as a dependent for tax: 518 if so, 34.50 if not.",
-        "clause": "42 U.S.C. 1382j(b)(1)(B) gives half of the individual rate for each dependent, and 20 CFR 416.1160(d) defines a dependent by federal income tax.",
-        "changed_fact": "The facts now say that the sponsor may claim the spouse, who has no income."
+        "clause": "20 CFR 416.1166a(e), examples 1 and 2, gives a sponsor's wife half of the individual rate. 42 U.S.C. 1382j(b)(1)(B) gives it for each dependent, and 20 CFR 416.1160(d) defines a dependent by federal income tax.",
+        "changed_fact": "The facts now say, as a premise, that the sponsor may claim the spouse, who has no income."
       }
     },
     {
@@ -4485,9 +4511,9 @@
       "group": "B",
       "configuration": "Another's household",
       "clauses": [
+        "20 CFR 416.1132(c)(4)",
         "20 CFR 416.1133",
-        "20 CFR 416.1131",
-        "POMS SI 00835.160 C.2"
+        "20 CFR 416.1131"
       ],
       "steps": [
         {
@@ -4498,8 +4524,8 @@
         },
         {
           "name": "short",
-          "says": "The payment misses the share by more than SSA's tolerance",
-          "expression": "share - 200 > sharing_tolerance",
+          "says": "The payment misses the share",
+          "expression": "200 < share",
           "value": true
         },
         {
@@ -4547,7 +4573,7 @@
           ]
         ]
       },
-      "note": "SI 00835.160 was written when food counted. Only its 20 dollar tolerance is used here, and the shortfall is 100, so the answer is the same without it. The share follows 416.1133(c), which counts shelter alone. The runner's record puts p1 in another person's household, with shelter and all meals from there. It has no input for the costs or the payment.",
+      "note": "The payment misses the share. The share follows 416.1133(c), which counts shelter alone. The runner's record puts p1 in another person's household, with shelter and all meals from there. It has no input for the costs or the payment.",
       "first_blind_reading": {
         "answers": [
           {
@@ -4570,7 +4596,7 @@
       "clauses": [
         "8 U.S.C. 1612(a)(2)(A)(i)",
         "8 U.S.C. 1613(b)(1)(A)",
-        "POMS SI 00502.135 B.2"
+        "8 U.S.C. 1641(b)(1)"
       ],
       "steps": [
         {
@@ -4609,7 +4635,10 @@
       "group": "A",
       "configuration": "Separated couple",
       "clauses": [
-        "POMS SI 02005.030 B.2"
+        "20 CFR 416.1830(a)",
+        "20 CFR 416.1801(c)",
+        "20 CFR 416.410",
+        "20 CFR 416.1124(c)(12)"
       ],
       "steps": [
         {
@@ -4905,9 +4934,10 @@
       "group": "A",
       "configuration": "Basic income",
       "clauses": [
-        "POMS SI 02005.030 E, example 2",
+        "20 CFR 416.1832(a)",
         "20 CFR 416.1112(c)",
-        "20 CFR 416.1124(c)(12)"
+        "20 CFR 416.1124(c)(12)",
+        "POMS SI 02005.030 E, example 2"
       ],
       "steps": [
         {
@@ -4960,7 +4990,7 @@
           ]
         ]
       },
-      "note": "SSA prints 256.50. Its example first gives Social Security of 240 and later uses 220. The printed amount is what a second general exclusion would give."
+      "note": "SSA's manual, SI 02005.030 E, example 2, prints 256.50. Only that figure rests on the manual. The example first gives Social Security of 240 and later uses 220. The printed amount is what a second general exclusion would give."
     },
     {
       "id": "household-073",
@@ -4968,8 +4998,8 @@
       "group": "A",
       "configuration": "Rent below market",
       "clauses": [
-        "POMS SI 00835.380 D",
-        "20 CFR 416.1130(b)(1)"
+        "20 CFR 416.1130(b)(1)",
+        "20 CFR 416.1140(a)(1)"
       ],
       "steps": [
         {
@@ -5167,7 +5197,9 @@
       "clauses": [
         "42 U.S.C. 1382(a)(2)(A)",
         "42 U.S.C. 1382c(b)",
-        "POMS SI 02005.050 B.3"
+        "20 CFR 416.1801(c)",
+        "20 CFR 416.1149(c)(1)(i)",
+        "20 CFR 416.212"
       ],
       "steps": [
         {
@@ -5238,7 +5270,7 @@
           ]
         ]
       },
-      "note": "The runner's record says that Medicaid pays most of the cost. It has no input for the share or for how long the stay lasts."
+      "note": "The answer turns on the stay being temporary under 20 CFR 416.1149(c)(1)(i), because that keeps the two a couple. The facts on the doctor and on earnings rule out full benefits under 416.212 during the stay, which would leave that open. If they weren't a couple, p1 would get 0 and p2 would get 994. That the two are still a couple, though p1's own income is over the rate for one person, is our reading. 42 U.S.C. 1382c(b) asks that both spouses be aged, blind or disabled and that they live together. It doesn't ask that either be eligible. But 20 CFR 416.1149(c)(1)(i) speaks of a person who is eligible for the reduced benefits, and 416.1801(c) of a spouse who is eligible for SSI. Taken at their word, those would make p1's stay not temporary, and the two not a couple. SSA's manual, SI 02005.050 B.3, points the same way as our reading, but no answer here rests on it. SI 00835.043 E.2 says that an ineligible person's absence of more than a month can't be temporary. E.1 limits that to a person who neither gets SSI nor files for it, so it doesn't settle this. The runner's record says that Medicaid pays most of the cost. It has no input for the share or for how long the stay lasts."
     },
     {
       "id": "household-077",
@@ -5248,7 +5280,7 @@
       "clauses": [
         "42 U.S.C. 1382(a)(2)(A)",
         "42 U.S.C. 1382c(b)",
-        "POMS SI 02005.050 B.3",
+        "20 CFR 416.1149(c)(1)(i)",
         "20 CFR 416.414(b)(3)"
       ],
       "steps": [
@@ -5479,8 +5511,9 @@
       "group": "D",
       "configuration": "Spouse's resources",
       "clauses": [
-        "POMS SI 01330.180 case 2",
-        "20 CFR 416.1202(a)"
+        "20 CFR 416.1202(a)(1)",
+        "20 CFR 416.1231(a)",
+        "20 CFR 416.1205(c)"
       ],
       "steps": [
         {
@@ -5898,7 +5931,8 @@
       "configuration": "Own retirement account",
       "clauses": [
         "20 CFR 416.1201(a)(1)",
-        "POMS SI 01120.210"
+        "20 CFR 416.1210",
+        "20 CFR 416.1205(c)"
       ],
       "steps": [
         {
@@ -5959,7 +5993,8 @@
       "group": "A",
       "configuration": "Basic income",
       "clauses": [
-        "POMS SI 02005.010 D.1"
+        "20 CFR 416.410",
+        "20 CFR 416.1124(c)(12)"
       ],
       "steps": [
         {
@@ -6058,7 +6093,9 @@
       "group": "A",
       "configuration": "Couple",
       "clauses": [
-        "POMS SI 02005.010 D.3"
+        "20 CFR 416.412",
+        "42 U.S.C. 1382a(b)(2)(A)",
+        "20 CFR 416.502"
       ],
       "steps": [
         {
@@ -6192,9 +6229,9 @@
       "group": "C",
       "configuration": "Withdrawals from a counted fund",
       "clauses": [
-        "20 CFR 416.1207(e)",
         "20 CFR 416.1201(a)(1)",
-        "POMS SI 01120.210"
+        "20 CFR 416.1103(c)",
+        "20 CFR 416.1207(e)"
       ],
       "steps": [
         {
@@ -6247,7 +6284,7 @@
           ]
         ]
       },
-      "note": "The runner's record leaves the account out, which is why it accepts the household."
+      "note": "Neither 20 CFR 416.1103(c) nor 416.1207(e) names a withdrawal from an account that p1 can already cash. That a withdrawal only changes the form of a resource, and isn't income, is our reading of them. The runner's record leaves the account out, which is why it accepts the household."
     },
     {
       "id": "household-093",
@@ -6477,9 +6514,9 @@
       "clauses": [
         "42 U.S.C. 1382(a)(2)(A)",
         "42 U.S.C. 1382c(b)",
-        "POMS SI 02005.050 B.3",
-        "POMS SI 02005.050 D.1, July",
-        "20 CFR 416.414(b)(3)"
+        "20 CFR 416.1149(c)(1)(i)",
+        "20 CFR 416.414(b)(3)",
+        "POMS SI 02005.050 D.1, July"
       ],
       "steps": [
         {
@@ -6556,7 +6593,7 @@
           ]
         ]
       },
-      "note": "The runner's record says that Medicaid pays most of the cost. It has no input for the share or for how long the stay lasts."
+      "note": "20 CFR 416.414(b)(3) takes off each spouse's own countable income. It doesn't say whether each of them gets a general exclusion. SSA's manual, SI 02005.050 D.1, July, gives one to each, and p2's answer rests on that. The runner's record says that Medicaid pays most of the cost. It has no input for the share or for how long the stay lasts."
     },
     {
       "id": "household-097",
@@ -6600,7 +6637,6 @@
         "20 CFR 416.1160(d)",
         "20 CFR 416.1163(d)(1)",
         "20 CFR 416.1801(c)",
-        "POMS SI 00501.154 A.1",
         "8 U.S.C. 1611(a)",
         "8 U.S.C. 1641(b)"
       ],
@@ -6892,7 +6928,7 @@
       "clauses": [
         "20 CFR 416.2025(b)(1)",
         "20 CFR 416.2025(b)(2)",
-        "POMS SI 01415.058"
+        "POMS SI 01415.058 B.2.a"
       ],
       "steps": [
         {
@@ -6923,7 +6959,8 @@
           "value": "240.94"
         }
       ],
-      "missing_fact": "State"
+      "missing_fact": "State",
+      "note": "SSA's manual, SI 01415.058 B.2.a, gives the amount of the supplement. Only that amount rests on the manual."
     },
     {
       "id": "household-103",
@@ -6986,15 +7023,15 @@
       "configuration": "Spouse deeming, sponsored noncitizen",
       "clauses": [
         "20 CFR 416.1160(a)(3)",
+        "20 CFR 416.1160(c)(2)",
         "20 CFR 416.1163(c)",
         "20 CFR 416.1163(e)(2)",
-        "20 CFR 416.1163(g) example 4",
-        "POMS SI 01320.400 B.2"
+        "20 CFR 416.1163(g) example 4"
       ],
       "steps": [
         {
           "name": "within",
-          "says": "The sponsored person is still subject to sponsor deeming, so there is an allocation, even if nothing is deemed",
+          "says": "The sponsored person is still subject to sponsor deeming, so there is an allocation",
           "expression": "2026 - 2024 < sponsor_years",
           "value": true
         },
@@ -7084,7 +7121,7 @@
           }
         ],
         "difference": "The reader left open whether the sponsored person is subject to sponsor deeming, and so whether there is an allocation: 256 with one, 254 without.",
-        "clause": "20 CFR 416.1163(c)(1) gives the allocation for a person 'who is sponsored by and who has income deemed from' the spouse. Those words don't say what happens when nothing is deemed. POMS SI 01320.400 B.2 gives the allocation even then.",
+        "clause": "20 CFR 416.1163(c)(1) gives the allocation for a person 'who is sponsored by and who has income deemed from' the spouse. Those words don't say what happens when nothing is deemed. Example 4 in 416.1163(g) has the same incomes and makes the allocation without asking.",
         "changed_fact": "The facts now give the affidavit, the admission date and the absence of any exception."
       }
     },
@@ -7095,7 +7132,7 @@
       "configuration": "Permanent resident, first five years",
       "clauses": [
         "8 U.S.C. 1613(a)",
-        "POMS SI 00502.135 B.1"
+        "62 FR 45284"
       ],
       "steps": [
         {
@@ -7533,6 +7570,7 @@
       "clauses": [
         "20 CFR 416.1147(b)(1), as in effect before 30 September 2024",
         "20 CFR 416.1142(a), as in effect before 30 September 2024",
+        "20 CFR 416.1149(c)(1)(i), as in effect before 30 September 2024",
         "20 CFR 416.414(b)(3)"
       ],
       "steps": [
@@ -7606,7 +7644,7 @@
           ]
         ]
       },
-      "note": "The year is 2023 on purpose. Since 30 September 2024 it takes only one other member on a listed payment to make a public assistance household, and a spouse on SSI may be that member. Two newer sections of SSA's manual, SI 00835.130 G.1.b and SI 01415.059 B, then point to no one-third reduction. 20 CFR 416.1147 and the older SI 00835.200 A.1 still state one for a couple. No SSA text we found reconciles them. The runner's record says that Medicaid pays most of the cost. It has no input for the share or for how long the stay lasts. It puts p2 in another person's household, with shelter and all meals from there, and has no input for the sister.",
+      "note": "The year is 2023 on purpose. Since 30 September 2024, someone on SSI and at least one other member on a listed payment make a public assistance household (20 CFR 416.1142(a)). SSI is on that list, and 416.1142(b) then leaves out help from inside the household. For two spouses on SSI who live together, that points to no one-third reduction. SSA's manual, SI 00835.130 G.1.b, points the same way, but no answer here rests on it. 20 CFR 416.1147 still states the reduction for a couple. Whether a spouse in a nursing home still counts as a member is a separate question. The runner's record says that Medicaid pays most of the cost. It has no input for the share or for how long the stay lasts. It puts p2 in another person's household, with shelter and all meals from there, and has no input for the sister.",
       "first_blind_reading": {
         "answers": [
           {
@@ -7629,7 +7667,9 @@
       "clauses": [
         "42 U.S.C. 1382(a)(2)(A)",
         "42 U.S.C. 1382c(b)",
-        "POMS SI 02005.050 B.3",
+        "20 CFR 416.1801(c)",
+        "20 CFR 416.1149(c)(1)(i)",
+        "20 CFR 416.212",
         "20 CFR 416.1147(d)(1)"
       ],
       "steps": [
@@ -7708,7 +7748,7 @@
           ]
         ]
       },
-      "note": "The couple's presumed value would also put them over the couple rate. The runner's record says that Medicaid pays most of the cost. It has no input for the share or for how long the stay lasts. It flags p2's help with shelter from outside the home and has no input for the rent."
+      "note": "The answer turns on the stay being temporary under 20 CFR 416.1149(c)(1)(i), because that keeps the two a couple. The facts on the doctor and on earnings rule out full benefits under 416.212 during the stay, which would leave that open. If they weren't a couple, p1 would get 0 and p2 would get 1988/3. The couple's presumed value would also put them over the couple rate. That the two are still a couple, though p1's own income is over the rate for one person, is our reading. 42 U.S.C. 1382c(b) asks that both spouses be aged, blind or disabled and that they live together. It doesn't ask that either be eligible. But 20 CFR 416.1149(c)(1)(i) speaks of a person who is eligible for the reduced benefits, and 416.1801(c) of a spouse who is eligible for SSI. Taken at their word, those would make p1's stay not temporary, and the two not a couple. SSA's manual, SI 02005.050 B.3, points the same way as our reading, but no answer here rests on it. SI 00835.043 E.2 says that an ineligible person's absence of more than a month can't be temporary. E.1 limits that to a person who neither gets SSI nor files for it, so it doesn't settle this. The runner's record says that Medicaid pays most of the cost. It has no input for the share or for how long the stay lasts. It flags p2's help with shelter from outside the home and has no input for the rent."
     },
     {
       "id": "household-114",

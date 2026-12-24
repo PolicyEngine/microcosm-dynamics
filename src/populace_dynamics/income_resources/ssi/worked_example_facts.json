@@ -56,7 +56,7 @@
   },
   "defaults": {
     "household": {
-      "timing": "Nothing changes during the year. In the two months before the year, everyone's income, help, property, relationships and living arrangements were the same as in the year. Everyone who applies had applied well before then, so no month is a first month. Results from self-employment, the tax returns filed and the tax paid were the same in the taxable year before. Housing costs, and what each person paid toward them, were the same for the twelve months before, unless the row dates a change then.",
+      "timing": "Nothing changes during the year. In the two months before the year, everyone's income, help, property, relationships and living arrangements were the same as in the year. Everyone who applies had applied well before then, so no month is a first month. Results from self-employment, the tax returns filed and the tax paid were the same in the taxable year before. Housing costs, and what each person paid toward them, were the same for the two years before, unless the row dates a change then.",
       "residence": "Everyone lives in one of the 50 states all year, and nobody is in a prison or other public institution.",
       "home": "The people listed live together in a home that one of the adults listed owns. Nobody else lives there. They pay all their own housing costs and buy all their own food.",
       "public_assistance": "Nobody in the home receives SNAP, TANF or any other payment based on need. Only the people listed as applying might receive SSI.",
@@ -246,7 +246,7 @@
           "person": "p1",
           "age": 70,
           "couple_with": "p2",
-          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home."
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it."
         },
         {
           "person": "p2",
@@ -302,7 +302,7 @@
         "student_month": "2350",
         "student_year": "9460"
       },
-      "timing": "p1's wages change during the year, as stated. Nothing else changes in the year. p1 had no wages in the two months before it, and nothing else was different then. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the twelve months before.",
+      "timing": "p1's wages change during the year, as stated. Nothing else changes in the year. p1 had no wages in the two months before it, and nothing else was different then. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the two years before.",
       "home": "p1 lives with grandparents, who aren't listed here. p1 pays an equal share of all housing and food costs. p1's parents live elsewhere.",
       "circumstances": [
         "p1 attends college full time. Classes stop from June to August, and p1 goes back in September.",
@@ -346,7 +346,7 @@
           "person": "p1",
           "age": 70,
           "couple_with": "p2",
-          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home.",
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it.",
           "monthly_income": {
             "pension": "50"
           }
@@ -355,7 +355,7 @@
           "person": "p2",
           "age": 70,
           "couple_with": "p1",
-          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home."
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it."
         }
       ],
       "asked": [
@@ -1095,7 +1095,7 @@
       "year": 2026,
       "individual_rate": "994",
       "couple_rate": "1491",
-      "timing": "p1 has two receipts in the year, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the twelve months before.",
+      "timing": "p1 has two receipts in the year, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the two years before.",
       "property": "Until July a friend owed p1 500 under a loan agreement. They made it when p1 lent the money. It legally binds the friend to repay the 500 with interest, as both of them acknowledge, and p1 could have sold it to someone else. The friend was to repay from wages on a set schedule that the friend could afford, with nothing due before the next year. Nobody owns anything else of value beyond the home and everyday household goods.",
       "circumstances": [
         "In July, long before anything is due, the friend repays the 500 that p1 had lent, with 50 in interest. In August the same friend gives p1 football tickets that p1 could sell for 100. The friend gives or pays p1 nothing else in the year, and p1 couldn't have expected either receipt."
@@ -2010,7 +2010,7 @@
       "year": 2026,
       "individual_rate": "994",
       "couple_rate": "1491",
-      "timing": "p1's wages start in January and stop halfway through the year, as stated. Nothing else changes. p1 had no income in the year before and had applied for SSI well before then. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the twelve months before.",
+      "timing": "p1's wages start in January and stop halfway through the year, as stated. Nothing else changes. p1 had no income in the year before and had applied for SSI well before then. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the two years before.",
       "circumstances": [
         "p1 earns wages of 4000 a month from January to June and nothing from July to December. p1 is paid each month's wages in that month, can't get at them sooner, and spends them in that month."
       ],
@@ -2151,7 +2151,7 @@
           "person": "p1",
           "age": 70,
           "couple_with": "p2",
-          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home.",
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it.",
           "monthly_income": {
             "social_security": "1600"
           }
@@ -2186,7 +2186,7 @@
           "person": "p1",
           "age": 70,
           "couple_with": "p2",
-          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home.",
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it.",
           "monthly_income": {
             "social_security": "1510"
           }
@@ -2360,10 +2360,10 @@
       "couple_rate": "1491",
       "home": "p1 rents a home from a private landlord. The only other person there is a foster child of 8, who isn't listed here and doesn't claim SSI. p1 pays the rent that the housing subsidy doesn't cover, all other housing costs and all the food.",
       "public_assistance": "The housing subsidy described in this row is the only help based on need that anyone in the home receives.",
-      "timing": "p1 receives one tax refund in the year, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the twelve months before.",
+      "timing": "p1 receives one tax refund in the year, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the two years before.",
       "circumstances": [
         "In March p1 receives a federal income tax refund of 300. All of it comes from the earned income tax credit, for wages from a job p1 had the year before. p1 stopped work in June of that year and hasn't worked since.",
-        "A public child placement agency pays p1 600 a month for fostering the child, whom it placed there two years before.",
+        "A public child placement agency pays p1 600 a month for fostering the child, whom it placed there three years before.",
         "The Department of Housing and Urban Development pays 400 a month of the rent under the United States Housing Act of 1937.",
         "p1 spends all of this money in the month it arrives."
       ],
@@ -2596,7 +2596,7 @@
       "year": 2026,
       "individual_rate": "994",
       "couple_rate": "1491",
-      "timing": "The retirement account shrinks from January, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the twelve months before.",
+      "timing": "The retirement account shrinks from January, as stated. Nothing else changes in the year, and nothing else was different in the two months before it. p1 had applied well before then, so no month is a first month. Nobody was self-employed in the year or in the taxable year before. Housing costs, and what each person paid toward them, were the same for the two years before.",
       "property": "p1 owns an individual retirement account, which p1 can cash at any time without a penalty. It offers no regular payments. It held 1900 until January. From January, p1 withdraws 100 every month and spends it that month. p1 owns nothing else of value beyond the home and everyday household goods.",
       "people": [
         {
@@ -2723,7 +2723,7 @@
           "person": "p1",
           "age": 70,
           "couple_with": "p2",
-          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home.",
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it.",
           "monthly_income": {
             "social_security": "400"
           }
@@ -3180,7 +3180,7 @@
           "person": "p1",
           "age": 70,
           "couple_with": "p2",
-          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home."
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it."
         },
         {
           "person": "p2",
@@ -3212,7 +3212,7 @@
           "person": "p1",
           "age": 70,
           "couple_with": "p2",
-          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home.",
+          "medical_facility": "In a nursing home since the summer before, for every whole month of the year. Medicaid pays 80 percent of the cost of care. The stay is meant to end, and the person intends to return to the shared home. SSA had no word, from a doctor or anyone else, that the stay was likely to last three months or less. The person had no earnings in the year before the stay or during it.",
           "monthly_income": {
             "social_security": "1300"
           }
