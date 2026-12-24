@@ -469,11 +469,19 @@ show no own benefit. `False` still can't contradict a context that shows one.
 Take a disabled woman married to the worker. To May she has her own DIB and a
 CDB on a third record, and both end in May. From June she and the worker's
 child each get $250 on this record. She has $100 of excess. With `True`, RET
-refuses the record. With the flag unset, it pays her $150 and the child $350
-in June, as if there were no second record. An own benefit present in any
-supplied month establishes the annual exposure; a later cessation does not
-erase it. Own actual or estimated excess remains refused because RS
-02501.145-.150 require charging across both records. For ledger inputs,
+refuses the record. With the flag unset, and a June context that shows no own
+benefit, it pays her $150 and the child $350 in June, as if there were no
+second record. The refusal is RET's own limit, not the law's. To May her DIB
+and CDB protect her (404.435(a)(4)-(5)), and in June only this record pays her.
+So the law gives the same $150 and $350, unless June is a non-service month in
+a grace year (404.435(a)(7)), which the caller has to declare. A second record
+can change the amounts when a month has both a RIB on the person's own record
+and an auxiliary or survivor benefit on another. SSA then charges the excess to
+the two together, plus any other benefit paid on the person's own record (RS
+02501.145.A, B.1). An own benefit present in any supplied month establishes the
+annual exposure; a later cessation does not erase it. RET doesn't do the
+charging in RS 02501.145-.150, so it refuses own actual or estimated excess for
+the whole of such a year. For ledger inputs,
 `fra_month=None` means FRA after the year, `0` means FRA before the year,
 and `1` through `12` identifies the attainment month. Survivors use the
 RIB FRA, even when their survivor-benefit FRA is earlier (RS
@@ -838,7 +846,7 @@ not a reconstruction of monetary RET under pre-1978 law.
 | Three-or-more-beneficiary partial pools with a sub-$1 capped overflow | Supported with the mandatory stop and an explicit undistributed residual | 20 CFR 404.440; RS 02501.110B.2 |
 | Qualifying divorced spouse | Excluded from NH charging; own earnings still tested | Act 203(b)(2); RS 02501.021B.5.b |
 | Legally married deemed-entitled CDB or mother/father recipient | Supported against NH excess when the legal facts are asserted; outside this record's family maximum and its G contexts | Act 203(a), (b)(1); 20 CFR 404.420 |
-| Living NH who moves from DIB to RIB in the year | Supported on either living record kind; NH excess never reaches a DIB month, and reaches a RIB month only before FRA and outside grace | Act 203(b)(1), (f)(1); 20 CFR 404.435 |
+| Living NH who moves from DIB to RIB in the year | Supported on either living record kind; NH excess never reaches a DIB month. It reaches a RIB month only before FRA, and never a grace year's non-service month | Act 203(b)(1), (f)(1); 20 CFR 404.435 |
 | Spouse, child or CDB month without a living NH's entitlement | `InvalidFamilyInput`: no lawful record holds it | 20 CFR 404.330, .350(a) |
 | Mother/father month that isn't deemed, with no entitled child listed on the record | `PARENT_WITHOUT_LISTED_CHILD` / `mother_father_benefit_without_a_listed_child` | 20 CFR 404.339(e), .340(e), .341(b)(2); RS 00615.770B.8 disregards a child paid on another record, so a caller can leave one off |
 | Two-record entitlement with no actual or estimated excess | Supported; no coordinated charging is needed | RS 02501.145-.150 |
@@ -852,7 +860,7 @@ not a reconstruction of monetary RET under pre-1978 law.
 | Separate-household nondeductees | Final increases are paid; estimated increases wait unless in the worker's household | RS 02501.160; GN 02603.090 |
 | Binding readjustment, or a month where a child-in-care minimum can move, without monthly G facts | `FAMILY_CONTEXT_REQUIRED` / `deduction_readjustment_requires_family_context` | Reduced rates do not identify original age and dual-entitlement facts |
 | NH reservation combined with auxiliary age reduction | G `deduction_age_work_interaction` | GN 02603.050C/D reserves both amounts; current captures do not settle the interacting reduced-rate derivation |
-| Two-record entitlement with actual or estimated excess | `TWO_RECORD_EARNINGS` / `excess_earnings_on_two_records` | RS 02501.145-.150 require coordinated records |
+| Two-record entitlement with actual or estimated excess | `TWO_RECORD_EARNINGS` / `excess_earnings_on_two_records` | RS 02501.145-.150 charge the records together in a month with both a RIB and an auxiliary or survivor benefit. RET doesn't, and refuses the whole year |
 | Noncovered foreign work | `FOREIGN_WORK` / `noncovered_foreign_work` | Act 203(c); 20 CFR 404.417-.418 |
 | Refusal of vocational rehabilitation | `VOCATIONAL_REHABILITATION` / `vocational_rehabilitation_refusal` | RS 02501.130 |
 | Another deduction event on the record | `OTHER_DEDUCTION` / `other_deduction_event` | Act 203(c)/(d); RS 02501.130; GN 02603.040 |
@@ -2971,7 +2979,10 @@ accepted. The caller answers for that section's two-year and age facts, as
 G's caller does. From the month of death on, the survivors' rules apply. These
 two checks, of the type and of the worker's entitlement, run month by month.
 The first bad month is reported, and in one month the type comes first. The
-checks of the deemed facts and of the G contexts run before them.
+checks of the deemed facts, and of each context's kind, people, cohorts, full
+retirement ages and roles, run before them. The check of the own-benefit flag
+against the contexts runs after them. G's rates are compared later still, when
+`apply_ret_year` works out the year.
 
 **The child behind a mother or father.** To become entitled, a mother or father
 needs the worker's entitled child in care (404.339(e), .340(e)). The
@@ -3001,9 +3012,10 @@ the same shares (404.439).
 benefits. RET matches each context to the worker's benefit that month:
 `DISABILITY` for a DIB month and `RETIREMENT` for any other. A deemed benefit
 needs a RIB month. The worker's excess never reaches a DIB month. It reaches a
-RIB month only before full retirement age and outside grace. A worker whose
-DIB becomes a RIB at full retirement age is never charged (404.434(c),
-.435(a)(3)-(4)).
+RIB month only before full retirement age, and never a grace year's non-service
+month (404.435(a)(3)-(4), (7)). So a worker whose only RIB months begin at full
+retirement age isn't charged. One who also had a reduced RIB earlier in the
+year, before the DIB, can be charged in those months (RS 02501.021B.5.a).
 
 | Rule | Tests in `test_track_b_ret_ledger_entitlement.py` |
 | --- | --- |
@@ -3018,7 +3030,7 @@ DIB becomes a RIB at full retirement age is never charged (404.434(c),
 | A context leaves out a deemed recipient, month by month | `test_a_g_context_names_everybody_but_the_deemed`; `test_a_person_deemed_for_part_of_the_year` |
 | No deduction for an auxiliary's own work moves money between a deemed recipient and the family | `test_a_deemed_parents_deduction_frees_nothing_for_the_children`; `test_a_childs_deduction_goes_to_the_other_child_and_not_the_deemed`; `test_a_deemed_recipient_is_nobody_who_could_gain` |
 | The worker's excess still reaches a deemed benefit | `test_the_workers_excess_still_reaches_a_deemed_benefit`; `test_the_workers_partial_month_beside_a_childs_own_excess` |
-| An own entitlement held in a deemed month needs the explicit flag, which later contexts can't contradict | `test_a_deemed_persons_own_record_needs_the_flag`; `test_an_own_benefit_held_only_in_deemed_months` |
+| An own entitlement held in a deemed month needs the explicit flag, which later contexts can't contradict | `test_a_deemed_persons_own_record_needs_the_flag`; `test_an_own_benefit_held_only_in_deemed_months`; `test_true_without_a_deemed_month_still_contradicts_the_contexts` |
 | Each context follows the worker's benefit that month | `test_each_months_context_follows_the_workers_benefit`; `test_an_unentitled_workers_month_takes_a_retirement_context` |
 | A deemed benefit needs the RIB of a different, living worker | `test_a_deemed_benefit_still_needs_the_workers_rib`; `test_a_deemed_benefit_starts_with_the_workers_rib`; `test_a_deemed_benefit_needs_a_living_worker_and_another_person` |
-| The worker's excess skips the DIB months, never reaches a RIB that starts at full retirement age, and ends with the entitlement | `test_the_workers_excess_skips_the_dib_months`; `test_a_rib_from_full_retirement_age_is_never_charged`; `test_the_workers_excess_ends_with_the_entitlement` |
+| The worker's excess skips the DIB months, never reaches a RIB that starts at full retirement age, reaches a reduced RIB from before the DIB, and ends with the entitlement | `test_the_workers_excess_skips_the_dib_months`; `test_a_rib_from_full_retirement_age_is_never_charged`; `test_a_reduced_rib_before_the_dib_is_charged`; `test_the_workers_excess_ends_with_the_entitlement` |

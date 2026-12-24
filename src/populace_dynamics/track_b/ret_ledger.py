@@ -30,7 +30,8 @@ family's maximum and G context.
 G's declared monthly own-benefit facts establish two-record entitlement;
 an optional annual declaration must agree with those facts, except that a
 deemed month can hold an own benefit that no context shows. Actual or
-estimated excess on two records remains refused (RS 02501.145-.150).
+estimated excess on two records remains refused, because this module doesn't
+charge two records together (RS 02501.145-.150).
 Supplied G cohorts constrain the RET FRA declaration to the whole possible
 attainment-month interval, for the NH and every auxiliary. The old-age FRA
 governs all roles, including survivors (Act 203(f)(9); RS 02501.021B.3).
@@ -294,9 +295,10 @@ class RETBeneficiary:
     A G context leaves a person out of a deemed month, so nothing is derived
     from one. The caller must declare an own entitlement held then as
     ``True``, which stands even if the contexts for the person's other months
-    show none. Left ``None``, RET charges own excess as if there were no
-    second record: $100 against a June benefit of $250 pays $150, where the
-    two records need coordinated charging.
+    show none. Left ``None``, with no context that shows an own benefit, RET
+    charges own excess as if there were no second record. In a month with an
+    own RIB as well, SSA charges the two together, plus any other benefit
+    paid on the person's own record (RS 02501.145.A, B.1).
     ``own_work_exempt_months`` must stay empty: Act 203(f)(1)(C) reaches
     only a child under a disability that month or three months before
     (202(s)(3)), and (D)'s widow(er) entitled before 60 is a disabled
@@ -1627,9 +1629,10 @@ def apply_ret_year(
                 RETConfigurationUnsupported,
                 UnsupportedReason.PARENT_WITHOUT_LISTED_CHILD,
                 "A mother's or father's benefit needs the worker's entitled "
-                f"child, and month {alone[0]} lists none. List the child. A "
-                "zero rate counts where no G context is supplied; in a G "
-                "context, declare the child's other record too",
+                f"child, and month {alone[0]} lists none. List the child. If "
+                "another record pays the child, a zero rate counts where no "
+                "G context is supplied. A G context must declare that record, "
+                "and the child's original rate must match G's",
                 beneficiary_id=b.beneficiary_id,
             )
     for b in record.beneficiaries:
@@ -1694,7 +1697,7 @@ def apply_ret_year(
             raise _computed(
                 RETConfigurationUnsupported,
                 UnsupportedReason.TWO_RECORD_EARNINGS,
-                "RS .145-.150 need coordinated records",
+                "R2 doesn't charge two records together (RS 02501.145-.150)",
                 beneficiary_id=key,
             )
         facts[key] = (

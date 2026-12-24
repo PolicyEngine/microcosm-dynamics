@@ -1,7 +1,7 @@
 """Who must be entitled, listed or in the family on an invented RET record.
 
-Every amount comes from the statute's shares or from arithmetic shown beside
-it. The usual family has a $1,000 PIA and a $1,500 family maximum, which
+Every expected amount comes from the statute's shares or from arithmetic shown
+beside it. The usual family has a $1,000 PIA and a $1,500 family maximum, which
 leaves $500 a month for auxiliaries of a living worker (Act 203(a)(1)). One
 $500 child fits. Two people at $500 each don't, and get $250 each.
 """
@@ -158,12 +158,15 @@ def test_a_living_workers_family_stops_with_the_workers_entitlement(
     assert paid(result, "child") == [500] * 3 + [0] * 9
 
 
-def test_a_gap_in_the_workers_entitlement_is_a_gap_for_the_family():
-    worker_ = nh(MONTHS - {7})
-    with pytest.raises(g.InvalidFamilyInput, match="child in month 7 without"):
+@pytest.mark.parametrize("gap", [1, 7, 12])
+def test_a_gap_in_the_workers_entitlement_is_a_gap_for_the_family(gap):
+    worker_ = nh(MONTHS - {gap})
+    with pytest.raises(
+        g.InvalidFamilyInput, match=f"child in month {gap} without"
+    ):
         record(worker_, child())
-    result = r.apply_ret_year(record(worker_, child(months=MONTHS - {7})))
-    assert paid(result, "child") == [500] * 6 + [0] + [500] * 5
+    result = r.apply_ret_year(record(worker_, child(months=MONTHS - {gap})))
+    assert paid(result, "child") == [500 * (m != gap) for m in range(1, 13)]
 
 
 @pytest.mark.parametrize("benefit", [T.SPOUSE, T.CHILD, T.CDB])
@@ -503,12 +506,16 @@ def test_an_own_benefit_held_only_in_deemed_months():
     )
 
 
-def test_true_without_a_deemed_month_still_contradicts_the_contexts():
-    case = record(nh(), child(), family_months={1: context(CHILD_ROLE)})
-    worker_, listed = case.beneficiaries
+@pytest.mark.parametrize("others", [(), (deemed(),)])
+def test_true_without_a_deemed_month_still_contradicts_the_contexts(others):
+    """Somebody else's deemed months don't excuse the child's flag."""
+    case = record(
+        nh(), child(), *others, family_months={1: context(CHILD_ROLE)}
+    )
+    worker_, listed, *rest = case.beneficiaries
     listed = dataclasses.replace(listed, two_record_entitlement=True)
     with pytest.raises(g.InvalidFamilyInput, match="two-record entitlement"):
-        dataclasses.replace(case, beneficiaries=(worker_, listed))
+        dataclasses.replace(case, beneficiaries=(worker_, listed, *rest))
 
 
 def two_children(**kwargs):
@@ -641,6 +648,10 @@ def test_a_person_deemed_for_part_of_the_year():
     result = r.apply_ret_year(case(wages=4000))
     assert paid(result, "wife") == [0] * 6 + [250] * 6
     assert paid(result, "child") == [500] * 6 + [250] * 6
+    # The payments made before the year's final figures say the same.
+    june = result.for_beneficiary("child")[5]
+    assert (june.payment, june.provisional_payment) == (500, 500)
+    assert result.reconciliation["child"] == 0
 
 
 # A worker who moves from DIB to RIB.
@@ -771,6 +782,27 @@ def test_a_rib_from_full_retirement_age_is_never_charged():
     assert paid(result, "nh") == [1000] * 12
     assert paid(result, "child") == [500] * 12
     assert (worker(result).charged, worker(result).uncharged) == (0, 1000)
+
+
+def test_a_reduced_rib_before_the_dib_is_charged():
+    """A reduced RIB, then a DIB in July, then a RIB again in October.
+
+    The worker reaches full retirement age in October. The three monthly rates
+    are given, and RET doesn't check them without a G context. DIB months are
+    exempt, and the RIB months before them aren't (RS 02501.021B.5.a).
+    """
+    own = person(
+        "nh",
+        (T.RIB, range(1, 7), 1710, 1800),
+        (T.DIB, range(7, 10), 1740, 1800),
+        (T.RIB, range(10, 13), 1750, 1800),
+        fra_month=10,
+        earnings=earnings(68160),
+    )
+    result = r.apply_ret_year(record(own))
+    # 68,160 - 65,160 = 3,000, and a third of it is charged to January.
+    assert paid(result, "nh") == ([710] + [1710] * 5 + [1740] * 3 + [1750] * 3)
+    assert (worker(result).charged, worker(result).uncharged) == (1000, 0)
 
 
 def test_the_workers_excess_ends_with_the_entitlement():
