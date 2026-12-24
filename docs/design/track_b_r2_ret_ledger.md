@@ -466,22 +466,23 @@ a declared second entitlement. A context leaves a person out of a deemed
 month, so RET can't see an own benefit held then. The caller must declare it
 with `True`, which stands even if the contexts for that person's other months
 show no own benefit. `False` still can't contradict a context that shows one.
-Take a disabled woman married to the worker. To May she has her own DIB and a
-CDB on a third record, and both end in May. From June she and the worker's
-child each get $250 on this record. She has $100 of excess. With `True`, RET
-refuses the record. With the flag unset, and a June context that shows no own
-benefit, it pays her $150 and the child $350 in June, as if there were no
-second record. The refusal is RET's own limit, not the law's. To May her DIB
-and CDB protect her (404.435(a)(4)-(5)), and in June only this record pays her.
-So the law gives the same $150 and $350, unless June is a non-service month in
-a grace year (404.435(a)(7)), which the caller has to declare. A second record
-can change the amounts when a month has both a RIB on the person's own record
-and an auxiliary or survivor benefit on another. SSA then charges the excess to
-the two together, plus any other benefit paid on the person's own record (RS
-02501.145.A, B.1). An own benefit present in any supplied month establishes the
-annual exposure; a later cessation does not erase it. RET doesn't do the
-charging in RS 02501.145-.150, so it refuses own actual or estimated excess for
-the whole of such a year. For ledger inputs,
+Take a disabled woman married to the worker. To May she has her own DIB and
+a CDB on a third record, and both end in May. From June she and the worker's
+child each get $250 on this record: each has an original benefit of $500,
+and a $1,000 PIA with a $1,500 maximum leaves the two of them $500. She has
+$100 of excess. With `True`, RET refuses the record. With the flag unset,
+and a June context that shows no own benefit, it pays her $150 and the child
+$350 in June, as if there were no second record. The refusal is RET's own
+limit, not the law's. To May her DIB and CDB protect her
+(404.435(a)(4)-(5)), and in June only this record pays her. So the law gives
+the same $150 and $350, unless June is a non-service month in a grace year
+(404.435(a)(7)), which the caller has to declare. A second record can change
+the amounts when a month has both a RIB on the person's own record and an
+auxiliary or survivor benefit on another. RS 02501.145-.150 say how SSA
+charges those months. An own benefit present in any supplied month
+establishes the annual exposure; a later cessation does not erase it. RET
+doesn't do the charging in RS 02501.145-.150, so it refuses own actual or
+estimated excess for the whole of such a year. For ledger inputs,
 `fra_month=None` means FRA after the year, `0` means FRA before the year,
 and `1` through `12` identifies the attainment month. Survivors use the
 RIB FRA, even when their survivor-benefit FRA is earlier (RS
@@ -860,7 +861,7 @@ not a reconstruction of monetary RET under pre-1978 law.
 | Separate-household nondeductees | Final increases are paid; estimated increases wait unless in the worker's household | RS 02501.160; GN 02603.090 |
 | Binding readjustment, or a month where a child-in-care minimum can move, without monthly G facts | `FAMILY_CONTEXT_REQUIRED` / `deduction_readjustment_requires_family_context` | Reduced rates do not identify original age and dual-entitlement facts |
 | NH reservation combined with auxiliary age reduction | G `deduction_age_work_interaction` | GN 02603.050C/D reserves both amounts; current captures do not settle the interacting reduced-rate derivation |
-| Two-record entitlement with actual or estimated excess | `TWO_RECORD_EARNINGS` / `excess_earnings_on_two_records` | RS 02501.145-.150 charge the records together in a month with both a RIB and an auxiliary or survivor benefit. RET doesn't, and refuses the whole year |
+| Two-record entitlement with actual or estimated excess | `TWO_RECORD_EARNINGS` / `excess_earnings_on_two_records` | RET doesn't charge two records together (RS 02501.145-.150), so it refuses the whole year |
 | Noncovered foreign work | `FOREIGN_WORK` / `noncovered_foreign_work` | Act 203(c); 20 CFR 404.417-.418 |
 | Refusal of vocational rehabilitation | `VOCATIONAL_REHABILITATION` / `vocational_rehabilitation_refusal` | RS 02501.130 |
 | Another deduction event on the record | `OTHER_DEDUCTION` / `other_deduction_event` | Act 203(c)/(d); RS 02501.130; GN 02603.040 |
