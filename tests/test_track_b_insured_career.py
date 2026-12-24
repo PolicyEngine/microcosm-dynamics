@@ -780,10 +780,14 @@ def test_an_unknown_year_keeps_an_answer_or_refuses_it(drawn):
     rng = random.Random(2)
     refused = 0
     for person, month, rows, _, before in drawn:
-        paid = [r.year for r in rows if r.wages and r.year <= month.year]
-        if not paid:
-            continue
-        gone = rng.choice(paid)
+        # With pay or without. The rule has a refusal of its own for 1950 and
+        # before, where no year here has pay.
+        known = [
+            r.year
+            for r in rows
+            if r.origin is REPORTED and 1951 <= r.year <= month.year
+        ]
+        gone = rng.choice(known)
         changed = [_unknown(gone) if r.year == gone else r for r in rows]
         after = _status(person, changed, month, quarter_amounts=AMOUNTS)
         for test, outcome in before.outcomes.items():
