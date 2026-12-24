@@ -157,9 +157,11 @@ def zero_years(
 ) -> tuple[CareerYear, ...]:
     """FILLED rows of 0 from ``first`` to ``last``, under a named convention.
 
-    Nothing in this module calls it: no gap is zero by default.
+    Nothing in this module calls it: no gap is zero by default. Somebody whose
+    rows start at birth has no year before them: ``last`` is then the year
+    before ``first``, and there are no rows.
     """
-    if last < first:
+    if last < first - 1:
         raise ValueError(f"the last year, {last}, is before {first}")
     return tuple(
         CareerYear(year, YearOrigin.FILLED, 0, 0, note=convention_id)

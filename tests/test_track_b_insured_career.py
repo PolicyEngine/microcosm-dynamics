@@ -390,6 +390,12 @@ def test_a_year_that_stays_unknown_keeps_its_rows_origin():
     assert coverage.origins[2020] is YearOrigin.PROJECTED
 
 
+def test_zero_years_before_entry():
+    assert [r.year for r in zero_years(2000, 2000, "z")] == [2000]
+    # A newborn, or anybody whose rows start at birth, has none to fill.
+    assert zero_years(2000, 1999, "z") == ()
+
+
 def test_zero_rows_in_each_period():
     coverage = coverage_years(
         _person(date(1970, 2, 2)), _career(1970, 2030), date(2030, 1, 1)
@@ -555,7 +561,7 @@ def test_bad_rows():
     with pytest.raises(ValueError):
         _row(2000, note="a convention that nothing would read")
     with pytest.raises(ValueError):
-        zero_years(2001, 2000, "zero")
+        zero_years(2001, 1999, "zero")
     for year in (True, 2000.0, "2000"):
         with pytest.raises(TypeError):
             _row(year)
