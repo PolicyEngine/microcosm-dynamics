@@ -799,6 +799,35 @@ def test_origin_holds_the_files_record_of_the_unborn(ten, column, value):
         check_reproduction(ten, replace(start, origin=origin))
 
 
+def test_equal_values_in_other_column_types_are_reproduced(ten):
+    start = _start(ten, younger=1.0)
+    other = replace(
+        start,
+        roster=start.roster.convert_dtypes(),
+        origin=start.origin.convert_dtypes(),
+    )
+    assert other.origin["attained_age"].dtype == pd.Int64Dtype()
+    assert_frame_equal(
+        check_reproduction(ten, other), check_reproduction(ten, start)
+    )
+
+
+@pytest.mark.parametrize(
+    ("side", "column"),
+    [
+        *(("origin", name) for name in ("household", "weight", "person_id")),
+        *(("origin", name) for name in ("attained_age", "interview_age")),
+        *(("roster", name) for name in ("person_id", "weight", "sex")),
+    ],
+)
+def test_a_missing_cell_is_not_reproduced(ten, side, column):
+    start = _start(ten)
+    frame = getattr(start, side).astype({column: object})
+    frame.loc[1, column] = pd.NA
+    with pytest.raises(StartNotReproduced):
+        check_reproduction(ten, replace(start, **{side: frame}))
+
+
 def test_a_lost_or_doubled_person_is_not_reproduced(ten):
     start = _start(ten)
     roster = start.roster

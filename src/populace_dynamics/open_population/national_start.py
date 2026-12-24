@@ -181,6 +181,14 @@ def build_national_start(
     return NationalStart(START_YEAR, roster, origin, rule, int(seed))
 
 
+def _differ(ours: pd.Series, theirs: pd.Series) -> np.ndarray:
+    """Mark the rows whose values differ. A missing value always does."""
+    known = ours.notna().to_numpy(dtype=bool)
+    differ = ~known
+    differ[known] = ours.to_numpy()[known] != theirs.to_numpy()[known]
+    return differ
+
+
 def _check_people(persons: pd.DataFrame, start: NationalStart) -> None:
     """Match origin with the file's records and the roster's people."""
     origin = start.origin
@@ -193,21 +201,22 @@ def _check_people(persons: pd.DataFrame, start: NationalStart) -> None:
         ("interview_age", "age"),
         ("relationship", "relationship"),
     ):
-        differ = origin[ours].to_numpy() != persons[theirs].to_numpy()
+        differ = _differ(origin[ours], persons[theirs])
         if differ.any():
             raise StartNotReproduced(
                 f"origin's {ours} differs from the file in "
                 f"{int(differ.sum())} rows"
             )
-    unborn = origin["attained_age"].eq(_UNBORN)
-    if not origin["person_id"].isna().equals(unborn):
+    attained = origin["attained_age"]
+    unborn = attained.eq(_UNBORN).to_numpy(dtype=bool, na_value=False)
+    if (origin["person_id"].isna().to_numpy() != unborn).any():
         raise StartNotReproduced(
             "origin must lack a person_id exactly for the unborn"
         )
-    if (
-        origin.loc[~unborn, "person_id"].tolist()
-        != start.roster["person_id"].tolist()
-    ):
+    if attained.isna().any():
+        raise StartNotReproduced("origin lacks an attained_age")
+    ids, listed = start.roster["person_id"], origin.loc[~unborn, "person_id"]
+    if len(ids) != len(listed) or _differ(ids, listed).any():
         raise StartNotReproduced("origin and roster hold other people")
 
 
@@ -270,7 +279,9 @@ def check_reproduction(acs: AcsYear, start: NationalStart) -> pd.DataFrame:
     _check_people(persons, start)
     aside = start.origin["person_id"].isna().to_numpy(dtype=bool)
     file_weight = persons["person_weight"].to_numpy()
-    roster_weight = start.roster["weight"].to_numpy()
+    roster_weight = start.roster["weight"].to_numpy(
+        dtype=np.float64, na_value=np.nan
+    )
     rows = []
     for margin, in_file, on_roster in _margins(persons, start):
         filed, held = (
