@@ -24,6 +24,7 @@ from populace_dynamics.estimates import cola_age_profile as profile
 from populace_dynamics.estimates import group_breakdown as gb
 from populace_dynamics.estimates import lifetime_measures as lm
 from populace_dynamics.estimates import uniform_cut_tabulation as ut
+from populace_dynamics.estimates.career import CareerProvenance
 from populace_dynamics.fra68_track import reform
 from populace_dynamics.fra68_track.runner import _tabulation_config
 from populace_dynamics.group_breakdowns import common, uniform_cut
@@ -671,16 +672,24 @@ def people(replay, inputs, *, config=None, raw_inputs=None, params=None):
     )
     pool = cohort.persons[["person_id", "birth_year", "weight"]].copy()
     pool["birth_cohort"] = lm.ten_year_birth_cohort(pool.birth_year)
-    careers = pd.DataFrame(
-        [
-            (pid, y, v)
+    raw = raw_inputs[row.anchor_wave]
+    # The cohort's careers hold zero for a year without an answer. The builder
+    # that made them also says which years those are.
+    careers = psid2010._careers(
+        pool.copy(), raw.observed_earnings, cohort.start_year
+    )
+    _require(
+        careers.set_index(["person_id", "year"]).earnings.to_dict()
+        == {
+            (pid, y): v
             for pid, career in cohort.careers.items()
             for y, v in career.items()
             if y <= cohort.start_year
-        ],
-        columns=["person_id", "year", "earnings"],
+        },
+        "careers differ from the cohort's",
     )
-    history = raw_inputs[row.anchor_wave].marriage_history
+    careers = careers[careers.provenance != CareerProvenance.UNKNOWN.value]
+    history = raw.marriage_history
     frame = replay.benefit_rows[name].reset_index(drop=True).copy()
     frame["age"] = config.reference_year - frame.birth_year
     opening = pool.set_index("person_id").loc[frame.person_id]
@@ -1483,16 +1492,36 @@ def public_document(results, marks, register, *, registration=None):
         document["earnings"] = (
             "Lowest fifth first. Covered ages use own records at ages 22–62. "
             "A missing marriage history always excludes shared earnings. "
-            "Case shares overlap. Missing wage index reflects first refusal."
+            "Case shares overlap. Missing wage index reflects first refusal. "
+            "Pay for 1993 and later years leaves out what people earn from "
+            "their own unincorporated business or farm. After a person's last "
+            "report on marriages, we take their last known marital status as "
+            "lasting."
         )
+        if test in PROJECTIONS:
+            document["earnings"] += (
+                " A record starts no earlier than 1968 and age 22. A year is "
+                "on it if our survey data give the person's pay for that year, "
+                "even if that's zero. From 1997 on, the survey skips every "
+                "other year. A skipped year gets the average of the pay in the "
+                "year before and the year after it, or the pay of the one that "
+                "we have. No other year is on record, so the main option "
+                "leaves it out and doesn't take it for zero pay. A spouse's "
+                "record works the same way."
+            )
         printed = {b["option"] for t in tables.values() for b in t["groups"]}
         if ALL in printed:
+            gaps = (
+                "or above it if a filled-in year is too high"
+                if test in PROJECTIONS
+                else "but never above it"
+            )
             document["earnings"] += (
                 " All ages: the average is over all 41 years from age 22 to 62. "
                 "A year that the person has no earnings record for counts as "
                 "zero. The spouse's pay in that year counts as zero too, even "
                 "if the spouse's own record has some. So a person with gaps "
-                "can come out below their true average, but never above it. "
+                f"can come out below their true average, {gaps}. "
                 "The people are the same as in the main option."
             )
             if test in PROJECTIONS:
