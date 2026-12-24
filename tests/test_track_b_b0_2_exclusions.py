@@ -10,6 +10,8 @@ every build, whatever inventories the build names.
 The record listed two files before they existed: the counts the frozen
 protocol writes, committed after its one run on 2026-10-29, and B0.2's
 exposure inventory, committed with its dispositions in December 2026.
+The counts and their report left the main branch on 2026-12-24, until the
+corrected script has run. Both stay listed, since older commits hold them.
 Every B0.2 file must be listed, so a new one cannot reach master unlisted:
 a file named as B0.2's, or any file in a folder so named, such as the
 evidence folder (review round 4 found its files left in review roots).
@@ -60,6 +62,11 @@ B0_2_FILES = {
     "scripts/track_b_b0_2_counts.py",
     "tests/test_track_b_b0_2_counts.py",
 }
+#: Off the main branch since 2026-12-24, until the corrected script has run.
+WITHDRAWN = {
+    "docs/design/track_b_b0_2_counts.json",
+    "docs/design/track_b_b0_2_counts_report.txt",
+}
 #: Name B0.2's files without holding any of their content.
 NOT_EXCLUDED = {RECORD_PATH, "tests/test_track_b_b0_2_exclusions.py"}
 #: Files outside B0.2 that share a basename with one of its files. They
@@ -106,9 +113,7 @@ def test_every_b0_2_file_in_the_repository_is_listed():
         check=True,
     ).stdout.decode()
     named = {path for path in tracked.split("\0") if b0_2_named(path)}
-    assert named - NOT_EXCLUDED <= B0_2_FILES
-    for relative in B0_2_FILES:
-        assert relative in named, relative
+    assert named - NOT_EXCLUDED == B0_2_FILES - WITHDRAWN
 
 
 def test_the_name_rule_catches_b0_2s_files_only():
