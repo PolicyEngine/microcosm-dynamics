@@ -164,6 +164,27 @@ def test_nine_children_use_the_last_column(table):
 
 
 @pytest.mark.parametrize(
+    ("size", "matrix", "weighted"),
+    [
+        (3, 17959, 18284),
+        (4, 23681, 23492),
+        (5, 28558, 27827),
+        (6, 32847, 31471),
+        (7, 37795, 35743),
+        (8, 42271, 39688),
+        (9, 50849, 47297),
+        (10, 50849, 47297),
+    ],
+)
+def test_each_size_has_its_own_line(table, size, matrix, weighted):
+    # Census, 2012: no children, and the weighted average.
+    people = family(size)
+    for rule, line in (("matrix", matrix), (WEIGHTED, weighted)):
+        result = judge(people, table, rule=rule)
+        assert result["threshold"].tolist() == [line] * size
+
+
+@pytest.mark.parametrize(
     ("age", "one", "two"), [(64, 11945, 15374), (65, 11011, 13878)]
 )
 def test_householder_age_picks_the_row(table, age, one, two):
