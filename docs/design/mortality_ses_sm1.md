@@ -323,7 +323,7 @@ labeled "calibrated, not validated". SM1 supplies none of those inputs.
 
 SM3 owes the authorized, prospectively registered mortality-gradient gate,
 prediction-boundary attributes, death alignment, power checks, simultaneous
-bounds and the S0.1 exposure audit. An inconclusive dimension admits nothing.
+bounds and its own exposure audit. An inconclusive dimension admits nothing.
 Before any Track B projection uses SM mortality, SM3 must pass and the
 section 7.1 change-admission protocol must be frozen. Affected mortality,
 marital, DI, joint-payment, recipient-denominator, survivor-pathway and timing

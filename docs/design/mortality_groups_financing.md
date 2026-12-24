@@ -18,6 +18,27 @@ ruling that Chapter 1 liability is measured before refundable credits,
 with the difference from F1's pin that the ruling creates. It changes
 no estimate.*
 
+**Note of 24 December 2026: what replaces S0.1.** The audit that S0.1
+produced is no longer on the main branch; the repository's history keeps
+it. It quotes results beside its rules, so whoever designed a test from it
+would have seen numbers that the test is about. Two things replace it:
+
+- **A list of public sources**, `docs/design/mortality_group_sources.md`.
+  It quotes no result. It gives the study number and the ages that
+  section 4.2 left to S0.1.
+- **Each later design**, which states its own rules with their reasons.
+  Where this plan leaves something to S0.1 (or to S0, for the same
+  milestones), SM3's tolerance included, the milestone's own design now
+  settles it. A gate still needs its frozen record (section 5.2) and a
+  blinded review of feasibility and power before it registers. S0.1's
+  rule on PSID counts (section 4.3) binds each of these designs.
+
+The milestone tables, their days and their order stay as approved, and so
+do section 5.3's limits. S0.2 stays as planned. SM3 still needs Max's
+ruling (section 10, question 7). Sections 4.3, 5.4 and 8 change only where
+a rule depended on S0.1; section 4.3 now states the limits for hiding
+small PSID cells itself.
+
 - **Status.** Approved. This document sets milestones, gates and prices
   for one lane of the DYNASIM-parity plan. Max authorized the lane on
   21 October 2026 (decision d1802) and approved this design, with its
@@ -519,17 +540,20 @@ fixes it before any registration.
   Registration 18's one shot on R0's cohort, and GR3's runs on the four
   tests' existing populations.
 - SM3 needs its own authorization and registration. It runs once, on
-  staged files whose digest S0.1 pins.
+  staged files whose digest its frozen record pins.
 - S0.1 works from published inputs and invented-data power calculations.
   Any actual PSID structural count or power summary it needs requires a
   separately authorized, registered step first.
 - ED1 fits on public CPS microdata, not the PSID, so it needs no real-PSID
   step.
-- Every published PSID cell carries its unweighted count. A cell below the
-  suppression threshold that S0.1 freezes (at least SSA's disclosure
-  minimum, which the post hoc group design already flags) is suppressed in
-  every file that reaches GitHub, together with any cell from which it
-  could be recovered by subtraction.
+- Every published PSID cell carries its unweighted count. A cell is below
+  the suppression threshold if its row rests on fewer than 100 people in
+  the unweighted sample, or its share on 1 to 9 people. Both limits are
+  SSA's disclosure minimum (`docs/design/mortality_group_sources.md`,
+  section 6), which the post hoc group design already flags. A gate's
+  record may set a stricter threshold, never a looser one. A cell below
+  the threshold is suppressed in every file that reaches GitHub, together
+  with any cell from which it could be recovered by subtraction.
 
 ## 5. Admission criteria and registration discipline
 
@@ -641,7 +665,7 @@ mortality-improvement row.
   with an unclassified attribute enter the overall ratio and no group cell.
   Under `WEAK_POWER_OR_VACUITY` a dimension is reported, not gated. Its
   group attributes come only from reports available at its registered
-  prediction boundary (section 5.2); if S0.1 cannot build them that way,
+  prediction boundary (section 5.2); if they cannot be built that way,
   SM3 is registered as a retrospective conditional analysis instead.
 - **ED1.** Draws use a component tag under an existing module stream, as
   the DI component does, and enter the loop by composition inside an
@@ -916,11 +940,11 @@ pass.
 
 ### Kill criteria
 
-- **SM.** If S0.1 finds no source pair that supports a held-out gradient
-  test at 0.90 power on any dimension, SM3 is not registered, and the
-  mortality-differences row stays *Built, ungated*, labeled calibrated, not
-  validated. Two failed, independently justified SM3 successors pause the
-  mechanism, as Track B's attempt ledger would.
+- **SM.** If SM3's design finds no source pair that supports a held-out
+  gradient test at 0.90 power on any dimension, SM3 is not registered,
+  and the mortality-differences row stays *Built, ungated*, labeled
+  calibrated, not validated. Two failed, independently justified SM3
+  successors pause the mechanism, as Track B's attempt ledger would.
 - **ED.** If the Microcosm frame still lacks education when ED2 would run,
   ED2 waits; it never runs on imputed starting education without its own
   registration.
