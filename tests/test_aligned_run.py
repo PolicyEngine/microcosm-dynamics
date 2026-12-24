@@ -524,6 +524,28 @@ def test_a_stateful_step_shared_by_both_runs_is_refused(targeted):
     _aligned(lambda: inputs(_Alternating), 2026, *targets)
 
 
+def test_another_cause_before_the_first_target_is_refused():
+    """Person 1 dies in one run and departs in the other: equal slices."""
+    calls = []
+
+    def inputs():
+        calls.append(None)
+        dies = len(calls) == 1
+
+        def mortality(frame, context, rng):
+            gone = frame["person_id"].eq(1) & dies
+            return frame.loc[~gone].copy()
+
+        return RunInputs(
+            initial_slice=_roster([1, 2, 4]),
+            modules=_modules(mortality=mortality),
+            emigration_hazard=Hazard({1: 1.0}),
+        )
+
+    with pytest.raises(ReplayInputsDiffer):
+        _aligned(inputs, 2027, ("emigration", 2027, "all", 0.0))
+
+
 @pytest.mark.parametrize("part", ["opening", "entrants", "reserved"])
 def test_inputs_must_repeat(part):
     calls = []
