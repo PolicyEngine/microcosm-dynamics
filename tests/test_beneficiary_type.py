@@ -617,10 +617,11 @@ def test_an_own_benefit_that_no_record_declares_stops_the_call():
     state = _retired(2000, 3500)
     outcome = _outcome({"al": g.HouseholdRecord("Al", state, (bea,))})
     bare = g.Beneficiary("Bea", g.Role.SPOUSE)
-    with pytest.raises(BeneficiaryTypeError, match="own benefit"):
+    with pytest.raises(BeneficiaryTypeError, match="own benefit") as caught:
         _types(
             {"al": g.HouseholdRecord("Al", state, (bare,))}, outcome=outcome
         )
+    assert "Bea" not in str(caught.value)
 
 
 def test_one_worker_on_two_records_stops_the_call():
@@ -628,8 +629,18 @@ def test_one_worker_on_two_records_stops_the_call():
     records = _al_and_bea()
     outcome = _outcome(records)
     records["bea"] = g.HouseholdRecord("Al", records["bea"].state)
-    with pytest.raises(BeneficiaryTypeError, match="two records"):
+    with pytest.raises(BeneficiaryTypeError, match="two records") as caught:
         _types(records, outcome=outcome)
+    assert "Al" not in str(caught.value)
+
+
+def test_one_person_with_two_birth_years_stops_the_call():
+    records = _al_and_bea()
+    outcome = _outcome(records)
+    records["bea"] = g.HouseholdRecord("Bea", _retired(600, 900, 1950))
+    with pytest.raises(BeneficiaryTypeError, match="birth years") as caught:
+        _types(records, outcome=outcome)
+    assert "Bea" not in str(caught.value)
 
 
 def test_only_household_outcomes_are_read():
