@@ -429,7 +429,11 @@ def test_only_household_outcomes_are_read():
         "invented",
         1,
         lambda: g.family_benefits(
-            records["bea"].state, (), payment_month=JUNE, params=PARAMS
+            records["bea"].state,
+            (),
+            payment_month=JUNE,
+            params=PARAMS,
+            standalone=True,
         ),
     )
     for bad in (None, "refused", _outcome(records).benefits, family):
@@ -501,7 +505,7 @@ def _living_member(rng, name, role, records):
             fields |= {"own_benefit_first": True}
         if rng.random() < 0.6:
             state = (_retired if kind is OLD_AGE else _disabled)(
-                own.pia, own.pia * F(3, 2), born
+                own.pia, own.pia * 2, born
             )
             records[f"own {name}"] = g.HouseholdRecord(name, state)
     return g.Beneficiary(name, role, **fields)
@@ -675,24 +679,16 @@ def test_codes_agree_with_the_older_mapping(drawn):
         "spouse": {"base": 400.0},
     }
     compared = set()
-    for records, outcome, types in [
-        (records, outcome, _types(records)),
-        *drawn,
-    ]:
-        if not outcome.supported:
+    cases = [(records, outcome, _types(records)), *drawn]
+    for held, result, types in cases:
+        if not result.supported:
             continue
-        for name, components in _components(records, outcome).items():
+        for name, components in _components(held, result).items():
             if types[name].status == "refused":
                 continue
             assert benefit_type(components) == types[name].mint8_code
             compared.add(types[name].mint8_code)
-    assert compared == {
-        "retired_worker_only",
-        "disabled_worker_only",
-        "spousal",
-        "widower",
-        None,
-    } or compared == {
+    assert compared - {None} == {
         "retired_worker_only",
         "disabled_worker_only",
         "spousal",
