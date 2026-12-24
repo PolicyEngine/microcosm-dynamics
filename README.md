@@ -1,236 +1,46 @@
-# Microcosm dynamics
+# Microcosm Dynamics
 
-> **Design paper:** a citable distillation of this book is published at
-> https://microcosm.institute/papers/dynamics (web and PDF).
+The nonprofit PolicyEngine builds Microcosm Dynamics, an open-source dynamic microsimulation model of the United States, centered on Social Security. Each year, people in the full model can work, marry, have children, become disabled, claim benefits or die, and the model applies Social Security's rules to each life. Researchers use such models for questions one year's data can't answer, like which retirees a benefit cut affects decades from now.
 
-This repository contains the design and validation program for
-**Microcosm**'s longitudinal **Dynamics** layer (repo renamed from populace-dynamics 2026-08-07; the Python package remains `populace_dynamics` pending the registered design-binding repin — see the rename issue) — an open, scored
-extension of PolicyEngine's country-agnostic microdata stack. Its
-first validation domain is U.S. Social Security, chosen because it
-forces lifetime earnings, family structure, disability, and claiming
-dynamics to be right. The goal is not to imitate government models
-superficially; it is to build public, inspectable infrastructure that
-answers serious policy questions with transparent methods and a
-published scoring record, in any country PolicyEngine models.
+## What it can do today
 
-## Why This Project Exists
+We draw the model's people from the Panel Study of Income Dynamics (PSID), a University of Michigan survey that has followed American families since 1968. The model can project people born in 1980 or earlier from 2010 to 2030 and report how a reform changes average benefits by age group. These projections use the Social Security Trustees' 2008 assumptions and only part of the model: after 2010, nobody earns, marries, divorces or has children, and no immigrants arrive. In our main results nobody claims earlier or later because of a reform, and we don't check whether people worked long enough to qualify.
 
-Social Security policy analysis is dominated by models that are either
-internal to government or available only through contracts and
-specialized relationships. That creates three problems:
+The model can also apply a reform to incomes people reported to the survey, to show how poverty changes at age 67 or who receives a new minimum benefit. The reforms we've run include a smaller cost-of-living adjustment and a full retirement age rising to 68, both from 2010, and a 13 percent benefit cut and a minimum benefit, both from 2004.
 
-1. Researchers and advocates cannot independently reproduce major
-   policy estimates.
-2. Small organizations are effectively priced out of serious dynamic
-   modeling.
-3. Public debate defaults to summaries of model output instead of open
-   inspection of assumptions, errors, and tradeoffs.
+The model can't yet estimate a national cost, Social Security's 75-year balance or the year its trust funds run out. We built it to start from Microcosm, PolicyEngine's national population dataset, but so far no projection does.
 
-PolicyEngine already solved the analogous cross-sectional problem:
-`populace`, built entirely from primary sources, replaced the earlier
-Enhanced CPS as the certified default U.S. microdata in policyengine.py
-after beating it on held-out accuracy. The next step is
-to make that population longitudinal. Social Security is the first
-serious proving ground because it forces the project to get lifetime
-earnings, family structure, disability, and claiming dynamics right.
+## How we test it
 
-## Project Principles
+We test the model one component at a time, and our results for the four reforms above, projections included, use no component that has passed. Before we score a component, we register in public which statistics we'll compare and how close counts as a pass. We score each registered version once, against outside sources or data we didn't fit it to, and publish every result. We call these tests gates, keep the terms in [`gates.yaml`](gates.yaml) and post registrations and results on [issue #42](https://github.com/PolicyEngine/microcosm-dynamics/issues/42).
 
-- Public-data first: the full pipeline should be reproducible from
-  public or broadly accessible sources.
-- Validation before ambition: the project earns credibility only by
-  passing explicit validation gates, not by promising everything up
-  front. A gate is a test on held-out or external data that we
-  register publicly before we run it, with its pass rule fixed in
-  advance. A component that faces a gate enters the model only after
-  it passes; mortality, claiming, disability-insurance entitlement and
-  immigrant entrants run without a gate so far. The term comes from the quality gates that code must clear before it
-  ships and from the go/no-go decisions of clinical trials.
-- Platform first, application second: the core population work belongs
-  in `populace`; this repository is the first domain application and
-  validation layer on top of it.
-- Social Security first: the first application is Social Security, not a
-  universal lifecycle simulator.
-- Platform thinking: the architecture should preserve a path to
-  adjacent domains such as SSI interactions, retirement adequacy, and
-  eventually long-term care — and, because `populace`'s kernel is
-  country-agnostic, to other countries' pension and benefit systems.
-- Honest scope: this project is a serious research and infrastructure
-  effort, not an 18-month substitute for SSA or CBO.
+Our model of work-limiting disability passed on the first try, and our model of household composition passed after earlier versions failed. Our models of earnings histories, marriage and births, and the full engine, which runs every yearly step, passed only after we changed the terms in public. For earnings histories, the version that passed had failed under the old terms. The engine passed against the PSID's records of marriages, disability and earnings for 2015 to 2019, which we had seen when we chose parts of its design and of the gate. Its earnings model failed a second gate, for 2010 to 2014. We have no gate for deaths, claiming ages or disability insurance awards. So we can't say yet that the model reproduces older people's work, benefits and widowhood. In most gates we score against the PSID, so we don't yet know how far the survey differs from the population.
 
-## Decisions Already Made
+We've published four registered comparisons with DYNASIM3, the previous generation of the Urban Institute's model, one for each reform above. Three rely on our rules for filling gaps in recorded careers, which failed their gate. We can't tell which model comes closer to the truth, so we report each difference without grading it, in our [paper](https://microcosm.institute/dynamics/paper) and [scorecard](https://microcosm.institute/dynamics/scorecard).
 
-- **Base population platform**: `populace` is the population dataset
-  and synthesis platform — built from primary sources and now the
-  certified default U.S. microdata in policyengine.py.
-- **Initial focus**: extend `populace` longitudinally just far enough
-  to support lifetime earnings, family structure, disability, claiming,
-  and benefit calculation for Social Security reform analysis.
-- **Validation standard**: success requires matching baseline Social
-  Security distributions and projections closely enough to support
-  exploratory policy analysis, while also validating the underlying
-  longitudinal population asset itself.
-- **Development model**: a stage-gated plan with go/no-go checkpoints
-  after each major methodological hurdle.
+We also ran 10,800 made-up families through our benefit rules and the Social Security Administration's calculator, and [published](https://github.com/PolicyEngine/microcosm-dynamics-measurements) the rules behind the differences, an example of each and the cases we can't explain.
 
-## What Success Looks Like
+## Run it on your computer
 
-**Proof of concept**
-- A documented proof of concept extends `populace` from a public
-  cross-sectional population into a credible longitudinal population
-  asset.
-- The model matches key baseline distributions closely enough to justify
-  continuation.
-- The repository contains a published validation report, not just a
-  methods narrative.
-
-**Validated Social Security layer**
-- A validated longitudinal `populace` can feed Social Security benefit
-  calculations.
-- Family, disability, and claiming logic are implemented well enough to
-  replicate published baseline distributions and selected reform
-  analyses.
-- External reviewers can inspect the full pipeline and reproduce core
-  results.
-
-**Public product**
-- A public API and web interface expose the model for exploratory
-  policy analysis.
-- The model supports a core set of reform packages, cohort analysis,
-  and distributional outputs.
-- The documentation clearly distinguishes what is production-ready,
-  what is experimental, and what remains out of scope.
-
-## Documentation Map
-
-The main planning documents are a Quarto book in [`docs/`](docs/):
-
-- [standing benchmark wall](benchmarks/wall.md):
-  append-only cross-model validation progress tracker
-- [index.md](docs/index.md):
-  executive summary, scope, and core project decisions
-- [funder-summary.md](docs/funder-summary.md):
-  short funder-facing synthesis of the investment case
-- [domains-of-validity.md](docs/domains-of-validity.md):
-  what the model will and will not claim, and why
-- [policy-applications.md](docs/policy-applications.md):
-  the concrete policy questions and user needs the model should serve
-- [existing-models.md](docs/existing-models.md):
-  comparison to DynaSim, MINT, CBOLT, and other models
-- [benchmark-model-component-matrix.md](docs/benchmark-model-component-matrix.md):
-  component-by-component benchmark comparison
-- [data-sources.md](docs/data-sources.md):
-  survey, administrative, and policy-rule data inputs
-- [methodology.md](docs/methodology.md):
-  synthetic-panel construction and modeling approach
-- [operationalizing-longitudinal-construction.md](docs/operationalizing-longitudinal-construction.md):
-  concrete design for lifetime earnings and longitudinal state construction
-- [technical-specifications.md](docs/technical-specifications.md):
-  state variables, transitions, and extensions
-- [calibration-targets.md](docs/calibration-targets.md):
-  targets, validation strategy, and tolerances
-- [scoring-and-resolution.md](docs/scoring-and-resolution.md):
-  resolving forecast cells, retrodiction protocol, and the merge-on-score contribution rule
-- [public-validation-inventory.md](docs/public-validation-inventory.md):
-  public benchmark sources for validation
-- [evaluation-and-model-selection.md](docs/evaluation-and-model-selection.md):
-  model-selection protocol and validation metrics
-- [operationalizing-disability-and-claiming.md](docs/operationalizing-disability-and-claiming.md):
-  SSDI pathways, claiming behavior, and timing logic
-- [operationalizing-family-and-auxiliary-benefits.md](docs/operationalizing-family-and-auxiliary-benefits.md):
-  family histories, spouse matching, and auxiliary-benefit logic
-- [operationalizing-mortality-and-projection-drift.md](docs/operationalizing-mortality-and-projection-drift.md):
-  mortality construction and projection drift controls
-- [infrastructure.md](docs/infrastructure.md):
-  how `populace`, PolicyEngine, and supporting libraries fit together
-- [team.md](docs/team.md):
-  leadership, staffing needs, and review structure
-- [roadmap.md](docs/roadmap.md):
-  stage-gated work plan and validation gates
-- [risks-and-stage-gates.md](docs/risks-and-stage-gates.md):
-  principal risks, stop/go criteria, and fallback deliverables
-- [literature-review.md](docs/literature-review.md):
-  academic foundations and model-design context
-- [appendix-dynasim.md](docs/appendix-dynasim.md):
-  source-heavy public dossier on what is and is not knowable about
-  DYNASIM
-- [appendix-colorado-ltc-rules-packet.md](docs/appendix-colorado-ltc-rules-packet.md):
-  first-pass source packet for a possible Colorado long-term-care pilot
-
-## Current Status
-
-This repository is still a planning and documentation repository. There
-is no claim that a validated dynamic Social Security model exists yet.
-The immediate product is a stronger project plan for a longitudinal
-`populace` and a cleaner validation strategy for its first policy
-application.
-
-## Repository Structure
-
-```text
-social-security-model/
-├── docs/                  # Quarto planning documentation
-├── reviews/               # Reviewer feedback used to strengthen the plan
-├── README.md
-└── pyproject.toml
-```
-
-After implementation begins, the repository is expected to add code for
-Social Security-specific validation, rules integration, simulation,
-tests, and public-facing interfaces. The more generic population-layer
-work should live in `populace` or its related packages.
-
-## The harness (phase 0)
-
-Implementation starts with the scoring harness, before any transition
-model — the order the design paper specifies. `src/populace_dynamics/`
-carries:
-
-- `harness/metrics.py`, `harness/holdout.py`, `harness/views.py`:
-  the population-view harness, adapted from
-  [PolicyEngine/imputation-paper](https://github.com/PolicyEngine/imputation-paper)
-  (weighted energy distance, PRDC coverage, weighted C2ST, the
-  tail-sensitive block, person-paired holdout splits).
-- `harness/panel.py`: longitudinal views — `PanelView` projects
-  person-period records into trajectory windows so the geometry
-  blocks run on dynamics under one weight per trajectory, with a
-  person-disjoint noise-floor reference.
-- `harness/moments.py`: the held-out panel-moment battery (mobility
-  matrices, weighted change moments and autocorrelation,
-  age-earnings profiles, zero-spell structure, discrete-state
-  transition rates).
-- `data/psid.py`: fixed-width PSID readers driven by the products'
-  own SPS layouts (see `~/PolicyEngine/psid-data`).
-- [`gates.yaml`](gates.yaml): the pre-registered gate definitions;
-  numeric thresholds lock before the first model run.
+With Python 3.10 to 3.14, run:
 
 ```bash
-uv pip install -e ".[dev]"
-uv run pytest -q
+git clone https://github.com/PolicyEngine/microcosm-dynamics.git
+cd microcosm-dynamics
+python3 -m venv .venv
+source .venv/bin/activate
+make install
+make test   # over an hour of computing on GitHub
 ```
 
-## Building the Documentation
+Pytest skips the tests that need survey files. Our projections and comparisons need the PSID's files, free from its website, in `~/PolicyEngine/psid-data`.
 
-```bash
-quarto render docs
-quarto preview docs
-```
+In `src/populace_dynamics/` (the project's earlier name), `engine/` runs the yearly projection, `harness/` scores components and `ss/` computes benefits, with parameters from `policyengine-us`, which you clone separately. We run gates and comparisons from `scripts/` and commit results to `runs/`.
 
-Python developer tooling can be installed separately with
-`pip install -e ".[dev]"`. Quarto itself is provided by the Quarto CLI,
-not by the Python package metadata.
+## Take part
 
-## Related Projects
-
-- [PolicyEngine-US](https://github.com/PolicyEngine/policyengine-us)
-- [Microcosm](https://github.com/PolicyEngine/microcosm) — PolicyEngine's open-source microdata stack (MIT), including `microcosm-fit` for imputation and `microcosm-calibrate` for calibration
-- [Cato social_security_cato_model](https://github.com/kchanwong/social_security_cato_model)
-
-## Contact
-
-- Max Ghenis: max@policyengine.org
-- PolicyEngine: https://policyengine.org
+Open an issue, or follow [CONTRIBUTING.md](CONTRIBUTING.md) and send a pull request. To find something to build, read the [parity ledger](docs/parity-ledger.md), which sets our model beside DYNASIM point by point, and ask us first, because the ledger can trail the code. With questions, write to Max Ghenis at max@policyengine.org.
 
 ## License
 
-MIT License.
+We publish the code, estimates and tests under the [MIT license](LICENSE).

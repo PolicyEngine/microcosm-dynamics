@@ -86,7 +86,8 @@ def record_years(draw):
                 f"child{index}",
                 rate=rates,
                 original_rate=max(rates),
-                entitled=draw(PROTECTED),
+                # A living worker's child needs the worker's entitlement.
+                entitled=draw(PROTECTED) & entitled,
                 benefit_type=BenefitType.CHILD,
             )
         )
@@ -464,15 +465,16 @@ def test_disability_months_are_exempt_but_elected_rib_months_are_tested(
 def test_disabled_auxiliarys_own_excess_never_reduces_disabled_benefit(
     rate, excess, benefit_type
 ):
-    case = record(
-        beneficiary(),
-        beneficiary(
-            "disabled",
-            rate=rate,
-            benefit_type=benefit_type,
-            work=earnings(lower_earnings_for_excess(excess)),
-        ),
+    disabled = beneficiary(
+        "disabled",
+        rate=rate,
+        benefit_type=benefit_type,
+        work=earnings(lower_earnings_for_excess(excess)),
     )
+    if benefit_type is BenefitType.DWB:
+        case = record(disabled, kind=r.RecordKind.DECEASED)
+    else:
+        case = record(beneficiary(), disabled)
     result = _apply(case)
     assert all(
         row.deduction == 0 for row in result.for_beneficiary("disabled")
@@ -802,6 +804,7 @@ MONTH_SET_FIELDS = (
     "substantial_service_months",
     "entitled_months",
     "divorced_months",
+    "deemed_months",
     "deemed_child_age_18_months",
     "own_work_exempt_months",
     "family_maximum_binding_months",
@@ -828,6 +831,13 @@ def _month_set_case(field, values, month):
         "other_deduction_months",
     ):
         return record(**{field: values})
+    if field == "deemed_months":
+        return dataclasses.replace(
+            beneficiary(benefit_type=BenefitType.MOTHER_FATHER),
+            deemed_entitled=True,
+            deemed_married_to_nh=True,
+            deemed_months=values,
+        )
     benefit_type = (
         BenefitType.DIVORCED_SPOUSE
         if field == "divorced_months"

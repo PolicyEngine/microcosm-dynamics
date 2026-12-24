@@ -691,9 +691,15 @@ def test_other_own_entitlement_uses_real_reduced_monthly_benefit(
         birth_year=1950,
         child_in_care=False if role is g.Role.WIDOW else None,
     )
+    # A mother's or father's benefit needs an entitled child. 3/4 of $20 is
+    # $15 each, inside the $40 maximum.
+    members, people = (member,), ()
+    if role is g.Role.MOTHER_FATHER:
+        members += (g.Beneficiary("c", g.Role.CHILD),)
+        people = (_person("c", T.CHILD, 15, 15, 1),)
     baseline = g.family_benefits(
         state,
-        (member,),
+        members,
         payment_month=g.YearMonth(2024, 1),
         params=ssa_params(),
         standalone=True,
@@ -706,9 +712,17 @@ def test_other_own_entitlement_uses_real_reduced_monthly_benefit(
         2024,
         "nh",
         r.RecordKind.DECEASED,
-        (_person("a", kind, row.auxiliary_payable, row.original_benefit, 1),),
+        (
+            _person("a", kind, row.auxiliary_payable, row.original_benefit, 1),
+            *people,
+        ),
         family_months={
-            1: r.RETFamilyMonth(state, (member,), ssa_params(), {"a": "h"})
+            1: r.RETFamilyMonth(
+                state,
+                members,
+                ssa_params(),
+                {b.beneficiary_id: "h" for b in members},
+            )
         },
     )
     outcome = _outcome(case)

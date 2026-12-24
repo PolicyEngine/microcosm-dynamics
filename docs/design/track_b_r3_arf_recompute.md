@@ -540,8 +540,8 @@ The model takes five readings.
   father caring for a child. That survivor's original benefit (OB) equals
   75% of the PIA. No spouse benefit has that share.
 - `us:oasdi-cpi-1999-chart-unnamed-roles` refuses the 2000 part for spouses
-  with a child in care and for parents. RS 00615.010 lists B2/BY separately from aged
-  spouses. The chart gives parents no row.
+  with a child in care and for parents. RS 00615.010 lists B2/BY separately
+  from aged spouses. The chart gives parents no row.
 
 Pub. L. 106-554 sec. 308(d) disregards the payment when determining income
 under title VIII of the Social Security Act or any applicable federal
