@@ -449,8 +449,9 @@ def test_a_deemed_persons_own_record_needs_the_flag():
 def test_an_own_benefit_held_only_in_deemed_months():
     """A disabled child on a third record, then the worker's own wife.
 
-    To May she has $100 of her own DIB and $400 of a $500 CDB. Both end when
-    she recovers. From June she and the child share $500.
+    To May she has $100 of her own DIB and $400 of a $500 CDB. She recovers in
+    March, and both run through May, the second month after (404.316(b)(3),
+    .352(b)(2)). From June she and the child share $500.
     """
 
     def case(flag, wages=0, own=None):

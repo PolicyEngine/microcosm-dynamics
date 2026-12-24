@@ -296,9 +296,8 @@ class RETBeneficiary:
     from one. The caller must declare an own entitlement held then as
     ``True``, which stands even if the contexts for the person's other months
     show none. Left ``None``, with no context that shows an own benefit, RET
-    charges own excess as if there were no second record. In a month with an
-    own RIB as well, SSA charges the two together, plus any other benefit
-    paid on the person's own record (RS 02501.145.A, B.1).
+    charges own excess as if there were no second record. This module doesn't
+    charge two records together (RS 02501.145-.150).
     ``own_work_exempt_months`` must stay empty: Act 203(f)(1)(C) reaches
     only a child under a disability that month or three months before
     (202(s)(3)), and (D)'s widow(er) entitled before 60 is a disabled
