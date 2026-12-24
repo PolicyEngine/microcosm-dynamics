@@ -640,7 +640,9 @@ def test_drawn_files_add_up_and_ignore_row_order(family):
         for name in _TIES:
             linked = persons[f"{name}_link"] == "linked"
             assert linked.eq(persons[f"{name}_id"].notna()).all()
-        seen |= {r for r, n in zip(left["reason"], left["people"]) if n}
+        seen |= {
+            r for r, n in zip(left["reason"], left["people"], strict=True) if n
+        }
 
         order = rng.permutation(len(frame))
         again = _families(_year(frame.iloc[order]), rule, ages, seed)
@@ -716,7 +718,8 @@ def _as_survey(homes) -> pd.DataFrame:
                     "marital_status": "married" if married else "divorced",
                 }
             )
-    return pd.DataFrame(rows)
+    # A list with gaps would turn whole years into floats.
+    return pd.DataFrame(rows).astype({"entry_year": "Int64"})
 
 
 def _truth(homes, same_year: bool):
@@ -860,6 +863,13 @@ def test_only_an_immigrant_needs_a_weight(survey):
     persons.loc[2, "person_weight"] = 0.0
     with pytest.raises(InvalidImmigrantRecords):
         _families(_year(persons))
+
+
+def test_an_empty_file_gives_empty_tables(survey):
+    result = _families(_year(survey.persons.iloc[:0]))
+    assert result.persons.empty
+    assert result.left_out["weight"].tolist() == [0] * 5
+    assert result.ties["people"].tolist() == [0] * 15
 
 
 def test_only_a_survey_year_is_read(survey):
