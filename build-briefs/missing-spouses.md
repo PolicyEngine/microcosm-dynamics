@@ -74,8 +74,8 @@ Add the module and its test file, nothing else: existing files under `src/popula
 
 ## 6. What stays open
 
-- The gap for unknown birth years. `docs/design/psid2010-cohort.md` counts 7,475 married members, 80 without a spouse's number. One gap for all gives too few early deaths and, from about age 70, too many over 20 years.
-- That note counts 5 spouses dead by 2010; `TrackACohort` doesn't carry `known_dead`, so they'd count as living.
+- The gap for unknown birth years. `docs/design/psid2010-cohort.md` says how many married members have no spouse's number: about one in a hundred. One gap for all gives too few early deaths and, from about age 70, too many over 20 years.
+- A few spouses had died by 2010; `TrackACohort` doesn't carry `known_dead`, so they'd count as living.
 - Whether a registered run uses the step: `run_track_a` builds its own modules.
 - By the cohort's default, separated members count as married.
 - Not claimed: any change in a benefit (`cola_track_a/benefits.py` projects none on an outside spouse's record; one drawn in the opening year goes on), new marriages, divorces, or agreement with published widowhood.
