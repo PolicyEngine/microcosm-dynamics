@@ -353,6 +353,8 @@ def test_pay_input_errors(trustees):
         (2039.99, 0),
         (2040, 1),
         ("8159.99", 3),
+        # As a float this is 8,160.
+        (8160 - Fraction(1, 10**20), 3),
         (np.float64(8160), 4),
         (100000, 4),
     ],
