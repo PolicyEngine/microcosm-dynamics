@@ -466,6 +466,21 @@ def test_a_run_goes_on_where_it_stopped(machine):
     assert outcomes["actc"].status == "ENGINE_FAILED"
 
 
+def test_an_error_keeps_the_units_before_it(machine, monkeypatch):
+    invented = c.run_unit
+
+    def run_unit(worked, release, python):
+        if worked.name == "payroll":
+            raise bridge.UnpublishedSourceError("another release")
+        return invented(worked, release, python)
+
+    monkeypatch.setattr(c, "run_unit", run_unit)
+    out = machine.path / "old.json"
+    with pytest.raises(bridge.UnpublishedSourceError):
+        machine.run("pinned", out)
+    assert list(c.read_run(out)[1]) == ["base", "niit"]
+
+
 def test_a_file_of_another_release_is_refused(machine):
     out = machine.path / "old.json"
     machine.run("pinned", out)
