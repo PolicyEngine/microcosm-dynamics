@@ -1,0 +1,18 @@
+
+
+def test_whole_file_with_losses(cut, cut_inputs, inputs, register, monkeypatch):
+    rng = random_stream(69)
+    ids = {*cut.members.person_id, *cut_inputs.marriage_history.person_id}
+    told = pd.DataFrame(
+        [(p, y, rng.normal(50, 40)) for p in ids for y in range(1968, 2003)],
+        columns=["person_id", "period", "earnings"],
+    )
+    supply_attributes(monkeypatch, cut.members)
+    documents = []
+    for pay in (told.earnings, told.earnings.clip(lower=0)):
+        given = replace(cut_inputs, observed_earnings=told.assign(earnings=pay))
+        pop = cr.people(cut, given, params=inputs[FIRST].params)
+        results = cr.tabulate(pop, cut_settings(), register)
+        documents.append(checked_document(results, register))
+    print("years with a loss", (told.earnings < 0).sum(), "of", len(told))
+    assert documents[0] == documents[1]
