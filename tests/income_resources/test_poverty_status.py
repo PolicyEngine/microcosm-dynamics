@@ -224,6 +224,15 @@ def test_causes_of_income_and_size_are_joined(table):
     assert result["reason"].tolist() == ["unknown:age;unknown:earnings"] * 2
 
 
+def test_a_family_seen_in_two_years_is_sized_in_each(table):
+    people = pd.concat([family(2, year=2011), family(3, year=2012)])
+    result = judge(people, table)
+    assert result["family_size"].tolist() == [2, 2, 3, 3, 3]
+    lines = [table.matrix[2011]["two_under_65"][0]] * 2
+    lines += [table.matrix[2012]["three"][0]] * 3
+    assert result["threshold"].tolist() == lines
+
+
 @pytest.mark.parametrize("rule", RULES)
 def test_nobody_disappears_and_order_changes_nothing(table, rule):
     people = drawn_households(20261224)
