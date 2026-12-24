@@ -186,7 +186,8 @@ SOURCE_TABLE: dict[str, tuple[str, str]] = {
         "psid_questionnaire_inventory psid_setup_verifier "
         "psid_unit_authority psid_unit_predicate_authority "
         "psid_unit_title_authority psid_work_hours psid_work_hours_registry "
-        "psid_worker_status psid_worker_status_registry relmap "
+        "psid_worker_status psid_worker_status_registry "
+        "psid_yearly_labor_income psid_yearly_labor_income_registry relmap "
         "social_security_income social_security_receipt transitions "
         "u2_source_registry",
         r"psid panel\sstudy\sof\sincome ind\d{4}er fam\d{4} wlth\d{4} "
