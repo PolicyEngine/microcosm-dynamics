@@ -138,6 +138,13 @@ def test_case_2_three_quarters_in_2020(row):
     assert declared.wages + declared.self_employment == 4230
 
 
+def test_unresolved_pay_beside_four_quarters_changes_nothing():
+    career = _career(1985, 2022, replace=[_row(2020, 5640, 0, 100000)])
+    coverage = coverage_years(BORN_1985, career, JUNE_2022)
+    assert coverage.years[2020].wages == 5640
+    assert coverage.unknown == {}
+
+
 def test_case_2_unresolved_pay_that_could_add_a_quarter():
     row = _row(2020, 4230, 0, 1410)
     career = _career(1985, 2022, PAY_1985, replace=[row])
