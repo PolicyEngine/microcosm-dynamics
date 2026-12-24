@@ -302,6 +302,19 @@ def test_deductions_are_named_before_a_late_disability():
 # ---- smaller rules --------------------------------------------------------
 
 
+def test_own_amounts_are_what_is_paid_and_not_the_pia():
+    """Al began 36 months early, which costs 20 percent, and Bea 12."""
+    al = g.OwnBenefit(OLD_AGE, F(2000), reduction_months=36, birth_year=1955)
+    own = g.OwnBenefit(OLD_AGE, F(600), reduction_months=12, birth_year=1956)
+    bea = g.Beneficiary(
+        "Bea", g.Role.SPOUSE, own_benefit=own, own_benefit_first=True
+    )
+    state = g.RecordState(g.FamilyKind.RETIREMENT, F(2000), F(3500), worker=al)
+    people = _types({"al": g.HouseholdRecord("Al", state, (bea,))})
+    assert people["Al"].own_amount == F(1600)
+    assert people["Bea"].own_amount == F(560)
+
+
 def _late_row(own_pia):
     """Bea's disability benefit stands only on her row, past her age."""
     own = g.OwnBenefit(DISABILITY, F(own_pia), birth_year=1950)
