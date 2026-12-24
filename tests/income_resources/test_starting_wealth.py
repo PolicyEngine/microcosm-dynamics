@@ -462,6 +462,8 @@ def test_the_code_zero_list_matches_the_codebook():
     phrases = {"no money accumulated yet", "zero", "nothing"}
     checked = 0
     for wave in WAVES:
+        # One family for each amount, whose account holds code 0.
+        families, expected = {}, {}
         for key, item in items_of(wave).items():
             if not key.endswith(
                 ("current_amount", "combo_amount", "dc_amount")
@@ -471,16 +473,23 @@ def test_the_code_zero_list_matches_the_codebook():
             (zero,) = [c for c in item.codes if c.low <= 0 <= c.high]
             clauses = zero.text.removeprefix("Inap.:").split(";")
             says_nothing = bool(phrases & {c.strip() for c in clauses})
-            kind = {"current_amount": 5}.get(rest, 7 if "combo" in rest else 5)
-            slot = "job" if rest == "current_amount" else f"previous_{rest[0]}"
-            names = {f"{adult}_retirement_pensions_receipt": 1}
-            if slot == "job":
-                names[f"{adult}_current_type"] = kind
+            named = {f"{adult}_retirement_pensions_receipt": 1}
+            if rest == "current_amount":
+                slot = "job"
+                named[f"{adult}_current_type"] = 5
             else:
-                names[f"{adult}_{rest[0]}_type"] = kind
-                names[f"{adult}_{rest.replace('amount', 'disposition')}"] = 3
-            state = plan(one(wave, **names), adult, slot)[0]
-            assert state == (
+                slot = f"previous_{rest[0]}"
+                named[f"{adult}_{rest[0]}_type"] = 7 if "combo" in rest else 5
+                named[f"{adult}_{rest.replace('amount', 'disposition')}"] = 3
+            number = len(families) + 1
+            families[number] = named
+            expected[number] = (key, adult, slot, says_nothing)
+        state = starting_state(
+            wealth_frame(wave, dict.fromkeys(families, {})),
+            items_frame(wave, families),
+        )
+        for number, (key, adult, slot, says_nothing) in expected.items():
+            assert plan(state, adult, slot, number)[0] == (
                 "zero_balance" if says_nothing else "balance_unknown"
             ), (wave, key)
             checked += 1
@@ -509,6 +518,14 @@ def test_a_family_in_one_table_stays():
             assert plan(state, adult, slot, 3) == (
                 *("no_pension_record", pd.NA, "no_pension_record"),
             )
+
+
+def test_an_empty_table_loses_nobody():
+    wealth, items = both()
+    state = starting_state(wealth, items.iloc[:0])
+    assert household(state)["accounts_unknown"] == 10
+    state = starting_state(wealth.iloc[:0], items)
+    assert household(state)["wealth_state"] == "no_wealth_record"
 
 
 def test_order_and_shape():
@@ -788,7 +805,9 @@ def test_accounts_equal_the_sum_from_raw_codes():
                 rng.choice([top, top + 1, top + 2], size),
             )
         raw[name] = numbers
-        for number, family in zip(numbers.tolist(), families.values()):
+        for number, family in zip(
+            numbers.tolist(), families.values(), strict=True
+        ):
             family[key] = number
     expected = employer_dc.employer_dc_balances(pd.DataFrame(raw), wave)
     state = starting_state(
