@@ -395,9 +395,7 @@ def machine(monkeypatch, tmp_path):
     monkeypatch.setattr(c, "run_unit", run_unit)
 
     def run(release, out):
-        made.core = (
-            c.PINNED.core_version if release == "pinned" else "3.40.0"
-        )
+        made.core = c.PINNED.core_version if release == "pinned" else "3.40.0"
         c.main(
             ["run", "--release", release, "--python", "p", "--out", str(out)]
         )
