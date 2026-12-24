@@ -379,6 +379,30 @@ def test_control_a_total_that_surely_holds_every_part(monkeypatch, wave):
         check_refused_pay(truth, 5000, result)
 
 
+def check_no_excess_passes(wave, tokens, results):
+    """Exact parts above their total never pass, rounding in 1997 aside.
+
+    There, the excess is below a dollar for each part that isn't zero.
+    """
+    for result in results:
+        if not result.formula or not result.formula.parts:
+            continue
+        total = income.decode(
+            wave, result.formula.total, tokens[result.formula.total]
+        )
+        parts = [
+            a
+            for a in result.amounts
+            if a.terms[0].field in result.formula.parts
+        ]
+        if total.bound == income.EXACT and all(
+            part.bound in (income.EXACT, income.AT_LEAST) for part in parts
+        ):
+            excess = sum(part.dollars for part in parts) - total.dollars
+            limit = sum(part.dollars != 0 for part in parts)
+            assert excess <= 0 or (wave == 1997 and excess < limit)
+
+
 @settings(deadline=None, max_examples=150)
 @given(families(), st.data())
 def test_a_disagreeing_total_never_lets_too_much_pass(family, data):
@@ -391,21 +415,44 @@ def test_a_disagreeing_total_never_lets_too_much_pass(family, data):
     results = _results(wave, tokens)
     check_nothing_lost(wave, tokens, results)
     check_exact_arithmetic(wave, tokens, results)
-    for result in results:
-        if not result.formula or not result.formula.parts:
-            continue
-        total = income.decode(
-            wave, result.formula.total, tokens[result.formula.total]
-        )
-        parts = [
-            a
-            for a in result.amounts
-            if a.terms[0].field in (result.formula.parts)
-        ]
-        if total.bound == income.EXACT and all(
-            part.bound in (income.EXACT, income.AT_LEAST) for part in parts
-        ):
-            assert sum(part.dollars for part in parts) <= total.dollars
+    check_no_excess_passes(wave, tokens, results)
+
+
+def _rounding_family(data):
+    """Draw 1997 tokens without a code, and a total near its parts."""
+    tokens = _family(1997)
+    parts = registry.wave_fields(1997).formulas[HEAD].parts
+    for name in parts:
+        low = -300 if name == "head_market_gardening" else 0
+        tokens[name] = str(data.draw(st.just(0) | st.integers(low, 300)))
+    whole = sum(int(tokens[name]) for name in parts)
+    gap = Decimal(data.draw(st.integers(-1100, 1100))) / 100
+    total = max(Decimal(0), whole + gap)
+    tokens["head_labor"] = f"{total:.2f}"
+    count = sum(tokens[name] != "0" for name in parts)
+    return tokens, total - whole, count
+
+
+@settings(deadline=None, max_examples=400)
+@given(st.data())
+def test_1997_rounding_depends_only_on_the_gap_and_the_parts_count(data):
+    """The expected outcome is made from those two numbers alone."""
+    tokens, gap, count = _rounding_family(data)
+    results = _results(1997, tokens)
+    check_nothing_lost(1997, tokens, results)
+    check_exact_arithmetic(1997, tokens, results)
+    check_no_excess_passes(1997, tokens, results)
+    head = results[0]
+    parts = set(head.formula.parts)
+    own = [a for a in head.amounts if a.terms[0].field in parts]
+    reasons = [refusal.reason for refusal in head.refusals]
+    rounding = 0 < abs(gap) < count
+    assert head.check.difference == gap
+    assert (income.WHOLE_DOLLAR_ROUNDING in reasons) == rounding
+    assert len(own) == (len(parts) if rounding or gap >= 0 else 0)
+    for amount in own:
+        caution = (amount.terms[0].variable, income.WHOLE_DOLLAR_ROUNDING)
+        assert (caution in amount.cautions) == rounding
 
 
 @settings(deadline=None, max_examples=150)
@@ -727,6 +774,18 @@ def test_control_rounded_cents(monkeypatch):
     results = _results(1997, tokens)
     with pytest.raises(AssertionError):
         check_nothing_lost(1997, tokens, results)
+
+
+def test_control_the_1997_limit_in_1996(monkeypatch):
+    """A total in cents lets the parts exceed it, which only 1997 allows."""
+    tokens = _family(1996)
+    tokens["head_labor"] = str(int(tokens["head_labor"]) - 1)
+    check_no_excess_passes(1996, tokens, _results(1996, tokens))
+    _with_field(monkeypatch, 1996, "head_labor", unit="dollars and cents")
+    tokens["head_labor"] += ".00"
+    results = _results(1996, tokens)
+    with pytest.raises(AssertionError):
+        check_no_excess_passes(1996, tokens, results)
 
 
 def test_control_a_wrong_sign(monkeypatch):

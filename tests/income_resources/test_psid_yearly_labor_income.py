@@ -554,13 +554,136 @@ def test_a_total_that_equals_its_parts_needs_a_sure_list():
     )
 
 
-def test_cents_that_put_the_parts_above_their_total_name_the_open_point():
-    """Rounded parts may exceed the total by cents, and none then passes."""
-    result = _changed(1997, head_labor="32601.75")
+def _rounded(parts, gap):
+    """Return a 1997 result whose total is its parts plus ``gap`` dollars."""
+    names = registry.wave_fields(1997).formulas[HEAD].parts
+    total = sum(map(Decimal, parts)) + Decimal(gap)
+    tokens = dict(zip(names, parts, strict=True))
+    return _changed(1997, **tokens, head_labor=f"{total:.2f}")
+
+
+def _cautioned(result):
+    """Name the amounts whose cautions blame whole-dollar rounding."""
+    return {
+        amount.terms[0].field
+        for amount in result.amounts
+        if (amount.terms[0].variable, income.WHOLE_DOLLAR_ROUNDING)
+        in amount.cautions
+    }
+
+
+ONE_PART = ("30000", *["0"] * 8)
+TWO_PARTS_ONE_A_LOSS = ("0", "100", "0", "0", "0", "0", "-50", "0", "0")
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+@pytest.mark.parametrize("step", ["-0.01", "0", "0.01"])
+@pytest.mark.parametrize(
+    ("parts", "limit"),
+    [(ONE_PART, 1), (TWO_PARTS_ONE_A_LOSS, 2), (NINE[0], 9)],
+)
+def test_a_1997_gap_below_a_dollar_a_part_is_rounding(
+    parts, limit, step, sign
+):
+    """Only parts that aren't zero count, whether a gain or a loss."""
+    gap = sign * (limit + Decimal(step))
+    result = _rounded(parts, gap)
+    inside = set(result.formula.parts)
+    passed = {a.terms[0].field for a in result.amounts} & inside
     (refusal,) = result.refusals
-    assert refusal.reason == income.PARTS_EXCEED_TOTAL
-    assert ("ER12080", "rounding_unstated") in refusal.cautions
-    assert result.check.difference == Decimal("-0.25")
+    assert result.check.difference == gap
+    assert result.account.held == sum(map(Decimal, parts)) + gap + 1600
+    if abs(gap) < limit:
+        assert passed == _cautioned(result) == inside
+        assert result.check.outcome == income.REMAINDER_REFUSED
+        assert refusal.reason == income.WHOLE_DOLLAR_ROUNDING
+        assert refusal.dollars == gap
+        # The total might leave out other job pay, the eighth part.
+        open_part = parts[7] != "0"
+        assert refusal.bound == (
+            income.AT_LEAST if open_part else income.EXACT
+        )
+        assert ("ER12080", "rounding_unstated") in refusal.cautions
+        return
+    assert _cautioned(result) == set()
+    if sign == 1:
+        assert passed == inside
+        assert refusal.reason == income.UNEXPLAINED_REMAINDER
+        assert refusal.dollars == gap
+    else:
+        assert passed == set()
+        assert refusal.reason == income.PARTS_EXCEED_TOTAL
+        assert refusal.dollars == sum(map(Decimal, parts)) + gap
+
+
+def test_no_1997_gap_is_not_rounding():
+    result = _rounded(ONE_PART, 0)
+    assert result.check.outcome == income.EQUAL
+    assert (result.refusals, _cautioned(result)) == ((), set())
+    # The total might leave out other job pay.
+    result = _rounded(NINE[0], 0)
+    (refusal,) = result.refusals
+    assert refusal.reason == income.UNEXPLAINED_REMAINDER
+    assert (refusal.dollars, refusal.bound) == (0, income.AT_LEAST)
+    assert _cautioned(result) == set()
+
+
+def test_a_1997_net_loss_below_the_limit_is_rounding():
+    """The total has no code below zero, and here it shows zero."""
+    parts = ("2", "0", "0", "0", "0", "0", "-3", "0", "0")
+    result = _rounded(parts, 1)
+    assert result.refusals[0].reason == income.WHOLE_DOLLAR_ROUNDING
+    result = _rounded(("1", *parts[1:]), 2)
+    assert result.refusals[0].reason == income.NET_LOSS
+
+
+@pytest.mark.parametrize(
+    ("parts", "gap", "reason", "dollars", "bound"),
+    [
+        # The total is top coded, a dollar below its parts.
+        (
+            ("999990", "10", *["0"] * 7),
+            -1,
+            income.CODED_REMAINDER,
+            -1,
+            income.AT_LEAST,
+        ),
+        # Gardening lost 999,999 or more.
+        (
+            ("1000099", *["0"] * 5, "-999999", "0", "0"),
+            "-0.50",
+            income.CODED_REMAINDER,
+            Decimal("-0.50"),
+            income.AT_LEAST,
+        ),
+        # Tips hold the added-sample code, which isn't money.
+        (
+            ("0", "0", "0", "999999", "0", "0", "-50", "0", "0"),
+            "-0.50",
+            income.ADDED_SAMPLE,
+            Decimal("999948.50"),
+            income.EXACT,
+        ),
+    ],
+)
+def test_a_code_comes_before_1997_rounding(parts, gap, reason, dollars, bound):
+    result = _rounded(parts, gap)
+    refusal = result.refusals[0]
+    assert (refusal.reason, refusal.dollars) == (reason, dollars)
+    assert refusal.bound == bound
+    assert _cautioned(result) == set()
+
+
+def test_1997_rounding_is_reported_with_the_refused_pay():
+    record = _record(1997) | {"head_labor": "32601.75"}
+    families = income.family_years(1997, [("a", record)])["a"]
+    (found,) = (
+        item
+        for item in income.unresolved_pay(families)
+        if item.reason == income.WHOLE_DOLLAR_ROUNDING
+    )
+    assert (found.gains, found.losses) == (0, Decimal("-0.25"))
+    assert found.bound == income.AT_LEAST
 
 
 def test_wages_pass_even_if_the_brackets_exceed_the_total():
@@ -594,7 +717,7 @@ def test_a_total_above_its_parts_leaves_a_refused_remainder():
 
 
 @pytest.mark.parametrize(
-    ("wave", "total"), [(1974, "9999"), (1980, "38344"), (1997, "32601.99")]
+    ("wave", "total"), [(1974, "9999"), (1980, "38344"), (1997, "32593.00")]
 )
 def test_parts_above_their_total_all_fail(wave, total):
     result = _changed(wave, head_labor=total)
@@ -862,9 +985,11 @@ def test_merging_needs_distinct_amounts():
 
 
 def test_a_callers_decimal_context_never_rounds_an_amount():
-    record = _record(1997)
+    # Rounded to one digit, the 1997 gap of 8.99 would reach the limit of 9.
+    record = _record(1997) | {"head_labor": "32610.99"}
     expected = income.person_year(1997, HEAD, record)
-    with localcontext(Context(prec=3)):
+    assert expected.refusals[0].reason == income.WHOLE_DOLLAR_ROUNDING
+    with localcontext(Context(prec=1)):
         assert income.person_year(1997, HEAD, record) == expected
 
 

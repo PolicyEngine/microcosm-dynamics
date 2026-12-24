@@ -40,18 +40,34 @@ Rules for a total with dollar parts
   refused. A top code in the total, or a bottom code in a part, leaves
   this open, so the parts then pass and the signed difference is refused.
 * If any of these fields holds an added-sample code, none passes.
+* The 1997 total has cents, so a small difference there has a rule of its
+  own, set out below.
 * If the entry leaves open whether the total holds a part, that part's
   pay might lie outside the total. Unless the part is zero, the refused
   dollars then say "at least", even when the total equals its parts. With
   a top-coded part, they say "above or below".
 
-Two limits of these rules
--------------------------
+Rounding in 1997
+----------------
+
+The 1997 total has cents, and its parts are whole dollars. No entry
+explains the rounding. A whole-dollar part can differ from the true amount
+by less than a dollar, whichever way it was rounded. So parts that exceed
+the total by less than a dollar for each part that isn't zero never exceed
+it for certain.
+
+* If the total and its parts differ by less than that, either way, all the
+  parts pass, each with the caution "whole-dollar rounding". The signed
+  difference is refused with that reason.
+* If they don't differ, or differ by that much or more, the rules above
+  hold. They also hold if the total or a part has an added-sample, top or
+  bottom code.
+
+One limit of these rules
+------------------------
 
 * **Brackets aren't compared with the total.** From wave 1970 to 1975,
   wages pass even if the bracketed parts show that the total is too small.
-* **The 1997 total has cents, and its parts are whole dollars.** Parts
-  that exceed it only by rounding are refused like any others.
 
 Every amount is taken as earned in the income year that the wave asks
 about, which each amount flags.
@@ -124,6 +140,8 @@ UNEXPLAINED_REMAINDER = "unexplained remainder"
 NET_LOSS = "net loss that the total doesn't show"
 CODED_REMAINDER = "remainder of a top, bottom or low code"
 PARTS_EXCEED_TOTAL = "parts exceed the total"
+#: Also the caution on each part that passes beside such a difference.
+WHOLE_DOLLAR_ROUNDING = "whole-dollar rounding"
 COUPLES_AMOUNT = "a couple's amount"
 BRACKET = "bracket"
 OTHER_MEMBER = "other family member"
@@ -134,6 +152,7 @@ REASONS: tuple[str, ...] = (
     NET_LOSS,
     CODED_REMAINDER,
     PARTS_EXCEED_TOTAL,
+    WHOLE_DOLLAR_ROUNDING,
     COUPLES_AMOUNT,
     BRACKET,
     MISSING_ANSWER,
@@ -183,9 +202,9 @@ class Term:
 class Amount:
     """Dollars that pass, with the facts that hold for all of them.
 
-    ``cautions`` pairs a variable with a code's meaning, or with a point
-    from the registry. ``accuracy`` pairs a variable with its accuracy
-    code, or null if the caller didn't pass one.
+    ``cautions`` pairs a variable with a code's meaning, a point from the
+    registry or "whole-dollar rounding". ``accuracy`` pairs a variable with
+    its accuracy code, or null if the caller didn't pass one.
     """
 
     owner: str | None
@@ -537,13 +556,23 @@ def _apply_formula(
 
     remainder = whole + [read.term(name, -1) for name in parts]
     difference, bound = read.combined(remainder)
-    if difference < 0 and bound in (EXACT, AT_MOST):
+    nonzero = sum(read.decoded[name].dollars != 0 for name in parts)
+    # Only the 1997 total has cents.
+    rounded = (
+        read.source.fields[total].unit == "dollars and cents"
+        and bound == EXACT
+        and 0 < difference.copy_abs() < nonzero
+    )
+    if difference < 0 and bound in (EXACT, AT_MOST) and not rounded:
         refusal = read.refusal(PARTS_EXCEED_TOTAL, whole, inside, formula)
         check = TotalCheck(total, TOTAL_REFUSED, difference, bound)
         return check, [], [refusal]
 
-    amounts = [read.amount(name, formula.points) for name in parts]
-    if formula.bracketed_parts:
+    points = formula.points + (WHOLE_DOLLAR_ROUNDING,) * rounded
+    amounts = [read.amount(name, points) for name in parts]
+    if rounded:
+        reason = WHOLE_DOLLAR_ROUNDING
+    elif formula.bracketed_parts:
         reason = MIXED_TOTAL
     elif bound != EXACT:
         reason = CODED_REMAINDER
