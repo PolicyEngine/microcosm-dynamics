@@ -190,6 +190,8 @@ def _check_people(persons: pd.DataFrame, start: NationalStart) -> None:
         ("household", "household"),
         ("person_number", "person_number"),
         ("weight", "person_weight"),
+        ("interview_age", "age"),
+        ("relationship", "relationship"),
     ):
         differ = origin[ours].to_numpy() != persons[theirs].to_numpy()
         if differ.any():

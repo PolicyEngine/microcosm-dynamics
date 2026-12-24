@@ -787,6 +787,18 @@ def test_a_changed_origin_is_not_reproduced(ten, younger):
             check_reproduction(ten, replace(start, origin=changed))
 
 
+@pytest.mark.parametrize(
+    ("column", "value"), [("interview_age", 55), ("relationship", "spouse")]
+)
+def test_origin_holds_the_files_record_of_the_unborn(ten, column, value):
+    # The boy is set aside, so no margin reads his row of origin.
+    start = _start(ten, younger=1.0)
+    origin = start.origin.copy()
+    origin.loc[2, column] = value
+    with pytest.raises(StartNotReproduced, match=column):
+        check_reproduction(ten, replace(start, origin=origin))
+
+
 def test_a_lost_or_doubled_person_is_not_reproduced(ten):
     start = _start(ten)
     roster = start.roster
