@@ -192,6 +192,20 @@ def test_unknown_age(table):
         assert judge(alone, table, rule=rule)["reason"][0] == "unknown:age"
 
 
+@pytest.mark.parametrize("who", ["householder", "spouse", "relative"])
+@pytest.mark.parametrize("size", [2, 3])
+def test_nobodys_unknown_age_is_guessed(table, size, who):
+    people = family(size, age=70, ages=[70] * (size - 1))
+    if who == "spouse":
+        people.loc[[0, 1], "spouse_person_id"] = [2, 1]
+    people.loc[0 if who == "householder" else 1, "age"] = np.nan
+    matrix = judge(people, table)
+    assert matrix["reason"].tolist() == ["unknown:age"] * size
+    assert matrix["threshold"].isna().all()
+    weighted = judge(people, table, rule=WEIGHTED)
+    assert weighted["status"].tolist() == ["poor"] * size
+
+
 @pytest.mark.parametrize("rule", RULES)
 def test_somebody_alone_under_15(table, rule):
     young = judge(family(1, age=14), table, rule=rule)
