@@ -187,7 +187,7 @@ def test_whole_dollar_wage():
     [0, -1, 0.0, float("nan"), float("inf"), "NaN", "Infinity", "", "a lot"],
 )
 def test_wage_must_be_positive_and_finite(wage):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="the wage of 1976"):
         _path({1976: wage})
 
 
