@@ -460,7 +460,7 @@ def _recount(text: str, unborn: bool):
         cells.append(("entry_year", row["YOEP"] or "missing"))
         cells += [(n, words[row[c]]) for c, (n, words) in _WORDS.items()]
         for cell in cells:
-            margins[side, *cell].append(float(row["PWGTP"]))
+            margins[(side, *cell)].append(float(row["PWGTP"]))
     ties = {name: {} for name in _LINKS}
     for home in homes.values():
         role = defaultdict(list)
