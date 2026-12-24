@@ -187,6 +187,7 @@ def test_lodger_is_another_family():
             three_people(), "mint8_household", co_resident_assets=choice
         )
         assert mint["income"].tolist() == [44973] * 3
+        assert mint["unit_id"].tolist() == [1, 1, 1]
         assert mint["co_resident_income"].tolist() == [32973, 42000, 14973]
 
 
