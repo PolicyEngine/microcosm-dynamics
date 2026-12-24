@@ -13,9 +13,7 @@ from populace_dynamics.claim_table_tests import load_2026_table
 QUIET = [
     (sex, year) for sex in ("male", "female") for year in range(2009, 2021)
 ]
-EVEN = dict.fromkeys((62, 63, 64, 65, 67, 68, 69), m.EVEN_12) | {
-    66: m.EVEN_11
-}
+EVEN = dict.fromkeys((62, 63, 64, 65, 67, 68, 69), m.EVEN_12) | {66: m.EVEN_11}
 
 
 @pytest.fixture(scope="module")
@@ -183,9 +181,7 @@ def test_rows_that_are_not_quiet(table, sex, year):
 )
 def test_bad_shares(table, change):
     raw = table.row("male", 2020)["raw"] | change
-    _raises(
-        "BAD_SHARE", m.quiet_months, raw, EVEN, first_age=745, source="x"
-    )
+    _raises("BAD_SHARE", m.quiet_months, raw, EVEN, first_age=745, source="x")
 
 
 def test_bad_rows(table):
