@@ -296,6 +296,16 @@ def test_each_year_stands_alone():
     assert result["status"].tolist() == ["resolved", "unresolved"]
 
 
+def test_an_unknown_family_leaves_other_years_alone():
+    people = frame(
+        person(1, year=2011, family=np.nan, earnings=5),
+        person(1, year=2012, earnings=7),
+    )
+    result = add_up_income(people, "money_income")
+    assert result["reason"].tolist() == ["unknown:family_id", ""]
+    assert result["income"].tolist()[1] == 7
+
+
 @pytest.mark.parametrize(("definition", "choice"), CASES)
 def test_parts_add_up_to_the_unit(definition, choice):
     people = drawn_households(20261224)
