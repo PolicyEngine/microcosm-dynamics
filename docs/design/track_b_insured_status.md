@@ -632,9 +632,10 @@ a subclass of the shared `FamilyConfigurationUnsupported`.
 The refusal order starts with full schema and history validation, including
 every raw row. A record whose farm QCs can move is then refused if it has an
 UNKNOWN year or too many placements, and otherwise takes the rest of this order
-inside each placement. The establishment possibility checks then precede coverage
-refusals. Within those checks, declared foreign credits come first,
-followed by any credit-route flag or raw-earnings flag without a complete
+inside each placement. If every placement gives the same input error, the record
+takes this order once more with no farm QC fixed. The establishment possibility
+checks precede coverage refusals. Within those checks, declared foreign credits
+come first, followed by any credit-route flag or raw-earnings flag without a complete
 direct-QC envelope. The known-history nonblind
 minimum-requirement proof follows before every boundary enumeration.
 A fully-route flag then preserves possibility immediately for blindness.
@@ -716,7 +717,7 @@ input. An input error propagates and creates no row.
 | Separate pre1955 agricultural annual wages | `pre1955_agricultural_allocation_unsupported` |
 | Pre1951 self-employment income | `pre1951_self_employment_unsupported` |
 | Earnings require an increment after 2027 | `qc_amount_year_unsupported` |
-| Candidate placements of 1955–77 agricultural QCs give different results | `agricultural_qc_placement_decides_result` |
+| Candidate placements of 1955–77 agricultural QCs give different results, or all give the same input error and the record as declared would get an answer | `agricultural_qc_placement_decides_result` |
 | More than 256 candidate placements of those QCs, a limit of this module and not of the law | `agricultural_qc_placements_past_limit` |
 | Those QCs can move and any other declared year is UNKNOWN | `unknown_year_beside_movable_agricultural_qcs` |
 | Query before 1968; blind query before 1973; a query before May 1983 for the holder of a flagged prior whose age-31 quarter begins before then (round 23: 404.130(c) still covers an onset before 31) | `entitlement_before_1968_unsupported`, `blindness_before_1973_unsupported`, `subsequent_special_before_1983_unsupported` |
@@ -1012,13 +1013,24 @@ properties. The final execution report lists exact commands and results.
   requires only fully insured:
   `test_property_windows_and_blindness_rule`, with the boundary example
   `test_special_insured_quarter_before_31_boundary`.
-- Invalid input cannot become a refusal row, with one exception: a record
-  whose farm QCs can move and that has an UNKNOWN year or too many placements
-  refuses before the check that its established period is possible. Every valid
-  refusal remains
-  in the shared row and weight denominator:
-  `test_property_input_errors_are_atomic_before_refusal` and
-  `test_property_refusal_denominator_conserves_rows_and_weights`.
+- Invalid input cannot become a refusal row, with one exception. An error from
+  the history checks always stays. But if farm QCs can move, a record whose
+  established current period is impossible as declared can refuse in three ways:
+  - It has an UNKNOWN year or more than 256 placements, so no placement is
+    worked out.
+  - Its placements give different outcomes. For example, one is an input error,
+    and the others are refused because they don't support a listed prior period.
+  - Every placement gives the same refusal. For example, two listed priors need
+    the QC in different quarters. As declared, each check chooses for itself. No
+    one placement supports both.
+
+  In the other direction, if every placement gives the same input error, the
+  error stands only if the record as declared is an input error too. Every
+  valid refusal remains in the shared row and weight denominator:
+  `test_property_input_errors_are_atomic_before_refusal`,
+  `test_property_refusal_denominator_conserves_rows_and_weights`,
+  `test_an_input_error_can_become_a_refusal_the_placements_give` and
+  `test_a_search_over_its_limit_stays_a_refusal`.
 - Exact fiscal allocation conserves supplied income:
   `test_exact_sei_allocation_conserves_income`. This is private worked
   arithmetic, not an expansion of the public supported configuration.
@@ -3843,7 +3855,8 @@ the input error
   fall in fixed quarters, so `_completions` makes a completion of each set of
   an open year's quarters. (Agricultural QCs that a test could place then
   supported a prior wherever every set they could fill did. Those that can move
-  now have their quarters before this step.) For a woman born 1915-03-02 with
+  now have their quarters before this step, except when the record is worked out
+  again as declared.) For a woman born 1915-03-02 with
   a 1953Q1 prior, a 1953Q1 QC meets 404.130(b) there. Without one, a 1953Q2 QC
   brings 20 of 40 a quarter after the prior, and only the any-quarter reading
   of RS 00301.480 A counts that quarter against B.1
@@ -4050,20 +4063,37 @@ the rule is stricter than the law.
    that no quarter "shall be counted" as a QC before it begins, which could
    mean that the QC exists and waits. But 404.146(a) says that SSA can't credit
    such a quarter at all, so it isn't one that "can be" a QC.
-2. **All results are the same.** The record gets that result. If every
-   placement gives the same refusal or input error, the record keeps it. The
-   comparison covers what was asked for at the query. It doesn't show that no
-   move would insure the worker earlier in the year.
+2. **All results are the same.** The record gets that result, a refusal
+   included. The comparison covers what was asked for at the query. It doesn't
+   show that no move would insure the worker earlier in the year.
+
+   An input error needs one more step. Some searches stop at 4,096 choices and
+   then prove nothing, so the record is refused or answered. Fixing the farm
+   QCs can split such a search into parts under that limit, and each part can
+   prove the established current period impossible. So if every placement gives
+   the same input error, the record is worked out again with no farm QC fixed.
+   An input error there stands. A refusal there stands too, with its own
+   reason. If the record would get an answer, it refuses with the reason for
+   placements that differ, `agricultural_qc_placement_decides_result`.
+
+   The same split can let a record be answered. A record can refuse as declared
+   because a search over its listed prior periods, or over the first start of
+   its established current period, has more than 4,096 choices. If each
+   placement stays within that limit and all give one answer, the record gets
+   that answer. `test_a_search_split_under_its_limit_can_answer` holds a case
+   with listed prior periods.
 3. **Any two differ.** The record refuses. A refusal beside an answer counts as
    a difference. So does a different window, count or date with the same
    status.
 
 A "result" is everything the returned object reports except which quarters hold
 the QCs (`assigned_quarters` and `upper_assigned_quarters`). Those quarters are
-an example. They come from the placement that shows the most QCs and, among
-those, the one with the latest quarters. They aren't a finding that SSA would
-assign them there. The module only counts them, to pick the example, and no
-status, count or date rests on them.
+an example. To pick it, the module scores each placement: it adds the quarters
+in the result's year-by-year map to those in each decision's
+`assigned_quarters`, and leaves out `upper_assigned_quarters`. The highest score
+wins, and the first placement tried wins a tie. The list starts with the latest
+quarters. The quarters shown aren't a finding that SSA would assign them there,
+and no status, count or date rests on them.
 
 Only the credits of a year whose QCs can move are replaced. The declared rows
 stay, because some checks read them: a railroad, fiscal-year or short-year flag
@@ -4086,9 +4116,11 @@ whether a QC that sat in one quarter stays there once a later one begins. So
 both are on the list: every set of begun quarters, and every set that includes a
 later one. A date that depends on this choice refuses.
 
-The date answers one question: would she be insured if she became disabled on
-that day, and not on the next? Asked again after the year ends, the same day can
-refuse, because a QC could then sit in a later quarter.
+Unless a cap applies, the date is the last day on which she would be insured if
+she became disabled then. It is capped at the day before the quarter of full
+retirement age (RS 00301.148 B.2.e) and at the end of the quarter of death.
+Asked again after the year ends, the same day can refuse, because a QC could
+then sit in a later quarter.
 
 A quarter that begins after the query can decide the date. A worker has four QCs
 a year from 1951 to 1959, 18 from 1972Q1 to 1976Q2, a prior period from 1976Q4
@@ -4099,34 +4131,40 @@ for 404.130(b), so it could only rest on blindness, 404.130(e).)
 
 **UNKNOWN years.** If the farm QCs can move and any other declared year is
 UNKNOWN, whether before 1978 or later, the record refuses without trying the ways to
-fill it. A row is either UNKNOWN or holds earnings, so a year with declared farm
+fill it. An UNKNOWN row can't declare farm earnings, so a year with declared farm
 pay is never partly UNKNOWN. If the declared farm QCs can't move, an UNKNOWN
 year is treated as before. That year could itself have had farm pay. Its QCs
 would then be in one of the sets of quarters that its bounds already cover.
 
 **The limit.** More than 256 placements refuse before any is worked out. If the
 record also has an UNKNOWN year, the refusal for that year comes first. The limit is this
-module's, and it bounds the work. A run on GitHub's runners had 7,893 invented records with known earnings and 2
-to 256 placements. Half took under 0.05 seconds, 28 took more than 10, and the
-slowest took almost four minutes. Four farm years of $200 make 1,296 placements
-and refuse.
+module's, and it bounds the work. Two runs on GitHub's runners had 7,893 invented
+records with known earnings and 2 to 256 placements. In the first, half took
+under 0.05 seconds. In the two runs, 28 and 22 took more than 10 seconds, and
+the slowest took about four and five minutes. Four farm years of $200 make
+1,296 placements and refuse.
 
 **Order.** The history checks still run first, so a missing year or a QC after
 coverage ends stays an input error. The check that an established current
 period has a possible start depends on where the QCs are. It runs inside each
 placement, and doesn't run for a record that the limit or an UNKNOWN year
-refuses. The coverage refusals below the history checks, such as foreign
+refuses. If every placement gives the same input error, it runs once more with
+no farm QC fixed. The coverage refusals below the history checks, such as foreign
 credits, a declared flag or a query before 1968, also run inside each
 placement. A record that meets one of them as well as the limit or an UNKNOWN
 year reports the farm reason.
 
-**An answer that stays keeps its status, dates and counts.** Where a record with
-known earnings used to be answered, each status, date and count came from some
-placement on this list, though not always from the same one. A test at an earlier quarter saw only the
-quarters begun by then, and each of those choices is part of a whole placement.
-If every placement gives one result, the old answer was that result. Otherwise
-the record now refuses. Once coverage has ended, a test after the query also
-sees quarters that began after it, and those are on the list as well.
+**Answers that stay.** Take a record with known earnings that used to be
+answered. Each test, at its own quarter, counted the farm QCs in some set of
+quarters begun by then. Each such set is part of a whole placement on this list,
+so some placement gives that test the same count. (One check counted fewer. The
+next heading describes it.) Once coverage has ended, a
+test after the query also sees quarters that began after it, and those are on
+the list as well. This is about the arithmetic of one test, not about one
+complete record. Worked out as a complete record, that placement can fail
+another test or refuse, so an old answer need not be the answer of any
+placement.
+
 A run of 14,353 invented records had 2,211 with known earnings and two or more
 placements that all gave one result. Master answered each of them, and each
 keeps its status, dates and counts. Another 848 records with known earnings that
@@ -4141,21 +4179,32 @@ farm QCs whose quarters had begun by the query. It came up short and refused. A
 placed year now shows the QCs of the quarter tested. So 20 invented records that
 master refuses have an answer here. All 20 are among the 5,652 with ended coverage,
 and none among the older 14,353. On each, every placement written as an ordinary
-record in December gives the same dates.
+record in December gives the same dates. A farm year with one placement keeps its
+ordinary credits, and there the query still cuts them off.
 
 For example, a worker's earlier periods of disability are UNKNOWN. She has four QCs
 a year from 1951 to 1959, 18 from 1972Q3 to 1976Q4 and $200 of farm pay in 1977.
 Coverage ends in March 1977, when the query is made. The 40 quarters that end in 1982Q2 begin in 1972Q3. They hold 18 + 2 = 20 QCs
 wherever the two sit in 1977, so the lower date is 1982-06-30.
 
-A second query can check a date last insured: with the same earnings, a worker who
-becomes disabled on that date is insured, and one who becomes disabled the next day
-isn't. Some dates can't be checked this way, though the record has an answer. The
-module takes no query before 1968
-(`test_a_date_before_1968_stands_though_a_query_then_refuses`), and it takes no onset
-before a prior period. Where the date is the last day before the quarter of full
-retirement age, disability insurance stops there, so only the first half of the check
-applies. These limits are older than this rule.
+A second query can check a date last insured that isn't capped: with the same
+earnings, a worker who becomes disabled on that date is insured, and one who
+becomes disabled the next day isn't. Both days must be possible onsets. Some
+dates can't be checked this way, though the record has an answer:
+
+- The module takes no query before 1968
+  (`test_a_date_before_1968_stands_though_a_query_then_refuses`).
+- It takes no onset on or before the last day of a listed prior period, and none
+  after a death
+  (`test_a_farm_qc_waits_when_death_comes_later_in_the_year`).
+- A date capped before the quarter of full retirement age says nothing about the
+  next day. The worker can still meet the earnings test then
+  (`test_a_capped_date_can_precede_an_insured_day`), so only the first half of
+  the check applies.
+- The second query can refuse because its own farm QC placements give different
+  results.
+
+The other limits are older than this rule.
 
 `tests/test_track_b_insured_status_farm_placement.py` lists the candidate quarters
 itself and writes each placement as an ordinary record with $50 of nonfarm

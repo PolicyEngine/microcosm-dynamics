@@ -10,7 +10,8 @@ them to the last quarters that aren't otherwise QCs. The sentence after
 result. These tests list the candidate quarters themselves and write each
 placement as an ordinary record, with $50 of nonfarm wages in each quarter
 that holds a QC. The ordinary records go through the same public function,
-so they check the placements and not the law behind each answer.
+so they check the placements and not the law behind each answer. A few tests
+also call the module's own steps, for one candidate or the record as declared.
 """
 
 import dataclasses
@@ -582,6 +583,176 @@ def test_placements_that_are_all_input_errors_stay_an_input_error():
         i.insured_status(person, years, month)
 
 
+def _joint_search(last):
+    """Six choices for 1977 and for each year from 1978 to ``last``.
+
+    The proof that UNKNOWN earlier periods can't help her searches them
+    together, up to 4,096. Four QCs fill 1982, which leaves no choice.
+    """
+    person = _person(
+        date(1947, 2, 2),
+        date(1984, 1, 15),
+        current_disability_period_established=True,
+        prior_disability_periods_provenance=UNKNOWN,
+    )
+    month = date(1984, 1, 1)
+    return person, _two_a_year(person, month, last, y1982=_full()), month
+
+
+def _boundary_search(last):
+    """The same years, each holding both ends of a listed prior period."""
+    priors = [(date(y, 1, 1), date(y, 6, 30)) for y in range(1977, 1983)]
+    person = _person(
+        date(1951, 2, 2),
+        date(1984, 1, 15),
+        *priors,
+        current_disability_period_established=True,
+    )
+    month = date(1984, 12, 1)
+    span = (1973, 1), (1974, 2)
+    return person, _two_a_year(person, month, last, span), month
+
+
+def _full():
+    return i.CoverageYear(OBSERVED, qc_count=4)
+
+
+def _two_a_year(person, month, last, *spans, **years):
+    """$200 of farm pay in 1977, then two QCs a year to ``last``."""
+    two = i.CoverageYear(OBSERVED, qc_count=2)
+    later = {f"y{year}": two for year in range(1978, last + 1)}
+    return _history(person, month, *spans, y1977=_farm(200), **later, **years)
+
+
+def _kept(person, years, month):
+    """The refusal of a record whose row and weight stay."""
+    outcome = i.evaluate_insured_status(
+        "row",
+        Fraction(7, 2),
+        lambda: i.insured_status(person, years, month, test=FULLY),
+    )
+    assert outcome.weight == Fraction(7, 2)
+    return outcome.unsupported
+
+
+@pytest.mark.parametrize(
+    "case,reason,detail",
+    (
+        (
+            _joint_search,
+            Reason.UNKNOWN_PERIODS,
+            "Unknown established periods may change fully",
+        ),
+        (
+            _boundary_search,
+            Reason.ASSIGNMENT_COMPLEXITY,
+            "More than 4096 boundary assignments",
+        ),
+    ),
+)
+def test_a_search_over_its_limit_stays_a_refusal(
+    monkeypatch, case, reason, detail
+):
+    """7,776 choices pass the limit of 4,096, and proof stops there.
+
+    Each placement of 1977 leaves 1,296, so each is an input error. The
+    record as declared isn't, and its own refusal has to stand.
+    """
+    person, years, month = case(1981)
+    placed = _placements(person, years, month)
+    assert len(placed) == 6
+    for rows in placed:
+        assert _facts(person, rows, month, FULLY)[0] == "input error"
+    error = _refused(person, years, month, FULLY)
+    assert (error.reason, error.detail) == (reason, detail)
+    assert _kept(person, years, month).reason is reason
+    # Without 1981's two QCs the record as declared has 1,296 choices, so its
+    # own search ends in the input error, which stands.
+    person, years, month = case(1980)
+    seen = _calls(monkeypatch)
+    with pytest.raises(i.InvalidFamilyInput, match="no possible insured"):
+        _kept(person, years, month)
+    assert [len(call[0]) for call in seen] == [1] * 6 + [0]
+
+
+def test_a_search_split_under_its_limit_can_answer():
+    """The listed priors alone, with no current disability in 1984.
+
+    The record as declared has 7,776 choices and refuses. Each placement of
+    1977 has 1,296, and all six give one answer. By hand: she holds 6 QCs in
+    1973 and 1974 and two a year from 1977 to 1981, which makes 16. No quarter
+    lies strictly inside a period, so none is barred. The years from 1973 to
+    1983 are 11. The periods take out 1977 to 1982, which leaves 5, and
+    nobody needs fewer than 6 (404.110(b)(1), (c)).
+    """
+    ill, years, month = _boundary_search(1981)
+    priors = ((p.start, p.end) for p in ill.prior_disability_periods)
+    person = _person(ill.birth_date, None, *priors)
+    with pytest.raises(i.InsuredConfigurationUnsupported) as error:
+        i._placed_status({}, years, person, month, FULLY, None, ())
+    assert error.value.reason is Reason.ASSIGNMENT_COMPLEXITY
+    assert error.value.detail == "More than 4096 boundary assignments"
+    placed = _placements(person, years, month)
+    assert len(placed) == 6
+    actual = _facts(person, years, month, FULLY)
+    assert actual[0] == "answer"
+    for rows in placed:
+        assert _facts(person, rows, month, FULLY) == actual
+    fully = i.insured_status(person, years, month, test=FULLY).fully
+    assert fully.insured
+    assert (fully.qc_count_lower, fully.qc_count_upper) == (16, 16)
+    assert (fully.required, fully.upper_required) == (6, 6)
+
+
+def test_an_answer_beside_only_input_errors_refuses():
+    """One more QC, in 1967, makes 15, and she needs 15 to be fully insured.
+
+    No earlier period can undo that, so the record as declared answers.
+    """
+    person, years, month = _joint_search(1981)
+    years[1967] = _wages(1)
+    declared = i._placed_status({}, years, person, month, FULLY, None, ())
+    assert declared.fully.insured
+    for rows in _placements(person, years, month):
+        assert _facts(person, rows, month, FULLY)[0] == "input error"
+    refusal = _kept(person, years, month)
+    assert refusal.reason is Reason.FARM_QC_PLACEMENT
+    assert "record as declared isn't" in refusal.detail
+
+
+def test_an_input_error_can_become_a_refusal_the_placements_give():
+    """As declared, no quarter from her 1980 onset can be insured.
+
+    One listed prior needs the 1960 QC in Q1. A second one, in 1970Q3, needs
+    it in Q4. Each check used to choose for itself. No one placement supports
+    both, so with both listed every placement refuses alike. With the first
+    alone, Q1 is an input error and the others refuse.
+    """
+    first = date(1960, 1, 1), date(1960, 3, 31)
+    second = date(1970, 7, 1), date(1970, 9, 30)
+    month = date(1980, 1, 1)
+    spans = ((1955, 2), (1959, 4)), ((1961, 1), (1965, 3))
+    for priors, kinds, reason in (
+        ((first,), {"input error", "refusal"}, Reason.FARM_QC_PLACEMENT),
+        ((first, second), {"refusal"}, Reason.ASSIGNMENT_COMPLEXITY),
+    ):
+        person = _person(
+            date(1930, 2, 2),
+            date(1980, 1, 15),
+            *priors,
+            current_disability_period_established=True,
+        )
+        years = _history(person, month, *spans, y1960=_farm(100))
+        with pytest.raises(i.InvalidFamilyInput, match="no possible insured"):
+            i._placed_status({}, years, person, month, FULLY, None, ())
+        outcomes = [
+            _facts(person, rows, month, FULLY)
+            for rows in _placements(person, years, month)
+        ]
+        assert {outcome[0] for outcome in outcomes} == kinds
+        assert _refused(person, years, month, FULLY).reason is reason
+
+
 @pytest.mark.parametrize(
     "farm_year,entitled,kinds",
     (
@@ -696,6 +867,27 @@ def test_no_quarter_after_death_shows_a_farm_qc(dollars):
     for test in (FULLY, ALL):
         ended = _ended(person, years, month, test, date(1970, 8, 1))
         assert ended.assigned_quarters[1970] == held
+
+
+@pytest.mark.parametrize(
+    "dollars,quarters", ((100, ((2,), (1,))), (200, ((1, 2),)))
+)
+def test_a_quarter_paid_after_death_is_in_no_candidate(dollars, quarters):
+    """She dies in 1970Q2. $50 of wages in Q4 isn't a QC (404.146(b))."""
+    person = _person(date(1930, 2, 2), death_date=date(1970, 5, 9))
+    month = date(1970, 12, 1)
+    years = _history(
+        person, month, ((1951, 1), (1962, 4)), y1970=_farm(dollars, 4)
+    )
+    for later in (False, True):
+        choices = i._farm_choices(1970, years[1970], person, month, later)
+        assert [tuple(choice) for choice in choices] == [
+            (tuple(4 * 1970 + quarter - 1 for quarter in chosen), 0)
+            for chosen in quarters
+        ]
+    result = i.insured_status(person, years, month, test=FULLY)
+    count = dollars // 100
+    assert result.qcs_by_year[1970] == (count, count)
 
 
 # QCs in 1951 to 1959 keep her fully insured throughout.
@@ -854,6 +1046,17 @@ def test_a_quarter_after_the_query_can_decide_the_date_last_insured(end):
     with pytest.raises(i.InsuredConfigurationUnsupported) as error:
         _ended(person, begun, month, DISABILITY, end)
     assert error.value.reason is Reason.FARM_QC_PLACEMENT
+    # At the same query, the candidate that holds Q3 and Q4 gives its own date.
+    third, fourth = 4 * 1977 + 2, 4 * 1977 + 3
+    choices = i._farm_choices(1977, begun[1977], person, month, True)
+    assert len(choices) == 6
+    for choice in choices:
+        dates = i._placed_status(
+            {1977: choice}, begun, person, month, DISABILITY, end, ()
+        ).dli
+        late = choice[0] == (third, fourth)
+        last = date(1982, 9, 30) if late else date(1981, 12, 31)
+        assert dates.lower == dates.upper == last
     # In December every quarter has begun, so Q3 and Q4 can be written out.
     december = date(1977, 12, 1)
     late = _history(person, december, *spans, y1977=_wages(3, 4))
@@ -947,6 +1150,25 @@ def test_a_farm_qc_waits_when_death_comes_later_in_the_year():
     result = _ended(person, years, month, DISABILITY)
     assert result.qcs_by_year[1977] == (1, 1)
     assert result.dli.lower == result.dli.upper == date(1977, 9, 30)
+    # The date is after the death, so no onset can be asked about there.
+    with pytest.raises(i.InvalidFamilyInput, match="onset follows death"):
+        _fresh(person, years, month, date(1977, 9, 30))
+
+
+def test_a_capped_date_can_precede_an_insured_day():
+    """She reaches full retirement age, 65, in 1977Q4.
+
+    The date last insured stops the day before that quarter. Her 20 QCs from
+    1972 to 1976 still meet 20 of 40 in it. The QC of 1960 is too old to count.
+    """
+    person, month = _person(date(1912, 11, 2)), date(1977, 3, 1)
+    years = _history(
+        person, month, FULL, ((1972, 1), (1976, 4)), y1960=_farm(100)
+    )
+    dates = _ended(person, years, month, DISABILITY).dli
+    assert dates.lower == dates.upper == date(1977, 9, 30)
+    assert _fresh(person, years, month, date(1977, 9, 30)) is True
+    assert _fresh(person, years, month, date(1977, 10, 1)) is True
 
 
 def test_a_date_before_1968_stands_though_a_query_then_refuses():

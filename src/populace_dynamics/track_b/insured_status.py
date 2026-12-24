@@ -2109,11 +2109,12 @@ def _completions(lower, upper, last):
     """Credits for each completion of the years open through ``last``.
 
     A year before 1978 credits fixed quarters, so each set of its quarters
-    within the bounds is a completion. Agricultural QCs that could move are
-    already in their candidate quarters here, and the others have no choice
-    of quarter, so they add no open set. A later
-    year's count takes any placement (RS00301.230 B). More than 4096
-    completions refuse by name.
+    within the bounds is a completion. Agricultural QCs for 1955-77 add no
+    open set, because such a year's lower and upper credits are equal. Those
+    that can move are in their candidate quarters here, except when
+    ``insured_status`` works out the record as declared. A later year's count
+    takes any placement (RS00301.230 B). More than 4096 completions refuse by
+    name.
     """
     years = [y for y in upper if y <= last and lower[y] != upper[y]]
     options = []
@@ -3273,7 +3274,8 @@ def insured_status(
     Agricultural QCs for 1955-77 that could occupy other quarters refuse
     unless every candidate placement gives one result. Its quarters are then
     an example, and not a finding that SSA would assign those quarters. No
-    status, count or date rests on them.
+    status, count or date rests on them. An input error that every placement
+    gives stands only if the record as declared raises one too.
     """
     _validate_history(
         person, years, month, coverage_end_month, totalization_credits
@@ -3309,8 +3311,8 @@ def insured_status(
             f"law, stops at {_FARM_PLACEMENT_LIMIT}",
         )
     # The search ends at the first two results that differ. Where none do,
-    # the result returned is an example: the first of those that show the
-    # most QCs, since a quarter inside a prior period in use shows none.
+    # the result returned is an example: the first with the highest score in
+    # ``_shown``, since a quarter inside a prior period in use shows no QC.
     chosen = None
     for placed in product(*farm.values()):
         try:
@@ -3329,6 +3331,19 @@ def insured_status(
             )
         elif _shown(outcome) > _shown(chosen):
             chosen = outcome
+    if isinstance(chosen, InvalidFamilyInput):
+        # Fixing the farm QCs can split a search that is over its own limit
+        # into parts under it. Each part then proves the established period
+        # impossible, where the record as declared refuses. So the input
+        # error stands only if that record raises one too.
+        _placed_status({}, years, *options)
+        # That record can also answer. A joint search over the limit proves
+        # nothing, and a status that no history changes then stands.
+        _refuse(
+            InsuredUnsupportedReason.FARM_QC_PLACEMENT,
+            "Each candidate placement of agricultural QCs is an input error, "
+            "and the record as declared isn't",
+        )
     if isinstance(chosen, Exception):
         raise chosen
     return chosen
@@ -3346,17 +3361,20 @@ def _farm_choices(year, row, person, month, later):
     quarters after the query.
     """
     fixed, flexible = _credits(year, row, False)
+    death = _qid(person.death_date) if person.death_date else None
     free = [
         quarter
         for quarter in _allowed_quarters(
             year,
             through_quarter=year * 4 + 3 if later else _qid(month),
-            death_quarter=(
-                _qid(person.death_date) if person.death_date else None
-            ),
+            death_quarter=death,
         )
         if quarter not in fixed
     ]
+    # A quarter paid after death isn't a QC. It goes only now, because
+    # ``_credits`` uses it to work out the number of farm QCs.
+    if death is not None:
+        fixed = [quarter for quarter in fixed if quarter <= death]
     # In reverse, ``combinations`` starts with the last quarters.
     choices = [
         (tuple(sorted((*fixed, *moved))), 0)
@@ -3370,10 +3388,12 @@ def _farm_choices(year, row, person, month, later):
 
 
 def _shown(outcome):
-    """How many QCs the quarters in a result show, over its whole report.
+    """How many quarters a result lists as QCs, to pick the example.
 
-    This picks which equal result to return, so it changes only the quarters
-    given as an example.
+    The score adds the quarters of the year-by-year map to those of each
+    decision's ``assigned_quarters``. It leaves out
+    ``upper_assigned_quarters``. It picks which equal result to return, so it
+    changes only the quarters given as an example.
     """
     if isinstance(outcome, Exception):
         return 0

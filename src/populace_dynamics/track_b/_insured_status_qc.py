@@ -231,12 +231,16 @@ def _assign_qcs(
     """Maximize this window; otherwise keep ordinary agricultural order.
 
     Act 213(a)(2)(B)(iv) assigns agricultural credits for 1955-77 to the last
-    uncredited quarters, and the sentence after (vii) reassigns them where
-    that meets a stated test. Where those credits could move, ``insured_status`` passes each candidate as
-    fixed quarters and compares the results. A year with one placement still
-    passes flexible credits, and they fill every free quarter. The
-    post-1977 rule has no ordinary latest-quarter preference, so its ties
-    use the earliest assignment deterministically.
+    uncredited quarters. For a worker who has attained 62, died or is under a
+    disability, the sentence after (vii) reassigns them where a stated
+    requirement isn't met under (iv) but would be met by the move. Where those
+    credits could move, ``insured_status`` passes each candidate as fixed
+    quarters and compares the results. It passes them as flexible credits only
+    to work out the record as declared, when every candidate gives the same
+    input error. A year with one placement still passes flexible credits, and
+    they fill every free quarter. The post-1977 rule has no ordinary
+    latest-quarter preference, so its ties use the earliest assignment
+    deterministically.
     """
     target = frozenset(window)
     latest = bool(allowed) and allowed[0] // 4 < 1978
