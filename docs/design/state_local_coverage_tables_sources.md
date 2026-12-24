@@ -1,11 +1,13 @@
 # State tables on Social Security coverage of state and local government workers
 
-This page describes two sources of state tables, retrieved on 23 December 2026. It gives no value from any table. Copies of the files aren't in this repository; the last section says how to fetch them.
+This page describes two sources of state tables. We retrieved them on 23 December 2026. The page gives no value from any table. The repository holds no copies of the files; "How to fetch the files" explains how to get them.
+
+**Nobody who builds or tests our covered-earnings rules opens these tables until we've fixed, in writing, which ones inform the rules and which ones test them.**
 
 ## The two sources
 
 - **Congressional Research Service (CRS) report R46961**, "Social Security Coverage of State and Local Government Employees". Table 1 counts covered and noncovered employees by state.
-- **U.S. Census Bureau statistics on public retirement systems**. These come from the Census of Governments and from an annual survey, now named the Annual Survey of Public Pensions (ASPP). Their state tables count retirement systems, members and beneficiaries.
+- **U.S. Census Bureau statistics on public retirement systems**. They come from the Census of Governments and from an annual survey, which Census now calls the Annual Survey of Public Pensions (ASPP). Their state tables count retirement systems, members and beneficiaries.
 
 ## Editions and data years
 
@@ -14,8 +16,8 @@ This page describes two sources of state tables, retrieved on 23 December 2026. 
   - Version 5, March 19, 2024: data for 2021, obtained in February 2024.
   - Version 7, April 8, 2026: data for 2023, obtained in February 2026.
 - **Census, printed reports:** the Census of Governments for 1992, 1997 and 2002, each for the fiscal year ending in that year.
-- **Census, state tables:** one for each year from 1993 to 2023. The 2004 table is marked as revised in January 2006, and those for 2007 to 2011 as last revised in April 2014.
-- The Internet Archive's index lists no such Census table for 2024 or 2025. The 2025 methodology points to data.census.gov, which wasn't searched.
+- **Census, state tables:** one for each year from 1993 to 2023. The 2004 table gives January 2006 as its revision date, and those for 2007 to 2011 give April 2014.
+- The Internet Archive's index lists no such Census table for 2024 or 2025. The 2025 methodology points to data.census.gov, which we didn't search.
 
 ## Columns and units
 
@@ -37,7 +39,7 @@ This page describes two sources of state tables, retrieved on 23 December 2026. 
 - Inactive members are former employees with a vested right to later benefits, or employees on extended leave who keep their retirement credits.
 - Beneficiaries aren't members. They have their own column.
 
-The 1997 report says the Census Bureau asked each system whether its active employees "were also covered under Social Security in connection with their government employment". Systems could answer "all", "some" or "none", and those answering "some" were asked for the number. The code lists name this item Z74, "Number of Members under OASDHI". OASDHI is Social Security's old-age, survivors, disability and hospital insurance.
+The 1997 report says the Census Bureau asked each system whether its active employees "were also covered under Social Security in connection with their government employment". Systems could answer "all", "some" or "none", and it asked those answering "some" for the number. The code lists name this item Z74, "Number of Members under OASDHI". OASDHI is Social Security's old-age, survivors, disability and hospital insurance.
 
 ## What the documents don't state
 
@@ -47,14 +49,14 @@ The CRS table doesn't state:
 - whether it counts any job or only a main job, and whether at one date or over the year;
 - how it counts a worker who has both covered and noncovered jobs;
 - whether a worker covered only by Medicare counts as noncovered;
-- whether it includes students, part-time or temporary workers, election workers, or retirees who were rehired;
+- whether it includes students, part-time or temporary workers, election workers, or rehired retirees;
 - whether the state is that of the employer or of the worker's home.
 
 The Census documents don't state:
 
-- whether a person in two systems is counted twice;
-- how students or part-time workers are treated;
-- how item Z74 is coded for a system that answered "all", "some" or "none", or didn't answer;
+- whether they count a person in two systems twice;
+- how they treat students or part-time workers;
+- how Census coded item Z74 for a system that answered "all", "some" or "none", or didn't answer;
 - which fiscal-year window the 2012 to 2023 workbooks cover.
 
 ## Main limits
@@ -63,8 +65,8 @@ The Census documents don't state:
 - A note to the 2023 CRS table says "(X)" marks a value "suppressed to prevent data disclosure".
 - No Census state table listed here shows members covered by Social Security. Only Census's data files by retirement system hold that item, for some years.
   - The code Z74 appears in the files for 1997 to 2011. It doesn't appear in those for 1993 to 1996 or 2012 to 2016, though the 2012 and 2013 code lists name it.
-  - The files for 2017 to 2025 weren't checked. Their layouts don't mention Social Security.
-- The 1992, 1997 and 2002 reports explain why they print no table of the item. Information wasn't available for a number of large systems, and the Census Bureau couldn't develop adequate estimates.
+  - We didn't check the files for 2017 to 2025. Their layouts don't mention Social Security.
+- The 1992, 1997 and 2002 reports explain why they print no table of the item. The Census Bureau lacked information for a number of large systems and couldn't develop adequate estimates.
 - The Census state and local split describes who runs the retirement system, not who employs the members. A system run by a state can include local government employees.
 - Census counts members of retirement systems, not all employees. The 1997 documentation says the counts are for the last month of each system's fiscal year.
 - The Census methodology papers for 2002, 2004, 2007 and 2017 describe a full count in years ending in 2 and 7. They describe a sample in the years between. The 2013 paper covers only systems run by states.
