@@ -625,6 +625,25 @@ def test_missing_months_can_date_the_entitlement_after_1977(
         assert _paid(_family([member], month=month)) == {"ex": F(pays)}
 
 
+@BOTH
+@pytest.mark.parametrize(
+    ("cohort", "year", "age", "months"),
+    [(1915, 1984, 68, 24), (1922, 1990, 67, 35)],
+)
+def test_no_count_dates_an_entitlement_past_retirement_age(
+    role, cohort, year, age, months
+):
+    # In January of these years the person is `age` or a year older, past full
+    # retirement age at 65. Credited months from 60 to 65 can explain all 36
+    # or 25 missing ones, so the entitlement can date from before 1978. G
+    # doesn't check that nobody has a disabled benefit at that age.
+    assert year - cohort - 1 == age > 65
+    member = _adjusted(role, months, 60, birth_year=cohort)
+    assert _refusal([member], month=g.YearMonth(year, 1)) is (
+        REASON.REDUCED_BENEFIT_HISTORY_BEFORE_1978
+    )
+
+
 def test_deductions_keep_a_dated_entitlement():
     # Cohort 1927 in December 1988 with 48 of 60 months, inside the maximum.
     # 1,500 shared over OBs of 1,000 and 3 x 750 gives 461.50 and 346.10.

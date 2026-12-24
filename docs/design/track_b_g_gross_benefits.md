@@ -1430,6 +1430,8 @@ missing months are in `test_track_b_gross_benefits_disabled_divorced.py`:
 `test_the_care_minimum_and_the_adjusted_reduction`,
 `test_months_and_history_before_1978`,
 `test_missing_months_can_date_the_entitlement_after_1977`,
+`test_no_count_dates_an_entitlement_past_retirement_age`,
+`test_deductions_keep_a_dated_entitlement`,
 `test_ret_takes_the_adjusted_rate_from_g` and
 `test_an_earlier_work_deduction_raises_a_later_dwb_rate`.
 
