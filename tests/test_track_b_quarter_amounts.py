@@ -1,7 +1,7 @@
 """Quarter-of-coverage amounts after 2027, on named and invented wage paths.
 
 The invented paths are not forecasts. The Trustees' path is the one that
-the repository's baseline carries; no test shows that it is right.
+the baseline tr2026_intermediate carries; no test shows that it is right.
 """
 
 from dataclasses import FrozenInstanceError
