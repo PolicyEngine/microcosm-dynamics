@@ -1,0 +1,874 @@
+{
+ "part": 3,
+ "title": "Pay, the taxable maximum and the benefit formula",
+ "module": "tests/known_answers/test_pay.py",
+ "status_words": {
+  "pass": "today's code should give the answer",
+  "fail": "today's code gives another answer: mark the test as an expected failure with the fault's number",
+  "waits": "nothing can take the check yet, or another check shows the same: skip it with the reason"
+ },
+ "shared": {
+  "birthdays": "2 January, so an age is reached on 1 January and a claim at that age starts in January",
+  "full_retirement_age": 67,
+  "table_T": {
+   "wage_index_published": {
+    "1977": 9779.44,
+    "1978": 10556.03,
+    "1979": 11479.46,
+    "1980": 12513.46,
+    "1981": 13773.1,
+    "1982": 14531.34,
+    "1983": 15239.24,
+    "1984": 16135.07,
+    "1985": 16822.51,
+    "1986": 17321.82,
+    "1987": 18426.51,
+    "1988": 19334.04,
+    "1989": 20099.55,
+    "1990": 21027.98,
+    "1991": 21811.6,
+    "1992": 22935.42,
+    "1993": 23132.67,
+    "1994": 23753.53,
+    "1995": 24705.66,
+    "1996": 25913.9,
+    "1997": 27426.0,
+    "1998": 28861.44,
+    "1999": 30469.84,
+    "2000": 32154.82,
+    "2001": 32921.92,
+    "2002": 33252.09,
+    "2003": 34064.95,
+    "2004": 35648.55,
+    "2005": 36952.94,
+    "2006": 38651.41,
+    "2007": 40405.48,
+    "2008": 41334.97,
+    "2009": 40711.61,
+    "2010": 41673.83,
+    "2011": 42979.61,
+    "2012": 44321.67,
+    "2013": 44888.16,
+    "2014": 46481.52,
+    "2015": 48098.63,
+    "2016": 48642.15,
+    "2017": 50321.89,
+    "2018": 52145.8,
+    "2019": 54099.99,
+    "2020": 55628.6,
+    "2021": 60575.07,
+    "2022": 63795.13,
+    "2023": 66621.8,
+    "2024": 69846.57
+   },
+   "wage_index_from_2025": "2,500 x (y - 1996): 72,500 in 2025, 160,000 in 2060",
+   "increases_percent": {"2025": 2.8, "from_2026": "2 in even years, 3 in odd years, by the year they are determined"},
+   "years_without_an_increase": [2009, 2010, 2015],
+   "taxable_maximum_to_hand_in": {
+    "1987": 43800,
+    "1988": 45000,
+    "1989": 48000,
+    "1990": 51300,
+    "1991": 53400,
+    "1992": 55500,
+    "1993": 57600,
+    "1994": 60600,
+    "1995": 61200,
+    "1996": 62700,
+    "1997": 65400,
+    "1998": 68400,
+    "1999": 72600,
+    "2000": 76200,
+    "2001": 80400,
+    "2002": 84900,
+    "2003": 87000,
+    "2004": 87900,
+    "2005": 90000,
+    "2006": 94200,
+    "2007": 97500,
+    "2008": 102000,
+    "2009": 106800,
+    "2010": 106800,
+    "2011": 106800,
+    "2012": 110100,
+    "2013": 113700,
+    "2014": 117000,
+    "2015": 118500,
+    "2016": 118500,
+    "2017": 127200,
+    "2018": 128400,
+    "2019": 132900,
+    "2020": 137700,
+    "2021": 142800,
+    "2022": 147000,
+    "2023": 160200,
+    "2024": 168600,
+    "2025": 176100,
+    "2026": 184500
+   },
+   "taxable_maximum_from_2027": "never hand it in: it is what 3.1, 3.2, 3.3, 3.6, 3.7 and 3.9 test"
+  },
+  "trustees_path": {
+   "wage_index": {
+    "2025": 72025.07,
+    "2026": 75246.7,
+    "2027": 78286.92,
+    "2028": 81537.43,
+    "2029": 85047.82,
+    "2030": 88895.99,
+    "2031": 92915.31,
+    "2032": 96989.47,
+    "2033": 101085.63,
+    "2034": 105045.59,
+    "2035": 109064.86,
+    "2036": 113112.48,
+    "2037": 117242.36,
+    "2038": 121528.53,
+    "2039": 125983.85,
+    "2040": 130576.2,
+    "2041": 135325.06,
+    "2042": 140239.16,
+    "2043": 145313.35,
+    "2044": 150555.4,
+    "2045": 155964.9,
+    "2046": 161545.3,
+    "2047": 167321.25,
+    "2048": 173286.57,
+    "2049": 179452.26,
+    "2050": 185819.54,
+    "2051": 192394.84,
+    "2052": 199198.57,
+    "2053": 206238.61,
+    "2054": 213512.79,
+    "2055": 221029.75,
+    "2056": 228806.23,
+    "2057": 236861.66,
+    "2058": 245212.23,
+    "2059": 253867.58,
+    "2060": 262840.05
+   },
+   "source": "2026 Trustees Report, Table VI.G1"
+  },
+  "parameters": "build SSAParameters by hand, as tests/cola_track_a/test_assembly.py does; load_ssa_parameters needs a policyengine-us checkout",
+  "rounding": "indexed pay to the cent, average down to a dollar, PIA and each increase down to a dime, payment down to a dollar"
+ },
+ "cases": [
+  {
+   "id": "3.1",
+   "name": "taxable_maximum_to_2060",
+   "title": "The taxable maximum to 2060",
+   "people": {
+    "born": "2 January 1998",
+    "covered_pay_in": [2020, 2060],
+    "pay": {"columns": ["id", "pay_in_year_y"], "rows": [["A", "AWI(y)"], ["D", "2 x AWI(y)"], ["M", "3 x AWI(y)"]]}
+   },
+   "tables": {"use": "table T of shared"},
+   "expected": {
+    "maximum": {
+     "columns": ["year", "index two years before", "before rounding", "maximum", "A taxable", "D taxable", "M taxable"],
+     "rows": [
+      [2026, 69846.57, 184548.71, 184500, 75000, 150000, 184500],
+      [2027, 72500.0, 191559.61, 191700, 77500, 155000, 191700],
+      [2030, 80000.0, 211376.12, 211500, 85000, 170000, 211500],
+      [2040, 105000.0, 277431.15, 277500, 110000, 220000, 277500],
+      [2050, 130000.0, 343486.19, 343500, 135000, 270000, 343500],
+      [2060, 155000.0, 409541.22, 409500, 160000, 320000, 409500]
+     ]
+    },
+    "each_year_after_2027": "6,600 more",
+    "taxable_pay_2025_to_2060": {"A": 4185000, "D": 8370000, "M": 10581000},
+    "on_the_trustees_path": {"2027": 190200, "2030": 215400, "2035": 267000, "2040": 321000, "2050": 457800, "2060": 648000}
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "3.1a",
+     "step": 1,
+     "compares": "the maximum of every year to 2060, on table T and on the Trustees' path",
+     "feed": "function: baselines.base.replace_awi, then wage_base_for(year)",
+     "today": "fail",
+     "fault": [4],
+     "new": [],
+     "because": "184,500 from 2027 on, since the list that the test hands in ends in 2026",
+     "gives_today": {"2060": 184500}
+    },
+    {
+     "id": "3.1b",
+     "step": 1,
+     "compares": "taxable pay of A, D and M, added up",
+     "feed": "function: the same",
+     "today": "fail",
+     "fault": [4],
+     "new": [],
+     "because": "D is cut from 2033 on",
+     "gives_today": {"D": 6466000, "M": 6633600}
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the maximum stays", "gives": {"D": 6466000, "M": 6633600}},
+    {"mistake": "last year's index, or the same year's", "gives": {"2030": [218100, 224700]}},
+    {"mistake": "growth from last year's rounded maximum", "gives": {"2060": 409200}}
+   ],
+   "misses": "a year without a benefit increase, or falling wages (3.9 has them)",
+   "why": "60,600 x AWI(y - 2) / AWI(1992), to the nearest 300: 60,600 x 2,500 / 22,935.42 = 6,605.50 for each year of the index.",
+   "law": ["42 USC 430(a), (b)"],
+   "corrected": ["2026 before rounding: 184,548.71 (the page has 184,549.31); the maximum stays 184,500"]
+  },
+  {
+   "id": "3.2",
+   "name": "half_average_twice_and_maximum",
+   "title": "Half the average wage, the average, twice the average, and always the maximum",
+   "people": {
+    "born": "2 January 1998",
+    "covered_pay_in": [2020, 2059],
+    "claims_in": "2060-01",
+    "pay": {
+     "columns": ["id", "pay_in_year_y"],
+     "rows": [["H", "AWI(y) / 2"], ["A", "AWI(y)"], ["D", "2 x AWI(y)"], ["M", "3 x AWI(y), so always at the maximum"]]
+    }
+   },
+   "tables": {"use": "table T of shared"},
+   "expected": {
+    "on_table_T": {
+     "columns": ["id", "best_35_years", "average", "pia_2060", "at_62_after_the_cut", "paid_january_to_november", "pia_from_december", "paid_december"],
+     "rows": [
+      ["H", 2713750, 6461, 3722.2, 2605.5, 2605, 3796.6, 2657],
+      ["A", 5427500, 12922, 5789.7, 4052.7, 4052, 5905.4, 4133],
+      ["D", 10855000, 25845, 8454.9, 5918.4, 5918, 8623.9, 6036],
+      ["M", 13688497.4, 32591, 9466.8, 6626.7, 6626, 9656.1, 6759]
+     ]
+    },
+    "bend_points_2060": [2853, 17197],
+    "pia_on_the_trustees_path": {"H": 5890.1, "A": 9162.8, "D": 13378.9, "M": 14775.1}
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "3.2a",
+     "step": 1,
+     "compares": "average and PIA of H and A, on both paths where the maximum doesn't bind",
+     "feed": "function: ss.statutory_aime.aime, ss.benefits.pia, parameters with table T",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "index, average and formula hold together",
+     "only": ["H", "A"],
+     "note": "A on the Trustees' path belongs to 3.2b: a frozen maximum cuts it to 9,088.50"
+    },
+    {
+     "id": "3.2b",
+     "step": 1,
+     "compares": "average and PIA of D and M, and A on the Trustees' path",
+     "feed": "function: the same",
+     "today": "fail",
+     "fault": [4],
+     "new": [],
+     "because": "the maximum stands still from 2027 on",
+     "gives_today": {"D": 7944.5, "M": 8171.3, "A_on_the_trustees_path": 9088.5}
+    },
+    {
+     "id": "3.2c",
+     "step": null,
+     "compares": "the claim at 62 and December's amount",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no months in a run; the factor alone is in 2.3"
+    },
+    {
+     "id": "3.2d",
+     "step": null,
+     "compares": "the same from the model's own earnings law on table T",
+     "feed": null,
+     "today": "waits",
+     "fault": [12],
+     "new": [],
+     "because": "pay follows its own wage path: 5.3 percent above T in 2030 and 108.0 in 2060; nothing carries pay past 2022 into benefits"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "pay not indexed", "gives": {"A": 4721.3}},
+    {"mistake": "2059 indexed too", "gives": {"A": 5787.8}},
+    {"mistake": "the pay indexed to 2059, or 2060, with the bend points of 2060", "gives": {"A": [5854.7, 5921.3]}},
+    {
+     "mistake": "the pay indexed to 2059, or 2060, and the bend points moved with it",
+     "gives": {"A": [5881.4, 5974.6]}
+    },
+    {"mistake": "bend points of 2059, or of 2061", "gives": {"A": [5763.1, 5816.4]}},
+    {"mistake": "PIA to the nearest dime", "gives": {"A": 5789.8}}
+   ],
+   "misses": "an average over all 40 years: 5,789.40, three dimes away (3.8 sees it)",
+   "why": "Indexing year 2058, AWI 155,000. A: 157,500 + 34 x 155,000 = 5,427,500, over 420 is 12,922. 0.90 x 2,853 + 0.32 x 10,069 = 5,789.78.",
+   "law": ["42 USC 415(a)(1), (b)(2), (b)(3), (g), (i)(2)(A)", "20 CFR 404.211"],
+   "corrected": ["the wrong indexing year now says whether the bend points move with it", "the special minimum of January 2060 is about 2,598.10 (the page has 2,596.10); it touches nobody"]
+  },
+  {
+   "id": "3.3",
+   "name": "payroll_of_a_population_that_earns_the_index",
+   "title": "Payroll and contributions of a population that earns the index",
+   "people": {
+    "rows": 1000,
+    "weight": 1000,
+    "born": "2 January 2000",
+    "covered_pay_in": [2025, 2060],
+    "groups": {
+     "columns": ["rows", "pay_in_year_y"],
+     "rows": [[600, "AWI(y) / 2"], [250, "AWI(y)"], [100, "2 x AWI(y)"], [50, "5 x AWI(y)"]]
+    }
+   },
+   "tables": {"use": "table T of shared", "rates_percent": {"together": 12.4, "old_age_and_survivors": 10.6, "disability": 1.8}},
+   "expected": {
+    "billion_dollars": {
+     "columns": ["year", "total_pay", "taxable_payroll", "contributions", "old_age_and_survivors", "disability"],
+     "rows": [
+      [2025, 72.5, 63.18, 7.83432, 6.69708, 1.13724],
+      [2027, 77.5, 67.71, 8.39604, 7.17726, 1.21878],
+      [2030, 85.0, 74.325, 9.2163, 7.87845, 1.33785],
+      [2040, 110.0, 96.375, 11.9505, 10.21575, 1.73475],
+      [2050, 135.0, 118.425, 14.6847, 12.55305, 2.13165],
+      [2060, 160.0, 140.475, 17.4189, 14.89035, 2.52855],
+      ["2025 to 2060", 4185.0, 3667.8, 454.8072, 388.7868, 66.0204]
+     ]
+    },
+    "second_check": "taxable pay added up from the 1,000 people's own histories, times the weight, is the payroll of each year to the dollar"
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "3.3a",
+     "step": 1,
+     "compares": "taxable payroll and contributions of each year, the maximum from the baseline",
+     "feed": "function: covered_payroll.build_annual_payroll",
+     "today": "fail",
+     "fault": [4],
+     "new": [],
+     "because": "0.5 percent low in 2027 and 17.7 in 2060",
+     "gives_today": {"taxable_payroll_2060": 115.675}
+    },
+    {
+     "id": "3.3b",
+     "step": 1,
+     "compares": "2025, before the maximum stands still",
+     "feed": "function: covered_payroll.build_annual_payroll",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the maximum of 2025 is in the list"
+    },
+    {
+     "id": "3.3c",
+     "step": null,
+     "compares": "the split between the funds, and the second check",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no function splits the contributions, and no run keeps pay by person past 2022"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the maximum stays", "gives": {"taxable_payroll_2060": 115.675}},
+    {"mistake": "the maximum applied to an average", "gives": {"taxable_payroll_2060": 160.0}}
+   ],
+   "misses": "pay that goes to the wrong person; people who work part of a year",
+   "why": "Taxable payroll is 1,000 x (750 x AWI + 50 x maximum).",
+   "law": ["26 USC 3101(a), 3111(a)", "42 USC 401(b)(1)(T)"]
+  },
+  {
+   "id": "3.4",
+   "name": "years_that_nobody_recorded",
+   "title": "Years that nobody recorded",
+   "people": {
+    "columns": ["id", "born", "true_pay_1987_to_2026", "unknown_years"],
+    "rows": [
+     ["K", "1965-01-02", "AWI(y)", []],
+     [
+      "E",
+      "1965-01-02",
+      "AWI(y)",
+      [1997, 1999, 2001, 2003, 2005, 2007, 2009, 2011, 2013, 2015, 2017, 2019, 2021, 2023]
+     ],
+     ["S", "1965-01-02", "at least the maximum", [1988, 1998, 2000, 2021, 2022]],
+     ["L", "1965-01-02", "not known", "all, 2025 and 2026 too"],
+     ["O", "1965-01-02", "none: zero is recorded in every year", []]
+    ]
+   },
+   "tables": {"use": "table T of shared", "start": "end of 2024; benefits from January 2027"},
+   "expected": {
+    "pia": {
+     "K": 2708.7,
+     "E": {
+      "strictly_above": 2211.8,
+      "at_most": 3578.0,
+      "or": "unknown",
+      "own_relative_pay_carried": 2708.7,
+      "average_of_the_two_neighbours": 2711.6
+     },
+     "S": [4377.4, "unknown"],
+     "L": "unknown, and still counted among the people",
+     "O": 0
+    },
+    "person_years_2015_to_2022": {"all": 40, "known": 26, "missing": 14, "known_by_person": {"K": 8, "E": 4, "S": 6, "O": 8, "L": 0}},
+    "known_taxable_pay": {"K": 433307.26, "E": 220211.68, "S": 763200.0, "O": 0, "all": 1416718.94}
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "3.4a",
+     "step": 1,
+     "compares": "K and O",
+     "feed": "function: ss.statutory_aime.aime, ss.benefits.pia",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "nothing is missing",
+     "only": ["K", "O"]
+    },
+    {
+     "id": "3.4b",
+     "step": 1,
+     "compares": "E: unknown, or a named rule's amount strictly above 2,211.80",
+     "feed": "the projection's careers: cola_track_a.opening, cola_track_a.benefits",
+     "today": "fail",
+     "fault": [3],
+     "new": [],
+     "because": "unknown years count as zero",
+     "gives_today": {"E": 2211.8},
+     "only": ["E"]
+    },
+    {
+     "id": "3.4c",
+     "step": 1,
+     "compares": "L: unknown, and still in the count",
+     "feed": "the projection's careers",
+     "today": "fail",
+     "fault": [3],
+     "new": [],
+     "because": "a PIA of 0",
+     "only": ["L"]
+    },
+    {
+     "id": "3.4d",
+     "step": 1,
+     "compares": "person-years known and missing, and the known pay",
+     "feed": "function: estimates.ledgers.build_revenue_ledger",
+     "today": "fail",
+     "fault": [20],
+     "new": [],
+     "because": "people outside the earnings model count as people without pay",
+     "gives_today": {"known": 40, "missing": 0}
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "unknown counted as zero, named as a rule or not", "gives": {"E": 2211.8}},
+    {"mistake": "every zero turned into unknown", "gives": {"O": "unknown"}},
+    {"mistake": "all 40 person-years known", "gives": {"average_pay": 35417.97}}
+   ],
+   "misses": "a filling rule that is right for steady pay and wrong for pay that changes with age",
+   "why": "A PIA never falls when pay in a year rises, so zero and the maximum in the unknown years are the two ends. S's five years are his lowest even at the maximum, so they drop out.",
+   "law": ["42 USC 415(b)(2)", "20 CFR 404.1047 for the maxima of 1987 to 1992"],
+   "corrected": ["E's amount must lie strictly above 2,211.80: filling with zero is no rule, whatever its name"]
+  },
+  {
+   "id": "3.5",
+   "name": "pay_in_and_after_the_claim_year",
+   "title": "Pay in the claim year and after it, and the benefit to 2060",
+   "people": {
+    "columns": ["id", "born", "pay", "claims_in"],
+    "rows": [["B", "1965-01-02", "AWI(y) from 1987 to 2034, nothing after", "2032-01"]]
+   },
+   "tables": {"use": "table T of shared"},
+   "expected": {
+    "computations": {
+     "columns": ["pay_through", "average", "pia_at_the_level_of_2027", "in_force_from", "with_increases"],
+     "rows": [
+      [2031, 6166, 2746.8, "2032-01", 3122.5],
+      [2032, 6208, 2760.2, "2033-01", 3200.4],
+      [2033, 6255, 2775.3, "2034-01", 3314.3],
+      [2034, 6309, 2792.6, "2035-01", 3401.8]
+     ]
+    },
+    "by_year": {
+     "columns": ["year", "pia_january_to_november", "pia_december", "paid_in_whole_dollars"],
+     "rows": [
+      [2032, 3122.5, 3184.9, 37526],
+      [2033, 3200.4, 3296.4, 38496],
+      [2034, 3314.3, 3380.5, 39834],
+      [2035, 3401.8, 3503.8, 40914],
+      [2040, 3867.2, 3944.5, 46481],
+      [2050, 4949.3, 5048.2, 59487],
+      [2060, 6334.1, 6460.7, 76134]
+     ]
+    },
+    "bend_points": [1334, 8044]
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "3.5a",
+     "step": 1,
+     "compares": "the four computations",
+     "feed": "function: track_b.recompute.recompute_sequence, zeros from 1951 to 1986, increases as percents",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "it follows the law, by its description"
+    },
+    {
+     "id": "3.5b",
+     "step": 1,
+     "compares": "the same with the baseline's increases as they come",
+     "feed": "function: the same",
+     "today": "fail",
+     "fault": [26],
+     "new": [],
+     "because": "a baseline hands out fractions, the function wants percents: about 2,750.20",
+     "gives_today": {"2032": 2750.2},
+     "right_after_the_repair": "the four computations, or a refusal"
+    },
+    {
+     "id": "3.5c",
+     "step": 1,
+     "compares": "the first award from the estimates' careers",
+     "feed": "function: estimates.career, estimates.ledgers",
+     "today": "fail",
+     "fault": [52],
+     "new": [],
+     "because": "pay of the claim year counts: 3,137.70",
+     "gives_today": {"2032": 3137.7}
+    },
+    {
+     "id": "3.5d",
+     "step": null,
+     "compares": "every year to 2060 from a run",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no new computation in a run"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "pay of the claim year in the first award", "gives": {"2032": 3137.7, "2033": 3217.8, "2034": 3335.1}},
+    {"mistake": "no computation after the claim", "gives": {"2060": 6229.8}},
+    {"mistake": "the first increase left out", "gives": {"2032": 3031.7}}
+   ],
+   "misses": "the reduction and the earnings test; a shift of the increases by two years",
+   "why": "2,590,000/420 = 6,166; then each later year of pay takes the place of one at 72,500, from January of the next year.",
+   "law": ["42 USC 415(b)(2)(B)(ii)(I), 415(f)(2)(D), 415(f)(4), 415(i)(2)(A)"]
+  },
+  {
+   "id": "3.6",
+   "name": "pay_that_is_drawn",
+   "title": "Pay that is drawn",
+   "people": {"count": 100000, "weight": 1, "age": 40, "exits": "none"},
+   "tables": {
+    "use": "table T of shared",
+    "relative_pay": "r = exp(0.8 Z - 0.32), Z standard normal, for each person each year or once for life; pay is r x AWI(y)"
+   },
+   "expected": {
+    "by_year": {
+     "columns": ["year", "maximum over index", "average_pay", "average_taxable_pay", "percent_above_the_maximum"],
+     "rows": [
+      [2030, 2.48824, 85000, 78546, 6.18],
+      [2040, 2.52273, 110000, 101879, 5.98],
+      [2050, 2.54444, 135000, 125206, 5.85],
+      [2060, 2.55938, 160000, 148532, 5.77]
+     ]
+    }
+   },
+   "tolerance": {
+    "by_year": {
+     "columns": ["year", "average_pay", "average_taxable_pay", "percent_above_the_maximum"],
+     "rows": [[2030, 1145, 795, 0.34], [2040, 1482, 1036, 0.34], [2050, 1819, 1278, 0.33], [2060, 2156, 1519, 0.33]]
+    },
+    "comparisons": 12,
+    "standard_errors": 4.5
+   },
+   "size": {"use": 100000, "divide_by": 1},
+   "checks": [
+    {
+     "id": "3.6a",
+     "step": 2,
+     "compares": "average pay",
+     "feed": "the test's own earnings step in a closed run, or the draw alone",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the average of r is 1"
+    },
+    {
+     "id": "3.6b",
+     "step": 1,
+     "compares": "average taxable pay and the share above the maximum",
+     "feed": "the same, with the maximum from the baseline",
+     "today": "fail",
+     "fault": [4],
+     "new": [],
+     "because": "92,953 in 2040 and 117,906 in 2060",
+     "gives_today": {"average_taxable_pay": {"2040": 92953, "2060": 117906}}
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "an average anchored at the median", "gives": {"average_pay_2060": 220340}},
+    {"mistake": "the maximum stays", "gives": {"average_taxable_pay_2060": 117906}}
+   ],
+   "misses": "draws that repeat in small blocks; the wrong persistence from year to year",
+   "why": "With c the maximum over the index: taxable pay is AWI x [F((ln c - 0.32)/0.8) + c (1 - F((ln c + 0.32)/0.8))], F the normal distribution. Draw, scale to the index, then cut at the maximum.",
+   "law": ["42 USC 415(e)(1), 430"],
+   "corrected": ["2030: 6.18 percent above the maximum (the page has 6.19); 2050: tolerance 1,278 (the page has 1,277)"]
+  },
+  {
+   "id": "3.7",
+   "name": "every_cohort_gets_the_same_share",
+   "title": "Every cohort gets the same share",
+   "people": {
+    "born": "2 January of each year from 1965 to 1998",
+    "count": 102,
+    "covered_pay": "every year from 22 through 61",
+    "pay": {"columns": ["id", "pay_in_year_y"], "rows": [["H", "AWI(y) / 2"], ["A", "AWI(y)"], ["D", "2 x AWI(y)"]]}
+   },
+   "tables": {"use": "table T of shared, and once more the Trustees' path of shared"},
+   "expected": {
+    "rule": {
+     "H and A": "W x [0.0106755 + 0.32 r (34 + g)/420]",
+     "D": "W x [0.0295365 + 0.30 (34 + g)/420]",
+     "W": "the index in the year of 60",
+     "g": "the index in the year of 61 over W",
+     "r": "0.5 for H, 1 for A"
+    },
+    "samples_on_T": {
+     "columns": ["born", "W", "H", "A", "D"],
+     "rows": [
+      [1965, 72500, 1741.0, 2708.7, 3955.4],
+      [1975, 97500, 2341.9, 3642.7, 5319.1],
+      [1985, 122500, 2942.1, 4576.3, 6682.5],
+      [1998, 155000, 3722.2, 5789.7, 8454.9]
+     ]
+    },
+    "A_on_the_trustees_path": {"1965": 2691.9, "1975": 4075.4, "1985": 5828.3, "1998": 9162.8}
+   },
+   "tolerance": {"below_and_above_the_rule": {"H and A": [0.72, 0.3], "D": [0.63, 0.38]}},
+   "checks": [
+    {
+     "id": "3.7a",
+     "step": 1,
+     "compares": "H and A in all 34 cohorts on table T, H on the Trustees' path",
+     "feed": "function: ss.statutory_aime.aime, ss.benefits.pia",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "pay, indexing and bend points come from one index",
+     "only": ["H", "A"]
+    },
+    {
+     "id": "3.7b",
+     "step": 1,
+     "compares": "D from the birth year 1973 on, on table T",
+     "feed": "function: the same",
+     "today": "fail",
+     "fault": [4],
+     "new": [],
+     "because": "the maximum stands still from 2027 on",
+     "only": ["D"],
+     "note": "D passes for births from 1965 to 1972. On the Trustees' path a frozen maximum also moves A from births of 1989 on and D from 1970 on"
+    }
+   ],
+   "wrong_models": [{"mistake": "the maximum stays", "gives": "D is 510 short in 1998"}],
+   "misses": "everything that only uneven careers show (3.8); an index that is wrong in the same way everywhere",
+   "why": "The wage index cancels: the best 35 years are one of r g W and 34 of r W, and both bend points are fixed multiples of W. The band is what rounding can do.",
+   "law": ["42 USC 415(a)(1), (b)(2), (b)(3)"],
+   "corrected": ["hand in the index alone and let the model work out the bend points and the maxima"]
+  },
+  {
+   "id": "3.8",
+   "name": "short_and_uneven_careers",
+   "title": "Short careers and uneven ones",
+   "people": {
+    "columns": ["id", "born", "covered_pay"],
+    "rows": [
+     ["R", "1998-01-02", "AWI(y) 2040 to 2059; arrives in January 2040 at 42"],
+     ["F", "1998-01-02", "AWI(y) 2016 to 2035, ages 18 to 37"],
+     ["G", "1998-01-02", "AWI(y) 2025 to 2059"],
+     ["U", "1998-01-02", "AWI(y)/2 2020 to 2039, AWI(y) 2040 to 2059"],
+     ["V", "1998-01-02", "AWI(y) 2020 to 2039, AWI(y)/2 2040 to 2059"],
+     ["P", "1998-01-02", "AWI(y) 2020 to 2029"],
+     ["Q", "1998-01-02", "AWI(y) 2020 to 2028"]
+    ]
+   },
+   "tables": {"use": "table T of shared", "other_years": "true zeros"},
+   "expected": {
+    "average": {"R": 7386, "F": 7380, "G": 12922, "U": 10154, "V": 10151, "P": 3690, "Q": 3321},
+    "pia_2060": {
+     "R": 4018.2,
+     "F": 4016.3,
+     "G": 5789.7,
+     "U": 4904.0,
+     "V": 4903.0,
+     "P": 2835.5,
+     "Q": "no benefit: 36 quarters of coverage, 40 needed"
+    }
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "3.8a",
+     "step": 1,
+     "compares": "R, G, U, V and P",
+     "feed": "function: ss.statutory_aime.aime, ss.benefits.pia",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "35 years are counted from birth",
+     "only": ["R", "G", "U", "V", "P"]
+    },
+    {
+     "id": "3.8b",
+     "step": 1,
+     "compares": "F by the formula, all years handed in",
+     "feed": "function: the same",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the formula takes pay from 18 on",
+     "only": ["F"]
+    },
+    {
+     "id": "3.8c",
+     "step": 1,
+     "compares": "F through the projection's careers",
+     "feed": "estimates.career, cohorts.psid2010",
+     "today": "fail",
+     "fault": [],
+     "new": ["pay-before-22"],
+     "because": "careers start at 22",
+     "only": ["F"],
+     "gives_today": {"F": 3544.0}
+    },
+    {
+     "id": "3.8d",
+     "step": 1,
+     "compares": "Q gets no benefit",
+     "feed": "yearly reader",
+     "today": "fail",
+     "fault": [],
+     "new": ["uninsured-claim"],
+     "because": "no test of insured status in the projection's benefit code",
+     "only": ["Q"],
+     "gives_today": {"Q": 2717.4}
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "an average over his own 20 years", "gives": {"R": 5791.3}},
+    {"mistake": "elapsed years counted from the arrival", "gives": {"R": 5792.3}},
+    {"mistake": "all 40 years averaged", "gives": {"G": 5272.9, "U": 4756.1}},
+    {"mistake": "the last 35 years instead of the best", "gives": {"V": 4608.0}},
+    {"mistake": "pay before 22 left out", "gives": {"F": 3544.0}}
+   ],
+   "misses": "foreign years under an agreement; the disability rules (3.10)",
+   "why": "Everybody has 40 elapsed years, 2020 to 2059, so 35 count and the divisor is 420. Missing years stay in as zeros, and pay at 18 to 21 counts.",
+   "law": ["42 USC 414(a), 415(b)(2)(B)"]
+  },
+  {
+   "id": "3.9",
+   "name": "a_maximum_that_stands_still",
+   "title": "A maximum that stands still",
+   "people": {"columns": ["id", "born", "covered_pay"], "rows": [["X", "1985-01-02", "400,000 a year 2026 to 2037"]]},
+   "tables": {"use": "table T of shared with two changes", "no_increase_determined_in": 2029, "wage_index_2031": 80000},
+   "expected": {
+    "maximum": {
+     "columns": ["year", "increase the year before, percent", "formula alone", "maximum"],
+     "rows": [
+      [2028, 3, 198300, 198300],
+      [2029, 2, 204900, 204900],
+      [2030, 0, 211500, 204900],
+      [2031, 2, 218100, 218100],
+      [2032, 3, 224700, 224700],
+      [2033, 2, 211500, 224700],
+      [2034, 3, 237900, 237900],
+      [2035, 2, 244500, 244500]
+     ]
+    },
+    "taxable_pay_2027_to_2036": 2200800,
+    "with_the_published_index": {"2009": 106800, "2010": 106800, "2011": 106800, "2012": 110100, "2015": 118500, "2016": 118500, "2017": 127200}
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "3.9a",
+     "step": 1,
+     "compares": "every year from 2027 to 2036 and the sum",
+     "feed": "function: baselines.base.replace_awi, then wage_base_for(year)",
+     "today": "fail",
+     "fault": [4],
+     "new": [],
+     "because": "184,500 throughout"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "no look at the benefit increase", "gives": {"2030": 211500, "sum": 2207400}},
+    {"mistake": "a maximum that falls with wages", "gives": {"2033": 211500}},
+    {"mistake": "growth from the frozen amount after a stop", "gives": {"2031": 211200}}
+   ],
+   "misses": "a maximum that is frozen from 2034 on (3.1 sees it)",
+   "why": "The maximum moves only after a year with a benefit increase, and never falls; after a stop it goes back to the formula's level.",
+   "law": ["42 USC 430(a), (b)"]
+  },
+  {
+   "id": "3.10",
+   "name": "disabled_at_45_dead_at_45_62_in_the_same_year",
+   "title": "Disabled at 45, dead at 45, 62 in the same year",
+   "people": {
+    "columns": ["id", "born", "event", "pay_of_AWI_from", "to"],
+    "rows": [
+     ["R", "1973-01-02", "62 in 2035", 1995, 2034],
+     ["Z", "1990-01-02", "disabled from January 2035, first entitled that year", 2012, 2034],
+     ["X", "1990-01-02", "dies in January 2035", 2012, 2034],
+     ["Y", "1990-01-02", "disabled as Z", 2017, 2034],
+     ["V", "1990-01-02", "dies as X", 2017, 2034]
+    ]
+   },
+   "tables": {"use": "table T of shared"},
+   "expected": {
+    "years_that_count": {"R": 35, "Z": 19, "X": 18, "Y": 19, "V": 18},
+    "average": {"R": 7714, "Z": 7719, "X": 7719, "Y": 7313, "V": 7719},
+    "pia_2035": {"R": 3456.2, "Z": 3457.8, "X": 3457.8, "Y": 3327.9, "V": 3457.8},
+    "bend_points_2035": [1703, 10263],
+    "pia_in_january": {"columns": ["id", 2036, 2052, 2057], "rows": [["Z", 3561.5, 5285.0, 5949.9], ["Y", 3427.7, 5086.5, 5726.3]]}
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "3.10a",
+     "step": 1,
+     "compares": "all five PIAs",
+     "feed": "function: ss.statutory_aime.aime with disability_year=2035 or death_year=2035, ss.benefits.pia",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the formula knows both events"
+    },
+    {
+     "id": "3.10b",
+     "step": 1,
+     "compares": "Z, X, Y and V through the projection's benefit code",
+     "feed": "function: cola_track_a.benefits",
+     "today": "fail",
+     "fault": [],
+     "new": ["35-years-for-all"],
+     "because": "it divides by 35 years for everybody",
+     "gives_today": {"Z": 2610.4, "X": 2610.4, "Y": 2258.1, "V": 2258.1}
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "35 years for everybody", "gives": {"Z": 2610.4}},
+    {"mistake": "five years off at disability as at death", "gives": {"Y": 3457.8}},
+    {"mistake": "a new computation at 62 or 67", "gives": {"Z_2057": 4285.4}}
+   ],
+   "misses": "years off for raising a child; the family maximum (5.10 has it); the widow's own indexing year",
+   "why": "Elapsed years 2012 to 2034 are 23. At death five drop out, for disability one for every five, so 18 and 19. The year of disability stays the year that counts through 62 and 67.",
+   "law": ["42 USC 415(a)(2)(A), (a)(2)(B), (b)(2)(A), (b)(3)(A)(ii)(I)", "20 CFR 404.211(d)"]
+  }
+ ]
+}
