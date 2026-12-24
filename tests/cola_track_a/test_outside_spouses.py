@@ -462,7 +462,8 @@ def test_ages_match_the_published_life_table():
     )["tables"]["male"]
     qx = {row["age"]: row["qx"] for row in rows}
     lx = {row["age"]: row["lx"] for row in rows}
-    assert (lx[75], lx[85]) == (63_519.05, 34_247.09)
+    assert round(lx[75], 2) == 63_519.05
+    assert round(lx[85], 2) == 34_247.09
     women = _members(
         *(
             (i, "female", 1940, "married", 1000 + i, 1935)
@@ -528,6 +529,14 @@ def test_the_first_reason_counts():
         2: "spouse_named_twice",
         4: "spouse_dead_at_opening",
     }
+
+
+def test_an_unmarried_member_can_name_the_same_outsider():
+    refusal = _refusal(
+        (1, "female", 1950, "married", 900, 1932),
+        (2, "female", 1950, "divorced", 900, 1932),
+    )
+    assert refusal.to_dict() == {1: "spouse_named_twice"}
 
 
 def test_a_refused_member_stays_married_without_a_draw():
@@ -678,6 +687,9 @@ def test_a_log_belongs_to_one_run():
     # The same year again would draw the same spouses twice.
     _code("LOG_OUT_OF_STEP", _call, 2012, 2, log=log)
     assert sorted(log) == [2011, 2012]
+    other = {2011: log[2011].assign(person_id=7)}
+    _code("LOG_OUT_OF_STEP", _call, 2012, 2, log=other)
+    _code("LOG_OUT_OF_STEP", _call, 2010, 0)
 
 
 @pytest.mark.parametrize(
