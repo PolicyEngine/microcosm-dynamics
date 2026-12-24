@@ -297,6 +297,26 @@ def test_case_5_the_year_of_death_stays_unknown_before_1978():
     assert (fully.qc_count_lower, fully.qc_count_upper) == (16, 18)
 
 
+@pytest.mark.parametrize("pay", [0, 14100])
+def test_the_last_year_is_the_same_when_asked_about_later(pay):
+    """Coverage ends in May 1975, by death or otherwise; the month is 1980."""
+    career = _career(1940, 1975, {1974: 13200, 1975: pay})
+    died = _person(date(1940, 2, 2), date(1975, 5, 9))
+    left = _person(date(1940, 2, 2))
+    for person, end in ((died, None), (left, date(1975, 5, 1))):
+        status = _status(
+            person, career, date(1980, 3, 1), coverage_end_month=end
+        )
+        years = status.coverage.years
+        assert years[1974].qc_quarters == (True,) * 4
+        if pay:
+            assert status.coverage.unknown == {1975: "quarters_before_1978"}
+            assert years[1975].qc_quarters is None
+        else:
+            assert status.coverage.unknown == {}
+            assert years[1975].quarterly_wages == (0,) * 4
+
+
 # --- What the rule gets --------------------------------------------------
 
 
