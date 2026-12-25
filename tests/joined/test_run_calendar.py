@@ -1,0 +1,292 @@
+"""The joined run's months, ages, ids, weights and percents, by hand."""
+
+from __future__ import annotations
+
+import pickle
+import random
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from fractions import Fraction
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from populace_dynamics.joined.run_calendar import (
+    JoinedRunError,
+    as_date,
+    as_share,
+    cohort_year,
+    december_percents,
+    exact_number,
+    exact_weight,
+    first_full_month,
+    index_of,
+    month_index,
+    month_reached,
+    paid_year,
+    percent,
+    person_number,
+    person_text,
+    plain_int,
+    year_month,
+)
+from populace_dynamics.track_b.arf import age_attainment_month
+from populace_dynamics.track_b.gross_benefits import YearMonth
+
+
+def refused(code, function, *arguments):
+    with pytest.raises(JoinedRunError) as caught:
+        function(*arguments)
+    assert caught.value.code == code
+    assert str(caught.value).startswith(f"{code}: ")
+    return str(caught.value)
+
+
+def test_the_error_is_a_value_error_and_survives_a_worker_process():
+    error = JoinedRunError("SOME_CODE", "what is wrong")
+    again = pickle.loads(pickle.dumps(error))
+    for one in (error, again):
+        assert isinstance(one, ValueError)
+        assert (one.code, one.detail) == ("SOME_CODE", "what is wrong")
+        assert str(one) == "SOME_CODE: what is wrong"
+
+
+@pytest.mark.parametrize(
+    ("year", "number", "index"),
+    [
+        (2026, 3, 24_314),
+        (2024, 11, 24_298),
+        (2024, 12, 24_299),
+        (2025, 1, 24_300),
+        (2026, 12, 24_323),
+    ],
+)
+def test_the_whole_number_of_a_month(year, number, index):
+    assert month_index(year, number) == index
+    assert month_index(np.int64(year), np.int32(number)) == index
+    assert year_month(np.int64(index)) == YearMonth(year, number)
+    assert index_of(YearMonth(year, number)) == index
+    assert as_date(index) == date(year, number, 1)
+
+
+def test_the_year_of_payment():
+    assert paid_year(24_323) == 2027
+    assert paid_year(24_322) == 2026
+
+
+def test_every_month_from_1900_to_2100_there_and_back():
+    for index in range(12 * 1900, 12 * 2101):
+        assert index_of(year_month(index)) == index
+        assert paid_year(index) == as_date(index + 1).year
+
+
+def test_a_day_of_a_month():
+    assert as_date(24_314, 31) == date(2026, 3, 31)
+    refused("NOT_A_DATE", as_date, month_index(2026, 9), 31)
+    refused("NOT_A_WHOLE_NUMBER", as_date, 24_314, 1.0)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        lambda: month_index(2026, 0),
+        lambda: month_index(2026, 13),
+        lambda: month_index(0, 1),
+        lambda: month_index(9999, 1),
+        lambda: year_month(11),
+        lambda: year_month(12 * 9999),
+        lambda: as_date(11),
+        lambda: paid_year(12 * 9999),
+        lambda: index_of(YearMonth(9999, 1)),
+        lambda: index_of(24_314),
+        lambda: month_reached(date(1, 1, 1), 0),
+        lambda: cohort_year(date(1, 1, 1)),
+        lambda: first_full_month(date(9998, 12, 3), 0),
+    ],
+)
+def test_not_a_month(asked):
+    refused("NOT_A_MONTH", asked)
+
+
+def test_the_ends_of_the_calendar():
+    assert as_date(month_index(1, 1)) == date(1, 1, 1)
+    assert paid_year(month_index(9998, 12)) == 9999
+
+
+# Born, 744 months reached, throughout a month from, cohort year.
+AGE_62 = [
+    (date(1964, 5, 1), (2026, 4), (2026, 5), 1964),
+    (date(1964, 5, 2), (2026, 5), (2026, 5), 1964),
+    (date(1964, 5, 3), (2026, 5), (2026, 6), 1964),
+    (date(1964, 5, 31), (2026, 5), (2026, 6), 1964),
+    (date(1964, 1, 1), (2025, 12), (2026, 1), 1963),
+]
+
+
+@pytest.mark.parametrize(("born", "reached", "full", "cohort"), AGE_62)
+def test_the_table_of_ages(born, reached, full, cohort):
+    assert month_reached(born, 744) == month_index(*reached)
+    assert first_full_month(born, np.int64(744)) == month_index(*full)
+    assert cohort_year(born) == cohort
+
+
+def test_the_last_month_before_18():
+    eighteen = month_reached(date(2008, 12, 2), 216)
+    assert eighteen == month_index(2026, 12)
+    assert year_month(eighteen - 1) == YearMonth(2026, 11)
+
+
+def test_ages_agree_with_the_other_rule_in_the_code():
+    draw = random.Random(1)
+    first = date(1900, 1, 1)
+    for _ in range(5_000):
+        born = first + timedelta(days=draw.randrange(73_000))
+        months = draw.randrange(1_440)
+        assert year_month(month_reached(born, months)) == (
+            age_attainment_month(born, months)
+        )
+
+
+def test_the_first_full_month_by_dates_alone():
+    draw = random.Random(2)
+    for _ in range(5_000):
+        born = date(
+            draw.randint(1900, 2050), draw.randint(1, 12), draw.randint(1, 28)
+        )
+        months = draw.randrange(1_440)
+        years, rest = divmod(born.month - 1 + months, 12)
+        birthday = date(born.year + years, rest + 1, born.day)
+        has_the_age = birthday - timedelta(days=1)
+        day = has_the_age.replace(day=1)
+        while day < has_the_age:
+            day = (day + timedelta(days=31)).replace(day=1)
+        assert as_date(first_full_month(born, months)) == day
+
+
+@pytest.mark.parametrize("function", [month_reached, first_full_month])
+def test_wrong_ages(function):
+    born = date(1964, 5, 1)
+    for months in (-1, 744.0, True, None):
+        refused("NOT_A_WHOLE_NUMBER", function, born, months)
+    for wrong in (
+        datetime(1964, 5, 1),
+        pd.Timestamp(1964, 5, 1),
+        np.datetime64("1964-05-01"),
+        "1964-05-01",
+        None,
+    ):
+        refused("NOT_A_DATE", function, wrong, 744)
+        refused("NOT_A_DATE", cohort_year, wrong)
+
+
+def test_plain_int():
+    for value in (5, np.int64(5), np.uint8(5)):
+        assert plain_int(value) == 5
+        assert type(plain_int(value)) is int
+    for wrong in (
+        5.0,
+        np.float64(5),
+        True,
+        np.bool_(True),
+        "5",
+        None,
+        float("nan"),
+        pd.NA,
+        Fraction(5),
+        np.timedelta64(5, "D"),
+    ):
+        assert "pay year" in refused(
+            "NOT_A_WHOLE_NUMBER", plain_int, wrong, "pay year"
+        )
+
+
+def test_ids():
+    assert person_text(np.int64(100_006)) == "100006"
+    assert person_number("100006") == 100_006
+    assert person_number(person_text(0)) == 0
+    for wrong in ("007", "+7", " 7", "7\n", "", "-7", "7.0", "٧", 7, None):
+        refused("NOT_A_PERSON", person_number, wrong)
+    assert "77" not in refused("NOT_A_PERSON", person_text, -77)
+    refused("NOT_A_WHOLE_NUMBER", person_text, 7.0)
+
+
+def test_a_weight_counts_by_its_decimal():
+    assert exact_weight(1234.56) == Fraction(30864, 25)
+    assert exact_weight(np.float64(1234.56)) == Fraction(30864, 25)
+    assert exact_weight(np.int64(3)) == 3
+    assert exact_weight(Fraction(1, 3)) == Fraction(1, 3)
+    for wrong in (0, 0.0, -1, -0.5):
+        refused("BAD_WEIGHT", exact_weight, wrong)
+
+
+def test_drawn_weights():
+    draw = random.Random(3)
+    for _ in range(5_000):
+        places = draw.randint(0, 4)
+        text = f"{draw.randint(1, 10**9) / 10**places:.{places}f}"
+        assert exact_weight(float(text)) == Fraction(text)
+
+
+def test_not_a_number():
+    for wrong in (
+        np.float32(2.5),
+        True,
+        np.bool_(True),
+        "2.5",
+        Decimal("2.5"),
+        float("inf"),
+        float("nan"),
+        np.float64("nan"),
+        None,
+        pd.NA,
+    ):
+        assert "pay" in refused("NOT_A_NUMBER", exact_number, wrong, "pay")
+        refused("NOT_A_NUMBER", exact_weight, wrong)
+        refused("NOT_A_NUMBER", percent, wrong)
+
+
+def test_percents():
+    assert percent(2.8) == Fraction(14, 5)
+    assert as_share(2.8) == Fraction(7, 250)
+    assert percent(np.float64(3.6)) == Fraction(18, 5)
+    assert percent(0) == 0
+    assert percent(20) == 20
+
+
+@pytest.mark.parametrize(
+    ("value", "code"),
+    [
+        (0.028, "PERCENT_NOT_IN_TENTHS"),
+        (2.85, "PERCENT_NOT_IN_TENTHS"),
+        (25, "PERCENT_OUT_OF_RANGE"),
+        (20.1, "PERCENT_OUT_OF_RANGE"),
+        (-1, "PERCENT_OUT_OF_RANGE"),
+        (True, "NOT_A_NUMBER"),
+    ],
+)
+def test_not_a_percent(value, code):
+    refused(code, percent, value)
+    refused(code, as_share, value)
+    refused(code, december_percents, {2024: value}, 2024, 2024)
+
+
+def test_the_increase_of_each_december():
+    listed = {2022: 99, 2023: 3.2, 2024: 2.5, 2025: np.float64(2.8)}
+    found = december_percents(listed, np.int64(2023), 2025)
+    assert found == {
+        2023: Fraction(16, 5),
+        2024: Fraction(5, 2),
+        2025: Fraction(14, 5),
+    }
+    assert {type(year) for year in found} == {int}
+    message = refused(
+        "INCREASE_MISSING",
+        december_percents,
+        {2023: 3.2, 2025: 2.8},
+        2023,
+        2025,
+    )
+    assert "2024" in message
+    assert "2023" not in message
+    refused("YEARS_REVERSED", december_percents, listed, 2025, 2023)
