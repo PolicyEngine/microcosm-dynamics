@@ -133,6 +133,11 @@ def _modules(**slots):
     )
 
 
+def _inputs(initial_slice, modules, **values):
+    given = {"reserved_real_ids": (), "invented_sources": True} | values
+    return RunInputs(initial_slice, modules, **given)
+
+
 def _fertility(chance, draws=None):
     return LiveRosterFertility(
         _components(_table(chance, decades=(1980, 1990, 2000))),
@@ -224,7 +229,7 @@ def _cell(table, margin, year, stratum="all"):
 
 
 def _birth_inputs(draws=(0.2, 0.6, 0.9), chance=0.5):
-    return RunInputs(
+    return _inputs(
         initial_slice=_roster([1, 2, 4]),
         modules=_modules(
             fertility=_fertility(chance, lambda ids, context: list(draws))
@@ -296,7 +301,7 @@ def _couple_inputs():
         return frame.loc[~gone].copy()
 
     roster = _couple()
-    return RunInputs(
+    return _inputs(
         initial_slice=roster,
         modules=_modules(
             mortality=mortality,
@@ -331,7 +336,7 @@ def test_a_departed_husband_leaves_no_widow():
 
 
 def _unit_inputs():
-    return RunInputs(
+    return _inputs(
         initial_slice=_roster([1.5, 1.25, 2, 1], home=["A", "A", "B", "B"]),
         modules=_modules(),
         emigration_hazard=Hazard({1: 0.5, 2: 0.5, 3: 0.5, 4: 0.9}, {2: 1}),
@@ -382,7 +387,7 @@ def test_entrants_get_their_year_of_entry():
 
     def inputs():
         cohort = _roster([4, 8], person_id=[3, 4])
-        return RunInputs(
+        return _inputs(
             initial_slice=_roster([1, 2]),
             modules=_modules(),
             emigration_hazard=Hazard(dict.fromkeys((1, 2, 3, 4), 0.5)),
@@ -415,12 +420,88 @@ def test_entrants_get_their_year_of_entry():
     ]
 
 
+def _birth_and_death_inputs():
+    """Women 1 to 3 may give birth in 2026; 2027 takes woman 3 and babies."""
+
+    def mortality(frame, context, rng):
+        if context.year == 2026:
+            return frame.copy()
+        baby = frame["birth_year"].eq(2026)
+        return frame.loc[~(baby | frame["person_id"].eq(3))].copy()
+
+    def draws(ids, context):
+        first = {1: 0.2, 2: 0.6, 3: 0.9}
+        return [
+            first[i] if context.year == 2026 else 0.99 for i in ids.tolist()
+        ]
+
+    return _inputs(
+        initial_slice=_roster([1, 2, 4]),
+        modules=_modules(
+            mortality=mortality, fertility=_fertility(0.5, draws)
+        ),
+    )
+
+
+def test_deaths_of_children_born_in_a_run_are_shown_apart():
+    """One child dies as drawn, two as aligned, and woman 3 in both."""
+    pair = _aligned(
+        _birth_and_death_inputs, 2027, ("births", 2026, "all", 3.0)
+    )
+    assert _people(pair.unaligned, KIND.DEATH, 2027) == [3, 4]
+    assert _people(pair.aligned, KIND.DEATH, 2027) == [3, 4, 5]
+    # The complete tables still hold every death.
+    assert _cell(pair.unaligned_table, "deaths", 2027) == 4.0 + 1.0
+    assert _cell(pair.aligned_table, "deaths", 2027) == 4.0 + 3.0
+    assert pair.child_deaths.to_dict("records") == [
+        {
+            "run": run,
+            "year": 2027,
+            "stratum": "all",
+            "people": people,
+            "total": total,
+        }
+        for run, people, total in (("unaligned", 1, 1.0), ("aligned", 2, 3.0))
+    ]
+    # Net of them, the deaths didn't move at all.
+    assert _moves(pair, "deaths") == {2026: 0.0, 2027: 2.0}
+
+
+def test_no_child_deaths_leave_an_empty_table():
+    pair = _aligned(_couple_inputs, 2027)
+    assert len(_people(pair.unaligned, KIND.DEATH, 2027)) == 1
+    assert list(pair.child_deaths) == [
+        *("run", "year", "stratum", "people", "total")
+    ]
+    assert pair.child_deaths.empty
+
+
+@pytest.mark.parametrize("invented", [True, False])
+def test_a_pair_from_invented_sources_is_a_rehearsal(invented):
+    def inputs():
+        return _inputs(_roster([1]), _modules(), invented_sources=invented)
+
+    assert _aligned(inputs, 2026).rehearsal is invented
+
+
+def test_run_inputs_must_name_reserved_ids_and_sources():
+    with pytest.raises(TypeError, match="reserved_real_ids"):
+        RunInputs(_roster([1]), _modules(), invented_sources=True)
+    with pytest.raises(TypeError, match="invented_sources"):
+        RunInputs(_roster([1]), _modules(), reserved_real_ids=())
+    with pytest.raises(TypeError, match="invented_sources"):
+        _aligned(
+            lambda: _inputs(_roster([1]), _modules(), invented_sources=1),
+            2026,
+        )
+
+
 # ---- refusals -------------------------------------------------------------
 
 
 def test_targets_need_a_step_that_can_be_aligned():
     def nothing():
-        return RunInputs(initial_slice=_roster([1, 2]), modules=_modules())
+        return _inputs(initial_slice=_roster([1, 2]), modules=_modules())
 
     for margin in ("births", "emigration"):
         with pytest.raises(MarginNotAlignable) as caught:
@@ -511,7 +592,7 @@ def test_a_stateful_step_shared_by_both_runs_is_refused(targeted):
     targets = [("emigration", 2026, "all", 2.0)] if targeted else []
 
     def inputs(step):
-        return RunInputs(
+        return _inputs(
             initial_slice=_roster([1, 2, 4]),
             modules=_modules(mortality=step()),
             emigration_hazard=hazard,
@@ -536,7 +617,7 @@ def test_another_cause_before_the_first_target_is_refused():
             gone = frame["person_id"].eq(1) & dies
             return frame.loc[~gone].copy()
 
-        return RunInputs(
+        return _inputs(
             initial_slice=_roster([1, 2, 4]),
             modules=_modules(mortality=mortality),
             emigration_hazard=Hazard({1: 1.0}),
@@ -546,7 +627,9 @@ def test_another_cause_before_the_first_target_is_refused():
         _aligned(inputs, 2027, ("emigration", 2027, "all", 0.0))
 
 
-@pytest.mark.parametrize("part", ["opening", "entrants", "reserved"])
+@pytest.mark.parametrize(
+    "part", ["opening", "entrants", "reserved", "sources"]
+)
 def test_inputs_must_repeat(part):
     calls = []
 
@@ -554,11 +637,12 @@ def test_inputs_must_repeat(part):
         calls.append(None)
         n = len(calls)
         cohort = _roster([4.0 + n * (part == "entrants")], person_id=[90])
-        return RunInputs(
+        return _inputs(
             initial_slice=_roster([1, 2 + n * (part == "opening")]),
             modules=_modules(),
             scheduled_entries={2026: cohort},
             reserved_real_ids=iter([7 + n * (part == "reserved")]),
+            invented_sources=n == 1 or part != "sources",
         )
 
     with pytest.raises(ReplayInputsDiffer):
@@ -610,7 +694,7 @@ def test_existing_refusals_pass_through():
 
 def test_nobody_left_still_refuses_a_positive_target():
     def inputs():
-        return RunInputs(
+        return _inputs(
             initial_slice=_roster([1, 2]),
             modules=_modules(mortality=lambda f, c, r: f.iloc[:0].copy()),
             emigration_hazard=Hazard({1: 0.5}),
@@ -690,7 +774,7 @@ def _world(seed):
             return super().exit_unit_leads(frame, context)
 
     def inputs():
-        return RunInputs(
+        return _inputs(
             initial_slice=roster.copy(),
             modules=_modules(
                 mortality=partial(apply_mortality, model=_Constant()),
@@ -834,7 +918,7 @@ def test_departures_match_an_independent_ranking(seed):
     draw = int(rng.integers(1000))
 
     def inputs():
-        return RunInputs(
+        return _inputs(
             initial_slice=_roster(weights),
             modules=_modules(),
             emigration_hazard=Hazard(chance, leads),
@@ -904,7 +988,7 @@ def test_schedule_builder_frames_become_cohorts():
             ids = allocator.allocate(2)
             return {2026: _roster([4, 8], person_id=ids)}
 
-        return RunInputs(
+        return _inputs(
             initial_slice=_roster([1, 2]),
             modules=_modules(),
             schedule_builder=build,

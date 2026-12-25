@@ -12,6 +12,10 @@ This module isn't part of the gate's import closure. It publishes both runs'
 totals, every choice and every person whose event a choice changed. It sets
 no limit on how far a run may move and claims no agreement with an official
 total. Targets here count weighted persons.
+
+A newborn's draws follow their place in the list of IDs, so one birth more
+can change whether another newborn dies. ``child_deaths`` shows the deaths
+of children born in either run apart, for that reason.
 """
 
 from __future__ import annotations
@@ -91,6 +95,7 @@ _DISPLACED = (
     "weight",
     "direction",
 )
+_CHILD_DEATHS = ("run", "year", "stratum", "people", "total")
 #: The largest uniform. No chance below 1 exceeds it.
 _NEVER = float(np.nextafter(1.0, 0.0))
 
@@ -141,22 +146,30 @@ class MarginReadout(OpenPopulationError):
 
 @dataclass(frozen=True, eq=False)
 class RunInputs:
-    """Hold what one production run takes besides its request."""
+    """Hold what one production run takes besides its request.
+
+    ``reserved_real_ids`` holds every ID of the source file, or ``()`` if
+    nobody was left out. ``invented_sources`` says whether the sources are
+    invented, which makes the result a rehearsal.
+    """
 
     initial_slice: pd.DataFrame
     modules: PeriodModules
+    reserved_real_ids: Iterable[int]
+    invented_sources: bool
     emigration_hazard: EmigrationHazard | None = None
     scheduled_entries: Mapping[int, pd.DataFrame] | None = None
     schedule_builder: ScheduleBuilder | None = None
     metadata: Mapping[str, Any] | None = None
-    reserved_real_ids: Iterable[int] = ()
 
 
 @dataclass(frozen=True, eq=False)
 class AlignedPair:
     """Publish both runs, the choices between them and what moved.
 
-    ``choices`` and ``fidelity`` are keyed by margin and year.
+    ``choices`` and ``fidelity`` are keyed by margin and year. Both tables
+    count every death, and ``child_deaths`` repeats those of children born
+    in the same run. ``rehearsal`` is true if the sources are invented.
     """
 
     unaligned: OpenPopulationResult
@@ -167,6 +180,8 @@ class AlignedPair:
     displacement: Mapping[str, Any]
     fidelity: Mapping[tuple[str, int], pd.DataFrame]
     displaced: pd.DataFrame
+    child_deaths: pd.DataFrame
+    rehearsal: bool
 
 
 def _labels(
@@ -512,6 +527,8 @@ def _snapshot(inputs: object) -> RunInputs:
     """Fix the parts of one call that a run or an iterator could use up."""
     if type(inputs) is not RunInputs:
         raise TypeError("make_inputs must return RunInputs")
+    if type(inputs.invented_sources) is not bool:
+        raise TypeError("invented_sources must be a bool")
     return replace(
         inputs,
         initial_slice=inputs.initial_slice.copy(deep=True),
@@ -686,6 +703,29 @@ def _displaced(choices: _Choices) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=list(_DISPLACED))
 
 
+def _child_deaths(
+    runs: Mapping[str, tuple[OpenPopulationResult, list[_Event]]],
+) -> pd.DataFrame:
+    """Add up the deaths of children born in the same run, for each run."""
+    rows = []
+    for run, (result, read) in runs.items():
+        born = {
+            event.person_id
+            for event in result.events
+            if event.kind is _KINDS["births"]
+        }
+        cells: dict[tuple[int, str], list[float]] = {}
+        for event in read:
+            if event.margin == "deaths" and event.person in born:
+                key = event.year, event.stratum
+                cells.setdefault(key, []).append(event.weight)
+        rows += [
+            (run, *key, len(cells[key]), math.fsum(cells[key]))
+            for key in sorted(cells)
+        ]
+    return pd.DataFrame(rows, columns=list(_CHILD_DEATHS))
+
+
 def run_aligned(
     make_inputs: Callable[[], RunInputs],
     request: ProductionRequest,
@@ -718,6 +758,8 @@ def run_aligned(
         raise ReplayInputsDiffer("the opening slices differ")
     if sorted(first.reserved_real_ids) != sorted(second.reserved_real_ids):
         raise ReplayInputsDiffer("the reserved IDs differ")
+    if first.invented_sources is not second.invented_sources:
+        raise ReplayInputsDiffer("only one call names invented sources")
     choices = _Choices(rules, bundle)
     fertility, hazard = second.modules.fertility, second.emigration_hazard
     if isinstance(fertility, LiveRosterFertility):
@@ -742,9 +784,8 @@ def run_aligned(
     read = _readout(aligned, entrants, rules)
     _check_labels(choices, read)
     fidelity = _fidelity(choices, read)
-    unaligned_table = complete_table(
-        grid, margin_totals(unaligned, cohorts, rules)
-    )
+    drawn = _readout(unaligned, cohorts, rules)
+    unaligned_table = complete_table(grid, _sum(drawn))
     aligned_table = complete_table(grid, _sum(read))
     return AlignedPair(
         unaligned=unaligned,
@@ -755,4 +796,8 @@ def run_aligned(
         displacement=compare_tables(unaligned_table, aligned_table),
         fidelity=MappingProxyType(fidelity),
         displaced=_displaced(choices),
+        child_deaths=_child_deaths(
+            {"unaligned": (unaligned, drawn), "aligned": (aligned, read)}
+        ),
+        rehearsal=first.invented_sources,
     )
