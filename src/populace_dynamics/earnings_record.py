@@ -140,7 +140,8 @@ class PayYear:
     """The caller supplies all pay of one person in one year.
 
     ``known_zero`` says that there was none. Without it, a year without
-    parts has no pay record.
+    parts has no pay record. Somebody of weight 0 is a row like any other
+    and adds nothing to a weighted sum.
     """
 
     person_id: str
@@ -154,8 +155,8 @@ class PayYear:
         _set_text(self, "person_id")
         _integer(self.year, "year")
         weight = _rational(self.weight, "weight")
-        if weight <= 0:
-            raise PayrollInputError("weight must be positive")
+        if weight < 0:
+            raise PayrollInputError("weight must be 0 or more")
         object.__setattr__(self, "weight", weight)
         for name in ("odd_year_carry_affected", "known_zero"):
             if type(getattr(self, name)) is not bool:
@@ -221,12 +222,35 @@ class Count:
     weight: Fraction
 
 
+class Share(NamedTuple):
+    """Give a weighted share, or no value and the reason for that."""
+
+    value: Fraction | None
+    reason: str | None
+
+
 @dataclass(frozen=True)
 class EarningsRecords:
     """Store the records by year and person, and every label's count."""
 
     records: tuple[EarningsRecord, ...]
     counts: tuple[Count, ...]
+
+    def share(self, year: int, label: str) -> Share:
+        """Return one label's share of everybody's weight in one year.
+
+        Where those weights add up to 0, the share is unknown, not 0.
+        """
+        weights = {
+            count.label: count.weight
+            for count in self.counts
+            if count.year == year
+        }
+        if label not in weights:
+            raise PayrollInputError(f"no count of {label} in {year}")
+        if not weights["everybody"]:
+            return Share(None, "weights_add_up_to_0")
+        return Share(weights[label] / weights["everybody"], None)
 
 
 def _refusal(pay: PayYear) -> str | None:
@@ -237,7 +261,9 @@ def _refusal(pay: PayYear) -> str | None:
     return None
 
 
-def _with_statuses(pay: PayYear, statuses: Iterable[Status]) -> PersonYear:
+def _with_statuses(
+    pay: PayYear, statuses: Iterable[Status], weight: Fraction
+) -> PersonYear:
     statuses = tuple(statuses)
     components = tuple(
         EarningsComponent(
@@ -255,7 +281,7 @@ def _with_statuses(pay: PayYear, statuses: Iterable[Status]) -> PersonYear:
     return PersonYear(
         pay.person_id,
         pay.year,
-        pay.weight,
+        weight,
         components,
         (JointOutcome(statuses, Fraction(1)),),
         pay.odd_year_carry_affected,
@@ -263,15 +289,33 @@ def _with_statuses(pay: PayYear, statuses: Iterable[Status]) -> PersonYear:
 
 
 def person_year(pay: PayYear) -> PersonYear:
-    """Return the payroll input, with probability one on the given statuses."""
+    """Return the payroll input, with probability one on the given statuses.
+
+    ``PersonYear`` takes no weight of 0, so such a year has no payroll
+    input. Annual payroll can leave it out, as it adds nothing there.
+    """
     _require_type(pay, PayYear)
     refusal = _refusal(pay)
     if refusal:
         raise PayrollInputError(f"a refused year has no payroll: {refusal}")
-    return _with_statuses(pay, (part.coverage for part in pay.parts))
+    if not pay.weight:
+        raise PayrollInputError("a year of weight 0 has no payroll input")
+    return _with_statuses(
+        pay, (part.coverage for part in pay.parts), pay.weight
+    )
 
 
-def _resolved(pay: PayYear, *, gains_covered: bool) -> PersonYear:
+def _payroll(
+    pay: PayYear, statuses: Iterable[Status], parameters: PayrollParameters
+) -> PersonPayroll:
+    """Work out one person's payroll, in which the weight plays no part."""
+    payroll = compute_person_year(
+        _with_statuses(pay, statuses, Fraction(1)), parameters
+    )
+    return replace(payroll, weight=pay.weight)
+
+
+def _resolved(pay: PayYear, *, gains_covered: bool) -> tuple[Status, ...]:
     """Cover the unresolved gains or the unresolved losses, not both."""
 
     def status(part: PayPart) -> Status:
@@ -284,7 +328,7 @@ def _resolved(pay: PayYear, *, gains_covered: bool) -> PersonYear:
         unknown = "covered_wage" if gain else "covered_self_employment"
         return _RULES[part.kind].covered or unknown
 
-    return _with_statuses(pay, map(status, pay.parts))
+    return tuple(map(status, pay.parts))
 
 
 def _most(pay: PayYear, parameters: PayrollParameters) -> PersonPayroll:
@@ -301,7 +345,7 @@ def _most(pay: PayYear, parameters: PayrollParameters) -> PersonPayroll:
         parameters = replace(
             parameters, se_threshold_cents=0, church_threshold_cents=0
         )
-    return compute_person_year(_resolved(pay, gains_covered=True), parameters)
+    return _payroll(pay, _resolved(pay, gains_covered=True), parameters)
 
 
 def _earnings_test(
@@ -347,8 +391,8 @@ def earnings_record(
         return EarningsRecord(pay, None, None, None, None, refusal)
     return EarningsRecord(
         pay,
-        compute_person_year(person_year(pay), parameters),
-        compute_person_year(_resolved(pay, gains_covered=False), parameters),
+        _payroll(pay, (part.coverage for part in pay.parts), parameters),
+        _payroll(pay, _resolved(pay, gains_covered=False), parameters),
         _most(pay, parameters),
         _earnings_test(pay.parts, parameters),
         None,

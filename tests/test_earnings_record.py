@@ -19,6 +19,7 @@ from populace_dynamics.earnings_record import (
     LABELS,
     PayPart,
     PayYear,
+    Share,
     earnings_record,
     earnings_records,
     person_year,
@@ -243,6 +244,62 @@ def test_case_6_a_known_zero_is_zero_and_missing_pay_is_refused():
     }
 
 
+@pytest.mark.parametrize("weight", [0, Fraction(0)])
+@pytest.mark.parametrize("rows", [CASE_1, CASE_2, (NO_AMOUNT,), ()])
+def test_a_person_of_weight_0_is_counted_and_adds_nothing(rows, weight):
+    other = pay_year(*CASE_2, person_id="other", weight=2)
+    nobody = pay_year(*rows, person_id="weight 0", weight=weight)
+    alone = earnings_records((other,), {2020: PARAMETERS})
+    both = earnings_records((other, nobody), {2020: PARAMETERS})
+    assert [row.weight for row in both.counts] == [
+        row.weight for row in alone.counts
+    ]
+    assert (alone.counts[0].rows, both.counts[0].rows) == (1, 2)
+
+    # The amounts are those of the same pay at any other weight.
+    record = both.records[1]
+    weighted = earnings_record(replace(nobody, weight=3), PARAMETERS)
+    assert record.pay == nobody
+    assert record.refusal == weighted.refusal
+    assert record.earnings_test == weighted.earnings_test
+    for name in ("payroll", "least", "most"):
+        payroll = getattr(record, name)
+        if record.refusal:
+            assert payroll is None
+        else:
+            assert payroll.weight == 0
+            assert replace(payroll, weight=Fraction(3)) == getattr(
+                weighted, name
+            )
+
+
+def test_the_payroll_input_cannot_hold_a_weight_of_0():
+    with pytest.raises(ValueError, match="weight 0 has no payroll input"):
+        person_year(pay_year(*CASE_1, weight=0))
+
+
+def test_a_share_of_weights_that_add_up_to_0_has_no_value():
+    pays = (
+        pay_year(*CASE_2, person_id="a", year=2020, weight=0),
+        pay_year(NO_AMOUNT, person_id="b", year=2020, weight=0),
+        pay_year(*CASE_2, person_id="a", year=2021, weight=3),
+        pay_year(NO_AMOUNT, person_id="b", year=2021, weight=1),
+        pay_year(*CASE_1, person_id="c", year=2021, weight=0),
+    )
+    result = earnings_records(
+        pays, dict.fromkeys((2020, 2021, 2022), PARAMETERS)
+    )
+    for label in LABELS:
+        assert result.share(2020, label) == Share(None, "weights_add_up_to_0")
+    assert result.share(2021, "complete") == Share(Fraction(3, 4), None)
+    assert result.share(2021, "refused") == Share(Fraction(1, 4), None)
+    # Somebody of weight 0 in a group that has weight: a true 0.
+    assert result.share(2021, "unresolved") == Share(Fraction(0), None)
+    for year, label in ((2022, "complete"), (2021, "nonsense")):
+        with pytest.raises(ValueError, match="no count"):
+            result.share(year, label)
+
+
 def test_records_and_counts_come_by_year_and_person():
     unresolved = (
         ("self_employment", 10, "unresolved", "unresolved"),
@@ -393,10 +450,13 @@ def test_a_part_that_makes_no_sense_raises(changes, message):
         ({"person_id": ""}, "person_id"),
         ({"person_id": 7}, "person_id"),
         ({"year": 2020.0}, "year"),
-        ({"weight": 0}, "weight"),
-        ({"weight": Fraction(-1, 2)}, "weight"),
-        ({"weight": 1.5}, "weight"),
-        ({"weight": True}, "weight"),
+        ({"weight": -1}, "weight must be 0 or more"),
+        ({"weight": Fraction(-1, 2)}, "weight must be 0 or more"),
+        ({"weight": 1.5}, "weight must be an int or Fraction"),
+        ({"weight": 0.0}, "weight must be an int or Fraction"),
+        ({"weight": True}, "weight must be an int or Fraction"),
+        ({"weight": False}, "weight must be an int or Fraction"),
+        ({"weight": None}, "weight must be an int or Fraction"),
         ({"parts": []}, "tuple"),
         ({"parts": ("wage",)}, "PayPart"),
         ({"odd_year_carry_affected": 1}, "odd_year_carry_affected"),
