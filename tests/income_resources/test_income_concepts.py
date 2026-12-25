@@ -417,9 +417,11 @@ def test_annuitized_assets_differ_from_money_income_only_by_assets():
 
 
 def test_cents_are_added_exactly():
-    people = frame(*(person(n, earnings=0.1) for n in range(1, 11)))
+    people = frame(*(person(n, earnings=n / 10) for n in (1, 2, 3)))
+    assert people["earnings"].sum() == 0.6000000000000001
     result = add_up_income(people, "money_income")
-    assert result["income"].tolist() == [math.fsum([0.1] * 10)] * 10
+    assert result["income"].tolist() == [0.6] * 3
+    assert result["counted_earnings"].tolist() == [0.6] * 3
 
 
 def test_input_is_left_alone():
