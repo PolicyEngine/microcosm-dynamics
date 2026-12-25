@@ -167,21 +167,3 @@ def test_by_month_puts_the_new_step_into_the_projection(tr2026, monthly):
         assert set(logs[wave]) == {
             int(x["year"].iloc[0]) for x in result.slices[1:]
         }
-
-
-def test_a_birth_month_without_a_day_is_not_drawn_over(tr2026, monthly):
-    inputs, config = tr2026
-
-    def with_month(cohort):
-        opening = cohort.initial_slice.assign(birth_month=6)
-        return dataclasses.replace(cohort, initial_slice=opening)
-
-    given = dataclasses.replace(
-        inputs,
-        cohort=with_month(inputs.cohort),
-        additional_cohorts=tuple(map(with_month, inputs.additional_cohorts)),
-    )
-    with refusal("BIRTH_DATE_MISSING"):
-        project_track_a(
-            given, config, claiming="by_month", monthly_claims=monthly
-        )

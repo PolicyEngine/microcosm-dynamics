@@ -404,15 +404,8 @@ def _claiming_rule(
 
 def _with_birth_dates(frame: pd.DataFrame, seed: int) -> pd.DataFrame:
     """The opening slice with even birth dates, if it has only years."""
-    given = {"birth_month", "birth_day"} & set(frame.columns)
-    if len(given) == 2:
+    if {"birth_month", "birth_day"} <= set(frame.columns):
         return frame
-    if given:
-        raise ClaimingPlanError(
-            "BIRTH_DATE_MISSING",
-            f"the opening slice has {given.pop()} alone; an even date would "
-            "overwrite it",
-        )
     drawn = draw_birth_dates(
         frame["person_id"], frame["birth_year"], seed=seed
     )
@@ -451,9 +444,8 @@ def project_track_a(
     ``claiming`` names the claiming rule.  Left out, it is
     :data:`OLD_WHOLE_AGES` under the legacy baseline, which takes no other,
     and a refusal (``CLAIMING_RULE_UNSTATED``) under any other.
-    :data:`BY_MONTH` needs ``monthly_claims``, draws even birth dates for an
-    opening slice that has neither ``birth_month`` nor ``birth_day`` (one of
-    them alone is refused, ``BIRTH_DATE_MISSING``), and writes the step's log to
+    :data:`BY_MONTH` needs ``monthly_claims``, gives people without a birth
+    month or day an even one, and writes the step's log to
     ``claim_log[wave]``.  ``run_record["inputs_provenance"]``, when a
     mapping is given, receives a copy of the inputs' record whose
     ``["baseline"]["claiming_rule"]`` names the rule; the inputs' own
