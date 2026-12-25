@@ -68,6 +68,8 @@ NINE_MONTHS, ONE_YEAR = 9, 12
 #: Months from the divorce to a benefit on an unpaid worker's record,
 #: 402(b)(4)(A) and (c)(4)(A).
 TWO_YEARS = 24
+#: Months in which a widow's or widower's disability has to begin, 402(e)(4).
+SEVEN_YEARS = 84
 #: What somebody gets for the care of the worker's child instead.
 CARE_ROLE = {
     Role.DIVORCED_SPOUSE: Role.SPOUSE_CHILD_IN_CARE,
@@ -89,6 +91,60 @@ def own_amount(case: Case, person: Person, now: int) -> Fraction:
     return case.record(person.id, now)[0].pia
 
 
+def disabled_in_time(case: Case, person: Person, worker: Person) -> bool:
+    """402(e)(4) and (f)(4): within 84 months after the worker's death.
+
+    They count from the last month with their child in care if that is later,
+    because of the mother's or father's benefit. The book doesn't say when in
+    the year of the award the disability began. So its first month counts, and
+    only somebody who is too late in any case is left out.
+    """
+    if person.disable is None or worker.death is None:
+        return person.disable is not None
+    since = range(person.disable, worker.death - 1, -1)
+    cared = (
+        now
+        for now in since
+        if care_child(case.people, person.id, worker.id, now) is not None
+    )
+    last = next(cared, worker.death)
+    return person.disable - person.disable % 12 <= last + SEVEN_YEARS
+
+
+def came_late(
+    case: Case, person: Person, wedding: Marriage, worker: Person
+) -> bool:
+    """402(e)(3) and (f)(3): whether it leaves the worker's record as it was.
+
+    That's a wedding from 60 on, or from 50 on if disabled by then and in time
+    for a benefit on that record.
+    """
+    age, disable = wedding.start - person.born, person.disable
+    if disable is None or disable > wedding.start or age < AGE_50:
+        return age >= AGE_60
+    return age >= AGE_60 or disabled_in_time(case, person, worker)
+
+
+def without_late_wedding(case: Case, person: Person, now: int) -> Person:
+    """The person as a widow or widower, if this month's marriage came late.
+
+    For the law such a wedding never happened. That leaves every earlier
+    marriage as it was, also one that came after 60 itself: each can give a
+    benefit on its own worker's record. The person is the same one if no
+    record is left as it was.
+    """
+    current = next((m for m in person.marriages if m.in_force(now)), None)
+    if current is None:
+        return person
+    kept = tuple(
+        link
+        for link in person.marriages
+        if link is not current
+        and came_late(case, person, current, case.people[link.spouse])
+    )
+    return replace(person, marriages=kept) if kept else person
+
+
 def amounts_while_disabled(
     case: Case, person: Person, now: int
 ) -> Iterator[tuple[int, Fraction]]:
@@ -98,7 +154,7 @@ def amounts_while_disabled(
     60: half of a living worker's amount, 402(b) and (c); 75 percent of a dead
     one's for the parent of a child under 16, 402(g); and for a widow or
     widower the whole amount with the worker's credits, 402(e) and (f), or
-    71.5 percent of it under 60, 402(q)(1) and (6).
+    71.5 percent of it under 60, 402(q)(1) and (6), if disabled in time.
     """
     age = now - person.born
     for link in marriages_to_try(person, now):
@@ -119,7 +175,11 @@ def amounts_while_disabled(
             continue
         if child:
             yield worker.id, state.pia * 3 / 4
-        if long_enough and age >= AGE_50:
+        if long_enough and (
+            age >= AGE_60
+            or age >= AGE_50
+            and disabled_in_time(case, person, worker)
+        ):
             share = 1 if age >= AGE_60 else Fraction(715, 1000)
             yield worker.id, (credited or state.pia) * share
 
@@ -228,27 +288,6 @@ def divorced_and_not_paid(case: Case, person: Person, now: int) -> set[int]:
     return found
 
 
-def came_late(person: Person, wedding: Marriage) -> bool:
-    """402(e)(3) and (f)(3): from 60 on, or from 50 on if disabled by then."""
-    disabled = person.disable is not None and person.disable <= wedding.start
-    return wedding.start - person.born >= (AGE_50 if disabled else AGE_60)
-
-
-def without_late_wedding(person: Person, now: int) -> Person:
-    """The person as a widow or widower, if this month's marriage came late.
-
-    For the law such a wedding never happened. That leaves every earlier
-    marriage as it was, also one that came after 60 itself: each can give a
-    benefit on its own worker's record.
-    """
-    kept = tuple(
-        link
-        for link in person.marriages
-        if not (link.in_force(now) and came_late(person, link))
-    )
-    return replace(person, marriages=kept)
-
-
 def ten_years_only_together(case: Case, person: Person, now: int) -> set[int]:
     """416(d): marriages to one worker that reach ten years only as a sum.
 
@@ -256,7 +295,7 @@ def ten_years_only_together(case: Case, person: Person, now: int) -> set[int]:
     does here. This doesn't ask whether anything is due.
     """
     age, found = now - person.born, set()
-    single = without_late_wedding(person, now)
+    single = without_late_wedding(case, person, now)
     kind = record_kind(person, now)
     for link in marriages_to_try(single, now):
         worker = case.people[link.spouse]
@@ -277,11 +316,15 @@ def ten_years_only_together(case: Case, person: Person, now: int) -> set[int]:
         pays = record_pays(case, worker, now)
         if pays is FamilyKind.SURVIVOR:
             disabled = kind is FamilyKind.DISABILITY
-            could = age >= (AGE_50 if disabled else AGE_60)
+            could = age >= AGE_60 or (
+                disabled
+                and age >= AGE_50
+                and disabled_in_time(case, person, worker)
+            )
         else:
             # A late wedding ends what a living worker's record gives.
             could = (
-                single.marriages == person.marriages
+                single is person
                 and age >= AGE_62
                 and kind is not None
                 and (
@@ -426,7 +469,7 @@ def on_another_record(
     for now, places, refused in months:
         if not person.lives(now):
             continue
-        before = without_late_wedding(person, now)
+        before = without_late_wedding(case, person, now)
         if record_kind(person, now) is FamilyKind.DISABILITY:
             # ``price`` pays only the own benefit, and reason 2 is about that.
             more = disabled_with_more(case, before, now)

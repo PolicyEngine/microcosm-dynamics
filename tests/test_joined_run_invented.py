@@ -4110,6 +4110,61 @@ def test_the_readme_calls_the_reduction_months_an_assumption():
     assert "(r)(1)" not in text and "402(r)(1)" not in cover.largest.__doc__
 
 
+def disabled_later(monkeypatch, death, award, wedding=None, child=None):
+    """She's born in 1970. Half a century old, she's disabled, and marries."""
+    people = {
+        1: ((1965, 1), "male", None, death, None, None),
+        2: ((1970, 1), "female", None, None, award, None),
+        3: ((1970, 1), "male", None, None, None, None),
+    }
+    people |= {4: (child, "male", (1, 2), None, None, None)} if child else {}
+    links = [(1, 2, (1995, 1), death, "death")]
+    links += [(3, 2, wedding, None, "")] if wedding else []
+    full = {1: 1569.5, 2: 270.0}
+    return small_book(monkeypatch, people, links, full=full)
+
+
+@pytest.mark.parametrize(("wedding", "reason"), [(None, 2), ((2024, 11), 7)])
+@pytest.mark.parametrize(
+    ("death", "child", "in_time"),
+    [
+        # The month of the death and the 84 after it end in January 2021.
+        ((2014, 1), None, False),
+        # They end in December 2023, or in January 2024: the disability began
+        # in the year of the award, perhaps in its first month.
+        ((2016, 12), None, False),
+        ((2017, 1), None, True),
+        # The mother's benefit ran until the child turned 16: December 2016
+        # is the last month, or January 2017.
+        ((2014, 1), (2001, 1), False),
+        ((2014, 1), (2001, 2), True),
+    ],
+)
+def test_a_survivors_disability_has_to_begin_in_time(
+    monkeypatch, death, child, in_time, wedding, reason
+):
+    """402(e)(4): within seven years, for reason 2 and for reason 7.
+
+    She's awarded in May 2024. She stays single, or marries in November, at
+    54. Too late for the period, a wedding under 60 isn't one that the law
+    leaves out either, also once she's 60.
+    """
+    now = month(2025, 1)
+    book = disabled_later(monkeypatch, death, (2024, 5), wedding, child)
+    hers = months_of(pay(book, first=now, last=now), 2)
+    assert hers == {"2025-01": {2: 275}}
+    rows = [(1, reason, 2, "2025-01")] if in_time else []
+    assert named(book, now, now + 5) == rows
+
+
+def test_a_wedding_at_54_after_a_late_disability_counts_at_60(monkeypatch):
+    """The other way round a wedding at 60 is left out, whatever came before."""
+    months = span((2030, 1), (2030, 3))
+    for wedding, found in (((2024, 11), []), ((2030, 1), [7])):
+        book = disabled_later(monkeypatch, (2014, 1), (2024, 5), wedding)
+        assert [row[1] for row in named(book, *months)] == found
+
+
 # Amounts by hand ------------------------------------------------------------
 
 #: The SHA-256 of the file with the 57 questions.
@@ -4222,7 +4277,7 @@ def test_readme_names_the_departures_and_the_refused_books():
         assert f"\n  {reason}. " in hidden, reason
     assert "`price` pays only for the care of a child of the two" in hidden
     # What not_covered doesn't ask, so that it can name somebody needlessly.
-    for words in ("402(e)(4)", "416(b), (c) and (k)", "on an application"):
+    for words in ("(402(e)(4))", "416(b), (c) and (k)", "on an application"):
         assert words in hidden, words
     assert "for eight kinds of families" in text
     assert len(cover.REASONS) == 8
