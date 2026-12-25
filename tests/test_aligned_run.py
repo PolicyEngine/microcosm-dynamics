@@ -1398,7 +1398,8 @@ def _law_pair(rule=_group, bundle=None, source=SOURCE, order=1):
     def inputs():
         return _inputs(
             initial_slice=roster.iloc[::order],
-            modules=_modules(),
+            # A step may hand its rows on in any order.
+            modules=_modules(mortality=lambda f, c, r: f.iloc[::order].copy()),
             emigration_hazard=law,
             invented_sources=source is SOURCE,
         )
