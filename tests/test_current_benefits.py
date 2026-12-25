@@ -36,6 +36,7 @@ from .track_b_gross_benefit_support import published_nawi, ssa_params
 YES = rules.InsuredAnswer.YES
 NO = rules.InsuredAnswer.NO
 UNKNOWN = rules.InsuredAnswer.UNKNOWN
+AGAIN = "claims_again_when_insured"
 #: Wages stand still and every PIA factor is 1, so the PIA is the average
 #: monthly pay of the best 35 years.
 FLAT = ssa_params(
@@ -91,7 +92,7 @@ def pay(pid, birth, pia):
     )
 
 
-def world(people, reference, *, careers, opening=None, drop=()):
+def world(people, reference, *, careers, opening=None, drop=(), wave=2011):
     """The last state of each person, as the projection leaves it."""
     persons, by_year = [], {reference: []}
     for item in people:
@@ -143,6 +144,7 @@ def world(people, reference, *, careers, opening=None, drop=()):
         "invented",
         ("INVENTED DATA - NOT A COMPARISON",),
         {},
+        anchor_wave=wave,
     )
     return cohort, ProjectionResult(slices, (), 0)
 
@@ -163,6 +165,7 @@ def benefits(
     *,
     params=FLAT,
     insured=_everybody,
+    insured_after_claim=AGAIN,
     cola=0.0,
     **kwargs,
 ):
@@ -175,6 +178,7 @@ def benefits(
         context=_context(cohort, reference, params, cola),
         careers=careers,
         insured=insured,
+        insured_after_claim=insured_after_claim,
     )
     return {row["person_id"]: row for row in rows}, counters
 
@@ -499,16 +503,249 @@ def test_an_unknown_answer_gives_no_amount_and_is_counted():
     assert monthly(rows, 1) == 2_000
 
 
-def test_somebody_insured_only_after_the_claim_gets_no_amount():
+JANUARY_2 = {"birth_month": 1, "birth_day": 2}
+
+
+def _insured_from(first, *people, before=NO):
+    """These people, or everybody, are insured from a month of age on."""
+
+    def insured(person_id, month, test):
+        if people and person_id not in people:
+            return YES
+        return YES if month >= first else before
+
+    return insured
+
+
+@pytest.mark.parametrize(
+    "first, amount",
+    [
+        # July 2023, at 63 and a half: 36 x 5/9 and 6 x 5/12 percent.
+        (762, 775.0),
+        # January 2027 is full retirement age, and January 2028 is 68.
+        (804, 1_000.0),
+        (816, 1_000.0),
+    ],
+)
+def test_a_claim_counts_from_the_first_insured_month(first, amount):
+    her = person(1, 1960, claim_year=2022, months=744, state=JANUARY_2)
+    careers = {1: pay(1, 1960, 1_000)}
+    insured = _insured_from(first)
+    rows, counters = benefits([her], careers, 2030, insured=insured)
+    assert monthly(rows, 1) == amount
+    assert counters["claims_moved_to_insured"] == 1
+    assert counters["claims_moved_months"] == first - 744
+    year = 1960 + first // 12
+    assert monthly(benefits([her], careers, year, insured=insured)[0], 1) == (
+        amount
+    )
+    before, counters = benefits([her], careers, year - 1, insured=insured)
+    assert before == {}
+    assert counters["not_insured"] == 1
+    assert counters["claims_moved_to_insured"] == 0
+
+
+def test_the_first_insured_month_falls_in_its_calendar_year():
+    # Month 762 of somebody born in October 1960 is April 2024.
+    careers = {1: pay(1, 1960, 1_000)}
+    insured = _insured_from(762)
+    born = {"birth_month": 10, "birth_day": 9}
+    her = person(1, 1960, claim_year=2022, months=744, state=born)
+    assert benefits([her], careers, 2023, insured=insured)[0] == {}
+    rows, _ = benefits([her], careers, 2024, insured=insured)
+    assert monthly(rows, 1) == 775
+    # Born on 1 January, she turns 62 in December 2021: June 2023.
+    her = person(
+        1,
+        1961,
+        claim_year=2022,
+        months=744,
+        state={"birth_month": 1, "birth_day": 1},
+    )
+    rows, _ = benefits([her], {1: pay(1, 1961, 1_000)}, 2024, insured=insured)
+    assert monthly(rows, 1) == 775
+
+
+@pytest.mark.parametrize("known", [False, True])
+def test_a_first_insured_month_that_nobody_can_name_gives_no_amount(known):
+    # An unknown month comes first, or no birth month dates the first one.
     her = person(1, 1960, claim_year=2022, months=744)
+
+    def insured(person_id, month, test):
+        return NO if month < 750 else UNKNOWN if month < 762 else YES
+
+    if known:
+        her["state"], asked = JANUARY_2, insured
+    else:
+        asked = _insured_from(762)
     rows, counters = benefits(
-        [her],
-        {1: pay(1, 1960, 1_000)},
-        2030,
-        insured=lambda pid, month, test: YES if month > 760 else NO,
+        [her], {1: pay(1, 1960, 1_000)}, 2030, insured=asked
     )
     assert rows == {}
     assert counters["insured_only_after_the_claim"] == 1
+    assert counters["claims_moved_to_insured"] == 0
+
+
+def test_months_without_insured_status_earn_no_credits():
+    # Claims at 70, insured from 68 on: two years of credits, not three.
+    her = person(1, 1960, claim_year=2030, months=840, state=JANUARY_2)
+    careers = {1: pay(1, 1960, 1_000)}
+    rows, _ = benefits([her], careers, 2031, insured=_insured_from(816))
+    assert monthly(rows, 1) == 1_160
+    # The same for a worker who dies at 70 without a claim.
+    people, careers = widow(1955, 2030, 1_000, his_birth=1960)
+    rows, _ = benefits(people, careers, 2031, insured=_insured_from(816, 1))
+    assert monthly(rows, 2) == 1_160
+    # An unknown month among them leaves the credits open.
+    insured = _insured_from(816, 1, before=UNKNOWN)
+    rows, counters = benefits(people, careers, 2031, insured=insured)
+    assert rows == {}
+    assert counters["insured_unknown"] == 1
+
+
+def test_no_cut_before_an_award_for_months_without_insured_status():
+    # Claims at 62, insured from 63 and a half, award at 65: 18 months.
+    he = person(1, 1960, claim_year=2022, months=744, award=2025)
+    careers = {1: pay(1, 1960, 1_000)}
+    for first, amount in ((762, 900.0), (780, 1_000.0)):
+        rows, _ = benefits([he], careers, 2026, insured=_insured_from(first))
+        assert monthly(rows, 1) == amount
+
+
+def test_a_spouses_part_keeps_the_month_of_the_first_claim():
+    # Hers: 775 from July 2023. Half of his less her 1,000 is 200, from
+    # the claim at 62 on: 60 months, 35 percent off, 130.
+    people, careers = couple(2_400, 1_000, 1960, 744, 2022, 2022)
+    people[0].update(birth=1950, months=792, claim_year=2016)
+    careers[1] = pay(1, 1950, 2_400)
+    people[1]["state"] = JANUARY_2
+    rows, _ = benefits(people, careers, 2030, insured=_insured_from(762, 2))
+    assert monthly(rows, 2) == 905
+    assert rows[2]["benefit_components"]["spouse"]["base"] == 12 * 130
+
+
+def test_the_word_for_people_insured_later_has_to_be_known():
+    for word in (None, True, "never"):
+        _refused(
+            "INSURED_AFTER_CLAIM_UNNAMED",
+            [person(1, 1960)],
+            {},
+            2030,
+            insured_after_claim=word,
+        )
+
+
+# Paid on another record at the start ------------------------------------------
+
+
+def _dead_spouse(birth, death, pia, *, status="spouse", start=2010, her=1945):
+    """A widow of somebody who was in payment on another record."""
+    people, careers = widow(her, death, pia, his_birth=birth)
+    people[0].update(status=status, claim_year=start)
+    return people, careers
+
+
+def test_a_limit_that_rests_on_an_unknown_claim_is_refused():
+    # Born 1950, dead at 66, in 2016. Never claimed: 1,500. Claimed at 62:
+    # the larger of 1,125 and 1,237.50.
+    people, careers = _dead_spouse(1950, 2016, 1_500)
+    rows, counters = benefits(people, careers, 2020)
+    assert rows == {}
+    assert counters["own_claim_unknown"] == 1
+    # With 1,600 of her own neither pays her anything on top.
+    people[1].update(claim_year=2011, months=792, at_fra=True)
+    careers[2] = pay(2, 1945, 1_600)
+    rows, counters = benefits(people, careers, 2020)
+    assert monthly(rows, 2) == 1_600
+    assert counters["own_claim_unknown"] == 0
+    # With 1,300 one of the two would.
+    careers[2] = pay(2, 1945, 1_300)
+    assert benefits(people, careers, 2020)[1]["own_claim_unknown"] == 1
+
+
+def test_an_amount_below_the_limit_is_the_same_either_way():
+    # She is 60 in 2016: 71.5 percent, below 82.5.
+    people, careers = _dead_spouse(1950, 2016, 1_500, her=1956)
+    rows, counters = benefits(people, careers, 2020)
+    assert monthly(rows, 2) == 1_072.5
+    assert counters["own_claim_unknown"] == 0
+
+
+@pytest.mark.parametrize(
+    "birth, day, status, amount",
+    [
+        # Claims at 62 with the spouse's benefit: 82.5 percent of 1,500.
+        (1954, 2, "spouse", 1_237.5),
+        (1955, 1, "spouse", 1_237.5),
+        (1954, 1, "spouse", None),
+        (1953, 2, "spouse", None),
+        # The rule is about husbands' and wives' benefits only.
+        (1954, 2, "survivor", None),
+    ],
+)
+def test_from_1954_on_a_spouses_benefit_brings_the_own_claim(
+    birth, day, status, amount
+):
+    legal = birth - (day == 1)
+    people, careers = _dead_spouse(
+        birth, legal + 66, 1_500, status=status, start=legal + 62
+    )
+    people[0]["state"] = {"birth_month": 1, "birth_day": day}
+    rows, counters = benefits(people, careers, 2025, wave=2018)
+    assert monthly(rows, 2) == amount
+    assert counters["own_claim_unknown"] == (amount is None)
+    # Without quarters there is no record, whoever had claimed.
+    rows, counters = benefits(
+        people,
+        careers,
+        2025,
+        wave=2018,
+        insured=lambda pid, month, test: NO if pid == 1 else YES,
+    )
+    assert rows == {} and counters["own_claim_unknown"] == 0
+
+
+def test_a_spouses_benefit_before_62_brings_no_own_claim():
+    # With a child in care: 402(r) asks for an old-age benefit at hand.
+    people, careers = _dead_spouse(1956, 2022, 1_500, start=2015)
+    rows, counters = benefits(people, careers, 2025, wave=2018)
+    assert rows == {}
+    assert counters["own_claim_unknown"] == 1
+
+
+# After an ended disability ------------------------------------------------------
+
+ENDED = {"di_award_year": 2010, "di_recovery_year": 2014}
+
+
+def test_a_claim_after_an_ended_disability_gets_no_amount():
+    careers = {1: pay(1, 1960, 1_000)}
+    her = person(1, 1960, claim_year=2026, months=792)
+    rows, counters = benefits([her], careers, 2030)
+    assert monthly(rows, 1) == 933.3
+    assert counters["ended_disability"] == 0
+    her["state"] = ENDED
+    rows, counters = benefits([her], careers, 2030)
+    assert rows == {}
+    assert counters["ended_disability"] == 1
+    # A second award has the first period behind it too.
+    again = person(1, 1960, award=2018, state={"di_recovery_year": 2014})
+    rows, counters = benefits([again], careers, 2020)
+    assert rows == {}
+    assert counters["ended_disability"] == 1
+    # Known to have had no pay: zero on every count of years.
+    careers = {1: no_career(1, 1960, NoCareerReason.KNOWN_NO_PAY)}
+    assert benefits([her], careers, 2030)[1]["ended_disability"] == 0
+
+
+@pytest.mark.parametrize("death", [2020, 2024])
+def test_a_widow_on_a_record_after_an_ended_disability(death):
+    people, careers = widow(1955, death, 1_000, his_birth=1960)
+    assert monthly(benefits(people, careers, 2030)[0], 2)
+    people[0]["state"] = ENDED
+    rows, counters = benefits(people, careers, 2030)
+    assert rows == {}
+    assert counters["ended_disability"] == 1
 
 
 def test_an_award_without_disability_insurance_leaves_the_old_claim():
@@ -569,10 +806,11 @@ def test_the_insured_function_and_the_careers_have_no_default():
     cohort, result = world([person(1, 1960)], 2030, careers={})
     context = _context(cohort, 2030, FLAT, 0.0)
     kwargs = dict(draw=0, row=REGISTERED_ROWS["R0"], context=context)
-    with pytest.raises(TypeError, match="insured"):
-        current.current_benefit_rows(result, careers={}, **kwargs)
-    with pytest.raises(TypeError, match="careers"):
-        current.current_benefit_rows(result, insured=_everybody, **kwargs)
+    own = dict(careers={}, insured=_everybody, insured_after_claim=AGAIN)
+    for name in own:
+        others = {key: own[key] for key in own if key != name}
+        with pytest.raises(TypeError, match=f"'{name}'"):
+            current.current_benefit_rows(result, **others, **kwargs)
 
 
 # Careers ----------------------------------------------------------------------
@@ -626,6 +864,7 @@ def test_the_old_way_to_the_careers_is_closed():
         {},
         careers={},
         insured=_everybody,
+        insured_after_claim=AGAIN,
     )
     with pytest.raises(rules.BenefitRuleError, match="CAREER_WITHOUT_RULE"):
         calculator._history(1)
@@ -662,12 +901,13 @@ def test_an_award_beside_a_claim_of_unknown_year_gives_no_amount():
 
 
 def test_no_credits_for_a_survivor_in_payment_at_the_start():
-    # Whether he had claimed on his own record too, nobody recorded.
+    # Whether he had claimed on his own record too, nobody recorded:
+    # 2,630 with the credits to 70, or 1,650 after a claim at 62.
     people, careers = widow(1945, 2012, 2_000, his_birth=1940)
     people[0].update(status="survivor", claim_year=2005)
     rows, counters = benefits(people, careers, 2015)
     assert rows == {}
-    assert counters["claim_unknown"] == 1
+    assert counters["own_claim_unknown"] == 1
 
 
 def test_copies_need_the_respondent_behind_them():
@@ -711,7 +951,11 @@ def test_a_claim_in_the_birthday_month_gives_the_old_row():
     kwargs = dict(draw=3, row=REGISTERED_ROWS["R0"], context=context)
     old, _ = reference_benefit_rows(result, **kwargs)
     new, counters = current.current_benefit_rows(
-        result, careers=careers, insured=_everybody, **kwargs
+        result,
+        careers=careers,
+        insured=_everybody,
+        insured_after_claim=AGAIN,
+        **kwargs,
     )
     assert len(old) > 100
     assert new == old

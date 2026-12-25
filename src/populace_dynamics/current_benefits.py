@@ -26,7 +26,21 @@ same columns as ``reference_benefit_rows``. New runs take these.
   worker's death (fully insured). No: no benefit on that record. Unknown:
   no amount. It is asked too for people who were in payment at the start,
   when somebody else's amount rests on their record. Nobody is asked about
-  an opening amount, which was observed.
+  an opening amount, which was observed. Months after full retirement age
+  earn credits only from the first insured one on (402(w)(2)(B)(i)).
+* **Insured only after the claim.** The caller names what happens then;
+  the one rule so far is :data:`CLAIMS_AGAIN_WHEN_INSURED`. The insured
+  function is asked month by month, and the claim counts from the first
+  yes, because nobody is entitled before it (402(a)). If an unknown month
+  comes first, or no birth month dates the first yes, there is no amount.
+* **Paid on another record at the start.** Whether these people had claimed
+  on their own record too wasn't recorded. Births from 2 January 1954 on
+  who got a spouse's benefit from 62 or later claimed both at once
+  (402(r)). For the others a widow gets an amount only if it is the same
+  without a claim and with one at 62; otherwise ``own_claim_unknown``.
+* **An ended disability** leaves no amount on the record, for the worker
+  and for a widow (``ended_disability``): its years don't count among the
+  elapsed years (415(b)(2)(B)(iii)), and no rule here takes them out.
 
 Every such case is counted once a person; :data:`COUNTED` lists the names.
 """
@@ -75,6 +89,7 @@ from populace_dynamics.estimates.ledgers import floor_to_dime
 from populace_dynamics.ss import benefits, statutory_aime
 
 __all__ = [
+    "CLAIMS_AGAIN_WHEN_INSURED",
     "COUNTED",
     "CREDITS_COUNTED_AT_ONCE",
     "RULES",
@@ -84,23 +99,35 @@ __all__ = [
 
 #: Named in the counters, so nobody takes these rows for the older ones.
 RULES = "rules_current_benefits"
+#: People who weren't insured at their claim file again in the first month
+#: in which they are. An assumption, so the caller has to name it.
+CLAIMS_AGAIN_WHEN_INSURED = "claims_again_when_insured"
 #: Credits earned in the year of filing are paid from the next January, or
 #: at 70 at once (20 CFR 404.313(c)(3)). A yearly amount pays them at once.
 CREDITS_COUNTED_AT_ONCE = "CREDITS_COUNTED_AT_ONCE"
+#: Beside the counter of moved claims: by how many months, added up.
+CLAIMS_MOVED_MONTHS = "claims_moved_months"
 #: Counters of people, beside those of the calculator below. The first
-#: three are labels: the person has an amount.
+#: four are labels: the person has an amount.
 COUNTED = (
     CLAIM_AT_BIRTHDAY_MONTH,
     DEATH_AT_BIRTHDAY_MONTH,
     CREDITS_COUNTED_AT_ONCE,
+    "claims_moved_to_insured",
     # No benefit: the answer was no.
     "not_insured",
     "not_disability_insured",
-    # No amount: the answer was unknown, or no at the claim and not later.
+    # No amount: the answer was unknown, or no at the claim, and nobody can
+    # name the first month with a yes.
     "insured_unknown",
     "insured_only_after_the_claim",
     # No amount: whether or when they claimed isn't known.
     "claim_unknown",
+    # No widow's part: it rests on whether the dead had claimed on their
+    # own record. Counts the widow or widower.
+    "own_claim_unknown",
+    # No amount on this record.
+    "ended_disability",
     # No career, by reason.
     *(f"no_career_{reason.value}" for reason in NoCareerReason),
 )
@@ -109,9 +136,13 @@ _MONTHS = 12
 _AGE_62 = 62 * _MONTHS
 _AGE_70 = 70 * _MONTHS
 _CLAIM_COLUMNS = ("claim_age_months", "claim_at_fra")
+#: 402(r): births from here on, by :meth:`CurrentCalculator._birth`, claim
+#: their own benefit with a spouse's. A birth on 1 January 1954 is older.
+_FIRST_DEEMED_BIRTH_YEAR = 1954
 _COPY_MARKS = ("support_clone_index", "support_channel")
 _SOURCE = "source_person_id"
 _AT_START_ON_ANOTHER = ("survivor", "spouse", "other", "unclassified")
+_SPOUSE = "spouse"
 
 
 def _year(value: Any) -> int | None:
@@ -132,7 +163,8 @@ class CurrentCalculator(_Calculator):
     """The per-person calculator with the law's rules.
 
     ``careers`` maps a person to a ``Career`` or a ``NoCareer``;
-    ``insured`` answers yes, no or unknown. Neither has a default.
+    ``insured`` answers yes, no or unknown; ``insured_after_claim`` names
+    the rule for people insured only later. None has a default.
     """
 
     def __init__(
@@ -144,6 +176,7 @@ class CurrentCalculator(_Calculator):
         *,
         careers: Mapping[int, Career | NoCareer],
         insured: InsuredFunction,
+        insured_after_claim: str,
     ) -> None:
         super().__init__(context, row, lookups, counters, {})
         missing = [c for c in _CLAIM_COLUMNS if c not in lookups.last.columns]
@@ -153,15 +186,29 @@ class CurrentCalculator(_Calculator):
                 f"the state has no {', '.join(missing)}: claims need the "
                 "step that draws months",
             )
+        if insured_after_claim != CLAIMS_AGAIN_WHEN_INSURED:
+            raise BenefitRuleError(
+                "INSURED_AFTER_CLAIM_UNNAMED",
+                "insured_after_claim must name a rule: "
+                f"{CLAIMS_AGAIN_WHEN_INSURED!r}",
+            )
         self._known_careers = careers
         self.insured = insured
         self._counted: set[tuple[str, int]] = set()
+        #: The years of claims that count from a later month.
+        self._first_claim_years: dict[int, int] = {}
 
-    def _count(self, name: str, person_id: int) -> None:
+    def _count(self, name: str, person_id: int) -> bool:
         """Count a person once, however often a record is asked for."""
-        if (name, person_id) not in self._counted:
-            self._counted.add((name, person_id))
-            self.counters[name] += 1
+        if (name, person_id) in self._counted:
+            return False
+        self._counted.add((name, person_id))
+        self.counters[name] += 1
+        return True
+
+    def _count_moved(self, person_id: int, months: int) -> None:
+        if self._count("claims_moved_to_insured", person_id):
+            self.counters[CLAIMS_MOVED_MONTHS] += months
 
     # ---- pay ----------------------------------------------------------
     def _history(self, person_id: int) -> Mapping[int, float]:
@@ -207,6 +254,10 @@ class CurrentCalculator(_Calculator):
             if career.reason is NoCareerReason.KNOWN_NO_PAY:
                 return 0.0, "known_no_pay"
             return None, career.reason.value
+        state = self.lookups.last.loc[person_id]
+        if _year(state["di_recovery_year"]) is not None:
+            self._count("ended_disability", person_id)
+            return None, "ended_disability"
         dates = {}
         # The reference year's own pay counts from the next January.
         last = self.ctx.config.reference_year - 1
@@ -341,31 +392,55 @@ class CurrentCalculator(_Calculator):
         if claim_year is None:
             self._count("claim_unknown", person_id)
             return self._retired(person_id, eligibility, None, 1.0)
-        month, at_fra = self._claim_month(person_id, state, claim_year)
+        return self._claimed_record(person_id, state, claim_year)
+
+    def _claimed_record(
+        self, person_id: int, state: Any, claim_year: int
+    ) -> PiaRecord:
+        """The old-age record of somebody who claimed in ``claim_year``."""
+        birth = self._birth(person_id)
+        eligibility = birth + _AGE_62 // _MONTHS
+        claim, at_fra = self._claim_month(person_id, state, claim_year)
         claim_year = max(claim_year, eligibility)
-        answer = self._ask(person_id, month, InsuredTest.FULLY)
+        fra = self.ctx.params.fra_months(birth)
+        month, answer = self._entitled_from(
+            person_id, claim, self._last_month(person_id)
+        )
+        counted = month
+        if month is None:
+            counted = claim
+            if answer is InsuredAnswer.NO:
+                self._count("not_insured", person_id)
+        elif month > claim:
+            year = self._calendar_year(person_id, month)
+            if year is None:
+                self._count("insured_only_after_the_claim", person_id)
+                answer = InsuredAnswer.UNKNOWN
+            else:
+                self._count_moved(person_id, month - claim)
+                self._first_claim_years[person_id] = claim_year
+                claim_year = year
+            # Entitled at once, so no month after FRA earns credits.
+            counted, at_fra = min(month, fra), False
+        elif not at_fra:
+            counted = self._credited_until(person_id, month)
+            if counted is None:
+                counted, answer = month, InsuredAnswer.UNKNOWN
         factor = float(
             retired_factor(
-                month,
+                counted,
                 at_fra=at_fra,
                 birth_year=birth,
                 params=self.ctx.params,
             )
         )
         if answer is not InsuredAnswer.YES:
-            record = self._retired(person_id, claim_year, None, factor)
-            if answer is InsuredAnswer.NO and self._insured_later(
-                person_id, month
-            ):
-                self._count("insured_only_after_the_claim", person_id)
-                answer = InsuredAnswer.UNKNOWN
-            elif answer is InsuredAnswer.NO:
-                self._count("not_insured", person_id)
-            return self._after_answer(record, answer)
-        fra = self.ctx.params.fra_months(birth)
+            return self._after_answer(
+                self._retired(person_id, claim_year, None, factor), answer
+            )
         if (
             claim_year == self.ctx.config.reference_year
-            and fra < month < _AGE_70
+            and fra < counted < _AGE_70
         ):
             self._count(CREDITS_COUNTED_AT_ONCE, person_id)
         pia = self._level(
@@ -382,14 +457,74 @@ class CurrentCalculator(_Calculator):
         death = self.lookups.death_year(person_id)
         return self.ctx.config.reference_year if death is None else death
 
-    def _insured_later(self, person_id: int, month: int) -> bool:
-        """Whether a no at the claim may have turned by the last month."""
-        last = self._last_year(person_id)
-        later = birthday_month(self._birth(person_id), last)
-        return later > month and (
-            ask_insured(self.insured, person_id, later, InsuredTest.FULLY)
-            is not InsuredAnswer.NO
-        )
+    def _last_month(self, person_id: int) -> int:
+        """The last month of age that may count.
+
+        That of December of the reference year, or, as elsewhere here, the
+        birthday in the year of death.
+        """
+        birth, last = self._birth(person_id), self._last_year(person_id)
+        month = birthday_month(birth, last)
+        if self.lookups.death_year(person_id) is not None:
+            return month
+        return month + _MONTHS - 1 - (self._month_of_birth(person_id) or 0)
+
+    def _month_of_birth(self, person_id: int) -> int | None:
+        """0 for January; for the law, 1 January belongs to December."""
+        state = self.lookups.last.loc[person_id]
+        month, day = _year(state.get("birth_month")), state.get("birth_day")
+        if month is None:
+            return None
+        return (month - 1 - (_year(day) == 1)) % _MONTHS
+
+    def _calendar_year(self, person_id: int, month: int) -> int | None:
+        """The year of a month of age, or ``None`` if two are possible."""
+        born = self._month_of_birth(person_id)
+        years = {
+            self._birth(person_id) + (start + month) // _MONTHS
+            for start in (range(_MONTHS) if born is None else (born,))
+        }
+        return years.pop() if len(years) == 1 else None
+
+    def _first_insured(
+        self, person_id: int, first: int, last: int
+    ) -> tuple[int | None, InsuredAnswer]:
+        """The first month with a yes, unless an unknown one comes before."""
+        for month in range(first, last + 1):
+            answer = ask_insured(
+                self.insured, person_id, month, InsuredTest.FULLY
+            )
+            if answer is not InsuredAnswer.NO:
+                known = answer is InsuredAnswer.YES
+                return month if known else None, answer
+        return None, InsuredAnswer.NO
+
+    def _entitled_from(
+        self, person_id: int, claim: int, last: int
+    ) -> tuple[int | None, InsuredAnswer]:
+        """The month from which a claim counts, up to ``last``."""
+        answer = self._ask(person_id, claim, InsuredTest.FULLY)
+        if answer is not InsuredAnswer.NO:
+            return claim if answer is InsuredAnswer.YES else None, answer
+        month, answer = self._first_insured(person_id, claim + 1, last)
+        if answer is InsuredAnswer.UNKNOWN:
+            self._count("insured_only_after_the_claim", person_id)
+        return month, answer
+
+    def _credited_until(self, person_id: int, month: int) -> int | None:
+        """``month``, brought forward by the uninsured months after FRA.
+
+        ``None`` if some of these months are unknown.
+        """
+        fra = self.ctx.params.fra_months(self._birth(person_id))
+        end = min(month, _AGE_70)
+        if end <= fra:
+            return month
+        first, answer = self._first_insured(person_id, fra, end)
+        if answer is InsuredAnswer.UNKNOWN:
+            self._count("insured_unknown", person_id)
+            return None
+        return fra if first is None else fra + end - first
 
     def _retired(
         self,
@@ -448,6 +583,15 @@ class CurrentCalculator(_Calculator):
         claim = None
         if claimed and claim_year <= onset:
             claim = self._claim_month(person_id, state, claim_year)[0]
+            if claim < month:
+                first, answer = self._entitled_from(
+                    person_id, claim, month - 1
+                )
+                if answer is InsuredAnswer.UNKNOWN:
+                    return self._after_answer(record, answer)
+                if first is not None and first > claim:
+                    self._count_moved(person_id, first - claim)
+                claim = first
         pia, level_basis = self._level(
             person_id,
             "di",
@@ -465,18 +609,33 @@ class CurrentCalculator(_Calculator):
             level_basis=level_basis,
         )
 
-    def deceased_record(self, person_id: int) -> PiaRecord | None:
-        """The deceased worker's PIA from the last state before death."""
+    def deceased_records(self, person_id: int) -> tuple[PiaRecord, ...]:
+        """The deceased worker's PIA from the last state before death.
+
+        Two records if nobody knows whether the person had claimed: without
+        a claim, which leaves most, and after one at 62, which leaves least.
+        """
         death = self.lookups.death_year(person_id)
         if death is None:
             raise ValueError(f"person {person_id} is not a projected decedent")
         state = self.lookups.last.loc[person_id]
         record = self.worker_record(person_id, state)
         if record is not None:
-            return record
+            return (record,)
         birth = self._birth(person_id)
         month = birthday_month(birth, death)
         old_enough = month >= _AGE_62
+        status = str(self.statics.at[person_id, "opening_status"])
+        claim_unknown = old_enough and status in _AT_START_ON_ANOTHER
+        if (
+            claim_unknown
+            and status == _SPOUSE
+            and birth >= _FIRST_DEEMED_BIRTH_YEAR
+        ):
+            start = _year(state["claim_year"])
+            # Before 62, with a child in care, 402(r) doesn't apply.
+            if start is not None and birthday_month(birth, start) >= _AGE_62:
+                return (self._claimed_record(person_id, state, start),)
         record = PiaRecord(
             person_id=person_id,
             kind=(
@@ -496,21 +655,19 @@ class CurrentCalculator(_Calculator):
             claim_age_factor=1.0,
             level_basis="claim_unknown",
         )
-        if old_enough and bool(state["claimed"]):
-            # In payment on somebody else's record at the start: whether
-            # the person had claimed on their own too isn't known.
-            self._count("claim_unknown", person_id)
-            return record
         answer = self._ask(person_id, month, InsuredTest.FULLY)
         if answer is not InsuredAnswer.YES:
             if answer is InsuredAnswer.NO:
                 self._count("not_insured", person_id)
-            return self._after_answer(record, answer)
+            return (self._after_answer(record, answer),)
         factor = Fraction(1)
         if old_enough:
             self._count(DEATH_AT_BIRTHDAY_MONTH, person_id)
+            counted = self._credited_until(person_id, month)
+            if counted is None:
+                return (self._after_answer(record, InsuredAnswer.UNKNOWN),)
             factor = unclaimed_death_factor(
-                month, birth_year=birth, params=self.ctx.params
+                counted, birth_year=birth, params=self.ctx.params
             )
         pia, level_basis = self._level(
             person_id,
@@ -523,11 +680,29 @@ class CurrentCalculator(_Calculator):
             ),
             event=death,
         )
-        return replace(
+        record = replace(
             record,
             eligibility_pia=pia,
             claim_age_factor=float(factor),
             level_basis=level_basis,
+        )
+        if not claim_unknown:
+            return (record,)
+        at_62 = retired_factor(
+            _AGE_62, at_fra=False, birth_year=birth, params=self.ctx.params
+        )
+        return record, replace(record, claim_age_factor=float(at_62))
+
+    def deceased_record(self, person_id: int) -> PiaRecord | None:
+        """The one record of :meth:`deceased_records`.
+
+        Without an amount if there are two.
+        """
+        first, *others = self.deceased_records(person_id)
+        if not others:
+            return first
+        return replace(
+            first, eligibility_pia=None, level_basis="own_claim_unknown"
         )
 
     # ---- people -------------------------------------------------------
@@ -566,7 +741,10 @@ class CurrentCalculator(_Calculator):
         if worker.eligibility_pia is None:
             self.counters["spouse_worker_level_unavailable"] += 1
             return None
-        own_claim = self._own_claim_year(own, state)
+        # A spouse's part starts with the first claim, insured or not.
+        own_claim = self._first_claim_years.get(
+            person_id, self._own_claim_year(own, state)
+        )
         if own_claim is None:
             self.counters["spouse_own_claim_year_missing"] += 1
             return None
@@ -643,8 +821,9 @@ class CurrentCalculator(_Calculator):
         entitlement = max(widowhood, birth + first)
         if entitlement > self.ctx.config.reference_year:
             return None
-        deceased = self.deceased_record(deceased_id)
-        if deceased is None or deceased.eligibility_pia is None:
+        records = self.deceased_records(deceased_id)
+        deceased = records[0]
+        if deceased.eligibility_pia is None:
             self.counters["widow_deceased_level_unavailable"] += 1
             return None
         start = self._exposure_start(deceased, entitlement)
@@ -655,19 +834,26 @@ class CurrentCalculator(_Calculator):
         own_span = replace(params, survivor_reduction_period_months=span)
         early = max(0, span - _MONTHS * (entitlement - birth - first))
         year = self.payment_year
-        excess = []
-        for index, pia in enumerate(self._pia_paths(deceased, start)):
-            paid = 0.0 if own_paths is None else own_paths[index][year]
-            payable = floor_to_dime(
-                benefits.widow_benefit(
-                    paid,
-                    pia[year],
-                    early,
-                    deceased.claim_age_factor,
-                    own_span,
+        paths = self._pia_paths(deceased, start)
+        possible = set()
+        for record in records:
+            excess = []
+            for index, pia in enumerate(paths):
+                paid = 0.0 if own_paths is None else own_paths[index][year]
+                payable = floor_to_dime(
+                    benefits.widow_benefit(
+                        paid,
+                        pia[year],
+                        early,
+                        record.claim_age_factor,
+                        own_span,
+                    )
                 )
-            )
-            excess.append(payable - paid)
+                excess.append(payable - paid)
+            possible.add(tuple(excess))
+        if len(possible) > 1:
+            self._count("own_claim_unknown", person_id)
+            return None
         if excess[0] <= 0:
             return None
         self.counters["aged_widow_excess_paid"] += 1
@@ -702,6 +888,7 @@ def current_benefit_rows(
     context: BenefitContext,
     careers: Mapping[int, Career | NoCareer],
     insured: InsuredFunction,
+    insured_after_claim: str,
     lookups: StateLookups | None = None,
 ) -> tuple[list[dict[str, Any]], Counter]:
     """One row per person alive in the reference year with a benefit.
@@ -716,7 +903,13 @@ def current_benefit_rows(
         lookups = StateLookups(result, context.config.reference_year)
     counters: Counter = Counter({RULES: 1})
     calculator = CurrentCalculator(
-        context, row, lookups, counters, careers=careers, insured=insured
+        context,
+        row,
+        lookups,
+        counters,
+        careers=careers,
+        insured=insured,
+        insured_after_claim=insured_after_claim,
     )
     rows = []
     for person_id in sorted(int(pid) for pid in lookups.final.index):
