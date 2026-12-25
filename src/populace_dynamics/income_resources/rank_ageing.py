@@ -43,8 +43,12 @@ What the caller passes, by ``docs/plans/microcosm-start.md`` section 2.3:
 The caller counts the units it leaves out, for a weight of 0 or an
 unknown ``present``.
 
-What the rule can't do. It takes the start year's age profile for each
-cohort's future, which overstates younger cohorts' pensions. It can end a
+A key is text or a finite number, and 1 and 1.0 are the same key. Anything
+else is refused in both tables. Blank text names nobody, and yes or no would
+match the numbers 1 and 0, so such a unit could get another one's amount.
+
+What the rule can't do. The rule carries today's age profile forward. For
+younger people's pensions that can be too high or too low. It can end a
 pension again, and a withdrawal can exceed its account. No rule says yet
 which rank a household has after a marriage, a divorce or a death, so it
 has no amount from its first change on.
@@ -371,6 +375,13 @@ def _is_real(value: object, kind: type = Real) -> bool:
     return isinstance(value, kind) and not isinstance(value, bool)
 
 
+def _is_key(one: object) -> bool:
+    """Whether this is text that isn't blank or a finite number."""
+    if isinstance(one, str):
+        return bool(one.strip())
+    return _is_real(one) and abs(one) < math.inf
+
+
 def _numbers(column: pd.Series, code: str) -> np.ndarray:
     """The column as floats, ``NaN`` where it is null."""
     held = column.notna().to_numpy()
@@ -400,15 +411,21 @@ def _checked_units(
             )
     frame = frame.reset_index(drop=True)
     keys = frame[[*key]]
-    if keys.isna().any(axis=None) or keys.duplicated().any():
-        raise RankAgeingError(
-            "KEY_INVALID", f"{where}: a key is missing or repeated"
-        )
+    if keys.isna().any(axis=None):
+        raise RankAgeingError("KEY_INVALID", f"{where}: a key is missing")
     for name in key:
+        if not all(map(_is_key, keys[name])):
+            raise RankAgeingError(
+                "KEY_INVALID",
+                f"{where}: {name} holds something but text and finite "
+                "numbers, or blank text",
+            )
         if len({isinstance(one, str) for one in keys[name]}) > 1:
             raise RankAgeingError(
                 "KEY_INVALID", f"{where}: {name} mixes text and numbers"
             )
+    if keys.duplicated().any():
+        raise RankAgeingError("KEY_INVALID", f"{where}: a key is repeated")
     weight = _numbers(frame["weight"], "WEIGHT_INVALID")
     if not ((weight > 0) & (weight < np.inf)).all():
         raise RankAgeingError(
