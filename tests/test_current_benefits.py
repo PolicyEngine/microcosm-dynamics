@@ -77,7 +77,9 @@ def career(pid, birth, years):
 
 
 def no_career(pid, birth, reason):
-    return NoCareer(Person(pid, birth, "female", 1.0), reason, F(0), F(0), F(0))
+    return NoCareer(
+        Person(pid, birth, "female", 1.0), reason, F(0), F(0), F(0)
+    )
 
 
 def pay(pid, birth, pia):
@@ -148,9 +150,7 @@ def _context(cohort, reference, params, cola):
     return BenefitContext(
         cohort,
         params,
-        COLASeries(
-            dict.fromkeys(range(1970, 2060), cola), {"invented": True}
-        ),
+        COLASeries(dict.fromkeys(range(1970, 2060), cola), {"invented": True}),
         TrackAConfig(reference_year=reference, annual_reduction=0.0),
     )
 
@@ -335,9 +335,7 @@ def test_the_label_counts_people_and_not_questions():
 def test_births_on_1_january_belong_to_the_year_before():
     # FRA is 802 for births in 1959, and the claiming step says so too.
     day = {"birth_month": 1, "birth_day": 1}
-    her = person(
-        1, 1960, claim_year=2026, months=802, at_fra=True, state=day
-    )
+    her = person(1, 1960, claim_year=2026, months=802, at_fra=True, state=day)
     rows, _ = benefits([her], {1: pay(1, 1960, 2_000)}, 2030)
     assert monthly(rows, 1) == 2_000
 
@@ -594,9 +592,7 @@ def test_a_claim_of_the_run_needs_its_month():
 
 def test_a_claim_at_fra_in_another_month_is_refused():
     her = person(1, 1960, claim_year=2026, months=792, at_fra=True)
-    _refused(
-        "AT_FRA_BUT_ANOTHER_MONTH", [her], {1: pay(1, 1960, 1_000)}, 2030
-    )
+    _refused("AT_FRA_BUT_ANOTHER_MONTH", [her], {1: pay(1, 1960, 1_000)}, 2030)
 
 
 def test_an_award_beside_a_claim_of_unknown_year_gives_no_amount():
@@ -658,12 +654,19 @@ def test_a_claim_in_the_birthday_month_gives_the_old_row():
     )
     assert len(old) > 100
     assert new == old
-    assert counters["rules"] == {current.RULES}
+    assert counters[current.RULES] == 1
 
 
 def test_people_in_payment_at_the_start_keep_their_observed_amount():
     record = OpeningStockRecord(
-        1, "retired_worker", "retired_worker", 9_600.0, 2007, "own", 2008, False
+        1,
+        "retired_worker",
+        "retired_worker",
+        9_600.0,
+        2007,
+        "own",
+        2008,
+        False,
     )
     him = person(1, 1945, claim_year=2008, status="retired_worker")
     asked = []
