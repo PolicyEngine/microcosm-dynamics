@@ -542,6 +542,26 @@ def test_another_core_is_refused(machine):
     assert machine.ran == [] and not out.exists()
 
 
+def test_a_run_hands_on_its_release_and_interpreter(machine, monkeypatch):
+    seen = []
+
+    def inspect(python):
+        seen.append(python)
+        return SimpleNamespace(core_version=machine.core)
+
+    def run_unit(worked, release, python):
+        seen.append((release, python))
+        return c.UnitOutcome(worked.name, "ENGINE_FAILED", "stopped", {})
+
+    monkeypatch.setattr(c, "inspect_installation", inspect)
+    monkeypatch.setattr(c, "run_unit", run_unit)
+    current = c.EngineRelease(**GOOD)
+    for name, release in (("pinned", c.PINNED), ("current", current)):
+        seen.clear()
+        machine.run(name, machine.path / f"{name}-run.json")
+        assert seen == ["p"] + [(release, "p")] * 13
+
+
 def test_a_run_goes_on_where_it_stopped(machine):
     out = machine.path / "old.json"
     machine.statuses = {"niit": "TIMED_OUT", "actc": "ENGINE_FAILED"}
