@@ -706,6 +706,24 @@ def test_a_childs_file_amount_and_the_fathers_record(claims):
     ]
 
 
+def test_the_smaller_place_opens_when_the_file_amount_ends():
+    """Her 900 is above her share of his record, until the child is 16."""
+    people = {
+        1: who((1960, 1), plan=12 * 66),
+        2: who((1964, 2), plan=756),
+        3: who((2011, 3), 1, 2),
+    }
+    book = book_of(people, [(1, 2, (2010, 1))])
+    amount = dependent(2, 900, "carer", last=(2027, 2))
+    ask = Full(book, full={1: 1_000})
+    paid = pay(book, ask, opening(amounts=[amount]), last=(2027, 12))
+    paid_as_wife = [row for row in paid.spans(2) if 1 in row[2]]
+    # The maximum leaves her and the child 250 each. She's 47 months early:
+    # 250 less 25 percent and 11 times 5/12 percent.
+    assert paid_as_wife == [("2027-03", "2027-12", {1: 176.00})]
+    assert paid.spans(2)[0] == ("2024-12", "2027-02", {"file": 900})
+
+
 def test_a_closed_right_opens_with_the_workers_death():
     people = {
         1: who((1950, 3), plan="file", dies=(2026, 6)),

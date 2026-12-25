@@ -1616,17 +1616,19 @@ class _Group:
 
     def _is_shut(self, place: Place, one: int, now: int) -> bool:
         pair = place.worker, one
+        files = [
+            a
+            for a in self.files
+            if a.person == one and a.kind != "own" and a.runs(now)
+        ]
         if self.people[place.worker].lives(now):
             if pair in self.closed:
                 self._touch(NOTHING_BEYOND_THE_FILE, one, now)
                 return True
-            if any(
-                (a.worker, a.person) == pair and a.kind != "own"
-                for a in self.files
-                if a.runs(now)
-            ):
+            if any(a.worker == place.worker for a in files):
                 return True
-        return self._choice(place, one, now) in self.declined
+        # Once the larger file amount has ended, nothing stands in the way.
+        return bool(files) and self._choice(place, one, now) in self.declined
 
     def _start_of(
         self, person: Person, place: Place, past: Past, now: int
