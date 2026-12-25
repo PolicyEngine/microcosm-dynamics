@@ -1,24 +1,36 @@
 """A claim age for a retired worker whose file gives none.
 
 The starting frame gives a retired worker's age and sex in the start
-year, and no claim age. :func:`claim_age_posterior` weights each whole
-claim age the person could have reached by the share of retired-worker
-awards at that age in the year the person would have claimed, and
-:func:`draw_claim_age` draws one from those weights with a uniform
-keyed by seed and person id, so a person's draw never depends on who
-else is drawn. :func:`single_year_age` draws a single year of age for a
-person whose recorded age is a top code, by the same recipe.
+year, and no claim age. An outcome is a column of the Social Security
+Administration's table of awards by age at entitlement (Annual Statistical
+Supplement, Table 6.B5.1): a year of age, and at 65 and 66 whether the claim
+came before, at or after full retirement age. :func:`claim_age_posterior`
+weights each outcome the person could have reached by the number of
+retired-worker awards with it in the year the person would have claimed,
+and :func:`draw_claim_age` draws one from those weights with a uniform keyed
+by seed and person id, so a person's draw never depends on who else is
+drawn. :func:`single_year_age` draws a single year of age for a person whose
+recorded age is a top code, by the same recipe.
+
+**Counts, not shares.** One person's outcomes lie in different years, and a
+year's shares have that year's awards as their base. So both functions take
+:class:`AwardCounts` only.
+
+**The month.** :func:`claim_month` puts each outcome at its first month of
+age: 12 times the age; the person's own full retirement age for "at"; for
+"after", the month after it or 12 times the age, whichever is later. The year
+of an outcome is the birth year plus that month // 12. An outcome that the
+person's full retirement age rules out has no month and no weight.
 
 What the draw ignores:
 
-* **The month within the claim year.** A claim age is a whole year, and
-  the claim is taken at the birthday month of that year, so a caller
-  that needs months uses ``12 * claim_age``.
+* **Later months.** Everybody claims in an outcome's first month. So a cut
+  is never too small and a credit never too large, and a full benefit
+  worked out from them can only be too high.
 * **Disability conversions at full retirement age.** A disabled worker
   converted to a retired-worker benefit at full retirement age made no
   claiming choice; the draw treats every retired worker as having
-  claimed, and the award shares it is given should leave conversions
-  out (as ``claiming.claim_age_pmf`` does by default).
+  claimed, and :func:`award_counts` leaves conversions out.
 * **Any link between benefit level and claim age.** The posterior uses
   age, birth year and sex only. A person's benefit, and so their PIA,
   does not move the weights, whatever the true dependence of claim age
@@ -36,16 +48,18 @@ The displayed float posterior never enters the comparison.
 
 Both draws raise ValueError if the seed or person id exceeds Python's
 digit limit for converting integers to decimal text. The same limit
-applies to the entitlement year (``birth_year + claim_age``) in each
-weight label for the claim-age posterior and draw.
+applies to the entitlement year in each weight label for the claim-age
+posterior and draw.
 """
 
 from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from fractions import Fraction
 
+from populace_dynamics.claiming import ClaimAgeReference
 from populace_dynamics.starting_stock._numbers import (
     Number,
     ingest,
@@ -58,8 +72,13 @@ __all__ = [
     "SINGLE_YEAR_AGE_KEY_PREFIX",
     "EARLIEST_CLAIM_AGE",
     "LATEST_CLAIM_AGE",
+    "CLAIM_OUTCOMES",
     "TOP_CODE_BANDS",
+    "AwardCounts",
+    "NoRowForYear",
+    "award_counts",
     "claim_age_posterior",
+    "claim_month",
     "draw_claim_age",
     "single_year_age",
 ]
@@ -76,6 +95,24 @@ SINGLE_YEAR_AGE_KEY_PREFIX = (
 EARLIEST_CLAIM_AGE = 62
 LATEST_CLAIM_AGE = 70
 
+#: The outcomes of a claim, from the earliest to the latest. The table has
+#: one column for 67 to 69, which :func:`award_counts` splits evenly.
+CLAIM_OUTCOMES = (
+    "62",
+    "63",
+    "64",
+    "65_before_fra",
+    "65_at_fra",
+    "65_after_fra",
+    "66_before_fra",
+    "66_at_fra",
+    "66_after_fra",
+    "67",
+    "68",
+    "69",
+    "70",
+)
+
 #: The file's two age top codes and the single years each stands for:
 #: 80 stands for 80 to 84, and 85 for 85 and over (no upper end).
 TOP_CODE_BANDS: dict[int, tuple[int, int | None]] = {
@@ -85,7 +122,6 @@ TOP_CODE_BANDS: dict[int, tuple[int, int | None]] = {
 
 _TWO_TO_THE_64 = 2**64
 
-AwardShares = Callable[[str, int], Mapping[int, Number]]
 AgeShares = Callable[[int, str], Mapping[int, Number]]
 
 
@@ -104,7 +140,7 @@ def _weight(label: str, value: object) -> Fraction:
     return Fraction(value)
 
 
-def _total(weights: dict[int, Fraction]) -> Fraction:
+def _total(weights: dict) -> Fraction:
     total = sum(weights.values(), Fraction())
     if not total:
         raise ValueError("every weight is zero")
@@ -119,15 +155,96 @@ def _hash_word(prefix: str, seed: object, person_id: object) -> int:
     return int.from_bytes(hashlib.sha256(key).digest()[:8], "big")
 
 
-def _pick(weights: dict[int, Fraction], word: int) -> int:
-    """Select the first cumulative share strictly above word / 2**64."""
+def _pick(weights: dict, word: int):
+    """Select the first cumulative share strictly above word / 2**64.
+
+    The outcomes are taken in the order in which ``weights`` has them.
+    """
     threshold = word * _total(weights)
     cumulative = Fraction()
-    for outcome in sorted(weights):
-        cumulative += weights[outcome]
+    for outcome, weight in weights.items():
+        cumulative += weight
         if _TWO_TO_THE_64 * cumulative > threshold:
             return outcome
     raise AssertionError("a 64-bit word must select a positive weight")
+
+
+class NoRowForYear(LookupError):
+    """A claim lies after the last year of the award counts."""
+
+
+@dataclass(frozen=True)
+class AwardCounts:
+    """Numbers of retired-worker awards by outcome, for a sex and a year.
+
+    ``lookup(sex, year)`` returns the number of awards for each of
+    :data:`CLAIM_OUTCOMES`, in any unit that is the same in every year. It
+    must not return shares. A year before ``first_year`` takes the row of
+    ``first_year``; one after ``last_year`` raises :class:`NoRowForYear`.
+    """
+
+    lookup: Callable[[str, int], Mapping[str, Number]]
+    first_year: int | None = None
+    last_year: int | None = None
+
+    def row(self, sex: str, year: int) -> Mapping[str, Number]:
+        if self.last_year is not None and year > self.last_year:
+            raise NoRowForYear(f"no award counts after {self.last_year}")
+        if self.first_year is not None:
+            year = max(year, self.first_year)
+        return self.lookup(sex, year)
+
+
+def award_counts(reference: ClaimAgeReference) -> AwardCounts:
+    """Thousands of awards by outcome, from the table of awards.
+
+    Each percentage of the published row times the row's number of awards.
+    Conversions from disability benefits are left out. A column that doesn't
+    apply in a year has no awards.
+    """
+    years = reference.years()
+
+    def lookup(sex: str, year: int) -> dict[str, Fraction]:
+        row = reference.row(sex, year)
+
+        def awards(column: str) -> Fraction:
+            # The published decimal, not the float nearest to it.
+            percent = Fraction(str(row["raw"][column] or 0))
+            return percent * row["number_thousands"] / 100
+
+        third = awards("age67_69") / 3
+        columns = {"70": "age70plus"}
+        return {
+            outcome: (
+                third
+                if outcome in ("67", "68", "69")
+                else awards(columns.get(outcome, f"age{outcome}"))
+            )
+            for outcome in CLAIM_OUTCOMES
+        }
+
+    return AwardCounts(lookup, first_year=years[0], last_year=years[-1])
+
+
+def claim_month(outcome: str, fra_months: int) -> int | None:
+    """The first month of age of an outcome, or None if there is none.
+
+    ``fra_months`` is the person's own full retirement age in months. It
+    rules out, for example, a claim at full retirement age at 65 for
+    somebody who reaches it at 66.
+    """
+    if outcome not in CLAIM_OUTCOMES:
+        raise ValueError(f"unknown outcome {outcome!r}")
+    full = integer("fra_months", fra_months)
+    age, _, when = outcome.partition("_")
+    first = month = 12 * int(age)
+    if when == "before_fra":
+        return first if first < full else None
+    if when == "at_fra":
+        month = full
+    elif when == "after_fra":
+        month = max(full + 1, first)
+    return month if month // 12 == int(age) else None
 
 
 def claim_age_posterior(
@@ -135,36 +252,47 @@ def claim_age_posterior(
     birth_year: int,
     sex: str,
     *,
-    award_shares: AwardShares,
-) -> dict[int, float]:
-    """Weights over the whole claim ages a retired worker could have.
+    fra_months: int,
+    award_counts: AwardCounts,
+) -> dict[str, float]:
+    """Weights over the outcomes that a retired worker could have.
 
-    ``award_shares(sex, entitlement_year)`` returns the share of
-    retired-worker awards at each whole claim age from 62 to 70 in that
-    year. For each claim age ``c`` from 62 to the smaller of 70 and
-    ``age``, the weight is the share at ``c`` in entitlement year
-    ``birth_year + c``. Return the normalised shares as floats, keyed by
-    every feasible claim age in rising order, including zero weights.
-    Float conversion may lose a positive share. For example, weights
-    1 and 10**400 display as 0.0 and 1.0. The draws keep both raw
-    weights and compare them exactly with the 64-bit hash word.
+    An outcome is feasible if ``fra_months``, the person's own full
+    retirement age, gives it a month and that month isn't after the year in
+    which the person reaches ``age``. Its weight is the number of awards with
+    it in ``birth_year`` plus its month // 12. Return the normalised weights
+    as floats, keyed by every feasible outcome from the earliest to the
+    latest, including zero weights. Float conversion may lose a positive
+    share. For example, weights 1 and 10**400 display as 0.0 and 1.0. The
+    draws keep both raw weights and compare them exactly with the 64-bit hash
+    word.
 
     Raises:
-        ValueError: age under 62, all weights zero, a negative share
-            or a nonfinite float share.
-        KeyError: ``award_shares`` gives no share for a feasible age.
-        TypeError: a noninteger age or year, unsupported share type
-            or nonfinite Decimal share.
+        ValueError: age under 62, all weights zero, a negative count
+            or a nonfinite float count.
+        KeyError: ``award_counts`` gives no count for a feasible outcome.
+        NoRowForYear: a feasible year is after the counts' last one.
+        TypeError: anything but :class:`AwardCounts`, a noninteger age or
+            year, unsupported count type or nonfinite Decimal count.
     """
-    weights = _claim_weights(age, birth_year, sex, award_shares)
+    weights = _claim_weights(age, birth_year, sex, fra_months, award_counts)
     total = _total(weights)
-    return {age: float(weight / total) for age, weight in weights.items()}
+    return {name: float(weight / total) for name, weight in weights.items()}
 
 
 def _claim_weights(
-    age: int, birth_year: int, sex: str, award_shares: AwardShares
-) -> dict[int, Fraction]:
-    """Unnormalised shares at the feasible ages in chronological order."""
+    age: int,
+    birth_year: int,
+    sex: str,
+    fra_months: int,
+    award_counts: AwardCounts,
+) -> dict[str, Fraction]:
+    """Awards with the feasible outcomes, in chronological order."""
+    if not isinstance(award_counts, AwardCounts):
+        raise TypeError(
+            "shares_not_counts: award_counts must be AwardCounts, because "
+            "shares of two years have different bases"
+        )
     age_int = integer("age", age)
     birth = integer("birth_year", birth_year)
     if age_int < EARLIEST_CLAIM_AGE:
@@ -172,22 +300,20 @@ def _claim_weights(
             f"age {age_int} is under {EARLIEST_CLAIM_AGE}: no claim age is "
             "feasible"
         )
-    weights: dict[int, Fraction] = {}
-    for claim_age in range(
-        EARLIEST_CLAIM_AGE, min(LATEST_CLAIM_AGE, age_int) + 1
-    ):
-        year = birth + claim_age
-        shares = {
-            integer("claim age", age): share
-            for age, share in award_shares(sex, year).items()
-        }
-        if claim_age not in shares:
+    weights: dict[str, Fraction] = {}
+    for outcome in CLAIM_OUTCOMES:
+        month = claim_month(outcome, fra_months)
+        if month is None or month // 12 > age_int:
+            continue
+        year = birth + month // 12
+        counts = award_counts.row(sex, year)
+        if outcome not in counts:
             raise KeyError(
-                f"award_shares({sex!r}, {year}) gives no share at claim "
-                f"age {claim_age}"
+                f"award_counts for {sex!r} in {year} gives no count for "
+                f"claim age {outcome}"
             )
-        weights[claim_age] = _weight(
-            f"share at claim age {claim_age} in {year}", shares[claim_age]
+        weights[outcome] = _weight(
+            f"count for claim age {outcome} in {year}", counts[outcome]
         )
     return weights
 
@@ -198,18 +324,22 @@ def draw_claim_age(
     birth_year: int,
     sex: str,
     *,
-    award_shares: AwardShares,
+    fra_months: int,
+    award_counts: AwardCounts,
     seed: int,
-) -> int:
-    """One whole claim age drawn from the raw award weights.
+) -> str:
+    """One of :data:`CLAIM_OUTCOMES` drawn from the raw award counts.
 
-    The uniform is keyed by ``seed`` and ``person_id`` alone (see the
-    module docstring), so the draw is a function of the person and the
-    seed for fixed shares. Invalid weights or ages raise as in
-    :func:`claim_age_posterior`. Both key fields must be integers.
+    :func:`claim_month` gives its month of age. The uniform is keyed by
+    ``seed`` and ``person_id`` alone (see the module docstring), so the draw
+    is a function of the person and the seed for fixed counts. Invalid
+    counts or ages raise as in :func:`claim_age_posterior`. Both key fields
+    must be integers.
     """
     word = _hash_word(CLAIM_AGE_KEY_PREFIX, seed, person_id)
-    return _pick(_claim_weights(age, birth_year, sex, award_shares), word)
+    return _pick(
+        _claim_weights(age, birth_year, sex, fra_months, award_counts), word
+    )
 
 
 def single_year_age(
@@ -253,4 +383,4 @@ def single_year_age(
         weights[single] = _weight(f"share at age {single}", share)
     if not weights:
         raise ValueError(f"age_shares gives no ages for top code {code}")
-    return _pick(weights, word)
+    return _pick(dict(sorted(weights.items())), word)

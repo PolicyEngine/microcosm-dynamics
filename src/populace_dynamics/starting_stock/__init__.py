@@ -24,12 +24,13 @@ Numeric inputs accept integers (including NumPy integers), Python
 floats (including numpy.float64), rationals and Decimal. Floats and
 decimals must be finite. Convert other float widths deliberately.
 Widening numpy.float32 can change its shortest decimal and the
-resulting payment. Claiming rates, shares, statutory rounding and its
+resulting payment. Claiming rates, counts, shares, statutory rounding and its
 bound use a Decimal's exact fraction, which takes longer as its exponent
 grows: an exponent of ten million takes seconds. The unrounded
 calculations convert it to a float. The limits compare it directly.
 For mappings of rates or shares, the package checks every key and only
-the values the calculation uses.
+the values the calculation uses. A row of award counts needs only the
+outcomes that the person could have.
 
 Integer fields such as ages, years and draw keys accept an ``int`` or
 another ``numbers.Integral`` that ``operator.index`` accepts. This excludes
@@ -52,14 +53,15 @@ and returned amounts in a round trip.
 4. **Monotone.** A higher benefit never infers a lower PIA, with the
    factors held fixed.
 5. **The posterior is a distribution.** Its weights are non-negative,
-   sum to one within floating-point precision, and cover only ages
-   from 62 to the smaller of 70 and the person's age. A positive
-   share can round to zero in this float representation.
+   sum to one within floating-point precision, and cover only outcomes
+   from 62 to the smaller of 70 and the person's age, in months that the
+   person's full retirement age allows. A positive share can round to
+   zero in this float representation.
 6. **Draws are a function of the key.** For fixed inputs, the same seed
-   and person id give the same age, even when others join the batch.
-7. **Draws follow the raw weights.** Only feasible ages with positive
+   and person id give the same outcome, even when others join the batch.
+7. **Draws follow the raw counts.** Only feasible outcomes with positive
    weight can be drawn. Under independent uniform 64-bit hash words,
-   the chance of exceeding the test's Bernstein tolerance at any age
+   the chance of exceeding the test's Bernstein tolerance at any outcome
    in one example is less than one in a billion.
 8. **Disabled workers.** With a claim factor of 1, the inferred PIA is
    the benefit over the COLA factor.
@@ -68,7 +70,11 @@ and returned amounts in a round trip.
 from __future__ import annotations
 
 from populace_dynamics.starting_stock.claim_age import (
+    CLAIM_OUTCOMES,
+    AwardCounts,
+    award_counts,
     claim_age_posterior,
+    claim_month,
     draw_claim_age,
     single_year_age,
 )
@@ -88,8 +94,12 @@ from populace_dynamics.starting_stock.pia import (
 )
 
 __all__ = [
+    "CLAIM_OUTCOMES",
+    "AwardCounts",
+    "award_counts",
     "benefit_from_pia",
     "claim_age_posterior",
+    "claim_month",
     "cola_factor",
     "disabled_worker_claim_factor",
     "draw_claim_age",
