@@ -223,6 +223,15 @@ def test_the_second_year_takes_nothing_away():
     assert counted(result, 2027) == {"no_pay_from_70": (1, 500.0, 0.0)}
 
 
+def test_pay_is_taken_away_only_at_the_first_time():
+    """Known pay between two years that the rule meets isn't taken away."""
+    pay = (paid(BEN, 2025, 8_000.0), unknown(BEN, 2026))
+    pay += (paid(BEN, 2027, 900.0), unknown(BEN, 2028))
+    result = six(*RULES, pay=pay)
+    assert counted(result, 2026)["no_pay_from_70"] == (1, 500.0, 4_000_000.0)
+    assert counted(result, 2028)["no_pay_from_70"] == (1, 500.0, 0.0)
+
+
 def test_without_the_rule_from_70():
     result = six(WAGES, DEATH)
     answer = payroll_people(result.pay_years, SIX, 2026)
@@ -527,12 +536,22 @@ def test_covered_pay_beside_a_loss_reaches_payroll():
     assert cents_of(answer) == {"1": 4_000_000}
 
 
+def test_a_payroll_weight_is_its_shortest_decimal():
+    """0.1 is a tenth, and not the binary number beside it."""
+    people = people_of(person(1, 1980, 0.1), person(2, 1996, 1754.97))
+    pay = pay_of(paid(1, 2026, 1.0), unknown(2, 2026))
+    rows = covered_rows(pay, people, RULES, invented=True).pay_years
+    answer = payroll_people(rows, people, 2026)
+    assert answer.answered[0].weight == Fraction(1, 10)
+    assert answer.refused[0].weight == Fraction("1754.97")
+
+
 def test_a_payroll_year_without_rows():
     rows = six(*RULES).pay_years
     refused("YEAR_NOT_THERE", payroll_people, rows, SIX, 2027)
 
 
-# --- The average --------------------------------------------------------------
+# --- The average -------------------------------------------------------------
 
 RULE = CoverageRule(22, 61, Fraction(4, 5), UnknownYears.OWN_MEAN, SOURCE)
 FLAT = dict.fromkeys(range(1900, 2101), 50_000.0)
@@ -630,6 +649,9 @@ def test_nobody_gets_pay_from_before_the_arrival():
     arrival = {"arrival_month": month_index(2017, 5)}
     assert average(career_of(32, **more, **arrival)) == "pay_unknown"
     arrival = {"arrival_month": month_index(1980, 5)}
+    assert len(average(career_of(32, **more, **arrival))) == 62
+    # The first unknown year, 2016, is that of the arrival itself.
+    arrival = {"arrival_month": month_index(2016, 12)}
     assert len(average(career_of(32, **more, **arrival))) == 62
 
 
@@ -810,6 +832,20 @@ def test_a_disabled_worker():
     assert after.loc[2020, "labor"] == 25_200
     # The disability began in October 2021, so that year doesn't count.
     assert after.loc[2021, "labor"] == 9_000
+
+
+@pytest.mark.parametrize(
+    ("award", "last"), [((2022, 5), 2020), ((2022, 6), 2021)]
+)
+def test_a_disability_begins_five_months_before(award, last):
+    """Of an award in May 2022 the disability began in December 2021."""
+    month = {"first_month": month_index(*award)}
+    month["first_disability_month"] = month["first_month"]
+    more = DISABLED_RECORD | month
+    pay = dict.fromkeys(range(2001, 2024), 21_000)
+    _, after = fit(pay, 12_518, people=DISABLED, year=last + 1, **more)
+    fitted = after[after["labor_note"] == "fitted_to_the_files_benefit"]
+    assert (fitted.index.min(), fitted.index.max()) == (2001, last)
 
 
 def test_wages_that_grow():

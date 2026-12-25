@@ -345,7 +345,7 @@ def _checked_rules(rules: Iterable[PayRule], invented: bool) -> set[str]:
     return set(names)
 
 
-# --- Covered pay --------------------------------------------------------------
+# --- Covered pay -------------------------------------------------------------
 
 
 def _with_death_rows(pay: pd.DataFrame, people: pd.DataFrame) -> pd.DataFrame:
@@ -516,7 +516,7 @@ def _counted(
     return out
 
 
-# --- Careers ------------------------------------------------------------------
+# --- Careers -----------------------------------------------------------------
 
 
 class _Life(NamedTuple):
@@ -781,7 +781,7 @@ def _as_career_year(row: _Row) -> CareerYear:
     )
 
 
-# --- Payroll ------------------------------------------------------------------
+# --- Payroll -----------------------------------------------------------------
 
 
 def payroll_people(
@@ -792,9 +792,9 @@ def payroll_people(
     Whoever is answered has one covered wage in whole cents, before the yearly
     maximum, or a known zero; ``person_year`` (``earnings_record.py``) turns
     that into payroll's input. This part serves payroll alone: what the
-    earnings test counts stands in the table. The table doesn't say whose pay an odd year
-    carries over from the year before, so ``odd_year_carry_affected`` is false
-    for everybody and says nothing.
+    earnings test counts stands in the table. The table doesn't say whose pay
+    an odd year carries over from the year before, so
+    ``odd_year_carry_affected`` is false for everybody and says nothing.
     """
     year = plain_int(year, "year")
     people = _checked_people(people)
@@ -836,7 +836,7 @@ def payroll_people(
     return PayrollPeople(tuple(answered), tuple(refused))
 
 
-# --- Careers that fit the file ------------------------------------------------
+# --- Careers that fit the file -----------------------------------------------
 
 #: The last year of pay behind a benefit that the file pays in 2024.
 _LAST_YEAR = 2023
