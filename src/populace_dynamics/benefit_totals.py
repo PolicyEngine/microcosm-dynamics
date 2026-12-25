@@ -15,8 +15,12 @@ weights) are exact fractions.
 **Types.** An own benefit is a retired or a disabled worker's, by its kind.
 Any other benefit has the type of the role in which it is paid, on the
 record of a retired, a disabled or a dead worker. 42 U.S.C. 402(b)(1) and
-(e)(1) give divorced spouses the wife's or the widow's benefit. A role that
-the types leave out is refused by name (``role_without_type``).
+(e)(1) give divorced spouses the wife's or the widow's benefit, and (e)(1)
+lets disabled widows and disabled surviving divorced wives in under one
+rule. A role that the types leave out is refused by name
+(``role_without_type``).
+
+**Weights.** Everybody counts with their own weight, which the caller gives.
 
 **Two benefits.** 42 U.S.C. 402(k)(3)(A) pays the own benefit whole and
 reduces the other one by it. Such a person counts once, under the own
@@ -167,6 +171,7 @@ _ROLE_TYPES = {
     g.Role.WIDOW: _SURVIVOR_TYPES,
     g.Role.DISABLED_WIDOW: _SURVIVOR_TYPES,
     g.Role.SURVIVING_DIVORCED_SPOUSE: _SURVIVOR_TYPES,
+    g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE: _SURVIVOR_TYPES,
     g.Role.MOTHER_FATHER: {g.FamilyKind.SURVIVOR: MOTHER_OR_FATHER},
     g.Role.PARENT: {g.FamilyKind.SURVIVOR: PARENT},
 }
@@ -293,19 +298,24 @@ def _check_counted(line: PersonDecember | TotalLine) -> None:
 # ----------------------------------------------------------------------
 @dataclass(frozen=True)
 class FamilyDecember:
-    """One family's records, its weighted December and what was withheld.
+    """One family's records, its December, what was withheld and weights.
 
     ``records`` is the mapping given to ``g.household_benefits`` or
     ``g.household_benefits_after_deductions``; records that share a person
-    belong to one family. ``outcome`` comes from ``g.evaluate_family``.
+    belong to one family. ``outcome`` comes from ``g.evaluate_family``;
+    nothing here reads its weight, which is one number for the family.
     ``own_withheld`` gives, for everybody with an own benefit in an answered
     family, what the earnings test withholds from it, 0 if nothing: the
     outcome doesn't show that. A refused family has no entries.
+    ``weights`` gives each person's own weight, in refused families too. It
+    names exactly the people who count: every beneficiary, and every worker
+    who is neither dead nor not entitled.
     """
 
     records: Mapping[str, g.HouseholdRecord]
     outcome: g.FamilyOutcome
     own_withheld: Mapping[str, Fraction]
+    weights: Mapping[str, Fraction]
 
     def __post_init__(self):
         if not isinstance(self.records, Mapping):
@@ -329,6 +339,19 @@ class FamilyDecember:
         object.__setattr__(
             self, "own_withheld", _numbers(self.own_withheld, "own_withheld")
         )
+        weights = _numbers(self.weights, "weights")
+        people = set(_claims(records))
+        missing = sorted(people - set(weights))
+        if missing:
+            raise InvalidInputError(
+                f"weights has no entry for {', '.join(missing)}"
+            )
+        others = sorted(set(weights) - people)
+        if others:
+            raise InvalidInputError(
+                f"weights names {', '.join(others)}, who don't count here"
+            )
+        object.__setattr__(self, "weights", weights)
 
 
 @dataclass(frozen=True)
@@ -580,7 +603,7 @@ def _answered_people(
             )
         if claim.role_type == NOT_KNOWN:
             yield _refused_person(
-                person, claim, year, family.outcome.weight, ROLE_WITHOUT_TYPE
+                person, claim, year, family.weights[person], ROLE_WITHOUT_TYPE
             )
             continue
         own_paid, second_paid, cut = own_due - withheld, Fraction(0), withheld
@@ -601,7 +624,7 @@ def _answered_people(
         yield PersonDecember(
             year=year,
             person_id=person,
-            weight=family.outcome.weight,
+            weight=family.weights[person],
             status=status,
             beneficiary_type=first,
             second_type=second,
@@ -673,7 +696,7 @@ def december_people(
                 person,
                 claim,
                 year,
-                family.outcome.weight,
+                family.weights[person],
                 refusal.reason.value,
             )
             for person, claim in claims.items()
