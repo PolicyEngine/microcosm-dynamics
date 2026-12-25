@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import math
+import pickle
+import sys
 from dataclasses import FrozenInstanceError, replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -41,6 +44,12 @@ from populace_dynamics.older_earnings import OlderEarningsError
 from tests.test_m6_engine_correlated_refresh import _correlated
 from tests.test_m6_engine_forward_earnings import _generator, _pools
 from tests.test_older_earnings import _hand_law
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import fit_pay_law_2024 as program  # noqa: E402
+from joined_run_invented.families import todays_law  # noqa: E402
 
 SEED = 20261225
 MEMORY = tuple(ROSTER["pay_memory"])
@@ -934,3 +943,98 @@ def test_a_bare_law_with_its_own_maps_gives_the_same_pay():
         pd.testing.assert_frame_equal(both.roster, one, check_exact=True)
         different |= set(one["earnings"])
     assert len(different) > 50
+
+
+# --- The fit on made-up people of its own ------------------------------------
+
+
+class Gate:
+    """In place of populace-fit: pay stays rather than starts."""
+
+    def draw_sign(self, last, age, uniforms):
+        return np.where(uniforms < np.where(last > 0, 0.1, 0.7), 0, 1)
+
+
+def gates(*, seed):
+    del seed
+
+    class Model:
+        def fit(self, frame, **named):
+            assert len(frame) and named["targets"] == ["earnings_tp2"]
+            return Gate()
+
+    return Model()
+
+
+def test_the_seed_of_the_fit_is_not_that_of_the_run():
+    wages = todays_law().nawi
+    for seed in (1, program.FIT_SEED):
+        refused(
+            "SEED_OF_THE_RUN",
+            program.fit_pay_law,
+            wages,
+            run_seed=seed,
+            seed=seed,
+        )
+    # Nothing else goes by default.
+    refused(
+        "SEED_OF_THE_RUN",
+        program.fit_pay_law,
+        wages,
+        run_seed=program.FIT_SEED,
+    )
+    with pytest.raises(TypeError):
+        program.fit_pay_law(wages)
+    # The joined run's page starts with seed 1.
+    assert program.FIT_SEED != 1
+    own = program.made_up_panel(wages, seed=program.FIT_SEED)
+    same = program.made_up_panel(wages, seed=program.FIT_SEED)
+    pd.testing.assert_frame_equal(own, same, check_exact=True)
+    other = program.made_up_panel(wages, seed=1)
+    pay = set(own["earnings"]) & set(other["earnings"])
+    assert pay == {0.0}
+
+
+def pays_the_start(law, wages):
+    """The fitted law pays people of the start to 2030, by the rules."""
+    index = {year: wages[year] for year in range(1960, 2025)}
+    rng = np.random.default_rng(SEED + 4)
+    roster, past = people_of_2024(*drawn_people(rng, 150))
+    state = law_state(roster, past, law.reference, index)
+    assert state.people["u_w"].between(0.001, 0.999).all()
+    assert state.people["u_w"].nunique() > 20
+    fitted = law.fitted.generator
+    model = generator_for(state, fitted, law.older, index=index)
+    roster = with_memory(roster, model)
+    paid = []
+    for year in range(2025, 2031):
+        roster = step(roster, model, year, 2030)
+        roster = pay_after_award(roster, NO_PAY_AFTER_THE_AWARD).roster
+        roster = pay_after_claim(
+            roster, NO_PAY_AFTER_THE_CLAIM, not_insured=()
+        ).roster
+        check_memory(roster)
+        pay = roster.loc[roster["earnings_domain"], "earnings"]
+        paid.append(pay)
+        assert 0 < (pay > 0).mean() < 1
+    assert paid[-1].nunique() > 20
+
+
+def test_the_law_of_a_made_up_panel_pays_the_people_of_the_start():
+    wages = todays_law().nawi
+    law = program.fit_pay_law(wages, run_seed=1, qrf_factory=gates)
+    assert law.fitted.generator.boundary_year == 2024
+    assert law.fitted.estimation_panel["period"].max() == 2024
+    assert (
+        len(law.reference)
+        == law.fitted.estimation_panel["person_id"].nunique()
+    )
+    pays_the_start(law, wages)
+
+
+def test_the_script_with_the_real_fit(tmp_path, capsys):
+    pytest.importorskip("populace.fit")
+    program.main(["--run-seed", "1", "--out", str(tmp_path / "law")])
+    assert capsys.readouterr().out.startswith("INVENTED DATA, NOT A RESULT")
+    law = pickle.loads((tmp_path / "law").read_bytes())
+    pays_the_start(law, todays_law().nawi)
