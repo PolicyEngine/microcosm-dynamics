@@ -1,4 +1,4 @@
-"""Names eight kinds of families that ``price`` can't pay as the law does.
+"""Names seven kinds of families that ``price`` can't pay as the law does.
 
 ``price`` stops at the first of these reasons. It doesn't see the others and
 pays amounts that can be wrong, so ask ``not_covered`` before it.
@@ -56,7 +56,6 @@ REASONS = {
     5: "a divorced spouse of a worker who hasn't claimed yet",
     6: "a former spouse of two workers, who may be due another amount",
     7: "a widow or widower who married again after 60",
-    8: "a former spouse with ten years only over two marriages to a worker",
 }
 #: The month's places by (worker, person), and who is refused: ``follow``.
 Month = tuple[int, dict[tuple[int, int], Place], set[int]]
@@ -91,13 +90,20 @@ def own_amount(case: Case, person: Person, now: int) -> Fraction:
     return case.record(person.id, now)[0].pia
 
 
+def disabled_from(person: Person) -> int:
+    """The first month in which the disability can have begun.
+
+    We take it to be in the year of the award, and the book doesn't say when.
+    So its January counts, which can name somebody without need.
+    """
+    return person.disable - person.disable % 12
+
+
 def disabled_in_time(case: Case, person: Person, worker: Person) -> bool:
     """402(e)(4) and (f)(4): within 84 months after the worker's death.
 
     They count from the last month with their child in care if that is later,
-    because of the mother's or father's benefit. The book doesn't say when in
-    the year of the award the disability began. So its first month counts, and
-    only somebody who is too late in any case is left out.
+    because of the mother's or father's benefit.
     """
     if person.disable is None or worker.death is None:
         return person.disable is not None
@@ -108,7 +114,7 @@ def disabled_in_time(case: Case, person: Person, worker: Person) -> bool:
         if care_child(case.people, person.id, worker.id, now) is not None
     )
     last = next(cared, worker.death)
-    return person.disable - person.disable % 12 <= last + SEVEN_YEARS
+    return disabled_from(person) <= last + SEVEN_YEARS
 
 
 def came_late(
@@ -119,10 +125,13 @@ def came_late(
     That's a wedding from 60 on, or from 50 on if disabled by then and in time
     for a benefit on that record.
     """
-    age, disable = wedding.start - person.born, person.disable
-    if disable is None or disable > wedding.start or age < AGE_50:
-        return age >= AGE_60
-    return age >= AGE_60 or disabled_in_time(case, person, worker)
+    age = wedding.start - person.born
+    return age >= AGE_60 or (
+        age >= AGE_50
+        and person.disable is not None
+        and disabled_from(person) <= wedding.start
+        and disabled_in_time(case, person, worker)
+    )
 
 
 def without_late_wedding(case: Case, person: Person, now: int) -> Person:
@@ -167,7 +176,7 @@ def amounts_while_disabled(
         long_enough = (
             married
             or link.ended != "divorce"
-            or married_for(person, link, now).this >= TEN_YEARS
+            or married_for(person, link, now).joined >= TEN_YEARS
         )
         if kind is not FamilyKind.SURVIVOR:
             if (long_enough and age >= AGE_62) or (married and child):
@@ -256,11 +265,12 @@ def amount_from_a_claim(case: Case, worker: Person, now: int) -> Fraction:
     return record_at(claimant, basis, now, case.law, case.increases)[0].pia
 
 
-def claim_not_needed(case: Case, link: Marriage, now: int) -> bool:
+def claim_not_needed(
+    case: Case, worker: Person, divorced: int, now: int
+) -> bool:
     """402(b)(4)(A): the worker isn't paid, is 62 and long divorced."""
-    worker = case.people[link.spouse]
     return (
-        now - link.end >= TWO_YEARS
+        now - divorced >= TWO_YEARS
         and now - worker.born >= AGE_62
         and record_pays(case, worker, now) is None
     )
@@ -274,13 +284,16 @@ def divorced_and_not_paid(case: Case, person: Person, now: int) -> set[int]:
         or any(link.in_force(now) for link in person.marriages)
     ):
         return set()
-    found = set()
-    for link in person.marriages:
+    found, ends = set(), {}
+    for link in marriages_to_try(person, now):
         worker = case.people[link.spouse]
+        # The latest comes first. A later marriage to the same worker starts
+        # the two years again, 20 CFR 404.331(f).
+        last = ends.setdefault(worker.id, link.end)
         if (
             link.ended == "divorce"
-            and married_for(person, link, now).this >= TEN_YEARS
-            and claim_not_needed(case, link, now)
+            and married_for(person, link, now).joined >= TEN_YEARS
+            and claim_not_needed(case, worker, last, now)
         ):
             half = amount_from_a_claim(case, worker, now) / 2
             if half > own_amount(case, person, now):
@@ -288,58 +301,13 @@ def divorced_and_not_paid(case: Case, person: Person, now: int) -> set[int]:
     return found
 
 
-def ten_years_only_together(case: Case, person: Person, now: int) -> set[int]:
-    """416(d): marriages to one worker that reach ten years only as a sum.
-
-    Nobody has read yet which gap between the two still counts, so any gap
-    does here. This doesn't ask whether anything is due.
-    """
-    age, found = now - person.born, set()
-    single = without_late_wedding(case, person, now)
-    kind = record_kind(person, now)
-    latest = {}
-    for link in marriages_to_try(single, now):
-        latest.setdefault(link.spouse, link)
-    for link in latest.values():
-        worker, length = case.people[link.spouse], married_for(
-            person, link, now
-        )
-        divorced = link.ended == "divorce" and not link.in_force(now)
-        if not (divorced and length.longest < TEN_YEARS <= length.together):
-            continue
-        pays = record_pays(case, worker, now)
-        if pays is FamilyKind.SURVIVOR:
-            disabled = kind is FamilyKind.DISABILITY
-            could = age >= AGE_60 or (
-                disabled
-                and age >= AGE_50
-                and disabled_in_time(case, person, worker)
-            )
-        else:
-            # A late wedding ends what a living worker's record gives.
-            could = (
-                single is person
-                and age >= AGE_62
-                and kind is not None
-                and (
-                    pays is not None
-                    or claim_not_needed(case, link, now)
-                    and amount_from_a_claim(case, worker, now) > 0
-                )
-            )
-        if could:
-            found.add(worker.id)
-    return found
-
-
-#: Reasons 2 to 5 and 8, each asked for a living person and a month. A rule
+#: Reasons 2 to 5, each asked for a living person and a month. A rule
 #: gives the workers on whose records ``price`` can go wrong.
 RULES = {
     2: disabled_with_more,
     3: is_stepchild,
     4: married_briefly,
     5: divorced_and_not_paid,
-    8: ten_years_only_together,
 }
 
 
@@ -349,12 +317,13 @@ def records_used(
     """By person, the others' records that ``price`` has them on.
 
     Each with whether the worker is alive, because a widow's or widower's
-    benefit is another one than a spouse's.
+    benefit is another one than a spouse's. A mother's or father's benefit is
+    never reduced for age, so it doesn't matter when that one began.
     """
     used = {}
     for now, places, _ in months:
-        for worker, person in places if now >= first else ():
-            if worker != person:
+        for (worker, person), place in places.items() if now >= first else ():
+            if worker != person and place.role is not Role.MOTHER_FATHER:
                 record = worker, case.people[worker].lives(now)
                 used.setdefault(person, set()).add(record)
     return used
@@ -524,17 +493,17 @@ def not_covered(
     first: int,
     last: int,
 ) -> pd.DataFrame:
-    """Eight kinds of families that ``price`` can't pay as the law does.
+    """Seven kinds of families that ``price`` can't pay as the law does.
 
     One row for each family and each of the ``REASONS``: the first month from
     ``first`` to ``last`` in which it holds under any of the ``laws``, and
     the person for whom it does, of several the one with the lowest number.
     The month is ``first`` too if the reason held only before it, but for a
     benefit that ``price`` still pays from ``first`` to ``last``, reduced for
-    another age than the law's. An amount need not be wrong: reasons 3, 4
-    and 8 don't ask whether anything is due, reason 2 compares amounts before
-    the reduction for age and the family maximum, and 2, 4 and 5 leave out
-    some of what the law asks or accepts. The README has the list. Reasons 6 and 7
+    another age than the law's. An amount need not be wrong: reasons 3 and
+    4 don't ask whether anything is due, reason 2 compares amounts before the
+    reduction for age and the family maximum, and 2, 4 and 5 leave out some
+    of what the law asks or accepts. The README has the list. Reasons 6 and 7
     compare what each record pays by itself, without the family maximum.
     """
     families, earliest = family_numbers(lives), {}

@@ -373,29 +373,36 @@ def care_child(
 
 
 class Length(NamedTuple):
-    """Months of a marriage, and of all so far to the same person.
+    """Months of one marriage, and of what counts for the ten years.
 
-    ``longest`` is the longest one of these, and ``together`` their sum.
+    ``joined`` runs from the first wedding to the same person to the end of
+    this marriage, if each gap between counts. ``longest`` is the largest
+    ``joined`` of this marriage and the earlier ones to that person.
     """
 
     this: int
+    joined: int
     longest: int
-    together: int
 
 
 def married_for(person: Person, link: Marriage, now: int) -> Length:
     """How long a marriage has lasted by this month, or by its end.
 
-    ``together`` isn't enough for the ten years of 416(d) here. Two marriages
-    to the same person may count as one, but nobody has read yet when. So
-    ``cover`` names somebody for whom only the sum is long enough.
+    416(d) asks for ten years before the divorce. By POMS RS 00202.005 A an
+    earlier divorce doesn't interrupt them if the two married again no later
+    than in the calendar year after its own. Then the gap counts too. The
+    manual speaks of living workers. For a surviving divorced spouse it's our
+    reading, because 20 CFR 404.336(a)(2) has the words of 404.331(a)(2).
     """
-    months = [
-        (now if one.end is None else min(now, one.end)) - one.start
-        for one in sorted(person.marriages, key=lambda m: m.start)
-        if one.spouse == link.spouse and one.start <= link.start
-    ]
-    return Length(months[-1], max(months), sum(months))
+    joined, since, ended = [], link.start, None
+    for one in sorted(person.marriages, key=lambda m: m.start):
+        if one.spouse != link.spouse or one.start > link.start:
+            continue
+        if ended is None or one.start // 12 > ended // 12 + 1:
+            since = one.start
+        ended = now if one.end is None else min(now, one.end)
+        joined.append(ended - since)
+    return Length(ended - link.start, joined[-1], max(joined))
 
 
 def adult_role(
@@ -403,7 +410,7 @@ def adult_role(
 ) -> Role | None:
     """The first benefit of 42 U.S.C. 402(b), (c), (e), (f), (g) that fits."""
     length = married_for(person, link, now)
-    long_enough = link.ended != "divorce" or length.this >= TEN_YEARS
+    long_enough = link.ended != "divorce" or length.joined >= TEN_YEARS
     if link.in_force(now):
         if child is not None:
             return Role.SPOUSE_CHILD_IN_CARE
