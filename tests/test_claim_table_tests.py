@@ -131,6 +131,14 @@ def test_limit_across_the_rises(pile, holds):
     assert men.across_rises_holds is holds
 
 
+def test_a_gap_counts_in_both_directions():
+    # With 16 percent more of the pile is kept in 2003 than in 2021.
+    men = _with_rows({2003: {"age65_at_fra": 16.0}})
+    assert men.pile_kept_2003 > men.pile_kept_2021
+    assert float(men.gap_across_rises) == pytest.approx(0.154766, abs=1e-6)
+    assert not men.across_rises_holds
+
+
 def test_a_fall_counts_as_a_revision():
     men = _with_rows({2010: {"age62": 2.6}}).revisions[2010]
     assert men.share_points == 40
@@ -141,6 +149,39 @@ def test_missing_years():
     with pytest.raises(ClaimMonthError) as caught:
         t.table_tests(load_claim_age_reference())
     assert caught.value.code == "YEAR_MISSING"
+
+
+def without(table, sex, year):
+    data = {s: dict(rows) for s, rows in table._data.items()}
+    del data[sex][str(year)]
+    return replace(table, _data=data)
+
+
+@pytest.mark.parametrize(
+    ("sex", "year"), [("female", 2025), ("male", 2023), ("female", 2010)]
+)
+def test_each_sex_needs_its_own_years(sex, year):
+    table = without(t.load_2026_table(), sex, year)
+    for call in (
+        lambda: t.table_tests(table),
+        lambda: t.count(table, sex, year, "age63"),
+    ):
+        with pytest.raises(ClaimMonthError, match=f"{sex}.*{year}") as caught:
+            call()
+        assert caught.value.code == "YEAR_MISSING"
+
+
+def test_a_year_missing_for_men_is_still_there_for_women():
+    table = without(t.load_2026_table(), "male", 2023)
+    assert t.count(table, "female", 2023, "age63") == Fraction(14751, 125)
+
+
+def test_revisions_go_by_the_years_of_each_sex():
+    old = without(load_claim_age_reference(), "male", 2010)
+    found = t._revisions(old, t.load_2026_table(), "female")
+    assert list(found) == list(range(1998, 2023))
+    found = t._revisions(old, t.load_2026_table(), "male")
+    assert 2010 not in found and len(found) == 24
 
 
 def test_missing_numbers():

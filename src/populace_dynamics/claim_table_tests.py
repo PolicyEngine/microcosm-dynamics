@@ -111,11 +111,14 @@ def load_2026_table() -> ClaimAgeReference:
 
 def _row(table: ClaimAgeReference, sex: str, year: int) -> dict:
     # Not claim_age_distribution, which gives 2022 for every later year.
-    if year not in table.years():
+    # Nor years(), which reads the men's rows alone.
+    try:
+        return table.row(sex, year)
+    except KeyError:
         raise ClaimMonthError(
-            "YEAR_MISSING", f"the {table.supplement_year} table lacks {year}"
-        )
-    return table.row(sex, year)
+            "YEAR_MISSING",
+            f"the {table.supplement_year} table has no row for {sex}, {year}",
+        ) from None
 
 
 def _share(
@@ -147,7 +150,7 @@ def _revisions(
     old: ClaimAgeReference, new: ClaimAgeReference, sex: str
 ) -> Mapping[int, Revision]:
     revisions = {}
-    for year in old.years():
+    for year in sorted(int(year) for year in old._data[sex]):
         before, after = (_row(table, sex, year)["raw"] for table in (old, new))
         columns = [
             name
