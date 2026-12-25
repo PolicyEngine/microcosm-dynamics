@@ -88,7 +88,10 @@ class OutsideSpouses:
 
     ``table`` has a row for each married member whose spouse isn't a
     member. Where ``refusal`` is missing, the spouse can die; the other
-    members stay married. ``account`` counts every member.
+    members stay married. ``account`` counts every member. It also says how
+    many numbers ``known_dead`` held and, among the spouses who can die, how
+    many got the other sex (``sex_assumed``) or a birth year from the gap
+    (``birth_year_by_gap``).
     """
 
     opening_year: int
@@ -184,9 +187,9 @@ def find_outside_spouses(
     members: pd.DataFrame,
     *,
     opening_year: int,
+    known_dead: Collection[int],
     birth_year_gap: Mapping[str, int] | None = None,
     known_sex: Mapping[int, str] | None = None,
-    known_dead: Collection[int] = (),
 ) -> OutsideSpouses:
     """Find the married members whose spouse isn't a member.
 
@@ -197,7 +200,12 @@ def find_outside_spouses(
     whose number isn't in ``known_sex`` gets the other sex.
 
     ``known_dead`` holds the numbers of spouses who were dead by the end of
-    the opening year. Later deaths don't belong there: they're drawn.
+    the opening year, or is ``()`` if nobody knows of any. Later deaths don't
+    belong there: they're drawn.
+
+    A former and a present spouse can both name the same person, so a
+    divorced member doesn't count as naming a spouse twice. Anybody else
+    does: a widow who names him says that he's dead.
     """
     opening_year = _whole(opening_year, "opening_year")
     people = _read_members(members)
@@ -210,12 +218,12 @@ def find_outside_spouses(
     times_named: dict[int, int] = {}
     for one in people.values():
         by_status[one["status"]] = by_status.get(one["status"], 0) + 1
-        if one["spouse"] is not None:
+        if one["spouse"] is not None and one["status"] != "divorced":
             times_named[one["spouse"]] = times_named.get(one["spouse"], 0) + 1
             if one["status"] == "married":
                 named_by_married.add(one["spouse"])
 
-    rostered = not_mutual = 0
+    rostered = not_mutual = sex_assumed = birth_year_by_gap = 0
     refused = dict.fromkeys(_REFUSALS, 0)
     rows = []
     for person, one in people.items():
@@ -246,6 +254,9 @@ def find_outside_spouses(
             refusal = None
         if refusal is not None:
             refused[refusal] += 1
+        else:
+            sex_assumed += sex_source == "assumed_other"
+            birth_year_by_gap += birth_source == "gap"
         rows.append(
             {
                 "person_id": person,
@@ -281,6 +292,9 @@ def find_outside_spouses(
             "not_mutual": not_mutual,
             "outside": len(rows) - sum(refused.values()),
             "refused": refused,
+            "known_dead": len(dead),
+            "sex_assumed": sex_assumed,
+            "birth_year_by_gap": birth_year_by_gap,
         },
     )
 

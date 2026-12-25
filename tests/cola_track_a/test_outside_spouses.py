@@ -123,6 +123,7 @@ def _inner(members):
 def _run(members, chances, *, end, mortality=_same, draw=0, **find):
     """Project the members with the step on; return slices and its log."""
     log = {}
+    find = {"known_dead": (), **find}
     spouses = find_outside_spouses(members, opening_year=2010, **find)
     step = outside_spouse_step(
         _inner(members), spouses, death_probabilities=chances, log=log
@@ -196,7 +197,7 @@ def test_a_spouse_without_a_number_takes_the_gap():
         (2, "female", 1950, "married", None, None),
     )
     spouses = find_outside_spouses(
-        members, opening_year=2010, birth_year_gap=_GAP
+        members, opening_year=2010, known_dead=(), birth_year_gap=_GAP
     )
     assert spouses.table["spouse_birth_year"].tolist() == [1953, 1947]
     assert spouses.table["birth_year_source"].tolist() == ["gap", "gap"]
@@ -226,7 +227,7 @@ def _eleven() -> pd.DataFrame:
 
 def test_eleven_members_are_all_accounted_for():
     found = find_outside_spouses(
-        _eleven(), opening_year=2010, birth_year_gap=_GAP
+        _eleven(), opening_year=2010, known_dead=(), birth_year_gap=_GAP
     )
     assert isinstance(found, OutsideSpouses)
     assert found.opening_year == 2010
@@ -263,11 +264,31 @@ def test_eleven_members_are_all_accounted_for():
             "named_by_member": 1,
             "spouse_named_twice": 2,
         },
+        "known_dead": 0,
+        "sex_assumed": 3,
+        "birth_year_by_gap": 2,
     }
 
 
+def test_only_spouses_who_can_die_count_as_assumed():
+    # 4's spouse has no number, so 3's is the only one of a recorded sex.
+    # 7's is dead, and takes both counts down by one.
+    account = find_outside_spouses(
+        _eleven(),
+        opening_year=2010,
+        known_dead=[902, 77],
+        birth_year_gap=_GAP,
+        known_sex={900: "male", 901: "male"},
+    ).account
+    assert account["outside"] == 2
+    assert account["refused"]["spouse_dead_at_opening"] == 1
+    assert account["known_dead"] == 2
+    assert account["sex_assumed"] == 1
+    assert account["birth_year_by_gap"] == 1
+
+
 def test_eleven_members_without_gaps():
-    found = find_outside_spouses(_eleven(), opening_year=2010)
+    found = find_outside_spouses(_eleven(), opening_year=2010, known_dead=())
     table = found.table.set_index("person_id")
     for person in (4, 7):
         assert table.loc[person, "refusal"] == "spouse_birth_year_unknown"
@@ -276,6 +297,7 @@ def test_eleven_members_without_gaps():
     account = found.account
     assert (account["rostered"], account["outside"]) == (3, 1)
     assert sum(account["refused"].values()) == 5
+    assert (account["sex_assumed"], account["birth_year_by_gap"]) == (1, 0)
 
 
 def test_row_order_and_a_recorded_sex():
@@ -283,6 +305,7 @@ def test_row_order_and_a_recorded_sex():
     one = find_outside_spouses(
         shuffled,
         opening_year=2010,
+        known_dead=(),
         birth_year_gap=_GAP,
         known_sex={900: "female", 1234: "male"},
     ).table.set_index("person_id")
@@ -333,7 +356,12 @@ def test_the_merged_step_widows_the_same_members():
         .project(_opening(both), end_year=2020, draw_index=0)
         .slices
     )
-    _check_log(log, find_outside_spouses(_members(*rows), opening_year=2010))
+    _check_log(
+        log,
+        find_outside_spouses(
+            _members(*rows), opening_year=2010, known_dead=()
+        ),
+    )
     seen = set()
     alive = {row[0] for row in (*rows, *partners)}
     for one, two in zip(outside, inside, strict=True):
@@ -414,7 +442,9 @@ def _project_broken(broken, *, chance=None, known_dead=()):
 
 def test_the_step_moves_nothing_else(broken):
     members, opening = broken
-    account = find_outside_spouses(members, opening_year=2010).account
+    account = find_outside_spouses(
+        members, opening_year=2010, known_dead=()
+    ).account
     assert len(members) == len(opening) == 208
     assert account["by_status"]["married"] == 126
     assert (account["rostered"], account["outside"]) == (84, 42)
@@ -433,7 +463,9 @@ def test_the_step_moves_nothing_else(broken):
 
 def test_one_dead_spouse_changes_nobody_elses_draw(broken):
     members, _ = broken
-    table = find_outside_spouses(members, opening_year=2010).table
+    table = find_outside_spouses(
+        members, opening_year=2010, known_dead=()
+    ).table
     first = table.iloc[0]
     one, log = _project_broken(broken, chance=0.3)
     two, less = _project_broken(
@@ -493,9 +525,17 @@ def test_ages_match_the_published_life_table():
 
 
 def _refusal(*rows, **find):
-    find = {"opening_year": 2010, **find}
+    find = {"opening_year": 2010, "known_dead": (), **find}
     table = find_outside_spouses(_members(*rows), **find).table
     return table.set_index("person_id")["refusal"]
+
+
+def test_the_caller_must_say_who_was_dead():
+    members = _members((1, "female", 1950, "married", 900, 1932))
+    with pytest.raises(TypeError, match="known_dead"):
+        find_outside_spouses(members, opening_year=2010)
+    found = find_outside_spouses(members, opening_year=2010, known_dead=())
+    assert (found.account["known_dead"], found.account["outside"]) == (0, 1)
 
 
 def test_a_dead_spouse_is_refused():
@@ -533,12 +573,24 @@ def test_the_first_reason_counts():
     }
 
 
-def test_an_unmarried_member_can_name_the_same_outsider():
+@pytest.mark.parametrize(
+    ("status", "refused"),
+    [
+        ("divorced", False),
+        ("widowed", True),
+        ("separated", True),
+        ("unknown", True),
+    ],
+)
+def test_an_unmarried_member_can_name_the_same_outsider(status, refused):
+    # Only a divorced member raises no doubt: a widow says that he's dead.
     refusal = _refusal(
         (1, "female", 1950, "married", 900, 1932),
-        (2, "female", 1950, "divorced", 900, 1932),
+        (2, "female", 1950, status, 900, 1932),
     )
-    assert refusal.to_dict() == {1: "spouse_named_twice"}
+    assert refusal.index.tolist() == [1]
+    assert (refusal[1] == "spouse_named_twice") == refused
+    assert pd.isna(refusal[1]) != refused
 
 
 def test_only_a_married_member_keeps_another_spouse_away():
@@ -605,12 +657,13 @@ def test_malformed_members_are_errors(change):
         (1, "female", 1950, "married", 900, 1932),
         (2, "male", 1950, "married", 901, 1955),
     )
-    find_outside_spouses(members, opening_year=2010)
+    find_outside_spouses(members, opening_year=2010, known_dead=())
     _code(
         "INPUT_MALFORMED",
         find_outside_spouses,
         change(members),
         opening_year=2010,
+        known_dead=(),
     )
 
 
@@ -622,6 +675,7 @@ def test_malformed_members_are_errors(change):
         {"birth_year_gap": {"male": 3, "female": None}},
         {"birth_year_gap": 3},
         {"known_sex": {900: "man"}},
+        {"known_dead": [900.5]},
         {"opening_year": 2010.5},
     ],
 )
@@ -631,7 +685,7 @@ def test_malformed_options_are_errors(find):
         "INPUT_MALFORMED",
         find_outside_spouses,
         members,
-        **{"opening_year": 2010, **find},
+        **{"opening_year": 2010, "known_dead": (), **find},
     )
 
 
@@ -672,7 +726,7 @@ def _call(year=2011, period=1, *, log=None, inner=None, registry=True):
     log = {} if log is None else log
     step = outside_spouse_step(
         inner or _inner(members),
-        find_outside_spouses(members, opening_year=2010),
+        find_outside_spouses(members, opening_year=2010, known_dead=()),
         death_probabilities=_constant(0.0),
         log=log,
     )
@@ -700,7 +754,7 @@ def test_a_draw_below_the_chance_is_a_death():
         log = {}
         step = outside_spouse_step(
             _inner(members),
-            find_outside_spouses(members, opening_year=2010),
+            find_outside_spouses(members, opening_year=2010, known_dead=()),
             death_probabilities=_constant(chance),
             log=log,
         )
