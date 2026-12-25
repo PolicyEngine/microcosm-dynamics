@@ -781,6 +781,18 @@ def test_nobody_dies_and_emigrates_in_one_year_or_leaves_and_stays():
         di.di_stock_flow(leaver(), death_log=None, emigrants={2026: [2]})
 
 
+def test_a_year_without_deaths_may_have_a_log_without_columns():
+    before, _ = leaver()
+    stayed = before.assign(year=2026, age=41, di_event=["continuing", "none"])
+    for emigrants in (None, {2026: []}):
+        flows = di.di_stock_flow(
+            [before, stayed],
+            death_log={2026: pd.DataFrame()},
+            emigrants=emigrants,
+        )
+        assert flows["deaths"].tolist() == [0]
+
+
 def test_the_stock_table_asks_for_the_death_log_by_name():
     with pytest.raises(TypeError, match="death_log"):
         di.di_stock_flow(leaver())
