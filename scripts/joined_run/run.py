@@ -374,7 +374,7 @@ def check_run(
         "amounts_change_with_events": (
             "the months in which an amount due changes",
             "the months of events in the book of lives",
-            partial(_amounts_change_with_events, lives.book, today),
+            partial(_amounts_change_with_events, lives, today),
         ),
         "month_of_death": (
             "the months paid",
@@ -500,8 +500,13 @@ def _differences_have_amounts(
     return len(wanted), lost + unexplained, detail
 
 
-def _families(book: Book) -> dict[int, int]:
-    """Everybody's family: spouses, former ones, parents and children."""
+def _families(lives: LivesRun) -> dict[int, int]:
+    """Everybody's family: spouses, former ones, parents and children.
+
+    The book doesn't know every parent, so the child that somebody is paid
+    for the care of comes from the first table.
+    """
+    book, first = lives.book, lives.start.first_table
     family = {one: one for one in book.people["person_id"].tolist()}
 
     def of(one: int) -> int:
@@ -516,8 +521,12 @@ def _families(book: Book) -> dict[int, int]:
             strict=True,
         )
     ]
-    for name in ("parent_person_id", "second_parent_person_id"):
-        known = book.people.dropna(subset=[name])
+    for table, name in (
+        (book.people, "parent_person_id"),
+        (book.people, "second_parent_person_id"),
+        (first[first["family_role"] == "carer"], "care_child_person_id"),
+    ):
+        known = table.dropna(subset=[name])
         pairs += zip(known["person_id"], known[name], strict=True)
     for one, other in pairs:
         family[of(int(one))] = of(int(other))
@@ -556,30 +565,28 @@ def _event_months(book: Book, law: SSAParameters) -> Iterator[tuple[int, int]]:
                 yield one, 12 * (claim // 12 + 1)
 
 
-def _amounts_change_with_events(book: Book, today: MoneyRun) -> _Found:
-    families = _families(book)
+def _amounts_change_with_events(lives: LivesRun, today: MoneyRun) -> _Found:
+    family = _families(lives)
     allowed = {
-        (families[one], int(month))
-        for one, month in _event_months(book, today.reform.law)
+        (family[one], int(month))
+        for one, month in _event_months(lives.book, today.reform.law)
     }
-    keys = ["person_id", "worker_id", "source", "role"]
     rows = today.payments.assign(refused=today.payments["reason"].notna())
-    rows["family"] = rows["person_id"].map(families)
+    rows["family"] = rows["person_id"].map(family)
+    names = ["due_dimes", "refused", "person_id", "worker_id"]
+    names += ["record_kind", "source", "family"]
     months = sorted(rows["benefit_month"].unique())
     last: dict[tuple, int | None] = {}
     items = wrong = 0
     by_month = dict(list(rows.groupby("benefit_month")))
     for month in months:
         part = by_month[month]
-        # A person can change the role on a record, so the role isn't asked.
         now = {
-            (one, None if pd.isna(worker) else int(worker), source, family): (
+            (one, None if pd.isna(worker) else int(worker), *key): (
                 None if refused else int(due)
             )
-            for one, worker, source, family, due, refused in zip(
-                *(part[n] for n in (*keys[:3], "family")),
-                *(part[n] for n in ("due_dimes", "refused")),
-                strict=True,
+            for due, refused, one, worker, *key in part[names].itertuples(
+                index=False, name=None
             )
         }
         if month != months[0]:
@@ -589,7 +596,7 @@ def _amounts_change_with_events(book: Book, today: MoneyRun) -> _Found:
                     continue
                 items += 1
                 if before != after and month % 12 != 11:
-                    wrong += (key[3], int(month)) not in allowed
+                    wrong += (key[-1], int(month)) not in allowed
         last = now
     return items, wrong, f"{wrong} change(s) without an event" * (wrong > 0)
 
