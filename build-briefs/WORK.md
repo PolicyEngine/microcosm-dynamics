@@ -18,7 +18,7 @@ Two helpers may work on branches that stand on each other. The one above merges 
 
 **A. Pull request 756** is taken by the owner. Leave its branch alone.
 
-**B. Pull request 740,** branch `yearly-loop-made-up-families`: made-up families paid month by month under two laws. Check its repair, then carry out the answers. An earlier session may still be paying the last of its families: push only once the branch has been quiet for ten minutes, on top of the newest commit. Pages: `CHECK.md`, `REPAIR.md`, `answers/740.md`.
+**B. Pull request 740,** branch `yearly-loop-made-up-families`: made-up families paid month by month under two laws. Check its repair, then carry out the answers. The session that repaired it has finished. Pages: `CHECK.md`, `REPAIR.md`, `answers/740.md`.
 
 **C. Pull requests 773, 774 and 778,** branches `build/run-calendar`, `build/yearly-table` and `build/opening-records`: pieces of the joined yearly run. Check all three. The answers of 773 and 774 are carried out already, so check that too. Those of 778 are yours after the check. Pages: `CHECK.md`, `joined-CHECK.md`, `joined-run-calendar.md`, `joined-yearly-table.md`, `joined-opening-records.md`, `answers/773.md`, `answers/774.md`, `answers/778.md`.
 
