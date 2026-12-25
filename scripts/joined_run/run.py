@@ -838,7 +838,8 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=HEADING)
     parser.add_argument("--households", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--last", type=int, default=2027)
+    # The second law first pays less in 2026, and the figures end with 2027.
+    parser.add_argument("--last", type=int, default=2027, choices=(2026, 2027))
     parser.add_argument("--out", type=Path)
     return parser
 
