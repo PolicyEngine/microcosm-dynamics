@@ -949,9 +949,10 @@ class LiveRosterFertility:
         for event in events:
             if event.kind is PopulationEventKind.EMIGRATION:
                 left.setdefault(int(event.year), set()).add(event.person_id)
+        # Nobody leaves after the last slice.
         before = {
             int(frame["year"].iloc[0]) + 1: frame
-            for frame in slices
+            for frame in tuple(slices)[:-1]
             if len(frame)
         }
         cohorts = {

@@ -353,6 +353,19 @@ def test_the_log_counts_the_women_who_arrive():
     assert abs(len(_birth_years(run)) - 100) <= 50
 
 
+def test_an_arrival_counts_in_her_first_year_only():
+    log = {}
+    _run(
+        _people([(1, "male", 40, pd.NA)]),
+        2027,
+        _live({29: 0.1, 30: 0.1}, share=BOYS, log=log),
+        scheduled_entries={2026: _crowd(10_000, 10, 28, 2025)},
+    )
+    assert log[2026]["arrived_women"] == 10
+    assert log[2027]["arrived_women"] == 0
+    assert log[2027]["arrived_births_too_many"] == 0
+
+
 def test_the_log_shows_both_ends_of_a_stay():
     log = {}
     leavers = _crowd(1, 1_000, 28, START)
@@ -398,6 +411,16 @@ def test_a_leaver_whom_nobody_can_find_is_refused():
         run.events,
         scheduled_entries={2026: entrants},
     )
+    assert log[2026]["left_women"] == 1
+
+
+def test_the_log_has_the_runs_years_and_no_other():
+    log = {}
+    step = _live({}, log=log)
+    people = _people([(1, "female", 24, pd.NA), (2, "male", 50, pd.NA)])
+    run = _run(people, 2026, step, moves={1: 2026})
+    step.log_leavers(run.projection.slices, run.events)
+    assert sorted(log) == [2025, 2026]
     assert log[2026]["left_women"] == 1
 
 
