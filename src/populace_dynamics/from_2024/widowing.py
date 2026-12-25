@@ -18,7 +18,8 @@ Sections are of 42 U.S.C.
   a widow and 416(g) of a widower.
 * Whoever has a disability benefit of their own meets what 402(e)(1)(B)(ii)
   asks of a disabled widow(er), the five months of waiting included.
-* The child that a row names as in care is the late partner's.
+* The child that a row names as in care is the late partner's if
+  ``care_record`` says "partner", and entitled for as long as it's in care.
 * A row holds the payment received in December, which is the benefit for
   November. The law pays a survivor from the month of the death on. So for a
   death in December the survivor's payment starts a month early here.
@@ -165,8 +166,8 @@ def new_widow(
     survivor's full retirement age, 402(q), which goes by the year of birth.
     Beside an own disability benefit the cut is only on what the widow(er)'s
     benefit has above it, 402(q)(3)(C), and beside an own retirement benefit
-    on all of it, 402(q)(3)(E). With the late partner's child in care the cut
-    stops at three quarters of the full benefit, 402(q)(5)(D). If the partner
+    on all of it, 402(q)(3)(E). With the late partner's child in care, which
+    takes the ``care_record`` "partner", the cut stops at three quarters of the full benefit, 402(q)(5)(D). If the partner
     claimed early, it can't be more than the partner's own benefit or 82.5
     percent of the full one, whichever is larger, 402(e)(2)(D). The survivor's
     own benefit is paid first, and only the rest comes on top of it,
@@ -209,7 +210,8 @@ def new_widow(
     whole = law.survivor_pia_share * full * max(1.0, factor)
     # 20 CFR 404.411(e) asks for a "reduced" disability benefit, (C) for any.
     benefit = whole - cut * (whole - disability)
-    if pd.notna(row.get("care_child_person_id")):
+    in_care = pd.notna(row.get("care_child_person_id"))
+    if in_care and row["care_record"] == "partner":
         benefit = max(benefit, _MOTHERS_SHARE * full)
     if factor < 1:
         benefit = min(benefit, full * max(factor, law.rib_lim_pia_share))

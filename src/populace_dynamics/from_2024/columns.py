@@ -19,6 +19,9 @@ those of :data:`MAY_BE_MISSING` a cell can be missing: nothing is known then.
 * ``full_benefit`` is the own full monthly benefit. It is missing if nothing
   is paid on the own record, for two worker amounts and for a retirement
   amount before 62. ``claim_factor`` is the own amount divided by it.
+* ``care_child_person_id`` is the child in somebody's care, paid for it or
+  not, and ``care_record`` says whether the child is known as the partner's.
+  See :mod:`~populace_dynamics.from_2024.care`.
 * ``partner_...`` repeats the own record of the linked spouse or, after a
   death in the run, the late spouse's as last seen.
 * ``survivor_outcome`` says what became of a survivor's benefit for people
@@ -82,6 +85,7 @@ COLUMNS = {
     "monthly_dependents": "float64",
     "family_role": "object",
     "care_child_person_id": "Int64",
+    "care_record": "object",
     **RECORD,
     "partner_birth_year": "Int64",
     **{f"partner_{name}": kind for name, kind in RECORD.items()},
@@ -100,6 +104,7 @@ COLUMNS = {
 MAY_BE_MISSING = {
     "no_link_reason",
     "survivor_outcome",
+    "care_record",
     "full_benefit",
     "claim_factor",
     "partner_worker_type",
@@ -130,6 +135,7 @@ CODES = {
         "no_link",
     ),
     "family_role": ("none", "adult", "carer", "child", "adult_child"),
+    "care_record": ("partner", "unknown"),
     "worker_type": _WORKER_TYPES,
     "claim_state": _CLAIM_STATES,
     "partner_worker_type": _WORKER_TYPES,
@@ -296,8 +302,8 @@ def _wrong_payments(table: pd.DataFrame) -> dict[str, pd.Series]:
         ].notna()
         != table["worker_type"].isin(["retired_worker", "disabled_worker"]),
         "a carer without a child": carer & child.isna(),
-        "care of a child by somebody who isn't a carer": ~carer
-        & child.notna(),
+        "a child in care without a care_record, or the reverse": child.isna()
+        != table["care_record"].isna(),
         "a child in care who isn't in the household": child.notna()
         & (childs_home != table["household_id"]),
     }

@@ -35,6 +35,11 @@ import numpy as np
 import pandas as pd
 
 from populace_dynamics.engine.loop import PeriodContext
+from populace_dynamics.from_2024.care import (
+    IN_CARE_UNTIL,
+    care_records,
+    children_at_home,
+)
 from populace_dynamics.starting_stock.pia import cola_factor
 
 __all__ = ["pay"]
@@ -44,8 +49,6 @@ AMOUNTS = [f"monthly_{kind}" for kind in KINDS]
 RETIREMENT, DISABILITY, SURVIVORS, DEPENDENTS = AMOUNTS
 #: A child is paid until this age, and beyond it if disabled, 402(d)(1).
 CHILD_UNTIL = 18
-#: A child counts as in care until this age, or while disabled, 402(s)(1).
-IN_CARE_UNTIL = 16
 #: From these ages an adult needs no child in care: a wife or husband,
 #: 402(b)(1), a widow(er), and a disabled widow(er), 402(e)(1).
 SPOUSE_FROM, WIDOW_FROM, DISABLED_WIDOW_FROM = 62, 60, 50
@@ -150,24 +153,20 @@ def _children(work: _Year, year: int) -> None:
 
 
 def _carers(work: _Year) -> None:
-    """Find the next child in care, or another right, or end both amounts."""
+    """Find the next child in care, or another right, or end both amounts.
+
+    The next child is looked for whether or not anybody is paid for the care.
+    """
     table = work.table
     age, disabled = table["age"], table["reports_disability"]
-    young = age.lt(IN_CARE_UNTIL)
-    in_care = table.loc[young | disabled, "person_id"]
-    carer = table["family_role"].eq("carer")
-    looks = carer & ~table["care_child_person_id"].isin(in_care)
-    youngest = (
-        table[young]
-        .sort_values(["age", "person_id"])
-        .drop_duplicates("household_id")
-        .set_index("household_id")["person_id"]
-        .astype("Int64")
-    )
-    follows = table["household_id"].map(youngest)
+    in_care = table.loc[age.lt(IN_CARE_UNTIL) | disabled, "person_id"]
+    had = table["care_child_person_id"]
+    looks = had.notna() & ~had.isin(in_care)
+    follows = children_at_home(table)
     table.loc[looks, "care_child_person_id"] = follows[looks]
+    table.loc[looks, "care_record"] = care_records(table, follows)[looks]
 
-    alone = looks & follows.isna()
+    alone = looks & follows.isna() & table["family_role"].eq("carer")
     widow = age.ge(WIDOW_FROM) | (disabled & age.ge(DISABLED_WIDOW_FROM))
     adult = age.ge(SPOUSE_FROM) | (table[SURVIVORS].gt(0) & widow)
     table.loc[alone & adult, "family_role"] = "adult"
@@ -263,8 +262,6 @@ def pay(
     _new_widows(work, ended, new_widow)
     nothing = table[SURVIVORS].eq(0) & table[DEPENDENTS].eq(0)
     table.loc[nothing, "family_role"] = "none"
-    carer = table["family_role"].eq("carer")
-    table.loc[~carer, "care_child_person_id"] = pd.NA
 
     after = table[AMOUNTS].to_numpy()
     row, kind = np.nonzero(after != before)

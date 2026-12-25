@@ -89,7 +89,9 @@ def test_a_flag_cannot_be_missing(table):
         ("a reason on", put("Ada", no_link_reason="link_missing")),
         ("a reason on", put("Jo", no_link_reason="separated")),
         ("a carer without", put("Fay", care_child_person_id=pd.NA)),
-        ("care of a child", put("Jo", care_child_person_id=NUMBERS["Jo"])),
+        ("a child in care without", put("Fay", care_record=None)),
+        ("a child in care without", put("Jo", care_record="partner")),
+        ("a code in care_record", put("Fay", care_record="hers")),
         ("a child in care", put("Fay", care_child_person_id=NUMBERS["Leo"])),
         ("a child in care", put("Fay", care_child_person_id=99)),
         *(

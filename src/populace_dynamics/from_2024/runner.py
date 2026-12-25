@@ -88,9 +88,13 @@ LEFT_OUT = """\
   60 on, in which it pays more than they have. With a disability benefit of
   their own that is from 50 on. By law, waiting for it up to full retirement
   age can pay more a month.
-- A widow or widower who was under 60 at the death and has a child in care gets
-  the full cut for age at 60, because the row no longer names the child. By
-  law three quarters of the full benefit are the least then.
+- With a child in care a widow or widower gets at least three quarters of the
+  full benefit. The file doesn't name parents: the child is taken for the late
+  partner's if the carer was paid as a dependent, or if the child is and only
+  the couple have benefits of their own at home. Other survivors with a child
+  in care, record unknown, get the full cut for age (c). When the care ends,
+  the three quarters stay. By law the amount falls back until it's worked out
+  again.
 - By law the cut for age is worked out again at 62 and at full retirement age,
   without months with a child in care. Here it stays.
 - Whoever was widowed before the run starts nothing at 60, even after losing a
@@ -333,6 +337,11 @@ def _count(
                     "no_link",
                 )
             },
+            "survivors with a child in care, record unknown": (
+                table["partner_died_year"].notna()
+                & (table["care_record"] == "unknown"),
+                survivors,
+            ),
             "divorced, on a living former spouse's record": (
                 (table["marital_status"] == "divorced") & (dependents > 0),
                 dependents,

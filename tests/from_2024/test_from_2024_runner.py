@@ -706,6 +706,7 @@ def test_what_the_run_leaves_out_is_counted_and_printed(capsys):
     put("Frank", monthly_survivors=60.0, family_role="adult")
     put("Frank", reports_disability=True)
     put("Fay", family_role="adult", care_child_person_id=pd.NA)
+    put("Fay", care_record=None)
     # Leo, 16, has 50 on his own record.
     put("Leo", age=16, birth_year=2008, di_entitled=True)
     put("Leo", monthly_disability=50.0, worker_type="disabled_worker")
@@ -762,6 +763,7 @@ def test_what_the_run_leaves_out_is_counted_and_printed(capsys):
         ("survivors, no_full_benefit", 2027): (1, 10, 0),
         ("survivors, no_link", 2025): (0, 0, 0),
         ("survivors, no_link", 2026): (1, 10, 6500),
+        ("survivors with a child in care, record unknown", 2026): (0, 0, 0),
         ("divorced, on a living former spouse's record", 2026): (1, 1, 100),
         ("children whose home lost a paid worker", 2025): (0, 0, 0),
         ("children whose home lost a paid worker", 2026): (2, 11, 4020),
@@ -810,7 +812,9 @@ def test_what_the_run_leaves_out_is_counted_and_printed(capsys):
         "ends if it started in the run",
         "from 50 on without a disability benefit of their own",
         "With a disability benefit of their own that is from 50 on",
-        "By law three quarters of the full benefit are the least",
+        "gets at least three quarters of the full benefit",
+        "The file doesn't name parents: the child is taken for the late",
+        "When the care ends, the three quarters stay",
         "the cut for age is worked out again at 62",
         "by age, sex and disability benefits alone",
         "not an older disabled one",

@@ -44,6 +44,7 @@ WRITTEN = {
     "worker_type",
     "family_role",
     "care_child_person_id",
+    "care_record",
     "survivor_outcome",
     "partner_full_benefit",
 }
@@ -107,6 +108,7 @@ def person(
         "monthly_dependents": dep,
         "family_role": role or ("adult" if surv + dep else "none"),
         "care_child_person_id": child,
+        "care_record": "partner" if child else None,
         "worker_type": kind if own else "none",
         "full_benefit": full if own else np.nan,
         "claim_factor": factor if own else np.nan,
@@ -270,7 +272,8 @@ def check_states(history: History) -> None:
         assert own.gt(0).eq(table["claim_state"].eq("paid")).all()
         assert others.eq(0).eq(table["family_role"].eq("none")).all()
         has_child = table["care_child_person_id"].notna()
-        assert has_child.eq(table["family_role"].eq("carer")).all()
+        assert has_child[table["family_role"].eq("carer")].all()
+        assert has_child.eq(table["care_record"].notna()).all()
         known = table["full_benefit"].notna()
         product = table["full_benefit"] * table["claim_factor"]
         assert (product - own)[known].abs().lt(1e-6).all()
@@ -1012,7 +1015,9 @@ def test_a_carer_with_a_widows_benefit_is_an_adult(answer, survivors):
     )
     assert history.paid(1, 2025) == cents(survivors=survivors)
     assert history.cell(1, 2025, "family_role") == "adult"
-    assert pd.isna(history.cell(1, 2025, "care_child_person_id"))
+    # The child stays in care, whatever she is paid for.
+    assert history.cell(1, 2027, "care_child_person_id") == 3
+    assert history.cell(1, 2027, "care_record") == "partner"
 
 
 def test_a_childs_16th_birthday_and_a_death_in_one_year():

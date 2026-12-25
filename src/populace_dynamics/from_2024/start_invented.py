@@ -25,6 +25,7 @@ from populace_dynamics.frame_start.reader import (
     _build_households,
     _build_persons,
 )
+from populace_dynamics.from_2024.care import children_at_home, with_care
 from populace_dynamics.from_2024.columns import AMOUNTS, as_table
 from populace_dynamics.ss.params import SSAParameters
 from populace_dynamics.starting_stock.assembly import (
@@ -91,8 +92,8 @@ def to_2024_level(
     return persons.assign(**{name: persons[name] * factor for name in yearly})
 
 
-def _family_roles(table: pd.DataFrame) -> tuple[np.ndarray, pd.Series]:
-    """By what right somebody is paid on another's record, and whose carer.
+def _family_roles(table: pd.DataFrame) -> np.ndarray:
+    """By what right somebody is paid on another's record.
 
     The file doesn't say it, so this is the first that fits. A child is under
     18, or 18 and not disabled, and so taken for a pupil, 42 U.S.C. 402(d)(1).
@@ -104,19 +105,15 @@ def _family_roles(table: pd.DataFrame) -> tuple[np.ndarray, pd.Series]:
     """
     age, survivors = table["age"], table["monthly_survivors"]
     disabled = table["reports_disability"]
-    young = table[age < 16].sort_values(["age", "person_id"])
-    youngest = young.drop_duplicates("household_id").set_index("household_id")
-    child = table["household_id"].map(youngest["person_id"])
     survivor = (age >= 60) | ((age >= 50) & disabled)
     roles = {
         "none": survivors + table["monthly_dependents"] == 0,
         "child": (age < 18) | ((age == 18) & ~disabled),
         "adult_child": table["marital_status"] == "never_married",
         "adult": (age >= 62) | ((survivors > 0) & survivor),
-        "carer": child.notna(),
+        "carer": children_at_home(table).notna(),
     }
-    role = np.select(list(roles.values()), list(roles), "adult")
-    return role, child.where(role == "carer")
+    return np.select(list(roles.values()), list(roles), "adult")
 
 
 def first_table(
@@ -197,8 +194,7 @@ def first_table(
         reports_disability=persons["is_disabled"],
         two_benefits_possible=found["limit_two_reasons"],
     )
-    role, child = _family_roles(cells)
-    cells = cells.assign(family_role=role, care_child_person_id=child)
+    cells = with_care(cells.assign(family_role=_family_roles(cells)))
     return as_table(cells), int(dropped.sum()) // 2
 
 
