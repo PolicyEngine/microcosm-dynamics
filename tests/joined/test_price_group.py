@@ -1,7 +1,9 @@
 """Tests of one group's months. Everybody and every amount is made up."""
 
+import sys
 from datetime import date
 from fractions import Fraction
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -12,6 +14,7 @@ from populace_dynamics.joined.price_group import (
     GroupYear,
     Lives,
     Opening,
+    StandInRecords,
     price_group,
     record_groups,
 )
@@ -23,6 +26,12 @@ from populace_dynamics.joined.run_calendar import (
 )
 from populace_dynamics.joined.yearly_table import empty_rows
 from populace_dynamics.ss.params import SSAParameters
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+from joined_run_invented import families  # noqa: E402
+from joined_run_invented import price as pricing  # noqa: E402
 
 START = month_index(2024, 12)
 
@@ -724,6 +733,127 @@ def test_two_marriages_to_the_same_man_are_joined():
     book = book_of(people, links)
     paid = pay(book, Full(book, full={1: 1_600}), last=(2026, 1))
     assert paid.spans(2) == []
+
+
+# Against the older program ----------------------------------------------------
+
+
+def as_book(lives):
+    """The older program's book in the newer form."""
+    people, plans = [], lives.people["claim_age_months"]
+    for row, plan in zip(lives.people.itertuples(), plans, strict=True):
+        cells = (row.parent_person_id, row.second_parent_person_id)
+        year, before = divmod(row.birth_month, 12)
+        people.append(
+            (
+                *(row.person_id, year, before + 1, 2, False, row.sex),
+                *(row.weight, "incumbent", *cells, 2024, "never_married"),
+                *(None, None, None, None, row.death_month),
+                *(None if pd.isna(plan) else "drawn", plan, None),
+            )
+        )
+    awards = lives.people.dropna(subset=["award_month"])
+    return Book(
+        people=table("people", *people),
+        disability_periods=table(
+            "disability_periods",
+            *(
+                (row.person_id, *2 * (row.award_month,), None, "", "given")
+                for row in awards.itertuples()
+            ),
+        ),
+        homes=empty_rows("homes"),
+        marriages=table(
+            "marriages",
+            *(
+                (*row, True)
+                for row in lives.marriages.itertuples(index=False, name=None)
+            ),
+        ),
+        events=empty_rows("events"),
+        pay=table(
+            "past_pay",
+            *(
+                (*row, "projected", None)
+                for row in lives.careers.itertuples(index=False, name=None)
+            ),
+        ),
+        known_through=lives.known_through,
+    )
+
+
+def december(lives, law):
+    """What the older program's places leave in December 2024."""
+    case = pricing.case_of(
+        lives, law, families.increases(), pricing.START, lives.known_through
+    )
+    *_, (now, places, _) = pricing.follow(case, START)
+    assert now == START
+    records, on_others = [], []
+    for worker, basis in case.bases.items():
+        person = case.people[worker]
+        kind = pricing.record_kind(person, START)
+        if kind is None:
+            continue
+        records.append(
+            (
+                *(worker, "career", kind.value, basis.year),
+                *(round(10 * basis.pia), basis.aime, person.first_date),
+                *(person.early, person.late, person.disable, "fully"),
+            )
+        )
+    for (worker, one), place in places.items():
+        if worker != one:
+            # Nobody has a reduced benefit on another's record yet.
+            assert place.start.reduction == 0
+            on_others.append(
+                (worker, one, place.role.value, 0, None, place.child, None)
+            )
+    return opening(records, places=on_others)
+
+
+@pytest.mark.parametrize("name", ["todays_law", "changed_law"])
+def test_the_eleven_families_are_paid_as_by_the_older_program(name):
+    lives, law = families.invented_lives(), getattr(families, name)()
+    older = pricing.price(lives, law, families.increases())
+    book = as_book(lives)
+    look_up = Lives.of(book)
+    paid = Priced(
+        price_group(
+            book.people["person_id"].tolist(),
+            look_up,
+            december(lives, law),
+            StandInRecords(look_up, law),
+            law_name=name,
+            law=law,
+            increases=families.increases(),
+            months_paid_after_recovery=2,
+            last=month((2034, 12)),
+        )
+    )
+    mine = paid.amounts[paid.amounts["benefit_month"] > START]
+    rows = {
+        (row.benefit_month, row.worker_id, row.person_id, row.role): (
+            row.due_dimes // 10
+        )
+        for row in mine[mine["reason"].isna()].itertuples()
+    }
+    theirs = older.paid[older.paid["role"] != "refused"]
+    assert rows == {
+        (row.month, row.worker_id, row.person_id, row.role): row.dollars
+        for row in theirs.itertuples()
+    }
+    assert len(rows) > 1_500
+    refused = older.paid[older.paid["role"] == "refused"]
+    why = older.outcomes.set_index(["month", "group"])["reason"]
+    assert {
+        (row.benefit_month, row.person_id, row.reason)
+        for row in mine[mine["reason"].notna()].itertuples()
+    } == {
+        (row.month, row.person_id, why[row.month, row.group])
+        for row in refused.itertuples()
+    }
+    assert len(refused) == 90
 
 
 # The class ------------------------------------------------------------------
