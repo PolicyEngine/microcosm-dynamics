@@ -3783,6 +3783,42 @@ def test_the_run_stops_before_it_prices(monkeypatch):
         program.main(last=month(2025, 2))
 
 
+# Two records, or two marriages to the same worker ---------------------------
+
+#: The full benefit of 2024 for an average of 3,000 a month: 90 percent of
+#: 1,051 and 32 percent of the rest. It's 1,600.80 after December's increase.
+OF_2024 = 1569.5
+
+
+@pytest.mark.parametrize("sexes", [("male", "female"), ("female", "male")])
+def test_a_first_marriage_after_60_outlasts_a_second_one(monkeypatch, sexes):
+    """Reason 7, 402(e)(3)(A) and (f)(3)(A): also if both came after 60.
+
+    - She marries at 60 and is widowed in January 2024, at 64. Her benefit
+      starts 32 of 80 months early: 28.5 x 32/80 percent of 1,600.80 leave
+      1,418.30.
+    - The wedding of March 2024 doesn't count for the law. ``price`` pays her
+      nothing from that month on.
+    """
+    his, hers = sexes
+    people = {
+        1: ((1962, 1), his, None, (2024, 1), None, None),
+        2: ((1960, 1), hers, None, None, None, None),
+        3: ((1960, 1), his, None, None, None, None),
+    }
+    links = [
+        (1, 2, (2020, 2), (2024, 1), "death"),
+        (3, 2, (2024, 3), None, ""),
+    ]
+    book = small_book(monkeypatch, people, links, full={1: OF_2024})
+    now = month(2025, 1)
+    assert months_of(pay(book, first=now, last=now), 2) == {}
+    assert named(book, now, now + 5) == [(1, 7, 2, "2025-01")]
+    case, start = case_at(book, now), pricing.Start(32, False)
+    place = pricing.Place(1, Role.WIDOW, start=start)
+    assert cover.dollars_from(case, case.people[2], place, now) == 1418
+
+
 # Amounts by hand ------------------------------------------------------------
 
 #: The SHA-256 of the file with the 57 questions.

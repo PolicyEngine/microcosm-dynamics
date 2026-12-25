@@ -267,17 +267,25 @@ def began_wrongly(
     return False
 
 
-def without_late_weddings(person: Person) -> Person:
-    """402(e)(3) and (f)(3): for a widow or widower they never happened.
+def came_late(person: Person, wedding: Marriage) -> bool:
+    """402(e)(3) and (f)(3): from 60 on, or from 50 on if disabled by then."""
+    disabled = person.disable is not None and person.disable <= wedding.start
+    return wedding.start - person.born >= (AGE_50 if disabled else AGE_60)
 
-    Those are the weddings from 60 on, or from 50 on if disabled by then.
+
+def without_late_wedding(person: Person, now: int) -> Person:
+    """The person as a widow or widower, if this month's marriage came late.
+
+    For the law such a wedding never happened. That leaves every earlier
+    marriage as it was, also one that came after 60 itself: each can give a
+    benefit on its own worker's record.
     """
-
-    def counts(link: Marriage) -> bool:
-        disabled = person.disable is not None and person.disable <= link.start
-        return link.start - person.born < (AGE_50 if disabled else AGE_60)
-
-    return replace(person, marriages=tuple(filter(counts, person.marriages)))
+    kept = tuple(
+        link
+        for link in person.marriages
+        if not (link.in_force(now) and came_late(person, link))
+    )
+    return replace(person, marriages=kept)
 
 
 def dollars_from(case: Case, person: Person, place: Place, now: int) -> float:
@@ -328,14 +336,14 @@ def on_another_record(
     """The first month for reasons 6 and 7, for somebody with two marriages.
 
     It compares what the place in ``price`` pays with the largest of the
-    person's records, and that with the largest if late weddings don't count.
+    person's records, and that with the largest if a late wedding doesn't count.
     A month that ``price`` refuses has no amount to compare.
     """
     found, law, widowed = {}, *(Past({}, {}, {}, {}) for _ in range(2))
-    before = without_late_weddings(person)
     for now, places, refused in months:
         if not person.lives(now):
             continue
+        before = without_late_wedding(person, now)
         if record_kind(person, now) is FamilyKind.DISABILITY:
             # ``price`` pays only the own benefit, and reason 2 is about that.
             more = disabled_with_more(case, before, now)
