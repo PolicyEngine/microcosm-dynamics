@@ -11,6 +11,8 @@ The forward law needs populace-fit, which has an environment of its own::
 
     python scripts/fit_pay_law_2024.py --run-seed 1 --out law.pickle
 
+A program that loads the file needs ``scripts/`` on its path.
+
 The wages are those of the invented families in ``joined_run_invented``,
 which the joined run follows too.
 """
@@ -156,4 +158,8 @@ def main(arguments: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    # Pickle writes down the module of ``PayLaw``. Here that's "__main__",
+    # where no other program would find it.
+    from fit_pay_law_2024 import main as main_by_name
+
+    main_by_name()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import pickle
+import runpy
 import sys
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
@@ -12,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from populace_dynamics.engine import forward_earnings
 from populace_dynamics.engine.earnings_domain import EarningsDomainAdapter
 from populace_dynamics.engine.forward_earnings import ProjectedWageIndex
 from populace_dynamics.engine.loop import PeriodContext
@@ -1050,6 +1052,19 @@ def test_the_fit_never_sees_the_seed_of_the_run():
     # The older law takes ages as they are, not a year ahead.
     old = own[own["age"].between(65, 69) & (own["period"] >= 2008)]
     assert sum(law.older.counts.values()) == len(old)
+
+
+def test_another_program_can_load_what_the_script_writes(
+    tmp_path, monkeypatch
+):
+    out = tmp_path / "law"
+    monkeypatch.setattr(forward_earnings, "_default_qrf_factory", gates)
+    monkeypatch.setattr(
+        sys, "argv", ["fit", "--run-seed", "1", "--out", str(out)]
+    )
+    runpy.run_path(str(SCRIPTS / "fit_pay_law_2024.py"), run_name="__main__")
+    law = pickle.loads(out.read_bytes())
+    assert isinstance(law, program.PayLaw)
 
 
 def test_the_script_with_the_real_fit(tmp_path, capsys):
