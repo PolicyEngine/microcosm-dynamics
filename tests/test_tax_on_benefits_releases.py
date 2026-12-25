@@ -241,9 +241,12 @@ def _failing(error):
 def test_units_without_an_answer(monkeypatch):
     timed_out = bridge.PolicyEngineUSUnavailable("stopped")
     timed_out.__cause__ = subprocess.TimeoutExpired("python", 1800)
+    malformed = bridge.PolicyEngineUSUnavailable("malformed result")
+    malformed.__cause__ = ValueError("other variables")
     for run, status in (
         (engine(20_000, 30_000, SINGLE, shift=5), "SECTION_86_MISMATCH"),
         (_failing(timed_out), "TIMED_OUT"),
+        (_failing(malformed), "ENGINE_FAILED"),
         (
             _failing(bridge.PolicyEngineUSUnavailable("no such variable")),
             "ENGINE_FAILED",
