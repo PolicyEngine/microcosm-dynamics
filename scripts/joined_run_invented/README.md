@@ -21,7 +21,7 @@ It takes no path, reads no data file and writes none. First it asks `not_covered
 - 3 matched after a second reading, marked `second`: we had stated a rule unclearly, and the agent had given these amounts for its other reading.
 - 3 can't be compared, because the payment rules refuse that family's month, June 2028.
 
-The agent worked from an earlier version of `facts.md`. The page here is the amended one: since the answers came, rule 3 has changed, rules 6, 8 and 9 say more and rule 23 is new. Rule 3 changes what the program pays one wife in November and December 2025, and no question is about these two months. The other four change no amount in the program.
+The agent worked from an earlier version of `facts.md`. The page here is the amended one: since the answers came, rules 3 and 17 have changed, rules 6, 8 and 9 say more and rule 23 is new. Rule 3 changes what the program pays one wife in November and December 2025, and no question is about these two months. The other five change no amount of the eleven families.
 
 ## What the checks cover
 

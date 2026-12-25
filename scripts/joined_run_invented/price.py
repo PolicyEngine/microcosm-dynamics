@@ -388,7 +388,9 @@ def adult_role(
     if now - person.born >= AGE_60:
         if link.ended == "death":
             return Role.WIDOW
-        return Role.SURVIVING_DIVORCED_SPOUSE if long_enough else None
+        if long_enough:
+            return Role.SURVIVING_DIVORCED_SPOUSE
+    # 416(d)(3) asks for no length of marriage, so this can go on after 60.
     return Role.MOTHER_FATHER if child is not None else None
 
 

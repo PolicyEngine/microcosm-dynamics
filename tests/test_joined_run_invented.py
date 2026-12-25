@@ -1058,7 +1058,8 @@ def test_a_short_marriage_leaves_only_the_care_of_a_child(lives):
     short = link._replace(start=link.end - 119)
     role = pricing.adult_role
     assert role(hers, his, enough, 9, now) is Role.SURVIVING_DIVORCED_SPOUSE
-    assert role(hers, his, short, 9, now) is None
+    assert role(hers, his, short, 9, now) is Role.MOTHER_FATHER
+    assert role(hers, his, short, None, now) is None
     younger = replace(hers, born=hers.born + 60)
     assert role(younger, his, short, 9, now) is Role.MOTHER_FATHER
     assert role(younger, his, enough, None, now) is None
@@ -3817,6 +3818,36 @@ def test_a_first_marriage_after_60_outlasts_a_second_one(monkeypatch, sexes):
     case, start = case_at(book, now), pricing.Start(32, False)
     place = pricing.Place(1, Role.WIDOW, start=start)
     assert cover.dollars_from(case, case.people[2], place, now) == 1418
+
+
+@pytest.mark.parametrize("sexes", [("male", "female"), ("female", "male")])
+def test_a_divorced_parent_keeps_the_care_benefit_at_60(monkeypatch, sexes):
+    """402(g) and 416(d)(3) ask for no ten years, before 60 or after.
+
+    - They were married from 2010 to 2016. He dies in January 2025, and three
+      quarters of his 1,593.90 are 1,195.40 for each of the two.
+    - She turns 60 in February 2025, which changes nothing. The child turns 16
+      in January 2028, so December 2027 is her last month, 402(s)(1). Three
+      increases have made 1,593.90 into 1,691.30: 1,268.40 for each.
+    """
+    his, hers = sexes
+    people = {
+        1: ((1963, 1), his, None, (2025, 1), None, None),
+        2: ((1965, 2), hers, None, None, None, None),
+        3: ((2012, 1), "male", (1, 2), None, None, None),
+    }
+    links = [(1, 2, (2010, 1), (2016, 1), "divorce")]
+    book = small_book(monkeypatch, people, links, full={1: 1593.9})
+    months = span((2025, 1), (2028, 1))
+    priced = pay(book, "today", *months)
+    hers, childs = months_of(priced, 2), months_of(priced, 3)
+    assert hers["2025-01"] == hers.get("2025-02") == {1: 1195}
+    assert hers["2027-12"] == childs["2027-12"] == {1: 1268}
+    assert "2028-01" not in hers and "2028-01" in childs
+    paid = priced.paid[priced.paid["person_id"] == 2]
+    assert set(paid["role"]) == {"mother_father"} and len(paid) == 36
+    account(priced, book, "today", *months)
+    assert named(book, *months) == []
 
 
 # Amounts by hand ------------------------------------------------------------

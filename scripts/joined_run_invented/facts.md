@@ -2,7 +2,7 @@
 
 INVENTED DATA. No person, wage or increase here is real.
 
-The agent that worked out `by_hand.csv` got this page and the families as CSV files; `families.py` holds the same families and questions. After its answers came, we changed rules 3, 6, 8 and 9 and added rule 23. Rule 3 said that credits are paid in full from the first month, and now follows the law. That changes what the program pays person 112 in November and December 2025, and no question is about these two months. Rules 6 and 8 now say where the run departs from the law, and rule 9 now says what the program does. These three and rule 23 change no amount in the program.
+The agent that worked out `by_hand.csv` got this page and the families as CSV files; `families.py` holds the same families and questions. After its answers came, we changed rules 3, 6, 8, 9 and 17 and added rule 23. Rule 3 said that credits are paid in full from the first month, and now follows the law. That changes what the program pays person 112 in November and December 2025, and no question is about these two months. Rules 6 and 8 now say where the run departs from the law, and rule 9 now says what the program does. Rule 17 said that this benefit ends at 60 for everybody, which was wrong; nobody in the eleven families has such a short marriage. Rules 6, 8, 9, 17 and 23 change no amount of these families.
 
 **The question.** For each row of `questions.csv`: how many dollars of Social Security benefits is this person paid for this month under this law? Count every benefit that the person gets for the month, on any record. Answer 0 if there is none. The law is the Social Security Act as it stands for months from 2025 on, except for what this page says.
 
@@ -44,7 +44,7 @@ The changed law holds for all months and for a person's own and spouse's benefit
 14. Reductions for age are fixed by the age in the month in which that kind of benefit starts. Turning from a spouse into a widow starts a new kind.
 15. A disabled adult gets nothing on another person's record before the disability benefit has become a retirement benefit.
 16. An adult uses one other person's record at most: the current spouse's, otherwise that of the latest marriage that gives a benefit.
-17. A widow, widower or surviving divorced spouse under 60 gets a mother's or father's benefit while unmarried, if the child of the two is under 16. Every parent counts as caring for their own child under 16, wherever the child lives.
+17. A widow, widower or surviving divorced spouse under 60 gets a mother's or father's benefit while unmarried, if the child of the two is under 16. A surviving divorced spouse who was married for less than 120 months gets it from 60 on too. Every parent counts as caring for their own child under 16, wherever the child lives.
 18. A child is entitled on the record of each parent who is paid or dead, until the month before the 18th birthday. There are no benefits for students, stepchildren or disabled children.
 19. A worker gets nothing for the month of death. Survivors are paid from that month on. A marriage counts for the months before the one in which it ends.
 20. Every marriage here lasted long enough for the law's one-year and nine-month rules.
