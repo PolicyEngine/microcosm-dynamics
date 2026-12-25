@@ -983,7 +983,7 @@ def test_drawn_months_give_the_same_amount_back(seed):
         again = Member(2, Role.SPOUSE, hers, place[3])
         assert amounts(husband, his, again) == [dollars]
         assert place[3] <= months
-        assert place[4] == full - place[3]
+        assert place[4] == max(full - place[3], husband["first_month"])
 
 
 def test_the_rules_are_listed():
