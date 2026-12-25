@@ -656,7 +656,7 @@
     "tests/test_track_b_r3_sources.py": {"unit": 161},
     "tests/test_track_b_r3_validation_once.py": {"unit": 1},
     "tests/test_track_b_readings_20261023.py": {"unit": 19},
-    "tests/test_track_b_recompute.py": {"unit": 125},
+    "tests/test_track_b_recompute.py": {"unit": 138},
     "tests/test_track_b_recompute_properties.py": {"unit": 25},
     "tests/test_track_b_reconstructed.py": {"unit": 90},
     "tests/test_track_b_reconstructed_artifact.py": {"unit": 4},
