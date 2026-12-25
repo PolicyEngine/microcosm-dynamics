@@ -4,7 +4,8 @@
 person's month under a reform, for a stated run: which share of the people
 before, at and just after their full retirement age (FRA) moves with it.
 The runs are assumptions to compare, not findings. ``LOW``, ``PILE_ONLY``
-and ``HIGH`` are three of them; the default run moves nobody.
+and ``HIGH`` are three of them, and in ``NOBODY_MOVES`` nobody moves. No
+run is a default.
 
 People in a couple are taken to choose alone, which every ``Move`` says. The
 mean that ``mean_months_added`` returns is a bare number without labels.
@@ -28,6 +29,7 @@ __all__ = [
     "COUPLES_CHOOSE_ALONE",
     "HIGH",
     "LOW",
+    "NOBODY_MOVES",
     "OUTSIDE_PAST",
     "PILE_ONLY",
     "RAISED_TO_FIRST_AGE",
@@ -98,10 +100,10 @@ class RunShares:
     the months before the old one.
     """
 
-    before: Fraction | int = 0
-    at_fra: Fraction | int = 0
-    after: Fraction | int = 0
-    spread_rest: bool = False
+    before: Fraction | int
+    at_fra: Fraction | int
+    after: Fraction | int
+    spread_rest: bool
 
     def __post_init__(self) -> None:
         for name in ("before", "at_fra", "after"):
@@ -114,9 +116,10 @@ class RunShares:
             raise ClaimMonthError("BAD_RUN", "spread_rest must be a bool")
 
 
+NOBODY_MOVES = RunShares(0, 0, 0, False)
 LOW = RunShares(0, Fraction(3, 4), 0, True)
-PILE_ONLY = RunShares(0, 1, 0)
-HIGH = RunShares(Fraction(1, 2), 1, 1)
+PILE_ONLY = RunShares(0, 1, 0, False)
+HIGH = RunShares(Fraction(1, 2), 1, 1, False)
 
 
 @dataclass(frozen=True)

@@ -4,6 +4,7 @@ The shares are SSA's committed table; every person is invented.
 """
 
 from collections import Counter
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -12,6 +13,7 @@ from populace_dynamics import claim_response as r
 from populace_dynamics.claim_months import (
     EVEN_11,
     EVEN_12,
+    EVEN_LATE_AGES,
     ClaimMonthError,
     at_own_fra,
     draw_month,
@@ -32,6 +34,7 @@ def months(sex="male", fra=804, first_age=745):
         row,
         weights | {66: EVEN_11},
         first_age=first_age,
+        late_ages=EVEN_LATE_AGES,
         source=f"{sex}, 2020",
     )
     return at_own_fra(quiet, fra)
@@ -128,13 +131,27 @@ def test_nobody_moves_under_an_unchanged_law(run, fra):
     assert r.mean_months_added(shares, now=law, reform=law, run=run) == 0
 
 
-def test_the_default_run_moves_nobody():
+def test_nobody_moves_in_the_run_of_that_name():
+    assert r.NOBODY_MOVES == r.RunShares(0, 0, 0, False)
     for month in range(745, 841):
-        assert move(month, run=r.RunShares()).month == month
+        for word in WORDS:
+            assert move(month, run=r.NOBODY_MOVES, word=word).month == month
     mean = r.mean_months_added(
-        months(), now=NOW, reform=REFORM, run=r.RunShares()
+        months(), now=NOW, reform=REFORM, run=r.NOBODY_MOVES
     )
     assert mean == 0
+
+
+@pytest.mark.parametrize("left_out", ["before", "at_fra", "after", None])
+def test_a_run_names_every_share(left_out):
+    with pytest.raises(TypeError):
+        r.RunShares()
+    with pytest.raises(TypeError):
+        r.RunShares(at_fra=1)
+    given = {"before": 0, "at_fra": 1, "after": 0, "spread_rest": False}
+    del given[left_out or "spread_rest"]
+    with pytest.raises(TypeError, match=left_out or "spread_rest"):
+        r.RunShares(**given)
 
 
 def test_groups_go_by_the_persons_own_full_retirement_age():
@@ -310,7 +327,7 @@ def test_bad_words(word):
     ],
 )
 def test_bad_runs(shares):
-    _raises("BAD_RUN", r.RunShares, **shares)
+    _raises("BAD_RUN", replace, r.NOBODY_MOVES, **shares)
 
 
 def test_a_run_must_be_one():
