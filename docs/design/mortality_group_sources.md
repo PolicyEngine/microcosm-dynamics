@@ -19,7 +19,7 @@ SSA is the Social Security Administration, CBO the Congressional Budget Office.
 | 1 | Bosley T. *Mortality by Career-Average Earnings Level*. SSA, Office of the Chief Actuary, Actuarial Study 129 | December 2024; figure 6 corrected June 2025 | https://www.ssa.gov/oact/NOTES/pdf_studies/study129.pdf | Retired-worker beneficiaries by sex, age and level of career earnings, 1995 to 2022 | See section 6 | To fit; death rates as a cross-check | S |
 | 2 | Bosley T, Morris M, Glenn K. Same title. Actuarial Study 124 | April 2018 | https://www.ssa.gov/OACT/NOTES/pdf_studies/study124.pdf | The same at ages 62 and over, every fifth year, 1995 to 2015. Source 1 adds death rates | See section 6 | To show beside the fit | S |
 | 3 | Cristia JP. *The Empirical Relationship Between Lifetime Earnings and Mortality*. CBO, Working Paper 2007-11 | August 2007 | https://www.cbo.gov/sites/default/files/110th-congress-2007-2008/workingpaper/2007-11_0.pdf | Odds of dying by earnings, race and ethnicity, education, marital status; survey panels of 1984, 1993, 1996 and 2001 matched to SSA records (S) | Not checked | Sensitivity | C (Government Publishing Office) |
-| 4 | Manchester J, Topoleski J. CBO, Economic and Budget Issue Brief, publication 41681 (title: see below) | 17 April 2008 | https://www.cbo.gov/publication/41681 | Life expectancy by sex, race, education and income | Not checked | Context | C (Cornell University) |
+| 4 | Manchester J, Topoleski J. CBO, Economic and Budget Issue Brief, publication 41681 (title: see below) | 17 April 2008 | https://www.cbo.gov/publication/41681 | Life expectancy by sex, race, education and income | We have not confirmed the population, ages or observation years | Context only | C (Cornell University) |
 | 5 | Simpson M, with Manchester J and Kim G. CBO, presentation, publication 49659 (title: see below) | 7 November 2014 | https://www.cbo.gov/publication/49659 | Left unopened on purpose | – | Not used so far | S (never opened) |
 | 6 | Bosley T. *Mortality by Career-Average Earnings Level*. SSA, Office of the Chief Actuary, presentation | 14 January 2025 | https://www.ssa.gov/OACT/presentations/tbosley_20250114.pdf | Slides on source 1 | As source 1 | Identifies the January 2025 update | S |
 
@@ -27,7 +27,7 @@ A later version of source 3: Cristia JP, *Journal of Health Economics* 28(5):984
 
 **Three titles are left out on purpose:** those of sources 4 and 5 and of source 3's later version. A title can tell what a study found, and whoever designs a test from this page has to stay free of that. The numbers identify each publication.
 
-**Marital status.** This page gives little on it: source 3, whose ages and follow-up years nobody has checked, and the note on 2023 in section 7. Three leads, all unchecked: NCHS's report on deaths of adults aged 25 and over by marital status, for 2010 to 2017; the yearly death reports before 2023; and the public file of the National Longitudinal Mortality Study, which holds demographic facts and income together.
+**Marital status.** This page gives little on it: source 3, whose ages and follow-up years we have not checked, and the note on 2023 in section 7. Three leads, all unchecked: NCHS's report on deaths of adults aged 25 and over by marital status, for 2010 to 2017; the yearly death reports before 2023; and the public file of the National Longitudinal Mortality Study, which holds demographic facts and income together.
 
 ## 2. Education
 

@@ -528,7 +528,7 @@ fixes it before any registration.
 
 | Gate | OACT and PWBM (primary) | CBO (second) | DYNASIM (one of several) | SSA, NCHS, Census and other | Access |
 |---|---|---|---|---|---|
-| SM2 calibration, SM3 gate | OACT Actuarial Study No. 124, *Mortality by Career-Average Earnings Level* (Bosley, Morris and Glenn, April 2018, `ssa.gov/OACT/NOTES/pdf_studies/study124.pdf`), and the update OACT presented on 14 January 2025 (S0.1 settles its study number); OACT's TR 2026 single-age q in the repository as the baseline. PWBM: its mortality documentation, located at S0.2 because PWBM's site is closed until then | Cristia (2007), CBO Working Paper 2007-11, *The Empirical Relationship Between Lifetime Earnings and Mortality*; CBO, *Growing Disparities in Life Expectancy* (2008, publication 41681); CBO's 2014 presentation on differential mortality (49659) | The DYNASIM3 primer's description of its mortality process, as a definition only. DYNASIM results by education or lifetime earnings are restricted for the NASI comparisons' builders | NCHS, *United States Life Tables, 2022* (NVSR 74(2)), by Hispanic origin, race and sex; NCHS "Deaths: Final Data" education tables (S0.1 confirms the ages they cover); NCHS public-use linked mortality files for the NHIS; the PSID death file through `data/deaths.py` (SM3 only) | Public downloads; the PSID only inside SM3's authorized step; restricted-use linked files excluded unless S0.1 shows the public files cannot identify the gradient |
+| SM2 calibration, SM3 gate | OACT Actuarial Study No. 124, *Mortality by Career-Average Earnings Level* (Bosley, Morris and Glenn, April 2018, `ssa.gov/OACT/NOTES/pdf_studies/study124.pdf`), and the update OACT presented on 14 January 2025 (S0.1 settles its study number); OACT's TR 2026 single-age q in the repository as the baseline. PWBM: its mortality documentation, located at S0.2 because PWBM's site is closed until then | Cristia (2007), CBO Working Paper 2007-11, *The Empirical Relationship Between Lifetime Earnings and Mortality*; CBO, Economic and Budget Issue Brief, publication 41681 (2008); CBO's 2014 presentation (publication 49659) | The DYNASIM3 primer's description of its mortality process, as a definition only. DYNASIM results by education or lifetime earnings are restricted for the NASI comparisons' builders | NCHS, *United States Life Tables, 2022* (NVSR 74(2)), by Hispanic origin, race and sex; NCHS "Deaths: Final Data" education tables (S0.1 confirms the ages they cover); NCHS public-use linked mortality files for the NHIS; the PSID death file through `data/deaths.py` (SM3 only) | Public downloads; the PSID only inside SM3's authorized step; restricted-use linked files excluded unless S0.1 shows the public files cannot identify the gradient |
 | SM4 comparison | OACT's lifetime-benefit or internal-rate-of-return work by earnings level, located at S0.1; PWBM's lifetime measures, located at S0.2 | CBO's lifetime-benefit analyses by earnings, located at S0.1 | Urban's lifetime-benefit results by group, through a validation lane only | — | As above |
 | ED2 gate | S0.1 records whether OACT or PWBM publishes attainment projections. If neither does, Census is primary and the design says so | — | The DYNASIM3 primer's description of its education process, as a definition only | Census, *Educational Attainment in the United States* CPS detailed tables (Tables 1–3) and the CPS historical time series (Tables A-1, A-2); ACS attainment tables | Public |
 | GR1–GR4 | OACT's and PWBM's distributional tables, where they exist, as labels only | CBO's distributional tables, as labels only | Urban's published DYNASIM output and the four tests' reports, as labels-only extracts cleared by a validation lane | MINT8's labels and Table User Guide (already committed); the cleared exercise-2 and exercise-4 definitions extracts | Labels only; values never enter a builder's context |
@@ -551,10 +551,13 @@ fixes it before any registration.
   step.
 - Every published PSID cell carries its unweighted count. If any row for a
   characteristic rests on fewer than 100 people in the unweighted sample,
-  every row for that characteristic is suppressed. In a column that shows
-  a share of people, the share and its count are suppressed if the
-  unweighted number behind the share is 1 to 9. A share of zero may stand
-  if its rows may. Both limits are SSA's disclosure minimum
+  every row for that characteristic is suppressed. In a column that shows a
+  share of people, the share and its count are suppressed if the unweighted
+  number behind the share is 1 to 9. A share may be published when that
+  unweighted number is zero and its rows qualify. The test comes before
+  weighting and rounding, even when the displayed share is zero. A count of
+  1 to 9 people is suppressed as well where no share stands beside it. Both
+  limits are SSA's disclosure minimum
   (`docs/design/mortality_group_sources.md`, section 6), which the post hoc
   group design already flags. Further cells are suppressed wherever
   subtraction could give back a suppressed one, also across two tables or
