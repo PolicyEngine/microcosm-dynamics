@@ -316,6 +316,19 @@ def test_pay_in_the_year_of_a_death():
     assert (row["labor"], row["labor_note"]) == (0, "no_pay_in_year_of_death")
 
 
+@pytest.mark.parametrize("rules", [(), RULES])
+def test_a_table_without_rows(rules):
+    result = covered_rows(pay_of(), SIX, rules, invented=True)
+    check_rows("pay_years", result.pay_years)
+    assert len(result.pay_years) == len(result.counts) == 0
+    empty = Careers(result.pay_years, SIX)
+    refused("YEAR_NOT_THERE", empty.career, ADA, 2026)
+    refused("YEAR_NOT_THERE", payroll_people, result.pay_years, SIX, 2026)
+    records = table("records", [record(1, 2024, 21_800)])
+    fitted = fit_careers(pay_of(), records, BORN_1962, FLAT_LAW)
+    assert list(fitted.fits["reason"]) == ["pay_unknown"]
+
+
 def test_no_row_for_a_death_outside_the_table():
     """The table's years stay, and a death abroad has no year here."""
     pay = (paid(ADA, 2025, 1.0), paid(DOT, 2025, 1.0))

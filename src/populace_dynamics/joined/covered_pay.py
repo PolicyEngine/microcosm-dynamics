@@ -305,7 +305,10 @@ def _checked_rows(
             )
         needed = unknown | _known(origin.isin(["filled"]))
         note = table[f"{account}_note"]
-        blank = [not isinstance(n, str) or not n.strip() for n in note]
+        blank = np.array(
+            [not isinstance(n, str) or not n.strip() for n in note],
+            dtype=bool,
+        )
         no_note[f"NOTE_MISSING ({account})"] = needed & blank
     _refuse(
         {
