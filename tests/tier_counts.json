@@ -326,6 +326,7 @@
     "tests/test_firms_targets.py": {"artifact": 34},
     "tests/test_first_estimates_publication.py": {"artifact": 27},
     "tests/test_first_estimates_runner.py": {"artifact": 6},
+    "tests/test_fit_gate_h1_fill_refit.py": {"unit": 245},
     "tests/test_forecast_ledger.py": {"unit": 5},
     "tests/test_forward_earnings_history.py": {"unit": 37},
     "tests/test_gate1_qrf_baseline.py": {"integration_psid": 10},
