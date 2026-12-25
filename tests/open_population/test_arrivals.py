@@ -19,7 +19,6 @@ from populace_dynamics.cola_track_a.adapters import (
     adopt_marital_state,
     widowhood_marital_step,
 )
-from populace_dynamics.engine.accounting import PopulationEventKind
 from populace_dynamics.engine.loop import PeriodModules
 from populace_dynamics.engine.steps import advance_age
 from populace_dynamics.open_population.errors import OpenPopulationError
