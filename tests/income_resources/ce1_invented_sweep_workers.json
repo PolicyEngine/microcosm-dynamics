@@ -257,6 +257,26 @@
    "government_level"
   ],
   [
+   "included_and_excluded_service_1968",
+   "more_than_one_half_excluded",
+   "assignment"
+  ],
+  [
+   "included_and_excluded_service_1968",
+   "more_than_one_half_excluded",
+   "month_or_exposure"
+  ],
+  [
+   "included_and_excluded_service_1968",
+   "one_half_or_more_included",
+   "assignment"
+  ],
+  [
+   "included_and_excluded_service_1968",
+   "one_half_or_more_included",
+   "month_or_exposure"
+  ],
+  [
    "newspaper_service_1968",
    "fixed_price_vendor_adult",
    "employee_self_or_mixed"
@@ -17956,6 +17976,94 @@
     "clergy_or_religious_exemption": "no 1402(e) exemption in effect and no applicable poverty vow",
     "retirement_payment": "no pension or retirement allowance received",
     "clergy_remuneration": "salary for current ministerial services"
+   },
+   "expected": "covered",
+   "decides": "residual"
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: a 19-year-old paid every two weeks in 1990 by her father, who spends 6 of 10 workdays in his store and 4 on domestic work in his private home, which 410(a)(3)(B) excludes. 410(b): all 10 days are employment.",
+   "facts": {
+    "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee",
+    "assignment": "mixed service for one employer: the services performed during one-half or more of the pay period constitute employment, and the rest do not"
+   },
+   "expected": "covered",
+   "decides": "one_half_or_more_included"
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: a 1972 worker paid weekly by one employer, with exactly half of the week in employment and half in excluded service. 'one-half or more' includes one-half.",
+   "facts": {
+    "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee",
+    "assignment": "mixed service for one employer: the services performed during one-half or more of the pay period constitute employment, and the rest do not"
+   },
+   "expected": "covered",
+   "decides": "one_half_or_more_included"
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: a 2005 worker paid every two weeks by one employer, with 7 of 10 workdays in excluded service. More than one-half: none of the period's service is employment.",
+   "facts": {
+    "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee",
+    "assignment": "mixed service for one employer: the services performed during more than one-half of the pay period do not constitute employment, and the rest do"
+   },
+   "expected": "noncovered",
+   "decides": "more_than_one_half_excluded"
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: a 1985 worker whose employer pays every two weeks and who spends part of the period in railroad service under 26 U.S.C. 3231 and most of it in other employment. 410(b) does not apply; 410(a)(9) excludes the railroad part alone.",
+   "facts": {
+    "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee",
+    "assignment": "mixed service for one employer: the services performed during one-half or more of the pay period constitute employment, and the rest do not",
+    "railroad_covered_service": "some of the service in the pay period for the same employer is service as an employee or employee representative as defined in 26 U.S.C. 3231"
+   },
+   "expected": "deferred",
+   "decides": "railroad_service_in_pay_period",
+   "defers_to": [
+    "railroad_service"
+   ]
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: the same 1985 employer's worker with most of the period in railroad service: the rest is not pulled out of employment.",
+   "facts": {
+    "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee",
+    "assignment": "mixed service for one employer: the services performed during more than one-half of the pay period do not constitute employment, and the rest do",
+    "railroad_covered_service": "some of the service in the pay period for the same employer is service as an employee or employee representative as defined in 26 U.S.C. 3231"
+   },
+   "expected": "deferred",
+   "decides": "railroad_service_in_pay_period",
+   "defers_to": [
+    "railroad_service"
+   ]
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: JUST MISSES one_half_or_more_included on month_or_exposure: a 1998 caretaker paid every quarter, with two-thirds of the quarter in employment. A quarter is longer than 31 days, so it is no pay period.",
+   "facts": {
+    "month_or_exposure": "the employer ordinarily pays once a quarter",
+    "assignment": "mixed service for one employer: the services performed during one-half or more of the pay period constitute employment, and the rest do not"
+   },
+   "expected": "covered",
+   "decides": "residual"
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: JUST MISSES more_than_one_half_excluded on month_or_exposure: a 1998 caretaker paid every quarter, with two-thirds of the quarter in excluded service. The employment part stays employment.",
+   "facts": {
+    "month_or_exposure": "the employer ordinarily pays once a quarter",
+    "assignment": "mixed service for one employer: the services performed during more than one-half of the pay period do not constitute employment, and the rest do"
+   },
+   "expected": "covered",
+   "decides": "residual"
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: JUST MISSES both mixed cases on assignment: a 2015 clerk paid monthly whose services are all of one kind. 410(b) changes nothing; the other families decide.",
+   "facts": {
+    "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee",
+    "assignment": "all the services are of one kind"
    },
    "expected": "covered",
    "decides": "residual"
