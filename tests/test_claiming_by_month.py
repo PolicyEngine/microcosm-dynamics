@@ -26,6 +26,7 @@ from populace_dynamics.engine.loop import (
 )
 from populace_dynamics.engine.steps import ClaimingSchedule, advance_age
 from populace_dynamics.ss.benefits import early_reduction
+from populace_dynamics.ss.params import SSAParameters
 
 EVEN = dict.fromkeys((62, 63, 64, 65, 67, 68, 69), m.EVEN_12) | {66: m.EVEN_11}
 SEED = 20261224
@@ -167,9 +168,19 @@ def test_case_4_the_pile_stands_at_the_own_full_retirement_age(months):
     assert (at_fra["claim_age_months"] == 804).all()
     assert (at_fra["claim_age"] == 67).all()
     assert not at_fra["claimed"].any() and at_fra["claim_year"].isna().all()
-    rates = ((5 / 900, 5 / 1200), 36)
-    assert early_reduction(1.0, 804 - 804, *rates) == 1
-    assert early_reduction(1.0, 804 - 792, *rates) == pytest.approx(0.9333, 1e-3)
+    law = SSAParameters(
+        nawi={},
+        wage_base={},
+        pia_factors=(0.9, 0.32, 0.15),
+        fra_months_by_birth_year=[(1960, 804)],
+        early_monthly_rates=(5 / 900, 5 / 1200),
+        early_first_bracket_months=36,
+        pe_us_revision="INVENTED",
+    )
+    # The old step paid them for a claim at 66 and 0 months.
+    assert 1 - early_reduction(804 - 792, law) == pytest.approx(0.9333, 1e-4)
+    assert (early := 804 - at_fra["claim_age_months"]).eq(0).all()
+    assert 1 - early_reduction(int(early.max()), law) == 1
     in_2026 = step(at_fra.assign(year=2026, age=66), 2026, months)
     assert not in_2026["claimed"].any()
     in_2027 = step(in_2026.assign(year=2027, age=67), 2027, months)
@@ -253,9 +264,7 @@ def test_case_7_each_year_of_age_takes_the_row_in_which_it_begins():
     half, eighth = Fraction(1, 2), Fraction(1, 8)
     assert by_age(plan(last_row=2026)) == [half, 3 * eighth, eighth]
     assert by_age(plan(last_row=2025)) == [half, half / 2, half / 2]
-    out = step(
-        people(born, 2025, N), 2025, invented_rows(), last_row=2026
-    )
+    out = step(people(born, 2025, N), 2025, invented_rows(), last_row=2026)
     assert close((out["claim_age"] == 63).sum(), N, 0.375)
 
 
@@ -271,7 +280,7 @@ def test_case_8_births_and_arrivals_do_not_stop_the_run(months):
                 entry_kind="maternal_birth",
             ),
             people(date(1963, 3, 3), 2026, first_id=3).assign(
-                claimed=unknown, entry_kind="scheduled_immigrant"
+                claimed=unknown, entry_kind="immigrant_cohort"
             ),
         ],
         ignore_index=True,
@@ -399,7 +408,7 @@ def test_conversions_pass_without_a_draw(months):
         di_entitled=[True, False, False, False],
         di_converted=[False, True, True, False],
         di_conversion_year=pd.array([pd.NA, 2025, 2025, 2024], "Int64"),
-        entry_kind=[pd.NA, pd.NA, "scheduled_immigrant", pd.NA],
+        entry_kind=[pd.NA, pd.NA, "immigrant_cohort", pd.NA],
         claimed=pd.array([pd.NA, False, pd.NA, False], "boolean"),
     )
     out = step(frame, 2025, months)
@@ -434,7 +443,7 @@ def test_a_plan_that_disability_overtook_is_drawn_again(months):
 
 def test_the_step_works_behind_the_entrant_adapter(months):
     frame = people(date(1961, 6, 15), 2025, 3).assign(
-        entry_kind=[pd.NA, "scheduled_immigrant", pd.NA]
+        entry_kind=[pd.NA, "immigrant_cohort", pd.NA]
     )
     adapter = EntrantClaimingAdapter(
         partial(
@@ -535,6 +544,8 @@ def test_a_restart_brings_no_wave_of_claims(months):
     ids = np.arange(1, n + 1, dtype=np.int64)
     born = 1947 + ids % 18
     dates = c.draw_birth_dates(ids, born, seed=5)
+    # Births on 1 January 1947 turned 62 in 2008, which has no quiet row.
+    dates["birth_day"] = dates["birth_day"].clip(lower=2)
     opening = pd.DataFrame(
         {
             "person_id": ids,
