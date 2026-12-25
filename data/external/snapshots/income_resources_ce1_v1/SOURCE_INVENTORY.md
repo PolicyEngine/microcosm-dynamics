@@ -480,3 +480,26 @@ Three OCR derivatives that the round-1 retention check removed are restored, bec
 | ce1r7_lii_26_1401.html | https://www.law.cornell.edu/uscode/text/26/1401 | 2026-11-03T09:45:43Z | 149436 | `7f2b07efa4302158aadf98a4d572d4921e8bffa07e36c22e898418892fccd46f` |
 | ce1r7_lii_42_433.html | https://www.law.cornell.edu/uscode/text/42/433 | 2026-11-03T09:47:19Z | 48313 | `0d7b65ddc63aa71455f335fae9bbae1ec6803ad8e141b8d1fb540a4ac9ba8e68` |
 | ce1r7_usc1994_10_2360.html | https://www.govinfo.gov/content/pkg/USCODE-1994-title10/html/USCODE-1994-title10-subtitleA-partIV-chap139-sec2360.htm | 2026-11-03T10:41:14Z | 2929 | `c4ba5b5c30f88ef6845de468a77af72578d6a08feccf558569e4e8f8121844b0` |
+
+## Source records on nonprofit employers
+
+`sources_nonprofit_law.json` and `capture_manifest_nonprofit_law.txt` record the acts and Treasury rules that the nonprofit and fishing rows cite; `source_inventory.json` repeats them. The files of the Statutes at Large hold text alone, cut to the provisions cited.
+
+| Capture | URL | Retrieval UTC | Bytes | SHA-256 |
+|---|---|---|---:|---|
+| govinfo_statute64_pl81_734_section_104a.txt | https://www.govinfo.gov/content/pkg/STATUTE-64/pdf/STATUTE-64-Pg477.pdf | 2026-12-24T23:24:42Z | 3478 | `fa7d5e0d427fc924871a660b0a83bac2fb8f3775a9cfa37b7025a057ed9ee61e` |
+| govinfo_statute72_pl85_840_sections_312_405.txt | https://www.govinfo.gov/content/pkg/STATUTE-72/pdf/STATUTE-72-Pg1013-2.pdf | 2026-12-24T23:24:42Z | 6383 | `1417640416609ba7c73dd8fba8bd69bf30de459454c162255cc4105b1693ad74` |
+| govinfo_statute74_pl86_778_section_105b.txt | https://www.govinfo.gov/content/pkg/STATUTE-74/pdf/STATUTE-74-Pg924.pdf | 2026-12-24T23:01:36Z | 5589 | `4d5ff54e034f47b104056d0718d6e4522b0e25e25c90d87abddabe3b961cd84c` |
+| govinfo_statute79_pl89_97_section_316.txt | https://www.govinfo.gov/content/pkg/STATUTE-79/pdf/STATUTE-79-Pg286.pdf | 2026-12-24T23:22:38Z | 8094 | `194e653855e323d503e5508c61726e6943a425507c374fee27c5f3e7a3cfa994` |
+| govinfo_statute90_pl94_563.txt | https://www.govinfo.gov/content/pkg/STATUTE-90/pdf/STATUTE-90-Pg2655.pdf | 2026-12-24T23:24:41Z | 14818 | `959ed146d6840a60cfa3671d888ef39d0bf2fef382e4d82444049261cd3dba27` |
+| govinfo_statute91_pl95_216_section_312.txt | https://www.govinfo.gov/content/pkg/STATUTE-91/pdf/STATUTE-91-Pg1509.pdf | 2026-12-24T23:05:13Z | 11813 | `b82f2549fd5549ee823cdc79116263a78dcce861cb2afd74bfcf59ac9d39d520` |
+| govinfo_statute90_pl94_455_section_1207.txt | https://www.govinfo.gov/content/pkg/STATUTE-90/pdf/STATUTE-90-Pg1520.pdf | 2026-12-24T23:19:01Z | 5415 | `1d5e6d4b0f3577b238d508315da13ba1c697b87fb118360fa02f549b1da2413d` |
+| govinfo_statute92_pl95_600_section_701z.txt | https://www.govinfo.gov/content/pkg/STATUTE-92/pdf/STATUTE-92-Pg2763.pdf | 2026-12-24T23:23:48Z | 564 | `ac08e2e5a5be5454bc285bb55c3da1b416b987a1e8899ec5ee748deb171f2cbb` |
+| govinfo_cfr1998_26_31_3121k_1.xml | https://www.govinfo.gov/content/pkg/CFR-1998-title26-vol14/xml/CFR-1998-title26-vol14-sec31-3121k-1.xml | 2026-12-24T23:26:26Z | 26105 | `3e0be715b87896eb5414b0b442822766baeef815df5a551d73c5be9b606bb5b6` |
+| govinfo_cfr1998_26_31_3121k_3.xml | https://www.govinfo.gov/content/pkg/CFR-1998-title26-vol14/xml/CFR-1998-title26-vol14-sec31-3121k-3.xml | 2026-12-24T23:41:01Z | 21061 | `ffecc3eb40ee00aa4c7f127f4e5959dfbd2021774082a0ec888f023c980f71e7` |
+| govinfo_cfr1998_26_31_3121k_4.xml | https://www.govinfo.gov/content/pkg/CFR-1998-title26-vol14/xml/CFR-1998-title26-vol14-sec31-3121k-4.xml | 2026-12-24T23:41:03Z | 24695 | `f627c2b8eaab629dc94d2253b9981ed12302d773420767a52bf3b572ada9948c` |
+| govinfo_cfr2025_26_31_3121b10_1.xml | https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol17/xml/CFR-2025-title26-vol17-sec31-3121b10-1.xml | 2026-12-24T23:25:59Z | 5856 | `b24d1eb3609df2fb460b427d7182bb4bca4a93e954e302826cac96568d63fadc` |
+| govinfo_cfr1998_20_404_1025.xml | https://www.govinfo.gov/content/pkg/CFR-1998-title20-vol2/xml/CFR-1998-title20-vol2-sec404-1025.xml | 2026-12-24T23:41:05Z | 2143 | `a101ee989220b478783af07275b7904bf8c26cdb0fa083ec8cdacf9ec485b69c` |
+| govinfo_cfr1998_20_404_1058.xml | https://www.govinfo.gov/content/pkg/CFR-1998-title20-vol2/xml/CFR-1998-title20-vol2-sec404-1058.xml | 2026-12-24T23:41:10Z | 8868 | `b68b4a0c9f72b12130a259e7505afde1fe54b74099956204fd939f2b367726a2` |
+| uscode_2024_26_521.html | https://www.govinfo.gov/content/pkg/USCODE-2024-title26/html/USCODE-2024-title26-subtitleA-chap1-subchapF-partIV-sec521.htm | 2026-12-24T22:55:52Z | 7658 | `b5f4c60d9266716a591cba6d8c1827a0be1b126e686056b71f813dcd2400398d` |
+| uscode_2024_26_7852.html | https://www.govinfo.gov/content/pkg/USCODE-2024-title26/html/USCODE-2024-title26-subtitleF-chap80-subchapB-sec7852.htm | 2026-12-24T23:26:10Z | 8092 | `eff0f4e2a8898badc2aa9588ee7171b3eef391a157a26857a29400f042a405c5` |

@@ -2481,7 +2481,7 @@ def test_condition_parameters_on_case_rows_name_their_cases():
     # more (communist 1968, casual 1978 and domestic 1994), and the
     # condition-word ties three more; the review r6 fix ties casual 1968's
     # payment-date threshold, and its widened word guard five more rows.
-    assert len(tied) == 106
+    assert len(tied) == 107
     assert all(row["open_reason"] is None for row in tied)
     # H-C: the 2018 tribal row's scope parameter names the case that reads
     # federal recognition.
@@ -5511,8 +5511,8 @@ def test_every_case_and_residual_decides_a_swept_worker():
         if gap := want - decided.get(row["rule_id"], set()):
             missing[row["rule_id"]] = sorted(gap)
     assert missing == {}
-    assert len(rows) == 119
-    assert sum(len(row["cases"]) for row in rows) == 364
+    assert len(rows) == 120
+    assert sum(len(row["cases"]) for row in rows) == 367
     deferred = [
         w for w in INVENTED_SWEEP_WORKERS if w["expected"] == "deferred"
     ]
