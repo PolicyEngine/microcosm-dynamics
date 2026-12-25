@@ -166,6 +166,76 @@ def test_later_changes_to_the_sources_and_amounts_reach_nothing(trustees):
     assert result.basis == {2028: "a source"}
 
 
+# --- A table made by hand ------------------------------------------------
+
+
+def _table(amounts, later=None):
+    if later is None:
+        later = {year: a for year, a in amounts.items() if year > 2027}
+    path = _path({1976: "9226.48"})
+    return QuarterAmounts(path, amounts, later, {}, ())
+
+
+@pytest.mark.parametrize(
+    "amount",
+    [-2040, 0, 2041, 2045, 2040.0, Fraction(2040), "2040", True, None],
+)
+@pytest.mark.parametrize("year", [1978, 2028])
+def test_an_amount_is_a_positive_multiple_of_ten(year, amount):
+    with pytest.raises(ValueError, match=f"the amount of {year}.*of ten"):
+        _table({year: amount})
+
+
+@pytest.mark.parametrize(
+    ("amounts", "year"),
+    [
+        ({2027: 1970, 2028: 1960}, 2028),
+        ({2030: 2030, 2029: 2040, 2028: 2040}, 2030),
+        ({1978: 250, 1979: 240, 1980: 290}, 1979),
+        ({2028: 2040, 2031: 2030}, 2031),
+    ],
+)
+def test_no_amount_falls(amounts, year):
+    with pytest.raises(ValueError, match=f"the amount of {year}.*below"):
+        _table(amounts)
+
+
+@pytest.mark.parametrize(
+    ("later", "years"),
+    [
+        ({2028: 2050, 2029: 2120}, r"\[2028\]"),
+        ({2028: 2040}, r"\[2029\]"),
+        ({2028: 2040, 2029: 2120, 2030: 2210}, r"\[2030\]"),
+        ({2027: 1970, 2028: 2040, 2029: 2120}, r"\[2027\]"),
+        ({}, r"\[2028, 2029\]"),
+    ],
+)
+def test_later_amounts_are_those_of_the_table(later, years):
+    amounts = {2027: 1970, 2028: 2040, 2029: 2120}
+    with pytest.raises(ValueError, match=f"later_amounts.*{years}"):
+        _table(amounts, later)
+    assert _table(amounts).later_amounts == {2028: 2040, 2029: 2120}
+
+
+def test_a_table_keeps_the_amounts_that_it_checked():
+    # Pairs can be read only once.
+    pairs = zip((2029, 2027, 2028), (2120, 1970, 2040), strict=True)
+    table = _table(pairs, {2029: 2120, 2028: 2040})
+    assert list(table.amounts.items()) == [
+        (2027, 1970),
+        (2028, 2040),
+        (2029, 2120),
+    ]
+    assert list(table.later_amounts.items()) == [(2028, 2040), (2029, 2120)]
+    assert quarters_credited(table, 2028, 4080) == 2
+
+
+def test_the_years_of_a_table_are_whole():
+    for year in ("2028", 2028.0, True):
+        with pytest.raises(TypeError):
+            _table({year: 2040}, {})
+
+
 # --- Reading a wage ------------------------------------------------------
 
 
@@ -183,6 +253,20 @@ def test_every_wage_type_reads_as_the_same_dollars(wage):
     read = _path({1976: wage}).wages[1976]
     assert read == Fraction(922648, 100)
     assert type(read) is Fraction
+
+
+def test_an_exact_wage_is_not_rounded(trustees):
+    # As a float this is 92,449.3296, whose product is 2,505, a tie.
+    text = "92449.3295999999999999"
+    assert float(text) == 92449.3296
+    for wage, amount in (
+        (text, 2500),
+        (Decimal(text), 2500),
+        ("92449.3296", 2510),
+    ):
+        path = _with(trustees, y2026="92264.80", y2027=wage)
+        result = project_quarter_amounts(path, 2029)
+        assert dict(result.later_amounts) == {2028: 2500, 2029: amount}
 
 
 def test_whole_dollar_wage():
@@ -412,6 +496,9 @@ def test_pay_input_errors(trustees):
         (2039.99, 0),
         (2040, 1),
         ("8159.99", 3),
+        # As a float this is 2,040.
+        ("2039.99999999999999", 0),
+        (Decimal("2039.99999999999999"), 0),
         # As a float this is 8,160.
         (8160 - Fraction(1, 10**20), 3),
         (np.float64(8160), 4),

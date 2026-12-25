@@ -51,6 +51,8 @@ _BASE_YEAR = 1976
 _BASE_WAGE = Fraction("9226.48")
 _FIRST_YEAR = min(QC_AMOUNTS)
 _LAST_PUBLISHED_YEAR = max(QC_AMOUNTS)
+#: 413(d)(2) rounds each year's amount to a multiple of ten dollars.
+_AMOUNT_STEP = 10
 
 Dollars = int | float | str | Decimal | Fraction
 
@@ -178,6 +180,10 @@ class QuarterAmounts:
     through 2027 and then names the source of the wage two years earlier,
     also where last year's amount is kept. ``gaps`` is empty, or holds
     ``(2027, published amount, amount from the path)``.
+
+    A table made by hand has to keep 413(d)(2)'s form too: positive whole
+    multiples of ten dollars that never fall, and the same amounts in
+    ``later_amounts``. Whether they follow from ``path`` isn't checked.
     """
 
     path: WagePath
@@ -187,10 +193,52 @@ class QuarterAmounts:
     gaps: tuple[tuple[int, int, int], ...]
 
     def __post_init__(self) -> None:
-        for name in ("amounts", "later_amounts", "basis"):
-            object.__setattr__(
-                self, name, MappingProxyType(dict(getattr(self, name)))
+        table = dict(self.amounts)
+        amounts: dict[int, int] = {}
+        before = 0
+        for year in sorted(_year(year, "amount year") for year in table):
+            amount = table[year]
+            if (
+                isinstance(amount, bool)
+                or not isinstance(amount, int)
+                or amount <= 0
+                or amount % _AMOUNT_STEP
+            ):
+                raise ValueError(
+                    f"the amount of {year} must be an int, a positive "
+                    f"multiple of ten dollars, not {amount!r}"
+                )
+            if amount < before:
+                raise ValueError(
+                    f"the amount of {year}, {amount}, is below the earlier "
+                    f"{before}; 413(d)(2) lets none fall"
+                )
+            amounts[year] = before = amount
+        later = {
+            year: amount
+            for year, amount in amounts.items()
+            if year > _LAST_PUBLISHED_YEAR
+        }
+        given = {
+            _year(year, "later amount year"): amount
+            for year, amount in dict(self.later_amounts).items()
+        }
+        if given != later:
+            differ = sorted(
+                year
+                for year in {*given, *later}
+                if given.get(year) != later.get(year)
             )
+            raise ValueError(
+                f"later_amounts must hold the amounts after "
+                f"{_LAST_PUBLISHED_YEAR}; it differs in {differ}"
+            )
+        for name, values in (
+            ("amounts", amounts),
+            ("later_amounts", later),
+            ("basis", dict(self.basis)),
+        ):
+            object.__setattr__(self, name, MappingProxyType(values))
         object.__setattr__(self, "gaps", tuple(self.gaps))
 
 
