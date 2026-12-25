@@ -298,6 +298,23 @@ def test_one_change_in_2024(code, person, cells):
     assert code in message
 
 
+def test_a_plan_for_december_and_one_for_january():
+    # Each reaches 62: on 1 December 2024, 1 January 2025, 31 December 2024.
+    for born, year, claimed in (
+        ((1962, 12, 2), 2024, True),
+        ((1963, 1, 2), 2025, False),
+        ((1963, 1, 1), 2024, True),
+    ):
+        cells = dict(
+            zip(("birth_year", "birth_month", "birth_day"), born, strict=True)
+        )
+        cells |= {"age": 2024 - born[0], "claim_age_months": 744}
+        roster = changed(village(), 4, **cells, claim_year=year)
+        check(changed(roster, 4, claimed=claimed))
+        wrong = changed(roster, 4, claimed=not claimed)
+        refused("CLAIMED_DISAGREES", check, wrong)
+
+
 def test_a_link_in_one_direction_only():
     roster = changed(village(), 1, spouse_person_id=3)
     roster = changed(
@@ -393,6 +410,31 @@ WIDOWED_3 = {"marital_status": "widowed", "no_link_reason": None}
 def test_one_change_in_the_step(code, person, cells, events):
     after = changed(village_2025(), person, **cells)
     refused(code, check_step, village(), after, happened(*events))
+
+
+@pytest.mark.parametrize(
+    ("name", "cell"),
+    [
+        ("birth_year", 1951),
+        ("birth_month", 11),
+        ("birth_day", 3),
+        ("birth_date_drawn", True),
+        ("sex", "female"),
+        ("weight", 750.01),
+        ("entry_kind", "immigrant_cohort"),
+        ("source_person_id", "80"),
+        ("parent_person_id", 1),
+        ("second_parent_person_id", 1),
+    ],
+)
+def test_what_stays_the_same_for_life(name, cell):
+    after = changed(village_2025(), 8, **{name: cell})
+    message = refused(
+        "FIXED_FACT_CHANGED",
+        *(check_step, village(), after),
+        happened(BIRTH, DEATH),
+    )
+    assert message.endswith("FIXED_FACT_CHANGED in 1 row(s)")
 
 
 def test_a_partner_without_a_row_dies():
