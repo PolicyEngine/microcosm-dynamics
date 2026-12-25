@@ -547,6 +547,29 @@ def test_a_report_without_its_years_is_refused(steady):
         assert year in detail
 
 
+@pytest.mark.parametrize("given", [None, float("nan"), float("inf")])
+def test_an_unknown_figure_of_a_report_is_no_figure(steady, given):
+    """The notice's own figure would cover it, and nobody would see it."""
+
+    class _Unknown(_MadeUp):
+        def cola_rates(self, first, last):
+            held = super().cola_rates(first, last)
+            return COLASeries({**held, 2026: given}, {})
+
+    for unknown, year in (
+        (replace(steady, wages={**steady.wages, 2025: given}), "2025"),
+        (_Unknown(steady.wages, steady.percent, steady.growth), "2026"),
+    ):
+        detail = _refused("REPORT_LACKS_YEAR", announced_baseline, unknown)
+        assert year in detail
+
+
+def test_a_wage_index_of_nothing_is_refused(steady):
+    for wage in (0.0, -1.0):
+        report = replace(steady, wages={**steady.wages, 2025: wage})
+        _refused("REPORT_LACKS_YEAR", announced_baseline, report)
+
+
 @pytest.mark.parametrize("missing", [1984, 2050, LAST])
 @pytest.mark.parametrize("given", ["absent", float("nan"), None, -100.0])
 def test_a_year_without_price_growth_is_refused(steady, missing, given):

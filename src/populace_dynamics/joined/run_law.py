@@ -213,13 +213,16 @@ def announced_baseline(report: Any) -> _AnnouncedBaseline:
     ``vintage``, ``awi``, ``cola_rates``, ``cpiw_growth``, ``ssa_parameters``
     and ``value_sources``, and nothing else.
     """
+    # An unknown figure counts as none, though the notice would cover it.
     for what, series, first, year in (
         ("wage index", report.awi, _WAGE_YEAR, _WAGE_YEAR),
         ("increase", report.cola_rates, _FIRST_ASKED, _INCREASE_YEAR),
     ):
         try:
-            series(first, year)[year]
-        except LookupError as error:
+            figure = exact_number(series(first, year)[year], what)
+            if year == _WAGE_YEAR and figure <= 0:
+                raise ValueError("a wage index is above 0")
+        except (LookupError, ValueError) as error:
             raise JoinedRunError(
                 "REPORT_LACKS_YEAR", f"{report.name} has no {what} for {year}"
             ) from error
