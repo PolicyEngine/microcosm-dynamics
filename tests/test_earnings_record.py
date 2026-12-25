@@ -176,6 +176,15 @@ def test_pay_of_unknown_type_could_lift_church_pay_over_100_dollars():
     assert after_maximum(record.most) == Fraction("106.175")
 
 
+def test_one_unresolved_cent_is_a_gain_and_one_cent_less_a_loss():
+    for cents, most in ((1, 1), (0, 0), (-1, 0)):
+        part = PayPart("a", "unknown", cents, *["unresolved"] * 2, "INVENTED")
+        pay = PayYear("INVENTED", 2020, 1, (part,), False)
+        record = earnings_record(pay, PARAMETERS)
+        assert record.least.oasdi_person_taxable_payroll == 0
+        assert record.most.oasdi_person_taxable_payroll == most
+
+
 def test_case_4_the_yearly_maximum_applies_to_payroll_only():
     record = record_of(
         ("wage", 105_000, "covered_wage", "counts"),
@@ -295,9 +304,11 @@ def test_a_share_of_weights_that_add_up_to_0_has_no_value():
     assert result.share(2021, "refused") == Share(Fraction(1, 4), None)
     # Somebody of weight 0 in a group that has weight: a true 0.
     assert result.share(2021, "unresolved") == Share(Fraction(0), None)
-    for year, label in ((2022, "complete"), (2021, "nonsense")):
-        with pytest.raises(ValueError, match="no count"):
-            result.share(year, label)
+    with pytest.raises(ValueError, match="no count"):
+        result.share(2022, "complete")
+    for label in ("nonsense", None, ["complete"]):
+        with pytest.raises(ValueError, match="label"):
+            result.share(2021, label)
 
 
 def test_records_and_counts_come_by_year_and_person():
@@ -400,6 +411,7 @@ UNKNOWN = {
     [
         ({"part_id": ""}, "part_id"),
         ({"part_id": 7}, "part_id"),
+        ({"part_id": " \t"}, "part_id must be a nonempty"),
         ({"kind": "tips"}, "kind"),
         ({"coverage": "covered"}, "coverage"),
         ({"earnings_test": "maybe"}, "earnings_test"),
@@ -434,6 +446,8 @@ UNKNOWN = {
         ({"coverage": "noncovered", "earnings_test": "unresolved"}, "reason"),
         ({"earnings_test": "excluded"}, "reason"),
         ({"earnings_test": "excluded", "reason": ""}, "reason"),
+        ({"earnings_test": "excluded", "reason": " "}, "reason must be"),
+        ({"amount_cents": None, "reason": "\t"}, "reason must be"),
         ({"reason": 7}, "reason"),
     ],
 )
@@ -449,6 +463,9 @@ def test_a_part_that_makes_no_sense_raises(changes, message):
     [
         ({"person_id": ""}, "person_id"),
         ({"person_id": 7}, "person_id"),
+        ({"person_id": " "}, "person_id must be a nonempty"),
+        ({"year": True}, "year"),
+        ({"year": np.int64(2020)}, "year"),
         ({"year": 2020.0}, "year"),
         ({"weight": -1}, "weight must be 0 or more"),
         ({"weight": Fraction(-1, 2)}, "weight must be 0 or more"),
@@ -482,6 +499,10 @@ def test_records_need_one_year_a_person_and_every_years_parameters():
         earnings_records((first, refused), {2020: PARAMETERS})
     with pytest.raises(ValueError, match="PayYear"):
         earnings_records((CASE_2,), {2020: PARAMETERS})
+    with pytest.raises(ValueError, match="pays must be"):
+        earnings_records(None, {2020: PARAMETERS})
+    with pytest.raises(ValueError, match="must be a mapping"):
+        earnings_records((first,), None)
     for pay in (first, refused):
         with pytest.raises(ValueError, match="PayrollParameters"):
             earnings_record(pay, None)
@@ -508,10 +529,11 @@ def test_the_ledger_needs_a_total_and_wages_that_add_up(
 ):
     record = record_of(*rows)
     if message is None:
-        assert sum(work_earnings(record, wages, months).wages) == 20_000
+        earnings = work_earnings(record, wages, months, ())
+        assert sum(earnings.wages) == 20_000
         return
     with pytest.raises(ValueError, match=message):
-        work_earnings(record, wages, months)
+        work_earnings(record, wages, months, ())
 
 
 def test_the_months_of_substantial_services_are_a_tuple_too():
@@ -519,6 +541,29 @@ def test_the_months_of_substantial_services_are_a_tuple_too():
     assert work_earnings(record, wages, (1,), (1,)).nese == -5_000
     with pytest.raises(ValueError, match="tuple"):
         work_earnings(record, wages, (1,), [1])
+    # The law presumes such services, so nobody gets "none" by silence.
+    with pytest.raises(TypeError, match="substantial_service_months"):
+        work_earnings(record, wages, (1,))
+
+
+def test_everybody_in_a_year_gets_the_same_parameters():
+    """A mapping that answers differently each time is asked once a year."""
+
+    class Changing(dict):
+        asked = 0
+
+        def __getitem__(self, year):
+            self.asked += 1
+            return replace(
+                super().__getitem__(year),
+                taxable_maximum_cents=self.asked * 1_000_00,
+            )
+
+    law = Changing({2020: PARAMETERS})
+    pays = [pay_year(*CASE_2, person_id=name) for name in "abc"]
+    result = earnings_records(pays, law)
+    assert law.asked == 1
+    assert {after_maximum(r.payroll) for r in result.records} == {1_000}
 
 
 # ---------------------------------------------------------------------------
