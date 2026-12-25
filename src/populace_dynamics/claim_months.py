@@ -11,8 +11,10 @@ day before the birthday (20 CFR 404.2(c)(4)): 744 is 62 and 840 is 70. The
 first month with a benefit is 744 for births on the 2nd of a month and 745
 for all others (42 U.S.C. 402(a) asks for a full month at 62).
 
-The table can't say how claims spread over the months of one age. The
-caller chooses, and nothing here is a default. Disability conversions
+The table can't say how claims spread over the months of one age, or over
+the ages 67, 68 and 69, which share a column. The caller chooses both, and
+nothing here is a default. The table counts only people who claimed, so
+every result says that everybody claims by 70. Disability conversions
 aren't claims, so they are left out.
 """
 
@@ -29,6 +31,8 @@ from types import MappingProxyType
 __all__ = [
     "EVEN_11",
     "EVEN_12",
+    "EVEN_LATE_AGES",
+    "EVERYONE_CLAIMS_BY_70",
     "PILE_AT_67_ASSUMED",
     "ClaimMonthError",
     "ClaimMonths",
@@ -41,6 +45,8 @@ __all__ = [
     "quiet_months",
 ]
 
+#: On every row that ``quiet_months`` spreads.
+EVERYONE_CLAIMS_BY_70 = "EVERYONE_CLAIMS_BY_70"
 #: Nobody born from 1960 on had reached 66 by 2025, so no row shows a pile
 #: at 67.
 PILE_AT_67_ASSUMED = "PILE_AT_67_ASSUMED"
@@ -49,6 +55,8 @@ PILE_AT_67_ASSUMED = "PILE_AT_67_ASSUMED"
 #: of age 66 after the pile.
 EVEN_12 = (Fraction(1, 12),) * 12
 EVEN_11 = (Fraction(1, 11),) * 11
+#: The column for 67 to 69 in three equal parts.
+EVEN_LATE_AGES = MappingProxyType(dict.fromkeys((67, 68, 69), Fraction(1, 3)))
 
 _LAST = 840
 _QUIET_FRA = 792
@@ -169,23 +177,42 @@ def _check_weights(month_weights: Mapping[int, Sequence[Fraction]]) -> None:
             )
 
 
+def _check_late_ages(late_ages: Mapping[int, Fraction]) -> None:
+    if (
+        not isinstance(late_ages, Mapping)
+        or set(late_ages) != {67, 68, 69}
+        or not all(
+            type(one) is Fraction and one >= 0 for one in late_ages.values()
+        )
+        or sum(late_ages.values()) != 1
+    ):
+        raise ClaimMonthError(
+            "BAD_WEIGHTS",
+            "late_ages needs Fractions from zero up for 67, 68 and 69 that "
+            "add up to 1",
+        )
+
+
 def quiet_months(
     raw: Mapping[str, int | float | None],
     month_weights: Mapping[int, Sequence[Fraction]],
     *,
     first_age: int,
+    late_ages: Mapping[int, Fraction],
     source: str,
 ) -> ClaimMonths:
     """Spread one quiet row of the table over months of age.
 
     ``raw`` is a row's ``raw`` mapping for a year from 2009 to 2020. The
     pile stands in month 792 and everybody of 70 or more in month 840. The
-    column for 67 to 69 splits evenly over the three ages. ``month_weights``
-    spreads each age over its months: eleven of them for 66, from 793 on.
+    column for 67 to 69 splits over the three ages by ``late_ages``, and
+    ``EVEN_LATE_AGES`` gives a third to each. ``month_weights`` spreads
+    each age over its months: eleven of them for 66, from 793 on.
     With ``first_age`` 745, month 744's share moves there.
     """
     _check_now_first_age(first_age)
     _check_weights(month_weights)
+    _check_late_ages(late_ages)
     if not source.strip():
         raise ValueError("source must be named")
     if raw.get("age66_at_fra") is None or any(
@@ -201,7 +228,7 @@ def quiet_months(
 
     ages = {62: row["age62"], 63: row["age63"], 64: row["age64"]}
     ages |= {65: row["age65_before_fra"], 66: row["age66_after_fra"]}
-    ages |= dict.fromkeys((67, 68, 69), row["age67_69"] / 3)
+    ages |= {age: row["age67_69"] * late_ages[age] for age in (67, 68, 69)}
     shares = dict.fromkeys(range(first_age, _LAST + 1), Fraction(0))
     for age, share in ages.items():
         start = _QUIET_FRA + 1 if age == 66 else age * 12
@@ -210,7 +237,8 @@ def quiet_months(
             shares[month] += share * weight / total
     shares[_QUIET_FRA] = row["age66_at_fra"] / total
     shares[_LAST] = row["age70plus"] / total
-    return ClaimMonths(shares, _QUIET_FRA, first_age, source)
+    labels = (EVERYONE_CLAIMS_BY_70,)
+    return ClaimMonths(shares, _QUIET_FRA, first_age, source, labels)
 
 
 def at_own_fra(months: ClaimMonths, fra: int) -> ClaimMonths:
