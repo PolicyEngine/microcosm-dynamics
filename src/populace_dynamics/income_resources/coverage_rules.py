@@ -66,6 +66,10 @@ Invariants (property tests in ``tests/income_resources``):
   98-369 section 2601(d)). Mutually exclusive cases would repeat the
   negation of every higher-ranked condition in free text that no loader can
   check; ranks and override references are checked here.
+* The statute comes before the manual. Where an act, or a regulation under
+  it, settles a point that SSA's manual states otherwise, the row follows the
+  act and its case names the manual's sentence beside it. Only a conflict
+  that no act or regulation settles is open.
 * Open legal rows have null/``open`` consequences, named alternatives and
   no chosen reading. No lookup selects a reading: the row refuses until the
   law is settled.
