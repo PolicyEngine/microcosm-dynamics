@@ -50,10 +50,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import product
-from numbers import Integral
 from pathlib import Path
 from typing import Any
 
@@ -65,7 +65,11 @@ from populace_dynamics.engine.di_entitlement_rates import (
     SINGLE_YEAR_AGE_BANDS,
     DIEntitlementRates,
 )
-from populace_dynamics.projected_deaths_check import DeathCheckRefused
+from populace_dynamics.projected_deaths_check import (
+    _WHOLE,
+    DeathCheckRefused,
+    _number,
+)
 
 __all__ = [
     "AGE_GROUPS",
@@ -110,6 +114,8 @@ AGE_GROUPS = (
 #: and 6 for 1957.
 LAST_AGE_BEFORE_RETIREMENT = {2006: 65, 2007: 65, 2008: 65, 2022: 66, 2023: 66}
 
+#: A printed count or share: digits, with commas at the thousands or none.
+_PRINTED = re.compile(r"(\d+|\d{1,3}(,\d{3})+)(\.\d+)?")
 #: Printed shares have one decimal, so eight of them miss 100 by little.
 _SHARES_ADD_UP_TO = (99.5, 100.5)
 _SEX_NAMES = {"male": "men", "female": "women"}
@@ -170,13 +176,9 @@ def _changed(cell: Any, detail: str) -> DeathCheckRefused:
 
 def _printed_number(value: Any, cell: Any) -> float:
     """A printed count or share, such as "3,774" or 28.6."""
-    try:
-        number = float(str(value).replace(",", ""))
-    except ValueError as error:
-        raise _changed(cell, f"{value!r} isn't a number") from error
-    if not np.isfinite(number) or number < 0:
+    if not _PRINTED.fullmatch(str(value).strip()):
         raise _changed(cell, f"{value!r} isn't a count or a share")
-    return number
+    return float(str(value).replace(",", ""))
 
 
 def _by_group(
@@ -245,10 +247,10 @@ def _one_line(lines: list[list[str]], first: str, cell: Any) -> list[str]:
 
 def _lines(tables: Any, name: str) -> list[list[str]]:
     try:
-        text = tables[name]["tsv"]
-    except (KeyError, TypeError) as error:
+        lines = tables[name]["tsv"].split("\n")
+    except (AttributeError, KeyError, TypeError) as error:
         raise _changed(name, "no such table") from error
-    return [line.split("\t") for line in text.split("\n")]
+    return [line.split("\t") for line in lines]
 
 
 def _rolls_2023(tables: Any) -> tuple[dict, dict]:
@@ -281,7 +283,8 @@ def _rolls_2023(tables: Any) -> tuple[dict, dict]:
     # The third heading, "Workers and nondisabled dependents", spans several
     # columns, and the line below names each of them, workers first.
     spans = len(header) > 2 and header[2].startswith("Workers and ")
-    if not spans or lines[lines.index(header) + 1][0] != "Workers":
+    below = lines[lines.index(header) + 1 :][:1]
+    if not spans or not below or below[0][0] != "Workers":
         raise _changed("Table 50", "the third column isn't workers")
     if len(row) < 3:
         raise _changed("Table 50", "no third cell")
@@ -315,6 +318,8 @@ def read_rolls(
 
 
 def _refuse_other_rates(rates: DIEntitlementRates) -> None:
+    if not isinstance(rates, DIEntitlementRates):
+        raise DeathCheckRefused("value_unusable", "rates", "not the rates")
     spec = rates.spec
     if spec.termination_basis != "attained_age":
         raise DeathCheckRefused(
@@ -358,15 +363,29 @@ def _refuse_mixed_footings(
         )
 
 
-def _population_at(
-    population: Any, ages: np.ndarray, cell: tuple[Any, ...]
-) -> np.ndarray:
-    """Everybody's chances at ``ages``, from chances by age from 0."""
-    chances = np.asarray(population, dtype=np.float64)
-    if chances.ndim != 1:
-        raise DeathCheckRefused(
-            "population_missing", cell, "chances by age, from 0, are needed"
-        )
+def _by_position(values: Any, reason: str, cell: Any) -> np.ndarray:
+    """A row of numbers as new floats, missing where there is none.
+
+    What stands behind a mask is missing.  Text, a yes or a length of time
+    is no number.  A series whose labels aren't 0, 1, 2 and so on is
+    refused, because its places and its labels tell two different stories.
+    """
+    if isinstance(values, (str, bytes, Mapping, set, frozenset)) or not (
+        isinstance(values, Iterable)
+    ):
+        raise DeathCheckRefused(reason, cell, "a row of numbers is needed")
+    if isinstance(values, pd.Series) and list(values.index) != list(
+        range(len(values))
+    ):
+        raise DeathCheckRefused(reason, cell, "labels other than 0, 1, 2 ...")
+    if getattr(values, "ndim", 1) != 1:
+        raise DeathCheckRefused(reason, cell, "one row of numbers is needed")
+    return np.array([_number(value) for value in values], dtype=np.float64)
+
+
+def _chances(population: Any, cell: tuple[Any, ...]) -> np.ndarray:
+    """Everybody's chances by age from 0, each missing or from 0 to 1."""
+    chances = _by_position(population, "population_missing", cell)
     outside = np.flatnonzero(
         ~np.isnan(chances) & ~((chances >= 0) & (chances <= 1))
     )
@@ -376,6 +395,13 @@ def _population_at(
             (*cell, int(outside[0])),
             "a chance outside 0 to 1",
         )
+    return chances
+
+
+def _population_at(
+    chances: np.ndarray, ages: np.ndarray, cell: tuple[Any, ...]
+) -> np.ndarray:
+    """Everybody's chances at ``ages``."""
     for age in ages:
         if age >= len(chances) or np.isnan(chances[age]):
             raise DeathCheckRefused(
@@ -388,8 +414,8 @@ def _rates_at(
     rates: DIEntitlementRates,
     sex: str,
     ages: np.ndarray,
-    population: Any,
-    population_2000: Any,
+    population: np.ndarray | None,
+    population_2000: np.ndarray | None,
     cell: tuple[Any, ...],
 ) -> np.ndarray:
     index = np.full(len(ages), SEXES.index(sex))
@@ -426,7 +452,8 @@ def death_rates(
     """A disabled worker's chance of dying within a year, at each of ``ages``.
 
     Ages are those reached on 31 December before the year.  Without
-    ``population`` this is the study's rate.  With it, everybody's chances
+    ``population`` this is the study's rate, and a footing or a table of 2000
+    without it is refused.  With it, everybody's chances
     of dying in the year by age from 0, it is the ``moved`` rate: the study's
     rate times ``population`` over the 2000 table, at most 1.
 
@@ -442,10 +469,12 @@ def death_rates(
         raise DeathCheckRefused(
             "value_unusable", sex, f"sex must be in {SEXES}"
         )
-    given = np.asarray(ages, dtype=np.float64)
+    if isinstance(ages, pd.Series):
+        ages = ages.array
+    given = _by_position(ages, "value_unusable", "ages")
     if not given.size:
         raise DeathCheckRefused("nothing_given", "ages", "no age")
-    fine = np.isfinite(given) & (given >= 0) & (given == np.floor(given))
+    fine = (given >= 0) & (given <= 2**53) & (given == np.floor(given))
     if not fine.all():
         raise DeathCheckRefused(
             "value_unusable", (sex, float(given[~fine][0])), "not an age"
@@ -455,6 +484,15 @@ def death_rates(
             population_footing,
             footing_2000,
             own_table=population_2000 is not None,
+        )
+        population = _chances(population, (sex,))
+        if population_2000 is not None:
+            population_2000 = _chances(population_2000, (2000, sex))
+    elif (population_footing, footing_2000) != (None, None) or (
+        population_2000 is not None
+    ):
+        raise DeathCheckRefused(
+            "population_missing", (sex,), "a footing or a table of 2000 alone"
         )
     return _rates_at(
         rates,
@@ -486,7 +524,7 @@ def _people(rolls: Rolls, december: int, sex: str) -> np.ndarray:
     cell = (december, sex)
     if cell not in rolls.people:
         raise DeathCheckRefused("december_missing", cell, "no rolls")
-    people = np.asarray(rolls.people[cell], dtype=np.float64)
+    people = _by_position(rolls.people[cell], "value_unusable", cell)
     if people.shape != (len(AGE_GROUPS),):
         raise DeathCheckRefused(
             "value_unusable", cell, f"not {len(AGE_GROUPS)} age groups"
@@ -503,8 +541,8 @@ def _sums(
     rates: DIEntitlementRates,
     december: int,
     sex: str,
-    population: Any,
-    population_2000: Any,
+    population: np.ndarray | None,
+    population_2000: np.ndarray | None,
     year: int,
 ) -> np.ndarray:
     """A row for each age group and a column for each of ``_SUMS``."""
@@ -526,8 +564,10 @@ def _sums(
 
 def _checked_years(years: Sequence[int]) -> list[int]:
     out: list[int] = []
+    if not isinstance(years, Iterable):
+        raise DeathCheckRefused("value_unusable", "years", "not a sequence")
     for year in years:
-        if isinstance(year, bool) or not isinstance(year, Integral):
+        if type(year) not in _WHOLE:
             raise DeathCheckRefused("value_unusable", year, "not a year")
         if int(year) in out:
             raise DeathCheckRefused("row_repeated", int(year), "given twice")
@@ -540,12 +580,22 @@ def _checked_years(years: Sequence[int]) -> list[int]:
 def _published_deaths(rolls: Rolls, year: int) -> float:
     if year not in rolls.deaths:
         raise DeathCheckRefused("nothing_given", year, "no published deaths")
-    deaths = float(rolls.deaths[year])
+    deaths = _number(rolls.deaths[year])
     if not np.isfinite(deaths) or deaths < 0:
         raise DeathCheckRefused(
             "value_unusable", year, "deaths missing, negative or infinite"
         )
     return deaths
+
+
+def _given_chances(tables: Any, key: Any, cell: tuple[int, str]) -> np.ndarray:
+    """One of the caller's tables of chances, looked up once."""
+    if not isinstance(tables, Mapping):
+        raise DeathCheckRefused("population_missing", cell, "not a mapping")
+    chances = tables.get(key)
+    if chances is None:
+        raise DeathCheckRefused("population_missing", cell, "no chances")
+    return _chances(chances, cell)
 
 
 def compare_disabled_worker_deaths(
@@ -572,6 +622,8 @@ def compare_disabled_worker_deaths(
     replaces them with the caller's own, by sex and age from 0.
     """
     _refuse_other_rates(rates)
+    if not isinstance(rolls, Rolls):
+        raise DeathCheckRefused("value_unusable", "rolls", "not the rolls")
     if not isinstance(population_name, str) or not population_name.strip():
         raise DeathCheckRefused(
             "source_not_named", "population_name", "whose chances are they?"
@@ -581,28 +633,35 @@ def compare_disabled_worker_deaths(
         footing_2000,
         own_table=population_2000 is not None,
     )
+    # Read each table once: another look could give another answer.
+    tables_2000 = dict.fromkeys(SEXES)
     if population_2000 is not None:
-        for sex in SEXES:
-            if population_2000.get(sex) is None:
-                raise DeathCheckRefused(
-                    "population_missing", (2000, sex), "no chances"
-                )
+        tables_2000 = {
+            sex: _given_chances(population_2000, sex, (2000, sex))
+            for sex in SEXES
+        }
     rows: list[tuple[Any, ...]] = []
     published: dict[int, float] = {}
     for year in _checked_years(years):
         groups = _group_ages(year - 1)
         _group_ages(year)
         published[year] = _published_deaths(rolls, year)
-        for sex in SEXES:
-            if population.get((year, sex)) is None:
-                raise DeathCheckRefused(
-                    "population_missing", (year, sex), "no chances"
-                )
+        tables = {
+            sex: _given_chances(population, (year, sex), (year, sex))
+            for sex in SEXES
+        }
         for rate, sex in product(RATES, SEXES):
-            chances = None if rate == "study" else population[year, sex]
-            then = None if population_2000 is None else population_2000[sex]
+            chances = None if rate == "study" else tables[sex]
             before, after = (
-                _sums(rolls, rates, december, sex, chances, then, year)
+                _sums(
+                    rolls,
+                    rates,
+                    december,
+                    sex,
+                    chances,
+                    tables_2000[sex],
+                    year,
+                )
                 for december in (year - 1, year)
             )
             counts = (before, (before + after) / 2)

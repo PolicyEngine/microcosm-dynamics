@@ -266,6 +266,13 @@ def test_moved_rates_are_at_most_1():
     assert sure.tolist() == [1.0, 1.0]
 
 
+def test_ages_from_0_to_past_the_last_one_have_a_rate():
+    rates = invented_rates(np.tile(np.arange(121) / 1000, (2, 1)))
+    ages = [0, 61, 62, 119, 120, 121]
+    study = check.death_rates(rates, "male", ages)
+    assert study.tolist() == [0.0, 0.061, 0.062, 0.119, 0.12, 0.12]
+
+
 def test_a_check_names_its_population_and_is_frozen():
     result = compare(population_name="an invented one")
     assert result.population_name == "an invented one"
@@ -491,6 +498,15 @@ def test_rolls_of_seven_groups_are_refused():
         ({"years": ()}, "nothing_given"),
         ({"years": (2008, 2008)}, "row_repeated"),
         ({"years": (2008.5,)}, "value_unusable"),
+        ({"years": None}, "value_unusable"),
+        ({"years": (True,)}, "value_unusable"),
+        ({"years": ("2008",)}, "value_unusable"),
+        ({"years": (np.timedelta64(2008, "D"),)}, "value_unusable"),
+        ({"rolls": {}}, "value_unusable"),
+        ({"rates": None}, "value_unusable"),
+        ({"population": None}, "population_missing"),
+        ({"population_2000": [0.01] * 120}, "population_missing"),
+        ({"population_name": " \t"}, "source_not_named"),
         ({"population_name": ""}, "source_not_named"),
         ({"population_name": None}, "source_not_named"),
     ],
@@ -513,6 +529,14 @@ def test_a_year_without_published_deaths_is_refused():
         ("male", [60.5], "value_unusable"),
         ("male", [-1], "value_unusable"),
         ("male", [np.nan], "value_unusable"),
+        ("male", ["60"], "value_unusable"),
+        ("male", [True], "value_unusable"),
+        ("male", [None], "value_unusable"),
+        ("male", [1e19], "value_unusable"),
+        ("male", 60, "value_unusable"),
+        ("male", [[60, 61]], "value_unusable"),
+        ("male", np.array(60), "value_unusable"),
+        ("male", np.ma.array([60, 61], mask=[0, 1]), "value_unusable"),
         ("male", [], "nothing_given"),
     ],
 )
@@ -547,6 +571,101 @@ def test_a_population_without_the_cell_is_refused():
     assert len(
         compare(population=POPULATION | {(2008, "male"): chances[:66]}).cells
     )
+
+
+def test_what_stands_behind_a_mask_or_isnt_a_number_is_no_chance():
+    chances = np.full(120, 0.01)
+    masked = np.ma.array(chances, mask=np.arange(120) == 62)
+    text = chances.astype(object)
+    text[62] = "0.01"
+    yes = chances.astype(object)
+    yes[62] = True
+    for bad in (masked, text, yes):
+        caught = refusal(
+            compare, population=POPULATION | {(2008, "male"): bad}
+        )
+        assert (caught.reason, caught.cell) == (
+            "population_missing",
+            (2008, "male", 62),
+        )
+        caught = refusal(compare, population_2000=TABLE_2000 | {"male": bad})
+        assert caught.cell == (2000, "male", 62)
+        caught = refusal(check.death_rates, RATES, "male", [62], bad, **EXACT)
+        assert caught.cell == ("male", 62)
+
+
+def test_people_behind_a_mask_or_in_words_are_refused():
+    for bad in (np.ma.array(np.ones(8), mask=[0] * 7 + [1]), ["5"] * 8, None):
+        people = invented_rolls().people | {(2022, "male"): bad}
+        caught = refusal(
+            compare,
+            invented_rolls(people=people),
+            population=FLAT,
+            years=[2023],
+        )
+        assert (caught.reason, caught.cell) == (
+            "value_unusable",
+            (2022, "male"),
+        )
+    for bad in (None, "5", True):
+        rolls = invented_rolls(deaths={2023: bad})
+        caught = refusal(compare, rolls, population=FLAT, years=[2023])
+        assert (caught.reason, caught.cell) == ("value_unusable", 2023)
+
+
+def test_a_series_counts_by_place_only_where_its_labels_agree():
+    chances = pd.Series(death_probability(2008, "male"))
+    cell = (2008, "male")
+    same = compare(population=POPULATION | {cell: chances})
+    pd.testing.assert_frame_equal(same.cells, compare().cells)
+    for other in (chances[1:], chances[::-1], chances.to_dict(), 0.01):
+        caught = refusal(compare, population=POPULATION | {cell: other})
+        assert (caught.reason, caught.cell) == ("population_missing", cell)
+    for other in (np.array(0.01), np.full((2, 120), 0.01)):
+        caught = refusal(compare, population=POPULATION | {cell: other})
+        assert (caught.reason, caught.cell) == ("population_missing", cell)
+    # The labels of the ages themselves say nothing.
+    ages = pd.Series([60, 61], index=[9, 3])
+    assert check.death_rates(RATES, "male", ages).tolist() == (
+        check.death_rates(RATES, "male", [60, 61]).tolist()
+    )
+
+
+@pytest.mark.parametrize(
+    "alone",
+    [EXACT, {"footing_2000": "exact_age"}, {"population_2000": [0.01] * 120}],
+)
+def test_a_footing_or_a_table_of_2000_without_a_population(alone):
+    """A forgotten population would pass off the study's rate as moved."""
+    caught = refusal(check.death_rates, RATES, "male", [60], **alone)
+    assert caught.reason == "population_missing"
+
+
+def test_each_table_is_looked_up_once_and_nothing_of_the_callers_changes():
+    class Counting(dict):
+        def __init__(self, *args):
+            super().__init__(*args)
+            self.asked = []
+
+        def get(self, key, default=None):
+            self.asked.append(key)
+            return super().get(key, default)
+
+        def __getitem__(self, key):
+            self.asked.append(key)
+            return super().__getitem__(key)
+
+    population = Counting({k: q.copy() for k, q in POPULATION.items()})
+    then = Counting({k: q.copy() for k, q in TABLE_2000.items()})
+    result = compare(population=population, population_2000=then)
+    assert sorted(population.asked) == sorted(POPULATION)
+    assert sorted(then.asked) == sorted(TABLE_2000)
+    kept = result.cells.copy(deep=True)
+    for tables, given in ((population, POPULATION), (then, TABLE_2000)):
+        for key, q in tables.items():
+            assert q.tolist() == given[key].tolist()
+            q[:] = 1.0
+    pd.testing.assert_frame_equal(result.cells, kept)
 
 
 # --- the two files ------------------------------------------------------
@@ -632,9 +751,32 @@ def with_seven_shares(tables):
     table["women"]["2006"]["percent"] = [12.5] * 7
 
 
+def with_a_count(value):
+    def change(tables):
+        reasons = tables["asr"]["2007"]["terminations_workers_by_reason"]
+        reasons["death"] = value
+
+    return change
+
+
+def without_a_line_below(tables):
+    text = tables["Table 50"]["tsv"]
+    lines = text.split("\n")
+    header = next(x for x in lines if x.startswith("Reason for termination"))
+    lines.remove(header)
+    tables["Table 50"]["tsv"] = "\n".join([*lines, header])
+
+
 @pytest.mark.parametrize(
     ("which", "change"),
     [
+        ("2008", with_a_count(True)),
+        ("2008", with_a_count("206_032")),
+        ("2008", with_a_count("2,06,032")),
+        ("2008", with_a_count("-5")),
+        ("2008", with_a_count("nan")),
+        ("2023", without_a_line_below),
+        ("2023", lambda tables: tables["Table 19"].update(tsv=None)),
         ("2008", without_the_count),
         ("2008", with_other_groups),
         ("2008", with_seven_shares),

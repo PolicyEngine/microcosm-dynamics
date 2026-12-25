@@ -42,6 +42,8 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
+from fractions import Fraction
 from functools import cache
 from pathlib import Path
 from typing import Any, NoReturn
@@ -100,6 +102,17 @@ BANDS: tuple[tuple[int, int | None], ...] = (
 
 #: Why a cell has no published chance; the first one that fits counts.
 LEFT_OUT_REASONS = ("no_table_for_year", "age_0", "age_99_or_over")
+
+#: What counts as a number.  NumPy calls a length of time an integer and
+#: Python a yes, so the kinds that are allowed have names.
+_WHOLE = (int, *(np.dtype(c).type for c in np.typecodes["AllInteger"]))
+_REAL = (
+    *_WHOLE,
+    float,
+    Fraction,
+    Decimal,
+    *(np.dtype(c).type for c in np.typecodes["Float"]),
+)
 
 PEOPLE_COLUMNS = ("year", "sex", "age", "people", "deaths")
 _LOG_COLUMNS = (
@@ -168,31 +181,54 @@ def _need_columns(table: Any, columns: Sequence[str]) -> None:
     for column in columns:
         if column not in getattr(table, "columns", ()):
             raise DeathCheckRefused("column_missing", column, "no such column")
+    if not table.columns.is_unique:
+        raise DeathCheckRefused(
+            "column_repeated", "columns", "two columns of one name"
+        )
 
 
 def _refuse_row(
     bad: np.ndarray, reason: str, table: pd.DataFrame, detail: str
 ) -> None:
-    """Refuse with the first bad row's year, sex and age, if there is one."""
+    """Refuse with the number of bad rows and one's year, sex and age.
+
+    Of several cells it names the same one, whatever the rows' order.
+    """
     if bad.any():
-        row = table.iloc[int(np.flatnonzero(bad)[0])]
         names = [name for name in ("year", "sex", "age") if name in table]
-        cell = {
-            name: value.item() if isinstance(value, np.generic) else value
-            for name, value in row[names].items()
-        }
-        raise DeathCheckRefused(reason, cell, detail)
+        cells = [
+            {
+                name: value.item() if isinstance(value, np.generic) else value
+                for name, value in zip(names, row, strict=True)
+            }
+            for row in zip(*(table[name][bad] for name in names), strict=True)
+        ]
+        cell = min(cells, key=lambda cell: str(list(cell.values())))
+        raise DeathCheckRefused(reason, cell, f"{detail} ({len(cells)} rows)")
+
+
+def _number(value: Any) -> float:
+    """A number as a float; text, a yes, a time or nothing is missing."""
+    if type(value) not in _REAL:
+        return np.nan
+    try:
+        return float(value)
+    except (OverflowError, ValueError):
+        return np.nan
 
 
 def _numbers(table: pd.DataFrame, column: str) -> np.ndarray:
     """A column as floats; what isn't a number becomes missing."""
-    values = pd.to_numeric(table[column], errors="coerce")
-    return values.to_numpy(dtype=np.float64, na_value=np.nan)
+    values = table[column]
+    if isinstance(values.dtype, np.dtype) and values.dtype.kind in "iuf":
+        return values.to_numpy(dtype=np.float64)
+    return np.array([_number(value) for value in values], dtype=np.float64)
 
 
 def _whole_numbers(table: pd.DataFrame, column: str) -> np.ndarray:
     values = _numbers(table, column)
-    bad = ~np.isfinite(values) | (values != np.floor(values))
+    # Above 2**53 a float no longer tells one whole number from the next.
+    bad = ~(np.abs(values) <= 2**53) | (values != np.floor(values))
     _refuse_row(bad, "value_unusable", table, f"{column} isn't whole")
     return values
 
@@ -257,6 +293,8 @@ def from_cell_log(cell_log: Mapping[int, pd.DataFrame]) -> pd.DataFrame:
     be single ages, as with ``SINGLE_YEAR_AGE_BANDS``: a cell of several ages
     has no one chance.  These deaths are "expected" ones.
     """
+    if not isinstance(cell_log, Mapping):
+        raise DeathCheckRefused("value_unusable", "cell_log", "not a mapping")
     parts = []
     for year, cells in cell_log.items():
         _need_columns(cells, _LOG_COLUMNS)
@@ -284,8 +322,11 @@ def from_mortality_slices(slices: Iterable[pd.DataFrame]) -> pd.DataFrame:
 
     The slices are those that :mod:`populace_dynamics.engine.assembly` puts
     into a draw's outputs as ``mortality_slices``.  A person counts once in a
-    year, so two draws can't be put together.  These deaths are "drawn".
+    year, so two draws can't be put together, and ``person_id`` holds whole
+    numbers.  These deaths are "drawn".
     """
+    if isinstance(slices, pd.DataFrame) or not isinstance(slices, Iterable):
+        raise DeathCheckRefused("value_unusable", "slices", "not a sequence")
     parts = []
     for frame in slices:
         _need_columns(frame, _SLICE_COLUMNS)
@@ -301,8 +342,11 @@ def from_mortality_slices(slices: Iterable[pd.DataFrame]) -> pd.DataFrame:
     known = np.array([isinstance(v, (bool, np.bool_)) for v in death])
     _refuse_row(~known, "value_unusable", table, "death isn't true or false")
     person = table["person_id"]
-    unnamed = person.isna().to_numpy()
-    _refuse_row(unnamed, "value_unusable", table, "person_id is missing")
+    # The engine's own rule for a person's number.
+    unnamed = np.array([type(value) not in _WHOLE for value in person])
+    detail = "person_id isn't a whole number"
+    _refuse_row(unnamed, "value_unusable", table, detail)
+    person = [int(value) for value in person]
     repeated = cells.assign(person_id=person).duplicated(["year", "person_id"])
     detail = "a person's second row in the year"
     _refuse_row(repeated.to_numpy(), "row_repeated", table, detail)
@@ -311,6 +355,9 @@ def from_mortality_slices(slices: Iterable[pd.DataFrame]) -> pd.DataFrame:
     out = groups.size().index.to_frame(index=False)
     number = groups.ngroup().to_numpy()
     dead = death.astype(bool)
+    # Floats add up differently in another order, so give them one order.
+    order = np.lexsort((dead, weight, number))
+    number, weight, dead = number[order], weight[order], dead[order]
     out["people"] = np.bincount(number, weight, len(out))
     out["deaths"] = np.bincount(number, weight * dead, len(out))
     return _checked_people(out)
@@ -323,8 +370,10 @@ def _nchs_exact_age(year: int, sex: str) -> np.ndarray:
     try:
         table = json.loads(path.read_text(encoding="utf-8"))
         rows = {table["vintage_year"]: table["tables"][sex]}[year]
-        by_age = {row["age"]: float(row["qx"]) for row in rows}
+        by_age = {row["age"]: _number(row["qx"]) for row in rows}
         q = np.array([by_age[age] for age in range(1, NCHS_LAST_AGE + 2)])
+        if len(by_age) < len(rows):
+            raise ValueError("an age stands twice")
     except (KeyError, TypeError, ValueError) as error:
         raise DeathCheckRefused(
             "table_changed",

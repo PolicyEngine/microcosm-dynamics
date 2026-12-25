@@ -12,6 +12,7 @@ import dataclasses
 import gzip
 import json
 import math
+from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
@@ -357,12 +358,23 @@ def test_a_death_counts_with_the_weight_of_the_one_who_died():
         ({"sex": None}, "value_unusable"),
         ({"sex": pd.NA}, "value_unusable"),
         ({"year": 2010.5}, "value_unusable"),
+        ({"people": "100"}, "value_unusable"),
+        ({"people": True, "deaths": 0.0}, "value_unusable"),
+        ({"people": np.timedelta64(100, "ns")}, "value_unusable"),
+        ({"deaths": "2"}, "value_unusable"),
+        ({"deaths": True}, "value_unusable"),
+        ({"age": "65"}, "value_unusable"),
+        ({"age": True}, "value_unusable"),
+        ({"age": 1e19}, "value_unusable"),
+        ({"year": "2010"}, "value_unusable"),
         ({"year": 1899}, "year_not_covered"),
         ({"year": 2101}, "year_not_covered"),
     ],
 )
 def test_a_row_that_cannot_be_used_is_refused(changes, reason):
-    table = pd.concat([one_row(age=30), one_row(**changes)])
+    # As objects, because pandas would turn a yes among numbers into 1.
+    rows = [one_row(age=30), one_row(**changes)]
+    table = pd.concat([row.astype(object) for row in rows])
     caught = refusal(check.compare_projected_deaths, table, **SOURCES)
     assert caught.reason == reason
     assert isinstance(caught, ValueError)
@@ -470,6 +482,15 @@ def test_an_empty_or_short_cell_log_is_refused():
         ("age", 65.5, "value_unusable"),
         ("age", -1, "value_unusable"),
         ("person_id", None, "value_unusable"),
+        ("person_id", 3.0, "value_unusable"),
+        ("person_id", True, "value_unusable"),
+        ("person_id", "3", "value_unusable"),
+        ("person_id", " ", "value_unusable"),
+        ("person_id", np.nan, "value_unusable"),
+        ("person_id", pd.NA, "value_unusable"),
+        ("person_id", np.timedelta64(3, "D"), "value_unusable"),
+        ("weight", True, "value_unusable"),
+        ("weight", "10", "value_unusable"),
         ("person_id", 4, "row_repeated"),
         ("cal_year", 2101, "year_not_covered"),
     ],
@@ -506,8 +527,24 @@ def of_another_year(table):
     table["vintage_year"] = 2009
 
 
+def with_an_age_twice(table):
+    rows = table["tables"]["male"]
+    rows.append(rows[60] | {"qx": 0.5})
+
+
+def with_a_chance_in_words(table):
+    table["tables"]["male"][60]["qx"] = "0.01"
+
+
 @pytest.mark.parametrize(
-    "change", [without_an_age, with_a_chance_over_1, of_another_year]
+    "change",
+    [
+        without_an_age,
+        with_a_chance_over_1,
+        of_another_year,
+        with_an_age_twice,
+        with_a_chance_in_words,
+    ],
 )
 def test_an_nchs_file_that_changed_is_refused(change, tmp_path, monkeypatch):
     table = json.loads(check.NCHS_PATHS[2010].read_text(encoding="utf-8"))
@@ -522,6 +559,87 @@ def test_an_nchs_file_that_changed_is_refused(change, tmp_path, monkeypatch):
         check._nchs_exact_age.cache_clear()
     assert caught.reason == "table_changed"
     assert caught.cell == ("nchs.json", "male")
+
+
+def test_a_refusal_counts_rows_whatever_their_order():
+    bad = [one_row(age=age, people=-7.25) for age in (30, 65, 70)]
+    seen = set()
+    for order in ((0, 1, 2), (2, 1, 0), (1, 2, 0)):
+        table = pd.concat([one_row(age=20), *(bad[i] for i in order)])
+        caught = refusal(check.compare_projected_deaths, table, **SOURCES)
+        assert caught.cell == {"year": 2010, "sex": "male", "age": 30}
+        seen.add(str(caught))
+    (message,) = seen
+    assert "(3 rows)" in message
+    assert "7.25" not in message
+
+
+def test_a_person_is_refused_without_the_number():
+    frame = invented_slice(2010).assign(person_id=np.arange(150) + 987_000)
+    twice = pd.concat([frame, frame.iloc[:2]])
+    caught = refusal(check.from_mortality_slices, [twice])
+    assert caught.reason == "row_repeated"
+    assert "(2 rows)" in str(caught)
+    assert "987" not in str(caught)
+
+
+def test_two_columns_of_one_name_are_refused():
+    table = one_row()
+    table.insert(0, "people", 5.0, allow_duplicates=True)
+    caught = refusal(check.compare_projected_deaths, table, **SOURCES)
+    assert caught.reason == "column_repeated"
+
+
+def test_sources_of_people_that_are_no_collection_are_refused():
+    for call, value in (
+        (check.from_cell_log, None),
+        (check.from_cell_log, [invented_log()]),
+        (check.from_mortality_slices, None),
+        (check.from_mortality_slices, invented_slice(2010)),
+    ):
+        assert refusal(call, value).reason == "value_unusable"
+
+
+def test_the_order_of_people_changes_no_last_digit():
+    rng = np.random.default_rng(20261225)
+    frame = pd.DataFrame(
+        {
+            "person_id": np.arange(3_000),
+            "cal_year": rng.choice([2010, 2011], 3_000),
+            "sex": rng.choice(SEXES, 3_000),
+            "age": rng.integers(60, 64, 3_000),
+            "weight": rng.lognormal(0, 3, 3_000),
+            "death": rng.random(3_000) < 0.3,
+        }
+    )
+    given = frame.copy(deep=True)
+    first = check.from_mortality_slices([frame])
+    pd.testing.assert_frame_equal(frame, given)
+    for _ in range(5):
+        mixed = frame.iloc[rng.permutation(len(frame))]
+        again = check.from_mortality_slices([mixed[::2], mixed[1::2]])
+        pd.testing.assert_frame_equal(again, first, check_exact=True)
+        table = first.iloc[rng.permutation(len(first))]
+        for name in ("bands", "left_out"):
+            pd.testing.assert_frame_equal(
+                *(
+                    getattr(
+                        check.compare_projected_deaths(rows, **SOURCES), name
+                    )
+                    for rows in (table, first)
+                ),
+                check_exact=True,
+            )
+
+
+def test_every_kind_of_number_counts_the_same():
+    plain = check.compare_projected_deaths(one_row(), **SOURCES).bands
+    for kind in (int, np.int16, np.uint8, np.float32, Decimal):
+        row = one_row().astype(object)
+        for name in ("people", "deaths"):
+            row[name] = pd.Series([kind(int(row[name][0]))], dtype=object)
+        bands = check.compare_projected_deaths(row, **SOURCES).bands
+        pd.testing.assert_frame_equal(bands, plain)
 
 
 # --- properties ---------------------------------------------------------
