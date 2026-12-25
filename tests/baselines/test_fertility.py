@@ -40,6 +40,7 @@ from populace_dynamics.baselines.fertility import (
     AsfrFertilityStep,
     draw_asfr_births,
     expected_births,
+    rates_by_age_reached,
 )
 from populace_dynamics.engine.loop import (
     MaritalStepResult,
@@ -98,7 +99,7 @@ def invented_context(frame, *, year=2030, period=1, draw=0, ordinals=None):
 
 def empty_marital(frame) -> MaritalStepResult:
     return MaritalStepResult(
-        sim_years=frame[["person_id"]].copy(),
+        sim_years=frame[["person_id", "year"]].copy(),
         births=pd.DataFrame(columns=["parent_person_id", "birth_year"]),
     )
 
@@ -246,6 +247,7 @@ def test_the_step_materializes_age_zero_children_of_the_mothers():
     context = invented_context(frame)
     births_log, expected_log = {}, {}
     step = AsfrFertilityStep(
+        rates_by="age_reached",
         asfr=lambda year: dict.fromkeys(FERTILE, 1.0),
         birth_log=births_log,
         expected_log=expected_log,
@@ -267,6 +269,48 @@ def test_the_step_materializes_age_zero_children_of_the_mothers():
     assert len(out) == len(frame) + 3
 
 
+def test_the_step_needs_to_know_what_a_rates_age_means():
+    with pytest.raises(TypeError, match="rates_by"):
+        AsfrFertilityStep(asfr=lambda year: {})
+    with pytest.raises(ValueError, match="rates_by"):
+        AsfrFertilityStep(asfr=lambda year: {}, rates_by="age")
+
+
+def test_a_rate_at_birth_is_the_mean_over_the_year_of_two_ages():
+    at_birth = rates_by_age_reached(
+        {14: 0.1, 15: 0.3, 49: 0.2}, "age_at_birth"
+    )
+    assert at_birth == pytest.approx(
+        {14: 0.05, 15: 0.2, 16: 0.15, 49: 0.1, 50: 0.1}
+    )
+    assert rates_by_age_reached({30: 0.5}, "age_reached") == {30: 0.5}
+
+
+def test_half_of_a_years_births_fall_after_the_birthday():
+    """1,000 women born in 1996, a rate of 0.5 at 30: 250 births a year."""
+    counts = {}
+    for period, year in enumerate((2025, 2026, 2027, 2028), start=1):
+        frame = invented_frame([year - 1996] * 1_000, ["female"] * 1_000)
+        frame["year"] = year
+        log = {}
+        step = AsfrFertilityStep(
+            asfr=lambda year: {30: 0.5},
+            rates_by="age_at_birth",
+            expected_log=log,
+        )
+        out = step(
+            frame,
+            invented_context(frame, year=year, period=period),
+            empty_marital(frame),
+            np.random.default_rng(0),
+        )
+        counts[year] = (log[year], len(out) - 1_000)
+    assert [counts[year][0] for year in counts] == [0.0, 250.0, 250.0, 0.0]
+    assert abs(counts[2026][1] - 250) <= 55
+    assert abs(counts[2027][1] - 250) <= 55
+    assert counts[2025][1] == counts[2028][1] == 0
+
+
 def test_a_marital_reader_runs_before_the_draw():
     frame = invented_frame([30], ["female"])
     seen = []
@@ -276,7 +320,9 @@ def test_a_marital_reader_runs_before_the_draw():
         return frame.assign(marital_status="single")
 
     step = AsfrFertilityStep(
-        asfr=lambda year: {30: 0.0}, marital_reader=reader
+        rates_by="age_reached",
+        asfr=lambda year: {30: 0.0},
+        marital_reader=reader,
     )
     out = step(
         frame,
@@ -308,6 +354,7 @@ def test_a_multi_year_projection_grows_by_the_logged_births():
         aging=advance_age,
         marital_core=marital,
         fertility=AsfrFertilityStep(
+            rates_by="age_reached",
             asfr=lambda year: dict.fromkeys(FERTILE, 0.08),
             birth_log=births_log,
             expected_log=expected_log,
@@ -350,10 +397,12 @@ def test_the_step_needs_the_registry_and_its_columns():
     with pytest.raises(ValueError, match="missing columns"):
         expected_births(frame.drop(columns="sex"), {30: 0.1})
     with pytest.raises(ValueError, match="report-only"):
-        AsfrFertilityStep(asfr=lambda year: {}, label="gated")
-    assert AsfrFertilityStep(asfr=lambda year: {}).label == (
-        ASFR_FERTILITY_LABEL
-    )
+        AsfrFertilityStep(
+            rates_by="age_reached", asfr=lambda year: {}, label="gated"
+        )
+    assert AsfrFertilityStep(
+        rates_by="age_reached", asfr=lambda year: {}
+    ).label == (ASFR_FERTILITY_LABEL)
     assert ASFR_FERTILITY_LABEL == "not gated, report-only"
 
 
