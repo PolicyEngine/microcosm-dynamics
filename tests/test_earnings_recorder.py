@@ -3,6 +3,7 @@
 import json
 import math
 import pickle
+import traceback
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
@@ -139,6 +140,14 @@ def of_another_kind(event):
     """An event that ``FlowEvent`` itself would refuse."""
     object.__setattr__(event, "kind", Kind.OTHER_EXIT)
     object.__setattr__(event, "entry_kind", "moved")
+    return event
+
+
+def with_a_length_of_time(field):
+    """Ben's death, but one of its numbers is a number of days."""
+    event = leaves(BEN, 2011)
+    number = int(getattr(event, field))
+    object.__setattr__(event, field, np.timedelta64(number, "D"))
     return event
 
 
@@ -378,17 +387,58 @@ def test_a_projected_year_becomes_rows_and_an_undrawn_zero_stays_unknown():
     pd.testing.assert_frame_equal(projected_rows(gaps), rows)
 
 
-def test_pay_of_a_child_is_refused_in_the_opening_year_too():
-    pay = [40_000.0, 0.0, 0.0, 0.0, 300.0]
-    frame = projected(year=[2014] * 5, earnings=pay)
-    with expect("bad_row", [5]):
-        labor_rows(frame, origin="reported")
-    with expect("bad_row", [5]):
-        projected_rows(frame)
-    frame["age"] = 15
-    rows = labor_rows(frame, origin="reported")
-    history = EarningsHistory.start(rows, run_id="invented")
+def test_survey_pay_before_15_is_unknown_and_counted():
+    """Two children of 14 and 5 have pay in the survey; a third has none.
+
+    The year goes on, and nobody's amount but theirs is touched."""
+    frame = projected(
+        year=[2014] * 5,
+        age=[40, 14, 5, 14, 15],
+        weight=[1.0, 2.0, 4.0, 8.0, 16.0],
+        earnings=[40_000.0, 300.0, 0.01, 0.0, 300.0],
+        earnings_domain=[True, True, None, False, True],
+    )
+    history = EarningsHistory.start(
+        labor_rows(frame, origin="reported"), run_id="invented"
+    )
+    for person in (2, 3):
+        assert all_three(history, person, 2014) == PAY_BEFORE_15
+    assert all_three(history, 4, 2014) == [child("reported")] * 3
+    assert history.amount(1, 2014, "labor") == known(40_000.0)
     assert history.amount(5, 2014, "labor") == known(300.0)
+    counts = history.counts()
+    touched = counts[counts["note"] == "pay_before_15"]
+    assert list(
+        touched.drop(columns="note").itertuples(index=False, name=None)
+    ) == [
+        (2014, age, account, "unknown", "unknown", 1, weight)
+        for account in ACCOUNTS
+        for age, weight in ((5, 4.0), (14, 2.0))
+    ]
+    again = EarningsHistory.from_json(history.to_json())
+    assert again.digest == history.digest
+
+
+def test_pay_of_a_child_is_refused_in_a_projected_year():
+    pay = [40_000.0, 0.0, 0.0, 0.0, 300.0]
+    with expect("bad_row", [5]):
+        projected_rows(projected(year=[2014] * 5, earnings=pay))
+    for wrong in (-300.0, math.inf):
+        pay[4] = wrong
+        with expect("bad_row", [5]):
+            labor_rows(projected(earnings=pay), origin="reported")
+
+
+def test_survey_pay_that_fits_no_adult_still_stops_the_opening_year():
+    """Pay of 500 outside the model; no pay, or a loss, inside it."""
+    for person, pay in (
+        (3, [0.0, 0.0, 500.0]),
+        (1, [math.nan, 0.0, 0.0]),
+        (2, [0.0, -300.0, 0.0]),
+    ):
+        frame = projected(year=[2014] * 5, earnings=[*pay, 0.0, 0.0])
+        with expect("bad_row", [person]):
+            labor_rows(frame, origin="reported")
 
 
 def test_projected_pay_moves_to_the_baselines_index_once():
@@ -396,7 +446,9 @@ def test_projected_pay_moves_to_the_baselines_index_once():
     baseline, law = {2024: 110.0, 2025: 125.0}, {2024: 100.0, 2025: 104.0}
     history = None
     for year, factor in ((2024, 1.1), (2025, 1.25)):
-        rows = projected_rows(projected(year=[year] * 5), baseline, law)
+        ages = [year - born for born in (1984, 1984, 1984, 1984, 2012)]
+        frame = projected(year=[year] * 5, age=ages)
+        rows = projected_rows(frame, baseline, law)
         if history is None:
             history = EarningsHistory.start(rows, run_id="invented")
         else:
@@ -446,6 +498,37 @@ def test_a_child_has_a_known_zero_or_no_place_in_the_record():
             row = person_row(ANNA, 2010, amounts, age=14)
             with expect("bad_row", [ANNA]):
                 EarningsHistory.start(as_rows([row]), run_id="invented")
+
+
+def reasoned(year, age, *notes):
+    """Anna's row, unknown in all three accounts, for these reasons."""
+    row = person_row(ANNA, year, (None,) * 4, age=age)
+    names = (f"{account}_note" for account in ACCOUNTS)
+    return as_rows([row | dict(zip(names, notes, strict=True))])
+
+
+@pytest.mark.parametrize(
+    ("year", "age", "notes", "fits"),
+    [
+        (2014, 14, ["pay_before_15"] * 3, True),
+        (2015, 0, ["pay_before_15"] * 3, True),
+        (2014, 15, ["pay_before_15"] * 3, False),
+        (2014, 14, ["pay_before_15"] * 2 + ["source_missing"], False),
+        (2014, 14, ["outside_earnings_law"] * 3, False),
+        (2015, 15, ["not_drawn"] * 3, True),
+        (2015, 40, ["source_missing"] * 2 + ["not_drawn"], True),
+        (2015, 14, ["not_drawn"] * 3, False),
+        (2016, 15, ["source_missing"] * 2 + ["not_drawn"], False),
+    ],
+)
+def test_a_reason_stands_only_where_it_can_be_true(year, age, notes, fits):
+    rows = reasoned(year, age, *notes)
+    if not fits:
+        with expect("bad_row", [ANNA]):
+            EarningsHistory.start(rows, run_id="invented")
+        return
+    history = EarningsHistory.start(rows, run_id="invented")
+    assert all_three(history, ANNA, year) == [unknown(n) for n in notes]
 
 
 def test_counts_are_by_age_and_a_childs_zero_is_apart():
@@ -521,16 +604,83 @@ def test_a_projected_year_out_of_order_is_refused(changes, person_ids):
         projected_rows(projected(**changes))
 
 
+def test_a_refusal_tells_how_many_people_and_none_of_their_numbers():
+    """Person 9871 and 9872 have pay that the frame can't have."""
+    frame = projected(
+        person_id=[1, 2, 9871, 4, 9872],
+        age=[40, 40, 37, 40, 13],
+        earnings=[40_000.0, 0.0, 512.5, 0.0, 306.25],
+    )
+    with pytest.raises(EarningsHistoryError) as caught:
+        projected_rows(frame)
+    assert caught.value.person_ids == (9871, 9872)
+    told = "".join(traceback.format_exception(caught.value))
+    for number in ("9871", "9872", "512", "306", " 37", " 13"):
+        assert number not in told.rsplit("EarningsHistoryError", 1)[1]
+    assert str(caught.value).endswith("(people: 2)")
+    assert "PAY_OUTSIDE_MODEL" in str(caught.value)
+    assert "PAY_UNDER_15" in str(caught.value)
+
+
+class Moody(dict):
+    """INVENTED: an index that's a tenth higher each time that one asks."""
+
+    asked = 0
+
+    def __getitem__(self, year):
+        self.asked += 1
+        return 1.0 + self.asked / 10
+
+
+def test_everybody_gets_the_same_factor_from_an_index_asked_once():
+    frame = projected(earnings=[1_000.0] * 2 + [0.0] * 3, year=[2025] * 5)
+    baseline = Moody({2025: 0.0})
+    rows = projected_rows(frame, baseline)
+    assert baseline.asked == 1
+    assert list(rows["labor"])[:2] == [1_100.0, 1_100.0]
+    law = Moody({2024: 0.0})
+    rows = projected_rows(frame, dict.fromkeys(FLAT, 2.2), law)
+    assert law.asked == 1
+    assert list(rows["labor"])[:2] == [2_000.0, 2_000.0]
+
+
+def test_a_wage_index_that_is_no_mapping_is_refused():
+    for wrong in (1.0, [1.0], "2024"):
+        for indexes in ((wrong, FLAT), (FLAT, wrong)):
+            with expect("bad_row"):
+                projected_rows(projected(), *indexes)
+
+
+@pytest.mark.parametrize("unit", ["D", "ns"])
+def test_a_wage_index_in_lengths_of_time_is_refused(unit):
+    """NumPy turns some of them into a number: three days would treble pay."""
+    three = {2024: np.timedelta64(3, unit)}
+    for indexes in ((three, FLAT), (FLAT, three), (three, three)):
+        with expect("bad_row"):
+            projected_rows(projected(), *indexes)
+
+
+def test_a_frame_of_two_years_is_refused_before_an_index_is_asked():
+    frame = projected(year=[2024, 2024, 2025, 2024, 2025])
+    with expect("bad_row", [3, 5]):
+        projected_rows(frame, baseline={2024: 1.0})
+
+
 def test_a_projected_year_needs_every_column_and_a_known_origin():
     for name in projected().columns.drop("sex"):
         with expect("bad_row"):
             projected_rows(projected().drop(columns=name))
-    for origin in ("filled", "unknown", None):
+    pair = np.array(["projected", "reported"])
+    for origin in ("filled", "unknown", None, pair, pair[:1]):
         with expect("bad_row"):
             labor_rows(projected(), origin=origin)
     with expect("bad_row"):
         projected_rows([1, 2, 3])
     assert projected_rows(projected().iloc[:0]).empty
+    in_levels = projected()
+    in_levels.columns = pd.MultiIndex.from_product([in_levels, ["pay"]])
+    with expect("bad_row"):
+        projected_rows(in_levels)
 
 
 class Drawn:
@@ -577,7 +727,8 @@ def test_labor_is_known_exactly_where_the_earnings_step_drew_it():
 
 # Odd years, in which the earnings model only repeats last year's pay
 
-UNDRAWN = [unknown("outside_earnings_law")] * 3
+NOT_DRAWN = [unknown("not_drawn")] * 3
+PAY_BEFORE_15 = [unknown("pay_before_15")] * 3
 DRAWN_ZERO = [known(0.0, "projected", ONE)] + [known(0.0, "projected")] * 2
 
 
@@ -632,7 +783,7 @@ def test_a_zero_that_nobody_drew_stays_unknown_when_it_is_repeated():
         history = history.append(projected_rows(frame), year=year)
         loaded = loaded.append(projected_rows(frame), year=year)
     assert all_three(history, ANNA, 2016) == [child()] * 3
-    assert all_three(history, ANNA, 2017) == UNDRAWN
+    assert all_three(history, ANNA, 2017) == NOT_DRAWN
     assert all_three(history, ANNA, 2018) == DRAWN_ZERO
     assert loaded.to_json() == history.to_json()
     assert EarningsHistory.from_json(loaded.to_json()).digest == history.digest
@@ -652,20 +803,80 @@ def test_a_drawn_zero_stays_known_when_it_is_repeated():
 def test_an_unknown_amount_stays_unknown_when_a_zero_repeats_it():
     """The caller lacks Eva's pay for 2016; the frame held a 0 for it."""
     history = EarningsHistory.start(case_rows(2016, EVA), run_id="invented")
-    rows = projected_rows(stepped(people_aged(2017, {EVA: 40})))
+    rows = projected_rows(stepped(people_aged(2017, {EVA: 47})))
     history = history.append(rows, year=2017)
     assert all_three(history, EVA, 2017) == [unknown("source_missing")] * 3
 
 
-def test_a_childs_zero_from_the_survey_stays_known_when_it_is_repeated():
-    frame = people_aged(2014, {ANNA: 14})
+def test_a_year_at_15_that_nobody_drew_is_unknown_and_counted():
+    """In 2014 the survey says 300 for Ben, 14, and 0 for Anna, 14.
+
+    The step repeats both in 2015, when they're 15, and draws in 2016. Cleo,
+    15 in 2014, has 300 of the survey's, which 2015 repeats. The wage index
+    rises by a tenth."""
+    ages = {ANNA: 14, BEN: 14, CLEO: 15, DAN: 15}
+    frame = people_aged(2014, ages).assign(earnings=[0.0, 300.0, 300.0, 0.0])
     rows = labor_rows(frame, origin="reported")
     history = EarningsHistory.start(rows, run_id="invented")
-    history = history.append(
-        projected_rows(stepped(a_year_on(frame))), year=2015
-    )
+    index = {2014: 1.0, 2015: 1.1, 2016: 1.1}
+    for year in (2015, 2016):
+        frame = stepped(a_year_on(frame))
+        if year == 2015:
+            assert list(frame["earnings"]) == [0.0, 300.0, 300.0, 0.0]
+        rows = projected_rows(frame, index, dict.fromkeys(index, 1.0))
+        history = history.append(rows, year=year)
     assert all_three(history, ANNA, 2014) == [child("reported")] * 3
-    assert all_three(history, ANNA, 2015) == DRAWN_ZERO
+    assert all_three(history, BEN, 2014) == PAY_BEFORE_15
+    for person in (ANNA, BEN):
+        assert all_three(history, person, 2015) == NOT_DRAWN
+        assert history.amount(person, 2016, "labor").state == "known_zero"
+    note = "wage_index_factor=1.1"
+    assert history.amount(CLEO, 2015, "labor") == (
+        known(300.0 * 1.1, "projected", note)
+    )
+    assert history.amount(DAN, 2015, "labor") == known(0.0, "projected", note)
+    counts = history.counts()
+    touched = counts[counts["note"] == "not_drawn"]
+    assert list(
+        touched.drop(columns="note").itertuples(index=False, name=None)
+    ) == [
+        (2015, 15, account, "unknown", "unknown", 2, 3.0)
+        for account in ACCOUNTS
+    ]
+    again = EarningsHistory.from_json(history.to_json())
+    assert again.digest == history.digest
+
+
+def test_around_15_each_age_gets_its_own_answer():
+    """Everybody has 300 in the survey of 2014; the index rises by a tenth."""
+    ages = {13: 13, 14: 14, 15: 15, 16: 16}
+    frame = people_aged(2014, ages).assign(earnings=300.0)
+    rows = labor_rows(frame, origin="reported")
+    history = EarningsHistory.start(rows, run_id="invented")
+    rows = projected_rows(stepped(a_year_on(frame)), {2015: 1.1}, {2014: 1.0})
+    history = history.append(rows, year=2015)
+    moved = known(300.0 * 1.1, "projected", "wage_index_factor=1.1")
+    for person, first, second in (
+        (13, unknown("pay_before_15"), child()),
+        (14, unknown("pay_before_15"), unknown("not_drawn")),
+        (15, known(300.0), moved),
+        (16, known(300.0), moved),
+    ):
+        assert history.amount(person, 2014, "labor") == first
+        assert history.amount(person, 2015, "labor") == second
+
+
+def test_at_15_only_what_an_input_states_is_known_in_an_odd_year():
+    """All pay of 500 is projected, but a public job is reported."""
+    rows = [
+        person_row(who, 2017, (500.0, 0.0, 0.0, 500.0), origin=how, age=15)
+        for who, how in ((ANNA, "projected"), (BEN, "reported"))
+    ]
+    rows[0]["covered_origin"] = "reported"
+    history = EarningsHistory.start(as_rows(rows), run_id="invented")
+    nobody, stated = unknown("not_drawn"), known(500.0)
+    assert all_three(history, ANNA, 2017) == [nobody, known(0.0), nobody]
+    assert all_three(history, BEN, 2017) == [stated, known(0.0), stated]
 
 
 def with_a_newcomer_of_15(year):
@@ -690,7 +901,7 @@ def test_a_newcomer_of_15_in_an_even_year_has_a_drawn_zero():
 
 def test_a_newcomer_of_15_in_an_odd_year_waits_for_the_first_draw():
     history = with_a_newcomer_of_15(2017)
-    assert all_three(history, EVA, 2017) == UNDRAWN
+    assert all_three(history, EVA, 2017) == NOT_DRAWN
     assert all_three(history, EVA, 2018) == DRAWN_ZERO
     assert all_three(history, ANNA, 2017) == DRAWN_ZERO
 
@@ -715,7 +926,7 @@ def test_who_leaves_in_the_odd_year_keeps_what_was_known(
     rows = projected_rows(stepped(a_year_on(frame)))
     events = [leaves(ANNA, 2017, kind), leaves(BEN, 2017, kind)]
     given = history.append(rows, year=2017, events=events)
-    assert all_three(given, ANNA, 2017) == UNDRAWN
+    assert all_three(given, ANNA, 2017) == NOT_DRAWN
     assert all_three(given, BEN, 2017) == DRAWN_ZERO
     again = EarningsHistory.from_json(given.to_json())
     assert again.digest == given.digest
@@ -731,7 +942,7 @@ def test_a_record_that_opens_in_an_odd_year_has_no_drawn_zero():
     """Nothing in it shows whether anybody drew the year before."""
     frame = people_aged(2017, {ANNA: 15, BEN: 40})
     for rows, told in (
-        (projected_rows(frame), UNDRAWN),
+        (projected_rows(frame), NOT_DRAWN),
         (labor_rows(frame, origin="reported"), [known(0.0)] * 3),
     ):
         history = EarningsHistory.start(rows, run_id="invented")
@@ -741,13 +952,18 @@ def test_a_record_that_opens_in_an_odd_year_has_no_drawn_zero():
 
 def test_only_a_projected_zero_of_all_pay_is_taken_as_repeated():
     """Rows that a caller has worked out further keep what they say."""
+    hal = 8
     history = EarningsHistory.start(
-        case_rows(2016, EVA, FAY, GUS), run_id="invented"
+        case_rows(2016, EVA, GUS, hal), run_id="invented"
     )
-    public_job = person_row(EVA, 2017, CASE_ONE[BEN], origin="projected")
-    assumed = person_row(FAY, 2017, (0.0,) * 4, origin="filled")
+    public_job = person_row(
+        EVA, 2017, CASE_ONE[BEN], origin="projected", age=47
+    )
+    assumed = person_row(hal, 2017, (0.0,) * 4, origin="filled", age=47)
     assumed |= {f"{account}_note": "constant" for account in ACCOUNTS}
-    no_pay = person_row(GUS, 2017, (0.0, 0.0, 0.0, None), origin="projected")
+    no_pay = person_row(
+        GUS, 2017, (0.0, 0.0, 0.0, None), origin="projected", age=47
+    )
     no_pay["covered_origin"] = "reported"
     rows = as_rows([public_job, assumed, no_pay])
     history = history.append(rows, year=2017)
@@ -757,7 +973,7 @@ def test_only_a_projected_zero_of_all_pay_is_taken_as_repeated():
         known(60_000.0, "projected"),
     ]
     assert (
-        all_three(history, FAY, 2017) == [known(0.0, "filled", "constant")] * 3
+        all_three(history, hal, 2017) == [known(0.0, "filled", "constant")] * 3
     )
     assert all_three(history, GUS, 2017) == [
         unknown("source_missing"),
@@ -772,7 +988,14 @@ def test_only_a_projected_zero_of_all_pay_is_taken_as_repeated():
 HERE = (ANNA, BEN, CLEO, DAN)
 
 
-@pytest.mark.parametrize("year", [2010, 2012, 2009, 2011.0, "2011", True])
+def days(number):
+    """NumPy counts a length of time as a whole number."""
+    return np.timedelta64(number, "D")
+
+
+@pytest.mark.parametrize(
+    "year", [2010, 2012, 2009, 2011.0, "2011", True, days(2011)]
+)
 def test_a_year_out_of_turn_is_refused(year):
     with expect("year_skipped"):
         opened().append(case_rows(2011, *HERE), year=year)
@@ -803,6 +1026,9 @@ def test_a_year_out_of_turn_is_refused(year):
         ("bad_event", [BEN], HERE, [FlowEvent(BEN, 2011, Kind.DEATH, None)]),
         ("bad_event", [BEN], HERE, [of_another_kind(leaves(BEN, 2011))]),
         ("bad_event", [], HERE, ["died"]),
+        ("bad_event", [], HERE, [with_a_length_of_time("person_id")]),
+        ("bad_event", [], HERE, [with_a_length_of_time("year")]),
+        ("bad_event", [], HERE, [with_a_length_of_time("weight")]),
         ("bad_event", [], HERE, None),
         ("weight_changed", [BEN], HERE, [leaves(BEN, 2011, weight=9.0)]),
         (
@@ -824,6 +1050,44 @@ def test_people_and_events_that_do_not_fit_are_refused(
 ):
     with expect(reason, person_ids):
         opened().append(case_rows(2011, *people), year=2011, events=events)
+
+
+def test_a_row_of_another_year_names_its_own_person():
+    rows = case_rows(2011, *HERE)
+    rows.loc[1, "year"] = 2010
+    with expect("bad_row", [BEN]):
+        opened().append(rows, year=2011)
+
+
+@pytest.mark.parametrize("age", [40, 42, 14, 0, 15])
+def test_an_age_goes_up_by_one_a_year(age):
+    """Everybody is 40 in 2010. A child's 0 mustn't hide an adult."""
+    rows = case_rows(2011, *HERE)
+    row = person_row(ANNA, 2011, (0.0,) * 4, age=age)
+    rows = pd.concat([rows.iloc[1:], as_rows([row])])
+    with expect("bad_row", [ANNA]):
+        opened().append(rows, year=2011)
+    with expect("bad_row", [ANNA]):
+        opened().append(rows, year=2011, events=[leaves(ANNA, 2011)])
+
+
+def test_somebody_born_in_the_year_is_0_and_an_immigrant_any_age():
+    for kind, age, fits in (
+        (Kind.BIRTH, 0, True),
+        (Kind.BIRTH, 1, False),
+        (Kind.BIRTH, 30, False),
+        (Kind.SCHEDULED_ENTRY, 0, True),
+        (Kind.SCHEDULED_ENTRY, 120, True),
+    ):
+        row = person_row(EVA, 2011, (0.0,) * 4, age=age)
+        rows = pd.concat([case_rows(2011, *HERE), as_rows([row])])
+        events = [enters(EVA, 2011, kind)]
+        if fits:
+            history = opened().append(rows, year=2011, events=events)
+            assert history.amount(EVA, 2011, "labor").value == 0.0
+            continue
+        with expect("bad_row", [EVA]):
+            opened().append(rows, year=2011, events=events)
 
 
 def test_a_changed_weight_in_a_row_is_refused():
@@ -866,7 +1130,11 @@ def test_nobody_comes_back():
         {"labor_origin": None},
         {"labor_origin": "filled"},
         {"labor_origin": "filled", "labor_note": " "},
+        {"labor_origin": np.array(["reported"])},
+        {"labor_origin": np.array(["reported", "filled"])},
         {"labor_note": ""},
+        {"labor_note": "\t"},
+        {"labor_note": "\u200b"},
         {"labor_note": 7},
         {"labor_note": "\ud800"},
         {"labor": math.nan, "labor_origin": "unknown"},
@@ -933,6 +1201,10 @@ def test_a_table_against_the_contract_is_refused():
         (ANNA, 2010.0, "labor", []),
         (ANNA, 2010, "wages", []),
         (ANNA, 2010, None, []),
+        (ANNA, 2010, ["labor"], []),
+        (ANNA, 2010, np.array(["labor"]), []),
+        (ANNA, days(2010), "labor", []),
+        (days(ANNA), 2010, "labor", []),
     ],
 )
 def test_a_question_outside_the_record_is_refused(
@@ -994,6 +1266,18 @@ def test_a_text_with_a_broken_rule_names_that_rule():
     digest = second_case().digest
     with expect("bad_text"):
         EarningsHistory.from_json(changed, expected_digest=digest)
+
+
+def test_a_text_that_cannot_be_read_shows_nobodys_number():
+    """An event of person 98765 has no row to take a weight from."""
+    document = json.loads(second_case().to_json())
+    document["years"][1]["events"].append([98_765, "death"])
+    changed = json.dumps(document, sort_keys=True, separators=(",", ":"))
+    with pytest.raises(EarningsHistoryError) as caught:
+        EarningsHistory.from_json(changed)
+    assert caught.value.reason == "bad_text"
+    told = "".join(traceback.format_exception(caught.value))
+    assert "98765" not in told
 
 
 def test_a_refusal_survives_a_trip_to_another_process():
@@ -1070,6 +1354,20 @@ def test_weights_of_zero_and_minus_zero_are_one_weight():
     assert EarningsHistory.from_json(text).to_json() == text
 
 
+def test_amounts_of_zero_and_minus_zero_are_one_amount():
+    """Python writes -1 times a loss of 0.0 as -0.0."""
+    zero, minus = (
+        EarningsHistory.start(
+            as_rows([person_row(ANNA, 2010, (value,) * 4)]), run_id="invented"
+        )
+        for value in (0.0, -0.0)
+    )
+    assert minus.digest == zero.digest
+    for amount in all_three(minus, ANNA, 2010):
+        ends = (amount.value, amount.least, amount.most)
+        assert [end.hex() for end in ends] == ["0x0.0p+0"] * 3
+
+
 # Properties, on twenty invented populations
 
 
@@ -1111,7 +1409,12 @@ def draw_amounts(rng):
 
 def draw_row(rng, person, year, weight, age):
     amounts = draw_amounts(rng) if age >= 15 else (0.0,) * 4
+    paid_child = age < 15 and rng.random() < 0.1
+    if paid_child:
+        amounts = (None,) * 4
     row = person_row(person, year, amounts, weight=weight, age=age)
+    if paid_child:
+        row |= {f"{account}_note": "pay_before_15" for account in ACCOUNTS}
     for account in ACCOUNTS:
         if row[f"{account}_origin"] != "unknown":
             origin = ("reported", "projected", "filled")[rng.integers(3)]
@@ -1197,24 +1500,21 @@ def test_the_drawn_lives_hold_what_the_properties_need(twenty_lives):
     assert (amounts * 100 % 1 != 0).any()
 
 
-def repeats_an_unknown_amount(lives, row):
-    """Whether an odd year's projected 0 follows no pay that's known and that
-    somebody drew or stated."""
+def nobody_drew(lives, row):
+    """Whether an odd year's projected pay is of somebody of 15, or is a 0
+    that follows no pay that's known."""
     if row["year"] % 2 == 0 or row["labor_origin"] != "projected":
         return False
-    if row["age"] < 15:
-        return False
+    if row["age"] <= 15:
+        return row["age"] == 15
     before = lives.frames[row["year"] - 1]
     before = before[before["person_id"] == row["person_id"]]
-    nobody = before["labor"].isna() | (
-        (before["age"] < 15) & (before["labor_origin"] == "projected")
-    )
-    return row["labor"] == 0 and nobody.all()
+    return row["labor"] == 0 and before["labor"].isna().all()
 
 
 def test_a_saved_and_continued_run_gives_the_same_text(twenty_lives):
     rng = np.random.default_rng(1)
-    repeats = 0
+    repeats = {True: 0, False: 0}
     for lives in twenty_lives:
         stop = int(rng.integers(2010, 2030))
         stopped = follow(lives, until=stop)
@@ -1223,13 +1523,13 @@ def test_a_saved_and_continued_run_gives_the_same_text(twenty_lives):
         )
         for year in range(2010, stop + 1):
             for row in lives.frames[year].to_dict("records"):
-                repeated = repeats_an_unknown_amount(lives, row)
-                repeats += repeated
+                undrawn = nobody_drew(lives, row)
+                repeats[row["age"] == 15] += undrawn
                 for account, (least, most) in ENDS.items():
                     told = loaded.amount(row["person_id"], year, account)
                     origin = row[f"{account}_origin"]
-                    if repeated and origin == "projected":
-                        if row[least] == row[most] == 0:
+                    if undrawn and origin == "projected":
+                        if row["age"] == 15 or row[least] == row[most] == 0:
                             origin = "unknown"
                     if origin == "unknown":
                         assert (told.least, told.most) == (None, None)
@@ -1241,7 +1541,7 @@ def test_a_saved_and_continued_run_gives_the_same_text(twenty_lives):
         )
         whole = follow(lives)
         assert follow(lives, history=loaded).to_json() == whole.to_json()
-    assert repeats > 10
+    assert min(repeats.values()) > 3
 
 
 def test_the_order_of_rows_events_and_columns_changes_nothing(twenty_lives):

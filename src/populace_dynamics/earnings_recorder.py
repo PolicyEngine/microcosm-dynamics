@@ -12,12 +12,17 @@ known stays unknown and never turns into 0. The record draws, classifies and
 estimates nothing: its rows come from a caller, or from a projected year with
 ``labor_rows``. It says nothing about real people.
 
-A 0 is known only if the earnings model drew it or an input states it. The
-model draws in even years and repeats last year's pay in odd ones, so it also
-repeats a 0 that nobody drew. The record keeps such a 0 unknown.
+From 15 on, a 0 is known only if the earnings model drew it or an input
+states it. The model draws in even years and repeats last year's pay in odd
+ones. So it also repeats a 0 that nobody drew, and at 15 it repeats what the
+year held at 14. The record keeps both unknown. At 15, and for somebody
+without a row for the year before, the reason is ``not_drawn``; otherwise it's
+last year's.
 
-``pay_state.py`` says which pay is known. A child under 15 has a true 0;
-from 15 on, somebody outside the earnings model has no amount. Projected pay
+``pay_state.py`` says which pay is known. A child under 15 has a true 0. If
+the survey states pay for one, the child's amounts are unknown, as
+``pay_before_15``. From 15 on, somebody outside the earnings model has no
+amount. ``counts`` tells how many people each reason touches. Projected pay
 moves from the law's wage path to the baseline's once, by ``wage_path.py``,
 before covered pay is taken from it. Whoever reads the record may not turn an
 unknown amount into 0 either.
@@ -67,12 +72,18 @@ __all__ = [
 FIRST_YEAR = 2010
 ACCOUNTS = ("labor", "covered", "earnings_test")
 ORIGINS = ("reported", "projected", "filled", "unknown")
-#: Why a caller may leave an amount unknown.
+#: The survey states pay for a child under 15: all three amounts are unknown.
+_PAY_BEFORE_15 = "pay_before_15"
+#: An odd year's pay that the earnings model hasn't drawn in an even one.
+_NOT_DRAWN = "not_drawn"
+#: Why a row may leave an amount unknown.
 UNKNOWN_REASONS = (
     "outside_earnings_law",
     "coverage_unresolved",
     "earnings_test_unresolved",
     "source_missing",
+    _PAY_BEFORE_15,
+    _NOT_DRAWN,
 )
 
 _SCHEMA = "populace_dynamics.earnings_recorder.v1"
@@ -117,6 +128,7 @@ class EarningsHistoryError(ValueError):
 
     ``reason`` is the short name of the broken rule, and ``person_ids`` holds
     the people that it's about, in order; it's empty if it's about nobody.
+    The message gives their count, not their numbers or amounts.
     """
 
     def __init__(
@@ -125,7 +137,9 @@ class EarningsHistoryError(ValueError):
         self.reason = reason
         self.detail = detail
         self.person_ids = tuple(sorted({int(who) for who in person_ids}))
-        super().__init__(f"{reason}: {detail}")
+        count = len(self.person_ids)
+        people = f" (people: {count})" if count else ""
+        super().__init__(f"{reason}: {detail}{people}")
 
     def __reduce__(self) -> tuple[object, ...]:
         # An exception is rebuilt from ``args``, which hold the message only.
@@ -168,12 +182,21 @@ def _refuse(reason: str, person_ids: Iterable[int], detail: str) -> None:
 
 
 def _is_whole(value: object) -> bool:
-    return isinstance(value, (int, np.integer)) and not isinstance(value, bool)
+    # NumPy counts a length of time as an integer, and Python a yes as one.
+    return isinstance(value, (int, np.integer)) and not isinstance(
+        value, (bool, np.timedelta64)
+    )
+
+
+def _is_one_of(value: object, names: tuple[str, ...]) -> bool:
+    return isinstance(value, str) and value in names
 
 
 def _readable(value: object) -> bool:
-    """Whether this is a text that isn't blank and that UTF-8 can hold."""
-    if not isinstance(value, str) or not value.strip():
+    """Whether this is a text that shows something and that UTF-8 can hold."""
+    if not isinstance(value, str) or not any(
+        letter.isprintable() and not letter.isspace() for letter in value
+    ):
         return False
     try:
         value.encode("utf-8")
@@ -192,7 +215,7 @@ def _locked(columns: Mapping[str, np.ndarray]) -> _Columns:
 
 
 def _texts(series: pd.Series) -> np.ndarray:
-    """Texts as they are, and None for every kind of missing value."""
+    """Texts as they are, and None for a None, a NaN or a pd.NA."""
     result = np.empty(len(series), dtype=object)
     for position, value in enumerate(series):
         missing = (
@@ -204,8 +227,11 @@ def _texts(series: pd.Series) -> np.ndarray:
     return result
 
 
-def _checked_rows(rows: pd.DataFrame) -> _Columns:
-    """Hold one year's rows against the contract; copy, sort and lock them."""
+def _checked_rows(rows: pd.DataFrame, of_year: int | None = None) -> _Columns:
+    """Hold one year's rows against the contract; copy, sort and lock them.
+
+    ``of_year`` is the year that they must have, if the caller knows it.
+    """
     if not isinstance(rows, pd.DataFrame):
         raise EarningsHistoryError("bad_row", "rows must be a DataFrame")
     if len(rows.columns) != len(ROW_COLUMNS) or set(rows.columns) != set(
@@ -238,18 +264,24 @@ def _checked_rows(rows: pd.DataFrame) -> _Columns:
     unique, times = np.unique(ids, return_counts=True)
     _refuse("bad_row", unique[times > 1].tolist(), "more than one row")
     refuse(year < FIRST_YEAR, f"the record begins in {FIRST_YEAR} or later")
-    if len(ids):
+    if of_year is not None:
+        refuse(year != of_year, f"rows of another year than {of_year}")
+    elif len(ids):
         refuse(year != year.min(), "rows of more than one year")
     refuse(columns["age"] < 0, "an age must not be negative")
     refuse(
         ~(np.isfinite(weight) & (weight >= 0)),
         "a weight must be finite and not negative",
     )
-    columns["weight"] = weight + 0.0  # -0.0 becomes 0.0: one weight, one text.
+    # -0.0 becomes 0.0: one weight or amount, one text.
+    columns |= {name: columns[name] + 0.0 for name in _FLOATS}
     for account, ends in _ENDS.items():
         origin, note = columns[f"{account}_origin"], columns[f"{account}_note"]
         refuse(
-            np.array([value not in ORIGINS for value in origin], dtype=bool),
+            np.array(
+                [not _is_one_of(value, ORIGINS) for value in origin],
+                dtype=bool,
+            ),
             f"{account}_origin must be one of {ORIGINS}",
         )
         is_unknown = np.array(origin == "unknown", dtype=bool)
@@ -267,7 +299,10 @@ def _checked_rows(rows: pd.DataFrame) -> _Columns:
                 [
                     (value is not None and not _readable(value))
                     or (where == "filled" and value is None)
-                    or (where == "unknown" and value not in UNKNOWN_REASONS)
+                    or (
+                        where == "unknown"
+                        and not _is_one_of(value, UNKNOWN_REASONS)
+                    )
                     for where, value in zip(origin, note, strict=True)
                 ],
                 dtype=bool,
@@ -277,10 +312,30 @@ def _checked_rows(rows: pd.DataFrame) -> _Columns:
         )
     least, most = columns["covered_least"], columns["covered_most"]
     refuse((least < 0) | (most < least), "covered pay must run up from 0")
+
+    def says(reason: str) -> list[np.ndarray]:
+        """For each account, whose amount is unknown for this reason."""
+        return [
+            np.array(columns[f"{account}_origin"] == "unknown", dtype=bool)
+            & np.array(columns[f"{account}_note"] == reason, dtype=bool)
+            for account in ACCOUNTS
+        ]
+
+    is_child = columns["age"] < FIRST_MODEL_AGE
+    zero = np.all([columns[name] == 0 for name in _AMOUNTS], axis=0)
+    paid = says(_PAY_BEFORE_15)
     refuse(
-        (columns["age"] < FIRST_MODEL_AGE)
-        & np.any([columns[name] != 0 for name in _AMOUNTS], axis=0),
-        f"a child under {FIRST_MODEL_AGE} has a known 0 in every account",
+        is_child & ~zero & ~np.all(paid, axis=0),
+        f"a child under {FIRST_MODEL_AGE} has a known 0 in every account, or "
+        f"{_PAY_BEFORE_15} in all three",
+    )
+    refuse(
+        ~is_child & np.any(paid, axis=0),
+        f"{_PAY_BEFORE_15} is about a child under {FIRST_MODEL_AGE}",
+    )
+    refuse(
+        (year % 2 == 0) & np.any(says(_NOT_DRAWN), axis=0),
+        f"{_NOT_DRAWN} is about an odd year",
     )
     return _locked(columns)
 
@@ -297,6 +352,15 @@ def _checked_events(
         ) from error
     if not all(isinstance(event, FlowEvent) for event in events):
         raise EarningsHistoryError("bad_event", "an event isn't a FlowEvent")
+    if not all(
+        _is_whole(event.person_id)
+        and _is_whole(event.year)
+        and not isinstance(event.weight, np.timedelta64)
+        for event in events
+    ):
+        raise EarningsHistoryError(
+            "bad_event", "an event's person, year and weight are numbers"
+        )
     flows = [event.as_accounting_event() for event in events]
     _refuse(
         "bad_event",
@@ -330,55 +394,57 @@ def _checked_events(
 def _settled(
     columns: _Columns, year: int, before: _Columns | None = None
 ) -> _Columns:
-    """Keep an odd year's 0 unknown if it repeats an unknown amount.
+    """Keep an odd year's projected pay unknown if nobody has drawn it.
 
-    In an odd year a projected 0 of all pay says no more than the row that
-    the person has in ``before``, the year before. If that pay is unknown, so
-    is this, for the same reason. If there's no such row, nothing shows that
-    anybody drew the 0. Nobody drew a child's projected 0 either, so it stays
-    a true 0 under 15 and says nothing at 15.
+    At 15 nobody has, whatever the year before held: in the even year the
+    person was 14. Beside such pay, only an account that an input states
+    stays known. Later on, a projected 0 of all pay says no more than the row
+    that the person has in ``before``, the year before. If that pay is
+    unknown, so is this, for the same reason. If there's no such row, nothing
+    shows that anybody drew the 0.
     """
     if year % 2 == 0:
         return _locked(columns)
     reasons = {}
     if before is not None:
         reasons = {
-            person_id: (
-                note
-                if origin == "unknown"
-                else (
-                    "outside_earnings_law"
-                    if origin == "projected" and age < FIRST_MODEL_AGE
-                    else None
-                )
-            )
-            for person_id, age, origin, note in zip(
+            person_id: note if origin == "unknown" else None
+            for person_id, origin, note in zip(
                 before["person_id"].tolist(),
-                before["age"].tolist(),
                 before["labor_origin"],
                 before["labor_note"],
                 strict=True,
             )
         }
+    age = columns["age"]
     reason = np.array(
         [
-            reasons.get(person_id, "outside_earnings_law")
-            for person_id in columns["person_id"].tolist()
+            (
+                _NOT_DRAWN
+                if one_age == FIRST_MODEL_AGE
+                else reasons.get(person_id, _NOT_DRAWN)
+            )
+            for person_id, one_age in zip(
+                columns["person_id"].tolist(), age.tolist(), strict=True
+            )
         ],
         dtype=object,
     )
+    at_15 = age == FIRST_MODEL_AGE
     undrawn = (
         np.array([value is not None for value in reason], dtype=bool)
         & np.array(columns["labor_origin"] == "projected", dtype=bool)
-        & (columns["labor"] == 0)
-        & (columns["age"] >= FIRST_MODEL_AGE)
+        & (at_15 | ((age > FIRST_MODEL_AGE) & (columns["labor"] == 0)))
     )
     result = dict(columns)
     for account, ends in _ENDS.items():
         origin, note = f"{account}_origin", f"{account}_note"
-        same = undrawn & np.array(columns[origin] == "projected", dtype=bool)
+        same = undrawn & (
+            np.array(columns[origin] == "projected", dtype=bool)
+            | (at_15 & np.array(columns[origin] == "unknown", dtype=bool))
+        )
         for name in ends:
-            same = same & (columns[name] == 0)
+            same = same & (at_15 | (columns[name] == 0))
         for name in ends:
             result[name] = np.where(same, np.nan, columns[name])
         result[origin] = np.where(same, "unknown", columns[origin])
@@ -386,30 +452,34 @@ def _settled(
     return _locked(result)
 
 
-def _exit_rows(
-    leavers: Mapping[int, _Person], year: int, before: _Columns
-) -> _Columns:
-    """Write a row, unknown throughout, for each person in the exit year.
+def _ages_due(
+    entries: Mapping[int, PopulationEvent], before: _Columns
+) -> dict[int, int]:
+    """The ages of a year, as far as the record can tell them.
 
-    They're a year older than in ``before``. Somebody born in the year is 0,
-    and an immigrant who came in it has no known age.
+    Everybody is a year older than in ``before``, and somebody born in the
+    year is 0. An immigrant who came in it isn't here: any age is possible.
     """
-    count = len(leavers)
-    last_age = dict(
-        zip(before["person_id"].tolist(), before["age"].tolist(), strict=True)
-    )
-    ages = [
-        (
-            last_age[person_id] + 1
-            if person_id in last_age
-            else (
-                0
-                if person.entry_kind is PopulationEventKind.BIRTH
-                else _NO_AGE
-            )
+    ages = dict(
+        zip(
+            before["person_id"].tolist(),
+            (before["age"] + 1).tolist(),
+            strict=True,
         )
-        for person_id, person in leavers.items()
-    ]
+    )
+    return ages | {
+        person_id: 0
+        for person_id, flow in entries.items()
+        if flow.kind is PopulationEventKind.BIRTH
+    }
+
+
+def _exit_rows(
+    leavers: Mapping[int, _Person], year: int, ages_due: Mapping[int, int]
+) -> _Columns:
+    """Write a row, unknown throughout, for each person in the exit year."""
+    count = len(leavers)
+    ages = [ages_due.get(person_id, _NO_AGE) for person_id in leavers]
     notes = np.array(
         [_EXIT_NOTES[person.exit_kind] for person in leavers.values()],
         dtype=object,
@@ -449,6 +519,21 @@ def _read(columns: _Columns, position: int, account: str) -> Amount:
     return Amount(least, least, most, state.value, origin, note)
 
 
+def _only(index: Mapping[int, float], year: int) -> dict[int, float]:
+    """Ask an index for one year, once, so that everybody gets one factor.
+
+    A missing year stays missing, and ``on_baseline`` refuses it by name.
+    """
+    if year not in index:
+        return {}
+    value = index[year]
+    if isinstance(value, np.timedelta64):
+        raise EarningsHistoryError(
+            "bad_row", "a wage index holds numbers, not lengths of time"
+        )
+    return {year: value}
+
+
 def labor_rows(
     frame: pd.DataFrame,
     *,
@@ -462,19 +547,20 @@ def labor_rows(
     with the survey's pay. All pay becomes ``labor``. Whether it's covered
     isn't known, so covered pay runs from 0 to all of it and the earnings test
     is unknown. A known 0 is 0 in all three, and so is the 0 of a child under
-    15. The 0 that the earnings step writes for older people whose pay it
-    doesn't draw is no known 0: it's unknown in all three. ``pay_state``
-    refuses any other pay of either group. One frame doesn't show whether an
-    odd year only repeats such a 0; the record settles that when it takes the
-    rows.
+    15. If the survey states pay for such a child, all three are unknown, as
+    ``pay_before_15``; a projected year with such pay is refused. The 0 that
+    the earnings step writes for older people whose pay it doesn't draw is no
+    known 0: it's unknown in all three. ``pay_state`` refuses any other pay
+    of theirs, and negative pay at any age. The rows of an odd year still show
+    pay that nobody drew as known; the record settles that when it takes them.
 
     A projected year needs the wage index of the run's baseline and the law's
     own path, by year. ``on_baseline`` moves each amount from one to the other
     once, and ``labor_note`` keeps the factor. An odd year's pay was drawn for
     the year before. The survey's pay follows no law, so it takes neither
-    index. ``WagePathError`` passes through.
+    index. Each index is asked once. ``WagePathError`` passes through.
     """
-    if origin not in ("projected", "reported"):
+    if not _is_one_of(origin, ("projected", "reported")):
         raise EarningsHistoryError(
             "bad_row", "a frame's origin is projected or reported"
         )
@@ -488,9 +574,20 @@ def labor_rows(
         raise EarningsHistoryError(
             "bad_row", "reported pay isn't on an earnings law's wage path"
         )
-    if not isinstance(frame, pd.DataFrame) or not frame.columns.is_unique:
+    if origin == "projected" and not all(
+        isinstance(index, Mapping) for index in (baseline_index, law_index)
+    ):
         raise EarningsHistoryError(
-            "bad_row", "a frame must be a DataFrame with each column once"
+            "bad_row", "a wage index must be a mapping from year to value"
+        )
+    if (
+        not isinstance(frame, pd.DataFrame)
+        or not frame.columns.is_unique
+        or frame.columns.nlevels > 1
+    ):
+        raise EarningsHistoryError(
+            "bad_row",
+            "a frame must be a DataFrame with each column once, in one level",
         )
     whole = ("person_id", "year", "age")
     needed = (*whole, "weight", "earnings", EARNINGS_DOMAIN_COLUMN)
@@ -511,13 +608,23 @@ def labor_rows(
     except ValueError as error:
         raise EarningsHistoryError("bad_row", str(error)) from error
     ids, year, age = (frame[name].to_numpy(dtype=np.int64) for name in whole)
+    if len(frame):
+        _refuse(
+            "bad_row",
+            ids[year != year.min()].tolist(),
+            "a frame of more than one year",
+        )
+    if origin == "projected" and len(frame):
+        this_year = int(year[0])
+        drawn_year = this_year - this_year % 2
+        baseline_index = _only(baseline_index, this_year)
+        law_index = _only(law_index, drawn_year)
     pay = np.full(len(frame), np.nan)
     pay_note = np.full(len(frame), None, dtype=object)
     wrong: dict[int, str] = {}
-    for position, (person_id, one_year, one_age, amount, modeled) in enumerate(
+    for position, (person_id, one_age, amount, modeled) in enumerate(
         zip(
             ids.tolist(),
-            year.tolist(),
             age.tolist(),
             frame["earnings"].tolist(),
             in_model.tolist(),
@@ -527,7 +634,10 @@ def labor_rows(
         try:
             told = pay_state(one_age, amount, modeled)
         except PayStateError as error:
-            wrong[person_id] = str(error)
+            if origin == "reported" and error.code == "PAY_UNDER_15":
+                pay_note[position] = _PAY_BEFORE_15
+            else:
+                wrong[person_id] = error.code
             continue
         if told.state is PayState.OUTSIDE_MODEL:
             pay_note[position] = "outside_earnings_law"
@@ -536,17 +646,17 @@ def labor_rows(
         else:
             moved = on_baseline(
                 told.amount,
-                one_year,
-                drawn_year=one_year - one_year % 2,
+                this_year,
+                drawn_year=drawn_year,
                 law_index=law_index,
                 baseline_index=baseline_index,
             )
             pay[position] = moved.pay
             pay_note[position] = f"wage_index_factor={moved.factor!r}"
-    _refuse("bad_row", wrong, "; ".join(sorted(set(wrong.values()))))
+    _refuse("bad_row", wrong, f"pay_state says {sorted(set(wrong.values()))}")
     known = ~np.isnan(pay)
     known_zero = known & (pay == 0)
-    outside = np.where(known, None, "outside_earnings_law")
+    why_unknown = np.where(known, None, pay_note)
     pay_origin = np.where(known, origin, "unknown")
     columns = {
         "person_id": ids,
@@ -561,9 +671,9 @@ def labor_rows(
         "covered_origin": pay_origin,
         "earnings_test_origin": np.where(known_zero, origin, "unknown"),
         "labor_note": pay_note,
-        "covered_note": outside,
+        "covered_note": why_unknown,
         "earnings_test_note": np.where(
-            known & ~known_zero, "earnings_test_unresolved", outside
+            known & ~known_zero, "earnings_test_unresolved", why_unknown
         ),
     }
     rows = _as_table(columns)
@@ -631,8 +741,9 @@ class EarningsHistory:
     def start(cls, rows: pd.DataFrame, *, run_id: str) -> EarningsHistory:
         """Open a record with everybody's rows for its first year.
 
-        If that's an odd year, a projected 0 is unknown, as nothing in the
-        record shows that anybody drew it.
+        If that's an odd year, projected pay at 15 is unknown, and so is a
+        projected 0 of somebody older, as nothing in the record shows that
+        anybody drew it.
         """
         if not _readable(run_id):
             raise EarningsHistoryError("bad_row", "a run_id can't be empty")
@@ -662,20 +773,17 @@ class EarningsHistory:
         ``rows`` covers everybody who's here at the end of the year; a row for
         somebody who left in it is welcome too. Whoever left without one gets
         a row that's unknown throughout. ``events`` holds the year's entries
-        and exits. In an odd year, a projected 0 becomes unknown if it
-        repeats an unknown amount or belongs to somebody who has just come.
+        and exits. An age rises by one a year, from 0 at a birth. In an odd
+        year, projected pay at 15 becomes unknown. So does a projected 0 of
+        somebody older that repeats an unknown amount, or whose owner has just
+        come.
         """
         if not _is_whole(year) or year != self.last_year + 1:
             raise EarningsHistoryError(
                 "year_skipped", f"the next year is {self.last_year + 1}"
             )
         year = int(year)
-        columns = _checked_rows(rows)
-        _refuse(
-            "bad_row",
-            columns["person_id"][columns["year"] != year].tolist(),
-            f"rows of another year than {year}",
-        )
+        columns = _checked_rows(rows, year)
         entries, exits = _checked_events(events, year)
         given = dict(
             zip(
@@ -710,6 +818,20 @@ class EarningsHistory:
             around - given.keys() - exits.keys(),
             "neither a row nor an exit",
         )
+        ages_due = _ages_due(entries, self._years[-1])
+        _refuse(
+            "bad_row",
+            [
+                person_id
+                for person_id, age in zip(
+                    columns["person_id"].tolist(),
+                    columns["age"].tolist(),
+                    strict=True,
+                )
+                if age != ages_due.get(person_id, age)
+            ],
+            "an age must rise by one a year, from 0 at a birth",
+        )
 
         people = dict(self._people)
         for person_id, flow in entries.items():
@@ -733,7 +855,7 @@ class EarningsHistory:
         written = _exit_rows(
             {who: people[who] for who in exits.keys() - given.keys()},
             year,
-            self._years[-1],
+            ages_due,
         )
         merged = {
             name: np.concatenate([columns[name], written[name]])
@@ -749,7 +871,7 @@ class EarningsHistory:
 
     def amount(self, person_id: int, year: int, account: str) -> Amount:
         """Say what's known of one account of one person in one year."""
-        if account not in ACCOUNTS:
+        if not _is_one_of(account, ACCOUNTS):
             raise EarningsHistoryError(
                 "not_recorded", f"the accounts are {ACCOUNTS}"
             )
@@ -789,7 +911,7 @@ class EarningsHistory:
         )
 
     def counts(self) -> pd.DataFrame:
-        """Count people and add up their weight, by age and what's known.
+        """Count people and weight by year, age, account and what's known.
 
         ``note`` tells unknown amounts apart and is None for known ones.
         """
@@ -877,7 +999,8 @@ class EarningsHistory:
     ) -> EarningsHistory:
         """Load a record by building it again, year by year.
 
-        Only a text that ``to_json`` wrote is taken, letter for letter. A text
+        Only a text that ``to_json`` would write is taken, letter for letter;
+        ``expected_digest`` shows whether it is still the same one. A text
         whose rows or events break a rule is refused with that rule's reason.
         """
 
@@ -911,8 +1034,9 @@ class EarningsHistory:
             RecursionError,
             TypeError,
             ValueError,
-        ) as error:
-            raise refuse("the text can't be read as a record") from error
+        ):
+            # The cause would show a person's number or weight.
+            raise refuse("the text can't be read as a record") from None
         if history is None or history.to_json() != text:
             raise refuse("the text isn't what this record would write")
         return history
