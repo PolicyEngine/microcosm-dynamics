@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from populace_dynamics import aligned_run
 from populace_dynamics.aligned_run import (
     AlignmentCoverage,
     CertainBirthWithheld,
@@ -186,7 +187,8 @@ def _grid(end, **strata):
 
 def _bundle(*targets, tolerance=0.0):
     return TargetBundle(
-        [Target(*target, tolerance) for target in targets], SOURCE
+        [Target(*target, tolerance, unit="persons") for target in targets],
+        SOURCE,
     )
 
 
@@ -194,7 +196,7 @@ def _aligned(make_inputs, end, *targets, rules=None, grid=None, **kwargs):
     return run_aligned(
         make_inputs,
         kwargs.pop("request", _request(end)),
-        bundle=_bundle(*targets),
+        bundle=kwargs.pop("bundle", _bundle(*targets)),
         rules=_rules() if rules is None else rules,
         grid=_grid(end) if grid is None else grid,
         **kwargs,
@@ -266,19 +268,149 @@ def test_births_reach_the_nearest_prefix():
     assert pair.displacement["births"]["corridor_status"] == "not_available"
 
 
-def test_a_birth_rule_by_parity_changes_the_label():
-    def parity(rows, year):
-        return [f"parity {n}" for n in rows["parity"]]
+def _parity(rows, year):
+    return [f"parity {n}" for n in rows["parity"]]
 
-    with pytest.raises(StratumChanged) as caught:
-        _aligned(
-            _birth_inputs,
-            2026,
-            ("births", 2026, "parity 0", 3.0),
-            rules=_rules(births=parity),
-            grid=_grid(2026, births=("parity 0", "parity 1")),
-        )
+
+def _by_parity(make_inputs, end, *targets, **kwargs):
+    """Label births by the mother's number of births, up to eight."""
+    labels = [f"parity {n}" for n in range(9)]
+    return _aligned(
+        make_inputs,
+        end,
+        *targets,
+        rules=_rules(births=_parity),
+        grid=_grid(end, births=labels),
+        **kwargs,
+    )
+
+
+def _yearly_birth_inputs(hazard=None):
+    """Each year women 1 to 3 draw 0.2, 0.6 and 0.9 beside a chance of 0.5."""
+
+    def draws(ids, context):
+        return [{1: 0.2, 2: 0.6}.get(i, 0.9) for i in ids.tolist()]
+
+    return _inputs(
+        initial_slice=_roster([1, 2, 4]),
+        modules=_modules(fertility=_fertility(0.5, draws)),
+        emigration_hazard=hazard,
+    )
+
+
+#: Woman 1 of weight 1 has her first child in 2026.
+ONE_CHANGE = {
+    "margin": "births",
+    "year": 2026,
+    "chosen_as": "parity 0",
+    "finished_as": "parity 1",
+    "people": 1,
+    "total": 1.0,
+}
+
+
+def test_a_birth_rule_by_parity_changes_the_label():
+    with pytest.raises(StratumChanged, match="another label") as caught:
+        _by_parity(_birth_inputs, 2026, ("births", 2026, "parity 0", 3.0))
     assert caught.value.code == "STRATUM_CHANGED"
+
+
+def test_without_a_target_the_changed_label_is_counted():
+    pair = _by_parity(_birth_inputs, 2026)
+    assert pair.stratum_changes.to_dict("records") == [ONE_CHANGE]
+    for result, table in (
+        (pair.unaligned, pair.unaligned_table),
+        (pair.aligned, pair.aligned_table),
+    ):
+        assert _people(result, KIND.BIRTH, 2026) == [4]
+        assert _cell(table, "births", 2026, "parity 0") == 0.0
+        assert _cell(table, "births", 2026, "parity 1") == 1.0
+
+
+def test_a_target_of_another_year_leaves_the_change_counted():
+    """Woman 1 would have a second child in 2027; the target withholds it."""
+    pair = _by_parity(
+        _yearly_birth_inputs,
+        2027,
+        ("births", 2027, "parity 0", 0.0),
+        ("births", 2027, "parity 1", 0.0),
+    )
+    assert len(_people(pair.unaligned, KIND.BIRTH, 2027)) == 1
+    assert _people(pair.aligned, KIND.BIRTH, 2027) == []
+    assert pair.stratum_changes.to_dict("records") == [ONE_CHANGE]
+
+
+def test_a_target_of_another_margin_leaves_the_change_counted():
+    """Woman 3 would leave in 2026; the target for departures keeps her."""
+    pair = _by_parity(
+        partial(_yearly_birth_inputs, Hazard({3: 0.5})),
+        2026,
+        ("emigration", 2026, "all", 0.0),
+    )
+    assert _people(pair.unaligned, KIND.EMIGRATION, 2026) == [3]
+    assert _people(pair.aligned, KIND.EMIGRATION, 2026) == []
+    assert pair.stratum_changes.to_dict("records") == [ONE_CHANGE]
+
+
+def test_an_unavailable_target_leaves_the_change_counted():
+    unknown = Target(
+        "births", 2026, "parity 0", None, None, "unread", unit="persons"
+    )
+    pair = _by_parity(
+        _birth_inputs, 2026, bundle=TargetBundle([unknown], SOURCE)
+    )
+    assert pair.stratum_changes.to_dict("records") == [ONE_CHANGE]
+
+
+def test_labels_that_stay_leave_an_empty_table():
+    pair = _aligned(_birth_inputs, 2026, ("births", 2026, "all", 3.0))
+    assert list(pair.stratum_changes) == list(ONE_CHANGE)
+    assert pair.stratum_changes.empty
+
+
+def test_a_chosen_event_that_the_run_lacks_is_refused_in_every_year(
+    monkeypatch,
+):
+    read = aligned_run._readout
+    monkeypatch.setattr(
+        aligned_run,
+        "_readout",
+        lambda *args: [e for e in read(*args) if e.margin != "births"],
+    )
+    with pytest.raises(StratumChanged, match="lacks") as caught:
+        _aligned(_birth_inputs, 2026)
+    assert caught.value.code == "STRATUM_CHANGED"
+
+
+@pytest.mark.parametrize("status", list(ConventionStatus))
+@pytest.mark.parametrize("invented", [True, False])
+def test_targets_are_frozen_unless_the_sources_are_invented(status, invented):
+    bundle = TargetBundle(
+        [Target("births", 2026, "all", 3.0, 0.0, unit="persons")],
+        ConventionSource("a table of targets", status),
+    )
+    seen = []
+
+    def inputs():
+        def draws(ids, context):
+            seen.append(context.year)
+            return [0.2, 0.6, 0.9]
+
+        return _inputs(
+            initial_slice=_roster([1, 2, 4]),
+            modules=_modules(fertility=_fertility(0.5, draws)),
+            invented_sources=invented,
+        )
+
+    if invented or status is ConventionStatus.FROZEN:
+        pair = _aligned(inputs, 2026, bundle=bundle)
+        assert _cell(pair.aligned_table, "births", 2026) == 3.0
+        assert pair.rehearsal is invented
+        return
+    with pytest.raises(ControlSourceUnavailable, match=status.value) as caught:
+        _aligned(inputs, 2026, bundle=bundle)
+    assert caught.value.code == "CONTROL_SOURCE_UNAVAILABLE"
+    assert seen == []
 
 
 def _couple():
@@ -826,6 +958,29 @@ def test_an_empty_bundle_changes_nothing(seed):
     _same(pair.aligned, plain)
     assert pair.displaced.empty
     pd.testing.assert_frame_equal(pair.unaligned_table, pair.aligned_table)
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_every_birth_by_parity_is_one_counted_change(seed):
+    """Work the table out again from the slices and events of the run."""
+    inputs, _, draw = _world(seed)
+    pair = _by_parity(inputs, END, request=_request(END, draw))
+    expected = {}
+    for year in range(START + 1, END + 1):
+        people = pair.aligned.projection.slices[year - START]
+        people = people.set_index("person_id")
+        for child in _people(pair.aligned, KIND.BIRTH, year):
+            mother = people.loc[people.loc[child, "parent_person_id"]]
+            key = year, int(mother["parity"])
+            expected.setdefault(key, []).append(mother["weight"])
+    assert expected
+    assert pair.stratum_changes.values.tolist() == [
+        [
+            *("births", year, f"parity {n - 1}", f"parity {n}"),
+            *(len(weights), math.fsum(weights)),
+        ]
+        for (year, n), weights in sorted(expected.items())
+    ]
 
 
 def _context(result, frames, year, draw):

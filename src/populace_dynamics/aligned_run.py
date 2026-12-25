@@ -16,6 +16,11 @@ total. Targets here count weighted persons.
 A newborn's draws follow their place in the list of IDs, so one birth more
 can change whether another newborn dies. ``child_deaths`` shows the deaths
 of children born in either run apart, for that reason.
+
+An event can change its own label, as a birth changes the mother's number of
+births. A year with a target for the margin refuses that, because the target
+counts one label and the finished run shows another. Every other year counts
+it in ``stratum_changes``.
 """
 
 from __future__ import annotations
@@ -96,6 +101,14 @@ _DISPLACED = (
     "direction",
 )
 _CHILD_DEATHS = ("run", "year", "stratum", "people", "total")
+_STRATUM_CHANGES = (
+    "margin",
+    "year",
+    "chosen_as",
+    "finished_as",
+    "people",
+    "total",
+)
 #: The largest uniform. No chance below 1 exceeds it.
 _NEVER = float(np.nextafter(1.0, 0.0))
 
@@ -121,7 +134,7 @@ class UnitSpansStrata(OpenPopulationError):
 
 
 class StratumChanged(OpenPopulationError):
-    """Refuse a label that the chosen event itself changes."""
+    """Refuse a targeted event that changes its label, or one that's lost."""
 
     code = "STRATUM_CHANGED"
 
@@ -150,7 +163,8 @@ class RunInputs:
 
     ``reserved_real_ids`` holds every ID of the source file, or ``()`` if
     nobody was left out. ``invented_sources`` says whether the sources are
-    invented, which makes the result a rehearsal.
+    invented, which makes the result a rehearsal. If they aren't, targets
+    have to come from a frozen source.
     """
 
     initial_slice: pd.DataFrame
@@ -169,7 +183,9 @@ class AlignedPair:
 
     ``choices`` and ``fidelity`` are keyed by margin and year. Both tables
     count every death, and ``child_deaths`` repeats those of children born
-    in the same run. ``rehearsal`` is true if the sources are invented.
+    in the same run. ``stratum_changes`` counts the aligned run's chosen
+    events that have another label in the finished run, with ``total`` in
+    weighted persons. ``rehearsal`` is true if the sources are invented.
     """
 
     unaligned: OpenPopulationResult
@@ -181,6 +197,7 @@ class AlignedPair:
     fidelity: Mapping[tuple[str, int], pd.DataFrame]
     displaced: pd.DataFrame
     child_deaths: pd.DataFrame
+    stratum_changes: pd.DataFrame
     rehearsal: bool
 
 
@@ -631,20 +648,45 @@ def _check_replay(
         )
 
 
-def _check_labels(choices: _Choices, read: list[_Event]) -> None:
-    """Require the finished run's labels where a choice made the event."""
+def _check_labels(
+    choices: _Choices, read: list[_Event], bundle: TargetBundle
+) -> pd.DataFrame:
+    """Compare the label of each chosen event with the finished run's.
+
+    Another label is refused where the margin has a known total in that year,
+    and counted everywhere else. A chosen event that the finished run lacks
+    is refused in every year.
+    """
+    known = {(t.margin, t.year) for t in bundle.targets if t.total is not None}
     after = {(e.margin, e.year, e.person): e.stratum for e in read}
+    cells: dict[tuple[str, int, str, str], list[float]] = {}
     for (margin, year), members in choices.members.items():
         outcomes = choices.selections[margin, year].outcomes
         chosen = set(outcomes.loc[outcomes["aligned"], "unit_id"])
         for member in members:
-            if member.unit in chosen and (
-                after.get((margin, year, member.person)) != member.stratum
-            ):
+            if member.unit not in chosen:
+                continue
+            finished = after.get((margin, year, member.person))
+            if finished is None:
+                raise StratumChanged(
+                    f"the finished run lacks a chosen {margin} event in {year}"
+                )
+            if finished == member.stratum:
+                continue
+            if (margin, year) in known:
                 raise StratumChanged(
                     f"a chosen {margin} event in {year} has another label "
                     "in the finished run"
                 )
+            key = margin, year, member.stratum, finished
+            cells.setdefault(key, []).append(member.weight)
+    return pd.DataFrame(
+        [
+            (*key, len(cells[key]), math.fsum(cells[key]))
+            for key in sorted(cells)
+        ],
+        columns=list(_STRATUM_CHANGES),
+    )
 
 
 def _fidelity(
@@ -740,13 +782,16 @@ def run_aligned(
     ``make_inputs()`` must build fresh steps on each call, because a step can
     keep state. ``rules`` give each margin a ``rule(rows, year)`` with one
     text label a row, and ``grid`` lists every cell of the four margins as
-    ``complete_table`` takes them.
+    ``complete_table`` takes them. Unless the sources are invented, targets
+    need a frozen source, which is asked before any draw.
     """
     if type(request) is not ProductionRequest:
         raise TypeError("run_aligned requires a ProductionRequest")
     if type(bundle) is not TargetBundle:
         raise TypeError("run_aligned requires a TargetBundle")
     first = _snapshot(make_inputs())
+    if bundle.targets and not first.invented_sources:
+        bundle.require_frozen()
     _check_coverage(first, request, bundle, grid)
     _check_steps(first, bundle)
     opening = first.initial_slice.copy(deep=True)
@@ -782,7 +827,7 @@ def run_aligned(
     _check_replay(unaligned, aligned, bundle)
 
     read = _readout(aligned, entrants, rules)
-    _check_labels(choices, read)
+    stratum_changes = _check_labels(choices, read, bundle)
     fidelity = _fidelity(choices, read)
     drawn = _readout(unaligned, cohorts, rules)
     unaligned_table = complete_table(grid, _sum(drawn))
@@ -799,5 +844,6 @@ def run_aligned(
         child_deaths=_child_deaths(
             {"unaligned": (unaligned, drawn), "aligned": (aligned, read)}
         ),
+        stratum_changes=stratum_changes,
         rehearsal=first.invented_sources,
     )
