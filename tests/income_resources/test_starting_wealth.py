@@ -147,7 +147,7 @@ def person(state, adult, interview=7):
     row = state.people.set_index(["interview", "adult"]).loc[
         (interview, adult)
     ]
-    return row["present"], row["pension_income"]
+    return row["present"], row["has_pension_income"]
 
 
 def refused(call, code):
@@ -529,7 +529,7 @@ def test_the_amount_left_in_a_former_plan(number, state, balance):
     assert household(made)["accounts_known"] == known
 
 
-def test_last_years_pension_income():
+def test_whether_there_was_pension_income_last_year():
     for number, answer in ((1, "yes"), (5, "no"), (8, "unknown")):
         state = one(head_retirement_pensions_receipt=number)
         assert person(state, "head") == ("yes", answer)
@@ -826,7 +826,7 @@ def test_drawn_families_add_up(wave):
         ("plans", "account_state"),
         ("plans", "pension_state"),
         ("people", "present"),
-        ("people", "pension_income"),
+        ("people", "has_pension_income"),
     }
     for (table, _), rows in totals.items():
         assert rows == 300 * per_family[table]

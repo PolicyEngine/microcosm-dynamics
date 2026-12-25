@@ -132,7 +132,7 @@ _PENSION_STATES = (
     *_ABSENT_STATES,
 )
 _PRESENT = ("yes", "no", "unknown")
-_PENSION_INCOME = ("yes", "no", "not_asked", "unknown", *_ABSENT_STATES)
+_HAS_PENSION_INCOME = ("yes", "no", "not_asked", "unknown", *_ABSENT_STATES)
 
 
 class StartingWealthError(ValueError):
@@ -542,13 +542,14 @@ def _adult_tables(
     no_record = "no_pension_record"
     people = (
         pd.DataFrame(
-            {"present": present, "pension_income": income}, index=items.index
+            {"present": present, "has_pension_income": income},
+            index=items.index,
         )
         .reindex(families)
         .fillna(
             {
                 "present": "yes" if adult == "head" else "unknown",
-                "pension_income": no_record,
+                "has_pension_income": no_record,
             }
         )
     )
@@ -602,7 +603,7 @@ def _counts(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
         ("plans", "account_state", _ACCOUNT_STATES),
         ("plans", "pension_state", _PENSION_STATES),
         ("people", "present", _PRESENT),
-        ("people", "pension_income", _PENSION_INCOME),
+        ("people", "has_pension_income", _HAS_PENSION_INCOME),
     ):
         found = tables[table][column].value_counts()
         for state in states:
