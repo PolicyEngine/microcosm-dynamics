@@ -2,7 +2,7 @@
 
 INVENTED DATA. No person, wage or increase here is real.
 
-The agent that worked out `by_hand.csv` got this page and the families as CSV files; `families.py` holds the same families and questions. After its answers came, we changed rules 3, 6, 8, 9, 12 and 17 and added rule 23. Rule 3 said that credits are paid in full from the first month, and now follows the law. That changes what the program pays person 112 in November and December 2025, and no question is about these two months. Rules 6 and 8 now say where the run departs from the law, rule 9 what the program does, and rule 12 whose months count. Rule 17 ended the benefit for the care of a child at 60 for everybody, which was wrong; nobody in the eleven families has such a short marriage. Rules 6, 8, 9, 12, 17 and 23 change no amount of these families.
+The agent that worked out `by_hand.csv` got this page and the families as CSV files; `families.py` holds the same families and questions. After its answers came, we changed rules 3, 4, 6, 8, 9, 12 and 17 and added rule 23. Rule 3 said that credits are paid in full from the first month, and now follows the law. That changes what the program pays person 112 in November and December 2025, and no question is about these two months. Rules 4, 6 and 8 now say where the run departs from the law, rule 9 what the program does, and rule 12 whose months count. Rule 17 ended the benefit for the care of a child at 60 for everybody, which was wrong; nobody in the eleven families has such a short marriage. Rules 4, 6, 8, 9, 12, 17 and 23 change no amount of these families.
 
 **The question.** For each row of `questions.csv`: how many dollars of Social Security benefits is this person paid for this month under this law? Count every benefit that the person gets for the month, on any record. Answer 0 if there is none. The law is the Social Security Act as it stands for months from 2025 on, except for what this page says.
 
@@ -31,7 +31,7 @@ The changed law holds for all months and for a person's own and spouse's benefit
 1. Everybody is born on the 2nd of a month, so a person has reached an age for the whole of the calendar month in which the birthday falls.
 2. A person's own retirement benefit starts in the month in which they reach `claim_age_months`, and never earlier or later.
 3. Credits for waiting past full retirement age count up to the month before the claim. Each year pays those from before its January, and from the month of turning 70 on all are paid. Widows, widowers and surviving divorced spouses get all of them at once.
-4. `award_month` is the first month of a disability benefit. The disability began in the same calendar year, and it never ends before full retirement age.
+4. `award_month` is the first month of a disability benefit. The disability began in the same calendar year, and it never ends before full retirement age. (The law has a waiting period of five months, so for most awards from January to May it began in the year before: 42 U.S.C. 423(c)(2). The amount can then be too high or too low.)
 5. A claim plan has no effect for somebody who was awarded a disability benefit first.
 6. A disability benefit becomes a retirement benefit of the same amount in the month in which the worker reaches full retirement age under the law in question. (The law compares that amount with the one worked out as if there had been no disability, and pays from the higher: POMS RS 00605.005, B.3 and C.4. The run leaves the second one out. It bears on families 6 and 7.)
 7. The year of first eligibility is the year of the award; without one, the year of death if the worker died before 62; otherwise the year in which the worker turns 62.
@@ -50,4 +50,4 @@ The changed law holds for all months and for a person's own and spouse's benefit
 20. Every marriage here lasted long enough for the law's one-year and nine-month rules.
 21. Nobody loses a benefit because of work, a public pension or anything else outside these tables.
 22. All months before 2025 count as known: no family carries a protected amount from them into 2025.
-23. Nobody here gets the law's special minimum amount.
+23. The run leaves out the law's special minimum amount for long careers at low pay (42 U.S.C. 415(a)(1)(C)), so such a benefit can be too low.

@@ -4200,6 +4200,88 @@ def test_one_refused_month_is_not_a_refused_year(monkeypatch):
     assert yearly(book, priced, *months).values.tolist() == [["0"], ["0"]]
 
 
+def test_the_month_just_before_the_window_counts(monkeypatch):
+    """She claims in December 2024 and he a month later, so reason 5 holds in
+    December only. ``price`` starts her benefit a month late.
+    """
+    people, links, careers = CLAIMED_BEFORE_HIM
+    man = (1960, 1), *people[1][1:5], 780
+    woman = (1962, 12), *people[2][1:5], 744
+    book = small_book(monkeypatch, {1: man, 2: woman}, links, careers)
+    now = month(2025, 1)
+    assert months_of(pay(book, first=now, last=now), 2).keys() == {"2025-01"}
+    assert named(book, now, now + 5) == [(1, 5, 2, "2025-01")]
+
+
+def test_a_record_that_pays_only_later_in_the_window_counts(monkeypatch):
+    """Her first husband was unpaid in 2023, and she could have had a benefit.
+
+    He claims in June 2024. She's married to another man from January 2024 to
+    February 2025, and then ``price`` starts her on the first one's record.
+    """
+    people, links, careers = CLAIMED_BEFORE_HIM
+    man = (1960, 6), *people[1][1:5], 768
+    other = (1961, 1), "male", None, None, None, None
+    links = [*links, (3, 2, (2024, 1), (2025, 2), "divorce")]
+    book = small_book(monkeypatch, people | {1: man, 3: other}, links, careers)
+    first, last = span((2025, 1), (2025, 6))
+    hers = months_of(pay(book, first=first, last=last), 2)
+    assert min(hers) == "2025-02"
+    assert named(book, first, last) == [(1, 5, 2, "2025-01")]
+
+
+def test_an_award_and_a_wedding_in_one_month(monkeypatch):
+    """402(e)(3): at 55, with both in March 2024, the wedding doesn't count.
+
+    A month before the award it does.
+    """
+    now = month(2025, 1)
+    for wedding, found in (
+        ((2024, 3), [(1, 7, 2, "2025-01")]),
+        ((2024, 2), []),
+    ):
+        book = disabled_later(monkeypatch, (2020, 1), (2024, 3), wedding)
+        people = dict(families._PEOPLE)
+        people[2] = (1969, 3), *people[2][1:]
+        links = families._MARRIAGES
+        full = {1: 1569.5, 2: 270.0}
+        book = small_book(monkeypatch, people, links, full=full)
+        assert named(book, now, now + 5) == found
+
+
+def test_the_oldest_of_three_records_counts(monkeypatch):
+    """Three husbands, eleven years each in all. The first one has the most.
+
+    She claims at 62, in January 2025, with all three paid. ``price`` has her
+    on the last one's record.
+    """
+    man = (1963, 1), "male", None, None, None, 744
+    woman = (1963, 1), "female", None, None, None, 744
+    full, now = {1: 2000.0, 2: 1000.0, 3: 1000.0}, month(2025, 1)
+    book = former_husbands(monkeypatch, [man] * 3, woman, full)
+    assert months_of(pay(book, first=now, last=now), 4) == {
+        "2025-01": {3: 325}
+    }
+    assert named(book, now, now + 5) == [(1, 6, 4, "2025-01")]
+
+
+def test_a_surviving_divorced_spouse_who_marries_at_62(monkeypatch):
+    """Reason 7 is for her too, not only for a widow, 402(e)(3)(A)."""
+    people = {
+        1: ((1960, 1), "male", None, (2020, 1), None, None),
+        2: ((1962, 1), "female", None, None, None, None),
+        3: ((1962, 1), "male", None, None, None, None),
+    }
+    links = [
+        (1, 2, (1990, 1), (2005, 1), "divorce"),
+        (3, 2, (2024, 1), None, ""),
+    ]
+    book = small_book(monkeypatch, people, links, full={1: 1500.0})
+    now = month(2025, 1)
+    assert months_of(pay(book, first=now, last=now), 2) == {}
+    assert named(book, now, now + 5) == [(1, 7, 2, "2025-01")]
+
+
 # Amounts by hand ------------------------------------------------------------
 
 #: The SHA-256 of the file with the 57 questions.
@@ -4285,7 +4367,15 @@ def test_readme_names_the_departures_and_the_refused_books():
     assert f"- {len(SECOND)} matched after a second reading" in text
     assert f"- {len(REFUSED)} can't be compared" in text
     apart = text.split("## Where it departs from the law")[1].split("\n## ")[0]
-    for section in ("402(k)(2)(B)", "402(e)(3)", "415(f)"):
+    assert "A departure can make a payment too high or too low." in apart
+    for section in (
+        "402(k)(2)(B)",
+        "402(e)(3)",
+        "415(f)",
+        "special minimum",
+        "415(a)(1)(C)",
+        "423(c)(2)",
+    ):
         assert section in apart, section
     for number in (6, 7):
         assert f"(reason {number} below)" in apart, number

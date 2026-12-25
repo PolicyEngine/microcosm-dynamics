@@ -249,12 +249,13 @@ def test_the_first_slice_has_what_the_loop_needs(script, start):
     )
 
 
-@pytest.mark.parametrize("seed", [9, SEED, 39])
+@pytest.mark.parametrize("seed", [9, SEED, 17, 39])
 def test_the_opening_names_whom_it_leaves_without_a_past(script, seed):
     """Counted again from the raw table, by the age that it gives.
 
     Seed 9 has pay at 22 and somebody widowed at 29, and seed 39 has
-    disability dollars at 25. Seed 10 has none of these.
+    disability dollars at 25. Seed 17 has them at 26, with an award. Seed 10
+    has none of these.
     """
     tables, start = start_.drawn_opening(seed, script)
     left, raw = start.left_out, pd.DataFrame(tables["person"])
@@ -277,6 +278,11 @@ def test_the_opening_names_whom_it_leaves_without_a_past(script, seed):
     widowed = alone_ & raw["A_MARITL"].eq(4) & raw["age"].lt(30)
     assert left[names[3]] == people(widowed)
     book = start.book.people.set_index("person_id")
+    awarded = book["award_month"].notna()
+    assert awarded[people(dollars & raw["age"].ge(26))].all()
+    assert not awarded[left[names[0]]].any()
+    of_26 = people(dollars & raw["age"].eq(26))
+    assert of_26 == ([100041, 100191, 100233] if seed == 17 else [])
     children = people(raw["age"].lt(18))
     unknown = book.loc[children, "parent_person_id"].isna()
     assert left[names[4]] == unknown.index[unknown].tolist()
