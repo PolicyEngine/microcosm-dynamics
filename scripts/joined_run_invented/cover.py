@@ -265,11 +265,12 @@ def amount_from_a_claim(case: Case, worker: Person, now: int) -> Fraction:
     return record_at(claimant, basis, now, case.law, case.increases)[0].pia
 
 
-def claim_not_needed(case: Case, link: Marriage, now: int) -> bool:
+def claim_not_needed(
+    case: Case, worker: Person, divorced: int, now: int
+) -> bool:
     """402(b)(4)(A): the worker isn't paid, is 62 and long divorced."""
-    worker = case.people[link.spouse]
     return (
-        now - link.end >= TWO_YEARS
+        now - divorced >= TWO_YEARS
         and now - worker.born >= AGE_62
         and record_pays(case, worker, now) is None
     )
@@ -283,13 +284,16 @@ def divorced_and_not_paid(case: Case, person: Person, now: int) -> set[int]:
         or any(link.in_force(now) for link in person.marriages)
     ):
         return set()
-    found = set()
-    for link in person.marriages:
+    found, ends = set(), {}
+    for link in marriages_to_try(person, now):
         worker = case.people[link.spouse]
+        # The latest comes first. A later marriage to the same worker starts
+        # the two years again, 20 CFR 404.331(f).
+        last = ends.setdefault(worker.id, link.end)
         if (
             link.ended == "divorce"
             and married_for(person, link, now).joined >= TEN_YEARS
-            and claim_not_needed(case, link, now)
+            and claim_not_needed(case, worker, last, now)
         ):
             half = amount_from_a_claim(case, worker, now) / 2
             if half > own_amount(case, person, now):

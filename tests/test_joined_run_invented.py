@@ -4089,6 +4089,32 @@ def test_two_marriages_pay_what_one_over_the_whole_time_does(
     assert named(book, now, now + 5) == rows
 
 
+@pytest.mark.parametrize(
+    ("second", "found"),
+    [
+        # Twelve years, and later three more. The last divorce was in 2023.
+        (((2020, 1), (2023, 3)), "2025-03"),
+        (None, "2025-01"),
+    ],
+)
+def test_the_two_years_run_from_the_last_divorce(monkeypatch, second, found):
+    """Reason 5, 402(b)(4)(A) and 20 CFR 404.331(f).
+
+    He's 64 and waits until 70. She's 62 or over. A benefit on his record
+    before his claim needs two years after the divorce, and a second marriage
+    to him starts them again.
+    """
+    people = {
+        1: ((1960, 6), "male", None, None, None, 840),
+        2: ((1961, 6), "female", None, None, None, 744),
+    }
+    spans = [((1983, 1), (1995, 1)), *([second] if second else [])]
+    links = [(1, 2, *each, "divorce") for each in spans]
+    careers = {1: (1985, 2024, 1.0, 0.0)}
+    book = small_book(monkeypatch, people, links, careers)
+    assert named(book, WHOLE[0], WHOLE[0] + 5) == [(1, 5, 2, found)]
+
+
 def test_a_gap_does_not_count_for_a_new_weddings_first_year(monkeypatch):
     """416(b) and (c) ask how long this marriage has lasted, not both.
 
