@@ -317,6 +317,8 @@ def test_five_people_in_payment():
     paid = rows.groupby("paid_year")["paid_cents"].sum() / 100
     assert paid.to_dict() == {2025: 86_400, 2026: 90_720, 2027: 90_720}
     assert len(done.compared) == 15
-    assert done.compared["fits"].all()
+    assert done.compared["status"].eq("agrees").all()
     assert set(done.compared["reason"]) == {""}
-    assert done.compared["amount_2024"].sum() == pytest.approx(7_560 * 3)
+    # The increase of December 2025 reaches the tables of 2026 and 2027.
+    older = done.compared.groupby("year")["amount_2024"].sum()
+    assert older.tolist() == pytest.approx([7_200, 7_560, 7_560])
