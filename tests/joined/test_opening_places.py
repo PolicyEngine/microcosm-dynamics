@@ -482,6 +482,12 @@ def test_nobody_is_a_spouse_before_the_worker_is_paid(his_first, first):
     assert placed(found) == [(1, 2, "spouse", 0, first, None, None)]
 
 
+def test_of_two_equal_numbers_of_months_the_smaller_counts():
+    """Half of 10 dollars less 1 or 2 parts in 144 is 4.90 in dimes."""
+    found = couple(retired(1948, 10), 1948, 1952, 4.9).open(tolerance=0)
+    assert placed(found)[0][3] == 1
+
+
 @pytest.mark.parametrize("kind", ["retirement", "disability"])
 def test_a_wife_whose_own_benefit_has_no_record(kind):
     """What she gets on his record depends on her own full benefit."""
@@ -691,6 +697,18 @@ def test_a_wife_with_a_child_under_16_of_both():
 
     assert family(2010, (1, 2)) == family(2010, (2, 1)) == [(1, 2, "spouse")]
     assert family(2008, (1, 2)) == family(2010, (1,)) == []
+
+
+def test_a_disabled_wife_has_no_closed_right():
+    people = People().add(1, 1950, record=retired(1950, 1300), spouse=2)
+    people.add(2, 1970, spouse=1, record=disabled(700, aime=1000))
+    people.add(3, 2012, parents=(1, 2))
+    # He has claimed and isn't disabled, so he has one on her record.
+    assert closed(people.open()) == [
+        (1, 3, "child"),
+        (2, 1, "spouse"),
+        (2, 3, "child"),
+    ]
 
 
 # The worked example of the projection from 2024
