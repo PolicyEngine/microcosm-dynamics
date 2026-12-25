@@ -799,7 +799,10 @@ def six_in_ten_are_paid():
         for age, share in case["tables"]["claim_shares_percent"].items()
     }
     run = feed.closed_run(
-        start, 2030, claim_shares={"female": shares, "male": shares}
+        start,
+        2030,
+        claim_shares={"female": shares, "male": shares},
+        birthday=(1, 15),
     )
     return start.loc[start["claimed"]].set_index("person_id"), run
 

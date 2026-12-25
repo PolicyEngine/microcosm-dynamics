@@ -41,8 +41,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from populace_dynamics.claiming_by_month import claim_by_month
 
-from populace_dynamics import covered_payroll
+from populace_dynamics import claim_months, covered_payroll
 from populace_dynamics.baselines.base import pad_to_max_age
 from populace_dynamics.baselines.fertility import AsfrFertilityStep
 from populace_dynamics.baselines.tr2026_intermediate import TR2026Intermediate
@@ -696,7 +697,12 @@ def saved(run: Run, without: Sequence[str] = ()) -> pd.DataFrame:
     model that saves the count of years hands it on through here. The
     numbers that are taken go to :func:`open_run` as ``taken``.
     """
-    return run.slices[max(run.slices)].drop(columns=list(without))
+    frame = run.slices[max(run.slices)]
+    dropped = set(without)
+    if "claim_age" in dropped:
+        # The claim plan's age, and the months that say the same.
+        dropped |= {"claim_age_months", "claim_at_fra", "claim_plan"}
+    return frame.drop(columns=sorted(dropped & set(frame.columns)))
 
 
 def _with_direct_streams(
@@ -727,6 +733,58 @@ def _with_direct_streams(
     )
 
 
+def claiming_step(
+    shares: Mapping[str, Mapping[int, float]], first_year: int, seed: int = 0
+) -> Callable:
+    """The model's claiming step, on a case's shares by whole age.
+
+    The step wants a row of the published table, with a pile of claims at
+    full retirement age. The cases have none and count claims by whole age,
+    so all claims at 66 go in as claims after it. Within an age, every month
+    gets the same share: with birthdays early in January that can't move a
+    claim to another year. The shares hold in every year. Somebody's year
+    of age can begin in the year before the first, so there are two rows.
+    """
+
+    def row(by_age: Mapping[int, float]) -> claim_months.ClaimMonths:
+        share = {age: by_age.get(age, 0) for age in range(62, 71)}
+        late = {age: Fraction(str(share[age])) for age in (67, 68, 69)}
+        total = sum(late.values())
+        return claim_months.quiet_months(
+            {
+                "age62": share[62],
+                "age63": share[63],
+                "age64": share[64],
+                "age65_before_fra": share[65],
+                "age66_at_fra": 0,
+                "age66_after_fra": share[66],
+                "age67_69": share[67] + share[68] + share[69],
+                "age70plus": share[70],
+            },
+            dict.fromkeys(range(62, 70), claim_months.EVEN_12)
+            | {66: claim_months.EVEN_11},
+            first_age=744,
+            late_ages=(
+                {age: part / total for age, part in late.items()}
+                if total
+                else claim_months.EVEN_LATE_AGES
+            ),
+            source="a known-answer case",
+        )
+
+    return partial(
+        claim_by_month,
+        months={
+            (sex, year): row(by_age)
+            for sex, by_age in shares.items()
+            for year in (first_year - 1, first_year)
+        },
+        last_row=first_year,
+        seed=seed,
+        fra_schedule=parameters({"1977 and later": 1.0}, 1.0),
+    )
+
+
 def closed_run(
     start: pd.DataFrame,
     last_year: int,
@@ -735,6 +793,7 @@ def closed_run(
     mortality: Any = None,
     disabled_deaths: float = 0.0,
     claim_shares: Mapping[str, Mapping[int, float]] | None = None,
+    birthday: tuple[int, int] = (1, 2),
     births: Mapping[int, float] | None = None,
     arrivals: Mapping[int, pd.DataFrame] | None = None,
     seed: int = 0,
@@ -746,19 +805,19 @@ def closed_run(
     the test's own; ``mortality`` is another death model in its place.
     Disabled workers die with the chance ``disabled_deaths``. There are no
     awards and no recoveries, and nobody claims without ``claim_shares``,
-    which hold in every year. ``births`` are births per woman by her age on
-    the day of the birth, as published rates are, for the step that draws
-    them, without a marital reader. Only the people of
+    which hold in every year; ``birthday`` is then everybody's month and day
+    of birth, 2 January in most of the cases. ``births`` are births per
+    woman by her age on the day of the birth, as published rates are, for
+    the step that draws them, without a marital reader. Only the people of
     ``start`` are on the roster that the marital step gets. With
-    ``arrivals`` that step isn't allowed: the run then goes through the open
-    population's harness, with its step for recorded deaths.
+    ``arrivals`` the model refuses that step: the run then goes through the
+    open population's harness, with its step for recorded deaths.
     """
     first = int(start["year"].iloc[0]) + 1
     if mortality is None:
         baseline = InventedBaseline(table=deaths or deaths_by([]))
         mortality = baseline.population_mortality(range(first, last_year + 1))
     shape = (_SEX_COUNT, di_entitlement_rates.MAX_AGE + 1)
-    shares = claim_shares or {}
     death_log: dict[int, pd.DataFrame] = {}
     cell_log: dict[int, pd.DataFrame] = {}
     modules = adapters.build_period_modules(
@@ -776,14 +835,18 @@ def closed_run(
             death_level_factor=1.0,
         ),
         fra_schedule=parameters({"1977 and later": 1.0}, 1.0),
-        schedule=steps.ClaimingSchedule(
-            {(sex, first): dict(by_age) for sex, by_age in shares.items()}
-        ),
+        # The step by whole ages, which isn't used here.
+        schedule=steps.ClaimingSchedule({}),
         death_log=death_log,
         cell_log=cell_log,
     )
     if claim_shares is None:
-        modules = dataclasses.replace(modules, claiming=adapters.no_earnings)
+        claiming = adapters.no_earnings
+    else:
+        claiming = claiming_step(claim_shares, first, seed)
+        month, day = birthday
+        start = start.assign(birth_month=month, birth_day=day)
+    modules = dataclasses.replace(modules, claiming=claiming)
     if births is not None:
         by_age = {int(age): rate for age, rate in births.items()}
         modules = dataclasses.replace(
