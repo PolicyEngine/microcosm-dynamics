@@ -573,7 +573,7 @@ def test_parent_reader_fits_the_sealed_live_roster_marital_state():
     )
     result = read_second_parents(frame, [11, 22, 33, 55], marital)
     _assert_parent(result, 11, link=44)
-    _assert_parent(result, 22, reason=UNLINKED_UNPARTNERED)
+    _assert_parent(result, 22, reason=UNLINKED_PARTNER_DIED)
     _assert_parent(result, 33, reason=UNLINKED_PARTNER_OUTSIDE_ROSTER)
     _assert_parent(result, 55, reason=UNLINKED_UNPARTNERED)
 
