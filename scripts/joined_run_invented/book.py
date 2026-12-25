@@ -59,11 +59,6 @@ def month_text(value: int) -> str:
     return f"{value // 12}-{value % 12 + 1:02d}"
 
 
-def family_of(number: object) -> object:
-    """The family of a person's number, or of a column of them."""
-    return number // 10
-
-
 def need(condition: object, message: str) -> None:
     if not condition:
         raise ValueError(message)
@@ -108,9 +103,6 @@ class Lives:
         for column in ("parent_person_id", "second_parent_person_id"):
             known = p[column].dropna().isin(p["person_id"])
             need(known.all(), "an unknown parent")
-            home = p[p[column].notna()]
-            same = family_of(home["person_id"]) == family_of(home[column])
-            need(same.all(), "a parent whose number is another family's")
         need(p["sex"].isin(["female", "male"]).all(), "sex")
         need((np.isfinite(p["weight"]) & (p["weight"] >= 0)).all(), "weight")
         need((born <= last).all(), "a birth after known_through")
@@ -135,8 +127,6 @@ class Lives:
             rows == {tuple(r) for r in mirror.to_numpy()},
             "the two partners of a marriage disagree",
         )
-        same = family_of(m[both[0]]) == family_of(m[both[1]])
-        need(same.all(), "a spouse whose number is another family's")
         open_ = m["end_month"].isna()
         need((open_ == m["ended"].eq("")).all(), "an end without a reason")
         need(m["ended"].isin(["", "divorce", "death"]).all(), "ended")
@@ -191,3 +181,26 @@ class Lives:
             table = getattr(self, name).sort_values(keys)
             found.update(table.to_csv(index=False).encode())
         return found.hexdigest()
+
+
+def family_numbers(lives: Lives) -> dict[int, int]:
+    """Each person's family: the lowest number in it.
+
+    A family is everybody who is linked by marriage or parenthood, through
+    others too. A link lasts after a divorce or a death.
+    """
+    links = {person: set() for person in lives.people["person_id"]}
+    pairs = [lives.marriages[["person_id", "spouse_person_id"]]]
+    for column in ("parent_person_id", "second_parent_person_id"):
+        pairs.append(lives.people[["person_id", column]].dropna())
+    for table in pairs:
+        for one, other in table.itertuples(index=False, name=None):
+            links[one].add(other)
+            links[other].add(one)
+    families = {}
+    for lowest in sorted(links):
+        new = {lowest} - families.keys()
+        while new:
+            families |= dict.fromkeys(new, lowest)
+            new = set().union(*(links[p] for p in new)) - families.keys()
+    return families
