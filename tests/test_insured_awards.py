@@ -732,7 +732,7 @@ def test_the_claiming_step_reads_the_state_that_this_step_writes():
         return record(born, pay)
 
     out = step(frame, record_of, rates=per_insured(1.0, 100))
-    shares = {745: Fraction(1, 2), 792: Fraction(1, 4), 840: Fraction(1, 4)}
+    shares = dict.fromkeys((745, 792, 804, 840), Fraction(1, 4))
     row = ClaimMonths(shares, 792, 744, "invented claims")
     claims = claim_by_month(
         out,
