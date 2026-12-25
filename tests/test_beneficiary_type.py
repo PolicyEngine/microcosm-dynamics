@@ -33,6 +33,7 @@ from tests.track_b_gross_benefit_support import ssa_params
 
 PARAMS = ssa_params()
 JUNE = g.YearMonth(2024, 6)
+OFFSET = g.RecordCondition.WORKERS_COMPENSATION_OFFSET
 OLD_AGE, DISABILITY = g.OwnBenefitKind.OLD_AGE, g.OwnBenefitKind.DISABILITY
 
 
@@ -456,12 +457,12 @@ def test_a_birth_year_on_another_record_counts():
     assert _types(alone)["Di"].beneficiary_type == "disabled_worker"
 
 
-def test_unclaimed_worker_is_unpaid():
+def _al_unclaimed_and_dee(*conditions):
     state = g.RecordState(
         g.FamilyKind.RETIREMENT,
         F(2000),
         F(3500),
-        conditions={g.RecordCondition.WORKER_NOT_ENTITLED},
+        conditions={g.RecordCondition.WORKER_NOT_ENTITLED, *conditions},
         worker_birth_year=1958,
     )
     dee = g.Beneficiary(
@@ -471,13 +472,41 @@ def test_unclaimed_worker_is_unpaid():
         child_in_care=False,
         first_entitlement_child_in_care=False,
     )
-    people = _types({"al": g.HouseholdRecord("Al", state, (dee,))})
-    assert (people["Al"].status, people["Al"].reason) == (
-        "unpaid",
-        "nothing_paid",
-    )
-    assert people["Al"].own_record_here
+    return {"al": g.HouseholdRecord("Al", state, (dee,))}
+
+
+def test_a_worker_who_has_not_claimed_is_not_listed():
+    records = _al_unclaimed_and_dee()
+    people = _types(records)
+    assert list(people) == ["Dee"]
     assert people["Dee"].mint8_code == "spousal"
+    assert people["Dee"].auxiliary_amount == F(1000)
+    table = type_table(people.values(), {"Dee": 1})
+    assert table["person_id"].tolist() == ["Dee"]
+    with pytest.raises(BeneficiaryTypeError, match="exactly the people"):
+        type_table(people.values(), {"Dee": 1, "Al": 1})
+    refused = _types(_al_unclaimed_and_dee(OFFSET))
+    assert list(refused) == ["Dee"]
+    assert refused["Dee"].reason == "workers_compensation_offset"
+
+
+def test_an_unclaimed_worker_paid_on_another_record_is_listed():
+    al = g.Beneficiary(
+        "Al", g.Role.WIDOW, birth_year=1958, child_in_care=False
+    )
+    dead = _dead(1500, 2700, insured_at_death=g.InsuredAtDeath.FULLY)
+    records = _al_unclaimed_and_dee() | {
+        "cora": g.HouseholdRecord("Cora", dead, (al,))
+    }
+    people = _types(records)
+    assert list(people) == ["Al", "Dee"]
+    al = people["Al"]
+    assert (al.status, al.beneficiary_type) == ("typed", "widow")
+    assert (al.own_amount, al.auxiliary_amount) == (F(0), F(1500))
+    # His own record pays him nothing, so it isn't his here.
+    assert not al.own_record_here
+    refused = _types(records | _al_unclaimed_and_dee(OFFSET))
+    assert [person.status for person in refused.values()] == ["refused"] * 2
 
 
 def _widow_family(role, **fields):
@@ -493,21 +522,32 @@ def _widow_family(role, **fields):
     }
 
 
+def test_a_disabled_surviving_divorced_spouse_is_a_widower():
+    win = _types(
+        _widow_family(
+            g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE, child_in_care=False
+        )
+    )["Win"]
+    assert (win.status, win.mint8_code) == ("typed", "widower")
+    assert win.beneficiary_type == "disabled_surviving_divorced_spouse"
+    # 71.5 percent of $1,000, like a disabled widow.
+    assert win.auxiliary_amount == F(715)
+
+
 def test_a_role_outside_the_table_refuses_that_person(monkeypatch):
     records = _widow_family(
         g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE, child_in_care=False
     )
+    codes = {k: v for k, v in MINT8_CODES.items() if k != "child"}
+    monkeypatch.setattr(bt, "MINT8_CODES", codes)
     people = _types(records)
-    assert (people["Win"].status, people["Win"].reason) == (
+    assert (people["Kit"].status, people["Kit"].reason) == (
         "refused",
         "role_without_type",
     )
-    assert people["Win"].mint8_code == "unclassified:role_without_type"
-    assert people["Win"].auxiliary_amount is None
-    assert people["Kit"].status == "typed"
-    codes = {k: v for k, v in MINT8_CODES.items() if k != "child"}
-    monkeypatch.setattr(bt, "MINT8_CODES", codes)
-    assert _types(records)["Kit"].reason == "role_without_type"
+    assert people["Kit"].mint8_code == "unclassified:role_without_type"
+    assert people["Kit"].auxiliary_amount is None
+    assert people["Win"].status == "typed"
 
 
 def test_a_role_outside_the_table_comes_last(monkeypatch):
@@ -560,7 +600,8 @@ def test_codes_are_the_tables_own():
     assert MINT8_CODES["child"] == "unclassified:child"
     assert MINT8_CODES["parent"] == "unclassified:parent"
     roles = {role.value for role in g.Role}
-    assert roles - set(MINT8_CODES) == {"disabled_surviving_divorced_spouse"}
+    roles |= {"retired_worker", "disabled_worker"}
+    assert roles == set(MINT8_CODES)
 
 
 # ---- calls that stop ------------------------------------------------------
