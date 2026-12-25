@@ -162,8 +162,7 @@ def _minimum(settings, state, register, step):
     environment = common.environment(ssa_parameters_revision=revision)
     script.check_environment(environment, parent.sidecar)
     step("copy")
-    blocks = cr.minimum_blocks(parent.document, register)
-    return cr.Results(settings, blocks, None, {}), environment
+    return cr.minimum_results(parent.document, settings), environment
 
 
 def _arguments(argv):
@@ -216,18 +215,18 @@ def main(argv=None):
                     pointer=state.registration_pointer,
                     commit=state.registered_commit,
                 )
-                marks = cr.suppress(results)
                 document = cr.public_document(
-                    results, marks, register, registration=registration
+                    results, register, registration=registration
                 )
-                cr.check_public(
-                    document, results, register, registration=registration
-                )
+                cr.recount(document, results)
+                # The writer makes this same text from what's read back here.
+                text = cr.file_text(document)
+                cr.check_public(text, register)
                 check_guide()
                 step("write")
                 common.write_artifact_pair(
                     output=state.output_path,
-                    artifact=document,
+                    artifact=json.loads(text),
                     environment=environment,
                 )
     except KeyboardInterrupt as error:
