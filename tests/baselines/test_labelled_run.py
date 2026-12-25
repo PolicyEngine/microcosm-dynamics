@@ -501,9 +501,11 @@ def test_two_passes_have_to_agree_on_the_baseline(monkeypatch):
 
 
 def test_everybody_without_a_reformed_benefit_is_named(monkeypatch):
+    # Before the change, which would also stop the run behind openers().
+    everybody = openers()
     changed_opening(monkeypatch, lambda base, reform: (base, 0.0))
     error = refused(run_built, "no_reformed_benefit")
-    assert (error.row, error.person_ids) == ("R0", openers())
+    assert (error.row, error.person_ids) == ("R0", everybody)
 
 
 def test_a_lost_death_is_refused(monkeypatch):
