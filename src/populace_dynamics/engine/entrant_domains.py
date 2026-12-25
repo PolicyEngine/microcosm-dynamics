@@ -34,6 +34,7 @@ from populace_dynamics.engine.steps import materialize_maternal_births
 __all__ = [
     "EXCLUDED_DOMAINS",
     "EntrantClaimingAdapter",
+    "EntrantDomainError",
     "EntrantExclusionReport",
     "entrant_mask",
     "materialize_births_with_provenance",
@@ -42,6 +43,7 @@ __all__ = [
     "excluded_disability_ids",
     "excluded_fertility_ids",
     "exclusion_report",
+    "outside_process",
     "suppress_entrant_benefit_outputs",
 ]
 
@@ -72,6 +74,21 @@ EXCLUDED_DOMAINS: Mapping[str, str] = {
         "transfer to them"
     ),
 }
+
+
+class EntrantDomainError(ValueError):
+    """What a frame says about letting somebody in is missing or contradicted.
+
+    ``code`` is ``ADMISSION_MISSING`` or ``ADMISSION_CONTRADICTED``.
+    """
+
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(code, detail)
+        self.code = code
+        self.detail = detail
+
+    def __str__(self) -> str:
+        return f"{self.code}: {self.detail}"
 
 
 def entrant_mask(
@@ -131,6 +148,109 @@ def entrant_mask(
     )
 
 
+#: The processes whose rates describe opening residents only, each with the
+#: marker by which a roster says that somebody stays out of it.
+_OUTSIDE_MARKERS: Mapping[str, str] = {
+    process: f"out_of_domain_{process}"
+    for process in ("disability", "claiming", "earnings")
+}
+
+
+def _let_in(
+    frame: pd.DataFrame,
+    process: str,
+    newcomer: np.ndarray,
+    marked: np.ndarray,
+) -> np.ndarray:
+    """Where ``admitted_<process>`` lets a row in; nowhere without it."""
+    column = f"admitted_{process}"
+    admitted = _true_flags(frame, column)
+    if column not in frame:
+        return admitted
+    if (admitted & marked).any():
+        raise EntrantDomainError(
+            "ADMISSION_CONTRADICTED",
+            f"{int((admitted & marked).sum())} row(s) have {column} true "
+            f"beside {_OUTSIDE_MARKERS[process]} true",
+        )
+    unsaid = newcomer & frame[column].isna().to_numpy()
+    if unsaid.any():
+        raise EntrantDomainError(
+            "ADMISSION_MISSING",
+            f"{int(unsaid.sum())} newcomer(s) have no {column}; it must say "
+            "true or false for each of them",
+        )
+    return admitted
+
+
+def _true_flags(frame: pd.DataFrame, column: str) -> np.ndarray:
+    """Where ``column`` is true; anything but a boolean or missing raises."""
+    if column not in frame:
+        return np.zeros(len(frame), dtype=bool)
+    values = frame[column]
+    if values.dtype == bool:
+        return values.to_numpy(copy=True)
+    missing = values.isna().to_numpy()
+    out = np.zeros(len(frame), dtype=bool)
+    for index, value in enumerate(values.array):
+        if missing[index]:
+            continue
+        if not isinstance(value, (bool, np.bool_)):
+            raise ValueError(
+                f"{column} must contain booleans or missing, not {value!r}"
+            )
+        out[index] = value
+    return out
+
+
+def outside_process(frame: pd.DataFrame, process: str) -> np.ndarray:
+    """Say for each row whether the rates of ``process`` leave it out.
+
+    A row is outside if its entry kind is an immigrant's or a birth's, **or**
+    its marker ``out_of_domain_<process>`` is true, or it is a synthetic row
+    without an entry kind. A false marker admits nobody: the newborn packet
+    writes false onto every row that is already there, immigrants included.
+    A frame without these columns has nobody outside.
+
+    The column ``admitted_<process>``, if the frame has it, lets a row in
+    where it is true, although its entry kind or a lost kind would leave it
+    out. It counts for that process only, and on anybody else's row false or
+    missing pushes nobody out. :class:`EntrantDomainError` refuses true beside
+    a true marker (``ADMISSION_CONTRADICTED``) and a missing value on a
+    newcomer's row (``ADMISSION_MISSING``).
+
+    No code fills this column yet. For whoever does: the newborn packet sets
+    the marker to true on every child and knows no ``admitted_...``. So the
+    rule that lets people in also sets their marker to false, and it fills the
+    column for each newcomer, with false until then, before the disability
+    step.
+
+    ``process`` is ``"disability"``, ``"claiming"`` or ``"earnings"``.
+    Fertility and marital steps ask arrivals and newborns by rules of their
+    own, so those two names raise like any unknown one.
+    """
+    if process not in _OUTSIDE_MARKERS:
+        raise ValueError(
+            f"no rule says who is outside the process {process!r}; expected "
+            f"one of {sorted(_OUTSIDE_MARKERS)}"
+        )
+    marked = _true_flags(frame, _OUTSIDE_MARKERS[process])
+    synthetic = _true_flags(frame, "synthetic_entry")
+    if ENTRY_KIND_COLUMN not in frame:
+        let_in = _let_in(frame, process, synthetic, marked)
+        return marked | (synthetic & ~let_in)
+    kind = frame[ENTRY_KIND_COLUMN]
+    lost = synthetic & kind.isna().to_numpy()
+    # The mask refuses an unknown kind; rows that lost theirs are settled.
+    newcomer = np.zeros(len(frame), dtype=bool)
+    newcomer[~lost] = entrant_mask(
+        frame.loc[~lost],
+        entry_kinds=(ENTRY_KIND_IMMIGRANT, ENTRY_KIND_BIRTH),
+    )
+    newcomer |= lost
+    return marked | (newcomer & ~_let_in(frame, process, newcomer, marked))
+
+
 def materialize_births_with_provenance(
     frame: pd.DataFrame,
     births: pd.DataFrame,
@@ -160,6 +280,15 @@ def _entrant_ids(frame: pd.DataFrame, **kwargs: Any) -> set[int]:
     return {int(value) for value in frame.loc[mask, "person_id"]}
 
 
+def _outside_ids(
+    frame: pd.DataFrame, process: str, kwargs: Mapping[str, Any]
+) -> set[int]:
+    if kwargs:
+        return _entrant_ids(frame, **kwargs)
+    mask = outside_process(frame, process)
+    return {int(value) for value in frame.loc[mask, "person_id"]}
+
+
 def excluded_fertility_ids(frame: pd.DataFrame, **kwargs: Any) -> set[int]:
     """Person IDs to remove from the fertility risk set.
 
@@ -172,13 +301,20 @@ def excluded_fertility_ids(frame: pd.DataFrame, **kwargs: Any) -> set[int]:
 
 
 def excluded_claiming_ids(frame: pd.DataFrame, **kwargs: Any) -> set[int]:
-    """Person IDs whose claiming draw must be suppressed."""
-    return _entrant_ids(frame, **kwargs)
+    """Person IDs whose claiming draw must be suppressed.
+
+    Without ``entry_kinds`` these are the people :func:`outside_process`
+    names; with it, the entrants of the named kinds only.
+    """
+    return _outside_ids(frame, "claiming", kwargs)
 
 
 def excluded_disability_ids(frame: pd.DataFrame, **kwargs: Any) -> set[int]:
-    """Person IDs to keep out of the M4 disability panel's holdout set."""
-    return _entrant_ids(frame, **kwargs)
+    """Person IDs to keep out of the M4 disability panel's holdout set.
+
+    ``entry_kinds`` works as in :func:`excluded_claiming_ids`.
+    """
+    return _outside_ids(frame, "disability", kwargs)
 
 
 def assert_entrants_out_of_earnings_domain(frame: pd.DataFrame) -> int:
@@ -309,27 +445,89 @@ def exclusion_report(frame: pd.DataFrame) -> EntrantExclusionReport:
     )
 
 
+def _conversion_years(entrants: pd.DataFrame, year: int) -> pd.Series:
+    """Check held-out people's claims; return when each one converted.
+
+    A conversion at full retirement age (``di_conversion_year``, written by
+    the disability step) is the one claim that somebody held out can have.
+    Any other plan, claim or conversion flag is refused, not overwritten.
+    """
+    missing = pd.Series(pd.NA, index=entrants.index)
+    converted = entrants.get("di_conversion_year", missing).astype("Int64")
+    if (converted > year).any():
+        raise ValueError(
+            "excluded entrants have a di_conversion_year after the "
+            "projection year"
+        )
+    if entrants.get("claim_age", missing).notna().any():
+        raise ValueError(
+            "excluded entrants have existing claim_age; an admitted "
+            "claim-history path is required"
+        )
+    claim_year = entrants.get("claim_year", missing).astype("Int64")
+    if (claim_year.notna() & (claim_year != converted).fillna(True)).any():
+        raise ValueError(
+            "excluded entrants have existing claim_year; an admitted "
+            "claim-history path is required"
+        )
+    for column in ("claimed", "di_converted"):
+        observed = entrants.get(column, missing)
+        for value, is_missing, has_converted in zip(
+            observed, observed.isna(), converted.notna(), strict=True
+        ):
+            if is_missing:
+                continue
+            if not isinstance(value, (bool, np.bool_)) or (
+                value and not has_converted
+            ):
+                raise ValueError(
+                    f"excluded entrants have unsupported {column} state"
+                )
+    return converted
+
+
+def _written_columns(before: pd.DataFrame, after: pd.DataFrame) -> list[str]:
+    """Columns that a step added or changed."""
+    return [
+        column
+        for column in after.columns
+        if column not in before
+        or not after[column]
+        .reset_index(drop=True)
+        .equals(before[column].reset_index(drop=True))
+    ]
+
+
 @dataclass(frozen=True)
 class EntrantClaimingAdapter:
-    """Run a claiming step on incumbents only, leaving entrants unclaimed.
+    """Run a claiming step without the people whom its rates leave out.
 
     The direct analogue of :class:`~populace_dynamics.engine.earnings_domain.EarningsDomainAdapter`:
     it keeps a support restriction outside the historical step rather than
-    editing the historical step; entrant rows never reach that step.
+    editing the historical step; held-out rows never reach that step.
 
-    Existing entrant plans, claim years, claimed state, or conversion events
-    are rejected before the incumbent step runs. They require a separately
-    admitted claim-history path; this wrapper does not erase them or rule on
-    observed entitlement. For admitted inputs, those three fields come back as
-    missing / ``False`` / missing.  ``claimed = False`` is not a behavioural
-    claim that entrants never retire -- it is the roster's structural default
-    for a person outside the claiming estimand, and
+    By default everybody whom :func:`outside_process` names is held out,
+    immigrants and people born in the run alike. ``entry_kinds`` names the
+    kinds instead.
+
+    Somebody held out who converts from disability to retirement at full
+    retirement age has claimed: ``claimed`` is true and ``claim_year`` is the
+    year of the conversion, then and in every later year. Any other plan,
+    claim year, claimed state or conversion flag is rejected before the
+    incumbent step runs. It requires a separately admitted claim-history
+    path; this wrapper does not erase it. Everybody else held out comes back
+    with missing / ``False`` / missing.  ``claimed = False`` is not a
+    behavioural claim that entrants never retire -- it is the roster's
+    structural default for a person outside the claiming estimand, and
     :func:`exclusion_report` publishes how many rows it applied to so the
     suppression is never mistaken for a measured zero.
+
+    Any other column that the step writes is false for them if it holds
+    booleans, and missing if it does not.
     """
 
     step: Any
-    entry_kinds: tuple[str, ...] = (ENTRY_KIND_IMMIGRANT,)
+    entry_kinds: tuple[str, ...] | None = None
 
     def __call__(
         self,
@@ -337,43 +535,45 @@ class EntrantClaimingAdapter:
         context: Any,
         rng: np.random.Generator,
     ) -> pd.DataFrame:
-        mask = entrant_mask(frame, entry_kinds=self.entry_kinds)
+        mask = (
+            outside_process(frame, "claiming")
+            if self.entry_kinds is None
+            else entrant_mask(frame, entry_kinds=self.entry_kinds)
+        )
         if not mask.any():
             return self.step(frame, context, rng)
         incumbents = frame.loc[~mask].copy()
         entrants = frame.loc[mask].copy()
-        # Preserve possible observed entitlement by rejecting unsupported
-        # state, rather than overwriting it with an exclusion default.
-        for column in ("claim_age", "claim_year"):
-            if column in entrants and entrants[column].notna().any():
-                raise ValueError(
-                    f"excluded entrants have existing {column}; an admitted "
-                    "claim-history path is required"
-                )
-        for column in ("claimed", "di_converted"):
-            if column in entrants:
-                observed = entrants[column].dropna()
-                if any(
-                    not isinstance(value, (bool, np.bool_)) or value
-                    for value in observed
-                ):
-                    raise ValueError(
-                        f"excluded entrants have unsupported {column} state"
+        converted = _conversion_years(entrants, int(context.year))
+        advanced = incumbents
+        if not incumbents.empty:
+            advanced = self.step(incumbents.copy(), context, rng)
+            for column in _written_columns(incumbents, advanced):
+                boolean = pd.api.types.is_bool_dtype(advanced[column].dtype)
+                if column not in entrants:
+                    dtype = advanced[column].dtype
+                    if pd.api.types.is_integer_dtype(dtype):
+                        advanced[column] = advanced[column].astype("Int64")
+                        dtype = "Int64"
+                    entrants[column] = (
+                        pd.Series(False, index=entrants.index, dtype=dtype)
+                        if boolean
+                        else pd.Series(
+                            pd.NA,
+                            index=entrants.index,
+                            dtype=dtype if dtype == "Int64" else object,
+                        )
                     )
-        advanced = (
-            self.step(incumbents, context, rng)
-            if not incumbents.empty
-            else incumbents
-        )
-        for column, default in (
-            ("claim_age", pd.NA),
-            ("claimed", False),
-            ("claim_year", pd.NA),
-        ):
-            entrants[column] = pd.array(
-                [default] * len(entrants),
-                dtype="bool" if column == "claimed" else "Int64",
-            )
+                elif boolean and entrants[column].isna().any():
+                    entrants[column] = (
+                        entrants[column]
+                        .astype("boolean")
+                        .fillna(False)
+                        .astype(advanced[column].dtype)
+                    )
+        entrants["claim_age"] = pd.array([pd.NA] * len(entrants), "Int64")
+        entrants["claimed"] = converted.notna().to_numpy(dtype=bool)
+        entrants["claim_year"] = converted
         out = pd.concat([advanced, entrants], ignore_index=True, sort=False)
         return out.sort_values("person_id", kind="stable").reset_index(
             drop=True

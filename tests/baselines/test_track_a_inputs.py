@@ -424,14 +424,16 @@ def test_inconsistent_requests_are_refused(inputs_2026):
 def test_project_track_a_refuses_what_run_track_a_would(inputs_2026):
     baseline, config, inputs = inputs_2026["tr2026_intermediate"]
     with pytest.raises(ValueError, match="claim rows through 2025"):
-        project_track_a(inputs, TrackAConfig(rows=("R0", "R6")))
+        project_track_a(
+            inputs, TrackAConfig(rows=("R0", "R6")), claiming="old_whole_ages"
+        )
     # dataclasses.replace resets the seal prepare_track_a_cohort set.
     unsealed = dataclasses.replace(
         inputs, cohort=dataclasses.replace(inputs.cohort)
     )
     assert unsealed.cohort.seal is None
     with pytest.raises(ValueError, match="seal"):
-        project_track_a(unsealed, config)
+        project_track_a(unsealed, config, claiming="old_whole_ages")
     real_label = dataclasses.replace(
         inputs,
         cohort=dataclasses.replace(
@@ -439,8 +441,10 @@ def test_project_track_a_refuses_what_run_track_a_would(inputs_2026):
         ),
     )
     with pytest.raises(ValueError, match="INVENTED cohorts only"):
-        project_track_a(real_label, config)
+        project_track_a(real_label, config, claiming="old_whole_ages")
     with pytest.raises(ValueError, match="no cohort for anchor waves"):
         project_track_a(
-            dataclasses.replace(inputs, additional_cohorts=()), config
+            dataclasses.replace(inputs, additional_cohorts=()),
+            config,
+            claiming="old_whole_ages",
         )
