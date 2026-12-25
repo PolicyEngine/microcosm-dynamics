@@ -752,6 +752,11 @@ def test_what_the_projections_tables_need():
         ("MARRIAGES_DISAGREE", [("divorce", 2025, 1, 8)]),
         ("MARRIAGES_DISAGREE", [("wedding", 2025, 8, 1)]),
         ("MARRIAGES_DISAGREE", [("partner_death", 2025, 1)]),
+        # Her husband's own death has ended this marriage already.
+        (
+            "MARRIAGES_DISAGREE",
+            [("death", 2025, 2), ("partner_death", 2025, 1)],
+        ),
     ],
 )
 def test_an_event_that_cannot_be(code, events):

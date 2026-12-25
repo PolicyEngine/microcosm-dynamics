@@ -544,9 +544,14 @@ class EventBook:
                 "UNKNOWN_PERSON", f"nobody here has the id of this {kind}"
             )
         spouse = lives.spouse(person)
+        last = lives.marriages.get(person, ())[-1:]
+        widowed = bool(last) and last[0].ended == "death"
+        this_year = widowed and last[0].end // 12 == self._last + 1
         if (
             (kind == "divorce" and spouse != other)
-            or (kind == "partner_death" and spouse in lives.here)
+            or (
+                kind == "partner_death" and (spouse in lives.here or this_year)
+            )
             or (
                 kind == "wedding"
                 and (spouse, lives.spouse(other)) != (None, None)
