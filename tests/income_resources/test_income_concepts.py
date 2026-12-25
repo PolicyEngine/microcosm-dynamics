@@ -261,6 +261,17 @@ def test_reason_names_each_cause_once_and_sorted():
     people.loc[1, "earnings"] = np.nan
     result = add_up_income(people, "money_income")
     assert result["reason"].tolist() == ["unknown:earnings;unknown:ssi"] * 2
+    # In the table, earnings stand before pensions.
+    people = frame(
+        person(1, earnings=np.nan, db_pension=np.nan),
+        person(2, earnings=np.nan),
+    )
+    mint = add_up_income(
+        people, "mint8_household", co_resident_assets="annuity"
+    )
+    assert (
+        mint["reason"].tolist() == ["unknown:db_pension;unknown:earnings"] * 2
+    )
 
 
 def test_co_resident_assets_by_either_reading():
