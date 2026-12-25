@@ -14,6 +14,7 @@ QUIET = [
     (sex, year) for sex in ("male", "female") for year in range(2009, 2021)
 ]
 EVEN = dict.fromkeys((62, 63, 64, 65, 67, 68, 69), m.EVEN_12) | {66: m.EVEN_11}
+PLAIN = {"first_age": 745, "late_ages": m.EVEN_LATE_AGES}
 
 
 @pytest.fixture(scope="module")
@@ -21,11 +22,20 @@ def table():
     return load_2026_table()
 
 
-def quiet(table, sex="male", year=2020, *, first_age=745, weights=EVEN):
+def quiet(
+    table,
+    sex="male",
+    year=2020,
+    *,
+    first_age=745,
+    weights=EVEN,
+    late_ages=m.EVEN_LATE_AGES,
+):
     return m.quiet_months(
         table.row(sex, year)["raw"],
         weights,
         first_age=first_age,
+        late_ages=late_ages,
         source=f"6.B5.1, {sex}, {year}",
     )
 
@@ -49,7 +59,8 @@ def test_men_in_2020(table):
     assert months.shares[793] == Fraction(25, 4598)
     assert months.shares[804] == Fraction(35, 15048)
     assert months.shares[840] == Fraction(61, 836)
-    assert (months.fra, months.first_age, months.labels) == (792, 745, ())
+    assert (months.fra, months.first_age) == (792, 745)
+    assert months.labels == ("EVERYONE_CLAIMS_BY_70",)
     assert list(months.shares) == list(range(745, 841))
     assert sum(months.shares.values()) == 1
 
@@ -59,10 +70,10 @@ def test_the_pile_moves_to_the_own_full_retirement_age(table):
     assert at_67.shares[792] == 0
     assert at_67.shares[804] == Fraction(3545, 15048)
     assert at_67.fra == 804
-    assert at_67.labels == ("PILE_AT_67_ASSUMED",)
+    assert at_67.labels == ("EVERYONE_CLAIMS_BY_70", "PILE_AT_67_ASSUMED")
     before = m.at_own_fra(quiet(table), 798)
     assert before.shares[798] == Fraction(2195, 9196)
-    assert before.labels == ()
+    assert before.labels == ("EVERYONE_CLAIMS_BY_70",)
     # The rest of age 66 stays where it is.
     assert before.shares[793] == at_67.shares[793] == Fraction(25, 4598)
     same = m.at_own_fra(quiet(table), 792)
@@ -83,7 +94,7 @@ def test_shares_in_the_form_of_monthly_chances(table):
 
 def test_an_age_without_a_share_still_has_weights(table):
     raw = table.row("male", 2020)["raw"] | {"age63": 0}
-    months = m.quiet_months(raw, EVEN, first_age=745, source="invented")
+    months = m.quiet_months(raw, EVEN, source="invented", **PLAIN)
     shares, weights = m.for_claim_chances(months)
     assert shares[63] == 0 and sum(weights[63]) == 1
 
@@ -114,6 +125,60 @@ def test_first_month_takes_over_month_744(table):
     full, short = quiet(table, first_age=744), quiet(table)
     assert full.shares[744] == full.shares[745] == Fraction(235, 10032)
     assert 744 not in short.shares
+
+
+def test_the_caller_splits_67_to_69(table):
+    half, quarter = Fraction(1, 2), Fraction(1, 4)
+    months = quiet(table, late_ages={67: half, 68: quarter, 69: quarter})
+    # 7.0 of 83.6 percent, over the three ages and then over the months.
+    assert months.shares[804] == Fraction(35, 10032)
+    assert months.shares[815] == Fraction(35, 10032)
+    assert months.shares[816] == months.shares[839] == Fraction(35, 20064)
+    even = quiet(table)
+    assert all(
+        months.shares[month] == even.shares[month]
+        for month in even.shares
+        if not 804 <= month < 840
+    )
+    parts = {67: Fraction(1, 6), 68: Fraction(1, 3), 69: half}
+    shares, _ = m.for_claim_chances(quiet(table, late_ages=parts))
+    assert {age: shares[age] for age in parts} == {
+        age: part * Fraction(35, 418) for age, part in parts.items()
+    }
+    none = {67: Fraction(0), 68: Fraction(0), 69: Fraction(1)}
+    shares, _ = m.for_claim_chances(quiet(table, late_ages=none))
+    assert (shares[67], shares[69]) == (0, Fraction(35, 418))
+
+
+def test_the_split_of_67_to_69_has_no_default(table):
+    with pytest.raises(TypeError, match="late_ages"):
+        m.quiet_months(
+            table.row("male", 2020)["raw"],
+            EVEN,
+            first_age=745,
+            source="6.B5.1, male, 2020",
+        )
+    third = Fraction(1, 3)
+    assert m.EVEN_LATE_AGES == {67: third, 68: third, 69: third}
+    with pytest.raises(TypeError):
+        m.EVEN_LATE_AGES[67] = Fraction(1)
+
+
+@pytest.mark.parametrize(
+    "late_ages",
+    [
+        {67: Fraction(1, 2), 68: Fraction(1, 2)},
+        {66: Fraction(0)} | dict.fromkeys((67, 68, 69), Fraction(1, 3)),
+        dict.fromkeys((67, 68, 69), Fraction(1, 4)),
+        dict.fromkeys((67, 68, 69), 1 / 3),
+        {67: Fraction(2), 68: Fraction(-1), 69: Fraction(0)},
+        {67: 1, 68: 0, 69: 0},
+        (Fraction(1, 3),) * 3,
+        None,
+    ],
+)
+def test_bad_splits_of_67_to_69(table, late_ages):
+    _raises("BAD_WEIGHTS", quiet, table, late_ages=late_ages)
 
 
 def test_uneven_weights_are_used_in_their_order(table):
@@ -247,9 +312,7 @@ def test_rows_that_are_not_quiet(table, sex, year):
 )
 def test_each_column_can_make_a_row_unquiet(table, change):
     raw = table.row("male", 2020)["raw"] | change
-    _raises(
-        "ROW_NOT_QUIET", m.quiet_months, raw, EVEN, first_age=745, source="x"
-    )
+    _raises("ROW_NOT_QUIET", m.quiet_months, raw, EVEN, source="x", **PLAIN)
 
 
 @pytest.mark.parametrize(
@@ -266,7 +329,7 @@ def test_each_column_can_make_a_row_unquiet(table, change):
 )
 def test_bad_shares(table, change):
     raw = table.row("male", 2020)["raw"] | change
-    _raises("BAD_SHARE", m.quiet_months, raw, EVEN, first_age=745, source="x")
+    _raises("BAD_SHARE", m.quiet_months, raw, EVEN, source="x", **PLAIN)
 
 
 def test_bad_rows(table):
@@ -276,11 +339,9 @@ def test_bad_rows(table):
         key: None if value is None else 0.0 for key, value in raw.items()
     }
     for row in (short, nothing):
-        _raises(
-            "BAD_SHARE", m.quiet_months, row, EVEN, first_age=745, source="x"
-        )
+        _raises("BAD_SHARE", m.quiet_months, row, EVEN, source="x", **PLAIN)
     with pytest.raises(ValueError, match="source"):
-        m.quiet_months(raw, EVEN, first_age=745, source=" ")
+        m.quiet_months(raw, EVEN, source=" ", **PLAIN)
 
 
 @pytest.mark.parametrize(
