@@ -101,6 +101,10 @@ def run_counted(
     case whose ID isn't unique in the whole list is refused here: the runner
     sees only the valued cases, so it would accept a twin whose double was
     refused before.
+
+    From the first year without published amounts on, a case's
+    ``parameter_overrides`` come from ``year_overrides``. The project's runner
+    refuses the amounts of another year, and those that lost their year.
     """
     cases, facts = list(cases), list(facts)
     if len(cases) != len(facts):

@@ -12,7 +12,7 @@ import pytest
 from populace_dynamics.income_resources.retirement_resources import (
     PeriodicPaymentStatus,
 )
-from populace_dynamics.income_resources.ssi import contract
+from populace_dynamics.income_resources.ssi import contract, parameters
 from populace_dynamics.income_resources.ssi.account_values import AccountFacts
 from populace_dynamics.income_resources.ssi.person_status import (
     AgeStatus,
@@ -22,12 +22,16 @@ from populace_dynamics.income_resources.ssi.person_status import (
 )
 from populace_dynamics.income_resources.ssi.records import (
     BatchResult,
+    Case,
     MaritalUnit,
     Refusal,
     RetirementAccount,
     SSIResult,
 )
 from populace_dynamics.income_resources.ssi.runner import SSIRunner, prepare
+from populace_dynamics.income_resources.ssi.year_overrides import (
+    year_overrides,
+)
 
 from .ssi_invented import invented_case
 
@@ -278,6 +282,69 @@ def test_the_runner_gets_the_value_and_not_the_account():
     assert run.accounts["countable_value"].tolist() == [3_000]
     assert run.accounts["reason"].tolist() == ["available_lump_sum"]
     assert run.accounts["refusal"].isna().all()
+
+
+def amounts_of(year):
+    """INVENTED monthly amounts that carry their year."""
+    return year_overrides(
+        parameters.ProjectedParameters(
+            year,
+            parameters.annual_amount(12 * 1_043),
+            parameters.annual_amount(12 * 1_565),
+            parameters.annual_amount(6_000),
+        )
+    )
+
+
+def test_a_case_runs_with_the_amounts_of_its_own_year_only():
+    """Three homes of 2028, each with an account of 900."""
+    given = {
+        "INVENTED_2028": amounts_of(2028),
+        "INVENTED_2027": amounts_of(2027),
+        "INVENTED_PLAIN": dict(amounts_of(2028)),
+    }
+    cases = [
+        replace(
+            with_accounts(invented_case(case_id), an_account(900)),
+            period=2028,
+            parameter_overrides=overrides,
+        )
+        for case_id, overrides in given.items()
+    ]
+    facts = [{"INVENTED_P": [the_facts(900)]}] * 3
+    runner = InventedRunner()
+    run = run_counted(cases, facts, runner)
+    people = run.people
+    assert people["outcome"].tolist() == ["computed", "refused", "refused"]
+    assert people["condition"].tolist()[1:] == [
+        "AMOUNTS_OF_ANOTHER_YEAR",
+        "AMOUNTS_WITHOUT_YEAR",
+    ]
+    assert people["potential_ssi"].isna().tolist() == [False, True, True]
+    assert count_people(people)["people"].sum() == 3
+    # The value moves, and the amounts keep their year on the way.
+    handed = runner.calls[0][0]
+    assert handed.parameter_overrides.year == 2028
+    job = prepare(handed)[0]
+    assert job["year"] == 2028
+    assert job["reform"]["gov.ssa.ssi.amount.individual"] == 1_043
+
+
+def test_a_case_without_amounts_still_asks_for_the_programs_own():
+    given = invented_case()
+    case = Case(
+        given.case_id,
+        given.population,
+        2028,
+        given.household,
+        given.timing,
+        enabled_assumptions=given.enabled_assumptions,
+    )
+    case = with_accounts(case, an_account(900))
+    runner = InventedRunner()
+    run = run_counted([case], [{"INVENTED_P": [the_facts(900)]}], runner)
+    assert run.people["outcome"].tolist() == ["computed"]
+    assert prepare(runner.calls[0][0])[0]["reform"] == {}
 
 
 def test_accounts_are_listed_with_their_own_owner():
