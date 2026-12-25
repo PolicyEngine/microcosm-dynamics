@@ -910,6 +910,8 @@ def test_a_refusal_goes_with_the_person():
         1: who((1960, 1), plan=784),
         2: who((1963, 1), plan=755),
         3: who((1960, 1), plan=784),
+        # With a child together no year of marriage is asked.
+        4: who((1990, 1), 2, 3),
     }
     links = [
         (1, 2, (2025, 1), (2027, 1), "divorce"),
