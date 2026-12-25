@@ -1,0 +1,54 @@
+[
+ {
+  "name": "a missing entry is read as born here",
+  "file": "src/populace_dynamics/career_coverage.py",
+  "run": [
+   "tests/test_career_coverage.py"
+  ],
+  "edits": [
+   [
+    "        if pid not in entry_years:\n",
+    "        if False:\n"
+   ],
+   [
+    "            entered=entry_years[pid],\n",
+    "            entered=entry_years.get(pid, BORN_HERE),\n"
+   ]
+  ],
+  "expect": [
+   "test_every_member_needs_an_entry"
+  ]
+ },
+ {
+  "name": "the entry year is asked before the coverage rule",
+  "file": "src/populace_dynamics/career_coverage.py",
+  "run": [
+   "tests/test_career_coverage.py"
+  ],
+  "edits": [
+   [
+    "    elif sum(shares.values()) < rule.least_share:\n        reason = NoCareerReason.COVERAGE_TOO_LOW\n    elif own_mean and before_entry:\n        reason = NoCareerReason.BEFORE_ENTRY\n",
+    "    elif own_mean and before_entry:\n        reason = NoCareerReason.BEFORE_ENTRY\n    elif sum(shares.values()) < rule.least_share:\n        reason = NoCareerReason.COVERAGE_TOO_LOW\n"
+   ]
+  ],
+  "expect": [
+   "test_the_share_is_asked_before_the_entry_year"
+  ]
+ },
+ {
+  "name": "a career with zeros is refused too",
+  "file": "src/populace_dynamics/career_coverage.py",
+  "run": [
+   "tests/test_career_coverage.py"
+  ],
+  "edits": [
+   [
+    "    elif own_mean and before_entry:\n",
+    "    elif before_entry:\n"
+   ]
+  ],
+  "expect": [
+   "test_with_zeros_the_career_stands_whenever_she_came[1978]"
+  ]
+ }
+]
