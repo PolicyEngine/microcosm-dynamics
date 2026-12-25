@@ -12,7 +12,7 @@ import inspect
 import json
 from collections import Counter
 from fractions import Fraction
-from functools import cache
+from functools import cache, wraps
 from types import SimpleNamespace
 
 import numpy as np
@@ -525,6 +525,7 @@ def test_everybody_without_a_reformed_benefit_is_named(monkeypatch):
 def test_a_lost_death_is_refused(monkeypatch):
     project = labelled_run.project_track_a
 
+    @wraps(project)
     def losing(*args, death_log, **options):
         results = project(*args, death_log=death_log, **options)
         year = next(y for y, frame in death_log[2011].items() if len(frame))
