@@ -1057,11 +1057,14 @@ def test_a_short_marriage_leaves_only_the_care_of_a_child(lives):
     enough = link._replace(start=link.end - 120)
     short = link._replace(start=link.end - 119)
     role = pricing.adult_role
+    hers = replace(hers, marriages=(enough,))
     assert role(hers, his, enough, 9, now) is Role.SURVIVING_DIVORCED_SPOUSE
+    hers = replace(hers, marriages=(short,))
     assert role(hers, his, short, 9, now) is Role.MOTHER_FATHER
     assert role(hers, his, short, None, now) is None
     younger = replace(hers, born=hers.born + 60)
     assert role(younger, his, short, 9, now) is Role.MOTHER_FATHER
+    younger = replace(younger, marriages=(enough,))
     assert role(younger, his, enough, None, now) is None
 
 
@@ -4158,7 +4161,7 @@ def test_a_survivors_disability_has_to_begin_in_time(
 
 
 def test_a_wedding_at_54_after_a_late_disability_counts_at_60(monkeypatch):
-    """The other way round a wedding at 60 is left out, whatever came before."""
+    """A wedding at 60 is left out, whatever came before."""
     months = span((2030, 1), (2030, 3))
     for wedding, found in (((2024, 11), []), ((2030, 1), [7])):
         book = disabled_later(monkeypatch, (2014, 1), (2024, 5), wedding)
@@ -4280,6 +4283,32 @@ def test_a_surviving_divorced_spouse_who_marries_at_62(monkeypatch):
     now = month(2025, 1)
     assert months_of(pay(book, first=now, last=now), 2) == {}
     assert named(book, now, now + 5) == [(1, 7, 2, "2025-01")]
+
+
+def test_a_long_first_marriage_to_the_same_worker_is_enough_at_60(monkeypatch):
+    """The second one was short, and their child is 13.
+
+    After eleven years in the first one she's a surviving divorced spouse, so
+    from 60 on she doesn't fall back on the benefit for the care of the child.
+    He dies when she's 66, six months before her full age for a widow. 28.5 x
+    6/78 percent of 1,593.90 leave 1,558.90. A mother would get 1,195.40.
+    """
+    people = {
+        1: ((1963, 1), "male", None, (2025, 1), None, None),
+        2: ((1959, 1), "female", None, None, None, None),
+        3: ((2011, 6), "male", (1, 2), None, None, None),
+    }
+    links = [
+        (1, 2, (1984, 1), (1995, 1), "divorce"),
+        (1, 2, (2010, 1), (2013, 1), "divorce"),
+    ]
+    book = small_book(monkeypatch, people, links, full={1: 1593.9})
+    now = month(2025, 1)
+    paid = pay(book, first=now, last=now).paid
+    hers = paid[paid["person_id"] == 2]
+    assert hers["role"].tolist() == ["surviving_divorced_spouse"]
+    assert hers["dollars"].tolist() == [1558]
+    assert named(book, now, now) == []
 
 
 # Amounts by hand ------------------------------------------------------------

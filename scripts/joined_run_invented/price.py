@@ -373,39 +373,37 @@ def care_child(
 
 
 class Length(NamedTuple):
-    """Months of one marriage, and of all so far to the same person."""
+    """Months of a marriage, and of all so far to the same person.
 
-    alone: int
+    ``longest`` is the longest one of these, and ``together`` their sum.
+    """
+
+    this: int
+    longest: int
     together: int
 
 
 def married_for(person: Person, link: Marriage, now: int) -> Length:
     """How long a marriage has lasted by this month, or by its end.
 
-    Only ``alone`` counts for the ten years of 416(d) here. Two marriages to
-    the same person may count as one, but nobody has read yet when. So
-    ``cover`` names somebody for whom only ``together`` is long enough.
+    ``together`` isn't enough for the ten years of 416(d) here. Two marriages
+    to the same person may count as one, but nobody has read yet when. So
+    ``cover`` names somebody for whom only the sum is long enough.
     """
-
-    def months(one: Marriage) -> int:
-        return (now if one.end is None else min(now, one.end)) - one.start
-
-    so_far = (
-        one
-        for one in person.marriages
+    months = [
+        (now if one.end is None else min(now, one.end)) - one.start
+        for one in sorted(person.marriages, key=lambda m: m.start)
         if one.spouse == link.spouse and one.start <= link.start
-    )
-    return Length(months(link), sum(map(months, so_far)))
+    ]
+    return Length(months[-1], max(months), sum(months))
 
 
 def adult_role(
     person: Person, worker: Person, link: Marriage, child: object, now: int
 ) -> Role | None:
     """The first benefit of 42 U.S.C. 402(b), (c), (e), (f), (g) that fits."""
-    long_enough = (
-        link.ended != "divorce"
-        or married_for(person, link, now).alone >= TEN_YEARS
-    )
+    length = married_for(person, link, now)
+    long_enough = link.ended != "divorce" or length.this >= TEN_YEARS
     if link.in_force(now):
         if child is not None:
             return Role.SPOUSE_CHILD_IN_CARE
@@ -419,6 +417,9 @@ def adult_role(
             return Role.WIDOW
         if long_enough:
             return Role.SURVIVING_DIVORCED_SPOUSE
+        if length.longest >= TEN_YEARS:
+            # An earlier marriage to the same worker gives that benefit.
+            return None
     # 416(d)(3) asks for no length of marriage, so this can go on after 60.
     return Role.MOTHER_FATHER if child is not None else None
 

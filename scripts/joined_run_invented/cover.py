@@ -56,7 +56,7 @@ REASONS = {
     5: "a divorced spouse of a worker who hasn't claimed yet",
     6: "a former spouse of two workers, who may be due another amount",
     7: "a widow or widower who married again after 60",
-    8: "a former spouse whose marriages to a worker reach ten years only together",
+    8: "a former spouse with ten years only over two marriages to a worker",
 }
 #: The month's places by (worker, person), and who is refused: ``follow``.
 Month = tuple[int, dict[tuple[int, int], Place], set[int]]
@@ -167,7 +167,7 @@ def amounts_while_disabled(
         long_enough = (
             married
             or link.ended != "divorce"
-            or married_for(person, link, now).alone >= TEN_YEARS
+            or married_for(person, link, now).this >= TEN_YEARS
         )
         if kind is not FamilyKind.SURVIVOR:
             if (long_enough and age >= AGE_62) or (married and child):
@@ -234,11 +234,11 @@ def married_briefly(case: Case, person: Person, now: int) -> set[int]:
         then, worker = now, case.people[link.spouse]
         if link.ended == "death" and link.end <= now:
             then = link.end
-            brief = married_for(person, link, now).alone < NINE_MONTHS
+            brief = married_for(person, link, now).this < NINE_MONTHS
         else:
             brief = (
                 link.in_force(now)
-                and married_for(person, link, now).alone < ONE_YEAR
+                and married_for(person, link, now).this < ONE_YEAR
                 and person.retired(now)
                 and record_pays(case, worker, now) is not None
             )
@@ -279,7 +279,7 @@ def divorced_and_not_paid(case: Case, person: Person, now: int) -> set[int]:
         worker = case.people[link.spouse]
         if (
             link.ended == "divorce"
-            and married_for(person, link, now).alone >= TEN_YEARS
+            and married_for(person, link, now).this >= TEN_YEARS
             and claim_not_needed(case, link, now)
         ):
             half = amount_from_a_claim(case, worker, now) / 2
@@ -297,21 +297,15 @@ def ten_years_only_together(case: Case, person: Person, now: int) -> set[int]:
     age, found = now - person.born, set()
     single = without_late_wedding(case, person, now)
     kind = record_kind(person, now)
+    latest = {}
     for link in marriages_to_try(single, now):
-        worker = case.people[link.spouse]
-        ended = [
-            one
-            for one in single.marriages
-            if one.spouse == worker.id and one.start <= now
-        ]
-        if (
-            any(one.in_force(now) or one.ended == "death" for one in ended)
-            or married_for(person, link, now).together < TEN_YEARS
-            or any(
-                married_for(person, one, now).alone >= TEN_YEARS
-                for one in ended
-            )
-        ):
+        latest.setdefault(link.spouse, link)
+    for link in latest.values():
+        worker, length = case.people[link.spouse], married_for(
+            person, link, now
+        )
+        divorced = link.ended == "divorce" and not link.in_force(now)
+        if not (divorced and length.longest < TEN_YEARS <= length.together):
             continue
         pays = record_pays(case, worker, now)
         if pays is FamilyKind.SURVIVOR:
@@ -338,8 +332,8 @@ def ten_years_only_together(case: Case, person: Person, now: int) -> set[int]:
     return found
 
 
-#: Reasons 2 to 5 and 8, each asked for a living person and a month. A rule gives
-#: the workers on whose records ``price`` can go wrong.
+#: Reasons 2 to 5 and 8, each asked for a living person and a month. A rule
+#: gives the workers on whose records ``price`` can go wrong.
 RULES = {
     2: disabled_with_more,
     3: is_stepchild,
@@ -462,8 +456,8 @@ def on_another_record(
     """The first month for reasons 6 and 7, for somebody with two marriages.
 
     It compares what the place in ``price`` pays with the largest of the
-    person's records, and that with the largest if a late wedding doesn't count.
-    A month that ``price`` refuses has no amount to compare.
+    person's records, and that with the largest if a late wedding doesn't
+    count. A month that ``price`` refuses has no amount to compare.
     """
     found, law, widowed = {}, *(Past({}, {}, {}, {}) for _ in range(2))
     for now, places, refused in months:
@@ -538,9 +532,9 @@ def not_covered(
     The month is ``first`` too if the reason held only before it, but for a
     benefit that ``price`` still pays from ``first`` to ``last``, reduced for
     another age than the law's. An amount need not be wrong: reasons 3, 4
-    and 8 don't ask whether anything is due, reason 2 compares amounts before the
-    reduction for age and the family maximum, and 2, 4 and 5 leave out some of
-    what the law asks or accepts. The README has the list. Reasons 6 and 7
+    and 8 don't ask whether anything is due, reason 2 compares amounts before
+    the reduction for age and the family maximum, and 2, 4 and 5 leave out
+    some of what the law asks or accepts. The README has the list. Reasons 6 and 7
     compare what each record pays by itself, without the family maximum.
     """
     families, earliest = family_numbers(lives), {}
