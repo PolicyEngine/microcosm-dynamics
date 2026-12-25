@@ -609,6 +609,29 @@ def test_a_wrong_start_is_refused():
     )
 
 
+def test_a_wrong_state_of_the_law_is_refused():
+    roster, past = people_of_2024((ADA, 1980, KNOWN), (12, 1970, {2024: 0.0}))
+    state = law_state(roster, past, REFERENCE, INDEX)
+
+    def ask(code, people, left_out=state.left_out):
+        wrong = LawState(people, left_out)
+        refused(code, generator_for, wrong, FITTED, OLDER, index=INDEX)
+
+    people = state.people
+    ask("REPEATED_PERSON", pd.concat([people, people.assign(pay_2024=1.0)]))
+    ask("WRONG_COLUMNS", people.drop(columns="u_w"))
+    for name, cell in (
+        ("pay_2024", UNKNOWN),
+        ("pay_2024", -1.0),
+        ("pay_2024", np.inf),
+        ("pay_2022", -1.0),
+        ("pay_2022", np.inf),
+        ("u_w", UNKNOWN),
+        ("u_w", 1.01),
+    ):
+        ask("BAD_STATE", people.assign(**{name: cell}))
+
+
 def test_a_law_for_other_people_is_refused():
     roster, past = people_of_2024((ADA, 1980, KNOWN), (12, 1970, KNOWN))
     model = model_for(roster, past)

@@ -85,6 +85,12 @@ _FOR_A_RULE = {
     "earnings_domain": "bool",
     "gen_earn_w2": "float64",
 }
+_FOR_THE_LAW = {
+    "person_id": "int64",
+    "u_w": "float64",
+    "pay_2024": "float64",
+    "pay_2022": "float64",
+}
 _FOR_THE_REFERENCE = {"value": "float64", "weight": "float64"}
 
 
@@ -304,6 +310,17 @@ def generator_for(
     _refuse({"WAGE_INDEX_DIFFERS": ~((ratio - 1).abs() <= _CLOSE)})
 
     people = state.people
+    _check_columns(people, _FOR_THE_LAW)
+    pay, earlier = people["pay_2024"], people["pay_2022"]
+    _refuse(
+        {
+            "REPEATED_PERSON": people["person_id"].duplicated(),
+            "BAD_STATE": ~people["u_w"].between(0, 1)
+            | ~(np.isfinite(pay) & (pay >= 0))
+            | (earlier < 0)
+            | np.isinf(earlier),
+        }
+    )
     ids = people["person_id"].tolist()
     before = people["pay_2022"].notna()
     generator = replace(
