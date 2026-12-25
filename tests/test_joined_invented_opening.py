@@ -560,6 +560,17 @@ def test_the_large_file_has_the_expected_counts(large):
     }
 
 
+def test_two_files_of_different_seeds_are_refused():
+    table, _ = invented_start(60, 10, LAW)
+    tables = past.draw_invented_frame(n_households=60, seed=11)
+    drawn = past.drawn_people(tables, 11)
+    ids = {p.number: "INV" for p in drawn}
+    ids |= dict.fromkeys(table["person_id"], "INV")
+    options = {"law": LAW, "seed": 10, "plans_through": 2027}
+    with pytest.raises(JoinedRunError, match="OTHER_PEOPLE"):
+        start.merge_opening(table, 0, drawn, ids, **options)
+
+
 def test_what_is_left_out_has_people_and_weight(small):
     out = small.left_out
     assert list(out.columns) == ["what", "people", "weight"]
