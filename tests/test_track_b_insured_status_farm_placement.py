@@ -255,6 +255,191 @@ def test_a_record_that_one_placement_answered_wrongly_refuses(case):
     assert _refused(person, years, month, test).reason is reason
 
 
+def _began_by_one_placement():
+    person = _person(
+        date(1915, 2, 2),
+        date(1965, 7, 15),
+        (date(1955, 1, 1), date(1955, 9, 30)),
+    )
+    month = date(1968, 3, 1)
+    spans = (
+        ((1940, 1), (1940, 3)),
+        ((1951, 1), (1954, 4)),
+        ((1961, 1), (1965, 3)),
+    )
+    return person, _history(person, month, *spans, y1955=_farm(100)), month
+
+
+def test_only_a_first_quarter_qc_begins_the_1955_prior():
+    """Record 1 of issue #612, worked out from the law.
+
+    RS 00301.480 A can begin the prior in 1955Q1 with 20 QCs by its end. She
+    has 3 from 1940 and 16 from 1951 to 1954, so only a 1955Q1 QC makes 20.
+    She never has 20 of 40 through 1960Q3: the 40 quarters ending there start
+    in 1950Q4 and hold 17. This takes the filing facts that the design note
+    says the module assumes. The 40 quarters ending 1965Q3 start in 1955Q4 and
+    hold the 19 QCs from 1961Q1, one short, and she earns none later.
+    """
+    person, years, month = _began_by_one_placement()
+    first, *others = _placements(person, years, month)
+    assert first[1955] == _wages(1)
+    result = i.insured_status(person, first, month)
+    assert not result.disability.insured
+    assert result.disability.qc_count_lower == 19
+    assert result.disability.required == 20
+    assert result.disability.rule == "disability_20_of_40"
+    assert len(others) == 3
+    for placed in others:
+        assert _refused(person, placed, month).reason is (
+            Reason.ASSIGNMENT_COMPLEXITY
+        )
+    assert _refused(person, years, month).reason is Reason.FARM_QC_PLACEMENT
+
+
+def test_two_counts_need_different_quarters_of_1967():
+    """Record 3 of issue #612, worked out from the law.
+
+    The 13 quarters ending 1970Q4 start in 1967Q4. They hold the five QCs from
+    1969Q4 and a sixth only if one sits in 1967Q4. The 40 quarters ending
+    1967Q3, the onset quarter, start in 1957Q4. They hold the 19 QCs through
+    1962Q2 and each 1967 QC placed before Q4. So the counts are 6 and 20 with
+    a 1967Q4 QC, and 5 and 21 without one. No record has 6 beside 21.
+    """
+    person = _person(date(1925, 2, 2), date(1967, 8, 15))
+    month = date(1970, 12, 1)
+    spans = (
+        ((1951, 1), (1956, 4)),
+        ((1957, 4), (1962, 2)),
+        ((1969, 4), (1970, 4)),
+    )
+    years = _history(person, month, *spans, y1967=_farm(200))
+    seen = Counter()
+    for placed in _placements(person, years, month):
+        last = placed[1967].quarterly_wages[3] > 0
+        result = i.insured_status(person, placed, month)
+        assert result.currently.insured is last
+        assert result.currently.qc_count_lower == (6 if last else 5)
+        assert result.disability.insured
+        assert result.disability.qc_count_lower == (20 if last else 21)
+        assert result.disability.qualifying_quarter == date(1967, 7, 1)
+        seen[last] += 1
+    assert seen == {True: 3, False: 3}
+    assert _refused(person, years, month).reason is Reason.FARM_QC_PLACEMENT
+
+
+def test_a_later_query_can_refuse_what_an_earlier_one_answered():
+    """A test counts only the QCs in quarters begun by its own quarter.
+
+    The 40 quarters ending 1970Q3 start in 1960Q4 and hold 19 QCs, and those
+    ending 1970Q4 hold the same 19. A 1970 QC by Q3 makes 20 at 1970Q3. One in
+    Q4 makes 20 only at 1970Q4.
+    """
+    person = _person(date(1925, 2, 2), date(1970, 8, 15))
+
+    def record(month):
+        span = (1961, 1), (1965, 3)
+        return person, _history(person, month, span, y1970=_farm(100)), month
+
+    answer = i.insured_status(*record(date(1970, 9, 1)), test=DISABILITY)
+    assert answer.disability.insured
+    assert answer.disability.qc_count_lower == 20
+    assert answer.disability.qualifying_quarter == date(1970, 7, 1)
+    for month in (date(1970, 12, 1), date(1971, 3, 1)):
+        starts = [
+            i.insured_status(
+                person, placed, month, test=DISABILITY
+            ).disability.qualifying_quarter
+            for placed in _placements(*record(month))
+        ]
+        assert starts == [date(1970, 7, 1)] * 3 + [date(1970, 10, 1)]
+        refusal = _refused(*record(month), DISABILITY)
+        assert refusal.reason is Reason.FARM_QC_PLACEMENT
+
+
+def test_two_priors_can_need_different_quarters_of_one_year():
+    """A refusal that every placement gives can hide a mix that would answer.
+
+    The 40 quarters ending 1960Q1 hold the 19 QCs from 1955Q2 and need a
+    1960Q1 QC. Those ending 1970Q3 start in 1960Q4, hold the 19 QCs from
+    1961Q1 and need a 1960Q4 QC.
+    """
+    early = date(1960, 1, 1), date(1960, 6, 30)
+    late = date(1970, 7, 1), date(1971, 6, 30)
+    month = date(1972, 1, 1)
+    spans = ((1955, 2), (1959, 4)), ((1961, 1), (1965, 3))
+
+    def begun(*priors):
+        person = _person(date(1925, 2, 2), None, *priors)
+        years = _history(person, month, *spans, y1960=_farm(100))
+        outcomes = [
+            _facts(person, placed, month, FULLY)
+            for placed in _placements(person, years, month)
+        ]
+        kept = [q for q, o in enumerate(outcomes, 1) if o[0] == "answer"]
+        return kept, _refused(person, years, month, FULLY).reason
+
+    assert begun(early) == ([1], Reason.FARM_QC_PLACEMENT)
+    assert begun(late) == ([4], Reason.FARM_QC_PLACEMENT)
+    assert begun(early, late) == ([], Reason.ASSIGNMENT_COMPLEXITY)
+
+
+def test_a_placement_can_decide_the_basis_behind_one_answer():
+    """Placements that agree on every result can still differ in 404.130(b).
+
+    She attains 21 in 1969Q1 and 31 in 1979Q1. At her 1977Q1 onset, 404.130(c)
+    counts the 32 quarters from 1969Q2 and finds 19 QCs, three over half. The
+    40 quarters from 1967Q2 hold those 19 and a 1967 QC unless it sits in Q1.
+    In 1979Q1, with the period's quarters left out, the 40 quarters again
+    start in 1967Q2. So a QC in Q2, Q3 or Q4 gives 20 of 40, and with one in
+    Q1 the period rested on 404.130(c) alone and 404.130(d) counts 19 of 32.
+    Every placement gives one date. A period that began on 404.130(b), tested
+    with the QC in Q1, would meet neither rule in 1979Q1.
+    """
+    person = _person(
+        date(1948, 2, 2),
+        date(1977, 1, 15),
+        current_disability_period_established=True,
+        current_disability_period_end=date(1978, 12, 31),
+        current_disability_period_end_provenance=OBSERVED,
+    )
+    month, start = date(1979, 1, 1), date(1977, 1, 1)
+    span = (1969, 2), (1973, 4)
+    years = _history(person, month, span, y1967=_farm(100))
+    placements = _placements(person, years, month)
+    alone = [
+        i._current_period_special(
+            person,
+            {year: i._credits(year, row, False) for year, row in rows.items()},
+            start,
+            month,
+            None,
+        )
+        for rows in placements
+    ]
+    assert alone == [True, False, False, False]
+    result = i.insured_status(person, years, month)
+    assert result.current_disability_period_start == date(1977, 1, 15)
+    assert result.disability.rule == "under31_special"
+    assert result.disability.qc_count_lower == 19
+    assert result.disability.required == 16
+    assert result.dli.lower == result.dli.upper == date(1979, 3, 31)
+    for rows in placements:
+        assert _facts(person, rows, month, ALL) == _facts(
+            person, years, month, ALL
+        )
+    # A period on each basis, tested in 1979Q1 with the QC in 1967Q1.
+    held = []
+    first = {y: i._credits(y, row, False) for y, row in placements[0].items()}
+    for special in (True, False):
+        completed, _ = i._complete_current_period(person, start, special)
+        held.append(
+            i._witness(completed, first, month, None, DISABILITY, onset=False)[
+                0
+            ]
+        )
+    assert held == [True, False]
+
+
 def _drawn(seed):
     """A record with one or two farm years, near the quarters tests read."""
     draw = random.Random(f"farm-placement-{seed}")

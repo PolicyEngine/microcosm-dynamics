@@ -43,7 +43,9 @@ male rule requires it, blindness, disability periods, and year-keyed covered
 earnings or direct QCs. Post-1977 direct QCs are annual counts; pre-1978
 direct QCs identify quarters. No year is implicitly zero. Each year has
 observed, named convention-filled or unknown provenance. A coverage-end
-month stops assignment while elapsed-year and recent-work clocks continue.
+month ends covered history with its year. Later years earn no QCs, and the exit
+year's annual QCs stay assignable to any quarter of that year that can
+otherwise be a QC. The elapsed-year and recent-work clocks continue.
 A nonempty foreign-totalization input is explicitly refused until encoded.
 
 The encoding must output annual QC ranges, favorable assigned-quarter
@@ -141,11 +143,34 @@ case inventory, preserving its coverage labels. In particular:
   earned-basis, old-law and totalization inputs. A coverage refusal is not
   evidence that the published person's legal conclusion was negative.
 
-Properties must establish QC and status monotonicity, DLI monotonicity,
-0–4 calendar-year bounds, exact window lengths after exclusions,
-disability-implies-fully, deterministic order independence, unknown-year
-bound soundness and convention transparency. Require at least eight
-one-line mutations, report failing test names and revert every mutation.
+Properties must establish QC monotonicity. With the route that insures each
+period and the period dates fixed, adding a QC must keep a met status and must
+not move the DLI earlier. Without them fixed, neither has to hold:
+
+- One more QC can make a current period rest on 404.130(b) in place of
+  404.130(c) alone. 404.130(d) then doesn't apply after it, and the DLI can fall.
+- One more QC can start a current period earlier. The DLI can fall, and a met
+  status can end.
+
+Two invented records show an earlier start. In both, a woman born in February
+1926 has an established period of disability from a January 1963 onset through
+December 1967.
+
+- She has QCs only from 1958Q2 through 1962Q4 and in 1963Q2, and first meets 20
+  of 40 in 1963Q2. On a January 1968 query with a December 1967 coverage exit,
+  her DLI is 1972-09-30. With a 1954Q1 QC added, her period starts in 1963Q1
+  and the DLI is 1968-12-31. Without the exit, both DLIs are censored at
+  1968-03-31, the end of the query's quarter.
+- She has QCs only from 1955Q1 through 1958Q2, from 1961Q1 through 1962Q1 and
+  in 1963Q2. Her period starts in 1963Q2, and she is currently insured in
+  January 1968 with 6 QCs of 13. With a 1954Q1 QC added, her period starts in
+  1963Q1. Then 1963Q2 is inside the period and isn't counted (404.120(b)), and
+  she has 5 of 13.
+
+Properties must also establish 0–4 calendar-year bounds, exact window lengths
+after exclusions, disability-implies-fully, deterministic order independence,
+unknown-year bound soundness and convention transparency. Require at least
+eight one-line mutations, report failing test names and revert every mutation.
 
 ## Verbatim captured law
 
