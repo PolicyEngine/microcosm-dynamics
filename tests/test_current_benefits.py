@@ -361,7 +361,7 @@ def test_credits_of_the_filing_year_are_counted_at_once_and_named():
     assert benefits([at_70], careers, 2030)[1][label] == 0
 
 
-# The years behind the PIA -----------------------------------------------------
+# The years behind the PIA ----------------------------------------------------
 
 
 def _average_pay(pid, birth, first, last):
@@ -421,7 +421,7 @@ def test_pay_before_1951_is_left_out_and_older_births_count_fewer_years():
     assert monthly(rows, 1) == 1_000
 
 
-# Who is insured ---------------------------------------------------------------
+# Who is insured --------------------------------------------------------------
 
 
 def _by_quarters(quarters):
@@ -637,7 +637,7 @@ def test_the_word_for_people_insured_later_has_to_be_known():
         )
 
 
-# Paid on another record at the start ------------------------------------------
+# Paid on another record at the start -----------------------------------------
 
 
 def _dead_spouse(birth, death, pia, *, status="spouse", start=2010, her=1945):
@@ -715,7 +715,7 @@ def test_a_spouses_benefit_before_62_brings_no_own_claim():
     assert counters["own_claim_unknown"] == 1
 
 
-# After an ended disability ------------------------------------------------------
+# After an ended disability ---------------------------------------------------
 
 ENDED = {"di_award_year": 2010, "di_recovery_year": 2014}
 
@@ -815,7 +815,7 @@ def test_the_insured_function_and_the_careers_have_no_default():
             current.current_benefit_rows(result, **others, **kwargs)
 
 
-# Careers ----------------------------------------------------------------------
+# Careers ---------------------------------------------------------------------
 
 
 def test_people_without_a_career_are_counted_by_reason():
@@ -872,7 +872,7 @@ def test_the_old_way_to_the_careers_is_closed():
         calculator._history(1)
 
 
-# What is refused or left without an amount ------------------------------------
+# What is refused or left without an amount -----------------------------------
 
 
 @pytest.mark.parametrize("column", ["claim_age_months", "claim_at_fra"])
@@ -925,7 +925,7 @@ def test_copies_need_the_respondent_behind_them():
     assert rows[1]["source_person_id"] == 77
 
 
-# Properties -------------------------------------------------------------------
+# Properties ------------------------------------------------------------------
 
 
 def test_a_claim_in_the_birthday_month_gives_the_old_row():
@@ -987,7 +987,7 @@ def test_people_in_payment_at_the_start_keep_their_observed_amount():
     assert monthly(rows, 1) == 800 and asked == []
 
 
-# An independent check against the family benefit code ---------------------------
+# An independent check against the family benefit code ------------------------
 
 
 def test_drawn_couples_agree_with_the_family_code():
