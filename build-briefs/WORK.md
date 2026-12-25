@@ -44,3 +44,5 @@ Two helpers may work on branches that stand on each other. The one above merges 
 **N. Pull requests 757 and 760** are taken by the owner. Leave their branches alone.
 
 **O. Pull requests 727, 729 and 763:** starting facts about people. The outside review asked for changes in 727 and 763 and made three points on 729. One helper. Pages: `REPAIR.md`, `answers/727-729-763-review.md`.
+
+**P. Pull requests 699 and 750:** families of recent immigrants, and the gate on their first years. The outside review asked for changes in both. One helper. Pages: `REPAIR.md`, `answers/699-750-review.md`.
