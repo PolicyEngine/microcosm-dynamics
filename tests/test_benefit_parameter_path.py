@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import ast
 import json
-from dataclasses import FrozenInstanceError, dataclass, replace
+import math
+from dataclasses import FrozenInstanceError, dataclass, field, replace
+from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 from pathlib import Path
 
@@ -28,7 +30,14 @@ from populace_dynamics.benefit_parameter_path import (
 from populace_dynamics.cola_track_a.statutory import captured_ssa_parameters
 from populace_dynamics.data import tr2008, tr2026
 from populace_dynamics.estimates.parameters import COLASeries
-from populace_dynamics.track_b.ret_params import SourcePin
+from populace_dynamics.track_b.gross_benefits import (
+    family_maximum_bend_points,
+)
+from populace_dynamics.track_b.ret_params import (
+    ParameterValue,
+    ProjectionInputs,
+    SourcePin,
+)
 from tests.baselines.test_baseline_invariants import invented_base_params
 
 _PIN = (
@@ -72,24 +81,30 @@ def trustees():
 
 @dataclass(frozen=True)
 class _Invented:
-    """An invented baseline: the actual past, then the given paths."""
+    """An invented baseline: the actual past, then the given paths.
+
+    ``rates`` replaces increases by fractions of one, as they are, and
+    ``inside`` replaces wage indexes in ``ssa_parameters`` alone.
+    """
 
     wages: dict[int, float]
     percent: dict[int, float]
     name: str = "invented"
     vintage: str = "invented vintage"
+    rates: dict[int, float] = field(default_factory=dict)
+    inside: dict[int, float] = field(default_factory=dict)
 
     def awi(self, first, last):
         return {year: self.wages[year] for year in range(first, last + 1)}
 
     def cola_rates(self, first, last):
         years = range(1979, last + 1)
-        return COLASeries({y: self.percent[y] / 100 for y in years}, {})
+        rates = {y: self.percent[y] / 100 for y in years}
+        return COLASeries({**rates, **self.rates}, {})
 
     def ssa_parameters(self, params):
-        return replace_awi(
-            params, self.awi(1975, 2100), revision_suffix="invented"
-        )
+        wages = {**self.awi(1975, 2100), **self.inside}
+        return replace_awi(params, wages, revision_suffix="invented")
 
 
 def _actual():
@@ -202,6 +217,58 @@ def test_the_given_parameters_stay_as_they_are():
     assert params.wage_base == before
 
 
+def test_the_path_keeps_its_own_copies(six):
+    params = _params()
+    ssa = six[0].ssa_parameters(params)
+    increases = six[0].cola_rates(2023, 2100)
+
+    class Sharing:
+        """Hands out the same objects each time."""
+
+        name, vintage = "sharing", "invented"
+        awi = staticmethod(six[0].awi)
+
+        def cola_rates(self, first, last):
+            return increases
+
+        def ssa_parameters(self, params):
+            return ssa
+
+    path = _path(Sharing(), params)
+
+    def everything():
+        return [
+            (path.for_year(year), path.december_percent(year))
+            for year in _YEARS
+        ]
+
+    before = everything()
+    for mapping in (
+        increases.by_determination_year,
+        ssa.nawi,
+        ssa.wage_base,
+        params.wage_base,
+    ):
+        for year in list(mapping):
+            mapping[year] = 0.0
+    increases.provenance["changed"] = True
+    assert everything() == before
+    assert "changed" not in path.increases.provenance
+
+
+def test_the_mappings_of_the_path_are_read_only(six):
+    # Those inside ssa aren't: the benefit formulas ask for built-in dicts.
+    path = _path(six[0])
+    assert type(path.ssa.nawi) is type(path.ssa.wage_base) is dict
+    for mapping in (
+        path.increases.by_determination_year,
+        path.exempt_amounts.years,
+        path.dropped_bases,
+    ):
+        with pytest.raises(TypeError):
+            mapping[2030] = 0.0
+
+
 # The five planted faults, a test each.
 
 
@@ -256,6 +323,60 @@ def test_an_increase_in_percent_is_exact_and_rounded_to_a_tenth(six):
         given = path.december_percent(year)
         assert type(given) is Fraction
         assert given == percent
+
+
+def test_a_projected_increase_is_rounded_once(six):
+    rounded = {
+        0.02249999999: Fraction(11, 5),
+        0.0225: Fraction(23, 10),
+        0.024000000000000004: Fraction(12, 5),
+        # A rate is the decimal that it prints as: 2.05 / 100 lies just
+        # below the half, and a baseline that means 0.0205 has to say so.
+        2.05 / 100: Fraction(2),
+        0.0205: Fraction(21, 10),
+    }
+    for rate, percent in rounded.items():
+        path = _path(
+            replace(six[0], rates={2026: rate, 2030: rate, 2100: rate})
+        )
+        assert path.december_percent(2026) == percent
+        assert path.december_percent(2030) == percent
+        assert path.december_percent(2100) == percent
+
+
+def test_numpy_floats_are_read_as_floats(six):
+    path = _path(replace(six[0], rates={2030: 0.027}))
+    percent = {y: np.float64(p) for y, p in six[0].percent.items()}
+    wages = {y: np.float64(w) for y, w in six[0].wages.items()}
+    given = _path(_Invented(wages, percent, rates={2030: np.float64(0.027)}))
+    assert given.december_percent(2030) == Fraction(27, 10)
+    for year in _YEARS:
+        assert given.for_year(year) == path.for_year(year)
+        assert given.december_percent(year) == path.december_percent(year)
+
+
+def test_numpy_numbers_inside_ssa_become_built_in_ones(six):
+    # The family maximum's formula refuses a NumPy number in the wages.
+    def as_numpy(series):
+        return {np.int64(y): np.float64(v) for y, v in series.items()}
+
+    class Arrays(_Invented):
+        def ssa_parameters(self, params):
+            ssa = super().ssa_parameters(params)
+            return replace(ssa, nawi=as_numpy(ssa.nawi))
+
+    params = _params()
+    # The base of 2027 has to be dropped.
+    bases = as_numpy({**params.wage_base, 2027: 190_800})
+    given = replace(params, wage_base=bases)
+    path = _path(six[0], params)
+    other = _path(Arrays(six[0].wages, six[0].percent), given)
+    for year in _YEARS:
+        assert other.for_year(year) == path.for_year(year)
+    for series in (other.ssa.nawi, other.ssa.wage_base, other.dropped_bases):
+        assert {(type(y), type(v)) for y, v in series.items()} == {
+            (int, float)
+        }
 
 
 def test_the_actual_december_increases_in_percent_come_back(trustees):
@@ -376,6 +497,38 @@ def test_the_trustees_pins_come_from_the_committed_record():
     assert set(wages + increases) <= set(amount.sources)
 
 
+def test_each_input_carries_its_own_pins(six):
+    wage_pin, increase_pin = (
+        SourcePin(f"https://example.org/{name}", _PIN[0].retrieved_at, 64 * d)
+        for name, d in (("wages", "1"), ("increases", "2"))
+    )
+    path = build_parameter_path(
+        six[0],
+        _params(),
+        wage_index_pins=(wage_pin,),
+        increase_pins=(increase_pin,),
+    )
+    row = path.exempt_amounts.for_year(2027)
+    # A projected amount lists the wage's pins, and then the increase's.
+    for amount in (row.lower_exempt_amount, row.higher_exempt_amount):
+        assert amount.sources[-2:] == (wage_pin, increase_pin)
+    # The fingerprint binds every value of the two series to its pins.
+    wages = {
+        year: ParameterValue(
+            Fraction(repr(six[0].wages[year])), "projected", (wage_pin,)
+        )
+        for year in range(2025, 2099)
+    }
+    increases = {
+        year: ParameterValue(
+            Fraction(repr(six[0].percent[year])), "projected", (increase_pin,)
+        )
+        for year in range(2026, 2100)
+    }
+    inputs = ProjectionInputs("invented", wages, increases)
+    assert row.vintage_sha256 == inputs.fingerprint
+
+
 @pytest.mark.parametrize("name", list(_PINS))
 @pytest.mark.parametrize("pins", [(), ("a page",), None, list(_PIN)])
 def test_pins_have_to_be_a_nonempty_tuple(name, pins):
@@ -473,19 +626,126 @@ def test_the_bend_points_of_the_last_year_are_checked(six):
     assert "2100" in message
 
 
+def test_an_increase_of_a_twentieth_of_a_percent_counts(six):
+    # 20 CFR 404.275(c) rounds "0.05 percent and above" up to 0.1 percent.
+    wage = Fraction(75_000)
+    assert contribution_base(184_500, wage, Fraction("0.05")) == 198_300
+    path = _path(replace(six[0], rates={2030: 0.0005, 2100: 0.0005}))
+    assert path.december_percent(2030) == Fraction(1, 10)
+    assert path.december_percent(2100) == Fraction(1, 10)
+    whole = _path(replace(six[0], rates={2030: 0.01}))
+    assert path.for_year(2031) == whole.for_year(2031)
+
+
 def test_an_increase_that_rounds_to_zero_is_refused(six):
     wage = Fraction(75_000)
-    for percent in (Fraction(1, 10**9), Fraction("0.05")):
+    below = Fraction("0.05") - Fraction(1, 10**9)
+    for percent in (Fraction(1, 10**9), below):
         _refused(
             "increase_rounds_to_zero",
             contribution_base,
             *(184_500, wage, percent),
         )
-    assert contribution_base(184_500, wage, Fraction("0.051")) == 198_300
-    percent = {**six[0].percent, 2030: 0.04}
-    _refused(
-        "increase_rounds_to_zero", _path, replace(six[0], percent=percent)
+    # A rate of 1e-11 is a billionth of a percent, not zero.
+    for rate in (1e-11, 0.0004, math.nextafter(0.0005, 0)):
+        _refused(
+            "increase_rounds_to_zero",
+            _path,
+            replace(six[0], rates={2030: rate}),
+        )
+
+
+# The increase of December 2100 moves no base in the path.
+@pytest.mark.parametrize("year", [2026, 2030, 2099, 2100])
+def test_every_increase_through_2100_is_checked(six, year):
+    message = _refused(
+        "increase_rounds_to_zero",
+        _path,
+        replace(six[0], rates={year: 0.0004}),
     )
+    assert str(year) in message
+    with pytest.raises(ValueError, match=str(year)) as caught:
+        _path(replace(six[0], rates={year: -0.001}))
+    assert not isinstance(caught.value, ParameterPathRefusal)
+
+
+def test_a_family_maximum_on_another_wage_is_refused(six):
+    # A quarter off the wage index of 2005 leaves both bend points of the
+    # primary insurance amount, and moves one of the family maximum.
+    assert six[0].wages[2005] == 36_952.94
+    other = replace(six[0], inside={2005: 36_952.69})
+    points = {}
+    for baseline in (six[0], other):
+        ssa = baseline.ssa_parameters(_params())
+        assert ssa.bend_points(2007) == (680, 4_100)
+        points[baseline is other] = family_maximum_bend_points(2007, ssa)
+    assert points == {False: (869, 1255, 1636), True: (869, 1254, 1636)}
+    assert "2005" in _refused("wage_series_differs", _path, other)
+
+
+@pytest.mark.parametrize("year", [1975, 1977, 2024, 2025, 2098, 2100])
+def test_a_wage_index_that_ssa_holds_otherwise_is_refused(six, year):
+    wage = round(six[0].wages[year] + 0.01, 2)
+    message = _refused(
+        "wage_series_differs", _path, replace(six[0], inside={year: wage})
+    )
+    assert str(year) in message
+
+
+def test_a_missing_wage_index_inside_ssa_is_refused_by_name(six):
+    class Missing(_Invented):
+        def ssa_parameters(self, params):
+            ssa = super().ssa_parameters(params)
+            return replace(ssa, nawi={**ssa.nawi, 2050: math.nan})
+
+    message = _refused(
+        "wage_series_differs", _path, Missing(six[0].wages, six[0].percent)
+    )
+    assert "2050: (nan" in message
+
+
+@pytest.mark.parametrize("year", [1975, 1977, 2050, 2099, 2100])
+def test_a_wage_year_missing_from_ssa_is_refused_by_name(six, year):
+    class Without(_Invented):
+        def ssa_parameters(self, params):
+            ssa = super().ssa_parameters(params)
+            kept = {y: wage for y, wage in ssa.nawi.items() if y != year}
+            return replace(ssa, nawi=kept)
+
+    message = _refused(
+        "wage_series_differs", _path, Without(six[0].wages, six[0].percent)
+    )
+    assert f"{year}: (None" in message
+
+
+@pytest.mark.parametrize("series", ["wages", "percent"])
+def test_a_baseline_with_a_missing_number_is_refused_by_name(six, series):
+    broken = {**getattr(six[0], series), 2050: math.nan}
+    message = _refused(
+        "baseline_too_short", _path, replace(six[0], **{series: broken})
+    )
+    assert "of 2050 isn't a number" in message
+
+
+@pytest.mark.parametrize("name", ["tr2026_intermediate", "cbo2026_long_term"])
+def test_the_2026_baselines_hold_one_wage_series(name):
+    baseline = get_baseline(name)
+    wages = baseline.awi(1975, 2100)
+    path = _path(name)
+    assert {year: path.ssa.nawi[year] for year in wages} == wages
+
+
+@pytest.mark.parametrize("name", ["tr2026_intermediate", "cbo2026_long_term"])
+def test_the_2026_baselines_have_the_same_decembers_in_decimals(name):
+    rates = get_baseline(name).cola_rates(2023, 2100)
+    path = _path(name)
+    for year in range(2026, 2101):
+        exact = Decimal(repr(rates[year])) * 100
+        tenth = exact.quantize(Decimal("0.1"), ROUND_HALF_UP)
+        assert path.december_percent(year) == Fraction(tenth)
+        # Taking binary noise away first would change none of them.
+        smooth = Decimal(repr(round(rates[year] * 100, 8)))
+        assert smooth.quantize(Decimal("0.1"), ROUND_HALF_UP) == tenth
 
 
 @pytest.mark.parametrize("year", [1999, 2101, 0, -1])
