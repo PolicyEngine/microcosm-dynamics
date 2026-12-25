@@ -14,6 +14,8 @@ Two helpers may work on branches that stand on each other. The one above merges 
 
 ## Pieces
 
+**F. Pull request 742,** branch `projection-2024-to-2027`: benefits from 2024 to 2027. This one comes first. The second outside review asked for changes: five serious points and four smaller ones. Pages: `REPAIR.md`, `answers/742-review-2.md`.
+
 **A. Pull request 756,** branch `build/repair-baselines`: chances of dying in the 2026 baselines. An outside review approved it and found eight smaller points. Pages: `REPAIR.md`, `answers/756-review.md`.
 
 **B. Pull request 740,** branch `yearly-loop-made-up-families`: made-up families paid month by month under two laws. Check its repair, then carry out the answers. An earlier session may still be paying the last of its families: push only once the branch has been quiet for ten minutes, on top of the newest commit. Pages: `CHECK.md`, `REPAIR.md`, `answers/740.md`.
