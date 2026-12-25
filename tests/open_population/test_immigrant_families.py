@@ -462,6 +462,18 @@ def test_a_child_who_had_arrived_had_been_born(seed, share):
     assert result.persons["entry_age"].tolist()[0] == 0
 
 
+@pytest.mark.parametrize("seed", [0, 1])
+def test_a_child_beside_an_adult_stays_under_every_seed(seed):
+    """Unlimited, seed 0 draws this child as unborn, and seed 1 doesn't."""
+    frame = _alone([(20.0, 30, "female", 2012), (9.0, 0, "male", 2012)])
+    drawn = attained_ages([30, 0], _ages(0.5), year=2013, seed=seed)
+    assert drawn[1] == (-1 if seed == 0 else 0)
+    result = _families(_year(frame), age_rule=_ages(0.5), seed=seed)
+    assert result.persons["weight"].tolist() == [20, 9]
+    assert result.persons["entry_age"].tolist()[1] == 0
+    assert result.infants.empty
+
+
 def test_an_earlier_entry_keeps_the_age_of_the_survey(survey):
     """A1 is 34 at the interview and came in 2012, not in 2013."""
     families = _families(survey)
@@ -1333,6 +1345,23 @@ def test_swapped_weights_are_refused():
         ):
             with pytest.raises(InvalidLinkedSchedule, match="weight"):
                 _link(_changed(schedule, year, **columns), families)
+
+
+def test_a_schedule_of_other_weights_is_refused(tmp_path):
+    """The same couple and child, but the couple's weights swapped."""
+    text = """
+    A1 {} 34 F 5 2012 1 00
+    A2 {} 36 M 5 2013 1 01
+    A3  5  7 M 5 2013 5 02
+    """
+    built = _families(_read(tmp_path, text.format(12, 18)))
+    other = _families(_read(tmp_path, text.format(18, 12)))
+    schedule = _schedule(built, {2014: 0.035})
+    np.testing.assert_allclose(
+        _link(schedule, built).frames[2014]["weight"], [12, 18, 5]
+    )
+    with pytest.raises(InvalidLinkedSchedule, match="weight"):
+        _link(schedule, other)
 
 
 @pytest.mark.parametrize("bad", [0.0, -1.0, math.nan, math.inf, "12", pd.NA])
