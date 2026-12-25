@@ -27,7 +27,8 @@ following the 2026 Trustees Report, glossary, Income rate entry.
 ```python
 summarize_funds(
     flows, *, opening_reserves, interest_rates, interest_convention,
-    denominators, denominator_kind, last_year, targets
+    denominators, denominator_kind, last_year, targets,
+    paid_benefit_tax=None
 ) -> SummaryResult
 ```
 
@@ -35,7 +36,12 @@ The first four arguments follow `account_funds` exactly. The caller supplies
 `AnnualFlow` records, OASI and DI opening cents, common `AnnualRate` records
 and either `opening_balance` or `mid_year_flows`. The accounts require a
 nonempty common contiguous range and nonnegative exact rates. Every
-argument is mandatory. The module copies both mappings to plain dictionaries
+argument but `paid_benefit_tax` is mandatory. That one goes to the accounts
+unchanged: they ask it for the tax on the benefits that a short fund really
+pays, for each fund and for the pooled account. Without it, a year that
+falls short and has tax on benefits stops with the accounts'
+`PaidTaxMissingError`. Income rates and present values always take the tax
+on scheduled benefits. The module copies both mappings to plain dictionaries
 before taking a tuple of each iterable once, in any record order. It calls
 `account_funds` once with those copies, shares the rate tuple with the
 discount calculation and takes all account amounts from the result.
@@ -166,7 +172,7 @@ bounds for ranges and directions of change.
 9. Zero interest gives plain sums and agreement apart from convention labels. At a constant positive interest rate, the unadjusted summarized rates and their difference agree across conventions, but adjusted rates can differ. Varying rates can change unadjusted rates. `test_constant_rates`, `test_convention_witnesses`
 10. Common scaling preserves rates, balances, differences and ratios. Scaling only denominators divides rates, balances and differences by that factor and preserves ratios. `test_scale`
 11. With zero income and interest and positive cost, paid cost equals scheduled cost times min(1, payable ratio). `test_reserves_alone`
-12. Where defined, the payable ratio is at least the scheduled ratio and equals it through the first shortfall year. In the year after a shortfall the payable ratio is zero, or `None` at zero cost. The separate payable ratio is at least the pooled scheduled ratio where defined. `test_annual_measures_and_paths`, `test_shortfall_and_pooling`
+12. Where defined, the payable ratio is at least the scheduled ratio and equals it through the first shortfall year. In the year after a shortfall the payable ratio is zero, or `None` at zero cost; if the tax on paid benefits swaps between two values, the few cents that stay in the fund show in it. The separate payable ratio is at least the pooled scheduled ratio where defined. `test_annual_measures_and_paths`, `test_shortfall_and_pooling`
 13. Every defined measure has exact Fraction type. Only zero costs yield undefined ratios. `test_period_reconciliation_and_forward_calculation`, `test_annual_measures_and_paths`
 14. Generator inputs give the same result in one accounts call. The summary uses each mapping's public lookups. Changing either fund's opening reserves or target during any input stream leaves the result unchanged. `test_generators_and_single_call`, `test_mapping_lookups`, `test_snapshot_before_iteration`
 15. The tests check the error type for missing and invalid inputs and for errors from the accounts. A repeated denominator year raises `DuplicateDenominatorError` whether the amounts agree or conflict. `test_required_inputs`, `test_exact_integer_inputs`, `test_summary_errors`, `test_account_errors_pass_through`
@@ -175,6 +181,9 @@ bounds for ranges and directions of change.
 18. Rates with 64-bit or 8-bit parts give the same period fields as rates built from plain integers under both conventions. Every returned fraction has built-in integer parts. `test_fixed_width_interest_rates`
 19. A string subclass that always compares unequal still gives the exact opening-balance discounts and a plain string on every row. `test_interest_convention_snapshot`
 
-`test_two_year_period` and `test_year_zero_ends_period_early` check hand
+`test_the_summary_hands_on_the_tax_on_paid_benefits`,
+`test_the_reserve_left_by_a_smaller_payment_reaches_the_next_ratio` and
+`test_a_taxed_shortfall_without_a_function_stops_by_name` check the tax on
+paid benefits. `test_two_year_period` and `test_year_zero_ends_period_early` check hand
 calculations. `test_kind_labels_only` and `test_reporting_and_immutability`
 check labels, percentage conversion and read-only records.

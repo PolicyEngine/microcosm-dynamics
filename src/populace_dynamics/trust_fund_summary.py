@@ -245,12 +245,15 @@ def summarize_funds(
     denominator_kind: DenominatorKind,
     last_year: int,
     targets: Mapping[str, int],
+    paid_benefit_tax: accounts.PaidBenefitTax | None = None,
 ) -> SummaryResult:
     """Summarize one accounts run through the caller's inclusive last year.
 
     Under this module's own conventions, the period starts with the first
     account year and the caller gives ending targets in integer cents.
     Keep annual measures and depletion years for the entire input range.
+    ``paid_benefit_tax`` goes to the accounts, which ask it for the tax on
+    what is paid when a fund or the pooled account falls short.
     """
     if not isinstance(opening_reserves, Mapping) or not isinstance(
         targets, Mapping
@@ -273,6 +276,7 @@ def summarize_funds(
         opening_reserves=reserves,
         interest_rates=rates,
         interest_convention=interest_convention,
+        paid_benefit_tax=paid_benefit_tax,
     )
     years = tuple(row.year for row in result.separate_payable)
     amounts = _validate(

@@ -982,6 +982,14 @@ def test_a_tax_that_swaps_takes_the_smaller_payment():
     assert (row.cost_paid, row.benefit_tax) == (100, 1)
 
 
+def test_the_function_gets_whole_cents_rounded_down():
+    # 50 of reserves at 1 percent and 100 of income pay 150.5.
+    asked = []
+    case = taxed([(100, 200, 0)], opening=(50, 0), rate=Fraction(1, 100))
+    account(case, paid_benefit_tax=on(lambda _: 0, asked))
+    assert asked[0] == ("OASI", 8100, 150)
+
+
 def test_refusals_of_the_paid_tax():
     case = taxed(ONE_PERSON)
     for wrong in (1.0, True, None, Fraction(1), np.int64(1)):
