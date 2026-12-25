@@ -51,6 +51,7 @@ __all__ = [
     "Formula",
     "LaborIncomeError",
     "Point",
+    "SharesEntry",
     "WaveFields",
     "points",
     "registered_waves",
@@ -66,7 +67,7 @@ TABLE_PATH = (
     / "fields.json"
 )
 TABLE_SHA256 = (
-    "6e855a500aeb6f208d4a02353afa0f458fe9a6b558b95095a8fcea39f73f0cd7"
+    "515b786c0f42011b7fa29c5a13455c85e6244e85a266fb708319edb20f4429ea"
 )
 
 
@@ -104,13 +105,27 @@ class Codes:
 
 
 @dataclass(frozen=True, slots=True)
+class SharesEntry:
+    """What the entries say of a joint amount and the persons' shares of it.
+
+    ``stated`` says whether an entry states that the shares make up the
+    joint amount. ``variable`` and ``page`` name that entry. If none states
+    it, they name the joint amount's own.
+    """
+
+    stated: bool
+    variable: str
+    page: int
+
+
+@dataclass(frozen=True, slots=True)
 class Field:
     """One PSID variable.
 
     ``owner`` is a person, the couple or the family. It's "reference person
     or couple" if the entry doesn't settle which. ``shares`` names the
-    fields that a joint amount stands in for, if one of them has an
-    added-sample code.
+    fields that hold each person's share of a joint amount, and
+    ``shares_entry`` says whether they make it up.
     """
 
     field: str
@@ -128,6 +143,7 @@ class Field:
     accuracy: str | None = None
     points: tuple[str, ...] = ()
     shares: tuple[str, ...] = ()
+    shares_entry: SharesEntry | None = None
 
     @property
     def width(self) -> int:
@@ -192,6 +208,8 @@ def _codes(entry: Mapping) -> Codes:
 def _field(entry: Mapping) -> Field:
     values = {**entry, "codes": _codes(entry["codes"])}
     lists = {key: tuple(entry.get(key, ())) for key in ("points", "shares")}
+    if "shares_entry" in values:
+        values["shares_entry"] = SharesEntry(**values["shares_entry"])
     return Field(**{**values, **lists})
 
 

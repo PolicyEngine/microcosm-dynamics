@@ -12,12 +12,20 @@ say whether pay is a wage or in kind, or whether Social Security covers it.
 Invariants
 ----------
 
-* **Nothing is lost or repeated.** Passed plus refused dollars equal the
-  total plus the dollars beside it, exactly. Each money field passes or is
+* **Nothing is lost or repeated.** The dollars that pass, with or without
+  the mark below, and the refused ones add up to the total plus the dollars
+  beside it, exactly. Each money field passes or is
   refused in one place. A total that equals its parts is accounted for by
-  them, and does neither. A joint amount with listed shares does neither
-  unless a share has only an added-sample code. Its shares are taken as
-  accounting for it, and the two aren't compared.
+  them, and does neither. The couple's joint business amount has rules of
+  its own, set out below.
+* **Pay of an unsettled kind has a mark.** No entry settles whether pay from
+  roomers, or other job pay, is a wage. Each field for such pay has the point
+  "kind_not_settled". So does each amount and refusal that holds the field's
+  pay, as a caution. An account counts what passes apart. A sum leaves it out
+  and says how much that is, unless the caller asks for it by name. Two
+  things can hold such pay without the mark: a total that :func:`decode`
+  reads alone, and a refused total without a field for that part of it,
+  which is every spouse's total and the 1969 one.
 * **Arithmetic is exact.** Every amount is a field, or a sum or difference
   of the fields it names. All of it is ``Decimal``. No amount is scaled,
   split, annualized or made from a rate or bracket.
@@ -44,6 +52,8 @@ Rules for a total with dollar parts
 -----------------------------------
 
 * If the parts equal the total, they pass.
+* Pay of an unsettled kind counts in the comparison like any other part,
+  because the total holds it.
 * If they fall short, they pass and the difference is refused.
 * If they exceed the total for certain, none passes and the whole total is
   refused. A top code in the total, or a bottom code in a part, leaves
@@ -85,18 +95,35 @@ Two limits of these rules
 
 * **Brackets aren't compared with the total.** From wave 1970 to 1975,
   wages pass even if the bracketed parts show that the total is too small.
-* **Only a person's total is compared with its parts.** From wave 1993 the
-  table also lists some farm, business, gardening and roomers' amounts both
-  whole and in parts. If the two differ, no result says so.
+* **Some whole amounts aren't compared with their parts.** For wave 1993 the
+  table also lists farm, gardening and roomers' amounts both whole and in
+  parts. If the two differ, no result says so.
 
-A joint amount and its shares
------------------------------
+The couple's joint business amount
+----------------------------------
 
-In 1997 the added sample has the couple's business income but not each
-person's share of it. If a share has the added-sample code, the couple's
-result refuses the joint amount, less any share that has dollars. In every
-other family this module takes the shares as accounting for it. It has no
-effect there, even if the shares add up to another amount.
+From wave 1993 the table has the couple's business income beside each
+person's share of it, a labor and an asset part. The couple's result says
+in ``joint`` how the two compare.
+
+* **In 1993 an entry says how the joint amount is divided into the shares,**
+  so they are compared. If they differ, the couple's result refuses the
+  joint amount less the shares. The shares still pass, and neither person's
+  result has any of the difference.
+* The reason is "joint amount differs from its shares". A difference below
+  a dollar for each share that isn't zero is "consistent with whole-dollar
+  rounding" instead, as for the 1997 total. If a top or bottom code leaves
+  the difference open, it's the remainder of a code. If the joint amount is
+  a missing answer, there is nothing to compare.
+* :func:`joint_checks` counts every refused difference, whatever its reason.
+  :func:`unresolved_pay` lists it under its reason, and the rounding and code
+  reasons cover totals too.
+* **From 1994 no entry says that the shares make up the joint amount.** They
+  aren't compared, and the result says so. :func:`joint_checks` counts these
+  families and their waves.
+* In 1997 the added sample has the joint amount but no shares. If a share
+  has the added-sample code, the couple's result refuses the joint amount,
+  less any share that has dollars.
 
 Every amount is taken as earned in the income year that the wave asks
 about, which each amount flags.
@@ -107,7 +134,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Context, Decimal, Inexact, localcontext
 
 from populace_dynamics.data.psid_yearly_labor_income_registry import (
@@ -124,6 +151,8 @@ __all__ = [
     "Account",
     "Amount",
     "Decoded",
+    "JointCheck",
+    "JointCount",
     "LaborIncomeError",
     "PersonYear",
     "Refusal",
@@ -132,6 +161,7 @@ __all__ = [
     "Unresolved",
     "decode",
     "family_years",
+    "joint_checks",
     "merge_amounts",
     "money_fields",
     "person_year",
@@ -172,10 +202,12 @@ UNEXPLAINED_REMAINDER = "unexplained remainder"
 NET_LOSS = "net loss that the total doesn't show"
 CODED_REMAINDER = "remainder of a top, bottom or low code"
 PARTS_EXCEED_TOTAL = "parts exceed the total"
-#: Also the caution on each part that passes beside such a difference. It
-#: says what could explain the difference, not what does.
+#: For the 1997 total, also the caution on each part that passes beside such
+#: a difference. The shares of a joint amount don't have it. It says what
+#: could explain the difference, not what does.
 WHOLE_DOLLAR_ROUNDING = "difference consistent with whole-dollar rounding"
 COUPLES_AMOUNT = "a couple's amount"
+SHARES_DIFFER = "joint amount differs from its shares"
 OWNER_NOT_SETTLED = "owner not settled"
 BRACKET = "bracket"
 OTHER_MEMBER = "other family member"
@@ -188,6 +220,7 @@ REASONS: tuple[str, ...] = (
     PARTS_EXCEED_TOTAL,
     WHOLE_DOLLAR_ROUNDING,
     COUPLES_AMOUNT,
+    SHARES_DIFFER,
     OWNER_NOT_SETTLED,
     BRACKET,
     MISSING_ANSWER,
@@ -201,8 +234,26 @@ EQUAL = "equal"
 REMAINDER_REFUSED = "remainder refused"
 TOTAL_REFUSED = "total refused"
 
+# How a joint amount compares with the persons' shares. It can be EQUAL too.
+DIFFERENCE_REFUSED = "difference refused"
+SHARES_WITHOUT_DOLLARS = "a share has only an added-sample code"
+JOINT_WITHOUT_DOLLARS = "the joint amount is a missing answer"
+NOT_COMPARED = "not compared: no entry says that the shares make it up"
+#: Every such outcome, in the order that :func:`joint_checks` reports them.
+JOINT_OUTCOMES: tuple[str, ...] = (
+    EQUAL,
+    DIFFERENCE_REFUSED,
+    SHARES_WITHOUT_DOLLARS,
+    JOINT_WITHOUT_DOLLARS,
+    NOT_COMPARED,
+)
+
 #: The flag on every amount, because no field says when the work was done.
 ASSUMED_EARNED = "assumed earned in the year reported"
+#: The mark on pay from roomers and on other job pay. It's a point in the
+#: table and a caution on each amount and refusal that holds such pay, and
+#: :func:`merge_amounts` takes it as the name to ask for such pay by.
+KIND_NOT_SETTLED = "kind_not_settled"
 
 _ZERO = Decimal(0)
 _WHOLE = re.compile(r"-?[0-9]+")
@@ -210,12 +261,17 @@ _WHOLE = re.compile(r"-?[0-9]+")
 _CENTS = re.compile(r"-?[0-9]*\.[0-9]{2}")
 _BESIDE = ("beside total", "bracket beside total", "reported bracket")
 _FLIPPED = {AT_LEAST: AT_MOST, AT_MOST: AT_LEAST}
+_LESS_SHARES = "couple less shares"
 _IF_UNSPLIT = "couple if unsplit"
 
 
 @dataclass(frozen=True, slots=True)
 class Decoded:
-    """What one token says. ``dollars`` is null unless it's an amount."""
+    """What one token says. ``dollars`` is null unless it's an amount.
+
+    ``points`` are the field's own, "kind_not_settled" among them. A total's
+    dollars can hold pay that only its part has that mark for.
+    """
 
     field: str
     variable: str
@@ -223,6 +279,7 @@ class Decoded:
     code: int | None
     dollars: Decimal | None
     bound: str | None
+    points: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,6 +298,8 @@ class Amount:
     ``cautions`` pairs a variable with a code's meaning, a point from the
     registry or the 1997 rounding caution. ``accuracy`` pairs a variable
     with its accuracy code, or null if the caller didn't pass one.
+    ``left_out`` is the pay of an unsettled kind that a sum doesn't hold,
+    itself a sum with the mark.
     """
 
     owner: str | None
@@ -252,6 +311,13 @@ class Amount:
     flags: tuple[str, ...]
     cautions: tuple[tuple[str, str], ...]
     accuracy: tuple[tuple[str, int | None], ...]
+    left_out: Amount | None = None
+
+    @property
+    def kind_not_settled(self) -> bool:
+        """Whether any of the dollars have the mark, as a caution."""
+
+        return bool(_marked(self.cautions))
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,7 +328,9 @@ class Refusal:
     whether a code, or a part that the total may leave out, makes the true
     dollars more or less. ``inside`` names fields whose pay lies in the
     refused dollars, or can't be told from them, and that no other amount
-    or refusal holds.
+    or refusal holds. ``cautions`` has the mark "kind_not_settled" for each
+    field of such pay that the refused dollars hold, or might. A field that
+    says there was none has no mark, nor does one that is subtracted.
     """
 
     reason: str
@@ -290,16 +358,35 @@ class TotalCheck:
 
 
 @dataclass(frozen=True, slots=True)
+class JointCheck:
+    """How the couple's joint amount compares with the shares of it.
+
+    ``difference`` is the joint amount less the shares. It's null if the two
+    weren't compared.
+    """
+
+    joint: str
+    shares: tuple[str, ...]
+    outcome: str
+    difference: Decimal | None
+    bound: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class Account:
     """What the fields hold, and where it went.
 
     ``held`` is the total plus the dollars beside it. A joint amount counts
-    there without the shares that a person's own result holds.
+    there without the shares that a person's own result holds. ``passed``
+    leaves out the pay that passes with the mark "kind_not_settled", which
+    has a field of its own. The three below ``held`` add up to it. Refused
+    dollars can hold such pay too, as their refusal's cautions say.
     ``without_dollars`` names the fields among them that give no amount.
     """
 
     held: Decimal
     passed: Decimal
+    kind_not_settled: Decimal
     refused: Decimal
     without_dollars: tuple[str, ...]
 
@@ -310,8 +397,10 @@ class PersonYear:
 
     The role "couple" holds what PSID gives only for both people together,
     and an amount whose owner isn't settled. ``left_to_couple`` names those
-    fields on each person's own result. In 1997 "couple_business" is among
-    them only if one of that person's own shares has the added-sample code.
+    fields on each person's own result. "couple_business" is always among
+    them in 1993. In 1997 it is only if one of that person's own shares has
+    the added-sample code. ``joint`` is null on a person's own result, and in
+    a wave without a joint business amount.
     """
 
     wave: int
@@ -323,6 +412,7 @@ class PersonYear:
     amounts: tuple[Amount, ...]
     refusals: tuple[Refusal, ...]
     left_to_couple: tuple[str, ...]
+    joint: JointCheck | None
     account: Account
 
 
@@ -330,14 +420,33 @@ class PersonYear:
 class Unresolved:
     """Refused dollars for one reason, gains and losses apart.
 
-    ``without_dollars`` counts the refusals that have no amount.
+    ``count`` is the number of refusals, or of other members' amounts.
+    ``without_dollars`` counts those that have no amount, and
+    ``kind_not_settled`` those that have that mark.
     """
 
     reason: str
     gains: Decimal
     losses: Decimal
     bound: str
+    count: int
     without_dollars: int
+    kind_not_settled: int
+
+
+@dataclass(frozen=True, slots=True)
+class JointCount:
+    """The families whose joint amount had one outcome, and their waves."""
+
+    outcome: str
+    waves: tuple[int, ...]
+    families: int
+
+
+def _marked(cautions: Iterable[tuple[str, str]]) -> set[str]:
+    """Name the variables that have the mark "kind_not_settled"."""
+
+    return {name for name, text in cautions if text == KIND_NOT_SETTLED}
 
 
 def _listed(source: WaveFields, name: str) -> Field:
@@ -384,7 +493,15 @@ def _decode(wave: int, item: Field, token: str) -> Decoded:
     value = Decimal(text)
 
     def result(state, dollars=None, bound=None, code=None):
-        return Decoded(item.field, item.variable, state, code, dollars, bound)
+        return Decoded(
+            item.field,
+            item.variable,
+            state,
+            code,
+            dollars,
+            bound,
+            item.points,
+        )
 
     undocumented = value in codes.unprinted or (
         value == 0 and text.startswith("-")
@@ -448,9 +565,9 @@ def _role(role: str) -> str:
 def money_fields(wave: int, role: str) -> tuple[str, ...]:
     """Name the fields that :func:`person_year` needs for one role.
 
-    In 1997 the couple's result also needs both people's business fields,
-    and "couple_business" if one of them has an added-sample code. This
-    function doesn't name them.
+    In 1993 and 1997 the couple's result also needs both people's business
+    fields. In 1997 it needs "couple_business" if one of them has an
+    added-sample code. This function doesn't name these.
     """
 
     source = wave_fields(wave)
@@ -459,7 +576,7 @@ def money_fields(wave: int, role: str) -> tuple[str, ...]:
             field.field
             for field in source.fields.values()
             if field.owner in (COUPLE, "family", UNSETTLED_OWNER)
-            and field.use in ("couple", "reported bracket")
+            and field.use in ("couple", _LESS_SHARES, "reported bracket")
         )
     formula = source.formulas[role]
     return (
@@ -495,7 +612,7 @@ class _Answers:
                 if role == COUPLE or share in self.names
             ]
             for item in source.fields.values()
-            if item.use == _IF_UNSPLIT
+            if item.use in (_LESS_SHARES, _IF_UNSPLIT)
         }
         shares = [share for read in joint.values() for share in read]
         self._need((*self.names, *shares), answers)
@@ -595,11 +712,24 @@ class _Answers:
     ) -> Refusal:
         dollars, bound = self.combined(terms)
         points = ()
+        held = [term.field for term in terms if term.sign == 1]
+        marks = [
+            (self.source.fields[name].variable, KIND_NOT_SETTLED)
+            for name in (*held, *inside)
+            if KIND_NOT_SETTLED in self.source.fields[name].points
+            and self.decoded[name].dollars != 0
+            # In a bracket, the code for no pay.
+            and self.decoded[name].code != 0
+        ]
         if formula is not None:
             points = formula.points
             if dollars is not None and self.may_leave_out(formula):
                 bound = _joint_bound((bound, AT_LEAST))
         first = terms[0].field
+        others = (
+            *self.cautions([first], points),
+            *self.cautions([term.field for term in terms[1:]]),
+        )
         return Refusal(
             reason=reason,
             owner=self.source.fields[first].owner,
@@ -609,8 +739,8 @@ class _Answers:
             terms=tuple(terms),
             inside=inside,
             cautions=(
-                *self.cautions([first], points),
-                *self.cautions([term.field for term in terms[1:]]),
+                *(pair for pair in others if pair[1] != KIND_NOT_SETTLED),
+                *marks,
             ),
         )
 
@@ -679,16 +809,50 @@ def _alone(read: _Answers, name: str) -> Amount | Refusal:
         settled = item.owner != UNSETTLED_OWNER
         reason = COUPLES_AMOUNT if settled else OWNER_NOT_SETTLED
         return read.refusal(reason, [read.term(name)])
-    if item.use == _IF_UNSPLIT:
-        shown = [share for share in item.shares if read.decoded[share].dollars]
-        rest = [read.term(share, -1) for share in shown]
-        return read.refusal(COUPLES_AMOUNT, [read.term(name), *rest])
     return read.amount(name)
+
+
+def _compare_joint(
+    read: _Answers,
+) -> tuple[JointCheck | None, Refusal | None]:
+    """Compare the couple's joint amount with the persons' shares of it."""
+
+    fields = read.source.fields.values()
+    item = next((item for item in fields if item.shares), None)
+    if item is None:
+        return None, None
+
+    def check(outcome, difference=None, bound=None):
+        return JointCheck(item.field, item.shares, outcome, difference, bound)
+
+    if item.field in read.unsplit:
+        shown = [share for share in item.shares if read.decoded[share].dollars]
+        terms = [read.term(item.field), *(read.term(s, -1) for s in shown)]
+        refusal = read.refusal(COUPLES_AMOUNT, terms)
+        return check(SHARES_WITHOUT_DOLLARS), refusal
+    if not item.shares_entry.stated:
+        return check(NOT_COMPARED), None
+    terms = [read.term(item.field), *(read.term(s, -1) for s in item.shares)]
+    difference, bound = read.combined(terms)
+    if difference is None:
+        return check(JOINT_WITHOUT_DOLLARS), None
+    if difference == 0 and bound == EXACT:
+        return check(EQUAL, difference, bound), None
+    nonzero = sum(read.decoded[share].dollars != 0 for share in item.shares)
+    if bound != EXACT:
+        reason = CODED_REMAINDER
+    elif difference.copy_abs() < nonzero:
+        reason = WHOLE_DOLLAR_ROUNDING
+    else:
+        reason = SHARES_DIFFER
+    refusal = read.refusal(reason, terms)
+    return check(DIFFERENCE_REFUSED, difference, bound), refusal
 
 
 def _account(
     read: _Answers,
     check: TotalCheck | None,
+    joint: JointCheck | None,
     parts: tuple[str, ...],
     amounts: Sequence[Amount],
     refusals: Sequence[Refusal],
@@ -704,9 +868,15 @@ def _account(
     places.update(name for refusal in refusals for name in refusal.inside)
     if check is not None and check.outcome == EQUAL:
         places[check.total] += 1
-    if places != Counter(set(read.names)):
+    names = set(read.names)
+    if joint is not None and joint.outcome in (EQUAL, JOINT_WITHOUT_DOLLARS):
+        # The shares account for it, in each person's own result.
+        names.remove(joint.joint)
+    if places != Counter(names):
         raise LaborIncomeError("a field has no place, or more than one")
-    beside = [name for name in read.names if name not in parts]
+    beside = [
+        name for name in read.names if name in names and name not in parts
+    ]
     found = {name: read.decoded[name].dollars for name in beside}
     bracketed = [
         name
@@ -723,15 +893,19 @@ def _account(
     held = _add(
         value for value in (*found.values(), *elsewhere) if value is not None
     )
-    passed = _add(amount.dollars for amount in amounts)
+    passed, unsettled = (
+        _add(a.dollars for a in amounts if a.kind_not_settled == marked)
+        for marked in (False, True)
+    )
     refused = _add(
         refusal.dollars for refusal in refusals if refusal.dollars is not None
     )
-    if _add((passed, refused)) != held:
+    if _add((passed, unsettled, refused)) != held:
         raise LaborIncomeError("the result doesn't add up to its fields")
     return Account(
         held=held,
         passed=passed,
+        kind_not_settled=unsettled,
         refused=refused,
         without_dollars=tuple(
             name
@@ -756,9 +930,9 @@ def person_year(
             gives only for both people together.
         answers: Field name to token. Every field that
             :func:`money_fields` names must be there. For the couple in
-            1997, so must the fields that decide whether their business
-            income counts. Accuracy codes are optional. Other listed fields
-            have no effect, whatever they hold.
+            1993 and 1997, so must the fields that decide what happens to
+            their business income. Accuracy codes are optional. Other
+            listed fields have no effect, whatever they hold.
         record: The caller's name for the family, kept on the result.
 
     Raises:
@@ -772,15 +946,20 @@ def person_year(
         raise LaborIncomeError("a record's name must be text or an integer")
     read = _Answers(source, role, answers)
     formula = source.formulas.get(role)
-    check, amounts, refusals = None, [], []
+    check, joint, amounts, refusals = None, None, [], []
     used = ()
     if formula is not None:
         check, amounts, refusals = _apply_formula(read, formula)
         used = (formula.total, *formula.parts, *formula.bracketed_parts)
+    if role == COUPLE:
+        joint, joint_refusal = _compare_joint(read)
+        used = () if joint is None else (joint.joint,)
     for name in read.names:
         if name not in used:
             entry = _alone(read, name)
             (amounts if isinstance(entry, Amount) else refusals).append(entry)
+    if joint is not None and joint_refusal is not None:
+        refusals.append(joint_refusal)
     return PersonYear(
         wave=wave,
         income_year=source.income_year,
@@ -793,9 +972,11 @@ def person_year(
         left_to_couple=(
             () if role == COUPLE else money_fields(wave, COUPLE) + read.unsplit
         ),
+        joint=joint,
         account=_account(
             read,
             check,
+            joint,
             formula.parts if formula is not None else (),
             amounts,
             refusals,
@@ -834,30 +1015,56 @@ def _common(values: Iterable[object]) -> object | None:
     return distinct.pop() if len(distinct) == 1 else None
 
 
-def merge_amounts(amounts: Sequence[Amount]) -> Amount:
+def merge_amounts(
+    amounts: Sequence[Amount], *, include: str | None = None
+) -> Amount:
     """Add amounts into one that keeps only the facts true of them all.
 
     An owner, income year, kind or flag stays only if every amount has it.
     Terms, cautions and accuracy codes name their variable, so all stay.
 
+    Pay of an unsettled kind stays out, and ``left_out`` holds its sum. With
+    ``include="kind_not_settled"`` it's added in, and the sum has the mark.
+
     Raises:
-        LaborIncomeError: If there is nothing to add, or a variable would
-            count twice.
+        LaborIncomeError: If there is nothing to add, a variable would count
+            twice, or ``include`` is another name. Without ``include``, also
+            if all of the pay is of an unsettled kind, or an amount already
+            mixes such pay with other pay.
     """
 
     amounts = tuple(amounts)
     if not amounts or any(type(item) is not Amount for item in amounts):
         raise LaborIncomeError("merging needs at least one amount")
-    terms = tuple(term for item in amounts for term in item.terms)
+    if include is not None and include != KIND_NOT_SETTLED:
+        raise LaborIncomeError(f"include takes only {KIND_NOT_SETTLED!r}")
+    rows = list(amounts)
+    rows += [item.left_out for item in amounts if item.left_out is not None]
+    terms = [term for row in rows for term in row.terms]
     if len({term.variable for term in terms}) != len(terms):
         raise LaborIncomeError("a variable would count twice")
+    if include is not None:
+        return _merged(rows)
+    settled = [row for row in rows if not row.kind_not_settled]
+    unsettled = [row for row in rows if row.kind_not_settled]
+    if not settled or any(
+        len(_marked(row.cautions)) != len(row.terms) for row in unsettled
+    ):
+        raise LaborIncomeError(
+            f"pay can't be left out here: include {KIND_NOT_SETTLED!r}"
+        )
+    rest = _merged(unsettled) if unsettled else None
+    return replace(_merged(settled), left_out=rest)
+
+
+def _merged(amounts: Sequence[Amount]) -> Amount:
     return Amount(
         owner=_common(item.owner for item in amounts),
         income_year=_common(item.income_year for item in amounts),
         kind=_common(item.kind for item in amounts),
         dollars=_add(item.dollars for item in amounts),
         bound=_joint_bound(item.bound for item in amounts),
-        terms=terms,
+        terms=tuple(term for item in amounts for term in item.terms),
         flags=tuple(
             flag
             for flag in amounts[0].flags
@@ -865,6 +1072,42 @@ def merge_amounts(amounts: Sequence[Amount]) -> Amount:
         ),
         cautions=tuple(pair for item in amounts for pair in item.cautions),
         accuracy=tuple(pair for item in amounts for pair in item.accuracy),
+    )
+
+
+def _distinct(results: Iterable[PersonYear]) -> tuple[PersonYear, ...]:
+    results = tuple(results)
+    if any(type(result) is not PersonYear for result in results):
+        raise LaborIncomeError("each result must be a PersonYear")
+    keys = {(item.wave, item.record, item.role) for item in results}
+    if len(keys) != len(results):
+        raise LaborIncomeError("a repeated record")
+    return results
+
+
+def joint_checks(results: Iterable[PersonYear]) -> tuple[JointCount, ...]:
+    """Count the couples' joint business amounts by outcome.
+
+    "difference refused" covers a difference refused for any reason.
+    Results without one add nothing, a person's own among them. Outcomes
+    without a family are left out.
+
+    Raises:
+        LaborIncomeError: If a result comes twice.
+    """
+
+    found: dict[str, list[int]] = {}
+    for item in _distinct(results):
+        if item.joint is not None:
+            found.setdefault(item.joint.outcome, []).append(item.wave)
+    return tuple(
+        JointCount(
+            outcome=outcome,
+            waves=tuple(sorted(set(found[outcome]))),
+            families=len(found[outcome]),
+        )
+        for outcome in JOINT_OUTCOMES
+        if outcome in found
     )
 
 
@@ -883,37 +1126,40 @@ def unresolved_pay(
             another member's pay isn't a finite ``Decimal``.
     """
 
-    results = tuple(results)
-    if any(type(result) is not PersonYear for result in results):
-        raise LaborIncomeError("each result must be a PersonYear")
+    results = _distinct(results)
     keys = {(item.wave, item.record, item.role) for item in results}
-    if len(keys) != len(results):
-        raise LaborIncomeError("a repeated record")
     for item in results:
         if item.left_to_couple and (
             (item.wave, item.record, COUPLE) not in keys
         ):
             raise LaborIncomeError("the couple's result is absent")
-    found: dict[str, list[tuple[Decimal | None, str | None]]] = {}
+    found: dict[str, list[tuple[Decimal | None, str | None, bool]]] = {}
     for item in results:
         for refusal in item.refusals:
             found.setdefault(refusal.reason, []).append(
-                (refusal.dollars, refusal.bound)
+                (
+                    refusal.dollars,
+                    refusal.bound,
+                    bool(_marked(refusal.cautions)),
+                )
             )
     for dollars in other_members:
         if type(dollars) is not Decimal or not dollars.is_finite():
             raise LaborIncomeError("other members' pay must be finite")
-        found.setdefault(OTHER_MEMBER, []).append((dollars, EXACT))
-    return tuple(
-        Unresolved(
-            reason=reason,
-            gains=_add(d for d, _ in found[reason] if d is not None and d > 0),
-            losses=_add(
-                d for d, _ in found[reason] if d is not None and d < 0
-            ),
-            bound=_joint_bound(b for _, b in found[reason] if b is not None),
-            without_dollars=sum(d is None for d, _ in found[reason]),
+        found.setdefault(OTHER_MEMBER, []).append((dollars, EXACT, False))
+    rows = []
+    for reason in (reason for reason in REASONS if reason in found):
+        dollars, bounds, marked = zip(*found[reason], strict=True)
+        known = [value for value in dollars if value is not None]
+        rows.append(
+            Unresolved(
+                reason=reason,
+                gains=_add(value for value in known if value > 0),
+                losses=_add(value for value in known if value < 0),
+                bound=_joint_bound(b for b in bounds if b is not None),
+                count=len(dollars),
+                without_dollars=len(dollars) - len(known),
+                kind_not_settled=sum(marked),
+            )
         )
-        for reason in REASONS
-        if reason in found
-    )
+    return tuple(rows)

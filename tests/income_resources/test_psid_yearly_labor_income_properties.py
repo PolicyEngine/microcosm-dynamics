@@ -21,6 +21,7 @@ from populace_dynamics.data import (
 HEAD, SPOUSE, COUPLE = income.ROLES
 WAVES = registry.registered_waves()
 SAMPLE_WAVES = (1994, 1995, 1997)
+MARK = income.KIND_NOT_SETTLED
 
 
 def _limits(field):
@@ -87,6 +88,14 @@ def families(draw, waves=WAVES, plain=False, surplus=True):
             elif field.use != "total":
                 truth[name] = draw(_dollars(field, plain=plain))
                 tokens[name] = _token(field, truth[name])
+    if wave == 1993:
+        # What the shares add up to, and sometimes more or less.
+        field = source.fields["couple_business"]
+        gap = draw(st.one_of(st.just(0), st.integers(-3000, 3000)))
+        true = gap + sum(truth[share] for share in field.shares)
+        low, high = _limits(field)
+        truth[field.field] = min(max(true, low), high)
+        tokens[field.field] = _token(field, truth[field.field])
     for formula in source.formulas.values():
         field = source.fields[formula.total]
         extra = draw(
@@ -142,6 +151,11 @@ def _passing(wave, role):
 def check_nothing_lost(wave, tokens, results):
     """Passed plus refused is the total plus what lies beside it."""
     source = registry.wave_fields(wave)
+    marked = {"head_misc_labor", "head_roomers_labor", "head_roomers_asset"}
+    marked |= {"couple_roomers_asset", "head_farm_gardening_roomers_bracket"}
+    for part in ("labor", "asset"):
+        marked.add(f"head_gardening_and_roomers_{part}")
+        marked.add(f"head_gardening_and_roomers_{part}_bracket")
     passed_names, used = [], []
     for result in results:
         expected = {"wife_labor"} if result.role == SPOUSE else set()
@@ -169,7 +183,22 @@ def check_nothing_lost(wave, tokens, results):
                 and field.use in ("beside total", "couple")
             }
         )
+        if result.joint and result.joint.outcome == income.EQUAL:
+            used.append("couple_business")
+        elif result.joint and wave == 1993:
+            held += sum(
+                Fraction(tokens[name])
+                * (1 if name == "couple_business" else -1)
+                for name in ("couple_business", *result.joint.shares)
+            )
         passed = sum(Fraction(entry.dollars) for entry in result.amounts)
+        unsettled = sum(
+            Fraction(entry.dollars)
+            for entry in result.amounts
+            if entry.terms[0].field in marked
+        )
+        for entry in result.amounts:
+            assert entry.kind_not_settled == (entry.terms[0].field in marked)
         refused = sum(
             Fraction(entry.dollars)
             for entry in result.refusals
@@ -177,13 +206,20 @@ def check_nothing_lost(wave, tokens, results):
         )
         assert passed + refused == held
         assert result.account.held == held
-        assert (result.account.passed, result.account.refused) == (
-            passed,
-            refused,
-        )
+        account = result.account
+        assert account.passed == passed - unsettled
+        assert account.kind_not_settled == unsettled
+        assert account.refused == refused
         for refusal in result.refusals:
-            used += [t.field for t in refusal.terms if t.sign == 1]
-            used += refusal.inside
+            inside = [t.field for t in refusal.terms if t.sign == 1]
+            inside += refusal.inside
+            used += inside
+            found = [name for name, text in refusal.cautions if text == MARK]
+            assert found == [
+                source.fields[name].variable
+                for name in inside
+                if name in marked and Fraction(tokens[name]) != 0
+            ]
         if result.check and result.check.outcome == income.EQUAL:
             used.append(result.check.total)
     used += passed_names
@@ -282,7 +318,12 @@ def test_results_add_up_and_never_overstate(family):
         check_bounds(truth, result.amounts)
         check_bounds(truth, result.refusals)
         if result.amounts:
-            check_bounds(truth, [income.merge_amounts(result.amounts)])
+            merged = income.merge_amounts(result.amounts)
+            asked = income.merge_amounts(result.amounts, include=MARK)
+            rest = [] if merged.left_out is None else [merged.left_out]
+            check_bounds(truth, [merged, asked, *rest])
+            assert sum(row.dollars for row in (merged, *rest)) == asked.dollars
+            assert merged.dollars == result.account.passed
 
 
 @settings(deadline=None, max_examples=150)
@@ -594,6 +635,75 @@ def test_1997_business_income_counts_once(family, data):
     assert account.passed + account.refused == account.held
 
 
+def check_joint_difference(tokens, results):
+    """Only the couple's result has the 1993 difference, once and by name."""
+    *people, couple = results
+    fields = registry.wave_fields(1993).fields
+    joint = fields["couple_business"]
+    rest = int(tokens[joint.field]) - sum(
+        int(tokens[share]) for share in joint.shares
+    )
+    for person in people:
+        for entry in (*person.amounts, *person.refusals):
+            assert joint.field not in {term.field for term in entry.terms}
+    assert couple.joint.difference == couple.account.refused == rest
+    coded = any(
+        str(getattr(fields[name].codes, code)) == tokens[name].strip()
+        for name in (joint.field, *joint.shares)
+        for code in ("top", "bottom")
+    )
+    if rest == 0 and not coded:
+        assert (couple.joint.outcome, couple.refusals) == (income.EQUAL, ())
+        return
+    (refusal,) = couple.refusals
+    nonzero = sum(int(tokens[share]) != 0 for share in joint.shares)
+    if coded:
+        assert refusal.reason == income.CODED_REMAINDER
+    elif abs(rest) < nonzero:
+        assert refusal.reason == income.WHOLE_DOLLAR_ROUNDING
+    else:
+        assert refusal.reason == income.SHARES_DIFFER
+    assert {(term.field, term.sign) for term in refusal.terms} == {
+        (joint.field, 1),
+        *((share, -1) for share in joint.shares),
+    }
+
+
+@settings(deadline=None, max_examples=150)
+@given(families(waves=(1993,)), st.data())
+def test_a_1993_joint_difference_is_refused_once_and_never_spread(
+    family, data
+):
+    wave, tokens, truth = family
+    results = _results(wave, tokens)
+    check_joint_difference(tokens, results)
+    # Another joint amount changes nothing for either person.
+    gap = data.draw(st.sampled_from((-5000, -4, -3, -1, 0, 1, 3, 4, 5000)))
+    shares = registry.wave_fields(1993).fields["couple_business"].shares
+    other = gap + sum(int(tokens[share]) for share in shares)
+    if -999999 < other <= 9999999:
+        more = _results(wave, tokens | {"couple_business": str(other)})
+        assert more[:2] == results[:2]
+        check_joint_difference(tokens | {"couple_business": str(other)}, more)
+
+
+def test_control_a_joint_difference_that_goes_unnoticed(monkeypatch):
+    tokens = _family(1993, couple_business="5000")
+    check_joint_difference(tokens, _results(1993, tokens))
+    field = registry.wave_fields(1993).fields["couple_business"]
+    entry = replace(field.shares_entry, stated=False)
+    _with_field(monkeypatch, 1993, field.field, shares_entry=entry)
+    # The module names the field as used, so the result can't add up.
+    with pytest.raises(income.LaborIncomeError, match="no place"):
+        _results(1993, tokens)
+    _with_field(
+        monkeypatch, 1993, field.field, shares_entry=entry, use="repeats parts"
+    )
+    results = _results(1993, tokens)
+    with pytest.raises(AssertionError):
+        check_joint_difference(tokens, results)
+
+
 def test_control_a_joint_amount_that_never_counts(monkeypatch):
     fields = registry.wave_fields(1997).fields
     shares = set(fields["couple_business"].shares)
@@ -644,7 +754,7 @@ def test_neither_order_nor_neighbors_change_a_result(drawn):
 
 
 @st.composite
-def invented_amounts(draw):
+def invented_amounts(draw, marks=False):
     """Draw amounts with varied facts and distinct variables."""
     size = draw(st.integers(1, 5))
     bounds = (income.EXACT, income.AT_LEAST, income.AT_MOST, income.UNBOUNDED)
@@ -668,7 +778,8 @@ def invented_amounts(draw):
                         )
                     )
                 ),
-                cautions=((variable, "caution"),),
+                cautions=((variable, "caution"),)
+                + ((variable, MARK),) * (marks and draw(st.booleans())),
                 accuracy=((variable, draw(st.sampled_from((None, 0, 1)))),),
             )
         )
@@ -685,6 +796,63 @@ def test_a_merged_fact_holds_for_every_part(parts):
         assert merged.bound == income.UNBOUNDED
     else:
         assert merged.bound == next(iter(inexact), income.EXACT)
+
+
+def check_mark(parts, plain, asked):
+    """Pay with the mark is left out by default, and never loses it."""
+    marked = [p for p in parts if (p.terms[0].variable, MARK) in p.cautions]
+    settled = [part for part in parts if part not in marked]
+    check_shared_facts(settled, plain)
+    assert not plain.kind_not_settled
+    if marked:
+        check_shared_facts(marked, plain.left_out)
+        assert plain.left_out.kind_not_settled
+        assert asked.kind_not_settled
+    else:
+        assert plain.left_out is None
+    assert asked.left_out is None
+    check_shared_facts(sorted(parts, key=marked.__contains__), asked)
+
+
+@settings(deadline=None, max_examples=200)
+@given(invented_amounts(marks=True), st.data())
+def test_a_sum_never_hides_pay_of_an_unsettled_kind(parts, data):
+    parts.sort(key=lambda part: part.kind_not_settled)
+    asked = income.merge_amounts(parts, include=MARK)
+    if parts[0].kind_not_settled:
+        with pytest.raises(income.LaborIncomeError, match=MARK):
+            income.merge_amounts(parts)
+        return
+    plain = income.merge_amounts(parts)
+    check_mark(parts, plain, asked)
+    # Sums of sums come to the same, whatever the split.
+    settled = sum(not part.kind_not_settled for part in parts)
+    cut = data.draw(st.integers(0, settled - 1))
+    first, second = parts[:cut], parts[cut:]
+    groups = [
+        income.merge_amounts(group) for group in (first, second) if group
+    ]
+    twice = income.merge_amounts(groups)
+    assert (twice.dollars, twice.bound) == (plain.dollars, plain.bound)
+    assert twice.left_out == plain.left_out
+
+
+def test_control_a_sum_that_loses_the_mark(monkeypatch):
+    parts = income.person_year(1980, HEAD, _family(1980)).amounts
+    asked = income.merge_amounts(parts, include=MARK)
+    check_mark(parts, income.merge_amounts(parts), asked)
+    monkeypatch.setattr(income, "_marked", lambda cautions: set())
+    with pytest.raises(AssertionError):
+        check_mark(parts, income.merge_amounts(parts), asked)
+
+
+def test_control_a_field_without_its_mark(monkeypatch):
+    tokens = _family(1980)
+    check_nothing_lost(1980, tokens, _results(1980, tokens))
+    _with_field(monkeypatch, 1980, "head_roomers_labor", points=())
+    results = _results(1980, tokens)
+    with pytest.raises(AssertionError):
+        check_nothing_lost(1980, tokens, results)
 
 
 @settings(deadline=None, max_examples=60)
@@ -706,6 +874,15 @@ def test_unresolved_pay_is_the_refused_pay(drawn):
         for refusal in result.refusals
     )
     assert all(item.losses <= 0 <= item.gains for item in found)
+    assert sum(item.count for item in found) == len(others) + sum(
+        len(result.refusals) for result in results
+    )
+    couples = [result for result in results if result.joint is not None]
+    checks = income.joint_checks(results)
+    assert sum(item.families for item in checks) == len(couples)
+    assert {wave for item in checks for wave in item.waves} == {
+        result.wave for result in couples
+    }
 
 
 # Controls: each breaks one thing, and the check that guards it must fail.
@@ -720,6 +897,9 @@ def _family(wave, **changes):
                 tokens[name] = "3"
             elif field.use != "total":
                 tokens[name] = str(100 + number)
+    if wave == 1993:
+        shares = source.fields["couple_business"].shares
+        tokens["couple_business"] = str(sum(int(tokens[s]) for s in shares))
     for formula in source.formulas.values():
         total = sum(int(tokens[part]) for part in formula.parts)
         field = source.fields[formula.total]

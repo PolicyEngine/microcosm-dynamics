@@ -5,12 +5,26 @@
 ## What it holds
 
 - **Sources:** each wave's setup and codebook, by path and SHA-256.
-- **Fields:** variable, setup label, columns, codebook page, unit, codes, kind of pay, owner and use. `shares` names the fields that a joint amount stands in for.
+- **Fields:** variable, setup label, columns, codebook page, unit, codes, kind of pay, owner and use. `shares` names the fields that hold each person's share of a joint amount. `shares_entry` says whether an entry states that they make it up, and names that entry and its page.
 - **Formulas:** each person's total, its parts and the rule for them. `open_parts` names the parts that the total might leave out, because its entry doesn't clearly count them. The 1982 entry prints no list. Other entries of that wave count all its parts, so none is in `open_parts`, and a point says so.
 - **Evidence:** whether a codebook entry states it, or it's open. For two farm fields, what's open is whether the amount covers one person or both. Their entries name the reference person alone. In 1997 the entry also has a rule for halving the amount with the spouse, and in 2003 the waves around it name both people.
 - **Points:** what bears on a field or formula, with a status of "open" or "read".
 
-Fields marked "Not used" never enter a result. They include the job amounts, because no entry says what those amounts include. Of the unused fields, 24 questions and 12 counts of further jobs have no codes in the table, so the module refuses to decode them. A whole amount whose parts are listed isn't used either, and the module doesn't compare it with them.
+Fields marked "Not used" never enter a result. They include the job amounts, because no entry says what those amounts include. Of the unused fields, 24 questions and 12 counts of further jobs have no codes in the table, so the module refuses to decode them. A whole amount whose parts are listed isn't used either, and the module doesn't compare it with them. The couple's 1993 business income is the exception.
+
+**Pay of an unsettled kind.** No entry settles whether pay from roomers, or other job pay, is a wage. All 63 fields for such pay name the point `kind_not_settled`.
+
+- **35 pass** with that mark and count apart: the reference person's dollar amounts, apart from one whole amount.
+- **28 don't pass:** 13 brackets, 14 amounts for the couple, and the whole 1993 amount for roomers, which repeats its two parts. A refusal that holds the pay of one of these has the mark too.
+
+**The couple's joint business income.** From 1993 the table has it beside each person's labor and asset part.
+
+| Waves | Do the shares make up the joint amount? | Entry | What the module does |
+| --- | --- | --- | --- |
+| 1993 | An entry says how it's divided into them | V21738, page 31 | Compares them and refuses a difference as the couple's |
+| 1994–1997, 1999, 2001 and the odd years to 2013 (12 waves) | No entry says so | The joint amount's own | Doesn't compare them, and says so |
+
+Before 1993 the table has no such joint amount.
 
 The farm and gardening asset fields of 1976–1978 also name the reference person alone. They count as that person's own, because every entry for these amounts from 1970 to 1978 names that person alone. From 1979 to 1992 the entries name both people, and the amounts count as the couple's. A point on each of the 1976–1978 fields says that the business asset entry beside it names both people.
 

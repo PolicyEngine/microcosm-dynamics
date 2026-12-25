@@ -153,6 +153,16 @@ one_flag_for_nonwage_parts head_nonwage_labor_acc 1976-1992
 accuracy_entry_describes_another_field head_labor_acc 1999
 names_one_person head_farm_asset 1976-1978
 names_one_person head_gardening_and_roomers_asset 1976-1978
+kind_not_settled head_farm_gardening_roomers_bracket 1969
+kind_not_settled head_gardening_and_roomers_labor_bracket 1970-1975
+kind_not_settled head_gardening_and_roomers_asset_bracket 1970-1975
+kind_not_settled head_gardening_and_roomers_labor 1976-1978
+kind_not_settled head_gardening_and_roomers_asset 1976-1978
+kind_not_settled head_roomers_labor 1979-1993
+kind_not_settled couple_roomers_asset 1979-1992
+kind_not_settled head_roomers_asset 1993
+kind_not_settled head_roomers_whole 1993
+kind_not_settled head_misc_labor 1993-1997 1999-2013
 moved_to_rent head_roomers_labor 1993
 moved_to_rent head_roomers_asset 1993
 owner_shares_unstated head_business_labor 1994-2013
@@ -177,6 +187,7 @@ OPEN = {
     "accuracy_code_cited_for_wages",
     "split_answer_not_printed",
     "deductions_unstated",
+    "kind_not_settled",
     "tips_and_extra_jobs_unstated",
     "sixth_field_inferred",
     "list_leaves_out_wages",
@@ -336,21 +347,57 @@ def test_only_two_farm_amounts_have_an_unsettled_owner():
     assert found == OPEN_OWNERS | accuracy
 
 
-def test_one_joint_amount_stands_in_for_shares_with_only_a_code():
-    """In 1994 and 1995 the joint amount has the added-sample code too."""
-    joint = {
-        (wave, field.variable): field.shares
-        for (wave, _), field in FIELDS.items()
-        if field.use in SOMETIMES or field.shares
+# The couple's joint business amount in each wave that has one beside the
+# persons' shares: its variable, an entry, that entry's page, and whether an
+# entry states that the shares make it up. In 1993 the entry is the one that
+# states it. From 1994 it's the joint amount's own, and none does.
+JOINT = """
+1993 V21734 V21738 31 stated
+1994 ER4114 ER4114 651 unstated
+1995 ER6954 ER6954 594 unstated
+1996 ER9205 ER9205 703 unstated
+1997 ER12067 ER12067 580 unstated
+1999 ER16450 ER16450 1049 unstated
+2001 ER20417 ER20417 1011 unstated
+2003 ER24107 ER24107 973 unstated
+2005 ER27905 ER27905 904 unstated
+2007 ER40895 ER40895 1534 unstated
+2009 ER46803 ER46803 1606 unstated
+2011 ER52211 ER52211 1795 unstated
+2013 ER58012 ER58012 1805 unstated
+"""
+
+
+def test_the_table_says_where_an_entry_makes_the_shares_a_joint_amount():
+    expected = {}
+    for line in JOINT.strip().splitlines():
+        wave, joint, variable, page, word = line.split()
+        entry = registry.SharesEntry(word == "stated", variable, int(page))
+        expected[int(wave), joint] = entry
+    found = {
+        key: field.shares_entry
+        for key, field in FIELDS.items()
+        if field.shares or field.shares_entry or key in expected
     }
-    assert joint == {
-        (1997, "ER12067"): (
+    assert found == expected
+    for (wave, variable), entry in found.items():
+        field = FIELDS[wave, variable]
+        assert (field.field, field.owner) == ("couple_business", "couple")
+        assert field.shares == (
             "head_business_labor",
             "head_business_asset",
             "wife_business_labor",
             "wife_business_asset",
         )
-    }
+        assert FIELDS[wave, entry.variable].page == entry.page
+        assert (field.use == "couple less shares") == entry.stated
+    assert {wave for wave, _ in found} == {w for w in WAVES if w >= 1993}
+
+
+def test_one_joint_amount_stands_in_for_shares_with_only_a_code():
+    """In 1994 and 1995 the joint amount has the added-sample code too."""
+    sometimes = {key for key, f in FIELDS.items() if f.use in SOMETIMES}
+    assert sometimes == {(1997, "ER12067")}
     assert FIELDS[1997, "ER12067"].accuracy == "couple_business_acc"
     for wave in WAVES:
         whole = registry.wave_fields(wave).fields
@@ -581,6 +628,10 @@ def test_every_named_point_has_text():
     for name, point in registry.points().items():
         assert point.status == ("open" if name in OPEN else "read")
         assert point.text.endswith(".")
+    assert registry.points()["kind_not_settled"].text == (
+        "No entry settles whether this pay is a wage. It counts apart from "
+        "other pay."
+    )
     for wave in WAVES:
         for formula in registry.wave_fields(wave).formulas.values():
             unsettled = bool(OPEN & set(formula.points))
