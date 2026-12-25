@@ -532,6 +532,15 @@ def test_a_disability_that_ends():
     assert set(dead["record_kind"]) == {"survivor"}
 
 
+@pytest.mark.parametrize("dies", [(2027, 5), (2027, 6)])
+def test_a_death_between_a_recovery_and_the_last_benefit(dies):
+    book, start = disabled_father(dies)
+    ask = Full(book)
+    paid = pay(book, ask, start, last=(2027, 8))
+    assert (1, "death", month(dies)) in ask.asked
+    assert paid.of(2, dies) == {1: "ended_disability_period"}
+
+
 @pytest.mark.parametrize(("after", "last"), [(0, "04"), (2, "06"), (3, "07")])
 def test_the_months_after_a_recovery_are_a_choice(after, last):
     book, start = disabled_father()
@@ -556,6 +565,67 @@ def test_an_own_benefit_comes_off_the_file_amount():
     file = paid.amounts[paid.amounts["source"] == "file"]
     assert set(file["record_kind"]) == {"survivor"}
     assert file["worker_id"].isna().all() and set(file["role"]) == {"adult"}
+
+
+def test_each_december_raises_a_file_amount_exactly():
+    # 100 x 1.025 x 1.028 x 1.036 is 109.163, and 109.0 if cut each time.
+    book = book_of({1: who((1950, 1))})
+    increases = rises(y2024=2.5, y2025=2.8, y2026=3.6)
+    start = opening(amounts=[survivor(1, 100)])
+    paid = pay(book, None, start, last=(2026, 12), increases=increases)
+    assert paid.of(1, (2026, 12)) == {"file": 109.10}
+
+
+@pytest.mark.parametrize("first", [(2013, 1), None])
+@pytest.mark.parametrize(
+    ("hers", "due"), [((), {1: 700}), ((700,), {1: 210, 2: 525})]
+)
+def test_a_spouses_place_keeps_its_reduction(first, hers, due):
+    """48 months early: half of 2,000, less her own 700, less 30 percent."""
+    people = {1: who((1949, 7), plan="file"), 2: who((1951, 1), plan="file")}
+    book = book_of(people, [(1, 2, (1980, 1))])
+    start = opening(
+        [
+            record(1, 2_000, (2012, 7), eligible=2011, early=36),
+            *(
+                record(2, full, (2013, 1), eligible=2013, early=48)
+                for full in hers
+            ),
+        ],
+        places=[(1, 2, "spouse", 48, month(first), None, bool(hers) or None)],
+        closed=[(2, 1, "spouse")] if hers else [],
+    )
+    paid = pay(book, None, start, last=(2026, 1))
+    assert paid.spans(2) == [("2024-12", "2026-01", due)]
+
+
+def test_a_disabled_wife_keeps_the_place_that_the_file_gives():
+    people = {
+        1: who((1950, 7), plan="file", dies=(2026, 3)),
+        2: who((1970, 7)),
+        3: who((2015, 1), 1, 2),
+        4: who((2025, 2), 1, 2),
+    }
+    links = [(1, 2, (2000, 1), (2026, 3), "death")]
+    book = book_of(people, links, [(2, (2020, 9), None)])
+    start = opening(
+        [
+            record(1, 2_000, (2016, 7), eligible=2012),
+            record(
+                *(2, 700, (2020, 9)),
+                **{"kind": "disability", "eligible": 2020, "aime": 900},
+                disabled=(2020, 9),
+            ),
+        ],
+        places=[(1, 2, "spouse_child_in_care", 0, None, 3, True)],
+        closed=[(1, 3, "child"), (2, 3, "child")],
+    )
+    paid = pay(book, None, start, last=(2026, 12))
+    assert paid.spans(2)[0] == ("2024-12", "2025-01", {2: 700, 1: 300})
+    # The baby is on both records, and the payment rules refuse that.
+    assert paid.of(2, (2025, 2))[1] == "combined_family_maximum"
+    # A mother's 1,500 is above her 700, and nobody has asked for it.
+    assert paid.of(2, (2026, 3))[2] == "disabled_on_another_record"
 
 
 def test_a_file_amount_never_falls_below_0():
@@ -736,10 +806,12 @@ def test_two_marriages_to_the_same_man_are_joined():
     book = book_of(people, links)
     paid = pay(book, Full(book, full={1: 1_600}), last=(2026, 1))
     assert paid.spans(2) == [("2025-01", "2026-01", {1: 520})]
-    links[1] = (1, 2, (1998, 1), (2004, 1), "divorce")
-    book = book_of(people, links)
-    paid = pay(book, Full(book, full={1: 1_600}), last=(2026, 1))
-    assert paid.spans(2) == []
+    # The calendar year counts, and not the twelve months.
+    for wedding, joined in (((1997, 12), True), ((1998, 1), False)):
+        links[1] = (1, 2, wedding, (2003, 1), "divorce")
+        book = book_of(people, links)
+        paid = pay(book, Full(book, full={1: 1_600}), last=(2026, 1))
+        assert bool(paid.spans(2)) is joined
 
 
 # Each other reason -----------------------------------------------------------
@@ -829,6 +901,28 @@ def test_a_claim_soon_after_the_wedding():
     book = book_of(people, [(1, 2, (2025, 1))])
     paid = pay(book, Full(book, full={1: 2_000}), last=(2028, 1))
     assert first_refusal(paid) == {"married_briefly": ((2025, 12), {1, 2})}
+    assert refused_to_the_end(paid, 1, (2025, 12))
+
+
+def test_a_refusal_goes_with_the_person():
+    """She is refused with her first husband, and then with her second."""
+    people = {
+        1: who((1960, 1), plan=784),
+        2: who((1963, 1), plan=755),
+        3: who((1960, 1), plan=784),
+        # With a child together no year of marriage is asked.
+        4: who((1990, 1), 2, 3),
+    }
+    links = [
+        (1, 2, (2025, 1), (2027, 1), "divorce"),
+        (2, 3, (2028, 1)),
+    ]
+    book = book_of(people, links)
+    ask = Full(book, full={1: 2_000, 3: 1_500})
+    paid = pay(book, ask, last=(2030, 1))
+    refused = {3: "married_briefly"}
+    assert paid.spans(2)[1:] == [("2028-01", "2030-01", refused)]
+    assert paid.spans(3)[1:] == [("2028-01", "2030-01", refused)]
     assert refused_to_the_end(paid, 1, (2025, 12))
 
 
