@@ -9,15 +9,17 @@ records that hash. ``add_later_year`` takes the recorded plan and adds a
 later year's shares as the references. It changes no eligibility.
 
 A recent arrival is foreign-born, entered in the survey year or one of the
-``years_back`` years before it, and is already born at the age rule's
-reference date. A cell is a value of one trait, or a combination of two. Its
-share is its weight over that of all the year's recent arrivals. Each
-replicate share is over its own column's total, because the replicate
+``years_back`` years before it, and is already born on 31 December before the
+survey year. Ages are those of that day, as in immigrant_families.py, which
+gives a run its arrivals. A cell is a value of one trait, or a combination
+of two. Its share is its weight over that of all the year's recent arrivals.
+Each replicate share is over its own column's total, because the replicate
 weights move the total too.
 
 The donor years count as independent samples, so each year's replicate
 columns give repeats of their own. A further seed draws the ages again and
-nothing else, so a cell without age may keep its value.
+nothing else, so a cell without age may keep its value. ``later_draws`` has
+the later year's shares under these seeds too.
 
 Everybody else in a file is counted under a named reason, in ``left_out``.
 Sums are correctly rounded (``math.fsum``), so the order of people and of
@@ -45,6 +47,7 @@ import pandas as pd
 
 from populace_dynamics.open_population.acs_bridge import (
     AttainedAgeRule,
+    InvalidAttainedAgeRule,
     attained_ages,
 )
 from populace_dynamics.open_population.acs_reader import (
@@ -147,8 +150,12 @@ class ImmigrationCellRule:
     that ends a year before the next. ``pairs`` names the traits to combine.
     A cell is eligible with ``minimum_people`` rows, and a standard error of
     at most ``maximum_relative_error`` times its share, in every donor year.
+    A cell has no spread only at a variance of exactly 0. That's enough,
+    because survey weights are whole numbers and their sums are exact.
     ``difference_cells`` are compared by their difference, the others by the
-    logarithm of their ratio.
+    logarithm of their ratio. ``set_aside`` pairs a cell's name with a reason
+    in words, such as one half of a two-way trait. That cell isn't eligible,
+    whatever the donor years show.
     """
 
     years_back: int
@@ -158,6 +165,7 @@ class ImmigrationCellRule:
     minimum_people: int
     maximum_relative_error: float
     difference_cells: tuple[str, ...]
+    set_aside: tuple[tuple[str, str], ...]
     source: ConventionSource
 
     def __post_init__(self) -> None:
@@ -192,6 +200,10 @@ class ImmigrationCellRule:
             "difference_cells": _sequence(
                 self.difference_cells, "names of cells"
             ),
+            "set_aside": tuple(
+                _sequence(pair, "a cell and a reason")
+                for pair in _sequence(self.set_aside, "cells to set aside")
+            ),
         }
         for name, value in settings.items():
             object.__setattr__(self, name, value)
@@ -202,6 +214,18 @@ class ImmigrationCellRule:
             raise InvalidImmigrationCellRule("difference_cells names no cell")
         if len(set(chosen)) != len(chosen):
             raise InvalidImmigrationCellRule("name each difference cell once")
+        for pair in self.set_aside:
+            if (
+                len(pair) != 2
+                or not all(type(word) is str for word in pair)
+                or pair[0] not in names
+                or not pair[1].strip()
+            ):
+                raise InvalidImmigrationCellRule(
+                    "set_aside pairs a cell's name with a reason in words"
+                )
+        if len(dict(self.set_aside)) != len(self.set_aside):
+            raise InvalidImmigrationCellRule("set each cell aside once")
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,7 +292,9 @@ class ImmigrationCells:
     """Hold a recorded plan's tables with the later year's references.
 
     ``support`` and ``left_out`` have the later year's rows after the donor
-    years'. ``plan_sha256`` names the plan.
+    years'. ``later_draws`` has the later year's ``share`` of each ``cell``
+    under each further ``seed`` of the plan. The references come from the
+    first. ``plan_sha256`` names the plan.
     """
 
     plan_sha256: str
@@ -278,6 +304,7 @@ class ImmigrationCells:
     donor_design: ReplicateDesign
     support: pd.DataFrame
     left_out: pd.DataFrame
+    later_draws: pd.DataFrame
 
 
 def _checked_persons(acs: AcsYear) -> pd.DataFrame:
@@ -489,6 +516,16 @@ def _checked_seeds(seeds: object) -> tuple[int, ...]:
     return chosen
 
 
+def _check_ages(age_rule: object) -> None:
+    """Refuse ages that no run can bring in."""
+    if type(age_rule) is not AttainedAgeRule:
+        raise InvalidAttainedAgeRule("supply an AttainedAgeRule")
+    if (age_rule.month, age_rule.day) != (12, 31) or age_rule.older_share > 0:
+        raise InvalidImmigrationCellRule(
+            "ages are those of 31 December before the survey year"
+        )
+
+
 def plan_cells(
     donors: tuple[AcsYear, ...],
     rule: ImmigrationCellRule,
@@ -502,6 +539,7 @@ def plan_cells(
     """
     if type(rule) is not ImmigrationCellRule:
         raise InvalidImmigrationCellRule("supply an ImmigrationCellRule")
+    _check_ages(age_rule)
     seeds = _checked_seeds(seeds)
     donors = _checked_donors(donors)
     files = [(acs, _checked_persons(acs)) for acs in donors]
@@ -530,14 +568,16 @@ def plan_cells(
         "difference" if cell.name in rule.difference_cells else "log_ratio"
         for cell in cells
     ]
+    aside = dict(rule.set_aside)
     reasons = [
-        _why_not(
+        aside.get(cell.name)
+        or _why_not(
             [year[place] for year in support],
             [values[place] for _, _, values in repeats],
-            measure,
+            measures[place],
             rule,
         )
-        for place, measure in enumerate(measures)
+        for place, cell in enumerate(cells)
     ]
     plan = CellPlan(
         donor_years=tuple(acs.year for acs in donors),
@@ -657,15 +697,24 @@ def add_later_year(
     _check_holdout(plan, later.year, lock)
     if later.year <= plan.donor_years[-1]:
         raise InvalidDonorYears("the later year must follow every donor year")
-    tally = _tally(
-        later,
-        _checked_persons(later),
-        plan.rule,
-        plan.age_rule,
-        plan.seeds[0],
-        replicates=True,
+    persons = _checked_persons(later)
+    first, *others = (
+        _tally(
+            later,
+            persons,
+            plan.rule,
+            plan.age_rule,
+            seed,
+            replicates=seed == plan.seeds[0],
+        )
+        for seed in plan.seeds
     )
-    added = _support_frame(_support(tally, _cells(plan.rule)))
+    cells = _cells(plan.rule)
+    added = _support_frame(_support(first, cells))
+    draws = [
+        (seed, tally.shares()[:, 0])
+        for seed, tally in zip(plan.seeds[1:], others, strict=True)
+    ]
     return ImmigrationCells(
         plan_sha256=plan.sha256,
         later_year=later.year,
@@ -677,7 +726,15 @@ def add_later_year(
         donor_design=plan.donor_design,
         support=pd.concat([plan.support, added], ignore_index=True),
         left_out=pd.concat(
-            [plan.left_out, _left_out_frame(tally.left_out)],
+            [plan.left_out, _left_out_frame(first.left_out)],
             ignore_index=True,
+        ),
+        later_draws=pd.DataFrame(
+            [
+                (cell.name, seed, float(shares[place]))
+                for place, cell in enumerate(cells)
+                for seed, shares in draws
+            ],
+            columns=["cell", "seed", "share"],
         ),
     )

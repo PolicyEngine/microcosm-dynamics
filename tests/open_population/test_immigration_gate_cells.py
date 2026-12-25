@@ -59,9 +59,10 @@ _RULE = ImmigrationCellRule(
     minimum_people=1,
     maximum_relative_error=0.5,
     difference_cells=(),
+    set_aside=(),
     source=_INVENTED,
 )
-_AGES = AttainedAgeRule(7, 1, 0, 0, _INVENTED)
+_AGES = AttainedAgeRule(12, 31, 0, 0, _INVENTED)
 _HALF_YOUNGER = replace(_AGES, younger_share=0.5)
 
 
@@ -235,6 +236,32 @@ def test_thin_cells_are_set_aside_for_the_first_reason_that_fits():
     assert errors == pytest.approx([0.1 / 0.6, 0.6])
 
 
+_OTHER_HALF = ("sex=male", "the other half of sex=female")
+
+
+def _eligible(plan):
+    return plan.cells.loc[plan.cells["eligible"], "cell"].tolist()
+
+
+def test_a_cell_can_be_set_aside_with_a_reason_in_words():
+    before = _plan()
+    joint = "age=30+|sex=female"
+    three = ["age=30+", "sex=female", "years_since_entry=1"]
+    assert _eligible(before) == [*three, joint]
+    plan = _plan(rule=replace(_RULE, set_aside=(_OTHER_HALF,)))
+    assert _eligible(plan) == [*three, joint]
+    assert _reason(before, "sex=male") == "too_imprecise"
+    assert _reason(plan, "sex=male") == "the other half of sex=female"
+    others = before.cells["cell"].ne("sex=male")
+    assert_frame_equal(plan.cells[others], before.cells[others])
+
+    aside = (_OTHER_HALF, (joint, "its two traits stand alone"))
+    plan = _plan(rule=replace(_RULE, set_aside=aside))
+    assert _eligible(plan) == _eligible(_add(plan)) == three
+    assert _reason(plan, joint) == "its two traits stand alone"
+    assert_frame_equal(plan.values, before.values)
+
+
 def test_everybody_a_year_younger_moves_the_age_cells():
     plan = _plan(ages=replace(_AGES, younger_share=1))
     assert _values(plan, "age=30+", "run") == pytest.approx([40 / 300])
@@ -341,6 +368,32 @@ def test_every_further_seed_draws_every_donor_year_again():
     assert _values(plan, "age=30+", "seed") == shares[1:]
 
 
+def test_the_later_year_shows_its_other_draws():
+    """The woman is 30 on the day under seed 1, and 29 under 2 and 3."""
+    people = [
+        {**row, "entry_year": row["entry_year"] + 2} for row in _ARRIVALS[2011]
+    ]
+    drawn = [
+        attained_ages([30, 29], _HALF_YOUNGER, year=2013, seed=seed).tolist()
+        for seed in (1, 2, 3)
+    ]
+    assert drawn == [[30, 29], [29, 29], [29, 28]]
+    plan = _plan(ages=_HALF_YOUNGER, seeds=(1, 2, 3))
+    done = _add(plan, _acs(2013, people))
+    draws = done.later_draws
+    assert draws.columns.tolist() == ["cell", "seed", "share"]
+    assert draws["cell"].tolist() == [
+        cell for cell in done.cells["cell"] for _ in range(2)
+    ]
+    assert draws["seed"].tolist() == [2, 3] * len(done.cells)
+    shares = draws.groupby("cell")["share"].agg(list)
+    assert _row(done, "age=30+")["reference"] == 0.75
+    assert shares["age=30+"] == [0, 0]
+    assert shares["age=0-29"] == [1, 1]
+    assert _row(done, "sex=female")["reference"] == 0.75
+    assert shares["sex=female"] == [0.75, 0.75]
+
+
 def test_the_later_year_draws_its_ages_under_the_first_seed():
     """Powers of 2 as weights show who is 30 in each draw."""
     people = [_person(2**n, 30, "F", 2012, 2**n, 2**n) for n in range(8)]
@@ -354,6 +407,9 @@ def test_the_later_year_draws_its_ages_under_the_first_seed():
     for seeds in ((1, 2), (2, 1)):
         done = _add(_plan(ages=_HALF_YOUNGER, seeds=seeds), later)
         assert _row(done, "age=30+")["reference"] == shares[seeds[0]]
+        draws = done.later_draws
+        (row,) = draws.loc[draws["cell"].eq("age=30+")].itertuples(index=False)
+        assert (row.seed, row.share) == (seeds[1], shares[seeds[1]])
 
 
 # What the tables hold.
@@ -564,8 +620,14 @@ def _drawn_sets(count=200):
             pooling=list(Pooling)[rng.integers(2)],
         )
         younger = float(rng.choice([0, 0.3, 0.6]))
-        ages = replace(_AGES, younger_share=younger, older_share=0.2)
+        ages = replace(_AGES, younger_share=younger)
         yield rng, files, rule, ages
+
+
+def _age_label(age, starts):
+    start = max(s for s in starts if s <= age)
+    after = [s for s in starts if s > start]
+    return f"{start}-{after[0] - 1}" if after else f"{start}+"
 
 
 def _expected(year, people, rule, ages, seed):
@@ -588,13 +650,8 @@ def _expected(year, people, rule, ages, seed):
         elif age < 0:
             reason = "not_born_at_reference_date"
         else:
-            start = max(s for s in rule.age_starts if s <= age)
             traits = {
-                "age": next(
-                    f"{start}-{after - 1}" if after else f"{start}+"
-                    for after in (*rule.age_starts, None)
-                    if after is None or after > start
-                ),
+                "age": _age_label(age, rule.age_starts),
                 "sex": row["sex"],
                 "citizenship": row["citizenship"],
                 "years_since_entry": str(year - entry),
@@ -724,13 +781,89 @@ def test_the_schedule_brings_in_the_run_share_of_women():
     )
 
 
+def _run_shares(files, rule, ages):
+    """Share out the donors whom a run brings in, by the cells' names.
+
+    The module that supplies them is a pull request of its own, so this
+    skips until both have merged.
+    """
+    run = pytest.importorskip(
+        "populace_dynamics.open_population.immigrant_families"
+    )
+    alone = {
+        "relationship": "reference_person",
+        "marital_status": "never_married",
+    }
+    window = run.ArrivalRule(rule.years_back, run.FamilyRule.LINKED, _INVENTED)
+    families = tuple(
+        run.immigrant_families(
+            _acs(year, [{**row, **alone} for row in people]),
+            window,
+            age_rule=ages,
+            seed=1,
+        )
+        for year, people in files.items()
+    )
+    donors = run.donor_rows(families, pooling=run.Pooling[rule.pooling.name])
+    donors = donors.loc[donors["entry_age"] >= 0]
+    traits = [
+        {
+            "age": _age_label(row.entry_age, rule.age_starts),
+            "sex": "female" if row.is_female else "male",
+            "citizenship": row.prcitshp.removeprefix("acs:"),
+            "years_since_entry": str(
+                row.source_year - int(row.peinusyr.removeprefix("acs:"))
+            ),
+        }
+        for row in donors.itertuples()
+    ]
+    total = math.fsum(donors["weight"])
+
+    def share(cell):
+        inside = [_in_cell(person, cell) for person in traits]
+        return math.fsum(donors.loc[inside, "weight"]) / total
+
+    return share
+
+
+@pytest.mark.parametrize("infant", [False, True])
+@pytest.mark.parametrize(
+    "pooling, women",
+    [(Pooling.SUM_OF_WEIGHTS, 190 / 300), (Pooling.EQUAL_YEARS, 0.575)],
+)
+def test_a_run_pools_the_worked_people_in_the_same_way(pooling, women, infant):
+    """An infant of the second year isn't born yet, so it doesn't count."""
+    files = {year: _ARRIVALS[year] for year in (2010, 2011)}
+    if infant:
+        files[2011] = [*files[2011], _person(200, 0, "F", 2011, 200, 200)]
+    rule = replace(_RULE, pooling=pooling)
+    ages = replace(_AGES, younger_share=1)
+    donors = tuple(_acs(year, people) for year, people in files.items())
+    plan = _plan(donors, rule, ages=ages)
+    share = _run_shares(files, rule, ages)
+    for cell in plan.cells["cell"]:
+        (here,) = _values(plan, cell, "run")
+        assert share(cell) == pytest.approx(here, rel=1e-12)
+    assert share("sex=female") == pytest.approx(women, rel=1e-12)
+
+
+def test_a_run_pools_drawn_people_in_the_same_way():
+    for _, files, rule, ages in _drawn_sets(100):
+        donors = tuple(_acs(year, people) for year, people in files.items())
+        plan = _plan(donors, rule, ages=ages)
+        share = _run_shares(files, rule, ages)
+        for cell in plan.cells["cell"]:
+            (here,) = _values(plan, cell, "run")
+            assert share(cell) == pytest.approx(here, rel=1e-12)
+
+
 # The recorded hash.
 
 
 def test_a_recorded_hash_still_fits_the_same_plan():
     """Another number here makes every plan recorded before unusable."""
     assert _plan().sha256 == (
-        "53673856233ae18ac47aa40f34b7462c16150f11628d2c04c8641fa40372d518"
+        "91b62e14b47af684851007437cf82987ec4baaa4f2b6f5a23b15c545d1ddcc20"
     )
 
 
@@ -740,7 +873,9 @@ def test_a_recorded_hash_still_fits_the_same_plan():
         {"rule": replace(_RULE, minimum_people=2)},
         {"rule": replace(_RULE, source=_PROPOSED)},
         {"rule": replace(_RULE, difference_cells=("sex=male",))},
-        {"ages": replace(_AGES, day=2)},
+        {"rule": replace(_RULE, set_aside=(_OTHER_HALF,))},
+        {"rule": replace(_RULE, set_aside=(("sex=male", "thin"),))},
+        {"ages": replace(_AGES, younger_share=1e-9)},
         {"seeds": (1, 3)},
         {"seeds": (2, 1)},
         {"donors": (_acs(2010, _ARRIVALS[2010] + _OTHERS[1:]), _donors()[1])},
@@ -839,6 +974,15 @@ def test_only_the_recorded_plan_takes_the_later_year():
         {"difference_cells": ("sex=male", "sex=male")},
         {"difference_cells": "sex=male"},
         {"difference_cells": ([],)},
+        {"set_aside": (("sex=other", "a reason"),)},
+        {"set_aside": (("sex=male", "one"), ("sex=male", "two"))},
+        {"set_aside": (("sex=male", ""),)},
+        {"set_aside": (("sex=male", " "),)},
+        {"set_aside": (("sex=male", None),)},
+        {"set_aside": ((["sex=male"], "a reason"),)},
+        {"set_aside": (("sex=male",),)},
+        {"set_aside": ("sex=male", "a reason")},
+        {"set_aside": None},
         {"source": None},
         {"source": "invented"},
     ],
@@ -870,6 +1014,18 @@ def test_other_objects_are_not_rules():
         _plan(rule=None)
     with pytest.raises(InvalidAttainedAgeRule):
         _plan(ages=None)
+
+
+@pytest.mark.parametrize(
+    "month, day, older",
+    [(7, 1, 0.2), (12, 31, 0.2), (7, 1, 0), (12, 30, 0), (1, 31, 0)],
+)
+def test_ages_that_no_run_can_bring_in_are_refused(month, day, older):
+    ages = AttainedAgeRule(month, day, 0, older, _INVENTED)
+    with pytest.raises(
+        InvalidImmigrationCellRule, match="31 December before the survey year"
+    ):
+        _plan(ages=ages)
 
 
 def test_unusable_donor_years_are_refused():
