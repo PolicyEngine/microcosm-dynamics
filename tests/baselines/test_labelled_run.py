@@ -8,6 +8,7 @@ The baselines' own committed inputs are read through their accessors.
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import json
 from collections import Counter
 from fractions import Fraction
@@ -279,6 +280,74 @@ def test_deaths_come_from_the_baseline_named():
     assert error.years == (2026,)
 
 
+class OtherAgeFooting:
+    """The baseline with half its exact-age chances in its own model."""
+
+    def __init__(self, baseline):
+        self.baseline = baseline
+        self.name = baseline.name
+
+    def qx(self, year):
+        return self.baseline.qx(year)
+
+    def value_sources(self, year):
+        return self.baseline.value_sources(year)
+
+    def population_mortality(self, years):
+        model = self.baseline.population_mortality(years)
+        halves = {
+            year: {sex: q / 2 for sex, q in by_sex.items()}
+            for year, by_sex in model.qx_by_year.items()
+        }
+        return dataclasses.replace(model, qx_by_year=halves)
+
+
+def test_deaths_are_compared_with_the_baselines_own_model():
+    """``qx`` is the chance at an exact age, which isn't people's age."""
+    exact = get_baseline(TR2026)
+    baseline = OtherAgeFooting(exact)
+    years = range(2024, 2028)
+    model = baseline.population_mortality(years)
+    assert set(check_mortality(baseline, model, years)) == set(years)
+    error = refused(
+        lambda: check_mortality(
+            baseline, exact.population_mortality(years), years
+        ),
+        "mortality_differs",
+    )
+    assert error.years == tuple(years)
+
+
+def test_the_run_names_and_passes_its_two_rules(monkeypatch):
+    assert evaluated(TR2026).record["rules"] == {
+        "claiming": "old_whole_ages",
+        "benefit_rows": "cola_track_a.benefits.reference_benefit_rows",
+    }
+    project = labelled_run.project_track_a
+    named = []
+
+    def with_a_claiming_rule(
+        inputs, config, *, draw_index, death_log, claiming=None
+    ):
+        named.append(claiming)
+        if "claiming" in inspect.signature(project).parameters:
+            return project(
+                inputs,
+                config,
+                draw_index=draw_index,
+                death_log=death_log,
+                claiming=claiming,
+            )
+        return project(
+            inputs, config, draw_index=draw_index, death_log=death_log
+        )
+
+    monkeypatch.setattr(labelled_run, "project_track_a", with_a_claiming_rule)
+    run = run_built()
+    assert named == ["old_whole_ages"]
+    assert run.record == evaluated(TR2026).record
+
+
 def test_a_run_refuses_another_baselines_deaths():
     baseline, config, inputs = built(TR2026)
     other = get_baseline("tr2008_intermediate").population_mortality(
@@ -346,7 +415,8 @@ def test_labels_name_the_baseline_that_ran(name):
     mortality = record["mortality"]
     assert mortality["class"] == "BaselineYearAwareMortality"
     assert mortality["year_axis"] is True
-    assert "start-of-year age" in mortality["age_convention"]
+    model = baseline.population_mortality(range(2011, 2012))
+    assert mortality["age_convention"] == model.provenance["age_convention"]
     assert set(mortality["sources"]) == {str(y) for y in range(2011, 2031)}
     if name == TR2026:
         assert mortality["sources"]["2023"] == "tr2026_death_probs_historical"

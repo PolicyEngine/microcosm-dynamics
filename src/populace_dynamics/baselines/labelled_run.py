@@ -34,6 +34,7 @@ also works out the baseline amounts, which have to agree.
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import json
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -46,7 +47,7 @@ import pandas as pd
 
 from populace_dynamics import scenario_benefits as sb
 from populace_dynamics.baselines import get_baseline
-from populace_dynamics.baselines.base import Baseline
+from populace_dynamics.baselines.base import SEXES, Baseline
 from populace_dynamics.baselines.legacy import TR2008Legacy
 from populace_dynamics.baselines.track_a import (
     INVENTED_SEED,
@@ -82,6 +83,13 @@ __all__ = [
 ]
 
 _MONTHS = 12
+#: People start in 2008 and 2010, before the claim tables' first quiet row,
+#: so claiming by month can't serve them.
+_CLAIMING = "old_whole_ages"
+_RULES = {
+    "claiming": _CLAIMING,
+    "benefit_rows": "cola_track_a.benefits.reference_benefit_rows",
+}
 _LABELS = (
     INVENTED_COHORT_LABEL,
     *TRACK_A_LABELS[1:],
@@ -254,21 +262,25 @@ def check_mortality(
 ) -> dict[int, str]:
     """The source of each year's deaths, if ``model`` is the baseline's.
 
-    ``model`` has to give exactly ``baseline.qx(year)`` at ages 0 to 120
-    for both sexes in every year.
+    ``model`` has to give exactly what ``baseline.population_mortality``
+    gives at ages 0 to 120 for both sexes in every year.  ``baseline.qx``
+    is the chance at an exact age and isn't compared.
     """
 
     ages = np.arange(MAX_AGE + 1)
     sources = {}
     different = []
+    frame = pd.concat(
+        [pd.DataFrame({"age": ages, "sex": sex}) for sex in SEXES],
+        ignore_index=True,
+    )
     for year in years:
-        for sex, expected in baseline.qx(year).items():
-            frame = pd.DataFrame({"age": ages, "sex": sex})
-            if not np.array_equal(
-                model.probabilities_for_year(frame, year), expected
-            ):
-                different.append(year)
-                break
+        own = baseline.population_mortality(range(year, year + 1))
+        if not np.array_equal(
+            model.probabilities_for_year(frame, year),
+            own.probabilities_for_year(frame, year),
+        ):
+            different.append(year)
         sources[year] = baseline.value_sources(year)["mortality"]
     if different:
         raise LabelledRunRefusal(
@@ -277,6 +289,19 @@ def check_mortality(
             years=different,
         )
     return sources
+
+
+def _project(
+    inputs: TrackAInputs, config: TrackAConfig, **options: Any
+) -> dict[int, Any]:
+    """:func:`project_track_a` with whole claiming ages.
+
+    A version without the argument ``claiming`` knows no other rule.
+    """
+
+    if "claiming" in inspect.signature(project_track_a).parameters:
+        options["claiming"] = _CLAIMING
+    return project_track_a(inputs, config, **options)
 
 
 class _PolicyCalculator(_Calculator):
@@ -424,9 +449,7 @@ def _run_inputs(
     death_logs = {}
     for draw in config.draw_indices:
         log: dict[int, dict[int, pd.DataFrame]] = {}
-        results = project_track_a(
-            inputs, config, draw_index=draw, death_log=log
-        )
+        results = _project(inputs, config, draw_index=draw, death_log=log)
         death_logs[draw] = log
         for wave, result in results.items():
             contexts = {
@@ -482,6 +505,7 @@ def _run_inputs(
         "labels": _LABELS,
         "baseline": {"name": baseline.name, "vintage": baseline.vintage},
         "rate_path": baseline.name,
+        "rules": _RULES,
         "mortality": {
             "class": type(model).__name__,
             "year_axis": True,
