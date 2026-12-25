@@ -34,7 +34,17 @@ Insurance awards.  This module adds an entitlement component with the engine's
   stock (supplied by the A3 cohort builder) and can be the loop's
   ``initialize`` hook.
 * :func:`di_stock_flow` reconciles ``stock_end = stock_start + awards +
-  entrants - deaths - recoveries - conversions`` year by year.
+  entrants - deaths - recoveries - conversions`` year by year, less
+  emigrations if the caller names the emigrants.
+
+Who is outside: nobody has said that the award rates describe immigrants or
+people born in the run, so those whom
+:func:`populace_dynamics.engine.entrant_domains.outside_process` names are
+never exposed to award incidence.  The rates are awards per resident off the
+rolls and are not raised for it, so total awards fall short; the step's
+``outside_log`` says by whom, and a step that would leave somebody out
+without that log stops.  An entrant who arrives entitled recovers, converts
+and dies like anybody else.
 
 Timing conventions (explicit, not ratified):
 
@@ -94,6 +104,7 @@ from populace_dynamics.engine.di_entitlement_rates import (
     DIEntitlementRates,
     validate_age_bands,
 )
+from populace_dynamics.engine.entrant_domains import outside_process
 from populace_dynamics.engine.loop import PeriodContext
 from populace_dynamics.engine.rng import ProjectionModule
 
@@ -101,8 +112,10 @@ __all__ = [
     "DI_ENTITLEMENT_COMPONENT_TAG",
     "DI_EVENTS",
     "DI_STATE_COLUMNS",
+    "DIDomainError",
     "FraSchedule",
     "MORTALITY_CELL_LOG_COLUMNS",
+    "OUTSIDE_LOG_COLUMNS",
     "apply_di_aware_mortality",
     "apply_di_entitlement",
     "di_prevalence",
@@ -131,10 +144,24 @@ DI_EVENTS = (
     "recovery",
     "conversion",
 )
+#: One row of ``outside_log[year]`` for each start-of-year age and sex.
+OUTSIDE_LOG_COLUMNS = ("start_age", "sex", "people", "weight")
 _SEX_INDEX = {sex: index for index, sex in enumerate(SEXES)}
 
 FraSchedule = Callable[[int], int]
 """Birth year -> full retirement age in months (42 USC 416(l))."""
+
+
+class DIDomainError(ValueError):
+    """Inputs that do not fit together, or people nobody accounts for.
+
+    ``code`` is ``OUTSIDE_LOG_MISSING``, ``MORTALITY_WEIGHTS_DIFFER`` or
+    ``AGE_FOOTINGS_DIFFER``.
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code = code
 
 
 class _HasFraMonths(Protocol):
@@ -463,6 +490,44 @@ def _person_uniforms(
     return out
 
 
+def _log_outside(
+    ordered: pd.DataFrame,
+    outside: np.ndarray,
+    start_age: np.ndarray,
+    year: int,
+    outside_log: MutableMapping[int, pd.DataFrame] | None,
+) -> None:
+    """Record who would have been exposed to an award but is outside."""
+    if outside_log is None:
+        if outside.any():
+            raise DIDomainError(
+                "OUTSIDE_LOG_MISSING",
+                f"{year}: {int(outside.sum())} people below full retirement "
+                "age are outside the disability model and get no award; "
+                "pass outside_log so that the run can say who they are",
+            )
+        return
+    people = ordered.loc[outside, ["sex"]].astype(str)
+    people["start_age"] = start_age[outside]
+    people["weight"] = (
+        _row_weights(ordered, "weight")[outside] if outside.any() else 0.0
+    )
+    rows = (
+        people.groupby(["start_age", "sex"])["weight"]
+        .agg(people="size", weight="sum")
+        .reset_index()[list(OUTSIDE_LOG_COLUMNS)]
+        .astype({"start_age": "int64", "people": "int64", "weight": "float64"})
+    )
+    earlier = outside_log.get(year)
+    if earlier is not None and len(earlier):
+        rows = (
+            pd.concat([earlier, rows], ignore_index=True)
+            if len(rows)
+            else earlier
+        )
+    outside_log[year] = rows
+
+
 def apply_di_entitlement(
     frame: pd.DataFrame,
     context: PeriodContext,
@@ -470,8 +535,17 @@ def apply_di_entitlement(
     *,
     rates: DIEntitlementRates,
     fra_schedule: FraSchedule | _HasFraMonths,
+    outside_log: MutableMapping[int, pd.DataFrame] | None = None,
 ) -> pd.DataFrame:
-    """Step-5 adapter: conversion, recovery, and award incidence."""
+    """Step-5 adapter: conversion, recovery, and award incidence.
+
+    Nobody whom :func:`~populace_dynamics.engine.entrant_domains.
+    outside_process` puts outside ``"disability"`` is exposed to an award.
+    ``outside_log[year]`` counts those who would have been, with their
+    ``weight``, by start-of-year age and sex (:data:`OUTSIDE_LOG_COLUMNS`); a
+    second call in one year adds rows.  Without a log, a year with such a
+    person is refused (``OUTSIDE_LOG_MISSING``).
+    """
     _require(
         frame,
         ("person_id", "year", "sex", "birth_year"),
@@ -481,6 +555,10 @@ def apply_di_entitlement(
         raise ValueError("DI entitlement frame has duplicate person_id rows")
     year = int(context.year)
     if frame.empty:
+        if outside_log is not None:
+            outside_log.setdefault(
+                year, pd.DataFrame(columns=list(OUTSIDE_LOG_COLUMNS))
+            )
         return frame.copy()
     _check_year(frame, year, "DI entitlement step (run after aging)")
     frame = _normalize_new_rows(frame)
@@ -517,6 +595,9 @@ def apply_di_entitlement(
         & (start_age >= rates.spec.min_award_age)
         & (year < fra_year)
     )
+    outside = exposed & outside_process(ordered, "disability")
+    exposed &= ~outside
+    _log_outside(ordered, outside, start_age, year, outside_log)
     uniform = _person_uniforms(
         person_ids,
         continuing | exposed,
@@ -650,6 +731,41 @@ def _row_weights(frame: pd.DataFrame, weight_column: str | None) -> np.ndarray:
     return values
 
 
+def _check_model_agrees(
+    population_model: object,
+    rates: DIEntitlementRates,
+    weight_column: str | None | _Unset,
+    *,
+    net: bool,
+) -> None:
+    """Refuse a population model that counts people or ages differently."""
+    if net and hasattr(population_model, "weight_column"):
+        of_model = population_model.weight_column
+        if of_model != weight_column:
+            raise DIDomainError(
+                "MORTALITY_WEIGHTS_DIFFER",
+                f"the population model spreads each cell's deaths by "
+                f"{of_model!r}, but this step nets them by "
+                f"{weight_column!r} (None counts heads); the cell would lose "
+                "or gain deaths",
+            )
+    if rates.spec.death_mode == "multiplier":
+        # A model's own word, else its baseline's, else exact ages.
+        baseline = getattr(population_model, "baseline", None)
+        of_model = getattr(
+            population_model,
+            "age_footing",
+            getattr(baseline, "age_footing", "exact"),
+        )
+        of_rates = rates.provenance.get("population_reference_age", "exact")
+        if of_model != of_rates:
+            raise DIDomainError(
+                "AGE_FOOTINGS_DIFFER",
+                f"the population model's ages are {of_model!r}, but the "
+                f"reference deaths that it is divided by are {of_rates!r}",
+            )
+
+
 def _net_of_di_origin(
     q: np.ndarray,
     q_population: np.ndarray,
@@ -760,6 +876,12 @@ def apply_di_aware_mortality(
     expected deaths alone exceed the population model's is ``infeasible``:
     its other persons get probability zero, and a ``RuntimeWarning`` names
     the cells whether or not ``cell_log`` is given.
+
+    A population model with a ``weight_column`` of its own must name the same
+    one (``MORTALITY_WEIGHTS_DIFFER``) when the step nets by cell.  In the
+    multiplier mode the model's ``age_footing``, or its baseline's, must equal
+    the rates' ``population_reference_age``; both are ``"exact"`` unless they
+    say otherwise (``AGE_FOOTINGS_DIFFER``).
     """
     net = rates.spec.non_di_mortality == "net_of_di_origin"
     population_bands = (
@@ -773,6 +895,7 @@ def apply_di_aware_mortality(
             "column holding each person's weight, or None to count persons "
             "equally"
         )
+    _check_model_agrees(population_model, rates, weight_column, net=net)
     _require(
         frame,
         (
@@ -907,7 +1030,8 @@ def di_stock_flow(
     slices: Iterable[pd.DataFrame],
     *,
     weight_column: str | None = None,
-    death_log: Mapping[int, pd.DataFrame] | None = None,
+    death_log: Mapping[int, pd.DataFrame] | None,
+    emigrants: Mapping[int, Iterable[Any]] | None = None,
 ) -> pd.DataFrame:
     """Reconcile the disabled-worker stock year by year.
 
@@ -925,6 +1049,12 @@ def di_stock_flow(
     as an entrant and as the termination).  Weighted flows use each person's
     prior-slice weight (current-slice weight for entrants), so the identity
     also holds weighted.  Raises ``ValueError`` if any identity fails.
+
+    A caller without a death log passes ``None`` by name: every departure is
+    then a death.  ``emigrants[year]``, when given, holds the ``person_id`` of
+    everybody who left the country in that year.  An entitled one counts in
+    ``emigrations`` and not in ``deaths``; the two ``emigrations`` columns
+    exist only then.
     """
     frames = list(slices)
     rows: list[dict[str, Any]] = []
@@ -940,9 +1070,18 @@ def di_stock_flow(
         )
         current_ids = set(current["person_id"])
         previous_ids = set(previous["person_id"])
-        deaths = prior_entitled - current_ids
+        left = set() if emigrants is None else set(emigrants.get(year, ()))
+        if left & current_ids:
+            raise ValueError(f"{year}: an emigrant is still in the frame")
+        emigrations = prior_entitled & left
+        deaths = prior_entitled - current_ids - left
         if death_log is not None:
             logged = death_log.get(year)
+            if logged is not None and left & set(logged["person_id"]):
+                raise ValueError(
+                    f"{year}: somebody is in the death log and among the "
+                    "emigrants"
+                )
             logged_ids = (
                 set()
                 if logged is None or logged.empty
@@ -985,8 +1124,10 @@ def di_stock_flow(
             "conversions": conversions,
             "stock_end": stock_end_ids,
         }
+        if emigrants is not None:
+            flows["emigrations"] = emigrations
         expected = (
-            entitled_at_start - deaths - recoveries - conversions
+            entitled_at_start - deaths - emigrations - recoveries - conversions
         ) | awards
         if expected != stock_end_ids:
             raise ValueError(
