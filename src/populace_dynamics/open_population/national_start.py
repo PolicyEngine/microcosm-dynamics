@@ -1,16 +1,23 @@
 """Start a national roster from the American Community Survey of 2013.
 
 Implement part of docs/design/open_population.md §3.1 (the national start)
-and §5.4. One call links household members, moves ages to the rule's date and
-returns an opening roster for harness.py, with every weight unchanged. The
-comparison with the Census Bureau's estimates for 2013 isn't here.
+and §5.4. One call links household members, moves ages to 31 December 2013
+and returns an opening roster for harness.py, with every weight unchanged.
+The comparison with the Census Bureau's estimates for 2013 isn't here.
 
-The engine takes age as year less birth year, so birth_year here is 2013
-less the age at the rule's date. Whoever wasn't born by that date is set
-aside: origin keeps the record, and check_reproduction counts it. Nobody
-born after the interview is added. Unknown links, missing entry years and
-group quarters stay in the roster and are counted, never filled. An entry
-year before the birth year stays as reported, without a count of its own.
+The engine reads a roster of 2013 as 31 December 2013, the one after the
+interviews, so another date is refused. The engine takes age as year less
+birth year, so birth_year here is 2013 less the age on that day.
+(immigrant_families.py uses the same rule type for the 31 December before
+the survey year.)
+
+With that date nobody can be younger than at the interview, so a real file
+needs a younger_share of 0. Another value isn't refused: whoever then comes
+out unborn is set aside, origin keeps the record, and check_reproduction
+counts it. Nobody born after the interview is added. Unknown links, missing
+entry years and group quarters stay in the roster and are counted, never
+filled. An entry year before the birth year stays as reported, without a
+count of its own. later_refusals counts whom later steps will refuse.
 
 A run names its reserved_real_ids: every person_id of the roster, or () if
 nobody was left out. Otherwise somebody new can get the number of a person
@@ -32,6 +39,10 @@ import pandas as pd
 from populace_dynamics.engine.entrant_schedule import (
     ENTRY_KIND_COLUMN,
     ENTRY_KIND_INCUMBENT,
+)
+from populace_dynamics.models.family_transitions.components.fertility import (
+    FERTILITY_AGE_HI,
+    FERTILITY_AGE_LO,
 )
 from populace_dynamics.open_population.acs_bridge import (
     STRATA,
@@ -62,6 +73,12 @@ class StartYearRefused(OpenPopulationError):
     code = "START_YEAR_REFUSED"
 
 
+class StartDateRefused(OpenPopulationError):
+    """Refuse ages of another day than 31 December."""
+
+    code = "START_DATE_REFUSED"
+
+
 class InvalidStartConcept(OpenPopulationError):
     """Refuse a file without the people, columns or labels a start needs."""
 
@@ -75,7 +92,7 @@ class UnbornPersonHoldsTie(OpenPopulationError):
 
 
 class StartNotReproduced(OpenPopulationError):
-    """Refuse a start whose people or margins differ from the file's."""
+    """Refuse a start that the file, the rule and the seed don't give."""
 
     code = "START_NOT_REPRODUCED"
 
@@ -84,7 +101,7 @@ class StartNotReproduced(OpenPopulationError):
 class NationalStart:
     """Hold the opening roster and the record behind each of its people.
 
-    ``roster`` has a row for each person alive at the rule's date and
+    ``roster`` has a row for each person alive on 31 December and
     ``origin`` one for each person in the file, both in the reader's order.
     """
 
@@ -130,6 +147,11 @@ def build_national_start(
     _check_concepts(persons)
     links = household_links(persons)
     ages = attained_ages(persons["age"], rule, year=START_YEAR, seed=seed)
+    if (rule.month, rule.day) != (12, 31):
+        raise StartDateRefused(
+            f"the engine reads a roster of {START_YEAR} as 31 December "
+            f"{START_YEAR}"
+        )
     alive = ages != _UNBORN
 
     # The reader sorts by household, so first appearance gives the rank.
@@ -141,7 +163,7 @@ def build_national_start(
     if (before != after).any():
         raise UnbornPersonHoldsTie(
             f"{int((before != after).sum())} living people are tied to "
-            "somebody not born by the rule's date"
+            "somebody not born by 31 December"
         )
 
     # Person IDs are the new positions, counted from 1.
@@ -188,10 +210,12 @@ def build_national_start(
 
 
 def _differ(ours: pd.Series, theirs: pd.Series) -> np.ndarray:
-    """Mark the rows whose values differ. A missing value always does."""
+    """Mark the rows whose values differ. Two missing values are alike."""
     known = ours.notna().to_numpy(dtype=bool)
-    differ = ~known
-    differ[known] = ours.to_numpy()[known] != theirs.to_numpy()[known]
+    expected = theirs.notna().to_numpy(dtype=bool)
+    differ = known != expected
+    both = known & expected
+    differ[both] = ours.to_numpy()[both] != theirs.to_numpy()[both]
     return differ
 
 
@@ -247,6 +271,29 @@ def _check_people(persons: pd.DataFrame, start: NationalStart) -> None:
     )
 
 
+def _check_columns(
+    acs: AcsYear, persons: pd.DataFrame, start: NationalStart
+) -> None:
+    """Build the start again and compare every column, person by person."""
+    again = build_national_start(acs, start.rule, seed=start.seed)
+    # Origin has the same length and comes first. Once its person IDs agree,
+    # the rosters hold the same people.
+    alive = again.origin["person_id"].notna().to_numpy(dtype=bool)
+    for name, records in (("origin", persons), ("roster", persons[alive])):
+        ours, theirs = getattr(start, name), getattr(again, name)
+        odd = sorted(map(str, set(ours) ^ set(theirs)))
+        if odd or not ours.columns.is_unique:
+            raise StartNotReproduced(
+                f"the {name} lacks a column, or has one too many: {odd}"
+            )
+        for column in theirs:
+            _refuse(
+                records,
+                _differ(ours[column], theirs[column]),
+                f"the {name}'s {column} isn't what the file gives",
+            )
+
+
 def _cells(values: pd.Series) -> pd.Series:
     """Write each value as the text of its cell."""
     text = values.astype(object).where(values.notna(), _MISSING)
@@ -292,13 +339,18 @@ def _order(cell: str) -> tuple[bool, int, str]:
 
 
 def check_reproduction(acs: AcsYear, start: NationalStart) -> pd.DataFrame:
-    """Count every margin's cells, and refuse any that the start changed.
+    """Count every margin's cells, and refuse whatever the file doesn't give.
 
     The roster's side reads the roster, and origin only for the interview
     age and relationship that the roster lacks. The values of people set
     aside come from the file. The roster and those set aside must add up
-    to the file's weighted total in each cell, without a tolerance. Nothing
-    here reads the roster's ages, birth years, households, links or strata.
+    to the file's weighted total in each cell, without a tolerance. This
+    count doesn't use the code that built the start.
+
+    Then the start is built again, from the file, its rule and its seed.
+    Every column of roster and origin has to come out the same, and a
+    refusal names the first column and person that differ. A column that a
+    later step adds is refused too, so check a start before you fill it.
     """
     _require_start_year(acs)
     if type(start) is not NationalStart:
@@ -345,6 +397,7 @@ def check_reproduction(acs: AcsYear, start: NationalStart) -> pd.DataFrame:
                     math.fsum(theirs),
                 )
             )
+    _check_columns(acs, persons, start)
     return pd.DataFrame(
         rows,
         columns=[
@@ -384,3 +437,30 @@ def link_coverage(start: NationalStart) -> pd.DataFrame:
     return pd.DataFrame(
         rows, columns=["tie", "stratum", "status", "people", "weight"]
     )
+
+
+def later_refusals(start: NationalStart) -> pd.DataFrame:
+    """Count whom later steps will refuse, zeros included.
+
+    ``parity_missing`` counts the women whom live fertility asks about in
+    the first year, because the roster has no parity.
+    ``foreign_born_without_entry_year`` stops the exit law, and
+    ``spouse_and_partner``, a woman linked to both, stops her newborns.
+    """
+    roster = start.roster
+    women = roster["sex"].eq("female")
+    linked = [roster[f"{n}_person_id"].notna() for n in ("spouse", "partner")]
+    first_year = roster["age"] + 1
+    reasons = {
+        "parity_missing": women
+        & first_year.between(FERTILITY_AGE_LO, FERTILITY_AGE_HI),
+        "foreign_born_without_entry_year": roster[FOREIGN_BORN_COLUMN]
+        & roster["entry_year"].isna(),
+        "spouse_and_partner": women & linked[0] & linked[1],
+    }
+    weight = roster["weight"].to_numpy()
+    rows = []
+    for reason, those in reasons.items():
+        chosen = those.to_numpy(dtype=bool)
+        rows.append((reason, int(chosen.sum()), math.fsum(weight[chosen])))
+    return pd.DataFrame(rows, columns=["reason", "people", "weight"])

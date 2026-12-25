@@ -43,11 +43,13 @@ from populace_dynamics.open_population.gates import GateRunRequest, run_gate
 from populace_dynamics.open_population.national_start import (
     InvalidStartConcept,
     NationalStart,
+    StartDateRefused,
     StartNotReproduced,
     StartYearRefused,
     UnbornPersonHoldsTie,
     build_national_start,
     check_reproduction,
+    later_refusals,
     link_coverage,
 )
 from populace_dynamics.open_population.relational import ExitAwareMaritalStep
@@ -119,7 +121,7 @@ _MARGINS = (
 
 
 def _rule(younger=0.0, older=0.0) -> AttainedAgeRule:
-    return AttainedAgeRule(7, 1, younger, older, _SOURCE)
+    return AttainedAgeRule(12, 31, younger, older, _SOURCE)
 
 
 def _records(text: str) -> list[dict[str, str]]:
@@ -263,6 +265,53 @@ def test_coverage_of_the_ten_people(ten):
     }
     resident = coverage[coverage["stratum"] == "institutional"]
     assert resident.groupby("tie")["weight"].sum().tolist() == [30, 30, 30]
+
+
+def _refused_later(start) -> dict[str, tuple[int, float]]:
+    table = later_refusals(start)
+    assert list(table) == ["reason", "people", "weight"]
+    return {
+        row.reason: (row.people, row.weight)
+        for row in table.itertuples(index=False)
+    }
+
+
+def test_whom_later_steps_will_refuse(ten):
+    assert _refused_later(_start(ten)) == {
+        "parity_missing": (3, 39),
+        "foreign_born_without_entry_year": (1, 5),
+        "spouse_and_partner": (0, 0),
+    }
+
+
+def test_women_of_14_to_48_are_asked_for_their_parity(tmp_path):
+    """They are 15 to 49 at the end of the first year."""
+    text = """
+    1-1 1 13 w n b . I E
+    2-1 2 14 w n b . I E
+    3-1 4 48 w n b . I E
+    4-1 8 49 w n b . I E
+    5-1 16 30 m n b . I E
+    """
+    start = _start(_read(tmp_path, _csv(_records(text))))
+    assert _refused_later(start)["parity_missing"] == (2, 6)
+
+
+@pytest.mark.parametrize(
+    ("head", "others", "expected"), [("w", "m", (1, 10)), ("m", "w", (0, 0))]
+)
+def test_only_a_woman_linked_to_both_is_counted(
+    tmp_path, head, others, expected
+):
+    text = f"""
+    1-1 10 60 {head} n b . R M
+    1-2 11 60 {others} n b . S M
+    1-3 12 60 {others} n b . U E
+    """
+    start = _start(_read(tmp_path, _csv(_records(text))))
+    assert _links(start.roster, "spouse") == {1: 2, 2: 1}
+    assert _links(start.roster, "partner") == {1: 3, 3: 1}
+    assert _refused_later(start)["spouse_and_partner"] == expected
 
 
 def test_a_run_starts_from_the_roster(ten):
@@ -705,6 +754,13 @@ def test_foreign_born_follows_nativity_and_not_citizenship(ten):
 # Refusals.
 
 
+@pytest.mark.parametrize(("month", "day"), [(7, 1), (12, 30), (1, 1)])
+def test_only_31_december_after_the_interviews_is_a_start(ten, month, day):
+    rule = AttainedAgeRule(month, day, 0, 0, _SOURCE)
+    with pytest.raises(StartDateRefused, match="as 31 December 2013"):
+        build_national_start(ten, rule, seed=3)
+
+
 @pytest.mark.parametrize("year", [2012, 2014])
 def test_only_the_survey_of_2013_is_taken(ten, year):
     other = _year(ten.persons, year)
@@ -773,6 +829,56 @@ def test_a_changed_roster_is_not_reproduced(ten, column, value, names):
     roster.loc[0, column] = value
     with pytest.raises(StartNotReproduced, match=names):
         check_reproduction(ten, replace(start, roster=roster))
+
+
+@pytest.mark.parametrize(
+    ("side", "column", "value"),
+    [
+        ("roster", "age", 1),
+        ("roster", "birth_year", 2012),
+        ("roster", "year", 2012),
+        ("roster", "stratum", "institutional"),
+        ("roster", "start_weight", 1.0),
+        ("roster", "household_id", 2),
+        ("roster", "parent_person_id", 2),
+        ("roster", "parent_person_id", pd.NA),
+        ("roster", "second_parent_person_id", 2),
+        ("roster", "spouse_person_id", 4),
+        ("roster", "partner_person_id", 4),
+        ("roster", "parent_link", "unknown"),
+        ("roster", "entry_kind", "maternal_birth"),
+        ("origin", "attained_age", 1),
+    ],
+)
+def test_what_no_margin_counts_is_checked_too(ten, side, column, value):
+    """The boy is person 3 of household 101, and his father is person 1."""
+    start = _start(ten)
+    frame = getattr(start, side).copy()
+    frame.loc[2, column] = value
+    names = f"{side}'s {column} .* first for person 3 of household 101"
+    with pytest.raises(StartNotReproduced, match=names):
+        check_reproduction(ten, replace(start, **{side: frame}))
+
+
+def test_a_column_too_few_or_too_many_is_not_reproduced(ten):
+    start = _start(ten)
+    for roster, name in (
+        (start.roster.drop(columns="stratum"), "stratum"),
+        (start.roster.assign(parity=0), "parity"),
+    ):
+        with pytest.raises(StartNotReproduced, match=name):
+            check_reproduction(ten, replace(start, roster=roster))
+
+
+def test_a_start_names_the_seed_and_rule_that_made_it(ten):
+    start = _start(ten, older=0.5)
+    check_reproduction(ten, start)
+    for other in (
+        replace(start, seed=4),
+        replace(start, rule=_rule(older=0.0)),
+    ):
+        with pytest.raises(StartNotReproduced, match="origin's attained_age"):
+            check_reproduction(ten, other)
 
 
 def test_a_person_without_weight_counts_too(ten):
@@ -897,9 +1003,10 @@ def test_a_lost_or_doubled_person_is_not_reproduced(ten):
 def test_each_refusal_has_its_own_code():
     refusals = (
         StartYearRefused,
+        StartDateRefused,
         InvalidStartConcept,
         UnbornPersonHoldsTie,
         StartNotReproduced,
     )
     assert all(issubclass(r, OpenPopulationError) for r in refusals)
-    assert len({r.code for r in (OpenPopulationError, *refusals)}) == 5
+    assert len({r.code for r in (OpenPopulationError, *refusals)}) == 6
