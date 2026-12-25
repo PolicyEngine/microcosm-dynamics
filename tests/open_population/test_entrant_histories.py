@@ -207,6 +207,42 @@ def test_gus_is_insured_two_years_later_whatever_his_birthday():
     assert answers["decided_despite_unknowns"].tolist() == [True, False]
 
 
+@pytest.mark.parametrize(
+    ("amount", "state"), ((0, "not_insured"), (10_000, "insured"))
+)
+def test_two_answers_that_agree_still_leave_a_question_open(amount, state):
+    """Nobody knows whether she's blind, and both answers are the same."""
+    fay = replace(
+        FAY,
+        pay={**wages(2000, 2016, 0), **wages(2017, 2027, amount)},
+        months={DISABILITY: (JUNE_2027,)},
+    )
+    for zero_id in (None, ZERO):
+        answer = ask(fay, DISABILITY, JUNE_2027, zero_id=zero_id)
+        assert (answer.state, len(answer.outcomes)) == (state, 2)
+        # No single answer rests on anything unknown.
+        assert not any(
+            one.result.decided_despite_unknowns for one in answer.outcomes
+        )
+    flags = compare((fay,), (DISABILITY,), zero_id=ZERO).answers
+    assert flags["decided_despite_unknowns"].tolist() == [True, True]
+    known = compare((replace(fay, blind=True),), (DISABILITY,), zero_id=ZERO)
+    assert known.answers["decided_despite_unknowns"].tolist() == [False] * 2
+
+
+def test_a_quarter_counts_for_the_year_as_a_whole():
+    """A year's pay counts in June, even if it's all earned in autumn."""
+    enough = replace(
+        ANA,
+        disability_periods=(),
+        pay={**wages(2015, 2019, 0), **wages(2015, 2018), **wages(2020, 2020)},
+    )
+    assert both(enough)[1] == ("insured", None)
+    # The caller leaves out what isn't earned by June.
+    pay = {**enough.pay, **wages(2020, 2020, 0)}
+    assert both(replace(enough, pay=pay))[1] == ("not_insured", None)
+
+
 def test_the_first_refusal_gives_the_reason():
     """Ten quarters suffice if he is blind, but then his number matters."""
     ivo = immigrant(
@@ -474,6 +510,16 @@ def test_domains_take_the_answers_of_their_own_convention():
         assert table["claiming"].tolist() == [state]
 
 
+def test_current_insurance_gives_no_answer_on_full_insurance():
+    """Caro is currently insured in 2022, and nobody asked the other test."""
+    caro = replace(CARO, months={CURRENTLY: (JUNE_2022,)})
+    comparison = compare((caro,), EACH_TEST, zero_id=ZERO)
+    assert comparison.answers["state"].tolist() == ["insured"] * 2
+    for way in ("unknown", "zero"):
+        table = domains(roster_row(3), comparison, JUNE_2022, convention=way)
+        assert table.values.tolist() == [[3, "excluded", "excluded", way]]
+
+
 def test_domains_hold_each_entrant_and_no_incumbent():
     frame = pd.concat(
         [
@@ -694,6 +740,124 @@ def test_a_person_is_refused_twice():
             entrants_from_roster(frame, pay={}, months=months, birth_dates={})
     with pytest.raises(EntrantHistoryRefused, match="twice"):
         compare((ANA, BEN, ANA), (FULLY,), zero_id=ZERO)
+
+
+def roster_and_domains(frame, person=1):
+    """Both functions that read a roster, on one frame."""
+    comparison = compare(
+        (replace(ANA, person_id=person),), (FULLY,), zero_id=ZERO
+    )
+    return (
+        lambda: entrants_from_roster(
+            frame,
+            pay={},
+            months={person: {FULLY: (JUNE_2020,)}},
+            birth_dates={},
+        ),
+        lambda: domains(frame, comparison, JUNE_2020, convention="zero"),
+    )
+
+
+@pytest.mark.parametrize("kind", (IMMIGRANT, BIRTH, "incumbent"))
+@pytest.mark.parametrize(
+    ("other", "message"),
+    (
+        (1.9, "whole number"),
+        (np.nan, "whole number"),
+        (None, "whole number"),
+        ("1", "whole number"),
+        (True, "whole number"),
+        (1, "twice"),
+        (1.0, "twice"),
+    ),
+)
+def test_an_id_is_whole_present_and_one_persons(other, message, kind):
+    """A second row beside entrant 1, who has to stay the only person 1."""
+    second = roster_row(other, entry_kind=kind, entry_year=1980)
+    rows = [roster_row(1).astype({"person_id": object}), second]
+    for frame in (pd.concat(rows), pd.concat(rows[::-1])):
+        for question in roster_and_domains(frame):
+            with pytest.raises(EntrantHistoryRefused, match=message):
+                question()
+
+
+def test_a_roster_without_ids_is_refused():
+    for question in roster_and_domains(
+        roster_row(1).drop(columns="person_id")
+    ):
+        with pytest.raises(EntrantHistoryRefused, match="person_id"):
+            question()
+
+
+def test_incumbents_alone_need_no_answer():
+    frame = pd.concat(
+        [roster_row(1, entry_kind="incumbent"), roster_row(2, entry_kind=None)]
+    )
+    nobody = compare((), (FULLY,), zero_id=ZERO)
+    assert domains(frame, nobody, JUNE_2020, convention="zero").empty
+
+
+def test_whole_ids_read_the_same_in_any_type():
+    """A gap elsewhere can turn a column of whole numbers into floats."""
+    frame = pd.concat([roster_row(1), roster_row(2, entry_kind="incumbent")])
+    for dtype in ("int64", "float64", "Int64", "object"):
+        question, table = roster_and_domains(
+            frame.astype({"person_id": dtype})
+        )
+        assert [type(one.person_id) for one in question()] == [int]
+        assert table()["person_id"].tolist() == [1]
+
+
+@pytest.mark.parametrize("place", (0, 8))
+@pytest.mark.parametrize(
+    "column",
+    (
+        *("person_id", "weight", "entry_kind", "entry_year", "birth_year"),
+        *("citizenship", "sex", "synthetic_entry"),
+    ),
+)
+def test_a_column_that_is_there_twice_is_refused(column, place):
+    frame = roster_row(1, citizenship="naturalized", synthetic_entry=True)
+    for question in roster_and_domains(frame):
+        question()
+    frame.insert(place, column, frame[column], allow_duplicates=True)
+    for question in roster_and_domains(frame):
+        with pytest.raises(EntrantHistoryRefused, match=f"{column}.* twice"):
+            question()
+
+
+def one_birth(**columns):
+    return from_one_row(entry_kind=BIRTH, birth_year=2015, **columns)
+
+
+@pytest.mark.parametrize("absent", (None, np.nan, pd.NA))
+def test_a_birth_without_an_entry_year_enters_in_the_birth_year(absent):
+    expected = one_birth(entry_year=2015)
+    assert expected.entry_year == 2015
+    assert one_birth(entry_year=absent) == expected
+    (child,) = entrants_from_roster(
+        roster_row(1, entry_kind=BIRTH, birth_year=2015).drop(
+            columns="entry_year"
+        ),
+        pay={},
+        months={1: {FULLY: (JUNE_2020,)}},
+        birth_dates={},
+    )
+    assert child == expected
+
+
+@pytest.mark.parametrize("year", (2014, 2016, 2015.5, "2015"))
+def test_a_birth_with_another_entry_year_is_refused(year):
+    with pytest.raises(EntrantHistoryRefused, match="entry|birth year"):
+        one_birth(entry_year=year)
+
+
+def test_a_birth_is_a_citizen_or_refused():
+    for label in ("citizen_by_birth", None, np.nan):
+        assert one_birth(citizenship=label).citizenship == "citizen_by_birth"
+    for label in ("naturalized", "not_a_citizen", "resident"):
+        with pytest.raises(EntrantHistoryRefused, match="citizenship"):
+            one_birth(citizenship=label)
 
 
 # Refusals

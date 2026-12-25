@@ -14,10 +14,21 @@ birth, earlier periods of disability, statutory blindness, and when a
 noncitizen got a Social Security number stay unknown wherever the caller
 doesn't know them. This module fits no law, holds no quarter-of-coverage
 amounts and makes no claim about a population.
+
+Quarters are credited for the year as a whole. For a decision within a year,
+give only the pay that's known on that day.
+
+A roster is refused if a column is there twice, or if anybody's ID isn't a
+whole number: the entrant domains cut IDs to integers, so 1.9 would pass for
+person 1, an entrant's or an incumbent's alike. An entrant's ID has to be
+nobody else's. A birth whose row names another entry year than the birth
+year, or another citizenship than by birth, is refused, because one of the
+two is wrong and nothing says which.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -357,21 +368,16 @@ def entrants_from_roster(
 
     The three dicts go by person. Without dates, every day of the row's
     ``birth_year`` is possible; without pay, every year from entry on is
-    unknown. A birth enters in its birth year as a citizen without an earlier
-    disability. An immigrant's ``citizenship`` is that column's, where the
+    unknown. A birth enters in its birth year, which an empty ``entry_year``
+    leaves to this module, as a citizen without an earlier disability. An
+    immigrant's ``citizenship`` is that column's, where the
     roster has it: the donor's survey code isn't read. What no column says
     stays unknown.
     """
-    mask = _ask_roster(entrant_mask, frame)
+    mask, ids = _entrants_in(frame)
     columns = [name for name in _ROSTER_COLUMNS if name in frame]
     rows = frame.loc[mask, columns].to_dict("records")
-    ids = [_whole(row.get("person_id"), "person_id") for row in rows]
     known = set(ids)
-    others = frame.loc[~mask, "person_id"] if "person_id" in frame else ()
-    _need(
-        len(known) == len(ids) and known.isdisjoint(others),
-        "the frame holds a person twice",
-    )
     for name, given in (
         ("pay", pay),
         ("months", months),
@@ -395,6 +401,24 @@ def entrants_from_roster(
     return tuple(sorted(entrants, key=lambda entrant: entrant.person_id))
 
 
+def _entrants_in(frame: pd.DataFrame) -> tuple[np.ndarray, list[int]]:
+    """Mark the entrants' rows and give their IDs, each one person's only."""
+    twice = frame.columns[frame.columns.duplicated()].tolist()
+    _need(not twice, f"the frame holds the columns {twice[:5]} twice")
+    mask = _ask_roster(entrant_mask, frame)
+    _need("person_id" in frame, "the frame has no column person_id")
+    everybody = [_whole(person, "person_id") for person in frame["person_id"]]
+    ids = [
+        person
+        for person, enters in zip(everybody, mask, strict=True)
+        if enters
+    ]
+    count = Counter(everybody)
+    twice = [person for person in ids if count[person] > 1]
+    _need(not twice, f"the frame holds a person twice: {twice[:5]}")
+    return mask, ids
+
+
 def _ask_roster(question: Callable[..., Any], frame: pd.DataFrame) -> Any:
     """Ask about both kinds of entrant, and name a bad label's refusal."""
     try:
@@ -416,15 +440,24 @@ def _entrant(
     citizenship = row.get("citizenship")
     if birth_dates is None:
         birth_dates = dates_in(born)
+    entry_year = row.get("entry_year")
     if row[ENTRY_KIND_COLUMN] == ENTRY_KIND_BIRTH:
+        _need(
+            pd.isna(citizenship) or citizenship == CITIZEN_BY_BIRTH,
+            f"{who}: a birth has the citizenship {citizenship!r}",
+        )
         facts = {
-            "entry_year": born,
+            "entry_year": (
+                born
+                if pd.isna(entry_year)
+                else _whole(entry_year, f"{who}: entry_year")
+            ),
             "citizenship": CITIZEN_BY_BIRTH,
             "disability_periods": (),
         }
     else:
         facts = {
-            "entry_year": _whole(row.get("entry_year"), f"{who}: entry_year"),
+            "entry_year": _whole(entry_year, f"{who}: entry_year"),
             "citizenship": None if pd.isna(citizenship) else citizenship,
             "disability_periods": None,
         }
@@ -692,6 +725,8 @@ def domains(
         type(month) is date and month.day == 1,
         f"{month} is no first day of a month",
     )
+    # The domains cut IDs to integers, so check them first.
+    _entrants_in(frame)
     excluded = _ask_roster(excluded_claiming_ids, frame) | _ask_roster(
         excluded_disability_ids, frame
     )
