@@ -14,8 +14,10 @@ donor, control release, fitted model, or scientific gate is invoked here.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from numbers import Integral, Real
 from typing import Any
 
 import numpy as np
@@ -77,9 +79,10 @@ EXCLUDED_DOMAINS: Mapping[str, str] = {
 
 
 class EntrantDomainError(ValueError):
-    """What a frame says about letting somebody in is missing or contradicted.
+    """What a frame says about its people is missing or contradicted.
 
-    ``code`` is ``ADMISSION_MISSING`` or ``ADMISSION_CONTRADICTED``.
+    ``code`` is ``ADMISSION_MISSING``, ``ADMISSION_CONTRADICTED``,
+    ``PERSON_ID_INVALID`` or ``PERSON_ID_TWICE``.
     """
 
     def __init__(self, code: str, detail: str) -> None:
@@ -89,6 +92,70 @@ class EntrantDomainError(ValueError):
 
     def __str__(self) -> str:
         return f"{self.code}: {self.detail}"
+
+
+def _whole_numbers(values: Any, label: str) -> Any:
+    """Whole numbers or missing, as ``Int64``; anything else raises.
+
+    Read before a cast could cut a fraction off, or turn a boolean, a text or
+    a length of time into a number.
+    """
+    series = pd.Series(values)
+    dtype = series.dtype
+    if pd.api.types.is_integer_dtype(dtype):
+        if pd.api.types.is_unsigned_integer_dtype(dtype) and (
+            (series.dropna() > np.iinfo(np.int64).max).any()
+        ):
+            raise ValueError(f"{label} must hold whole numbers in int64")
+        return pd.array(series.astype("Int64"), dtype="Int64")
+    missing = series.isna().to_numpy(dtype=bool)
+    out = np.zeros(len(series), dtype=np.int64)
+    bad = 0
+    for index in np.flatnonzero(~missing):
+        value = series.iat[index]
+        if (
+            isinstance(value, (bool, np.bool_, np.timedelta64))
+            or not isinstance(value, Real)
+            or not math.isfinite(value)
+            or value != int(value)
+            or not -(2**63) <= value < 2**63
+        ):
+            bad += 1
+        else:
+            out[index] = int(value)
+    if bad:
+        raise ValueError(f"{label} must hold whole numbers; {bad} value(s) no")
+    return pd.arrays.IntegerArray(out, missing)
+
+
+def _check_person_ids(
+    values: Any, label: str, *, distinct: bool = True
+) -> None:
+    """Refuse ids that are no whole numbers, or one that stands twice.
+
+    A float is refused even if it is whole: the ids passed through something
+    that could have rounded them. The message counts and names nobody.
+    """
+    series = pd.Series(values)
+    if not pd.api.types.is_integer_dtype(series.dtype) or series.hasnans:
+        bad = sum(
+            not isinstance(value, Integral)
+            or isinstance(value, (bool, np.timedelta64))
+            or not -(2**63) <= value < 2**63
+            for value in series.astype(object)
+        )
+        if bad:
+            raise EntrantDomainError(
+                "PERSON_ID_INVALID",
+                f"{label}: {bad} person_id value(s) are missing or no "
+                "whole number",
+            )
+    twice = int(series.duplicated().sum()) if distinct else 0
+    if twice:
+        raise EntrantDomainError(
+            "PERSON_ID_TWICE",
+            f"{label} has duplicate person_id rows, {twice} too many",
+        )
 
 
 def entrant_mask(
@@ -229,7 +296,7 @@ def outside_process(frame: pd.DataFrame, process: str) -> np.ndarray:
     Fertility and marital steps ask arrivals and newborns by rules of their
     own, so those two names raise like any unknown one.
     """
-    if process not in _OUTSIDE_MARKERS:
+    if not isinstance(process, str) or process not in _OUTSIDE_MARKERS:
         raise ValueError(
             f"no rule says who is outside the process {process!r}; expected "
             f"one of {sorted(_OUTSIDE_MARKERS)}"
@@ -276,6 +343,7 @@ def materialize_births_with_provenance(
 
 
 def _entrant_ids(frame: pd.DataFrame, **kwargs: Any) -> set[int]:
+    _check_person_ids(frame["person_id"], "entrant frame")
     mask = entrant_mask(frame, **kwargs)
     return {int(value) for value in frame.loc[mask, "person_id"]}
 
@@ -285,6 +353,7 @@ def _outside_ids(
 ) -> set[int]:
     if kwargs:
         return _entrant_ids(frame, **kwargs)
+    _check_person_ids(frame["person_id"], "entrant frame")
     mask = outside_process(frame, process)
     return {int(value) for value in frame.loc[mask, "person_id"]}
 
@@ -318,26 +387,26 @@ def excluded_disability_ids(frame: pd.DataFrame, **kwargs: Any) -> set[int]:
 
 
 def assert_entrants_out_of_earnings_domain(frame: pd.DataFrame) -> int:
-    """Fail loudly if any entrant is marked inside the fitted earnings domain.
+    """Fail loudly if a newcomer is marked inside the fitted earnings domain.
 
-    Returns the number of entrants checked.  There is no "exclude" step to
+    Checked is everybody whom :func:`outside_process` puts outside
+    ``"earnings"``, people born in the run included; their number is returned.  There is no "exclude" step to
     perform here -- ``earnings_domain.membership`` already excludes them by
     construction, because a synthetic ID cannot be in the fitted 2014 state
     maps.  This is the assertion that the construction was not circumvented,
     which is the failure mode ``validate_domain`` exists to catch.
     """
-    mask = entrant_mask(frame)
+    entrant_mask(frame)
+    mask = outside_process(frame, "earnings")
     if not mask.any():
         return 0
     if EARNINGS_DOMAIN_COLUMN not in frame.columns:
         return int(mask.sum())
-    marked = frame.loc[mask, EARNINGS_DOMAIN_COLUMN]
-    offending = marked.fillna(False).astype(bool).to_numpy()
+    offending = _true_flags(frame.loc[mask], EARNINGS_DOMAIN_COLUMN)
     if offending.any():
-        bad = frame.loc[mask].loc[offending, "person_id"].tolist()[:10]
         raise ValueError(
-            "scheduled entrants are marked inside the fitted earnings "
-            f"domain: {bad}; the section 2.8.3a certificate does not transfer "
+            f"{int(offending.sum())} scheduled entrants or people born in "
+            "the run are marked inside the fitted earnings domain; the section 2.8.3a certificate does not transfer "
             "to a population it was never fitted on"
         )
     return int(mask.sum())
@@ -354,6 +423,8 @@ def suppress_entrant_benefit_outputs(
     censored rather than absent.  Missing is the only honest value until a
     stock-to-arrival and insured-status bridge exists.
     """
+    if isinstance(columns, (str, bytes)):
+        raise ValueError("columns must be a collection, not a scalar string")
     out = frame.copy()
     mask = entrant_mask(out)
     if not mask.any():
@@ -399,38 +470,58 @@ class EntrantExclusionReport:
 
 
 def exclusion_report(frame: pd.DataFrame) -> EntrantExclusionReport:
-    """Measure the exclusions on one roster frame."""
-    mask = entrant_mask(frame)
-    n_entrants = int(mask.sum())
-    age = (
-        frame["age"].to_numpy(dtype=np.float64)
-        if "age" in frame.columns
-        else np.full(len(frame), np.nan)
+    """Measure the exclusions on one roster frame.
+
+    ``n_entrants`` counts immigrants. ``n_excluded`` counts for claiming,
+    disability and earnings everybody whom :func:`outside_process` names,
+    people born in the run included, and for fertility the immigrants. A
+    count that needs an age or a sex is ``None`` where one is missing.
+    """
+    immigrants = entrant_mask(frame)
+    n_entrants = int(immigrants.sum())
+    outside = {
+        "fertility_risk": immigrants,
+        "claiming_eligibility": outside_process(frame, "claiming"),
+        "disability_panel": outside_process(frame, "disability"),
+        "earnings_domain": outside_process(frame, "earnings"),
+    }
+    blank = pd.Series(pd.NA, index=frame.index, dtype="Int64")
+    ages = _whole_numbers(frame.get("age", blank), "column 'age'")
+    no_age = np.asarray(ages.isna())
+    age = ages.to_numpy(dtype=np.int64, na_value=-1)
+    missing_plan = frame.get("claim_age", blank).isna().to_numpy()
+    sexes = frame.get("sex", blank)
+    no_sex = sexes.isna().to_numpy()
+    female = sexes.astype(str).to_numpy() == "female"
+
+    may_claim = outside["claiming_eligibility"] & missing_plan
+    claim_exposed = (
+        None
+        if (may_claim & no_age).any()
+        else int((may_claim & (age >= 50)).sum())
     )
-    missing_plan = (
-        frame.get("claim_age", pd.Series(pd.NA, index=frame.index))
-        .isna()
-        .to_numpy()
+    fertile_exposed = (
+        None
+        if (immigrants & (no_age | no_sex)).any()
+        else int((immigrants & female & (age >= 15) & (age <= 49)).sum())
     )
-    claim_exposed = int((mask & (age >= 50) & missing_plan).sum())
-    female = (
-        frame["sex"].astype(str).to_numpy() == "female"
-        if "sex" in frame.columns
-        else np.zeros(len(frame), dtype=bool)
-    )
-    fertile_exposed = int((mask & female & (age >= 15) & (age <= 49)).sum())
 
     excluded: dict[str, dict[str, Any]] = {}
     for domain, reason in EXCLUDED_DOMAINS.items():
         record: dict[str, Any] = {
-            "n_excluded": n_entrants,
+            "n_excluded": int(outside[domain].sum()),
             "reason": reason,
         }
         if domain == "claiming_eligibility":
+            number = (
+                "an unknown number of"
+                if claim_exposed is None
+                else claim_exposed
+            )
             record["n_would_have_drawn_a_claim_age"] = claim_exposed
             record["counterfactual"] = (
                 "without this exclusion apply_claiming would draw a claim age "
-                f"for {claim_exposed} entrant rows aged 50+ without a plan; "
+                f"for {number} entrant rows aged 50+ without a plan; "
                 "this inventory does not verify execution or entitlement"
             )
         if domain == "fertility_risk":
@@ -453,7 +544,13 @@ def _conversion_years(entrants: pd.DataFrame, year: int) -> pd.Series:
     Any other plan, claim or conversion flag is refused, not overwritten.
     """
     missing = pd.Series(pd.NA, index=entrants.index)
-    converted = entrants.get("di_conversion_year", missing).astype("Int64")
+    converted = pd.Series(
+        _whole_numbers(
+            entrants.get("di_conversion_year", missing),
+            "column 'di_conversion_year'",
+        ),
+        index=entrants.index,
+    )
     if (converted > year).any():
         raise ValueError(
             "excluded entrants have a di_conversion_year after the "
@@ -464,7 +561,12 @@ def _conversion_years(entrants: pd.DataFrame, year: int) -> pd.Series:
             "excluded entrants have existing claim_age; an admitted "
             "claim-history path is required"
         )
-    claim_year = entrants.get("claim_year", missing).astype("Int64")
+    claim_year = pd.Series(
+        _whole_numbers(
+            entrants.get("claim_year", missing), "column 'claim_year'"
+        ),
+        index=entrants.index,
+    )
     if (claim_year.notna() & (claim_year != converted).fillna(True)).any():
         raise ValueError(
             "excluded entrants have existing claim_year; an admitted "
@@ -487,14 +589,13 @@ def _conversion_years(entrants: pd.DataFrame, year: int) -> pd.Series:
 
 
 def _written_columns(before: pd.DataFrame, after: pd.DataFrame) -> list[str]:
-    """Columns that a step added or changed."""
+    """Columns that a step added or changed, in whatever order it returns."""
+    old = before.set_index("person_id", drop=False)
+    new = after.set_index("person_id", drop=False).reindex(old.index)
     return [
         column
         for column in after.columns
-        if column not in before
-        or not after[column]
-        .reset_index(drop=True)
-        .equals(before[column].reset_index(drop=True))
+        if column not in old or not new[column].equals(old[column])
     ]
 
 
@@ -523,7 +624,8 @@ class EntrantClaimingAdapter:
     suppression is never mistaken for a measured zero.
 
     Any other column that the step writes is false for them if it holds
-    booleans, and missing if it does not.
+    booleans, and missing if it does not. A step that loses or adds a person
+    is refused.
     """
 
     step: Any
@@ -535,19 +637,25 @@ class EntrantClaimingAdapter:
         context: Any,
         rng: np.random.Generator,
     ) -> pd.DataFrame:
+        _check_person_ids(frame["person_id"], "claiming frame")
         mask = (
             outside_process(frame, "claiming")
             if self.entry_kinds is None
             else entrant_mask(frame, entry_kinds=self.entry_kinds)
         )
         if not mask.any():
-            return self.step(frame, context, rng)
+            return self.step(frame.copy(), context, rng)
         incumbents = frame.loc[~mask].copy()
         entrants = frame.loc[mask].copy()
         converted = _conversion_years(entrants, int(context.year))
         advanced = incumbents
         if not incumbents.empty:
             advanced = self.step(incumbents.copy(), context, rng)
+            _check_person_ids(advanced["person_id"], "claiming step's result")
+            if set(advanced["person_id"]) != set(incumbents["person_id"]):
+                raise ValueError(
+                    "the claiming step returned other people than it was given"
+                )
             for column in _written_columns(incumbents, advanced):
                 boolean = pd.api.types.is_bool_dtype(advanced[column].dtype)
                 if column not in entrants:

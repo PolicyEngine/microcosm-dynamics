@@ -847,3 +847,388 @@ def test_a_year_without_deaths_may_have_a_log_without_columns():
 def test_the_stock_table_asks_for_the_death_log_by_name():
     with pytest.raises(TypeError, match="death_log"):
         di.di_stock_flow(leaver())
+
+
+# --- what the frames may hold -------------------------------------------------
+
+BAD_IDS = [True, 1.0, "1", None, np.nan, pd.NA, " ", np.timedelta64(1), 2**63]
+
+
+def with_ids(frame, ids):
+    return frame.assign(
+        person_id=pd.Series(ids, index=frame.index, dtype=object)
+    )
+
+
+def two_people(**columns):
+    return people([1, 2], 1985, year=2026, **columns)
+
+
+#: Every function that takes a frame of people, on a frame of two.
+ENTRANCES = {
+    "opening": lambda f: di.prepare_opening_di_state(
+        f, rates=invented_rates(), fra_schedule=invented_fra
+    ),
+    "awards": lambda f: di.apply_di_entitlement(
+        f,
+        keyed_context([1, 2], year=2026),
+        np.random.default_rng(0),
+        rates=invented_rates(),
+        fra_schedule=invented_fra,
+    ),
+    "deaths": lambda f: di.apply_di_aware_mortality(
+        f,
+        keyed_context([1, 2], year=2027),
+        np.random.default_rng(0),
+        population_model=flat_mortality(0.0),
+        rates=invented_rates(),
+        weight_column=None,
+    ),
+    "stock": lambda f: di.di_stock_flow([f], death_log=None),
+    "ids": edm.excluded_disability_ids,
+    "ids of a kind": lambda f: edm.excluded_disability_ids(
+        f, entry_kinds=(ENTRY_KIND_BIRTH,)
+    ),
+    "claims": lambda f: edm.EntrantClaimingAdapter(lambda x, *_: x)(
+        f, keyed_context([1, 2], year=2026), np.random.default_rng(0)
+    ),
+}
+
+
+@pytest.mark.parametrize("entrance", ENTRANCES)
+@pytest.mark.parametrize("bad", BAD_IDS, ids=repr)
+def test_an_id_is_a_whole_number(entrance, bad):
+    with pytest.raises(edm.EntrantDomainError) as caught:
+        ENTRANCES[entrance](with_ids(two_people(), [7031, bad]))
+    assert caught.value.code == "PERSON_ID_INVALID"
+    assert ": 1 person_id value(s)" in str(caught.value)
+    assert "7031" not in str(caught.value)
+
+
+@pytest.mark.parametrize("entrance", ENTRANCES)
+def test_nobody_stands_twice(entrance):
+    with pytest.raises(edm.EntrantDomainError) as caught:
+        ENTRANCES[entrance](with_ids(two_people(), [7031, 7031]))
+    assert caught.value.code == "PERSON_ID_TWICE"
+    assert "7031" not in str(caught.value)
+
+
+@pytest.mark.parametrize("dtype", ["int32", "Int64", "uint64", object])
+def test_whole_ids_of_every_kind_are_taken(dtype):
+    for entrance in ENTRANCES.values():
+        frame = two_people()
+        entrance(frame.assign(person_id=frame["person_id"].astype(dtype)))
+
+
+@pytest.mark.parametrize("column", ["birth_year", "birth_month", "year"])
+@pytest.mark.parametrize(
+    "bad", [0.5, True, "3", np.timedelta64(3), np.inf, None], ids=repr
+)
+@pytest.mark.parametrize("entrance", ["opening", "awards", "deaths"])
+def test_a_date_is_no_fraction_text_or_boolean(entrance, column, bad):
+    frame = two_people(birth_month=3).drop(columns="age")
+    good = int(frame[column].iloc[0])
+    if entrance == "deaths" and column == "birth_month":
+        return  # deaths don't ask for the month
+    value = good + bad if bad == 0.5 else bad
+    frame[column] = pd.Series([good, value], dtype=object)
+    with pytest.raises(ValueError, match=column):
+        ENTRANCES[entrance](frame)
+
+
+def test_an_award_or_conversion_year_is_no_fraction():
+    for column in ("di_award_year", "di_conversion_year", "di_recovery_year"):
+        for bad in (2020.5, True, "2020"):
+            frame = two_people()
+            frame[column] = pd.Series([bad, None], dtype=object)
+            for entrance in ("opening", "awards"):
+                with pytest.raises(ValueError, match=column):
+                    ENTRANCES[entrance](frame)
+
+
+def test_the_retirement_age_is_whole_months():
+    for bad in (799.5, "800", np.nan, True):
+        with pytest.raises(ValueError, match="FRA"):
+            di.fra_attainment_year(np.array([1960]), lambda year, b=bad: b)
+    with pytest.raises(ValueError, match="birth_month"):
+        di.fra_attainment_year(
+            np.array([1960]), invented_fra, birth_month=np.array([6.5])
+        )
+    hidden = np.ma.array([1960, 1961], mask=[False, True])
+    with pytest.raises(ValueError, match="birth_year"):
+        di.fra_attainment_year(hidden, invented_fra)
+
+
+def test_a_text_is_no_disability_beside_a_newborn():
+    frame = two_people()
+    frame["di_entitled"] = pd.Series(["False", None], dtype=object)
+    frame["synthetic_entry"] = [False, True]
+    frame[ENTRY_KIND_COLUMN] = [None, ENTRY_KIND_BIRTH]
+    for entrance in ("awards", "deaths"):
+        with pytest.raises(ValueError, match="di_entitled"):
+            ENTRANCES[entrance](frame)
+    frame["di_entitled"] = pd.Series([False, None], dtype=object)
+    frame["synthetic_entry"] = pd.Series([False, "False"], dtype=object)
+    for entrance in ("awards", "deaths"):
+        with pytest.raises(ValueError, match="synthetic_entry"):
+            ENTRANCES[entrance](frame)
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -1.0, "1", True, None])
+def test_a_weight_is_a_finite_number(bad):
+    weight = pd.Series([1.0, bad], dtype=object)
+    frame = two_people(kind=ENTRY_KIND_IMMIGRANT).assign(weight=weight)
+    calls = [
+        lambda: step(frame, 2026, log={}),
+        lambda: di.di_stock_flow(
+            [frame, frame.assign(year=2027)],
+            weight_column="weight",
+            death_log=None,
+        ),
+        lambda: di.di_prevalence(
+            frame, age_groups=[("all", 0, None)], weight_column="weight"
+        ),
+        lambda: deaths_by_weight(frame),
+    ]
+    for call in calls:
+        with pytest.raises(ValueError, match="weight"):
+            call()
+
+
+def deaths_by_weight(frame):
+    return di.apply_di_aware_mortality(
+        frame,
+        keyed_context([1, 2], year=2027),
+        np.random.default_rng(0),
+        population_model=flat_mortality(0.0),
+        rates=invented_rates(),
+        weight_column="weight",
+    )
+
+
+def test_the_log_asks_for_weights_in_its_own_name():
+    frame = two_people(kind=ENTRY_KIND_IMMIGRANT).drop(columns="weight")
+    with pytest.raises(ValueError, match="outside_log is missing .*weight"):
+        step(frame, 2026, log={})
+
+
+@pytest.mark.parametrize(
+    "chances",
+    [
+        np.ma.array([0.1, 0.9], mask=[False, True]),
+        [True, False],
+        ["0.1", "0.2"],
+        pd.array([0.1, None], dtype="Float64"),
+        [np.nan, 0.1],
+    ],
+    ids=["mask", "boolean", "text", "missing", "nan"],
+)
+def test_a_chance_of_death_is_a_number_that_is_there(chances):
+    with pytest.raises(ValueError, match="population mortality"):
+        di.apply_di_aware_mortality(
+            two_people(),
+            keyed_context([1, 2], year=2027),
+            np.random.default_rng(0),
+            population_model=lambda frame, context: chances,
+            rates=invented_rates(spec=EXPLICIT),
+        )
+
+
+def test_prevalence_reads_no_unknown_sex_age_or_state():
+    groups = [("20-61", 20, 61), ("62+", 62, None)]
+    frame = people(
+        [1, 2, 3],
+        [1965, 1964, 1964],
+        year=2026,
+        di_entitled=True,
+        weight=[1.0, 3.0, 0.0],
+    )
+    table = di.di_prevalence(frame, age_groups=groups, weight_column="weight")
+    women = table[table["sex"] == "female"]
+    assert women["count"].tolist() == [1, 2]
+    assert women["share_of_sex_stock"].tolist() == [0.25, 0.75]
+    for column, bad in (
+        ("sex", "Female"),
+        ("age", 61.5),
+        ("di_entitled", np.nan),
+    ):
+        spoiled = frame.assign(
+            **{column: frame[column].astype(object)}
+        ).reset_index(drop=True)
+        spoiled.loc[0, column] = bad
+        with pytest.raises(ValueError, match=column):
+            di.di_prevalence(spoiled, age_groups=groups)
+
+
+# --- the stock table's years and people --------------------------------------
+
+
+def test_the_stock_table_takes_consecutive_years():
+    before, after = leaver()
+    with pytest.raises(ValueError, match="consecutive"):
+        di.di_stock_flow([before, after.assign(year=2027)], death_log=None)
+    with pytest.raises(ValueError, match="consecutive"):
+        di.di_stock_flow([after, before], death_log=None)
+    mixed_years = before.assign(year=[2025, 2026])
+    with pytest.raises(ValueError, match="one year"):
+        di.di_stock_flow([mixed_years, after], death_log=None)
+
+
+def test_years_without_anybody_keep_counting():
+    before, after = leaver()
+    nobody = after.iloc[:0]
+    flows = di.di_stock_flow([before, nobody, nobody], death_log=None)
+    assert flows["year"].tolist() == [2026, 2027]
+    assert flows["deaths"].tolist() == [1, 0]
+    with pytest.raises(ValueError, match="which year"):
+        di.di_stock_flow([nobody, nobody], death_log=None)
+    assert di.di_stock_flow([], death_log=None).empty
+
+
+def test_a_missing_disability_state_is_no_disability():
+    before, after = leaver()
+    unsure = before.assign(di_entitled=pd.Series([True, np.nan], dtype=object))
+    with pytest.raises(ValueError, match="di_entitled"):
+        di.di_stock_flow([unsure, after], death_log=None)
+    unsure = after.assign(di_entitled=pd.Series([np.nan], index=after.index))
+    with pytest.raises(ValueError, match="di_entitled"):
+        di.di_stock_flow([before, unsure], death_log=None)
+
+
+@pytest.mark.parametrize("bad", [["1"], [1.0], [True], [None], "1"], ids=repr)
+def test_an_emigrant_who_matches_nobody_by_kind_is_refused(bad):
+    # "1" would match nobody, and person 1 would count as a death.
+    with pytest.raises(ValueError, match="emigrants"):
+        di.di_stock_flow(leaver(), death_log=None, emigrants={2026: bad})
+
+
+def test_the_years_of_emigrants_are_numbers():
+    with pytest.raises(ValueError, match="years of emigrants"):
+        di.di_stock_flow(leaver(), death_log=None, emigrants={"2026": [1]})
+    once = {2026: iter([1])}
+    flows = di.di_stock_flow(leaver(), death_log=None, emigrants=once)
+    assert flows["emigrations"].tolist() == [1]
+
+
+# --- the adapter and the inventory -------------------------------------------
+
+
+def beside_a_newcomer():
+    frame = pd.concat(
+        [
+            people([3], 1960, year=2026),
+            people([1], 1961, year=2026),
+            people([2], 1960, year=2026, kind=ENTRY_KIND_IMMIGRANT),
+        ],
+        ignore_index=True,
+    )
+    return frame.assign(asked=pd.array([True, False, pd.NA], "boolean"))
+
+
+def adapt(step, frame):
+    return edm.EntrantClaimingAdapter(step)(
+        frame, keyed_context([1, 2, 3], year=2026), np.random.default_rng(0)
+    )
+
+
+def test_a_step_that_sorts_its_rows_writes_no_other_column():
+    for back in (
+        lambda f, *_: f,
+        lambda f, *_: f.sort_values("person_id"),
+        lambda f, *_: f.sort_values("person_id").reset_index(drop=True),
+    ):
+        out = adapt(back, beside_a_newcomer())
+        assert out["person_id"].tolist() == [1, 2, 3]
+        assert out["asked"].isna().tolist() == [False, True, False]
+
+
+def test_a_step_that_loses_or_changes_somebody_is_refused():
+    frame = beside_a_newcomer()
+    for wrong in (
+        lambda f, *_: f.iloc[1:],
+        lambda f, *_: f.assign(person_id=[8, 9]),
+    ):
+        with pytest.raises(ValueError, match="other people"):
+            adapt(wrong, frame)
+    with pytest.raises(edm.EntrantDomainError, match="PERSON_ID_TWICE"):
+        adapt(lambda f, *_: f.assign(person_id=3), frame)
+
+
+def test_the_adapter_leaves_the_callers_frame_alone():
+    def spoil(frame, *_):
+        frame["weight"] = 0.0
+        return frame
+
+    for frame in (beside_a_newcomer(), beside_a_newcomer().iloc[:2]):
+        kept = frame.copy(deep=True)
+        adapt(spoil, frame)
+        pd.testing.assert_frame_equal(frame, kept)
+
+
+@pytest.mark.parametrize("bad", [2026.5, "2026", True])
+def test_a_claim_year_held_out_is_a_whole_number(bad):
+    for column in ("di_conversion_year", "claim_year"):
+        frame = beside_a_newcomer()
+        frame[column] = pd.Series([None, None, bad], dtype=object)
+        with pytest.raises(ValueError, match=column):
+            adapt(lambda f, *_: f, frame)
+
+
+def test_the_inventory_counts_people_born_in_the_run_where_they_stay_out():
+    frame = newcomers().iloc[:3]
+    record = edm.exclusion_report(frame).as_dict()
+    assert record["n_entrants"] == 1
+    excluded = record["excluded_domains"]
+    assert {name: row["n_excluded"] for name, row in excluded.items()} == {
+        "fertility_risk": 1,
+        "claiming_eligibility": 2,
+        "disability_panel": 2,
+        "earnings_domain": 2,
+    }
+    claims = excluded["claiming_eligibility"]
+    assert claims["n_would_have_drawn_a_claim_age"] == 2
+    assert excluded["earnings_domain"]["n_checked_out_of_domain"] == 2
+    let_in = edm.exclusion_report(frame.assign(admitted_claiming=True))
+    assert let_in.excluded["claiming_eligibility"]["n_excluded"] == 0
+
+
+def test_the_inventory_says_what_it_cannot_count():
+    frame = newcomers().iloc[:3]
+    for seen in (
+        frame.drop(columns="age"),
+        frame.assign(age=pd.array([66, pd.NA, 66], "Int64")),
+    ):
+        excluded = edm.exclusion_report(seen).excluded
+        claims = excluded["claiming_eligibility"]
+        assert claims["n_would_have_drawn_a_claim_age"] is None
+        assert "an unknown number of entrant rows" in claims["counterfactual"]
+        assert excluded["fertility_risk"]["n_would_have_been_at_risk"] is None
+    excluded = edm.exclusion_report(frame.drop(columns="sex")).excluded
+    assert excluded["fertility_risk"]["n_would_have_been_at_risk"] is None
+
+
+def test_nobody_born_in_the_run_is_inside_the_earnings_domain():
+    frame = newcomers().iloc[:3].assign(person_id=[7031, 7032, 7033])
+    column = edm.EARNINGS_DOMAIN_COLUMN
+    frame[column] = [True, False, True]
+    with pytest.raises(ValueError, match="^1 .*fitted earnings") as caught:
+        edm.assert_entrants_out_of_earnings_domain(frame)
+    assert "7033" not in str(caught.value)
+    frame[column] = pd.Series([True, False, "False"], dtype=object)
+    with pytest.raises(ValueError, match=column):
+        edm.assert_entrants_out_of_earnings_domain(frame)
+    frame[column] = [True, False, False]
+    assert edm.assert_entrants_out_of_earnings_domain(frame) == 2
+
+
+def test_one_name_is_no_list_of_benefit_columns():
+    frame = newcomers().iloc[:3].assign(aime=100.0)
+    with pytest.raises(ValueError, match="collection"):
+        edm.suppress_entrant_benefit_outputs(frame, columns="aime")
+    out = edm.suppress_entrant_benefit_outputs(frame, columns=["aime"])
+    assert out["aime"].isna().tolist() == [False, True, False]
+
+
+def test_a_process_that_is_no_word_is_refused():
+    with pytest.raises(ValueError, match="process"):
+        edm.outside_process(newcomers(), ["disability"])
