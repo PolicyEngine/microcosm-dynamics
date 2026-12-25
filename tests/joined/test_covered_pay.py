@@ -31,7 +31,7 @@ from populace_dynamics.track_b.insured_career import (
     YearOrigin,
     career_insured_status,
 )
-from populace_dynamics.track_b.insured_status import InsuredTest, Person
+from populace_dynamics.track_b.insured_status import InsuredTest, Person, Sex
 
 SOURCE = "made up for the test"
 WAGES = PayRule("all_pay_is_covered_wages", SOURCE)
@@ -452,15 +452,18 @@ def test_notes_and_origins_of_known_years():
 
 
 def test_quarters_from_a_career():
-    result = careers(SIX, paid(ADA, 2007, 3_500.0))
+    """In 2007 a quarter of coverage took 1,000 dollars."""
+    pay = [paid(ADA, year, 0.0) for year in range(1996, 2007)]
+    result = careers(SIX, *pay, paid(ADA, 2007, 3_500.0))
     status = career_insured_status(
-        *("1", 1, Person(date(1981, 6, 2), "female")),
+        *("1", 1, Person(date(1981, 6, 2), Sex.FEMALE)),
         result.career(ADA, 2007),
         date(2007, 12, 1),
         tests=(InsuredTest.FULLY,),
     )
-    assert status.coverage.years[2007].wages == 3_500
-    assert 3_500 // 1_000 == 3
+    answer = status.outcomes[InsuredTest.FULLY].result.fully
+    assert len(answer.assigned_quarters) == 3
+    assert answer.insured is False
 
 
 def test_a_later_year():
@@ -510,7 +513,7 @@ def test_a_later_year():
     ],
 )
 def test_a_wrong_table_of_pay_years(code, change):
-    good = six(*RULES, pay=SIX_PAY[:1]).pay_years
+    good = six(WAGES, pay=SIX_PAY[:1]).pay_years
     wrong = good.assign(**change)
     if None in change.values():
         wrong = wrong.astype({c: good.dtypes[c] for c in change})
@@ -834,7 +837,9 @@ def test_a_wrong_record(code, change):
 def test_somebody_else_in_the_records():
     pay = pay_of(*whole_past(1, 1962, {}))
     records = table("records", [record(2, 2024, 21_800)])
-    refused("PERSON_NOT_LISTED", fit_careers, pay, records, SIX[:1], FLAT_LAW)
+    refused(
+        "PERSON_NOT_LISTED", fit_careers, pay, records, BORN_1962, FLAT_LAW
+    )
 
 
 def test_a_law_without_an_index():
