@@ -124,6 +124,7 @@ def simulate(
         GateRunRequest(horizon),
         scheduled_entries=entrants,
         emigration_hazard=hazard,
+        reserved_real_ids=(),
         **more,
     )
 
