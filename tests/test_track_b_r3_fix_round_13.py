@@ -601,9 +601,10 @@ def test_huge_exact_ret_money_and_recomputation_caps_do_not_overflow():
     history = dict.fromkeys(range(1951, 2021), 0)
     huge_history = history | {2020: amount}
     capped_history = history | {2020: 1000000}
+    params = replace(PARAMS, wage_base={1951: 1_000_000, 2020: 1_000_000})
     assert c.earnings_aime(
-        huge_history, basis(), 2020, PARAMS
-    ) == c.earnings_aime(capped_history, basis(), 2020, PARAMS)
+        huge_history, basis(), 2020, params
+    ) == c.earnings_aime(capped_history, basis(), 2020, params)
     huge_nawi = replace(PARAMS, nawi={1977: amount, 2018: amount})
     assert c.eligibility_bend_points(2020, huge_nawi) == (180, 1085)
 
