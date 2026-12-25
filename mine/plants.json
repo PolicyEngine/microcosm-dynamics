@@ -1,0 +1,20 @@
+[
+ {
+  "name": "only cluster is compared, not the pair",
+  "file": "src/populace_dynamics/estimates/group_breakdown.py",
+  "run": [
+   "tests/group_breakdowns/test_respondents.py"
+  ],
+  "edits": [
+   [
+    "    places = normalized[[SOURCE_PERSON, \"stratum\", \"cluster\"]]\n",
+    "    places = normalized[[SOURCE_PERSON, \"cluster\"]]\n"
+   ]
+  ],
+  "expect": [
+   "test_copies_in_another_sampling_cluster_are_refused[stratum-share]",
+   "test_copies_in_another_sampling_cluster_are_refused[stratum-poverty]",
+   "test_copies_in_another_sampling_cluster_are_refused[stratum-benefit]"
+  ]
+ }
+]

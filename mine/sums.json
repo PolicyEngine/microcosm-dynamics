@@ -1,0 +1,12 @@
+{
+ "src/populace_dynamics/estimates/group_breakdown.py": {
+  "main": "8b1821c264be68a00e8f867fb09790ecf52dd6658a129343f4f93171ec939f72",
+  "draft": "008d9330c50030c9a643ba42d1a12664c926a22cae86447fcbca5eb3d58964b9",
+  "new": "df24c2dbe231233d5372c223cc29042123b4571173ca15eb818bfa7b8ed6d6e8"
+ },
+ "src/populace_dynamics/estimates/cola_age_profile.py": {
+  "main": "fd07e43f02778e7ac9682c3fed4ae61aca936dfcdb37ffdf1863a37db814278b",
+  "draft": "d88e131f8182d2b1e1f000a4d288eebe343ed562582460dda88663de3e2f0b66",
+  "new": "d88e131f8182d2b1e1f000a4d288eebe343ed562582460dda88663de3e2f0b66"
+ }
+}
