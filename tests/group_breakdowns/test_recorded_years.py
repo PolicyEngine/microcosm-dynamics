@@ -244,7 +244,7 @@ def test_four_fifths_of_the_years_are_just_enough(years, reason):
     assert math.isnan(out.at[1, "own"]) is (reason is not None)
 
 
-# A spouse's years outside their career -----------------------------------------
+# A spouse's years outside their career ---------------------------------------
 
 
 def _younger_wife(**hers):
@@ -359,7 +359,7 @@ def test_the_word_has_no_default():
         )
 
 
-# Refusals ---------------------------------------------------------------------
+# Refusals --------------------------------------------------------------------
 
 
 def _refused(code, function, *args, **kwargs):
@@ -403,7 +403,7 @@ def test_refusals_by_name_and_without_an_id():
     _refused("COVERAGE_RULE_MISSING", average, other, persons, marriages, FLAT)
 
 
-# Fifths -----------------------------------------------------------------------
+# Fifths ----------------------------------------------------------------------
 
 
 def _population(seed, n=60, gap=0.1):
