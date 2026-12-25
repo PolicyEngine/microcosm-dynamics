@@ -13,8 +13,8 @@ half the share at it, so equal amounts have one rank. Only units with a
 known amount count in these shares. Zeros are the exception: a draw of
 each unit's own puts them in an order that holds for the whole
 projection. The amount for a rank is the smallest one whose share of
-weight at or below it reaches the rank. Nothing is interpolated or
-rounded.
+weight at or below it reaches the rank; a difference below 1e-12 is
+rounding. No amount is interpolated or rounded.
 
 What the caller passes, by ``docs/plans/microcosm-start.md`` section 2.3:
 
@@ -22,16 +22,23 @@ What the caller passes, by ``docs/plans/microcosm-start.md`` section 2.3:
   amounts like earnings, prices for pensions with cost-of-living
   increases, and PolicyEngine-US's uprating for the rest.
 * **Groups.** Households by the head's sex, five-year age band, and
-  couple or single. Adults by sex and five-year age band.
+  couple or single. Adults by sex and five-year age band. Couple or
+  single must mean the same in both years. If a couple that lives
+  together counts at the start and only a married one later, a home
+  changes its group without a cause.
 * **Household amounts from the starting wealth tables:** the parts of the
   total ``net_worth`` (``liquid_assets``, ``ira_annuity``,
   ``other_property``, ``home_equity`` and ``debts``), made null where
   ``wealth_state`` is ``does_not_add_up``; and ``accounts_known``, null
   where ``accounts_unknown`` isn't 0.
 * **Adults' amounts:** ``pension_income``, in dollars of the year before
-  the survey wave, only for adults whose ``present`` is ``yes``.
+  the survey wave, which the caller brings. The starting wealth tables
+  only say whether there was any: ``has_pension_income`` ``no`` is 0, and
+  ``yes`` without dollars or any other word is null. Only adults whose
+  ``present`` is ``yes`` have one.
 * **Age, sex, weights and draws**, which those tables lack. A draw is
-  uniform, keyed by the unit's id, and fixed for the projection.
+  uniform, keyed by the unit's id and the amount's name, and fixed for
+  the projection.
 
 The caller counts the units it leaves out, for a weight of 0 or an
 unknown ``present``.
@@ -78,6 +85,8 @@ AMOUNT_STATES = (
 TOTAL_STATES = ("aged", "part_missing")
 #: The count of an amount's units at the start without a later row.
 GONE = "gone"
+#: A rank this close to a share of the weight equals it.
+_TIE = 1e-12
 
 
 class RankAgeingError(ValueError):
@@ -215,11 +224,18 @@ def age_amounts(
     ``later`` has a row for each unit in ``year``: the key columns,
     ``group``, ``weight``, and ``changed``, true from the year in which a
     marriage, a divorce or a death changed the household. For an adult's
-    own amounts ``changed`` is false.
+    own amounts ``changed`` is false. An id that is text in one year and a
+    number in the other would match no unit, so it is refused.
     """
     factors = {amount.name: _factor(amount, year) for amount in ranks.amounts}
     key = [*ranks.key]
     later = _checked_units(later, ranks.key, ["changed"], "later")
+    for name in key:
+        old, new = _kind(ranks.ranks[name]), _kind(later[name])
+        if old and new and old != new:
+            raise RankAgeingError(
+                "KEY_INVALID", f"{name} is {old} at the start and {new} later"
+            )
     changed = later["changed"].to_numpy(dtype=object)
     if not all(isinstance(flag, bool | np.bool_) for flag in changed):
         raise RankAgeingError("CHANGED_INVALID", "changed isn't a Boolean")
@@ -258,7 +274,9 @@ def age_amounts(
         for group, at in _rows_by_group(now, state == "aged"):
             cell = cells[group]
             # The first share that isn't below the rank.
-            reached = np.searchsorted(cell["share_at_or_below"], rank[at])
+            reached = np.searchsorted(
+                cell["share_at_or_below"], rank[at] - _TIE
+            )
             value[at] = cell["value"].to_numpy()[reached] * factor
         aged[name], aged[f"{name}_state"] = value, state
 
@@ -300,7 +318,7 @@ def _rank_group(
         for step in steps:
             here = weight[step].tolist()
             middle = math.fsum([*below, *(w / 2 for w in here)]) / total
-            if middle <= math.fsum(below) / total:
+            if middle <= math.fsum(below) / total + _TIE:
                 raise RankAgeingError(
                     "WEIGHT_INVALID", "a weight is lost in its group's sum"
                 )
@@ -364,6 +382,13 @@ def _numbers(column: pd.Series, code: str) -> np.ndarray:
     return numbers
 
 
+def _kind(keys: pd.Series) -> str:
+    """What a checked column of ids holds, empty if it has no row."""
+    if keys.empty:
+        return ""
+    return "text" if isinstance(keys.iloc[0], str) else "a number"
+
+
 def _checked_units(
     frame: pd.DataFrame, key: tuple[str, ...], columns: list[str], where: str
 ) -> pd.DataFrame:
@@ -379,6 +404,11 @@ def _checked_units(
         raise RankAgeingError(
             "KEY_INVALID", f"{where}: a key is missing or repeated"
         )
+    for name in key:
+        if len({isinstance(one, str) for one in keys[name]}) > 1:
+            raise RankAgeingError(
+                "KEY_INVALID", f"{where}: {name} mixes text and numbers"
+            )
     weight = _numbers(frame["weight"], "WEIGHT_INVALID")
     if not ((weight > 0) & (weight < np.inf)).all():
         raise RankAgeingError(

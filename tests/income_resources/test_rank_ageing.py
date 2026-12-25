@@ -306,6 +306,27 @@ def test_ranks_equal_shares_for_weights_that_floats_cannot_hold():
     assert ranks.ranks["rank"].tolist()[:10] == share[::2]
 
 
+def test_a_rank_that_misses_a_share_by_rounding_equals_it():
+    """Five units of 0.1 move to thirty others of 0.1."""
+    start = table(
+        "A" * 5 + "B" * 30, weight=0.1, wealth=[*range(1, 6), *range(1, 31)]
+    )
+    ranks = fit(start)
+    rank = ranks.ranks["rank"].tolist()[:5]
+    assert rank == pytest.approx([0.1, 0.3, 0.5, 0.7, 0.9], abs=1e-15)
+    assert rank[1] > 0.3
+    aged = age_amounts(ranks, later_of(start, "B" * 35), LATER).amounts
+    assert aged["wealth"].tolist()[:5] == [3, 9, 15, 21, 27]
+    assert aged["wealth"].tolist()[5:] == list(range(1, 31))
+
+
+def test_a_weight_too_small_to_tell_from_rounding_is_refused():
+    start = table("AAA", weight=[1, 1e-11, 1], wealth=[1, 2, 3])
+    aged = age_amounts(fit(start), later_of(start), LATER).amounts
+    assert aged["wealth"].tolist() == [1, 2, 3]
+    refused("WEIGHT_INVALID", fit, start.assign(weight=[1, 1e-12, 1]))
+
+
 def test_the_result_keeps_the_arguments_and_no_later_edit(case_1):
     index = dict(FLAT)
     kept = case_1.copy()
@@ -337,6 +358,54 @@ def test_a_key_of_two_columns_and_no_later_rows():
     none = age_amounts(ranks, later.head(0), START)
     assert len(none.amounts) == 0
     assert none.counts["units"].tolist() == [0, 0, 0, 0, 0, 0, 2]
+
+
+def test_ids_of_two_kinds_are_refused():
+    start = table("AAB", wealth=[1, 2, 3])
+    later = later_of(start)
+    words = {"id": ["1", "2", "3"]}
+    texts, text_later = start.assign(**words), later.assign(**words)
+    for units, moved, detail in (
+        (texts, later, "id is text at the start and a number later"),
+        (start, text_later, "id is a number at the start and text later"),
+    ):
+        with pytest.raises(RankAgeingError, match=detail) as caught:
+            age_amounts(fit(units), moved, LATER)
+        assert caught.value.code == "KEY_INVALID"
+        none = age_amounts(fit(units), moved.head(0), LATER)
+        assert none.counts.set_index("state")["units"]["gone"] == 3
+    whole = age_amounts(fit(start), later, LATER).amounts
+    for units, moved in (
+        (texts, text_later),
+        (start, later.assign(id=[1.0, 2.0, 3.0])),
+    ):
+        aged = age_amounts(fit(units), moved, LATER).amounts
+        assert aged["wealth"].tolist() == whole["wealth"].tolist() == [1, 2, 3]
+
+
+@pytest.mark.parametrize("ids", [["1", 2, 3], [1, 2, "3"], [1.5, "2", 3]])
+def test_an_id_column_of_two_kinds_is_refused(ids):
+    start = table("AAB", wealth=[1, 2, 3])
+    ranks, mixed = fit(start), pd.Series(ids, dtype=object)
+    refused("KEY_INVALID", fit, start.assign(id=mixed))
+    later = later_of(start).assign(id=mixed)
+    refused("KEY_INVALID", age_amounts, ranks, later, LATER)
+
+
+def test_each_column_of_a_key_has_its_own_kind():
+    start = table("AA", wealth=[1, 2], id=[1, 1], person=["7", "8"])
+    ranks = fit_ranks(
+        start,
+        key=("id", "person"),
+        amounts=(RankedAmount("wealth", "draw", START, FLAT),),
+        totals={},
+        min_known=1,
+    )
+    later = start.assign(changed=False)
+    aged = age_amounts(ranks, later, LATER).amounts
+    assert aged["wealth"].tolist() == [1, 2]
+    with pytest.raises(RankAgeingError, match="person is text at the start"):
+        age_amounts(ranks, later.assign(person=[7, 8]), LATER)
 
 
 # Drawn with a fixed seed.
@@ -375,6 +444,16 @@ def test_in_its_own_group_every_amount_comes_back(drawn):
     np.testing.assert_array_equal(aged["wealth"], start["wealth"])
     known = start["wealth"].notna()
     assert (aged["wealth_state"] == "aged").eq(known).all()
+
+
+@pytest.mark.parametrize("unit", [0.1, 1 / 3, 1e-6, 12_345.678])
+def test_the_unit_of_the_weights_changes_no_amount(drawn, unit):
+    """Shares of whole weights are ties where they equal a rank."""
+    start, later = drawn
+    whole = age_amounts(fit(start), later, LATER).amounts
+    scaled = start.assign(weight=start["weight"] * unit)
+    aged = age_amounts(fit(scaled), later, LATER).amounts
+    pd.testing.assert_frame_equal(aged, whole)
 
 
 def test_a_higher_rank_never_gives_less(drawn):
