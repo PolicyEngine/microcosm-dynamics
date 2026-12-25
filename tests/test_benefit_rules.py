@@ -69,6 +69,8 @@ def test_no_cut_without_an_earlier_claim():
 def test_an_award_in_the_year_of_fra_counts_to_fra_only():
     # Born 1959, FRA 802: the birthday month of an award year can't pass it.
     assert _disabled(744, 804, birth=1959) == _retired(744, 1959)
+    # A claim exactly at FRA leaves no cut, whatever year follows.
+    assert _disabled(802, 804, birth=1959) == 1
 
 
 def test_her_delayed_credits_end_a_small_spouse_part():
@@ -243,6 +245,14 @@ def test_months_must_be_whole(value):
     )
     if value is not None:
         _refused("MONTHS_NOT_WHOLE", _disabled, value, 800)
+
+
+@pytest.mark.parametrize("value", [None, float("nan"), "no", 1])
+def test_a_missing_yes_or_no_is_refused(value):
+    # NaN would read as a claim at FRA, None as no period of disability.
+    _refused("FLAG_INVALID", _retired, 792, 1960, at_fra=value)
+    _refused("FLAG_INVALID", _at_death, 36, 2030, disability_period=value)
+    assert _retired(792, 1960, at_fra=np.bool_(True)) == 1
 
 
 def test_numpy_months_and_amounts_give_the_same_exact_result():

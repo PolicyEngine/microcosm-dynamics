@@ -38,6 +38,8 @@ from fractions import Fraction
 from numbers import Integral
 from typing import Protocol
 
+import numpy as np
+
 from populace_dynamics.fra68_track.reform import (
     survivor_retirement_age_months,
 )
@@ -95,6 +97,13 @@ def _whole(value: object, label: str) -> int:
             "MONTHS_NOT_WHOLE", f"{label} must be a whole number, 0 or more"
         )
     return int(value)
+
+
+def _flag(value: object, label: str) -> bool:
+    """A yes or no; a missing value is neither."""
+    if not isinstance(value, bool | np.bool_):
+        raise BenefitRuleError("FLAG_INVALID", f"{label} must be a bool")
+    return bool(value)
 
 
 def _amount(value: object, label: str) -> Fraction:
@@ -166,7 +175,7 @@ def retired_factor(
             "CLAIM_BEFORE_62", "no old-age benefit starts before 62"
         )
     fra = params.fra_months(birth_year)
-    if at_fra or claim == fra:
+    if _flag(at_fra, "at_fra") or claim == fra:
         return Fraction(1)
     if claim < fra:
         return 1 - _own_reduction(fra - claim, params)
@@ -350,12 +359,13 @@ def fully_insured_at_death(
     needed, so with one a worker with enough is insured all the same and
     one with fewer is unknown.
     """
+    disabled = _flag(disability_period, "disability_period")
     needed = quarters_needed_at_death(birth_year, death_year)
     if quarters is None:
         return InsuredAnswer.UNKNOWN
     held = _whole(quarters, "quarters")
     if held >= needed:
         return InsuredAnswer.YES
-    if disability_period and held >= _FEWEST_QUARTERS:
+    if disabled and held >= _FEWEST_QUARTERS:
         return InsuredAnswer.UNKNOWN
     return InsuredAnswer.NO
