@@ -17,9 +17,9 @@ reports an earlier entry. engine/entrant_schedule.py wants the age on 31
 December before the arrival. So the age rule has to move ages to 31 December
 before the survey year, and nobody is older on that day than at a later
 interview. (national_start.py uses the same rule type for the 31 December
-after the interviews.) Whoever entered before the survey year was already born then:
-entry_ages.py limits the draw. Whoever comes out at -1 was born in the
-survey year.
+after the interviews.) Whoever entered before the survey year was already
+born then: entry_ages.py limits the draw. Whoever comes out at -1 was born
+in the survey year.
 ``infants`` lists these people, and donor_rows hands them on with that age,
 so that whoever sizes the arrivals can set their part of the total aside.
 
