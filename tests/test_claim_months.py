@@ -216,6 +216,27 @@ def test_draw_month_takes_the_first_total_above_the_word(table):
     assert m.draw_month(half, 2**63) == 747
 
 
+def test_the_order_of_the_mapping_does_not_matter():
+    half = Fraction(1, 2)
+    turned = m.ClaimMonths({747: half, 745: half}, 792, 745, "invented")
+    assert list(turned.shares) == [745, 747]
+    assert m.draw_month(turned, 0) == 745
+    assert m.draw_month(turned, 2**63) == 747
+
+
+def test_a_month_that_is_not_named_has_no_share():
+    pile = m.ClaimMonths({792: Fraction(1)}, 792, 745, "invented")
+    moved = m.at_own_fra(pile, 804)
+    assert moved.shares[804] == 1 and sum(moved.shares.values()) == 1
+    assert m.draw_month(moved, 0) == m.draw_month(moved, 2**64 - 1) == 804
+    assert m.at_own_fra(pile, 792).shares == {792: 1}
+    # Without a pile there's nothing to move.
+    early = m.ClaimMonths({750: Fraction(1)}, 792, 745, "invented")
+    moved = m.at_own_fra(early, 804)
+    assert moved.fra == 804
+    assert {n: x for n, x in moved.shares.items() if x} == {750: 1}
+
+
 def test_months_that_are_past_count_nothing(table):
     months = m.at_own_fra(quiet(table), 804)
     # Months 792 to 803 hold 5.0 and 804 to 840 hold 32.6 of the 37.6 that

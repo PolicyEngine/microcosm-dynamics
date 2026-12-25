@@ -14,8 +14,9 @@ for all others (42 U.S.C. 402(a) asks for a full month at 62).
 The table can't say how claims spread over the months of one age, or over
 the ages 67, 68 and 69, which share a column. The caller chooses both, and
 nothing here is a default. The table counts only people who claimed, so
-every result says that everybody claims by 70. Disability conversions
-aren't claims, so they are left out.
+every result says that everybody claims by 70. That's an assumption: all
+claims at 70 or later count at month 840. Disability conversions aren't
+claims, so they are left out.
 """
 
 from __future__ import annotations
@@ -47,8 +48,8 @@ __all__ = [
 
 #: On every row that ``quiet_months`` spreads.
 EVERYONE_CLAIMS_BY_70 = "EVERYONE_CLAIMS_BY_70"
-#: Nobody born from 1960 on had reached 66 by 2025, so no row shows a pile
-#: at 67.
+#: Nobody with an FRA of 67 had reached 66 by the end of 2025, so no row
+#: shows a pile at 67. They're born from 2 January 1960 on.
 PILE_AT_67_ASSUMED = "PILE_AT_67_ASSUMED"
 
 #: Even weights for the twelve months of an age, and for the eleven months
@@ -126,7 +127,10 @@ def fra_birth_year(birth_date: date) -> int:
 
 @dataclass(frozen=True)
 class ClaimMonths:
-    """The share of claims at each month of age. Shares add up to 1."""
+    """The share of claims at each month of age. Shares add up to 1.
+
+    A month that isn't named has the share zero.
+    """
 
     shares: Mapping[int, Fraction]
     fra: int
@@ -256,8 +260,9 @@ def at_own_fra(months: ClaimMonths, fra: int) -> ClaimMonths:
             "NOT_PRESENT_LAW", f"no FRA from 66 to 67 is {fra!r} months"
         )
     shares = dict(months.shares)
-    pile, shares[_QUIET_FRA] = shares[_QUIET_FRA], Fraction(0)
-    shares[fra] += pile
+    pile = shares.get(_QUIET_FRA, Fraction(0))
+    shares[_QUIET_FRA] = Fraction(0)
+    shares[fra] = shares.get(fra, Fraction(0)) + pile
     labels = months.labels + ((PILE_AT_67_ASSUMED,) if fra == 804 else ())
     return ClaimMonths(shares, fra, months.first_age, months.source, labels)
 
