@@ -22,6 +22,7 @@ woman's children may have left home, so her number is unknown.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -39,8 +40,8 @@ from populace_dynamics.open_population.acs_bridge import (
     _columns,
     _integers,
     _key,
-    _text,
     _vector,
+    _vocabulary,
     household_links,
 )
 from populace_dynamics.open_population.conventions import ConventionSource
@@ -185,14 +186,12 @@ class OwnChildren:
 
 
 def _sexes(column) -> np.ndarray:
-    values = _vector(column, InvalidOwnChildrenInput)
-    if len(values) and not (
-        values.dtype.kind == "O"
-        and _text(values)
-        and np.isin(values.astype(str), ("female", "male")).all()
-    ):
-        raise InvalidOwnChildrenInput("sex must be female or male")
-    return values == "female"
+    # Compare the original text. A fixed-width NumPy string would drop a NUL
+    # at the end, and "female\0" would pass and then count as a man.
+    return (
+        _vocabulary(column, ("female", "male"), InvalidOwnChildrenInput)
+        == "female"
+    )
 
 
 def _weights(column) -> np.ndarray:
@@ -467,7 +466,8 @@ def _checked(counts: OwnChildren) -> pd.DataFrame:
 def coverage(counts: OwnChildren) -> pd.DataFrame:
     """Women, weight and weighted children by status and age group.
 
-    ``weighted_children`` is missing for a status that gives no count.
+    ``weighted_children`` is missing for a status that gives no count. The
+    sums of weights don't depend on the order of the rows.
     """
     people = _checked(counts)
     women = people[people["status"] != "male"]
@@ -487,7 +487,13 @@ def coverage(counts: OwnChildren) -> pd.DataFrame:
     )
     table = (
         cells.groupby(["status", "age_group"])
-        .sum()
+        .agg(
+            {
+                "women": "sum",
+                "weight": math.fsum,
+                "weighted_children": math.fsum,
+            }
+        )
         .reindex(
             pd.MultiIndex.from_product(
                 [_WOMENS_STATUSES, _AGE_GROUPS],
@@ -519,8 +525,9 @@ def own_children_seed(
     """Give the counts to the roster's people, for live fertility.
 
     ``person_ids`` ties ``household`` and ``person_number`` to a
-    ``person_id``. People without an ID or a count are left out, so live
-    fertility stops for a woman whose count is unknown.
+    ``person_id``, in any order. People without an ID or a count are left
+    out, so live fertility stops for a woman whose count is unknown. Store
+    IDs with missing values as pandas' nullable ``Int64``.
     """
     people = _checked(counts)
     _columns(

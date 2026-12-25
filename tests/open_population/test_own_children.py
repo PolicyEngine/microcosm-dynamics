@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError, replace
+from fractions import Fraction
 from functools import cache
 from types import SimpleNamespace
 
@@ -260,6 +261,18 @@ def test_who_can_still_be_a_mother():
     assert known(count(couple)) == {"Z2": 0}
 
 
+@pytest.mark.parametrize("rule", [PARENT_ONLY, OF_THE_COUPLE])
+@pytest.mark.parametrize("roles", ["RS", "SR"])
+def test_a_woman_over_49_can_be_a_childs_mother(rule, roles):
+    """Two wives of 53 and 38 with a child of 10, either one listed first."""
+    older, younger = roles
+    home = f"Z1 {older} F53 1 Z2 {younger} F38 1 Z3 C F10 1"
+    counts = count(home, rule, married="Z")
+    assert named(counts, "past_birth_ages") == {"Z1"}
+    assert named(counts, "two_possible_mothers") == {"Z2"}
+    assert known(counts) == {"Z3": 0}
+
+
 def test_a_gap_of_exactly_15_leaves_another_woman_open():
     assert named(count("Z1 R M40 1 Z2 O F24 1 Z3 C F9 1"), "possible_child")
     assert known(count("Z1 R M40 1 Z2 O F23 1 Z3 C F9 1"))["Z2"] == 0
@@ -324,6 +337,27 @@ def test_coverage_has_every_cell_and_never_reads_an_unknown_as_zero():
     assert cell.loc[("counted", "25_29")].tolist() == [0, 0, 0]
     assert cell.loc[("past_birth_ages", "50_and_over"), "women"] == 1
     assert cell.loc[("not_yet_born", "unborn"), "weight"] == 17
+
+
+def test_sums_of_weights_do_not_depend_on_the_order_of_rows():
+    """A running sum loses the small weights beside the large one."""
+    weights = [1e16, 1.0, 1.0, 1.0, 0.1, 0.2, 0.3]
+    persons, ages = people_of(
+        " ".join(
+            f"{home}1 R F30 {weight!r} {home}2 C M5 1"
+            for home, weight in zip("ABCDEFG", weights, strict=True)
+        )
+    )
+    exact = float(sum(map(Fraction, weights)))
+    rng = np.random.default_rng(20261225)
+    for _ in range(50):
+        order = rng.permutation(len(persons))
+        table = coverage(
+            count_own_children(persons.iloc[order], ages[order], PARENT_ONLY)
+        ).set_index(["status", "age_group"])
+        row = table.loc[("counted", "30_34")]
+        assert row["weight"] == exact
+        assert row["weighted_children"] == exact
 
 
 def test_gaps_name_their_direction():
@@ -418,6 +452,35 @@ def test_seed_lets_live_fertility_draw_the_next_birth():
     assert orders == {"A1": 3, **second, "G1": 1, "J2": 1, "K2": 1}
 
 
+@pytest.mark.parametrize("step", [-1, 5])
+def test_a_count_belongs_to_the_person_and_not_to_the_place(step):
+    """The table of IDs names the people in another order than the survey."""
+    text = "Z1 R F40 1 Z2 C F9 1 Z3 C F8 1 Z4 C F7 1 Y1 R F30 1 Y2 C F3 1"
+    persons, ages = people_of(text + " X1 R F20 1")
+    table = persons[["household", "person_number"]].assign(
+        person_id=[70, 10, 60, 20, 50, 30, 40]
+    )
+    order = [place * step % 7 for place in range(7)]
+    assert order != list(range(7))
+    counts = count_own_children(persons, ages, PARENT_ONLY)
+    seed = own_children_seed(counts, table.iloc[order])
+    girls = dict.fromkeys((10, 60, 20, 30), 0)
+    assert dict(seed.parity) == {70: 3, 50: 1, 40: 0, **girls}
+
+
+def test_ids_with_missing_values_are_stored_as_nullable_integers():
+    persons, ages = people_of("Z1 R F40 1 Z2 C F9 1")
+    counts = count_own_children(persons, ages, PARENT_ONLY)
+    table = persons[["household", "person_number"]]
+    ids = pd.Series([2**53 + 1, None], dtype="Int64")
+    seed = own_children_seed(counts, table.assign(person_id=ids))
+    assert dict(seed.parity) == {2**53 + 1: 1}
+    # As floats, this ID would already be another person's.
+    with pytest.raises(InvalidOwnChildrenInput):
+        own_children_seed(counts, table.assign(person_id=[7.0, np.nan]))
+    assert "nullable ``Int64``" in own_children_seed.__doc__
+
+
 def test_live_fertility_stops_for_women_above_the_rule_s_age():
     rule = replace(OF_THE_COUPLE, counts_to=40)
     unknown = ["C2", "D2", "E1", "E2", "F1", "B2", "C1", "J3"]
@@ -489,7 +552,13 @@ def test_every_column_is_needed(column):
 @pytest.mark.parametrize(
     "column, value",
     [
-        *(("sex", value) for value in ("Female", "unknown", None, 2)),
+        *(
+            ("sex", value)
+            for value in (
+                *("Female", "unknown", None, 2, "", " male"),
+                *("female\x00", "male\x00", "female\x00male"),
+            )
+        ),
         *(
             ("person_weight", value)
             for value in (-1.0, np.nan, np.inf, "9", None, True)
