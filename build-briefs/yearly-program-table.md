@@ -71,3 +71,5 @@ It claims no national total.
 This replaces what the sections above say about the same thing. Each rule gets a test of its own, written first.
 
 Somebody of weight 0 counts as a row and changes no amount. `tax_oasi` and `tax_di` are the tax on the benefits in this table, paid in full.
+
+**Added on 25 December: `Payment` gets its own `weight`,** an `int` or `Fraction` of 0 or more, without a default. Members of one family can carry different weights: a wife who came with a marriage after 2024 keeps hers. An amount is a payment's weight times its cents. The weight of a family's month goes on counting months and refusals. Test: a worker of weight 100 with $1,000.00 and a wife of weight 80 with $500.00 in one month make $140,000.00, not $150,000.00.

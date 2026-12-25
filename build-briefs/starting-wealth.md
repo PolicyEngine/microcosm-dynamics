@@ -70,3 +70,9 @@ Existing files stay as they are. The owner, not the builder, adds the module to 
 It doesn't age wealth, price an annuity or validate the survey.
 
 **How to work.** Branch from `master`. Python 3.14, NumPy, pandas, pytest; no new dependency. Run your new tests and the test files of the modules that you call, not the whole suite. Format with Black at 79 characters and Ruff. Use invented data only: no survey file, no download, no result of the project's own comparisons, and don't open `runs/`, `gates.yaml`, `docs/analysis/`, `docs/parity-ledger.md` or `paper/`. If the law, a table or this brief leaves two readings, take none: raise a named refusal, and list the question in the pull request. Open a draft pull request with a plain title of at most ten words, and a description of at most 250 words: what it does, what it refuses, how it was tested with the numbers, what stays open, and which AI model wrote it. It needs an independent review before it merges, so leave it a draft and stop when its tests pass.
+
+## Added on 25 December, after all pieces were read together
+
+This replaces what the sections above say about the same thing.
+
+The text column `pension_income` becomes `has_pension_income`, with the same three words. Another table of the model has a column `pension_income` in dollars, and one name mustn't mean both. Change it everywhere in the module, its tests and the description.
