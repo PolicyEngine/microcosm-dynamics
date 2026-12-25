@@ -122,7 +122,7 @@ One versioned table, one row per person, role and income year from 1968, with:
 | `oasdi_taxable_se_person` | Self-employment base remaining after wages consume the person-year maximum. |
 | `oasdi_person_taxable_payroll` | Sum of the two preceding fields: the revenue tax-base view. |
 | `benefit_only_deemed_credits` | Literal zero, as in v1. No military or other deemed credit is invented without a separate source and legal registry. |
-| `benefit_creditable_earnings` | Creditable wage plus self-employment amount under the same combined maximum. It equals `oasdi_person_taxable_payroll` while deemed credits are zero, but stays a separate typed view. |
+| `benefit_creditable_earnings` | Creditable wage plus self-employment amount under the same combined maximum. It equals `oasdi_person_taxable_payroll` while deemed credits are zero, except where the acts part, as in 1994: a year's pay under $1,000 from one employer for domestic work could earn credit, and no tax was due on it (Public Law 103-387, section 2(a)(4)). It stays a separate typed view. |
 | `covered_wage_worker_probability_analytic` | Probability of positive covered employee wages in the registered annual worker universe. |
 | `b2_wage_worker_membership_probability_analytic` | Probability of meeting Table 4.B2's `c11` worker-membership rule. It equals the preceding field only if source bytes prove that equivalence. Available only as above. |
 | `positive_covered_se_worker_probability_analytic` | Probability of a positive covered self-employment base in the registered annual worker universe. |

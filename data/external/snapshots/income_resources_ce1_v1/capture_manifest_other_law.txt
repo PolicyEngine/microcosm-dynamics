@@ -1,0 +1,34 @@
+# The acts and rules on domestic work, visa classes, the Northern Marianas, railroads, fishing crews and religious sects: UTC capture time SHA-256 byte-size file
+# Source URLs and provenance: sources_other_law.json.
+# URL https://www.govinfo.gov/content/pkg/STATUTE-108/pdf/STATUTE-108-Pg4071.pdf
+2026-12-24T23:26:33Z 5eb457ab2ccb55b0cf7dd0463204b7e614161d9bc0fbb0e8202675c527d4e594 4803 govinfo_statute108_pl103_387_section_2a.txt
+# URL https://www.govinfo.gov/content/pkg/STATUTE-100/pdf/STATUTE-100-Pg2085.pdf
+2026-12-24T23:29:58Z 342ce217d11e00e66c3543f731a7564399f9e7704d2d8b48a4f8ba71c850c8e7 5008 govinfo_statute100_pl99_514_sections_1881_1882ab.txt
+# URL https://www.govinfo.gov/content/pkg/STATUTE-100/pdf/STATUTE-100-Pg82.pdf
+2026-12-24T23:28:42Z 7e723e69c26697c49750336f2a11d02abe076b8290d28ca992a026ecfc1010f6 636 govinfo_statute100_pl99_272_section_13303c.txt
+# URL https://www.govinfo.gov/content/pkg/STATUTE-97/pdf/STATUTE-97-Pg1459.pdf
+2026-12-25T04:51:08Z 6ac6bd083ceb63bd9e4c3037297486c91bcf27188f944aac893b3603f2e7407b 501 govinfo_statute97_pl98_213_section_9.txt
+# URL https://www.govinfo.gov/content/pkg/USCODE-2024-title48/html/USCODE-2024-title48-chap17-subchapI-sec1801.htm
+2026-12-25T04:51:06Z 232dcbb227084be57a21f9fa6270514a7979759f0a75c9a3638ceb102ee791d8 1672 uscode_2024_48_1801_covenant_606_proclamation_5564.txt
+# URL https://www.govinfo.gov/content/pkg/USCODE-2024-title8/html/USCODE-2024-title8-chap12-subchapI-sec1101.htm
+2026-12-24T22:56:07Z 59b55a8fdaa6d182a45c9e97e3a13b5c8be0f22bdb98604facfeeef9be11ee21 7162 uscode_2024_8_1101_student_and_exchange_classes.txt
+# URL https://www.govinfo.gov/content/pkg/CFR-2024-title8-vol1/xml/CFR-2024-title8-vol1-sec214-2.xml
+2026-12-25T04:51:17Z 17d027e4587d48c1be8687c3f0ae095096e4c9bf2d6a5ba6adc116284f06707b 1585 govinfo_cfr2024_8_214_2_border_commuter_students.txt
+# URL https://www.govinfo.gov/content/pkg/USCODE-2024-title26/html/USCODE-2024-title26-subtitleC-chap22-subchapD-sec3231.htm
+2026-12-24T22:55:29Z 19fda8cf823e43c576bdaba0b1f661f6b949679a8b07178811237d96b0fd0d4c 7128 uscode_2024_26_3231_a_d.txt
+# URL https://www.govinfo.gov/content/pkg/USCODE-2024-title42/html/USCODE-2024-title42-chap7-subchapII-sec402.htm
+2026-12-24T23:24:41Z d4f01839c7fa6c3930be9328c7b2704ecbc729c67bd2374df3ae04c5e08454d7 3235 uscode_2024_42_402_v.txt
+# URL https://www.govinfo.gov/content/pkg/USCODE-2024-title26/html/USCODE-2024-title26-subtitleC-chap21-subchapB-sec3111.htm
+2026-12-25T04:51:04Z dca829ffd2908335726de64792ef72a9a5baee6e91ee30197a4bff1d7ca8edd1 903 uscode_2024_26_3111_note_pl100_647_section_8016b.txt
+# URL https://www.govinfo.gov/content/pkg/USCODE-2024-title26/html/USCODE-2024-title26-subtitleA-chap1-subchapF-partI-sec501.htm
+2026-12-24T22:55:43Z 5f55f09af30f0485f31bad806b04b237c6a1b35a8b98a01351079f1d0ce459c6 238 uscode_2024_26_501_a.txt
+# URL https://www.govinfo.gov/content/pkg/USCODE-2024-title5/html/USCODE-2024-title5-partIII-subpartD-chap53-subchapV-sec5351.htm
+2026-12-24T22:56:04Z 414f45caa64473575b1b569b6bc2c65bcaf4dbafc2a07f2d89645e23ef69545a 4988 uscode_2024_5_5351.html
+# URL https://www.govinfo.gov/content/pkg/USCODE-2024-title26/html/USCODE-2024-title26-subtitleC-chap21-subchapC-sec3127.htm
+2026-12-25T04:51:02Z 939630e3e77dc6d690f23f9c267c0d4439790f310e42826973d0033493bae842 10069 uscode_2024_26_3127.html
+# URL https://www.govinfo.gov/content/pkg/CFR-2024-title20-vol2/xml/CFR-2024-title20-vol2-sec404-1022.xml
+2026-12-25T04:51:12Z c8448b57546587d36f66056fd445031015643b2c764718e1a66374ace9b9cdf6 4201 govinfo_cfr2024_20_404_1022.xml
+# URL https://www.govinfo.gov/content/pkg/CFR-2024-title20-vol2/xml/CFR-2024-title20-vol2-sec404-1036.xml
+2026-12-25T04:51:14Z 7796e396a3b14ba2f790fdb57848f614059783e58cd66e3719fe7fe6b3a79005 3947 govinfo_cfr2024_20_404_1036.xml
+# URL https://www.govinfo.gov/content/pkg/CFR-2024-title20-vol2/xml/CFR-2024-title20-vol2-sec404-1096.xml
+2026-12-25T04:51:10Z a817c780dcaa12dfb8b73a516ab48c4e460a7b7e3cec73e8bc0a1ff71632780c 7704 govinfo_cfr2024_20_404_1096.xml
