@@ -361,6 +361,20 @@ def test_an_award_after_november_2024_is_moved():
     assert record["eligibility_dimes"] == 15000
 
 
+def test_who_is_counted_at_the_edges_of_two_rules():
+    # 62 by December 2024 or not, and a first month of November or December.
+    found = opened(
+        disabled((1962, 12, 2), (2024, 11), 1500.0),
+        disabled((1963, 1, 2), (2024, 12), 1500.0),
+        retired((1962, 10, 15), 745, 1500.0, float(Fraction(169, 240))),
+        retired((1962, 11, 15), 745, 1500.0, float(Fraction(169, 240))),
+    )
+    assert (found.records["first_month"] == month_index(2024, 11)).all()
+    people = found.counts.set_index("what")["people"]
+    assert people[FIRST_MONTH_MOVED] == 2
+    assert people[DISABLED_OF_62_AND_OVER] == 1
+
+
 def test_births_on_the_first_belong_to_the_month_and_year_before():
     record = only(opened(retired((1950, 1, 1), 792, 1000.0, 1.0)).records)
     assert record["eligibility_year"] == 2011
@@ -537,6 +551,10 @@ def test_the_counts_of_each_rule():
         (
             "WORKER_TYPE_DISAGREES",
             disabled(MAY_1980, (2022, 9), 1.0) | {"di_conversion_year": 2024},
+        ),
+        (
+            "WORKER_TYPE_DISAGREES",
+            disabled(MAY_1980, (2022, 9), 1.0) | {"monthly_retirement": 1.0},
         ),
     ],
 )
