@@ -98,11 +98,15 @@ def typed(rows, columns):
 
 def eligibility_dimes(full, year):
     """The largest amount that the increases to 2023 leave at ``full``."""
-    dimes = int(10 * full)
     raises = [2] * (2024 - year)
-    while increase_by_colas(Fraction(dimes, 10), raises) > full:
-        dimes -= 1
-    return dimes
+    low, high = 0, int(10 * full) + 1
+    while high - low > 1:
+        middle = (low + high) // 2
+        if increase_by_colas(Fraction(middle, 10), raises) > full:
+            high = middle
+        else:
+            low = middle
+    return low
 
 
 def retired(born, full, early=0, dimes=None):
@@ -557,6 +561,15 @@ def test_a_child_with_two_possible_records():
     assert closed(found) == [(1, 3, "child"), (2, 3, "child")]
 
 
+def test_a_widow_beside_somebody_elses_record():
+    """Lena: nobody knows her late husband, so no record is hers."""
+    people = People().add(1, 1950, record=retired(1950, 1600))
+    people.add(2, 1969, status="widowed", role="adult", survivors=800.0)
+    found = people.open(tolerance=10_000)
+    assert by_themselves(found) == [(2, "adult", None, "record_unknown")]
+    assert found.places.empty and found.closed_rights.empty
+
+
 def test_children_of_18_and_over():
     """18 in November 2024, in December, and long ago."""
     people = People().add(1, 1950, record=retired(1950, 1300))
@@ -836,9 +849,11 @@ def test_every_dollar_once_in_any_order(seed):
     assert sizes == sorted(sizes)
 
 
-def test_drawn_months_give_the_same_amount_back():
-    draw = random.Random(20241224)
-    for _ in range(300):
+@pytest.mark.parametrize("seed", range(4))
+def test_drawn_months_give_the_same_amount_back(seed):
+    """300 couples in all."""
+    draw = random.Random(seed)
+    for _ in range(75):
         his, hers = draw.randrange(1940, 1955), draw.randrange(1940, 1955)
         birth = date(hers, 7, 2)
         early = draw.randint(0, LAW.fra_months(his) - 744)
