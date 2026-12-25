@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from dataclasses import FrozenInstanceError
+from dataclasses import MISSING, FrozenInstanceError, fields, is_dataclass
 
 import pytest
 
@@ -27,6 +27,8 @@ FIELDS = {
     for field in registry.wave_fields(wave).fields.values()
 }
 UNUSED = {"repeats parts", "job amount", "question", "accuracy"}
+# Used only for some families, so money_fields doesn't name it.
+SOMETIMES = {"couple if unsplit"}
 
 
 # Each dollar field's codes, written out from its codebook entry. A field
@@ -139,9 +141,12 @@ first_bracket_can_hold_a_loss head_business_asset_bracket 1972-1975
 first_bracket_can_hold_a_loss head_gardening_and_roomers_asset_bracket \
 1972-1975
 loss_without_a_code couple_roomers_asset 1980
+losses_without_a_lowest_code couple_business_asset 1976-1977 1979
 deductions_unstated head_wages 1970-1992
 tips_and_extra_jobs_unstated head_wages 1970-1992
-only_pay_left_out_of_wages head_bonus_overtime_commissions 1986-1992
+only_pay_left_out_of_wages head_bonus_overtime_commissions 1989
+accuracy_code_cited_for_wages head_bonus_overtime_commissions 1986-1988 \
+1990-1992
 only_pay_left_out_elsewhere head_extra_job 1993-1997 1999 2001
 extra_job_overlap_unstated head_extra_job 2003-2013
 one_flag_for_nonwage_parts head_nonwage_labor_acc 1976-1992
@@ -156,7 +161,7 @@ owner_shares_unstated wife_business_labor 1994-2013
 owner_shares_unstated wife_business_asset 1994-2013
 farm_covers_both couple_farm 1994-1996 1999-2001 2005-2013
 farm_names_one_person_with_split couple_farm 1997
-farm_names_one_person_with_split couple_farm_acc 1997
+split_answer_not_printed couple_farm 1994-1997 1999-2001
 farm_names_one_person couple_farm 2003
 farm_names_one_person couple_farm_acc 2003
 sixth_field_inferred formula 1972-1973
@@ -169,6 +174,8 @@ rounding_unstated formula 1997
 
 # The points that no entry settles. An entry states each of the others.
 OPEN = {
+    "accuracy_code_cited_for_wages",
+    "split_answer_not_printed",
     "deductions_unstated",
     "tips_and_extra_jobs_unstated",
     "sixth_field_inferred",
@@ -185,6 +192,46 @@ OPEN = {
     "job_scope_unstated",
     "job_year_unit_unstated",
 }
+
+
+# Each accuracy field's codes, written out the same way.
+ACCURACY = """
+1969-1975 listed=0,1,2: head_labor_acc
+1969-1992 listed=0,1,2: wife_labor_acc
+1970-1992 listed=0,1,2: head_wages_acc
+1976-1992 listed=0,1,2: head_nonwage_labor_acc
+1993 listed=0,1: couple_farm_acc couple_business_acc head_wages_acc \
+head_bonus_acc head_overtime_acc head_tips_acc head_commissions_acc \
+head_misc_labor_acc head_professional_practice_acc \
+head_market_gardening_acc head_roomers_acc head_extra_job_acc \
+wife_labor_except_farm_business_acc
+1994-1995 listed=0,1,2,3,4,5 sample=9: couple_farm_acc wife_labor_acc
+1994-1995 listed=0,1,2,3,4,5,6 sample=9: couple_business_acc
+1994-1995 listed=0,1,2,3,4,5 sample=9: head_wages_acc head_bonus_acc \
+head_overtime_acc head_tips_acc head_commissions_acc \
+head_professional_practice_acc head_market_gardening_acc \
+head_misc_labor_acc head_extra_job_acc
+1996 listed=0,1,2,3,4,5: couple_farm_acc wife_labor_acc head_wages_acc \
+head_bonus_acc head_overtime_acc head_tips_acc head_commissions_acc \
+head_professional_practice_acc head_market_gardening_acc \
+head_misc_labor_acc head_extra_job_acc
+1996 listed=0,1,2,3,4,5,6: couple_business_acc
+1997 listed=0,1,2,3,4,5 sample=9: head_wages_acc head_bonus_acc \
+head_overtime_acc head_tips_acc head_commissions_acc \
+head_professional_practice_acc head_market_gardening_acc \
+head_misc_labor_acc head_extra_job_acc
+1997-1999 listed=0,1 wild=2,3: head_labor_acc
+1997-1999 listed=0,1: couple_farm_acc couple_business_acc wife_labor_acc
+1999 listed=0,1,2,3,4,5: head_extra_job_acc
+1999-2013 listed=0,1,2,3,4,5: head_wages_acc head_bonus_acc \
+head_overtime_acc head_tips_acc head_commissions_acc \
+head_professional_practice_acc head_market_gardening_acc \
+head_misc_labor_acc
+2001 listed=0,1 wild=2,5: head_extra_job_acc
+2001-2013 listed=0,1,2,3,4,5: couple_farm_acc wife_labor_acc
+2001-2013 listed=0,1,2,3,4,5,6: couple_business_acc
+2003-2013 listed=0,1,2,3,4,5: head_extra_job_acc
+"""
 
 
 def _span(text):
@@ -240,6 +287,21 @@ def test_the_table_is_read_only():
         source.fields["head_wages"].start = 1
 
 
+@pytest.mark.parametrize("module", [income, registry])
+def test_no_record_type_has_a_default_that_python_3_11_refuses(module):
+    """Python 3.11 refuses a mapping as a dataclass default."""
+    plain = (type(None), bool, int, str, tuple)
+    checked = 0
+    for name in module.__all__:
+        if is_dataclass(getattr(module, name)):
+            for item in fields(getattr(module, name)):
+                checked += 1
+                assert item.default is MISSING or type(item.default) in plain
+    assert checked
+    with pytest.raises(TypeError):
+        registry.Codes().units["6"] = "year"
+
+
 def test_a_field_listed_twice_raises():
     entry = json.loads(registry.TABLE_PATH.read_bytes())["waves"]["1980"]
     registry._wave(1980, entry)
@@ -260,6 +322,47 @@ def test_variables_never_repeat_and_columns_never_overlap():
         assert len(set(columns)) == len(columns)
 
 
+# The farm entries that name the reference person alone.
+OPEN_OWNERS = {(1997, "couple_farm"), (2003, "couple_farm")}
+
+
+def test_only_two_farm_amounts_have_an_unsettled_owner():
+    found = {
+        (wave, field.field)
+        for (wave, _), field in FIELDS.items()
+        if field.owner == "reference person or couple"
+    }
+    accuracy = {(wave, f"{name}_acc") for wave, name in OPEN_OWNERS}
+    assert found == OPEN_OWNERS | accuracy
+
+
+def test_one_joint_amount_stands_in_for_shares_with_only_a_code():
+    """In 1994 and 1995 the joint amount has the added-sample code too."""
+    joint = {
+        (wave, field.variable): field.shares
+        for (wave, _), field in FIELDS.items()
+        if field.use in SOMETIMES or field.shares
+    }
+    assert joint == {
+        (1997, "ER12067"): (
+            "head_business_labor",
+            "head_business_asset",
+            "wife_business_labor",
+            "wife_business_asset",
+        )
+    }
+    assert FIELDS[1997, "ER12067"].accuracy == "couple_business_acc"
+    for wave in WAVES:
+        whole = registry.wave_fields(wave).fields
+        coded = [
+            name
+            for name in ("couple_business", "head_business_labor")
+            if name in whole and whole[name].codes.sample is not None
+        ]
+        expected = {1994: 2, 1995: 2, 1997: 1}
+        assert len(coded) == expected.get(wave, 0)
+
+
 @pytest.mark.parametrize("wave", WAVES)
 def test_each_money_field_belongs_to_one_role(wave):
     source = registry.wave_fields(wave)
@@ -272,13 +375,16 @@ def test_each_money_field_belongs_to_one_role(wave):
     assert set(named) == {
         field.field
         for field in source.fields.values()
-        if field.use not in UNUSED
+        if field.use not in UNUSED | SOMETIMES
     }
     for field in source.fields.values():
         assert field.codes.listed or field.in_dollars or field.use in UNUSED
         if field.accuracy is not None:
             assert source.fields[field.accuracy].use == "accuracy"
-        assert field.evidence == "read in the codebook"
+        unsettled = (wave, field.field) in OPEN_OWNERS
+        assert field.evidence == (
+            "open" if unsettled else "read in the codebook"
+        )
         assert 1 <= field.start <= field.end
         assert field.page >= 1
 
@@ -304,10 +410,10 @@ def test_each_formula_uses_its_own_roles_fields(wave):
         assert formula.rule == rule
 
 
-def _written_codes():
-    """Return the codes in CODES by wave and field name."""
+def _written_codes(text):
+    """Return the written codes by wave and field name."""
     result = {}
-    for line in CODES.strip().splitlines():
+    for line in text.strip().splitlines():
         head, names = line.split(": ")
         span, *pairs = head.split()
         codes = dict(pair.split("=") for pair in pairs)
@@ -322,7 +428,7 @@ def _written_codes():
 
 
 def test_each_dollar_field_has_the_codes_of_its_entry():
-    expected = _written_codes()
+    expected = _written_codes(CODES)
     found = {
         (wave, field.field): field.codes
         for (wave, _), field in FIELDS.items()
@@ -343,6 +449,23 @@ def test_each_dollar_field_has_the_codes_of_its_entry():
         one = key[0] in (1976, 1977, 1978) and key[1] == "head_labor"
         assert codes.dollar_or_less == (1 if one else None), key
         assert codes.wild == codes.listed == (), key
+
+
+def test_each_accuracy_field_has_the_codes_of_its_entry():
+    expected = {
+        key: registry.Codes(
+            listed=tuple(codes["listed"]),
+            sample=codes.get("sample", [None])[0],
+            wild=tuple(codes.get("wild", ())),
+        )
+        for key, codes in _written_codes(ACCURACY).items()
+    }
+    found = {
+        (wave, field.field): field.codes
+        for (wave, _), field in FIELDS.items()
+        if field.use == "accuracy"
+    }
+    assert found == expected
 
 
 def test_each_bracket_has_eight_steps_and_a_missing_code():
@@ -464,7 +587,7 @@ def test_every_named_point_has_text():
             assert (formula.evidence == "open") == unsettled
 
 
-def test_job_amounts_stay_out_of_every_result():
+def test_job_fields_are_amounts_units_or_counts_of_open_scope():
     jobs = [field for field in FIELDS.values() if field.use in ("job amount",)]
     assert {field.unit for field in jobs} == {
         "dollars",

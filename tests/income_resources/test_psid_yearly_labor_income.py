@@ -402,6 +402,20 @@ def test_spouse_by_hand(wave):
     assert [r.reason for r in result.refusals] == [income.MIXED_TOTAL]
 
 
+@pytest.mark.parametrize("wave", [1997, 2003])
+def test_a_farm_amount_without_a_settled_owner_says_so(wave):
+    """These entries name the reference person alone, unlike the others."""
+    result = income.person_year(wave, COUPLE, _record(wave))
+    (farm,) = result.refusals
+    assert farm.reason == "owner not settled"
+    assert farm.owner == "reference person or couple"
+    assert (farm.terms[0].field, farm.dollars) == ("couple_farm", 111)
+    point = "farm_names_one_person" + "_with_split" * (wave == 1997)
+    assert (farm.terms[0].variable, point) in farm.cautions
+    head = income.person_year(wave, HEAD, _record(wave))
+    assert head.left_to_couple == ("couple_farm",)
+
+
 @pytest.mark.parametrize("wave", ROWS)
 def test_couple_by_hand(wave):
     couple = ROWS[wave][5]
@@ -410,7 +424,9 @@ def test_couple_by_hand(wave):
     assert (result.left_to_couple, result.formula) == ((), None)
     dollars = [r for r in result.refusals if r.dollars is not None]
     assert _dollars(dollars) == _own(couple, ("111", "-22", "33", "4"))
-    assert {r.reason for r in dollars} <= {income.COUPLES_AMOUNT}
+    unsettled = wave in (1997, 2003)
+    reason = income.OWNER_NOT_SETTLED if unsettled else income.COUPLES_AMOUNT
+    assert {r.reason for r in dollars} <= {reason}
     rest = [r.terms[0].variable for r in result.refusals if r not in dollars]
     assert rest == (["V698"] if wave == 1969 else [])
 
@@ -563,7 +579,7 @@ def _rounded(parts, gap):
 
 
 def _cautioned(result):
-    """Name the amounts whose cautions blame whole-dollar rounding."""
+    """Name the amounts whose cautions say that rounding could explain it."""
     return {
         amount.terms[0].field
         for amount in result.amounts
@@ -582,7 +598,7 @@ TWO_PARTS_ONE_A_LOSS = ("0", "100", "0", "0", "0", "0", "-50", "0", "0")
     ("parts", "limit"),
     [(ONE_PART, 1), (TWO_PARTS_ONE_A_LOSS, 2), (NINE[0], 9)],
 )
-def test_a_1997_gap_below_a_dollar_a_part_is_rounding(
+def test_a_1997_gap_below_a_dollar_a_part_could_be_rounding(
     parts, limit, step, sign
 ):
     """Only parts that aren't zero count, whether a gain or a loss."""
@@ -616,6 +632,20 @@ def test_a_1997_gap_below_a_dollar_a_part_is_rounding(
         assert refusal.dollars == sum(map(Decimal, parts)) + gap
 
 
+def test_a_1997_gap_can_have_another_cause():
+    """The total may hold a dollar of lodging and not the other job pay.
+
+    No part shows lodging, so the reason names no cause.
+    """
+    parts = ("99", *["0"] * 6, "2", "0")
+    result = _rounded(parts, -1)
+    assert sum(a.dollars for a in result.amounts) == 101 + 1600
+    (refusal,) = result.refusals
+    assert (refusal.dollars, refusal.bound) == (-1, income.AT_LEAST)
+    said = "difference consistent with whole-dollar rounding"
+    assert refusal.reason == income.WHOLE_DOLLAR_ROUNDING == said
+
+
 def test_no_1997_gap_is_not_rounding():
     result = _rounded(ONE_PART, 0)
     assert result.check.outcome == income.EQUAL
@@ -628,7 +658,7 @@ def test_no_1997_gap_is_not_rounding():
     assert _cautioned(result) == set()
 
 
-def test_a_1997_net_loss_below_the_limit_is_rounding():
+def test_a_1997_net_loss_below_the_limit_could_be_rounding():
     """The total has no code below zero, and here it shows zero."""
     parts = ("2", "0", "0", "0", "0", "0", "-3", "0", "0")
     result = _rounded(parts, 1)
@@ -674,7 +704,7 @@ def test_a_code_comes_before_1997_rounding(parts, gap, reason, dollars, bound):
     assert _cautioned(result) == set()
 
 
-def test_1997_rounding_is_reported_with_the_refused_pay():
+def test_a_small_1997_gap_is_reported_with_the_refused_pay():
     record = _record(1997) | {"head_labor": "32601.75"}
     families = income.family_years(1997, [("a", record)])["a"]
     (found,) = (
@@ -753,7 +783,7 @@ def test_a_top_code_makes_the_amount_and_the_remainder_inexact():
 
 
 def test_a_bottom_code_in_a_part_leaves_the_comparison_open():
-    # Gardening lost 999,999 or more, so the parts might not exceed 32,000.
+    # Gardening lost 999,999 or more, so the parts might not exceed zero.
     result = _changed(1999, head_market_gardening="-999999", head_labor="0")
     garden = next(a for a in result.amounts if a.dollars < -400)
     assert garden.bound == income.AT_MOST
@@ -788,6 +818,8 @@ def test_an_added_sample_family_passes_nothing(wave):
         sample = source.fields[name].codes.sample
         if sample is not None:
             record[name] = str(sample)
+    if wave == 1997:
+        record["couple_business"] = "6734"
     results = income.family_years(wave, [("a", record)])["a"]
     assert [result.amounts for result in results] == [(), (), ()]
     head = results[0]
@@ -798,11 +830,191 @@ def test_an_added_sample_family_passes_nothing(wave):
         assert head.refusals[0].dollars == Decimal("32700.25")
         assert head.refusals[0].bound == income.AT_LEAST
         assert results[1].refusals[0].reason == income.MIXED_TOTAL
-        assert results[2].refusals[0].reason == income.COUPLES_AMOUNT
+        assert [r.reason for r in results[2].refusals] == [
+            income.OWNER_NOT_SETTLED,
+            income.COUPLES_AMOUNT,
+        ]
     else:
         assert head.refusals[0].dollars is None
         assert head.account.held == 0
         assert "head_labor" in head.account.without_dollars
+
+
+BUSINESS = (
+    "head_business_labor",
+    "head_business_asset",
+    "wife_business_labor",
+    "wife_business_asset",
+)
+
+
+def _added_sample_business(joint, **tokens):
+    """Return a 1997 family with nothing but a joint business amount."""
+    record = dict.fromkeys(_record(1997), "0") | {"head_labor": ".00"}
+    fields = registry.wave_fields(1997).fields
+    coded = {name: str(fields[name].codes.sample) for name in BUSINESS}
+    return record | coded | {"couple_business": joint} | tokens
+
+
+@pytest.mark.parametrize(
+    ("joint", "bound"),
+    [
+        ("6734", income.EXACT),
+        ("-83", income.EXACT),
+        ("-99999", income.AT_MOST),
+    ],
+)
+def test_an_added_samples_joint_business_is_refused_once(joint, bound):
+    """Its four shares hold only a code, so the joint amount stands in."""
+    record = _added_sample_business(joint)
+    results = income.family_years(1997, [("a", record)])["a"]
+    assert not any(a.dollars for result in results for a in result.amounts)
+    farm, business = results[2].refusals
+    assert (farm.terms[0].field, farm.dollars) == ("couple_farm", 0)
+    assert _dollars([business]) == {(("ER12067", 1),): Decimal(joint)}
+    assert (business.reason, business.bound) == (income.COUPLES_AMOUNT, bound)
+    assert results[2].account == income.Account(
+        Decimal(joint), Decimal(0), Decimal(joint), ()
+    )
+    for person in results[:2]:
+        assert person.left_to_couple == ("couple_farm", "couple_business")
+    (found,) = (
+        item
+        for item in income.unresolved_pay(results)
+        if item.reason == income.COUPLES_AMOUNT
+    )
+    assert found.gains + found.losses == int(joint)
+
+
+def test_a_joint_business_amount_never_repeats_its_shares():
+    # Without the code, the shares are taken as accounting for the joint
+    # amount. They don't add up to it here, and no result says so.
+    record = _record(1997)
+    plain = income.family_years(1997, [("a", record)])
+    more = record | {"couple_business": "6734"}
+    assert income.family_years(1997, [("a", more)]) == plain
+    # A share with dollars passes, and only the rest is refused.
+    record = _added_sample_business("100", wife_business_asset="20")
+    _, spouse, couple = income.family_years(1997, [("a", record)])["a"]
+    assert _dollars(spouse.amounts) == {(("ER12215", 1),): 20}
+    assert _dollars(couple.refusals[1:]) == {
+        (("ER12067", 1), ("ER12215", -1)): 80
+    }
+    assert couple.account.held == couple.account.refused == 80
+    # A family without a spouse may show zero for hers.
+    zeros = {"wife_business_labor": "0", "wife_business_asset": "0"}
+    record = _added_sample_business("100", **zeros)
+    couple = income.person_year(1997, COUPLE, record)
+    assert _dollars(couple.refusals[1:]) == {(("ER12067", 1),): 100}
+
+
+@pytest.mark.parametrize("absent", ["couple_business", *BUSINESS])
+def test_an_absent_business_field_never_hides_the_joint_amount(absent):
+    record = _added_sample_business("6734")
+    del record[absent]
+    with pytest.raises(income.LaborIncomeError, match=absent):
+        income.person_year(1997, COUPLE, record)
+
+
+@pytest.mark.parametrize("wave", ROWS)
+def test_a_persons_result_depends_only_on_that_persons_fields(wave):
+    """Any other listed field may be absent, or hold what isn't a number."""
+    record, fields = _record(wave), registry.wave_fields(wave).fields
+    for role in (HEAD, SPOUSE):
+        own = {name: record[name] for name in income.money_fields(wave, role)}
+        flags = {fields[name].accuracy for name in own}
+        others = {name: "1,0" for name in fields if name not in flags}
+        alone = income.person_year(wave, role, own)
+        assert income.person_year(wave, role, others | own) == alone
+
+
+@pytest.mark.parametrize(
+    ("role", "coded"), [(HEAD, BUSINESS[:2]), (SPOUSE, BUSINESS[2:])]
+)
+def test_only_a_persons_own_code_leaves_the_joint_amount_to_the_couple(
+    role, coded
+):
+    zeros = dict.fromkeys(BUSINESS, "0")
+    for name in BUSINESS:
+        code = registry.wave_fields(1997).fields[name].codes.sample
+        record = _record(1997) | zeros | {name: str(code)}
+        person = income.person_year(1997, role, record)
+        found = "couple_business" in person.left_to_couple
+        assert found == (name in coded)
+
+
+def test_an_undocumented_code_for_the_joint_amount_raises():
+    record = _added_sample_business("6734", couple_business_acc="1")
+    income.person_year(1997, COUPLE, record)
+    with pytest.raises(income.LaborIncomeError, match="couple_business_acc"):
+        income.person_year(1997, COUPLE, record | {"couple_business_acc": "7"})
+
+
+def test_an_added_sample_code_beside_the_total_leaves_the_total_alone():
+    zeros = dict.fromkeys(_record(1994), "0")
+    tokens = {"head_labor": "311", "head_wages": "311"}
+    tokens["head_business_labor"] = "999999"
+    result = income.person_year(1994, HEAD, zeros | tokens)
+    assert sum(amount.dollars for amount in result.amounts) == 311
+    (refusal,) = result.refusals
+    assert refusal.reason == income.ADDED_SAMPLE
+    assert (refusal.terms[0].variable, refusal.dollars) == ("ER4119", None)
+
+
+def _unused(wave):
+    """Write a token for each listed field that no result should use."""
+    source = registry.wave_fields(wave)
+    used = {
+        name
+        for role in income.ROLES
+        for name in income.money_fields(wave, role)
+    }
+    tokens = {}
+    for field in source.fields.values():
+        if field.field not in used and field.use != "accuracy":
+            cents = field.unit == "dollars and cents"
+            tokens[field.field] = "600.00" if cents else "6"
+    return tokens
+
+
+@pytest.mark.parametrize("wave", ROWS)
+def test_an_unused_field_never_changes_a_result(wave):
+    """Job amounts, their units and counts, questions and repeated wholes."""
+    record, unused = _record(wave), _unused(wave)
+    assert bool(unused) == (wave >= 1993)
+    jobs = {f"head_job_{number}_amount" for number in range(1, 5)}
+    assert jobs <= set(unused) or wave < 2003
+    plain = income.family_years(wave, [("a", record)])
+    assert income.family_years(wave, [("a", record | unused)]) == plain
+    for role in income.ROLES:
+        for name, token in unused.items():
+            one = income.person_year(wave, role, record | {name: token})
+            assert one == income.person_year(wave, role, record)
+
+
+@pytest.mark.parametrize("wave", ROWS)
+def test_each_accuracy_code_comes_back_with_its_amounts_variable(wave):
+    record, fields = _record(wave), registry.wave_fields(wave).fields
+    flags = {
+        field.field: str(max(field.codes.listed))
+        for field in fields.values()
+        if field.use == "accuracy"
+    }
+    for role in income.ROLES:
+        for amount in income.person_year(wave, role, record | flags).amounts:
+            (term,) = amount.terms
+            flag = fields[term.field].accuracy
+            expected = ()
+            if flag is not None:
+                expected = ((term.variable, int(flags[flag])),)
+            assert amount.accuracy == expected
+
+
+def test_an_accuracy_code_by_hand():
+    zeros = dict.fromkeys(_record(1970), "0")
+    tokens = {"head_labor": "470", "head_wages": "470", "head_wages_acc": "1"}
+    (wages,) = income.person_year(1970, HEAD, zeros | tokens).amounts
+    assert (wages.dollars, wages.accuracy) == (470, (("V1191", 1),))
 
 
 @pytest.mark.parametrize(
@@ -826,10 +1038,15 @@ def test_an_added_sample_family_passes_nothing(wave):
         (2003, "question_head_extra_job_amount", "250", "reported", "250")
         + ("exact",),
         (1980, "couple_roomers_asset", "-250", "reported", "-250", "exact"),
+        (1976, "couple_business_asset", "-9000", "reported", "-9000")
+        + ("exact",),
         (2007, "question_head_wages", "-999999", "wild code", None, None),
         (1970, "head_farm_labor_bracket", "8", "code", None, None),
         (1970, "head_farm_labor_bracket", "9", "missing answer", None, None),
         (1994, "head_wages_acc", "9", "added sample", None, None),
+        (1997, "head_labor_acc", "1", "code", None, None),
+        (1997, "head_labor_acc", "3", "wild code", None, None),
+        (2001, "head_extra_job_acc", "5", "wild code", None, None),
         (2003, "head_job_1_amount_unit", "6", "code", None, None),
     ],
 )
@@ -855,6 +1072,8 @@ def test_decode(wave, field, token, state, dollars, bound):
         (1970, "head_wages", "-12"),
         (1970, "head_wages", "-0"),
         (1970, "head_wages", "000012"),
+        (1970, "head_wages", "   100"),
+        (1970, "head_wages", "12    "),
         (1970, "head_wages", 12),
         (1970, "head_wages", b"12"),
         (1970, "head_wages", None),
@@ -887,6 +1106,19 @@ def test_decode_refuses_undocumented_tokens(wave, field, token):
     assert not re.search(r"\d", said)
 
 
+@pytest.mark.parametrize(
+    ("wave", "field"),
+    [
+        (2003, "question_wife_worked_for_pay"),
+        (2003, "question_head_extra_jobs_already_counted"),
+        (2003, "head_jobs_beyond_four"),
+    ],
+)
+def test_a_field_without_listed_codes_says_so(wave, field):
+    with pytest.raises(income.LaborIncomeError, match="lists no codes"):
+        income.decode(wave, field, "1")
+
+
 def test_what_the_table_does_not_list_raises():
     record = _record(1980)
     for wave in (1968, 1998, 2015, "1980", 1980.0, True):
@@ -913,6 +1145,13 @@ def test_an_undocumented_accuracy_code_raises():
         income.person_year(1980, HEAD, record)
 
 
+@pytest.mark.parametrize("wave", [1968, 1998, 2015, "1980", None])
+def test_an_empty_batch_still_needs_a_registered_wave(wave):
+    with pytest.raises(income.LaborIncomeError, match="registered"):
+        income.family_years(wave, [])
+    assert income.family_years(1980, []) == {}
+
+
 def test_family_years_refuses_a_repeated_record():
     record = _record(1994)
     families = income.family_years(1994, [("a", record), ("b", record)])
@@ -920,10 +1159,16 @@ def test_family_years_refuses_a_repeated_record():
     assert [r.role for r in families["a"]] == list(income.ROLES)
     with pytest.raises(income.LaborIncomeError, match="repeated"):
         income.family_years(1994, [("a", record), ("a", record)])
-    with pytest.raises(income.LaborIncomeError):
-        income.family_years(1994, [(None, record)])
-    with pytest.raises(income.LaborIncomeError):
-        income.person_year(1994, HEAD, record, record=b"a")
+
+
+@pytest.mark.parametrize("name", [None, True, 1.0, b"a", ("a",)])
+def test_a_familys_name_is_text_or_an_integer(name):
+    record = _record(1994)
+    with pytest.raises(income.LaborIncomeError, match="needs a text"):
+        income.family_years(1994, [(1, record), (name, record)])
+    if name is not None:
+        with pytest.raises(income.LaborIncomeError, match="name"):
+            income.person_year(1994, HEAD, record, record=name)
 
 
 def test_unresolved_pay_by_hand():

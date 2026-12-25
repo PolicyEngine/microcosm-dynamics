@@ -155,13 +155,16 @@ def check_nothing_lost(wave, tokens, results):
         allowed = _passing(wave, result.role)
         lost = set() if fits else {n for n in allowed if n in parts}
         assert sorted(names) == sorted(allowed - lost)
+        owners = {result.role}
+        if result.role == COUPLE:
+            owners.add("reference person or couple")
         held = sum(
             Fraction(tokens[name].strip())
             for name in expected
             | {
                 field.field
                 for field in source.fields.values()
-                if field.owner == result.role
+                if field.owner in owners
                 and field.in_dollars
                 and field.use in ("beside total", "couple")
             }
@@ -284,8 +287,11 @@ def test_results_add_up_and_never_overstate(family):
 
 @settings(deadline=None, max_examples=150)
 @given(families(plain=True, surplus=False))
-def test_true_parts_pass_unless_they_net_to_a_loss(family):
-    """A record without top or bottom codes never loses a real part."""
+def test_uncoded_parts_pass_and_a_net_loss_leaves_a_difference(family):
+    """Without top or bottom codes, all parts pass, a net loss included.
+
+    A total never goes below zero, so a loss leaves a refused difference.
+    """
     wave, tokens, truth = family
     for result in _results(wave, tokens):
         if result.formula is None or not result.formula.parts:
@@ -406,7 +412,10 @@ def check_no_excess_passes(wave, tokens, results):
 @settings(deadline=None, max_examples=150)
 @given(families(), st.data())
 def test_a_disagreeing_total_never_lets_too_much_pass(family, data):
-    """Whatever the total says, exact parts above it never pass."""
+    """Whatever the total says, exact parts above it never pass.
+
+    In 1997 they may exceed it by less than the rounding tolerance.
+    """
     wave, tokens, _ = family
     source = registry.wave_fields(wave)
     for formula in source.formulas.values():
@@ -435,7 +444,7 @@ def _rounding_family(data):
 
 @settings(deadline=None, max_examples=400)
 @given(st.data())
-def test_1997_rounding_depends_only_on_the_gap_and_the_parts_count(data):
+def test_the_1997_tolerance_depends_only_on_the_gap_and_parts_count(data):
     """The expected outcome is made from those two numbers alone."""
     tokens, gap, count = _rounding_family(data)
     results = _results(1997, tokens)
@@ -508,11 +517,11 @@ def test_accuracy_codes_are_only_flags(family, data):
     for result in flagged:
         for entry in result.amounts:
             name = fields[entry.terms[0].field].accuracy
-            if name is None:
-                assert entry.accuracy == ()
-            else:
-                ((_, code),) = entry.accuracy
-                assert (None if code is None else str(code)) == flags.get(name)
+            expected = ()
+            if name is not None:
+                code = int(flags[name]) if name in flags else None
+                expected = ((entry.terms[0].variable, code),)
+            assert entry.accuracy == expected
 
 
 @settings(deadline=None, max_examples=100)
@@ -523,6 +532,8 @@ def test_a_sample_code_is_never_money(family, data):
     fields = registry.wave_fields(wave).fields
     coded = [n for n in tokens if fields[n].codes.sample is not None]
     chosen = data.draw(st.sets(st.sampled_from(sorted(coded)), min_size=1))
+    if wave == 1997:
+        tokens["couple_business"] = "700"
     for name in chosen:
         tokens[name] = str(fields[name].codes.sample)
     check_no_sample_money(wave, chosen, _results(wave, tokens))
@@ -532,10 +543,67 @@ def test_a_sample_code_is_never_money(family, data):
 def test_any_single_sample_code_is_never_money(wave):
     fields = registry.wave_fields(wave).fields
     tokens = _family(wave)
+    more = {"couple_business": "700"} if wave == 1997 else {}
     for name in tokens:
         if fields[name].codes.sample is not None:
-            coded = tokens | {name: str(fields[name].codes.sample)}
+            coded = tokens | more | {name: str(fields[name].codes.sample)}
             check_no_sample_money(wave, {name}, _results(wave, coded))
+
+
+def check_joint_business(tokens, chosen, results):
+    """Shares that pass and the joint rest add up to the joint amount.
+
+    The joint amount counts only if a share has the added-sample code.
+    """
+    shares = [name for name in tokens if "_business_" in name]
+    joint = [
+        entry
+        for result in results
+        for entry in (*result.amounts, *result.refusals)
+        if entry.terms[0].field == "couple_business"
+    ]
+    if not chosen & set(shares):
+        assert joint == []
+        return
+    (entry,) = joint
+    assert entry.reason == income.COUPLES_AMOUNT
+    passed = sum(
+        amount.dollars
+        for result in results
+        for amount in result.amounts
+        if amount.terms[0].field in shares
+    )
+    assert passed + entry.dollars == int(tokens["couple_business"])
+
+
+@settings(deadline=None, max_examples=150)
+@given(families(waves=(1997,)), st.data())
+def test_1997_business_income_counts_once(family, data):
+    _, tokens, _ = family
+    fields = registry.wave_fields(1997).fields
+    shares = fields["couple_business"].shares
+    joint = st.integers(-99999, 999998)
+    tokens["couple_business"] = str(data.draw(joint))
+    chosen = data.draw(st.sets(st.sampled_from(shares)))
+    for name in chosen:
+        tokens[name] = str(fields[name].codes.sample)
+    results = _results(1997, tokens)
+    check_joint_business(tokens, chosen, results)
+    check_exact_arithmetic(1997, tokens, results)
+    account = results[2].account
+    assert account.passed + account.refused == account.held
+
+
+def test_control_a_joint_amount_that_never_counts(monkeypatch):
+    fields = registry.wave_fields(1997).fields
+    shares = set(fields["couple_business"].shares)
+    coded = {name: str(fields[name].codes.sample) for name in shares}
+    tokens = _family(1997, couple_business="700") | coded
+    check_joint_business(tokens, shares, _results(1997, tokens))
+    _with_field(monkeypatch, 1997, "couple_business", use="repeats parts")
+    results = _results(1997, tokens)
+    with pytest.raises(ValueError):
+        check_joint_business(tokens, shares, results)
 
 
 def check_no_sample_money(wave, chosen, results):
@@ -731,6 +799,8 @@ def test_control_swapped_roles(monkeypatch, wave):
 def test_control_a_sample_code_read_as_money(monkeypatch, wave):
     field = registry.wave_fields(wave).fields["head_business_labor"]
     tokens = _family(wave, head_business_labor=str(field.codes.sample))
+    if wave == 1997:
+        tokens["couple_business"] = "700"
     check_no_sample_money(
         wave, {"head_business_labor"}, _results(wave, tokens)
     )

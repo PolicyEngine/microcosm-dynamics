@@ -15,16 +15,25 @@ Invariants
 * **Nothing is lost or repeated.** Passed plus refused dollars equal the
   total plus the dollars beside it, exactly. Each money field passes or is
   refused in one place. A total that equals its parts is accounted for by
-  them, and does neither.
+  them, and does neither. A joint amount with listed shares does neither
+  unless a share has only an added-sample code. Its shares are taken as
+  accounting for it, and the two aren't compared.
 * **Arithmetic is exact.** Every amount is a field, or a sum or difference
   of the fields it names. All of it is ``Decimal``. No amount is scaled,
   split, annualized or made from a rate or bracket.
 * **No mixed amount passes.** A total without dollar parts, a bracket, an
-  amount for both people and an added-sample code always end in refusals.
-  What a mixed total hides never changes what passes.
+  amount for both people, an amount whose owner isn't settled and an
+  added-sample code always end in refusals. What a mixed total hides never
+  changes what passes.
 * **A top or bottom code never passes as exact.** Its amount says "at
-  least" or "at most". So does any sum or difference that holds one, or it
-  says "above or below" if both kinds meet.
+  least" or "at most". A sum or difference takes this from each term that
+  has such a code, turned round for a term that it subtracts. If the two
+  kinds meet, it says "above or below". A field named only as ``inside`` a
+  refusal isn't a term, so its code has no effect there.
+* **Some refusals have no dollars.** A bracket, a missing answer and an
+  added-sample code give no amount and no bound. That includes a bracket
+  whose code says there was none. If such a field lies inside a refused
+  total, that refusal names it.
 * **An accuracy code is only a flag.** It never changes an amount, a
   refusal or a reason.
 * **A fact about an amount holds for every field in it.** Merged amounts
@@ -39,35 +48,55 @@ Rules for a total with dollar parts
 * If they exceed the total for certain, none passes and the whole total is
   refused. A top code in the total, or a bottom code in a part, leaves
   this open, so the parts then pass and the signed difference is refused.
-* If any of these fields holds an added-sample code, none passes.
+* If the total or one of its dollar parts holds an added-sample code, none
+  of them passes. Such a code in a field beside the total withholds that
+  field alone.
 * The 1997 total has cents, so a small difference there has a rule of its
   own, set out below.
 * If the entry leaves open whether the total holds a part, that part's
   pay might lie outside the total. Unless the part is zero, the refused
-  dollars then say "at least", even when the total equals its parts. With
-  a top-coded part, they say "above or below".
+  dollars then say "at least", even when the total equals its parts. If a
+  top-coded part is subtracted, they say "above or below". If the whole
+  total is refused, no part is subtracted, and they say "at least".
 
-Rounding in 1997
-----------------
+Small differences in 1997
+-------------------------
 
 The 1997 total has cents, and its parts are whole dollars. No entry
 explains the rounding. A whole-dollar part can differ from the true amount
 by less than a dollar, whichever way it was rounded. So parts that exceed
-the total by less than a dollar for each part that isn't zero never exceed
-it for certain.
+the total by less than a dollar for each part that isn't zero might not
+exceed it in truth.
+
+That is a tolerance for the comparison and doesn't explain the difference.
+The total also counts lodging, which no part shows, and might leave out
+other job pay.
 
 * If the total and its parts differ by less than that, either way, all the
-  parts pass, each with the caution "whole-dollar rounding". The signed
-  difference is refused with that reason.
+  parts pass. Each has the caution "difference consistent with whole-dollar
+  rounding", and the signed difference is refused with that reason. A part
+  that is zero has the caution too, because it was compared as well.
 * If they don't differ, or differ by that much or more, the rules above
   hold. They also hold if the total or a part has an added-sample, top or
   bottom code.
 
-One limit of these rules
-------------------------
+Two limits of these rules
+-------------------------
 
 * **Brackets aren't compared with the total.** From wave 1970 to 1975,
   wages pass even if the bracketed parts show that the total is too small.
+* **Only a person's total is compared with its parts.** From wave 1993 the
+  table also lists some farm, business, gardening and roomers' amounts both
+  whole and in parts. If the two differ, no result says so.
+
+A joint amount and its shares
+-----------------------------
+
+In 1997 the added sample has the couple's business income but not each
+person's share of it. If a share has the added-sample code, the couple's
+result refuses the joint amount, less any share that has dollars. In every
+other family this module takes the shares as accounting for it. It has no
+effect there, even if the shares add up to another amount.
 
 Every amount is taken as earned in the income year that the wave asks
 about, which each amount flags.
@@ -115,6 +144,9 @@ __all__ = [
 REFERENCE_PERSON = "reference person"
 SPOUSE = "spouse"
 COUPLE = "couple"
+#: The owner of an amount whose entry names the reference person, but
+#: doesn't settle whether it covers both people. The couple's result has it.
+UNSETTLED_OWNER = "reference person or couple"
 #: The results that together use each of a wave's money fields once.
 ROLES: tuple[str, ...] = (REFERENCE_PERSON, SPOUSE, COUPLE)
 
@@ -140,9 +172,11 @@ UNEXPLAINED_REMAINDER = "unexplained remainder"
 NET_LOSS = "net loss that the total doesn't show"
 CODED_REMAINDER = "remainder of a top, bottom or low code"
 PARTS_EXCEED_TOTAL = "parts exceed the total"
-#: Also the caution on each part that passes beside such a difference.
-WHOLE_DOLLAR_ROUNDING = "whole-dollar rounding"
+#: Also the caution on each part that passes beside such a difference. It
+#: says what could explain the difference, not what does.
+WHOLE_DOLLAR_ROUNDING = "difference consistent with whole-dollar rounding"
 COUPLES_AMOUNT = "a couple's amount"
+OWNER_NOT_SETTLED = "owner not settled"
 BRACKET = "bracket"
 OTHER_MEMBER = "other family member"
 #: Every reason, in the order that :func:`unresolved_pay` reports them.
@@ -154,6 +188,7 @@ REASONS: tuple[str, ...] = (
     PARTS_EXCEED_TOTAL,
     WHOLE_DOLLAR_ROUNDING,
     COUPLES_AMOUNT,
+    OWNER_NOT_SETTLED,
     BRACKET,
     MISSING_ANSWER,
     ADDED_SAMPLE,
@@ -175,6 +210,7 @@ _WHOLE = re.compile(r"-?[0-9]+")
 _CENTS = re.compile(r"-?[0-9]*\.[0-9]{2}")
 _BESIDE = ("beside total", "bracket beside total", "reported bracket")
 _FLIPPED = {AT_LEAST: AT_MOST, AT_MOST: AT_LEAST}
+_IF_UNSPLIT = "couple if unsplit"
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,8 +239,8 @@ class Amount:
     """Dollars that pass, with the facts that hold for all of them.
 
     ``cautions`` pairs a variable with a code's meaning, a point from the
-    registry or "whole-dollar rounding". ``accuracy`` pairs a variable with
-    its accuracy code, or null if the caller didn't pass one.
+    registry or the 1997 rounding caution. ``accuracy`` pairs a variable
+    with its accuracy code, or null if the caller didn't pass one.
     """
 
     owner: str | None
@@ -257,8 +293,9 @@ class TotalCheck:
 class Account:
     """What the fields hold, and where it went.
 
-    ``held`` is the total plus the dollars beside it. ``without_dollars``
-    names the fields among them that give no amount.
+    ``held`` is the total plus the dollars beside it. A joint amount counts
+    there without the shares that a person's own result holds.
+    ``without_dollars`` names the fields among them that give no amount.
     """
 
     held: Decimal
@@ -271,8 +308,10 @@ class Account:
 class PersonYear:
     """One person's labor income in one income year.
 
-    The role "couple" holds what PSID gives only for both people together.
-    ``left_to_couple`` names those fields on each person's own result.
+    The role "couple" holds what PSID gives only for both people together,
+    and an amount whose owner isn't settled. ``left_to_couple`` names those
+    fields on each person's own result. In 1997 "couple_business" is among
+    them only if one of that person's own shares has the added-sample code.
     """
 
     wave: int
@@ -332,6 +371,8 @@ def _signed(dollars: Decimal, bound: str, sign: int) -> tuple[Decimal, str]:
 def _decode(wave: int, item: Field, token: str) -> Decoded:
     where = f"PSID {wave}, {item.field}"
     codes = item.codes
+    if not item.in_dollars and not (codes.listed or codes.missing):
+        raise LaborIncomeError(f"{where}: the table lists no codes for it")
     if type(token) is not str:
         raise LaborIncomeError(f"{where}: a token must be text")
     if len(token) > item.width:
@@ -382,7 +423,13 @@ def decode(wave: int, field: str, token: str) -> Decoded:
     ``token`` is the text in the field's columns, with or without its
     padding spaces. A blank, a token that isn't a plain number, and a code
     that the table doesn't document all raise. So does an amount without
-    its two decimals, in a field with cents.
+    its two decimals, in a field with cents, and any answer to a question or
+    count whose codes the table doesn't list.
+
+    An amount that fits the columns, lies within the top and bottom codes
+    and has an allowed sign reads as exact. That is an assumption where the
+    entry shows no such amount, as with large losses in a field that has no
+    lowest code.
 
     Raises:
         LaborIncomeError: If the wave, field or token isn't allowed.
@@ -399,14 +446,19 @@ def _role(role: str) -> str:
 
 
 def money_fields(wave: int, role: str) -> tuple[str, ...]:
-    """Name the fields that :func:`person_year` needs for one role."""
+    """Name the fields that :func:`person_year` needs for one role.
+
+    In 1997 the couple's result also needs both people's business fields,
+    and "couple_business" if one of them has an added-sample code. This
+    function doesn't name them.
+    """
 
     source = wave_fields(wave)
     if _role(role) == COUPLE:
         return tuple(
             field.field
             for field in source.fields.values()
-            if field.owner in (COUPLE, "family")
+            if field.owner in (COUPLE, "family", UNSETTLED_OWNER)
             and field.use in ("couple", "reported bracket")
         )
     formula = source.formulas[role]
@@ -434,12 +486,32 @@ class _Answers:
             _listed(source, name)
         self.source = source
         self.names = money_fields(source.wave, role)
-        absent = [name for name in self.names if name not in answers]
-        if absent:
-            raise LaborIncomeError(
-                f"PSID {source.wave}: no token for {', '.join(absent)}"
-            )
-        self.decoded: dict[str, Decoded] = {}
+        # The couple's result needs every share of a joint amount. A
+        # person's result reads that person's own shares and no others.
+        joint = {
+            item.field: [
+                share
+                for share in item.shares
+                if role == COUPLE or share in self.names
+            ]
+            for item in source.fields.values()
+            if item.use == _IF_UNSPLIT
+        }
+        shares = [share for read in joint.values() for share in read]
+        self._need((*self.names, *shares), answers)
+        self.decoded = {
+            share: _decode(source.wave, source.fields[share], answers[share])
+            for share in shares
+        }
+        #: Joint amounts that count because a share has only a code.
+        self.unsplit = tuple(
+            name
+            for name, read in joint.items()
+            if ADDED_SAMPLE in {self.decoded[share].state for share in read}
+        )
+        if role == COUPLE:
+            self._need(self.unsplit, answers)
+            self.names += self.unsplit
         self.accuracy: dict[str, int | None] = {}
         for name in self.names:
             item = source.fields[name]
@@ -451,6 +523,13 @@ class _Answers:
                     if flag.field in answers
                     else None
                 )
+
+    def _need(self, names: Iterable[str], answers: Mapping[str, str]) -> None:
+        absent = [name for name in names if name not in answers]
+        if absent:
+            raise LaborIncomeError(
+                f"PSID {self.source.wave}: no token for {', '.join(absent)}"
+            )
 
     def term(self, name: str, sign: int = 1) -> Term:
         return Term(name, self.source.fields[name].variable, sign)
@@ -597,7 +676,13 @@ def _alone(read: _Answers, name: str) -> Amount | Refusal:
     if not item.in_dollars:
         return read.refusal(BRACKET, [read.term(name)])
     if item.use == "couple":
-        return read.refusal(COUPLES_AMOUNT, [read.term(name)])
+        settled = item.owner != UNSETTLED_OWNER
+        reason = COUPLES_AMOUNT if settled else OWNER_NOT_SETTLED
+        return read.refusal(reason, [read.term(name)])
+    if item.use == _IF_UNSPLIT:
+        shown = [share for share in item.shares if read.decoded[share].dollars]
+        rest = [read.term(share, -1) for share in shown]
+        return read.refusal(COUPLES_AMOUNT, [read.term(name), *rest])
     return read.amount(name)
 
 
@@ -628,7 +713,16 @@ def _account(
         for name in beside
         if read.source.fields[name].use == "bracketed part"
     ]
-    held = _add(value for value in found.values() if value is not None)
+    # Shares of a joint amount, which a person's own result holds.
+    elsewhere = [
+        read.decoded[term.field].dollars.copy_negate()
+        for refusal in refusals
+        for term in refusal.terms
+        if term.field not in read.names
+    ]
+    held = _add(
+        value for value in (*found.values(), *elsewhere) if value is not None
+    )
     passed = _add(amount.dollars for amount in amounts)
     refused = _add(
         refusal.dollars for refusal in refusals if refusal.dollars is not None
@@ -661,8 +755,10 @@ def person_year(
         role: "reference person", "spouse", or "couple" for what PSID
             gives only for both people together.
         answers: Field name to token. Every field that
-            :func:`money_fields` names must be there. Accuracy codes are
-            optional. Other listed fields have no effect.
+            :func:`money_fields` names must be there. For the couple in
+            1997, so must the fields that decide whether their business
+            income counts. Accuracy codes are optional. Other listed fields
+            have no effect, whatever they hold.
         record: The caller's name for the family, kept on the result.
 
     Raises:
@@ -694,7 +790,9 @@ def person_year(
         check=check,
         amounts=tuple(amounts),
         refusals=tuple(refusals),
-        left_to_couple=() if role == COUPLE else money_fields(wave, COUPLE),
+        left_to_couple=(
+            () if role == COUPLE else money_fields(wave, COUPLE) + read.unsplit
+        ),
         account=_account(
             read,
             check,
@@ -715,9 +813,10 @@ def family_years(
 
     Raises:
         LaborIncomeError: As :func:`person_year` does, or if two records
-            share a name.
+            share a name. An unregistered wave raises without records too.
     """
 
+    wave_fields(wave)
     result = {}
     for record, answers in records:
         if type(record) not in (str, int):

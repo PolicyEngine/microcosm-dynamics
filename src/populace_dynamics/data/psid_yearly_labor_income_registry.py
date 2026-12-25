@@ -32,7 +32,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
@@ -66,7 +66,7 @@ TABLE_PATH = (
     / "fields.json"
 )
 TABLE_SHA256 = (
-    "31b76065dcb830b33d2232bdc429620deb4ae93f3cb09ec638c02f2cd4f34d0a"
+    "6e855a500aeb6f208d4a02353afa0f458fe9a6b558b95095a8fcea39f73f0cd7"
 )
 
 
@@ -85,11 +85,14 @@ class Codes:
     ``top`` and ``bottom`` stand for that amount or beyond. ``sample``
     marks a family in an added sample. ``unprinted`` lists the largest
     codes that fit the columns but that the entry doesn't print.
-    ``listed`` holds the plain codes of a field that isn't in dollars.
+    ``listed`` holds the plain codes of a field that isn't in dollars. Some
+    questions and counts that no result uses have no codes here at all.
     """
 
     listed: tuple[int, ...] = ()
-    units: Mapping[str, str] = MappingProxyType({})
+    units: Mapping[str, str] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
     negative: bool = False
     top: int | None = None
     bottom: int | None = None
@@ -102,7 +105,13 @@ class Codes:
 
 @dataclass(frozen=True, slots=True)
 class Field:
-    """One PSID variable. ``owner`` is a person, the couple or the family."""
+    """One PSID variable.
+
+    ``owner`` is a person, the couple or the family. It's "reference person
+    or couple" if the entry doesn't settle which. ``shares`` names the
+    fields that a joint amount stands in for, if one of them has an
+    added-sample code.
+    """
 
     field: str
     variable: str
@@ -118,6 +127,7 @@ class Field:
     kind: str | None = None
     accuracy: str | None = None
     points: tuple[str, ...] = ()
+    shares: tuple[str, ...] = ()
 
     @property
     def width(self) -> int:
@@ -133,7 +143,8 @@ class Formula:
     """One person's total, the parts it adds up, and the rule for them.
 
     ``open_parts`` names the parts that the total might leave out, because
-    its entry doesn't clearly count them.
+    its entry doesn't clearly count them. The 1982 entry prints no list. Its
+    parts aren't open, because other entries of that wave count them all.
     """
 
     role: str
@@ -180,7 +191,8 @@ def _codes(entry: Mapping) -> Codes:
 
 def _field(entry: Mapping) -> Field:
     values = {**entry, "codes": _codes(entry["codes"])}
-    return Field(**{**values, "points": tuple(values.get("points", ()))})
+    lists = {key: tuple(entry.get(key, ())) for key in ("points", "shares")}
+    return Field(**{**values, **lists})
 
 
 def _formula(entry: Mapping) -> Formula:
