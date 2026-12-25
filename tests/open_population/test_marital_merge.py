@@ -413,6 +413,16 @@ def test_a_leaver_whom_nobody_can_find_is_refused():
     assert log[2026]["left_women"] == 1
 
 
+def test_the_log_has_the_runs_years_and_no_other():
+    log = {}
+    step = _live({}, log=log)
+    people = _people([(1, "female", 24, pd.NA), (2, "male", 50, pd.NA)])
+    run = _run(people, 2026, step, moves={1: 2026})
+    step.log_leavers(run.projection.slices, run.events)
+    assert sorted(log) == [2025, 2026]
+    assert log[2026]["left_women"] == 1
+
+
 def test_the_log_changes_no_birth():
     people = _crowd(1, 200, 24, START)
     with_log, without = (
