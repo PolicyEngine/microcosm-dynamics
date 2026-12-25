@@ -7,7 +7,7 @@ This module works out who is on whose record, in which role and from when.
 
 Its functions about places, roles, months of reduction and records, and those
 about families that can't be paid, are copies of ``price.py``, ``cover.py``
-and ``dates.py`` in ``scripts/joined_run_invented``. What differs: a group is
+and ``dates.py`` of pull request 740, a script. What differs: a group is
 smaller than a family there, the start is the file's December 2024, records
 are asked for, and a reason refuses from its first month on.
 
