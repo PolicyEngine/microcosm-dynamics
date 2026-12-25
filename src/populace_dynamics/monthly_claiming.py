@@ -3,8 +3,12 @@
 ``claim_chances`` turns the shares of one year's new claimants by age into
 a chance for each month of age: the month's share divided by its own and
 all later shares. ``chances_from_rows`` does so for one person whose years of
-age begin in different years of the table. ``claim_month`` looks at each person in one month, finds
-out whether they could claim, and draws whether they do.
+age begin in different years of the table. ``claim_month`` looks at each
+person in one month, finds out whether they could claim, and draws whether
+they do.
+
+A projection draws one claiming month for life (``claiming_by_month.py``).
+The chances here check its counts. Nothing else calls them.
 
 Every result carries two labels, for two things that the shares can't show:
 
