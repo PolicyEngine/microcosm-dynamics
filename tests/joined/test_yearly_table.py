@@ -60,20 +60,20 @@ ROWS = {
     "disability_periods": (7, 24_225, 24_230, None, "", "file"),
     "homes": (5, 2025, 3),
     "amounts": (
-        *("baseline", 24_311, None, 4, "unknown", "retired_worker"),
+        *("baseline", 24_311, None, 4, "unknown", "worker"),
         *(None, "file", "record_unknown"),
     ),
     "record_months": ("baseline", 1, 24_311, "retirement", 0, None),
     "rules_used": ("baseline", "larger_amount_alone", 4, 24_311),
     "payments": (
-        *("baseline", 24_311, None, 4, "unknown", "disabled_worker"),
+        *("baseline", 24_311, None, 4, "unknown", "worker"),
         *(None, "file", "record_unknown"),
         *(2026, None, "not_built", None, 500.0, True),
     ),
-    "person_money": ("baseline", 4, 2026, None, 0, None, 1_200, 1),
+    "person_money": ("baseline", 4, 2026, None, 0, 0, 1_200, 1),
     "pay_years": (
         *(5, 2026, None, None, None, None, "unknown", "unknown", "unknown"),
-        *("outside_earnings_law", "outside_earnings_law", None),
+        *(["outside_earnings_law"] * 3),
     ),
 }
 # For each table that came later a second good row. It agrees with the first
@@ -182,6 +182,91 @@ def test_every_column_of_a_later_table_is_asked_for(name):
             assert column in refused("BAD_WORD", check_rows, name, nobody)
 
 
+# The later tables and the new group, as the pages of their writers have them.
+# After a name "/" is int64, "?" is Int64 and "." is float64.
+CONTRACT = {
+    "people": """person_id/ birth_year/ birth_month/ birth_day/
+        birth_date_drawn:bool sex:text weight. entry_kind:text
+        parent_person_id? second_parent_person_id? first_year/
+        first_status:text first_reason:text? first_widowhood_year?
+        arrival_month? departure_month? death_month? claim_plan:text?
+        claim_age_months? claim_at_fra:boolean""",
+    "disability_periods": """person_id/ start_month/ award_month/ end_month?
+        ended:text source:text""",
+    "homes": "person_id/ year/ household_id/",
+    "amounts": """law:text benefit_month/ worker_id? person_id/
+        record_kind:text role:text due_dimes? source:text reason:text?""",
+    "record_months": """law:text worker_id/ benefit_month/ record_kind:text
+        people/ reason:text?""",
+    "rules_used": "law:text rule:text person_id/ first_month/",
+    "payments": """law:text benefit_month/ worker_id? person_id/
+        record_kind:text role:text due_dimes? source:text reason:text?
+        paid_year/ withheld_dimes? earnings_test:text paid_cents? weight.
+        lives_here:bool""",
+    "person_money": """law:text person_id/ year/ retirement? disability?
+        survivors? dependents? refused_months/""",
+    "pay_years": """person_id/ year/ labor. covered_least. covered_most.
+        earnings_test. labor_origin:text covered_origin:text
+        earnings_test_origin:text labor_note:text? covered_note:text?
+        earnings_test_note:text?""",
+    "pay_memory": """earnings_domain:bool gen_earn_w2. gen_earn_w4. u_w.
+        realized_earn_2014. realized_earn_2012.""",
+}
+
+
+@pytest.mark.parametrize("name", CONTRACT)
+def test_the_names_and_types_are_those_of_the_pages(name):
+    short = {"/": "int64", "?": "Int64", ".": "float64"}
+    wanted = {}
+    for word in CONTRACT[name].split():
+        column, _, kind = word.partition(":")
+        wanted[column if kind else word[:-1]] = kind or short[word[-1]]
+    assert {**ROSTER, **TABLES}[name] == wanted
+
+
+def test_the_words_are_those_of_the_pages():
+    kinds = {"retirement", "disability", "survivor", "unknown"}
+    origins = {"reported", "projected", "filled", "unknown"}
+    amounts = {"record_kind": kinds, "source": {"rules", "file"}}
+    wanted = {
+        "people": {
+            "sex": {"female", "male"},
+            "entry_kind": {"incumbent", "maternal_birth", "immigrant_cohort"},
+            "first_status": {"never_married", "married"}
+            | {"divorced", "widowed"},
+            "first_reason": {"separated", "spouse_absent"}
+            | {"link_missing", "abroad"},
+            "claim_plan": {"file", "drawn", "never", "no_month_left"},
+        },
+        "disability_periods": {
+            "ended": {"", "recovery"},
+            "source": {"file", "drawn", "given"},
+        },
+        "amounts": amounts,
+        "record_months": {"record_kind": kinds},
+        "rules_used": {
+            "rule": {"months_paid_after_recovery", "nothing_beyond_the_file"}
+            | {"widow_claims_at_once", "never_means_no_own_benefit"}
+            | {"own_benefit_first_off_the_file_amount"}
+            | {"ended_benefit_back_onto_the_file_amount"}
+            | {"file_amount_ends_with_the_worker", "larger_amount_alone"}
+        },
+        "payments": {**amounts, "earnings_test": {"not_built", "asked"}},
+        "pay_years": {
+            "labor_origin": origins,
+            "covered_origin": origins,
+            "earnings_test_origin": origins,
+        },
+    }
+    # The roles have a test of their own.
+    held = {
+        name: {c: set(w) for c, w in WORDS[name].items() if c != "role"}
+        for name in SAME_KEY
+        if name in WORDS
+    }
+    assert held == wanted
+
+
 def test_which_text_can_be_missing_and_which_is_free():
     text = {
         (name, column): kind
@@ -208,7 +293,7 @@ def test_which_text_can_be_missing_and_which_is_free():
     }
 
 
-def test_each_role_and_rule_has_its_word():
+def test_each_role_has_its_word():
     roles = (
         *("retired_worker", "disabled_worker", "worker", "adult", "carer"),
         *("child", "adult_child", "spouse", "spouse_child_in_care"),
@@ -218,7 +303,6 @@ def test_each_role_and_rule_has_its_word():
     )
     for name in ("amounts", "payments"):
         assert sorted(WORDS[name]["role"]) == sorted(roles)
-    assert len(WORDS["rules_used"]["rule"]) == 8
 
 
 def test_the_same_event_can_stand_there_twice():
