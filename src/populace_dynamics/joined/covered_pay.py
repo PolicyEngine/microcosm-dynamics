@@ -787,7 +787,8 @@ def payroll_people(
 
     Whoever is answered has one covered wage in whole cents, before the yearly
     maximum, or a known zero; ``person_year`` (``earnings_record.py``) turns
-    that into payroll's input. The table doesn't say whose pay an odd year
+    that into payroll's input. This part serves payroll alone: what the
+    earnings test counts stands in the table. The table doesn't say whose pay an odd year
     carries over from the year before, so ``odd_year_carry_affected`` is false
     for everybody and says nothing.
     """
@@ -819,12 +820,13 @@ def payroll_people(
             wage = PayPart(
                 "pay", "wage", _cents(least), "covered_wage", "counts"
             )
+            paid = labor > 0 or least > 0
             answered.append(
                 PayYear(
                     *who,
-                    parts=(wage,) if labor else (),
+                    parts=(wage,) if paid else (),
                     odd_year_carry_affected=False,
-                    known_zero=not labor,
+                    known_zero=not paid,
                 )
             )
     return PayrollPeople(tuple(answered), tuple(refused))

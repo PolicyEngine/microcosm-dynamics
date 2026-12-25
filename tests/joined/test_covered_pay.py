@@ -521,6 +521,12 @@ def test_a_wrong_table_of_pay_years(code, change):
     refused(code, payroll_people, wrong, SIX, 2026)
 
 
+def test_covered_pay_beside_a_loss_reaches_payroll():
+    rows = six(WAGES, pay=SIX_PAY[:1]).pay_years.assign(labor=0.0)
+    answer = payroll_people(rows, SIX, 2026)
+    assert cents_of(answer) == {"1": 4_000_000}
+
+
 def test_a_payroll_year_without_rows():
     rows = six(*RULES).pay_years
     refused("YEAR_NOT_THERE", payroll_people, rows, SIX, 2027)
