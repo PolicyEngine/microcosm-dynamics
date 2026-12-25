@@ -1208,3 +1208,30 @@ def test_nothing_the_caller_keeps_changes_or_is_changed():
     table.loc[:, "weight"] = 99.0
     table.loc[:, "pay"] = 1.0
     assert_frame_equal(result.people, people)
+
+
+def test_a_miss_exactly_at_the_tolerance_is_allowed():
+    miss = Fraction(49_000.3) - _align(
+        _FIVE, _people(6), _pay(49_000.3, tolerance=1.0)
+    ).people.pipe(
+        lambda people: sum(
+            Fraction(w) * Fraction(y)
+            for w, y in zip(people.weight, people.pay_after, strict=True)
+        )
+        / 6
+    )
+    exactly = float(abs(miss))
+    assert Fraction(exactly) == abs(miss) > 0
+    _align(_FIVE, _people(6), _pay(49_000.3, tolerance=exactly))
+    below = np.nextafter(exactly, 0)
+    with _refuses("PAY_TARGET_MISSED"):
+        _align(_FIVE, _people(6), _pay(49_000.3, tolerance=below))
+
+
+def test_a_factor_alone_keeps_the_refresh_state():
+    frame = _frame(gen_earn_refresh_state=[1.0, 0.5, 0.0, 0.25, 0.75])
+    result = _align(_FIVE, _people(6), _pay(49_000))
+    written = la.write_back(frame, result, factor_in_state=True)
+    state = written.gen_earn_refresh_state
+    assert state.isna().tolist() == [False, True, False, False, False]
+    assert state.dropna().tolist() == [1.0, 0.0, 0.25, 0.75]
