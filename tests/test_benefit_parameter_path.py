@@ -1,0 +1,516 @@
+"""Test the benefit parameters to 2100.
+
+The baselines and amounts come from the repository's committed tables. The
+invented baselines keep the actual past and draw everything after it.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+from dataclasses import FrozenInstanceError, dataclass, replace
+from fractions import Fraction
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from populace_dynamics import benefit_parameter_path as module
+from populace_dynamics.baselines import get_baseline
+from populace_dynamics.baselines.base import replace_awi
+from populace_dynamics.benefit_parameter_path import (
+    ParameterPathRefusal,
+    YearAmounts,
+    build_parameter_path,
+    contribution_base,
+    tr2026_source_pins,
+)
+from populace_dynamics.cola_track_a.statutory import captured_ssa_parameters
+from populace_dynamics.data import tr2008, tr2026
+from populace_dynamics.estimates.parameters import COLASeries
+from populace_dynamics.track_b.ret_params import SourcePin
+from tests.baselines.test_baseline_invariants import invented_base_params
+
+_PIN = (
+    SourcePin(
+        "https://example.org/invented", "2026-12-24T00:00:00Z", "0" * 64
+    ),
+)
+_PINS = {"wage_index_pins": _PIN, "increase_pins": _PIN}
+#: SSA's published bases, 1994 to 2026, in hundreds of dollars.
+_PUBLISHED = dict(
+    zip(
+        range(1994, 2027),
+        (
+            *(606, 612, 627, 654, 684, 726, 762, 804, 849, 870, 879, 900),
+            *(942, 975, 1020, 1068, 1068, 1068, 1101, 1137, 1170, 1185),
+            *(1185, 1272, 1284, 1329, 1377, 1428, 1470, 1602, 1686, 1761),
+            1845,
+        ),
+        strict=True,
+    )
+)
+_YEARS = range(2000, 2101)
+
+
+def _params():
+    """Give the invented parameters SSA's published bases."""
+    published = {year: 100.0 * base for year, base in _PUBLISHED.items()}
+    return replace(invented_base_params(), wage_base=published)
+
+
+def _path(baseline="tr2026_intermediate", params=None):
+    if isinstance(baseline, str):
+        baseline = get_baseline(baseline)
+    return build_parameter_path(baseline, params or _params(), **_PINS)
+
+
+@pytest.fixture(scope="module")
+def trustees():
+    return _path()
+
+
+@dataclass(frozen=True)
+class _Invented:
+    """An invented baseline: the actual past, then the given paths."""
+
+    wages: dict[int, float]
+    percent: dict[int, float]
+    name: str = "invented"
+    vintage: str = "invented vintage"
+
+    def awi(self, first, last):
+        return {year: self.wages[year] for year in range(first, last + 1)}
+
+    def cola_rates(self, first, last):
+        years = range(1979, last + 1)
+        return COLASeries({y: self.percent[y] / 100 for y in years}, {})
+
+    def ssa_parameters(self, params):
+        return replace_awi(
+            params, self.awi(1975, 2100), revision_suffix="invented"
+        )
+
+
+def _actual():
+    wages = {entry.year: entry.amount for entry in tr2026.awi(1975, 2024)}
+    percent = {
+        entry.determination_year: entry.percent
+        for entry in tr2026.cola_path(1979, 2025)
+    }
+    return wages, percent
+
+
+def _drawn(rng, wages=None, percent=None, first=None) -> _Invented:
+    """Draw everything after the past, or from ``first`` on."""
+    if wages is None:
+        wages, percent = _actual()
+    wages = {y: w for y, w in wages.items() if y < (first or 2025)}
+    percent = {y: p for y, p in percent.items() if y < (first or 2026)}
+    for year in range(max(wages) + 1, 2101):
+        growth = 1 + rng.normal(0.03, 0.05)
+        wages[year] = round(wages[year - 1] * growth, 2)
+    for year in range(max(percent) + 1, 2101):
+        percent[year] = float(rng.choice([0.0, 1.0, 2.4, 5.0]))
+    return _Invented(wages, percent)
+
+
+@pytest.fixture(scope="module")
+def six():
+    rng = np.random.default_rng(20261224)
+    return [_drawn(rng) for _ in range(6)]
+
+
+# Worked by hand.
+
+_ROWS = [
+    YearAmounts(
+        *(2026, "published", 184_500, (1_286, 7_749)),
+        *((1_643, 2_371, 3_093), 24_480, 65_160),
+    ),
+    YearAmounts(
+        *(2027, "projected", 190_200, (1_326, 7_991)),
+        *((1_694, 2_445, 3_189), 25_200, 67_200),
+    ),
+    YearAmounts(
+        *(2028, "projected", 198_900, (1_385, 8_348)),
+        *((1_770, 2_555, 3_332), 26_400, 70_200),
+    ),
+    YearAmounts(
+        *(2100, "projected", 2_624_700, (18_284, 110_214)),
+        *((23_363, 33_725, 43_984), 348_240, 926_880),
+    ),
+]
+
+
+@pytest.mark.parametrize("row", _ROWS, ids=lambda row: str(row.year))
+def test_rows_worked_by_hand(trustees, row):
+    assert trustees.for_year(row.year) == row
+
+
+def test_the_published_bases_come_back(trustees):
+    for year in range(2000, 2027):
+        row = trustees.for_year(year)
+        assert row.contribution_base == 100 * _PUBLISHED[year]
+        assert row.status == "published"
+    for year, base in _PUBLISHED.items():
+        assert trustees.ssa.wage_base_for(year) == 100 * base
+
+
+def test_the_captured_parameters_give_the_same_rows(trustees):
+    captured = _path(params=captured_ssa_parameters())
+    assert captured.dropped_bases == {}
+    for year in _YEARS:
+        assert captured.for_year(year) == trustees.for_year(year)
+
+
+def test_the_other_baseline_has_the_same_past(trustees):
+    other = _path("cbo2026_long_term")
+    assert other.baseline == "cbo2026_long_term"
+    for year in range(2000, 2027):
+        assert other.for_year(year) == trustees.for_year(year)
+    assert other.for_year(2060) != trustees.for_year(2060)
+
+
+def test_the_path_names_its_baseline(trustees):
+    baseline = get_baseline("tr2026_intermediate")
+    assert trustees.baseline == "tr2026_intermediate"
+    assert trustees.vintage == baseline.vintage
+    assert trustees.ssa.pe_us_revision == (
+        baseline.ssa_parameters(_params()).pe_us_revision
+        + "+contribution_base_tr2026_intermediate"
+    )
+    assert trustees.ssa.nawi[2050] == baseline.awi(2050, 2050)[2050]
+    assert trustees.increases == baseline.cola_rates(2023, 2100)
+    assert max(trustees.ssa.wage_base) == 2100
+    for year in _YEARS:
+        row = trustees.for_year(year)
+        assert trustees.ssa.wage_base_for(year) == row.contribution_base
+        ret = trustees.exempt_amounts.for_year(year)
+        assert ret.lower_exempt_amount.value == row.exempt_amount_lower
+        projected = ret.lower_exempt_amount.status == "projected"
+        assert projected == (row.status == "projected") == (year > 2026)
+    assert ret.vintage == "tr2026_intermediate"
+    with pytest.raises(FrozenInstanceError):
+        trustees.baseline = "other"
+
+
+def test_the_given_parameters_stay_as_they_are():
+    params = _params()
+    before = dict(params.wage_base)
+    _path(params=params)
+    assert params.wage_base == before
+
+
+# The five planted faults, a test each.
+
+
+def test_the_base_uses_the_wage_index_of_two_years_before(trustees):
+    # 2026's index would give 198,900 a year early.
+    assert trustees.for_year(2027).contribution_base == 190_200
+
+
+def test_a_year_without_an_increase_keeps_the_base():
+    wage = Fraction("41334.97")
+    assert contribution_base(106_800, wage, Fraction(0)) == 106_800
+    assert contribution_base(106_800, wage, Fraction(1)) == 109_200
+
+
+def test_a_half_rounds_up():
+    wage = Fraction(1_455_252_399, 20_200)
+    assert 60_600 * wage / Fraction("22935.42") == 190_350
+    assert contribution_base(184_500, wage, Fraction(2)) == 190_500
+    below = wage - Fraction(1, 10**9)
+    assert contribution_base(184_500, below, Fraction(2)) == 190_200
+
+
+def test_later_entries_of_another_forecast_are_dropped(trustees):
+    params = replace(
+        _params(), wage_base={**_params().wage_base, 2027: 190_800.0}
+    )
+    path = _path(params=params)
+    assert dict(path.dropped_bases) == {2027: 190_800.0}
+    assert path.for_year(2027).contribution_base == 190_200
+    assert path.ssa.wage_base[2027] == 190_200
+    assert dict(trustees.dropped_bases) == {}
+
+
+def test_the_base_never_falls():
+    wage = Fraction(69_000)
+    assert contribution_base(182_100, wage, Fraction(2)) == 182_400
+    assert contribution_base(184_500, wage, Fraction(2)) == 184_500
+
+
+def test_an_increase_in_percent_is_exact_and_rounded_to_a_tenth(six):
+    # 42 U.S.C. 415(i)(1)(D): 2.35 percent becomes 2.4, a half going up.
+    drawn = {2030: 2.35, 2031: 2.349, 2032: 2.45, 2033: 0.0, 2100: 1.26}
+    path = _path(replace(six[0], percent={**six[0].percent, **drawn}))
+    rounded = {2030: "2.4", 2031: "2.3", 2032: "2.5", 2033: "0", 2100: "1.3"}
+    for year, percent in rounded.items():
+        given = path.december_percent(year)
+        assert type(given) is Fraction
+        assert given == Fraction(percent)
+
+
+def test_the_actual_increases_in_percent_come_back(trustees):
+    # The history holds 1980's 14.3 percent as 0.14300000000000002.
+    assert trustees.december_percent(1980) == Fraction("14.3")
+    for year, percent in _actual()[1].items():
+        assert trustees.december_percent(year) == Fraction(repr(percent))
+
+
+@pytest.mark.parametrize("year", [1978, 2101])
+def test_an_increase_outside_the_series_is_refused(trustees, year):
+    _refused("outside_path", trustees.december_percent, year)
+
+
+# Properties on invented baselines.
+
+
+def test_no_amount_falls_or_moves_without_an_increase(six):
+    still = 0
+    for baseline in six:
+        path = _path(baseline)
+        for year in range(2001, 2101):
+            before, row = path.for_year(year - 1), path.for_year(year)
+            pairs = [
+                (getattr(before, name), getattr(row, name))
+                for name in (
+                    "contribution_base",
+                    "exempt_amount_lower",
+                    "exempt_amount_higher",
+                )
+            ]
+            assert all(old <= new for old, new in pairs)
+            if baseline.percent[year - 1] == 0:
+                still += 1
+                assert all(old == new for old, new in pairs)
+    assert still > 50
+
+
+def test_bend_points_need_no_increase(six):
+    fell = 0
+    for baseline in six:
+        path = _path(baseline)
+        zeroed = {
+            year: percent if year < 2026 else 0.0
+            for year, percent in baseline.percent.items()
+        }
+        without = _path(replace(baseline, percent=zeroed))
+        for year in _YEARS:
+            one, two = path.for_year(year), without.for_year(year)
+            assert one.pia_bend_points == two.pia_bend_points
+            assert (
+                one.family_maximum_bend_points
+                == two.family_maximum_bend_points
+            )
+        fell += any(
+            path.for_year(y).pia_bend_points
+            < path.for_year(y - 1).pia_bend_points
+            for y in range(2027, 2101)
+        )
+    assert fell
+
+
+@pytest.mark.parametrize("change", [2026, 2027, 2040, 2099])
+def test_the_future_changes_no_earlier_row(six, change):
+    rng = np.random.default_rng(change)
+    for baseline in six:
+        other = _drawn(rng, baseline.wages, baseline.percent, change)
+        assert other.wages[change] != baseline.wages[change]
+        one, two = _path(baseline), _path(other)
+        for year in range(2000, change + 1):
+            assert one.for_year(year) == two.for_year(year)
+
+
+# An independent comparison: the 2008 Trustees' own projected bases.
+
+
+@pytest.mark.parametrize("name", ["intermediate", "low_cost", "high_cost"])
+def test_the_2008_trustees_printed_the_same_bases(name):
+    printed = tr2008.contribution_benefit_base_path(
+        2009, 2017, alternative=name
+    )
+    base, ours = 102_000, []
+    for year in range(2009, 2018):
+        wage = tr2008.awi(year - 2, alternative=name)
+        increase = tr2008.cola_percent(year - 1, alternative=name)
+        base = contribution_base(
+            base, Fraction(repr(wage)), Fraction(repr(increase))
+        )
+        ours.append(base)
+    assert ours == [entry.amount for entry in printed]
+
+
+# Pins.
+
+
+def test_the_trustees_pins_come_from_the_committed_record():
+    wages, increases = tr2026_source_pins()
+    record = json.loads((tr2026.DATA_DIR / "sources.json").read_text())
+    for pins, names in (
+        (wages, ["lr6g1.html"]),
+        (increases, ["V_C_prog.html", "lr5b1.html"]),
+    ):
+        assert [pin.sha256 for pin in pins] == [
+            record["sources"][name]["sha256"] for name in names
+        ]
+        assert [pin.retrieved_at for pin in pins] == [
+            "2026-10-01T00:00:00Z" for _ in names
+        ]
+    path = build_parameter_path(
+        get_baseline("tr2026_intermediate"),
+        _params(),
+        wage_index_pins=wages,
+        increase_pins=increases,
+    )
+    amount = path.exempt_amounts.for_year(2100).lower_exempt_amount
+    assert set(wages + increases) <= set(amount.sources)
+
+
+@pytest.mark.parametrize("name", list(_PINS))
+@pytest.mark.parametrize("pins", [(), ("a page",), None, list(_PIN)])
+def test_pins_have_to_be_a_nonempty_tuple(name, pins):
+    with pytest.raises(ValueError, match=name):
+        build_parameter_path(
+            get_baseline("tr2026_intermediate"),
+            _params(),
+            **{**_PINS, name: pins},
+        )
+
+
+# Refusals.
+
+
+def _refused(reason, call, *args, **keywords):
+    with pytest.raises(ParameterPathRefusal) as caught:
+        call(*args, **keywords)
+    assert caught.value.reason == reason
+    return str(caught.value)
+
+
+def test_a_baseline_that_ends_early_is_refused(six):
+    _refused("baseline_too_short", _path, "tr2008_intermediate")
+    short = {y: p for y, p in six[0].percent.items() if y < 2100}
+    _refused("baseline_too_short", _path, replace(six[0], percent=short))
+
+
+@pytest.mark.parametrize(
+    ("series", "year"),
+    [("wages", 1975), ("wages", 2024), ("percent", 1979), ("percent", 2025)],
+)
+def test_another_past_is_refused(six, series, year):
+    changed = dict(getattr(six[0], series))
+    changed[year] = round(changed[year] + 0.1, 2)
+    message = _refused(
+        "past_differs", _path, replace(six[0], **{series: changed})
+    )
+    assert str(year) in message
+
+
+def test_the_last_actual_values_are_the_last_ones_checked(six):
+    wages = {**six[0].wages, 2025: 70_000.0}
+    percent = {**six[0].percent, 2026: 1.0}
+    _path(replace(six[0], wages=wages, percent=percent))
+
+
+@pytest.mark.parametrize("year", [1994, 1995, 2010, 2026])
+def test_another_published_base_is_refused(year):
+    bases = {**_params().wage_base, year: 99_900.0}
+    message = _refused(
+        "published_base_differs",
+        _path,
+        params=replace(_params(), wage_base=bases),
+    )
+    assert str(year) in message
+
+
+@pytest.mark.parametrize("bases", [{}, {2000: 76_200.0}, {1937: 3_000.0}])
+def test_missing_published_bases_are_refused(bases):
+    _refused(
+        "published_base_differs",
+        _path,
+        params=replace(_params(), wage_base=bases),
+    )
+
+
+def test_bases_that_end_before_2026_are_refused():
+    bases = {y: b for y, b in _params().wage_base.items() if y < 2026}
+    message = _refused(
+        "published_base_differs",
+        _path,
+        params=replace(_params(), wage_base=bases),
+    )
+    assert "2026" in message
+
+
+def test_a_bend_point_on_a_half_dollar_is_refused(six):
+    wages = {**six[0].wages, 2026: 83_125.24}
+    assert Fraction("83125.24") * 1085 / Fraction("9779.44") == Fraction(
+        "9222.5"
+    )
+    message = _refused(
+        "bend_points_differ", _path, replace(six[0], wages=wages)
+    )
+    assert "2028" in message
+    assert "9223" in message.replace(",", "")
+
+
+def test_the_bend_points_of_the_last_year_are_checked(six):
+    # Five times the wage index above, so 2100's second point is 46,112.50.
+    wages = {**six[0].wages, 2098: 415_626.20}
+    message = _refused(
+        "bend_points_differ", _path, replace(six[0], wages=wages)
+    )
+    assert "2100" in message
+
+
+def test_an_increase_that_rounds_to_zero_is_refused(six):
+    wage = Fraction(75_000)
+    for percent in (Fraction(1, 10**9), Fraction("0.05")):
+        _refused(
+            "increase_rounds_to_zero",
+            contribution_base,
+            *(184_500, wage, percent),
+        )
+    assert contribution_base(184_500, wage, Fraction("0.051")) == 198_300
+    percent = {**six[0].percent, 2030: 0.04}
+    _refused(
+        "increase_rounds_to_zero", _path, replace(six[0], percent=percent)
+    )
+
+
+@pytest.mark.parametrize("year", [1999, 2101, 0, -1])
+def test_a_year_outside_the_path_is_refused(trustees, year):
+    _refused("outside_path", trustees.for_year, year)
+
+
+@pytest.mark.parametrize(
+    ("prior", "wage", "increase"),
+    [
+        (184_500, Fraction(0), Fraction(1)),
+        (184_500, Fraction(-1), Fraction(0)),
+        (184_500, Fraction(70_000), Fraction(-1, 10)),
+        (0, Fraction(70_000), Fraction(1)),
+        (-300, Fraction(70_000), Fraction(1)),
+        (184_600, Fraction(70_000), Fraction(0)),
+        (184_500.0, Fraction(70_000), Fraction(0)),
+        (True, Fraction(70_000), Fraction(0)),
+        (184_500, 70_000.0, Fraction(1)),
+        (184_500, Fraction(70_000), 1.0),
+    ],
+)
+def test_impossible_inputs_are_value_errors(prior, wage, increase):
+    with pytest.raises(ValueError) as caught:
+        contribution_base(prior, wage, increase)
+    assert not isinstance(caught.value, ParameterPathRefusal)
+
+
+def test_the_module_leaves_the_baselines_package_alone():
+    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+    names = [
+        node.module or ""
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+    ]
+    assert not any("baselines" in name for name in names)
