@@ -67,6 +67,12 @@ TAX = ("tax_oasi", "tax_di", "tax_fund_unresolved", "tax_hi")
 EARNINGS = ("earnings", "earnings_unresolved", "odd_year_carry_affected")
 
 
+def _weightless(row):
+    """The same month with nobody of any weight."""
+    payments = tuple(replace(p, weight=F(0)) for p in row.payments)
+    return replace(row, weight=F(0), payments=payments)
+
+
 def _dollars(value):
     return None if value is None else value / 100
 
@@ -210,7 +216,7 @@ def test_payments_by_fund_with_their_refused_share():
     assert covered.reasons == (("savings_clause_403a5", 12, F(60)),)
 
 
-def test_members_of_a_family_have_weights_of_their_own():
+def test_each_payment_counts_with_its_own_weight():
     couple = [
         FamilyMonth(
             "couple",
@@ -254,6 +260,27 @@ def test_somebody_of_weight_0_counts_as_a_row_and_changes_no_amount():
         old, new = getattr(before, block), getattr(after, block)
         assert (new.rows, new.weight) == (old.rows + 1, old.weight)
         assert new.refused_share == old.refused_share
+
+
+def test_a_widow_counts_beside_a_late_worker_of_weight_0():
+    def rows(weight):
+        for month in MONTHS:
+            yield FamilyMonth(
+                "late",
+                month,
+                weight,
+                (_pay("W", "late", "survivor", 1494, 80),),
+                None,
+            )
+            yield FamilyMonth("other", month, F(100), (), "unknown")
+
+    # With the worker's own weight her payments would go missing.
+    with pytest.raises(InvalidRowError, match="without weight pays somebody"):
+        list(rows(F(0)))
+    (row,) = _build(family_months=rows(F(80)))
+    assert row.payment_coverage.refused_share == F(5, 9)
+    assert _dollars(row.paid_survivor) == 12 * 119_520 == 1_434_240
+    assert row.paid_oasi == row.paid_survivor
 
 
 def test_a_member_of_weight_0_takes_nothing_from_the_family():
@@ -373,7 +400,7 @@ def _month(records, withheld=0, **changes):
         "own_withheld": {k: F(withheld if k == "hal" else 0) for k in records},
         "benefit_month": NOW,
         "outcome": _outcome(records),
-        "weights": {"Hal": F(2), "Wen": F(2)},
+        "person_weights": {"Hal": F(2), "Wen": F(2)},
         **changes,
     }
     return family_month("HW", **inputs)
@@ -408,8 +435,26 @@ def test_an_own_benefit_must_match_its_record():
         _month(_hal_and_wen(), worker_ids={"hal": "Wen", "wen": "Hal"})
 
 
+def test_family_month_needs_everybodys_weight():
+    with pytest.raises(InvalidRowError, match="exactly the people"):
+        _month(_hal_and_wen(), person_weights={"Hal": F(2)})
+    first = _month(_hal_and_wen(), person_weights={"Hal": F(2), "Wen": F(3)})
+    others = [FamilyMonth("HW", month, F(5), (), None) for month in MONTHS[1:]]
+    (row,) = _build(family_months=[first, *others])
+    assert _dollars(row.paid_oasi) == 2 * 2_000 + 3 * 999 == 6_997
+
+
+def test_a_payment_of_nothing_needs_a_weight_too():
+    """The earnings test can withhold all of a worker's benefit."""
+    row = _month(_hal_and_wen(), 2000)
+    (hal,) = (p for p in row.payments if p.person_id == "Hal")
+    assert (hal.cents, hal.weight) == (0, 2)
+    with pytest.raises(InvalidRowError, match="exactly the people"):
+        _month(_hal_and_wen(), 2000, person_weights={"Wen": F(2)})
+
+
 def test_each_member_keeps_a_weight_through_the_payment_rules():
-    row = _month(_hal_and_wen(), weights={"Hal": 100, "Wen": F(80), "X": 5})
+    row = _month(_hal_and_wen(), person_weights={"Hal": 100, "Wen": F(80)})
     assert row.weight == 2
     held = {(p.person_id, p.worker_id): p.weight for p in row.payments}
     assert held == {
@@ -425,12 +470,14 @@ def test_a_refused_outcome_keeps_its_reason_and_weight():
     records = {
         key: replace_members(record, (kit,)) for key, record in records.items()
     }
-    row = _month(records)
-    assert (row.refusal, row.payments, row.weight) == (
-        "combined_family_maximum",
-        (),
-        F(2),
-    )
+    # Nobody is paid, so nobody's weight is read.
+    for weights in ({"Hal": F(2), "Wen": F(2)}, {}, None):
+        row = _month(records, person_weights=weights)
+        assert (row.refusal, row.payments, row.weight) == (
+            "combined_family_maximum",
+            (),
+            F(2),
+        )
 
 
 def replace_members(record, members):
@@ -493,9 +540,7 @@ def test_only_refusals_leave_no_amount():
 def test_answers_without_weight_beside_refusals_give_no_amount():
     refused = [row for row in _families() if row.refusal]
     weightless = [
-        replace(row, weight=F(0))
-        for row in _families()
-        if row.family_id == "retired"
+        _weightless(row) for row in _families() if row.family_id == "retired"
     ]
     units = [replace(_units()[0], weight=F(0)), _units()[3]]
     (row,) = _build(family_months=refused + weightless, unit_taxes=units)
@@ -566,9 +611,13 @@ def test_fractions_of_weights_and_cents_stay_exact():
         lambda: _month(_hal_and_wen(), worker_ids={"hal": "Hal"}),
         lambda: _month(_hal_and_wen(), own_withheld={}),
         lambda: _month(_hal_and_wen(), outcome="paid"),
-        lambda: _month(_hal_and_wen(), weights={"Hal": 1}),
-        lambda: _month(_hal_and_wen(), weights={"Hal": 1, "Wen": -1}),
-        lambda: _month(_hal_and_wen(), weights=1),
+        lambda: _month(_hal_and_wen(), person_weights={"Hal": 1}),
+        lambda: _month(
+            _hal_and_wen(), person_weights={"Hal": 1, "Wen": 1, "X": 5}
+        ),
+        lambda: _month(_hal_and_wen(), person_weights={"Hal": 1, "Wen": -1}),
+        lambda: _month(_hal_and_wen(), person_weights=1),
+        lambda: _month(_hal_and_wen(), person_weights=None),
         lambda: _month(
             _hal_and_wen(), worker_ids={"hal": "Wen", "wen": "Wen"}
         ),
@@ -592,6 +641,25 @@ def test_a_record_has_one_kind_a_month():
     )
     with pytest.raises(InvalidRowError):
         _build(family_months=[both, *_families()[1:]])
+
+
+@pytest.mark.parametrize("month", [0, 1, 11])
+def test_a_person_has_one_weight(month):
+    """On two records in one month, and from month to month."""
+    families = [row for row in _families() if row.family_id == "retired"]
+    own = Payment("S", "S", "retirement", 1, F(3))
+    families[month] = replace(
+        families[month], payments=(families[month].payments[0], own)
+    )
+    with pytest.raises(InvalidRowError, match="a person has two weights"):
+        _build(family_months=families)
+    families = _families()
+    both = (*families[0].payments, own)
+    families[0] = replace(families[0], payments=both)
+    with pytest.raises(InvalidRowError, match="a person has two weights"):
+        _build(family_months=families)
+    same = (*families[0].payments[:2], replace(own, weight=2))
+    _build(family_months=[replace(families[0], payments=same), *families[1:]])
 
 
 def test_duplicate_rows():
@@ -626,7 +694,7 @@ def test_a_family_cannot_skip_a_month():
 def test_years_must_be_whole_and_covered():
     families = _families()
     late = RefusedPersonYear("Z", 2031, F(1), "why")
-    weightless = [replace(row, weight=F(0)) for row in families]
+    weightless = [_weightless(row) for row in families]
     for changes in (
         {"years": ()},
         {"years": (2030, 2032)},
