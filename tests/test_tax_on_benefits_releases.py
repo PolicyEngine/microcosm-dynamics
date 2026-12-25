@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from dataclasses import asdict, replace
+from dataclasses import FrozenInstanceError, asdict, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -472,6 +472,8 @@ def test_current_release_file(tmp_path):
     assert release == c.EngineRelease(*GOOD.values())
     committed = c.read_release(c.CURRENT_RELEASE_PATH)
     assert committed.version != c.PINNED.version
+    with pytest.raises(FrozenInstanceError):
+        release.version = "2.300.0"
 
 
 @pytest.mark.parametrize(
@@ -481,6 +483,7 @@ def test_current_release_file(tmp_path):
         {"core_version": " "},
         {"package_record_digest": "0" * 63},
         {"wheel_sha256": "g" * 64},
+        {"wheel_sha256": "1" * 65},
         {"version": "2.238.4"},
         # As text it would sort after 2.238.5.
         {"version": "2.61.0"},
