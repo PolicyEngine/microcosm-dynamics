@@ -288,7 +288,10 @@ def _schedule(families, controls=None, **keywords) -> EntrantSchedule:
         )
         return held[0]
 
-    prepare_scheduled_entries(_opening(), schedule_builder=build)
+    # Nobody was left out of the opening roster.
+    prepare_scheduled_entries(
+        _opening(), schedule_builder=build, reserved_real_ids=()
+    )
     return held[0]
 
 
@@ -369,6 +372,7 @@ def test_two_cohorts_keep_their_ties(survey):
     build = _build(families, {2014: 1.23, 2015: 0.615})
     prepared = prepare_scheduled_entries(
         _opening(),
+        reserved_real_ids=(),
         schedule_builder=lambda allocator: link_families(
             build(allocator), families, largest_household_id=3
         ),
