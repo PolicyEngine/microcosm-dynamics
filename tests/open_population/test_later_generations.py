@@ -12,7 +12,10 @@ from dataclasses import replace
 import pandas as pd
 import pytest
 
-from populace_dynamics.engine.entrant_schedule import ENTRY_KIND_BIRTH
+from populace_dynamics.engine.entrant_schedule import (
+    ENTRY_KIND_BIRTH,
+    ENTRY_KIND_IMMIGRANT,
+)
 from populace_dynamics.models.family_transitions.components.fertility import (
     FERTILITY_AGE_LO,
 )
@@ -214,9 +217,12 @@ def test_a_continuation_does_not_fill_a_gap_inside_the_fit():
 # ---------------------------------------------------------------------------
 # Marked women whom the rule isn't about
 # ---------------------------------------------------------------------------
-def test_a_marked_girl_who_was_not_born_in_the_run_is_not_admitted():
+@pytest.mark.parametrize("kind", [None, pd.NA, ENTRY_KIND_IMMIGRANT])
+def test_a_marked_girl_who_was_not_born_in_the_run_is_not_admitted(kind):
     people = _girl_of_14()
     people[MARKER] = True
+    if kind is not None:
+        people["entry_kind"] = pd.Series([kind], dtype=object)
     with pytest.raises(LaterGenerationUndefined, match="wasn't born in"):
         _run(people, 2025, _live({}))
 
