@@ -45,6 +45,7 @@ from populace_dynamics.joined.run_calendar import (
 )
 from populace_dynamics.joined.yearly_table import (
     ROSTER,
+    TABLES,
     check_rows,
     check_year,
 )
@@ -401,7 +402,8 @@ def person_for_rule(
         raise JoinedRunError("BAD_WORD", "sex is female or male") from None
     born = as_date(month_index(row.birth_year, row.birth_month), row.birth_day)
     spans = ()
-    if len(periods):
+    # Most people have none, and the full check of a table takes longer.
+    if len(periods) or {*periods} != {*TABLES["disability_periods"]}:
         _check_periods(row, periods)
         spans = periods[["start_month", "end_month"]].itertuples(
             index=False, name=None

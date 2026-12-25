@@ -520,6 +520,9 @@ def test_the_person_refuses_what_is_not_stated_or_not_a_period():
     wrong("ANOTHER_PERSON", table=two.assign(person_id=[7, 8]))
     other = SimpleNamespace(**vars(home(born)), person_id=8)
     wrong("ANOTHER_PERSON", row=other, table=one)
+    # A table of another kind says nothing about periods, even without rows.
+    wrong("WRONG_COLUMNS", table=empty_rows("events"))
+    wrong("WRONG_COLUMNS", table=pd.DataFrame())
     # The new disability begins before the old period is over.
     wrong("NOT_A_PERIOD", table=periods((24_250, 24_260), (24_262, 24_300)))
     assert somebody(born, (24_250, 24_260), (24_263, 24_300))
