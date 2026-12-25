@@ -27,12 +27,14 @@ from populace_dynamics.joined.run_calendar import (
 )
 from populace_dynamics.joined.yearly_table import empty_rows
 from populace_dynamics.track_b._insured_status_qc import QC_AMOUNTS
+from populace_dynamics.track_b.gross_benefits import InvalidFamilyInput
 from populace_dynamics.track_b.insured_career import (
     CareerYear,
     YearOrigin,
     career_insured_status,
 )
 from populace_dynamics.track_b.insured_status import (
+    CoverageCondition,
     DisabilityPeriod,
     EarningsProvenance,
     InsuredTest,
@@ -188,11 +190,11 @@ CASES = {
     ),
     "2_january_1996": (
         *(date(1996, 1, 2), years((2023, 2026)), THREE, DISABILITY),
-        *((2026, 12), "yes", (19, 19), (19, 9)),
+        *((2026, 12), "yes", (19, 19), (19, 8)),
     ),
     "1_january_1996": (
         *(date(1996, 1, 1), years((2023, 2026)), THREE, DISABILITY),
-        *((2026, 12), "no", (19, 20), (19, 10)),
+        *((2026, 12), "no", (19, 20), (19, 9)),
     ),
     "currently_may_2026": (
         *(date(1990, 7, 1), [2025, 2026], (), CURRENTLY, (2026, 5)),
@@ -354,20 +356,7 @@ def test_sure_quarters_beside_a_possible_one_are_sure():
             "current_disability_period_provenance": UNKNOWN,
         },
         {"statutory_blindness": True},
-        {
-            "conditions": frozenset(
-                {
-                    next(
-                        iter(
-                            __import__(
-                                "populace_dynamics.track_b.insured_status",
-                                fromlist=["CoverageCondition"],
-                            ).CoverageCondition
-                        )
-                    )
-                }
-            )
-        },
+        {"conditions": frozenset({CoverageCondition.RAILROAD_CREDITS})},
         {"alien_worker": True},
         {"ssn_never_assigned": True},
         {"ssn_assignment_date": date(2000, 1, 1)},
@@ -510,7 +499,8 @@ def test_the_person_refuses_what_is_not_stated_or_not_a_period():
         )
     stated = {"everybody_may_work": True, "nobody_is_blind": True}
 
-    def wrong(code, row=home(born), table=table, **more):
+    def wrong(code, row=None, table=table, **more):
+        row = row or home(born)
         refused(code, person_for_rule, row, table, **(stated | more))
 
     wrong("RIGHT_TO_WORK_NOT_STATED", everybody_may_work=None)
@@ -567,10 +557,31 @@ def test_the_months_of_the_period_and_before_it():
 
 
 def test_a_career_that_cannot_have_supported_the_period():
+    # An earlier period without the pay for it: the rule's own refusal.
+    december = month_index(2030, 12)
     rows = career(B1980, 2030, years((2028, 2030)))
-    asked = question(somebody(B1980, SPAN), rows)
-    answer = asked.insured(7, DISABILITY, month_index(2030, 12))
+    person = somebody(B1980, SPAN)
+    answer = question(person, rows).insured(7, DISABILITY, december)
+    outcome = the_rule(person, rows, DISABILITY, december)
+    assert answer == outcome.unsupported.reason.value
+    assert answer == "disability_boundary_assignments_unsupported"
+
+    # A period on record that still runs: here the rule raises.
+    disabled = replace(
+        somebody(B1980),
+        disability_onset=date(2029, 1, 1),
+        current_disability_period_established=True,
+        current_disability_period_provenance=EarningsProvenance.OBSERVED,
+    )
+    rows = career(B1980, 2030)
+    with pytest.raises(InvalidFamilyInput):
+        the_rule(disabled, rows, DISABILITY, december)
+    asked = question(disabled, rows)
+    answer = asked.insured(7, DISABILITY, december)
     assert answer == "career_contradicts_period"
+    # A person whose facts don't fit the month is an error, not an answer.
+    with pytest.raises(InvalidFamilyInput, match="onset follows"):
+        asked.insured(7, DISABILITY, month_index(2028, 12))
 
 
 def test_a_new_person_after_a_recovery_counts_at_once():
@@ -639,10 +650,11 @@ def test_the_way_by_which_an_early_period_began(born, span, others, special):
     assert answer is outcome.result.disability.insured
 
 
-def test_the_way_for_a_second_period_counts_again():
-    # After an early period by the younger way, enough quarters since 21,
-    # outside the period, insure again: the flag decides it.
-    others = [quarters(y, 4) for y in (2018, 2019, 2020, 2025, 2026)]
+def test_the_younger_way_serves_again_after_31():
+    # 20 CFR 404.130(d): after an early period by the younger way, half of the
+    # quarters since 21 insure again. 19 of 37 outside the period, 18 needed.
+    others = [quarters(y, 4) for y in (2018, 2019, 2020, 2026)]
+    others.append(quarters(2025, 3))
     rows = career(YOUNG, 2027, others=others)
     person = somebody(YOUNG, EARLY)
     month = month_index(2027, 3)
@@ -757,7 +769,7 @@ def roster(people):
                 "di_recovery_year": None,
                 "di_conversion_year": None,
                 "di_converted": False,
-                "di_event": "",
+                "di_event": "continuing" if entitled else "none",
             }
             for number, (born, sex, weight, entitled) in people.items()
         ]
@@ -860,7 +872,7 @@ def drawn(rng, *, clean=False):
     first = max(2024, born.year + 18)
     month = month_index(rng.randint(first, first + 25), rng.randint(1, 12))
     share = rng.choice((0.2, 0.5, 0.8, 0.95))
-    muddle = 0 if clean else rng.choice((0, 0.05, 0.2))
+    muddle = 0 if clean else rng.choice((0.05, 0.2, 0.4))
     rows, works = [], False
     for year in range(born.year, month // 12 + 1):
         if rng.random() < 0.3:
@@ -948,9 +960,5 @@ def test_a_sure_answer_holds_for_every_number_of_quarters():
             count = {year: rng.randint(0, 4) for year in open_years}
             known = bounds | {y: (n, n) for y, n in count.items()}
             again = quick_answer(known, person, test, month)
-            assert again == answer or (
-                # A year before 1951 with quarters may count by its dollars.
-                again == "ask"
-                and any(n for y, n in count.items() if y < 1951)
-            )
+            assert again == answer
     assert sure > 200
