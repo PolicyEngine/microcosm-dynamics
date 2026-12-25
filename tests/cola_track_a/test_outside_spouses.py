@@ -232,6 +232,8 @@ def test_eleven_members_are_all_accounted_for():
     assert found.opening_year == 2010
     assert list(found.table) == _TABLE_COLUMNS
     assert found.table["person_id"].tolist() == [3, 4, 5, 6, 7, 10]
+    for name in ("spouse_person_id", "spouse_birth_year"):
+        assert found.table[name].dtype == pd.Int64Dtype()
     table = found.table.set_index("person_id")
     assert table.index[table["refusal"].isna()].tolist() == [3, 4, 7]
     assert table["refusal"].dropna().to_dict() == {
@@ -539,6 +541,18 @@ def test_an_unmarried_member_can_name_the_same_outsider():
     assert refusal.to_dict() == {1: "spouse_named_twice"}
 
 
+def test_only_a_married_member_keeps_another_spouse_away():
+    # 2 is divorced and still names 1, who is married to 900.
+    refusal = _refusal(
+        (1, "female", 1950, "married", 900, 1932),
+        (2, "male", 1950, "divorced", 1, 1950),
+        (3, "female", 1950, "married", 901, 1932),
+        (4, "male", 1950, "married", 3, 1950),
+    )
+    assert pd.isna(refusal[1])
+    assert refusal[3] == "named_by_member"
+
+
 def test_a_refused_member_stays_married_without_a_draw():
     def never(frame, year):
         raise AssertionError("nobody is left to ask about")
@@ -672,6 +686,35 @@ def _call(year=2011, period=1, *, log=None, inner=None, registry=True):
         person_ordinals={1: 0},
     )
     return step(frame, context, np.random.default_rng(0)), log
+
+
+def test_a_draw_below_the_chance_is_a_death():
+    """Rebuild the draw from its address: draw 0, period 1, ordinal 7."""
+    members = _members(_ROSA)
+    registry = ProjectionRNGRegistry(0, 5)
+    draw = registry.tagged_child_generator(
+        1, "marital_core", 0x4F5553, 7
+    ).random()
+    outcomes = []
+    for chance in (draw, math.nextafter(draw, 1)):
+        log = {}
+        step = outside_spouse_step(
+            _inner(members),
+            find_outside_spouses(members, opening_year=2010),
+            death_probabilities=_constant(chance),
+            log=log,
+        )
+        context = PeriodContext(
+            period_index=1,
+            year=2011,
+            draw_index=0,
+            metadata={},
+            rng_registry=registry,
+            person_ordinals={1: 7},
+        )
+        step(_opening(members, 2011), context, np.random.default_rng(0))
+        outcomes += log[2011]["outcome"].tolist()
+    assert outcomes == ["alive", "died"]
 
 
 def test_a_log_belongs_to_one_run():
