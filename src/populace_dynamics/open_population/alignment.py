@@ -42,11 +42,13 @@ from populace_dynamics.open_population.conventions import (
     ControlDirection,
     ControlUniverse,
     ConventionSource,
+    ConventionStatus,
 )
 from populace_dynamics.open_population.errors import (
     ControlSourceUnavailable,
     OpenPopulationError,
 )
+from populace_dynamics.open_population.exit_law import ExitCategoryRule
 
 
 class InvalidAlignmentInput(OpenPopulationError):
@@ -288,14 +290,19 @@ class TargetBundle:
         cls,
         controls: ComponentControls,
         *,
+        categories: ExitCategoryRule,
         margin: str,
         years: Iterable[int],
         tolerance: float,
     ) -> TargetBundle:
         """Turn resident outflow controls, in thousands, into persons.
 
-        Each component becomes the stratum of that name, one target for each
-        year. ``tolerance`` is in persons too. Controls that count the Social
+        ``categories`` is the rule of the run's exit law. Each of its
+        categories becomes the stratum of that name, one target for each year
+        with the sum of its components, as the law sizes it. Every component
+        has to stand in exactly one category. A rule that isn't frozen is the
+        bundle's source, so :meth:`require_frozen` stops its targets.
+        ``tolerance`` is in persons too. Controls that count the Social
         Security area are refused by name, as the exit law refuses them.
         """
         if type(controls) is not ComponentControls:
@@ -307,21 +314,33 @@ class TargetBundle:
                 "outflow controls give targets for emigration only"
             )
         controls.require_universe(ControlUniverse.RESIDENT_ROSTER)
-        targets = [
-            Target(
-                margin,
-                year,
-                component,
-                1000 * thousands,
-                tolerance,
-                unit="persons",
+        if not isinstance(categories, ExitCategoryRule):
+            raise InvalidAlignmentInput("targets need an ExitCategoryRule")
+        groups = categories.components_by_category
+        named = sorted(name for names in groups.values() for name in names)
+        if named != list(controls.components()):
+            raise InvalidAlignmentInput(
+                "every control component must stand in exactly one category"
             )
-            for year in map(_integer, years)
-            for component, thousands in controls.for_year(year).items()
-        ]
+        targets = []
+        for year in map(_integer, years):
+            thousands = controls.for_year(year)
+            for category, names in groups.items():
+                total = 1000 * math.fsum(thousands[name] for name in names)
+                targets.append(
+                    Target(
+                        margin,
+                        year,
+                        category,
+                        total,
+                        tolerance,
+                        unit="persons",
+                    )
+                )
         if not targets:
             raise InvalidAlignmentInput("name at least one year")
-        return cls(targets, controls.source)
+        frozen = categories.source.status is ConventionStatus.FROZEN
+        return cls(targets, controls.source if frozen else categories.source)
 
     def require_frozen(self) -> None:
         """Demand pinned provenance for production (design §8, line 480)."""
