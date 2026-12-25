@@ -60,20 +60,20 @@ ROWS = {
     "disability_periods": (7, 24_225, 24_230, None, "", "file"),
     "homes": (5, 2025, 3),
     "amounts": (
-        *("baseline", 24_311, None, 4, "unknown", "retired_worker"),
+        *("baseline", 24_311, None, 4, "unknown", "worker"),
         *(None, "file", "record_unknown"),
     ),
     "record_months": ("baseline", 1, 24_311, "retirement", 0, None),
     "rules_used": ("baseline", "larger_amount_alone", 4, 24_311),
     "payments": (
-        *("baseline", 24_311, None, 4, "unknown", "disabled_worker"),
+        *("baseline", 24_311, None, 4, "unknown", "worker"),
         *(None, "file", "record_unknown"),
         *(2026, None, "not_built", None, 500.0, True),
     ),
-    "person_money": ("baseline", 4, 2026, None, 0, None, 1_200, 1),
+    "person_money": ("baseline", 4, 2026, None, 0, 0, 1_200, 1),
     "pay_years": (
         *(5, 2026, None, None, None, None, "unknown", "unknown", "unknown"),
-        *("outside_earnings_law", "outside_earnings_law", None),
+        *(["outside_earnings_law"] * 3),
     ),
 }
 # For each table that came later a second good row. It agrees with the first
