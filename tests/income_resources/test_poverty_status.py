@@ -404,8 +404,9 @@ def test_another_file_is_refused(tmp_path, monkeypatch):
 def test_household_definitions_have_no_poverty_line(table, definition):
     people = couple()
     incomes = add_up_income(people, definition, co_resident_assets="annuity")
-    with pytest.raises(PovertyIncomeNotDefined):
-        poverty_status(people, incomes, table, rule="matrix")
+    for rule in RULES:
+        with pytest.raises(PovertyIncomeNotDefined):
+            poverty_status(people, incomes, table, rule=rule)
 
 
 @pytest.mark.parametrize(

@@ -416,9 +416,11 @@ def test_household_definition_needs_the_choice(definition):
         add_up_income(couple(), definition, co_resident_assets="both")
 
 
-def test_family_definition_refuses_the_choice():
+@pytest.mark.parametrize("definition", ["money_income", "annuitized_assets"])
+@pytest.mark.parametrize("choice", ["annuity", "received"])
+def test_family_definition_refuses_the_choice(definition, choice):
     with pytest.raises(ValueError, match="co_resident_assets"):
-        add_up_income(couple(), "money_income", co_resident_assets="annuity")
+        add_up_income(couple(), definition, co_resident_assets=choice)
 
 
 def _set(row, column, value):
