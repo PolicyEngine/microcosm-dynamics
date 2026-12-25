@@ -1077,7 +1077,11 @@ def di_stock_flow(
         deaths = prior_entitled - current_ids - left
         if death_log is not None:
             logged = death_log.get(year)
-            if logged is not None and left & set(logged["person_id"]):
+            if left and logged is not None and not logged.empty:
+                both = left & set(logged["person_id"])
+            else:
+                both = set()
+            if both:
                 raise ValueError(
                     f"{year}: somebody is in the death log and among the "
                     "emigrants"
