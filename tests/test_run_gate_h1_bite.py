@@ -3,17 +3,26 @@
 import ast
 import contextlib
 import dataclasses
+import datetime
+import errno
+import fcntl
 import hashlib
 import importlib.metadata
 import importlib.util
-import io
 import json
 import math
 import os
 import platform
+import re
+import resource
+import stat
+import struct
 import subprocess
 import sys
+import sysconfig
 import tempfile
+import textwrap
+import warnings
 from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
@@ -52,6 +61,9 @@ LONG = {
     "E": ("/corr_2006_T35", "/corr_2006_1996"),
     "P": ("/corr_2022_M", "/corr_lag10"),
 }
+RESULT = "gate-h1-bite-result.json"
+FIRST = "gate-h1-bite-result.json.first"
+END = b"\ncomplete\n"
 TAU = 0.0625
 #: One long correlation of each arm that gates, and one that doesn't.
 GATING = {"E": "E/w30_49/corr_2006_T35", "P": "P/w_divsep/corr_lag10"}
@@ -63,6 +75,10 @@ FILES = {
     ("fill", "odd.bin"): b"invented fill\n",
     ("fill", "pre.bin"): b"another invented fill\n",
 }
+
+
+#: Where this environment keeps its packages.
+OWN_FOLDER = Path(sysconfig.get_path("purelib")).resolve()
 
 
 def digest(content):
@@ -91,6 +107,7 @@ def floor_cell(name):
         "true_value": true,
         "events": 400,
         "spread": 0.01,
+        "spread_m": 0.02 if statistic.startswith("PIAx") else None,
         "sufficient": True,
         "tau": tau,
         "limit": limit,
@@ -136,11 +153,16 @@ def floor_record():
         "schema": "gate_h1_floor_record.v1",
         "commit": "f" * 40,
         "computer": digest(b"any computer"),
+        "first_computer": None,
         "software": dict(bite.RULES.software),
         "files": [
             entry("epuf", "EPUF2006_ANNUAL.csv", source="epuf"),
             entry("psid", "family/2023/FAM2023ER.txt", source="psid"),
         ],
+        "replicates": {
+            "file": "gate-h1-floor-replicates.npz",
+            "sha256": digest(b"replicates"),
+        },
         "arm_e": {
             "J": sum(cell["sufficient"] for cell in e_cells),
             "z": 3.25,
@@ -152,6 +174,7 @@ def floor_record():
         },
         "arm_p": {
             "F": 6400,
+            "draws_factor": 1.1,
             "K": 3.5,
             "cells": [cells[name] for name in bite.CELLS["P"]],
         },
@@ -198,14 +221,18 @@ class Strawman:
         self.world = world
 
     def files(self):
-        self.world.file_calls += 1
         return self.world.opened
 
-    def cells(self, arm):
-        for name in bite.CELLS[arm]:
-            if name == self.world.stop_at:
-                raise RuntimeError(self.world.error_text)
-            yield self.world.scores[name]
+    def cell(self, name):
+        if name == self.world.stop_at:
+            raise RuntimeError(self.world.error_text)
+        return self.world.scores[name]
+
+
+def page_of(content):
+    """What a result file holds before the line that says it's complete."""
+    assert content.endswith(END)
+    return json.loads(content.removesuffix(END))
 
 
 class Result(NamedTuple):
@@ -218,13 +245,11 @@ class Result(NamedTuple):
         lines = self.out.splitlines()
         return [line for line in lines if line.startswith(start)]
 
-    def saved(self, name="cells"):
-        path = self.folder / f"gate-h1-bite-{name}.jsonl"
-        return [json.loads(line) for line in path.read_text().splitlines()]
+    def page(self):
+        return page_of((self.folder / RESULT).read_bytes())
 
-    def start(self):
-        path = self.folder / "gate-h1-bite-start.json"
-        return json.loads(path.read_text())
+    def saved(self, part="cells"):
+        return self.page()[part]
 
 
 class World:
@@ -236,6 +261,7 @@ class World:
         self.computer = digest(b"this computer")
         self.versions = dict(bite.RULES.software)
         self.floor = floor_record()
+        (pages / "gate-h1-floor-replicates.npz").write_bytes(b"replicates")
         self.refit = refit_record(self.computer)
         self.list = [
             entry("psid", "family/2023/FAM2023ER.txt"),
@@ -256,15 +282,31 @@ class World:
         self.set_long("E", -0.25)
         self.set_long("P", -0.25)
         self.stop_at, self.error_text = None, "an invented error"
-        self.asked = self.file_calls = self.starts = 0
+        self.asked = self.starts = 0
         patch.setattr(bite, "clean_commit", lambda: self.commit)
         patch.setattr(bite, "installed_version", lambda n: self.versions[n])
+        #: What it finds when it imports the packages.
+        self.modules = {
+            module: SimpleNamespace(
+                __version__=self.versions[package],
+                __file__=str(OWN_FOLDER / module / "__init__.py"),
+            )
+            for package, module in bite.MODULES.items()
+        }
+        patch.setattr(bite, "import_module", self.import_module)
         patch.setattr(bite, "computer_id", lambda: self.computer)
         patch.setattr(bite.os, "fsync", lambda number: None)
+        patch.setattr(bite, "FULL_SYNC", None, raising=False)
 
     def set_long(self, arm, gap):
         for name in long_cells(arm):
             self.scores[name] = scored(name, gap)
+
+    def import_module(self, name):
+        found = self.modules[name]
+        if isinstance(found, Exception):
+            raise found
+        return found
 
     def make_scorer(self, options):
         self.asked += 1
@@ -279,17 +321,11 @@ class World:
             path.write_bytes(value)
         return path
 
-    def amendment(self, reason, seen, /, may_change=(), before="none", **more):
-        value = {
-            "comment": POINTER,
-            "reason": reason,
-            "cells_seen": seen,
-            "cells_may_change": list(may_change),
-            "verdict_before": before,
-        }
-        return self.page({**value, **more})
+    def floor_bytes(self):
+        return self.page(self.floor).read_bytes()
 
-    def run(self, *start, stop_after=None, **changes):
+    def command(self, *start, stop_after=None, **changes):
+        """The arguments of the next start, with any more, and its folder."""
         self.starts += 1
         self.stop_at = None
         if stop_after is not None:
@@ -306,21 +342,61 @@ class World:
             "out_dir": self.folder / f"out-{self.starts}",
             **changes,
         }
-        arguments = [str(part) for part in start or ["--first-start"]]
+        arguments = [str(part) for part in start]
         for name, value in options.items():
             if value is not None:
                 arguments += [f"--{name.replace('_', '-')}", str(value)]
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = bite.main(arguments, self.make_scorer)
-        folder = Path(options["out_dir"] or self.folder / "none")
-        return Result(code, out.getvalue(), err.getvalue(), folder)
+        return arguments, Path(options["out_dir"] or self.folder / "none")
+
+    def run(self, *start, stop_after=None, **changes):
+        arguments, folder = self.command(
+            *start, stop_after=stop_after, **changes
+        )
+        return Result(*self.start_here(arguments, self.make_scorer), folder)
+
+    def start_here(self, *arguments):
+        """Run the program in this process, and give both outputs back."""
+        paths = [self.folder / f"output-{number}" for number in (1, 2)]
+        kept, copies, hide = (os.dup(1), os.dup(2)), [], bite.hide_outputs
+
+        def noted_hide():
+            copies.extend(hide())
+            return tuple(copies)
+
+        try:
+            for number, path in enumerate(paths, start=1):
+                file = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+                os.dup2(file, number)
+                os.close(file)
+            with (
+                open(1, "w", closefd=False) as out,
+                open(2, "w", closefd=False) as err,
+                pytest.MonkeyPatch.context() as patch,
+            ):
+                patch.setattr(sys, "stdout", out)
+                patch.setattr(sys, "stderr", err)
+                patch.setattr(bite, "hide_outputs", noted_hide)
+                try:
+                    code = bite.main(*arguments)
+                except (KeyboardInterrupt, SystemExit):
+                    # Pytest would stop at it, and no test would have a name.
+                    raise AssertionError("an interrupt got out") from None
+        finally:
+            for number, copy in enumerate(kept, start=1):
+                os.dup2(copy, number)
+            for copy in (*kept, *copies):
+                os.close(copy)
+        return code, *(path.read_text() for path in paths)
 
     def refuses(self, sentence, *start, **changes):
         """Check that a start is refused before the scorer is asked."""
-        asked = self.asked
-        old = changes.get("out_dir")
-        old = old is not None and old.exists()
+        asked, out = self.asked, changes.get("out_dir")
+
+        def names():
+            is_folder = out is not None and out.is_dir()
+            return sorted(out.iterdir()) if is_folder else out and out.exists()
+
+        before = names()
         result = self.run(*start, **changes)
         assert result.code == 1
         assert result.out == ""
@@ -328,11 +404,9 @@ class World:
         assert result.err.count("\n") == 1
         assert sentence in result.err
         assert self.asked == asked
-        assert result.folder.exists() == old
-        assert not (result.folder / "gate-h1-bite-start.json").exists()
-
-    def printed(self, result):
-        return self.page(result.out.encode())
+        assert names() == before
+        if out is None:
+            assert not result.folder.exists()
 
 
 @pytest.fixture(scope="session")
@@ -365,9 +439,21 @@ def test_a_miss_in_each_arm_meets_the_check(world):
     assert result.lines("arm") == ["arm E: met", "arm P: met"]
     assert result.lines("check") == ["check: met"]
     assert result.out.splitlines()[-1] == "check: met"
-    assert result.saved("verdict") == [
-        {"arm": "E", "met": True, "largest_miss_in_margins": 0.25 / 0.09375},
-        {"arm": "P", "met": True, "largest_miss_in_margins": 2.0},
+    assert result.saved("verdicts") == [
+        {
+            "arm": "E",
+            "met": True,
+            "largest_miss_in_margins": 0.25 / 0.09375,
+            "small": False,
+            "strawman": True,
+        },
+        {
+            "arm": "P",
+            "met": True,
+            "largest_miss_in_margins": 2.0,
+            "small": False,
+            "strawman": True,
+        },
     ]
 
 
@@ -414,6 +500,8 @@ def test_an_undefined_value_does_not_cancel_a_miss_elsewhere(world, arm):
     line = result.lines(f"cell {first}:")[0]
     assert "gap undefined;" in line
     assert "beyond the margin undefined" in line
+    saved = result.saved()[bite.ALL_CELLS.index(first)]
+    assert (saved["values"][-1][0], saved["mean_gap"]) == (None, None)
 
 
 @pytest.mark.parametrize("arm", ["E", "P"])
@@ -435,7 +523,7 @@ def test_an_undefined_value_in_every_long_correlation_fails(
         f"arm {arm}: failed; the {whose} value is undefined in every cell "
         "that counts"
     ]
-    verdict = result.saved("verdict")["EP".index(arm)]
+    verdict = result.saved("verdicts")["EP".index(arm)]
     assert verdict["largest_miss_in_margins"] is None
 
 
@@ -450,12 +538,13 @@ def test_the_report_blames_the_strawman_only_for_its_own_values():
         }
         for name in long_cells("P")
     }
-    verdict = bite.judge_arm("P", saved, floor, bite.RULES)
-    assert "the strawman's value" in bite.verdict_text(verdict, bite.RULES)
+    page = bite.rules_page(floor, bite.RULES)
+    verdict = bite.judge_arm("P", saved, floor, page)
+    assert "the strawman's value" in bite.verdict_text(verdict, 10)
     # In one cell the true value is undefined, and the strawman's isn't.
     saved[GATING["P"]]["values"] = [[0.5, None]] * 5
-    verdict = bite.judge_arm("P", saved, floor, bite.RULES)
-    assert "true or strawman's" in bite.verdict_text(verdict, bite.RULES)
+    verdict = bite.judge_arm("P", saved, floor, page)
+    assert "true or strawman's" in bite.verdict_text(verdict, 10)
 
 
 @pytest.mark.parametrize("arm", ["E", "P"])
@@ -522,10 +611,12 @@ def test_the_gap_of_a_percentile_is_a_log_ratio(world):
     assert shown[3].startswith("undefined; ")
 
 
-def test_the_verdict_is_saved_and_printed_after_the_last_cell_that_counts(
+def test_the_verdict_is_printed_after_the_last_cell_that_counts(
     world,
 ):
-    out = world.run().out.splitlines()
+    result = world.run()
+    assert [line["arm"] for line in result.saved("verdicts")] == ["E", "P"]
+    out = result.out.splitlines()
     for arm, last in (
         ("E", "E/w50_69/corr_2006_T35"),
         ("P", "P/w_not_disabled/corr_lag10"),
@@ -533,17 +624,6 @@ def test_the_verdict_is_saved_and_printed_after_the_last_cell_that_counts(
         assert out[out.index(f"arm {arm}: met") - 1].startswith(
             f"cell {last}:"
         )
-
-
-def test_a_failed_arm_e_fails_the_check_even_if_arm_p_never_runs(world):
-    world.set_long("E", 0.0)
-    first = world.run(stop_after=44)
-    assert first.code == 1
-    assert first.lines("arm")[0].startswith("arm E: failed")
-    assert first.saved("verdict")[0]["met"] is False
-    world.set_long("E", -0.25)
-    world.refuses("has failed before", "--earlier", first.folder)
-    world.refuses("has failed before", "--printed", world.printed(first))
 
 
 # --------------------------------------------------------------------------
@@ -568,25 +648,29 @@ def test_a_run_without_one_option_refuses(world, missing):
 @pytest.mark.parametrize(
     "start",
     [
-        ["--first-start", "--colour", "blue-7731"],
-        ["--first-start", "--cells-lost"],
-        ["--first-start", "--first"],
-        ["--first-start", "--help"],
+        ["--colour", "blue-7731"],
+        ["--first-start"],
+        ["--earlier", "folder-7731"],
+        ["--amendment", "page-7731"],
+        ["--point", "blue-7731"],
+        ["--help"],
     ],
 )
-def test_an_unknown_option_or_two_starts_refuse_without_a_value(world, start):
+def test_an_unknown_option_refuses_without_a_value(world, start):
     world.refuses("The command takes --floor-record", *start)
     assert "7731" not in world.run(*start).err
 
 
-def test_the_command_line_has_no_scorer_and_opens_nothing(world, capsys):
-    arguments = ["--first-start", "--pointer", "p", "--commit", "c"]
+def test_the_command_line_has_no_scorer_and_opens_nothing(world):
+    arguments = ["--pointer", "p", "--commit", "c"]
     for name in PATHS:
         arguments += [f"--{name.replace('_', '-')}", "/nowhere/at-all"]
-    assert bite.main(arguments) == 1
-    printed = capsys.readouterr()
-    assert printed.out == ""
-    assert "scorer isn't built yet" in printed.err
+    code, out, err = world.start_here(arguments)
+    assert (code, out) == (1, "")
+    assert err == (
+        "stopped: The strawman's scorer isn't built yet, so the check can't "
+        "run.\n"
+    )
 
 
 def test_the_program_imports_only_the_standard_library_and_names_no_data():
@@ -606,6 +690,7 @@ def test_the_program_imports_only_the_standard_library_and_names_no_data():
     roots = {name.partition(".")[0] for name in modules}
     assert roots <= sys.stdlib_module_names
     assert {path for path in paths if path.startswith(("/", "~"))} == {
+        "/dev/fd",
         "/etc/machine-id",
         "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
         "/usr/sbin/ioreg",
@@ -717,20 +802,25 @@ def test_a_computer_without_an_id_refuses(world, monkeypatch):
     world.refuses("id can't be read")
 
 
-def test_the_output_folder_must_be_new_with_a_parent_and_outside_git(world):
+def test_the_output_folder_has_a_parent_and_lies_outside_git(world):
     old = world.folder / "old"
     old.mkdir()
-    world.refuses("already exists", out_dir=old)
     world.refuses("doesn't exist", out_dir=world.folder / "no" / "out")
     (old / ".git").mkdir()
     (old / "inner").mkdir()
+    # The top of a work tree itself, a folder in it, and a new one.
+    world.refuses("inside a git", out_dir=old)
+    world.refuses("inside a git", out_dir=old / "inner")
     world.refuses("inside a git", out_dir=old / "out")
     world.refuses("inside a git", out_dir=old / "inner" / "out")
     # A link that leads into the work tree, and one that leads nowhere.
     (world.folder / "link").symlink_to(old / "inner")
+    world.refuses("inside a git", out_dir=world.folder / "link")
     world.refuses("inside a git", out_dir=world.folder / "link" / "out")
     (world.folder / "dangling").symlink_to(world.folder / "nothing")
-    world.refuses("already exists", out_dir=world.folder / "dangling")
+    world.refuses("isn't a folder", out_dir=world.folder / "dangling")
+    (world.folder / "file").write_text("invented")
+    world.refuses("isn't a folder", out_dir=world.folder / "file")
     # In a linked work tree .git is a file.
     linked = world.folder / "linked"
     linked.mkdir()
@@ -738,12 +828,90 @@ def test_the_output_folder_must_be_new_with_a_parent_and_outside_git(world):
     world.refuses("inside a git", out_dir=linked / "out")
 
 
-def test_the_output_folder_is_never_inside_the_earlier_one(world):
-    first = world.run(stop_after=3)
-    out_dir = first.folder / "out"
-    world.refuses(
-        "inside the earlier", "--earlier", first.folder, out_dir=out_dir
+def test_a_relative_output_folder_stays_where_it_was(world, monkeypatch):
+    """Even if the very first check of the run changes the current folder."""
+    elsewhere = world.folder / "elsewhere"
+    for folder in (world.folder, elsewhere):
+        (folder / "out").mkdir(parents=True)
+    monkeypatch.chdir(world.folder)
+
+    def moving():
+        os.chdir(elsewhere)
+        return world.commit
+
+    monkeypatch.setattr(bite, "clean_commit", moving)
+    result = world.run(out_dir="out")
+    assert (result.code, result.err) == (0, "")
+    assert [p.name for p in (world.folder / "out").iterdir()] == [RESULT]
+    assert list((elsewhere / "out").iterdir()) == []
+
+
+@pytest.mark.parametrize("held", [None, RESULT])
+def test_a_relative_output_folder_that_is_new_or_holds_a_result(
+    world, monkeypatch, held
+):
+    out, elsewhere = world.folder / "out", world.folder / "elsewhere"
+    elsewhere.mkdir()
+    if held:
+        out.mkdir()
+        (out / held).write_text("earlier")
+    monkeypatch.chdir(world.folder)
+    monkeypatch.setattr(
+        bite, "clean_commit", lambda: (os.chdir(elsewhere), world.commit)[1]
     )
+    result = world.run(out_dir="out")
+    assert (result.code, world.asked) == ((1, 0) if held else (0, 1))
+    assert [p.name for p in out.iterdir()] == [RESULT]
+    assert list(elsewhere.iterdir()) == []
+
+
+@pytest.mark.parametrize("held", [RESULT, FIRST, "notes.txt"])
+@pytest.mark.parametrize("mode", [0o000, 0o444, 0o333, 0o555])
+def test_a_folder_it_cannot_look_into_or_write_to(world, mode, held):
+    """It is refused before the first cell, and nothing in it changes."""
+    out = world.folder / "closed"
+    out.mkdir()
+    (out / held).write_text("anything")
+    out.chmod(mode)
+    try:
+        result = world.run(out_dir=out)
+    finally:
+        out.chmod(0o755)
+    sentence = "The program can't look into the output folder or write there."
+    if mode in (0o333, 0o555) and held != "notes.txt":
+        sentence = "The output folder "
+    assert (result.code, result.out, world.asked) == (1, "", 0)
+    assert result.err.startswith(f"stopped: {sentence}")
+    assert [(p.name, p.read_text()) for p in out.iterdir()] == [
+        (held, "anything")
+    ]
+
+
+def test_an_output_folder_it_cannot_tell_about(world, monkeypatch):
+    out, look = world.folder / "kept", os.lstat
+    out.mkdir()
+    (out / RESULT).write_text("earlier")
+
+    def broken(path, **options):
+        if path == out / RESULT:
+            raise OSError(errno.EIO, "invented")
+        return look(path, **options)
+
+    monkeypatch.setattr(os, "lstat", broken)
+    world.refuses("can't look into", out_dir=out)
+
+
+def test_an_output_folder_inside_one_it_cannot_look_into(world):
+    above = world.folder / "above"
+    (above / "out").mkdir(parents=True)
+    above.chmod(0o000)
+    try:
+        world.refuses("can't look into", out_dir=above / "new")
+        result = world.run(out_dir=above / "out")
+    finally:
+        above.chmod(0o755)
+    assert (result.code, world.asked) == (1, 0)
+    assert "can't look into" in result.err
 
 
 def change(name, **fields):
@@ -753,6 +921,14 @@ def change(name, **fields):
 def swap(floor):
     cells = floor["arm_p"]["cells"]
     cells[0], cells[1] = cells[1], cells[0]
+
+
+def donors_spread_in_a_small_cell(record, donors):
+    """The count of sufficient cells follows, so that alone is no fault."""
+    cell = by_name(record)["E/m30_49/PIAx_p10"]
+    not_sufficient(cell)
+    cell.update(spread_m=donors)
+    record["arm_e"]["J"] -= 1
 
 
 BROKEN_FLOORS = {
@@ -771,6 +947,20 @@ BROKEN_FLOORS = {
     "path leaves": lambda f: f["files"][0].update(path="../x.csv"),
     "cell field": lambda f: f["arm_e"]["cells"][0].pop("limit"),
     "gap kind": change("E/m30_49/PIAx_p50", gap="difference"),
+    "no donors' spread": change("E/m30_49/PIAx_p50", spread_m=None),
+    "donors' spread zero": change("E/m30_49/PIAx_p50", spread_m=0),
+    "over its limit, no donors' spread": lambda f: (
+        over_its_limit(by_name(f)["E/m30_49/PIAx_p10"]),
+        by_name(f)["E/m30_49/PIAx_p10"].update(spread_m=None),
+    ),
+    "donors' spread below zero": lambda f: donors_spread_in_a_small_cell(
+        f, -0.01
+    ),
+    "donors' spread hidden": change(
+        "E/m30_49/PIAx_p50", spread_m="fewer than 10"
+    ),
+    "donors' spread of a mean": change("E/m30_49/Z_mean", spread_m=0.01),
+    "donors' spread in arm P": change("P/m_never/M_p50", spread_m=0.01),
     "gates, not sufficient": change("E/m30_49/PIAx_p50", sufficient=False),
     "gates over its limit": change("P/m_married/M_p50", tau=6000.5),
     "gates at zero": change("E/m30_49/Z_mean", tau=0.0),
@@ -787,21 +977,63 @@ BROKEN_FLOORS = {
     "round zero": change("P/w_never/M_p50", removed_at=0),
     "round in arm E": change(NOT_GATING["E"], removed_at=1),
     "tolerance, not sufficient": change("E/m30_49/Q40_share", tau=0.01),
+    "sufficient without a spread": change("E/m30_49/C_mean", spread=0.0),
+    "removed without a spread": change("P/w_never/M_p50", spread=0),
+    "spread below zero": change("E/m30_49/Q40_share", spread=-0.01),
+    "first computer": lambda f: f.update(first_computer="another"),
+    "no replicates": lambda f: f.pop("replicates"),
+    "replicates elsewhere": lambda f: f["replicates"].update(file="../x"),
+    "replicates in a folder": lambda f: f["replicates"].update(file="a/x"),
+    "replicates' hash": lambda f: f["replicates"].update(sha256="x"),
+    "factor below zero": lambda f: f["arm_p"].update(draws_factor=-1),
+    "sufficient below zero": change("E/m30_49/C_mean", spread=-0.01),
+    "arm P below zero": change("P/w_widowed/M_p25", spread=-0.01),
+    "no factor for the draws": lambda f: f["arm_p"].update(draws_factor=0),
 }
 
 
 @pytest.mark.parametrize("fault", list(BROKEN_FLOORS))
 def test_a_floor_record_with_a_fault_refuses(fault):
     record = floor_record()
-    assert len(bite.check_floor_record(record, bite.RULES)) == 150
+    assert len(bite.floor_cells(record, bite.RULES)) == 150
     BROKEN_FLOORS[fault](record)
     with pytest.raises(bite.Refusal, match="the form it must have"):
-        bite.check_floor_record(record, bite.RULES)
+        bite.floor_cells(record, bite.RULES)
+
+
+def test_a_donors_spread_of_zero_or_none_is_fine_in_a_cell_with_too_few():
+    for donors in (0, None):
+        record = floor_record()
+        donors_spread_in_a_small_cell(record, donors)
+        assert len(bite.floor_cells(record, bite.RULES)) == 150
+
+
+def test_a_spread_of_zero_is_fine_where_it_gates_nothing_or_is_hidden():
+    record = floor_record()
+    by_name(record)["E/m30_49/Q40_share"].update(spread=0)
+    by_name(record)["P/m_never/corr_lag2"].update(spread="fewer than 10")
+    assert len(bite.floor_cells(record, bite.RULES)) == 150
 
 
 def test_a_floor_record_with_a_fault_stops_the_program(world):
     BROKEN_FLOORS["count"](world.floor)
     world.refuses("The floor build's record doesn't have the form")
+
+
+@pytest.mark.parametrize("content", [None, b"other"])
+def test_a_floor_record_whose_replicates_are_missing_or_others(world, content):
+    folder = world.folder / "floor"
+    folder.mkdir()
+    record = folder / "gate-h1-floor-record.json"
+    record.write_bytes(world.floor_bytes())
+    if content is not None:
+        (folder / "gate-h1-floor-replicates.npz").write_bytes(content)
+    world.refuses("The replicates' file isn't the one", floor_record=record)
+
+
+def test_the_replicates_are_the_file_that_the_record_names(world):
+    world.floor["replicates"]["file"] = "other.npz"
+    world.refuses("The replicates' file isn't the one")
 
 
 BROKEN_REFITS = {
@@ -900,10 +1132,6 @@ def test_a_page_that_is_not_there_refuses(world):
     nothing = world.folder / "nothing.json"
     world.refuses("The refit's record can't be read", refit_record=nothing)
     world.refuses("list of the PSID's files can't be read", psid_list=nothing)
-    world.refuses(
-        "The amendment can't be read", "--cells-lost", amendment=nothing
-    )
-    world.refuses("isn't a whole print", "--printed", nothing)
 
 
 @pytest.mark.parametrize(
@@ -980,47 +1208,31 @@ def test_a_file_the_program_has_not_checked_refuses(world, opened):
     assert list(result.folder.iterdir()) == []
 
 
-@pytest.mark.parametrize(("arm", "saved"), [("E", 0), ("P", 44)])
-def test_the_files_are_checked_again_before_each_arms_first_cell(
-    world, monkeypatch, arm, saved
+@pytest.mark.parametrize("late", [0, 1, 44, 45, 149])
+def test_a_file_opened_while_a_cell_is_scored_stops_the_run(
+    world, monkeypatch, late
 ):
-    honest = Strawman.cells
+    honest, names = Strawman.cell, []
 
-    def opens_another(self, this_arm):
-        if this_arm == arm:
+    def opens_late(self, name):
+        names.append(name)
+        if name == bite.ALL_CELLS[late]:
             other = bite.OpenedFile("other.txt", "psid", 1, digest(b"x"))
             self.world.opened = [*self.world.opened, other]
-        yield from honest(self, this_arm)
+        return honest(self, name)
 
-    monkeypatch.setattr(Strawman, "cells", opens_another)
+    monkeypatch.setattr(Strawman, "cell", opens_late)
     result = world.run()
     assert result.code == 1
     assert "hasn't checked" in result.err
-    assert len(result.lines("cell")) == saved
+    assert names == bite.ALL_CELLS[: late + 1]
+    assert_nothing_shown(result)
 
 
-@pytest.mark.parametrize(("late", "saved"), [(1, 1), (45, 45), (150, 149)])
-def test_a_file_opened_after_an_arms_first_cell_stops_the_run(
-    world, monkeypatch, late, saved
-):
-    honest = Strawman.cells
-
-    def opens_late(self, arm):
-        other = bite.OpenedFile("other.txt", "psid", 1, digest(b"x"))
-        for cell in honest(self, arm):
-            if [cell.cell] == bite.ALL_CELLS[late : late + 1]:
-                self.world.opened = [*self.world.opened, other]
-            yield cell
-        if arm == "P":
-            # After the last cell of all.
-            self.world.opened = [*self.world.opened, other]
-
-    monkeypatch.setattr(Strawman, "cells", opens_late)
-    result = world.run()
-    assert result.code == 1
-    assert "hasn't checked" in result.err
-    assert len(result.lines("cell")) == len(result.saved()) == saved
-    assert result.lines("check") == []
+def assert_nothing_shown(result):
+    for start in ("cell", "arm", "result", "check"):
+        assert result.lines(start) == []
+    assert list(result.folder.iterdir()) == []
 
 
 def reorder(cells):
@@ -1034,14 +1246,12 @@ def sixth(change):
 
 @pytest.mark.parametrize("arm", ["E", "P"])
 @pytest.mark.parametrize(
-    ("spoil", "saved"),
+    ("spoil", "scored"),
     [
         (reorder, 3),
         (lambda cells: cells.pop(5), 5),
         (lambda cells: cells.insert(5, cells[4]), 5),
-        # One too few and one too many: all but the last cell are saved.
         (lambda cells: cells.pop(), -1),
-        (lambda cells: cells.append(cells[0]), -1),
         (lambda cells: cells.clear(), 0),
         (sixth(lambda c: c._replace(values=[*c.values, [0.5, 0.5]])), 5),
         (sixth(lambda c: c._replace(values=c.values[1:])), 5),
@@ -1054,516 +1264,771 @@ def sixth(change):
     ],
 )
 def test_cells_other_than_the_records_stop_the_run(
-    world, monkeypatch, arm, spoil, saved
+    world, monkeypatch, arm, spoil, scored
 ):
-    honest = Strawman.cells
+    honest, names = Strawman.cell, []
     cells = [world.scores[name] for name in bite.CELLS[arm]]
     spoil(cells)
 
-    def spoiled(self, this_arm):
-        return iter(cells) if this_arm == arm else honest(self, this_arm)
+    def spoiled(self, name):
+        names.append(name)
+        if name[0] == arm:
+            return cells[bite.CELLS[arm].index(name)]
+        return honest(self, name)
 
-    monkeypatch.setattr(Strawman, "cells", spoiled)
+    monkeypatch.setattr(Strawman, "cell", spoiled)
     result = world.run()
-    saved %= len(bite.CELLS[arm])
-    saved += 44 if arm == "P" else 0
+    scored %= len(bite.CELLS[arm])
     assert result.code == 1
-    assert len(result.lines("cell")) == len(result.saved()) == saved
-    assert result.lines("check") == []
-
-
-def test_a_cell_is_synced_before_it_is_printed(world, monkeypatch):
-    events, sizes = [], {}
-    say = bite.say
-
-    def sync(number):
-        # The line has to have left the program's own buffer by now.
-        file = os.fstat(number)
-        grown = file.st_size > sizes.get(file.st_ino, 0)
-        sizes[file.st_ino] = file.st_size
-        events.append("sync" if grown else "too early")
-
-    def note(line):
-        events.append(line.split()[0])
-        say(line)
-
-    monkeypatch.setattr(bite.os, "fsync", sync)
-    monkeypatch.setattr(bite, "say", note)
-    assert world.run().code == 0
-    assert events[:2] == ["sync", "commit"]
-    printed = [i for i, e in enumerate(events) if e in ("cell", "arm")]
-    assert len(printed) == 152
-    assert all(events[i - 1] == "sync" for i in printed)
+    # The wrong one is the last it asks for.
+    assert names[-1] == bite.CELLS[arm][scored]
+    assert result.err.endswith(f" {names[-1]}.\n")
+    assert_nothing_shown(result)
 
 
 # --------------------------------------------------------------------------
-# Starting again
+# Nothing before the last cell, and one file after it
 # --------------------------------------------------------------------------
-SEEN = bite.ALL_CELLS[:3]
+#: Every file that Python opens for writing, while a test listens.
+HEARD, LISTENING = [], []
 
 
-def move(world):
-    """Another computer, where the refit has made other fills."""
-    world.computer = digest(b"another computer")
-    world.refit["computer"] = world.computer
-    content = b"a fill of the other computer\n"
-    (world.dirs["fill"] / "odd.bin").write_bytes(content)
-    world.refit["fills"]["odd_forest"]["sha256"] = digest(content)
-    world.opened = [f for f in world.opened if f.path != "odd.bin"]
+def hear(event, arguments):
+    if LISTENING and event == "open":
+        path, _, flags = arguments
+        if flags & (os.O_WRONLY | os.O_RDWR) and not isinstance(path, int):
+            HEARD.append(Path(os.fsdecode(path)))
 
 
-def edit_saved(result, name, values):
-    """Change one saved cell's values in a start's folder."""
-    lines = result.saved()
-    for line in lines:
-        if line["cell"] == name:
-            line["values"] = values
-    text = "".join(json.dumps(line) + "\n" for line in lines)
-    (result.folder / bite.CELLS_FILE).write_text(text)
+sys.addaudithook(hear)
 
 
-def again(world, first, how):
-    """The options for a start after ``first``, from its folder or print."""
-    if how == "--earlier":
-        return "--earlier", first.folder
-    return "--printed", world.printed(first)
+def recognizable(world):
+    """Give every cell numbers of its own. Return every trace of them.
+
+    Both arms are met. A trace is the text of a value, a count or a gap, or
+    the eight bytes of a value.
+    """
+    traces = []
+    for index, name in enumerate(bite.ALL_CELLS):
+        pairs = [
+            [
+                float(f"0.3{index:03}{fold}271"),
+                float(f"0.7{2 * index:03}{fold}828"),
+            ]
+            for fold in range(1 if name[0] == "E" else 5)
+        ]
+        people = 31000000 + index
+        world.scores[name] = bite.ScoredCell(name, people, pairs)
+        kind = "log_ratio" if "/PIAx_" in name else "difference"
+        gap, _ = bite.measure({"gap": kind, "values": pairs}, TAU, 1.0)
+        traces += [str(people), repr(abs(gap))[2:12]]
+        traces += [repr(value)[2:] for pair in pairs for value in pair]
+        traces += [struct.pack("<d", v) for pair in pairs for v in pair]
+    traces = [t if isinstance(t, bytes) else t.encode() for t in traces]
+    assert len(set(traces)) == len(traces) == 2 * 150 + 4 * (44 + 5 * 106)
+    return traces
 
 
-@pytest.mark.parametrize("how", ["--earlier", "--printed"])
-def test_a_program_stopped_after_its_third_cell_starts_again(world, how):
-    first = world.run(stop_after=3)
-    assert first.code == 1
-    assert len(first.saved()) == len(first.lines("cell")) == 3
-    before = {p.name: p.read_bytes() for p in first.folder.iterdir()}
-    second = world.run(*again(world, first, how))
-    assert second.code == 0
-    assert second.lines("cell")[:3] == first.lines("cell")
-    assert len(second.saved()) == 150
-    assert len(second.start()["earlier"]) == 3
-    assert second.start()["cells_seen"] == SEEN
-    # The first start's folder is as it was.
-    after = {p.name: p.read_bytes() for p in first.folder.iterdir()}
-    assert after == before
+def shows(content, traces):
+    """Whether something holds a cell's number, a cell's line or a verdict."""
+    return bool(re.search(rb"\b(met|failed|cell|arm|gap)\b", content)) or any(
+        trace in content for trace in traces
+    )
 
 
-# The second pair has the same gap as the cell, from other values.
-@pytest.mark.parametrize("pair", [[0.5000001, 0.5], [0.25, 0.25]])
-def test_one_changed_saved_value_stops_the_second_start(world, pair):
-    first = world.run(stop_after=3)
-    edit_saved(first, SEEN[1], [pair])
-    second = world.run("--earlier", first.folder)
-    assert second.code == 3
-    assert second.out.splitlines()[-1] == f"differs: {SEEN[1]}"
-    assert len(second.lines("cell")) == 1
-    differs = second.folder / bite.DIFFERS_FILE
-    assert json.loads(differs.read_text()) == {"cell": SEEN[1]}
-    world.refuses("came out different", "--earlier", second.folder)
-    world.refuses("came out different", "--printed", world.printed(second))
+class Half:
+    """A file that takes half of what it is given, and stops."""
+
+    def __init__(self, file, error):
+        self.file, self.error = file, error
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.file.close()
+
+    def write(self, content):
+        self.file.write(content[: len(content) // 2])
+        raise self.error
 
 
-def test_a_difference_is_saved_before_its_cell(world, monkeypatch):
-    first = world.run(stop_after=3)
-    edit_saved(first, SEEN[1], [[0.25, 0.5]])
-    names = []
-    append = bite.append
-
-    def note(path, value):
-        names.append(path.name)
-        append(path, value)
-
-    monkeypatch.setattr(bite, "append", note)
-    assert world.run("--earlier", first.folder).code == 3
-    assert names[-2:] == [bite.DIFFERS_FILE, bite.CELLS_FILE]
-
-
-def test_a_changed_printed_gap_stops_the_second_start(world):
-    first = world.run(stop_after=3)
-    world.scores[SEEN[2]] = scored(SEEN[2], -0.001)
-    second = world.run("--printed", world.printed(first))
-    assert second.code == 3
-    assert second.out.splitlines()[-1] == f"differs: {SEEN[2]}"
+#: Where a start can stop: its exit code, the file it leaves, the number of
+#: cells it has printed, and what it was doing.
+STAGES = {
+    "before the first cell": (1, None, 0, "scoring E/m30_49/PIAx_p10"),
+    "after the first cell": (1, None, 0, "scoring E/m30_49/PIAx_p10"),
+    "in the middle": (1, None, 0, f"scoring {bite.ALL_CELLS[75]}"),
+    "at the last cell": (1, None, 0, "scoring P/couples/share_below_half"),
+    "after the last cell": (1, None, 0, "scoring P/couples/share_below_half"),
+    "before the verdicts": (1, None, 0, "working out the verdicts"),
+    "before the file": (1, None, 0, "writing the result file"),
+    "halfway through the file": (1, FIRST, 0, "writing the result file"),
+    "before the rename": (1, FIRST, 0, "renaming the result file"),
+    "after the rename": (4, RESULT, 0, "renaming the result file"),
+    "before the first line": (4, RESULT, 0, "printing the result"),
+    "in the middle of the print": (4, RESULT, 75, "printing the result"),
+}
+SCORING = list(STAGES)[:5]
 
 
-@pytest.mark.parametrize("how", ["--earlier", "--printed"])
-def test_two_undefined_values_are_the_same_on_a_second_start(world, how):
-    name = SEEN[0]
-    world.scores[name] = bite.ScoredCell(name, 40, [[float("nan"), 0.5]])
-    first = world.run(stop_after=3)
-    world.scores[name] = bite.ScoredCell(name, 40, [[None, 0.5]])
-    assert world.run(*again(world, first, how)).code == 0
-    world.scores[name] = scored(name)
-    assert world.run(*again(world, first, how)).code == 3
+def stop_there(patch, stage, error):
+    """Make every start raise this error at one stage."""
+    cell, files, opener = Strawman.cell, Strawman.files, Path.open
+    rename, say, judge = os.rename, bite.Printer.say, bite.judge_arm
+    middle, asked = bite.ALL_CELLS[75], []
+
+    def now(*moments):
+        if stage in moments:
+            raise error
+
+    def stopping_cell(self, name):
+        asked.append(name)
+        if len(asked) == 1:
+            now("before the first cell")
+        if name == middle:
+            now("in the middle")
+        if len(asked) == 150:
+            now("at the last cell")
+        return cell(self, name)
+
+    def stopping_files(self):
+        if len(asked) == 1:
+            now("after the first cell")
+        if len(asked) == 150:
+            now("after the last cell")
+        return files(self)
+
+    def stopping_judge(*arguments):
+        now("before the verdicts")
+        return judge(*arguments)
+
+    def stopping_open(self, mode="r", *arguments, **options):
+        ours = self.name == FIRST and mode != "rb"
+        if ours:
+            now("before the file")
+        file = opener(self, mode, *arguments, **options)
+        half = ours and stage == "halfway through the file"
+        return Half(file, error) if half else file
+
+    def stopping_rename(*arguments):
+        now("before the rename")
+        rename(*arguments)
+        now("after the rename")
+
+    def stopping_say(printer, line, last=False):
+        if line.startswith(f"cell {bite.ALL_CELLS[0]}:"):
+            now("before the first line")
+        if line.startswith(f"cell {middle}:"):
+            now("in the middle of the print")
+        say(printer, line, last)
+
+    patch.setattr(Strawman, "cell", stopping_cell)
+    patch.setattr(Strawman, "files", stopping_files)
+    patch.setattr(bite, "judge_arm", stopping_judge)
+    patch.setattr(Path, "open", stopping_open)
+    patch.setattr(os, "rename", stopping_rename)
+    patch.setattr(bite.Printer, "say", stopping_say)
 
 
-def test_a_torn_last_line_is_ignored_and_another_broken_line_refuses(world):
-    first = world.run(stop_after=3)
-    file = first.folder / bite.CELLS_FILE
-    whole = file.read_text()
-    file.write_text(whole + '{"cell": "E/m30_49/PIAx_p75", "tau"')
-    second = world.run("--earlier", first.folder)
-    assert second.code == 0
-    assert second.start()["cells_seen"] == SEEN
-    lines = whole.splitlines(keepends=True)
-    for broken in (
-        whole + '{"cell"\n',
-        lines[0] + lines[2],
-        lines[0] + lines[0],
-        whole.replace('"difference"', '"other"').replace("log_ratio", "x"),
-        whole.replace("[[0.5, 0.5]]", "[[0.5, 0.5], [0.5, 0.5]]"),
-    ):
-        assert broken != whole
-        file.write_text(broken)
-        world.refuses("folder can't be read", "--earlier", first.folder)
+def everything_left(world, patch, *start, **changes):
+    """Run a start. Return it with each file that it made or changed."""
+    temporary = world.folder / "temporary"
+    temporary.mkdir(exist_ok=True)
+    patch.setattr(tempfile, "tempdir", str(temporary))
+    patch.setenv("TMPDIR", str(temporary))
+    arguments, folder = world.command(*start, **changes)
+
+    def contents(more=()):
+        paths = {*world.folder.rglob("*"), *more}
+        return {p: p.read_bytes() for p in paths if p.is_file()}
+
+    before = contents()
+    HEARD.clear()
+    LISTENING.append(True)
+    try:
+        outcome = world.start_here(arguments, world.make_scorer)
+    finally:
+        LISTENING.clear()
+    after = contents(HEARD)
+    left = {p: c for p, c in after.items() if before.get(p) != c}
+    return Result(*outcome, folder), left
 
 
-def test_a_folder_without_a_whole_start_file_refuses(world):
-    first = world.run(stop_after=3)
-    world.refuses("folder can't be read", "--earlier", world.folder / "none")
-    file = first.folder / bite.START_FILE
-    file.write_text(file.read_text()[:-20])
-    world.refuses("folder can't be read", "--earlier", first.folder)
+@pytest.mark.parametrize("error", [KeyboardInterrupt, RuntimeError])
+@pytest.mark.parametrize("stage", STAGES)
+def test_a_stop_at_any_stage_shows_nothing_too_early(
+    world, monkeypatch, stage, error
+):
+    traces = recognizable(world)
+    whole = world.run()
+    assert whole.code == 0
+    code, name, printed, step = STAGES[stage]
+    with monkeypatch.context() as patch:
+        stop_there(patch, stage, error("0.9999777"))
+        result, left = everything_left(world, patch)
+    streams = {world.folder / "output-1", world.folder / "output-2"}
+    assert {path for path in left if path not in streams} == (
+        {result.folder / name} if name else set()
+    )
+    if name is None:
+        # Not even an empty file.
+        assert {path.name for path in HEARD} == {
+            *("null", "output-1", "output-2")
+        }
+        for path, content in left.items():
+            assert not shows(content, traces), path
+    who = "An interrupt" if error is KeyboardInterrupt else "An error"
+    if error is RuntimeError and stage in SCORING:
+        who = "An error in the scorer"
+    assert result.err == f"stopped: {who} stopped the program while {step}.\n"
+    assert result.code == code
+    assert len(result.lines("cell ")) == printed
+    if not printed:
+        assert not shows(result.out.encode(), traces)
+    # What a file under either name holds, if there is one.
+    final = (whole.folder / RESULT).read_bytes()
+    if name:
+        size = len(final) // 2 if "halfway" in stage else len(final)
+        assert (result.folder / name).read_bytes() == final[:size]
 
 
-def test_a_folder_that_has_lost_saved_cells_refuses(world):
-    first = world.run(stop_after=50)
-    file = first.folder / bite.CELLS_FILE
-    # Arm E's verdict needs more cells than the ten that are left.
-    lines = file.read_text().splitlines(keepends=True)
-    file.write_text("".join(lines[:10]))
-    world.refuses("folder can't be read", "--earlier", first.folder)
-    file.unlink()
-    world.refuses("folder can't be read", "--earlier", first.folder)
-    world.commit = "b" * 40
-    world.refuses("folder can't be read", "--earlier", first.folder)
+@pytest.mark.parametrize("stage", STAGES)
+def test_a_start_after_a_stop(world, monkeypatch, stage):
+    """In a new folder, and in the same one once the leftover is moved."""
+    recognizable(world)
+    whole = world.run()
+    final = (whole.folder / RESULT).read_bytes()
+    with monkeypatch.context() as patch:
+        stop_there(patch, stage, KeyboardInterrupt())
+        stopped = world.run()
+    left = STAGES[stage][1]
+    if left:
+        before = (stopped.folder / left).read_bytes()
+        world.refuses("The output folder", out_dir=stopped.folder)
+        assert (stopped.folder / left).read_bytes() == before
+        (stopped.folder / left).rename(world.folder / "kept")
+    for again in (world.run(), world.run(out_dir=stopped.folder)):
+        assert (again.code, again.out, again.err) == (0, whole.out, "")
+        assert (again.folder / RESULT).read_bytes() == final
+    if left:
+        assert (world.folder / "kept").read_bytes() == before
 
 
-def test_a_verdict_line_that_says_failed_is_enough(world):
-    first = world.run(stop_after=44)
-    file = first.folder / bite.VERDICT_FILE
-    file.write_text(file.read_text().replace("true", "false"))
-    world.refuses("has failed before", "--earlier", first.folder)
+@pytest.mark.parametrize("stage", ["scoring", "before", "after"])
+def test_a_start_that_is_killed(tmp_path, stage):
+    """The system ends the process, so none of its own code runs."""
+    kill = "os.kill(os.getpid(), 9)"
+    rename = f"""
+        def killed(*arguments, rename=os.rename):
+            {"rename(*arguments)" if stage == "after" else "pass"}
+            {kill}
+        os.rename = killed
+    """
+    way = kill if stage == "scoring" else rename
+    code, out, err = run_child(tmp_path / "world", way)
+    assert (code, err) == (-9, "")
+    assert out.startswith("announcement ")
+    assert not shows(out.encode(), [])
+    (folder,) = (tmp_path / "world").glob("out-*")
+    name = {"scoring": [], "before": [FIRST], "after": [RESULT]}[stage]
+    assert [path.name for path in folder.iterdir()] == name
+    if name:
+        whole = tmp_path / "whole"
+        assert run_child(whole)[0] == 0
+        (other,) = whole.glob(f"out-*/{RESULT}")
+        assert (folder / name[0]).read_bytes() == other.read_bytes()
 
 
-@pytest.mark.parametrize("arm", ["E", "P"])
-@pytest.mark.parametrize("how", ["--earlier", "--printed"])
-def test_a_check_that_failed_never_starts_again(world, arm, how):
-    world.set_long(arm, 0.0)
+OTHER_POINTER = POINTER[:-3] + "777"
+
+
+def test_two_starts_give_the_same_bytes(world):
+    recognizable(world)
     first = world.run()
-    assert first.code == 2
-    world.set_long(arm, -0.25)
-    world.refuses("has failed before", *again(world, first, how))
-    world.commit = "b" * 40
-    world.refuses("has failed before", *again(world, first, how))
-    move(world)
-    world.refuses("has failed before", *again(world, first, how))
+    second = world.run(pointer=OTHER_POINTER, out_dir=world.folder / "b c")
+    assert (first.code, second.code) == (0, 0)
+    content = (first.folder / RESULT).read_bytes()
+    assert (second.folder / RESULT).read_bytes() == content
+    assert first.out.replace(POINTER, OTHER_POINTER) == second.out
+    assert first.lines("announcement") == [f"announcement {POINTER}"]
 
 
-@pytest.mark.parametrize("how", ["--earlier", "--printed"])
-def test_cells_alone_can_show_that_an_arm_failed(world, how):
-    world.set_long("E", 0.0)
-    first = world.run(stop_after=44)
-    (first.folder / bite.VERDICT_FILE).unlink()
-    out = [x for x in first.out.splitlines() if not x.startswith("arm")]
-    first = first._replace(out="\n".join(out) + "\n")
-    world.refuses("has failed before", *again(world, first, how))
+def test_two_processes_give_the_same_bytes(tmp_path, monkeypatch):
+    """Each has its own folder and its own order of sets."""
+    found, order = set(), "print(list(map(str, set('abcdefghij'))))"
+    orders = set()
+    for seed in ("1", "2"):
+        monkeypatch.setenv("PYTHONHASHSEED", seed)
+        command = [sys.executable, "-c", order]
+        orders.add(subprocess.run(command, capture_output=True).stdout)
+        folder = tmp_path / seed
+        code, out, _ = run_child(folder)
+        assert code == 0
+        (path,) = folder.glob(f"out-*/{RESULT}")
+        found.add((out, path.read_bytes()))
+    assert (len(orders), len(found)) == (2, 1)
 
 
-def test_earlier_cells_are_judged_by_the_rules_they_were_scored_under(
+def test_the_result_file_holds_nothing_that_may_differ(world):
+    result = world.run()
+    content = (result.folder / RESULT).read_text()
+    now = datetime.datetime.now(datetime.UTC)
+    for text in (
+        POINTER,
+        POINTER.rpartition("-")[2],
+        "issuecomment",
+        str(world.folder),
+        str(result.folder),
+        result.folder.name,
+        *(now.strftime(f) for f in ("%Y-%m-%d", "%Y%m%d", "%d.%m.%Y")),
+        str(int(now.timestamp()))[:7],
+        platform.node(),
+    ):
+        assert text not in content
+    assert not re.search(r"\b\d\d:\d\d\b", content)
+
+
+@pytest.mark.parametrize("gap", [0.0, -0.25])
+@pytest.mark.parametrize("arm", ["E", "P"])
+def test_every_cell_is_scored_when_a_verdict_is_settled(
+    world, monkeypatch, arm, gap
+):
+    """The first cell that counts settles it, or none can any more."""
+    world.set_long(arm, 0.0)
+    world.scores[long_cells(arm)[0]] = scored(long_cells(arm)[0], gap)
+    names, cell = [], Strawman.cell
+
+    def note(self, name):
+        names.append(name)
+        return cell(self, name)
+
+    monkeypatch.setattr(Strawman, "cell", note)
+    result = world.run()
+    assert names == bite.ALL_CELLS
+    assert result.code == (0 if gap else 2)
+    assert len(result.lines("cell ")) == 150
+    page = result.page()
+    assert [line["cell"] for line in page["cells"]] == bite.ALL_CELLS
+    assert [line["arm"] for line in page["verdicts"]] == ["E", "P"]
+
+
+def test_the_file_is_synced_renamed_and_synced_before_a_cell_is_printed(
     world, monkeypatch
 ):
-    world.set_long("E", TAU)
-    first = world.run(stop_after=44)
-    (first.folder / bite.VERDICT_FILE).unlink()
-    easier = dataclasses.replace(bite.RULES, margin_e=0.5)
-    monkeypatch.setattr(bite, "RULES", easier)
-    world.commit = "b" * 40
-    world.refuses("has failed before", "--earlier", first.folder)
+    out, events = world.folder / "new", []
+    rename, say, cell = os.rename, bite.Printer.say, Strawman.cell
+
+    def sync(number):
+        about = os.fstat(number)
+        if stat.S_ISREG(about.st_mode):
+            assert os.path.samestat(about, (out / FIRST).stat())
+            events.append(("file", about.st_size))
+        elif os.path.samestat(about, out.stat()):
+            events.append(("folder", [p.name for p in out.iterdir()]))
+        else:
+            assert os.path.samestat(about, world.folder.stat())
+            events.append(("parent", out.is_dir()))
+
+    def note_rename(old, new):
+        assert (Path(old), Path(new)) == (out / FIRST, out / RESULT)
+        # Nothing in this process still has the file open.
+        about = os.stat(old)
+        for number in map(int, os.listdir("/dev/fd")):
+            with contextlib.suppress(OSError):
+                assert not os.path.samestat(os.fstat(number), about)
+        events.append(("rename", about.st_size))
+        rename(old, new)
+
+    def note_say(printer, line, last=False):
+        events.append(("line", line.split()[0]))
+        say(printer, line, last)
+
+    def note_cell(self, name):
+        events.append(("score", name))
+        return cell(self, name)
+
+    monkeypatch.setattr(bite.os, "fsync", sync)
+    monkeypatch.setattr(os, "rename", note_rename)
+    monkeypatch.setattr(bite.Printer, "say", note_say)
+    monkeypatch.setattr(Strawman, "cell", note_cell)
+    assert world.run(out_dir=out).code == 0
+    size = (out / RESULT).stat().st_size
+    before = ["announcement", "commit", "computer", *["file"] * 7]
+    before += ["rule"] * 2
+    assert events[:163] == [
+        ("parent", True),
+        *(("line", word) for word in before),
+        *(("score", name) for name in bite.ALL_CELLS),
+    ]
+    assert events[163:166] == [
+        ("file", size),
+        ("rename", size),
+        ("folder", [RESULT]),
+    ]
+    after = [word for _, word in events[166:]]
+    assert after[-2:] == ["result", "check:"]
+    assert sorted(after[:-2]) == ["arm"] * 2 + ["cell"] * 150
 
 
-def test_a_check_that_was_met_has_nothing_left_to_run(world):
+@pytest.mark.parametrize(
+    ("name", "sentence"),
+    [
+        (RESULT, "The output folder already holds a result file."),
+        (FIRST, "The output folder holds a result file under its first name"),
+    ],
+)
+def test_a_folder_that_holds_a_result_file_is_refused(world, name, sentence):
+    out = world.folder / "kept"
+    out.mkdir()
+    # Anything under the name counts: a broken file, and a link to nothing.
+    (out / name).write_text("anything")
+    world.refuses(sentence, out_dir=out)
+    assert (out / name).read_text() == "anything"
+    (out / name).unlink()
+    (out / name).symlink_to(world.folder / "nothing")
+    world.refuses(sentence, out_dir=out)
+    assert os.readlink(out / name) == str(world.folder / "nothing")
+
+
+@pytest.mark.parametrize("whole", [RESULT, FIRST])
+def test_a_folder_with_both_files_is_refused(world, whole):
+    """One is whole, the other broken off, and both keep their bytes."""
     first = world.run()
-    world.refuses("nothing left to run", "--earlier", first.folder)
+    content = (first.folder / RESULT).read_bytes()
+    before = {RESULT: content[:5000], FIRST: content[:5000], whole: content}
+    for name in before:
+        (first.folder / name).write_bytes(before[name])
+    world.refuses("already holds a result file", out_dir=first.folder)
+    (first.folder / RESULT).rename(world.folder / "kept")
+    world.refuses("under its first name", out_dir=first.folder)
+    assert (world.folder / "kept").read_bytes() == before[RESULT]
+    assert (first.folder / FIRST).read_bytes() == before[FIRST]
 
 
-def test_a_changed_program_may_run_a_met_check_again_with_an_amendment(world):
-    first = world.run()
-    world.commit = "b" * 40
-    reason = "program changed"
-    world.refuses(f"the reason '{reason}'", "--earlier", first.folder)
-    page = world.amendment(reason, bite.ALL_CELLS, before="met")
-    second = world.run("--earlier", first.folder, stop_after=2, amendment=page)
-    assert len(second.lines("cell")) == 2
-    assert len(second.start()["earlier"]) == 150
-    # It carries over 150 cells and has scored two, so it may go on.
-    third = world.run("--earlier", second.folder, stop_after=3)
-    assert len(third.lines("cell")) == 3
+@pytest.mark.parametrize("name", [RESULT, FIRST])
+def test_a_result_file_that_appears_while_it_scores(world, monkeypatch, name):
+    out, cell = world.folder / "shared", Strawman.cell
+
+    def another_start(self, asked):
+        if asked == bite.ALL_CELLS[75]:
+            (out / name).write_text("another start's")
+        return cell(self, asked)
+
+    monkeypatch.setattr(Strawman, "cell", another_start)
+    result = world.run(out_dir=out)
+    assert result.code == 1
+    assert result.err.startswith("stopped: The output folder ")
+    assert not result.lines("cell ")
+    assert [path.name for path in out.iterdir()] == [name]
+    assert (out / name).read_text() == "another start's"
 
 
-def test_a_met_check_whose_saved_cells_are_lost_runs_again(world):
-    first = world.run()
-    second = world.run("--printed", world.printed(first), stop_after=3)
-    assert len(second.start()["earlier"]) == 150
-    # Its own folder is enough to go on from.
-    third = world.run("--earlier", second.folder)
-    assert third.code == 0
-    assert third.lines("cell") == first.lines("cell")
-    assert len(third.saved()) == 150
-    world.scores["P/couples/ratio_p50"] = scored("P/couples/ratio_p50", 0.01)
-    assert world.run("--printed", world.printed(first)).code == 3
+def test_another_starts_rename_between_the_two_looks(world, monkeypatch):
+    """It has the first name while the program looks for the final one."""
+    out, look, cell = world.folder / "shared", os.lstat, Strawman.cell
+    others = []
+
+    def another_start(self, asked):
+        if asked == bite.ALL_CELLS[-1]:
+            (out / FIRST).write_text("another start's")
+            others.append(out / FIRST)
+        return cell(self, asked)
+
+    def slow_look(path, **options):
+        try:
+            return look(path, **options)
+        finally:
+            if path == out / RESULT and others:
+                others.pop().rename(out / RESULT)
+
+    monkeypatch.setattr(Strawman, "cell", another_start)
+    monkeypatch.setattr(os, "lstat", slow_look)
+    result = world.run(out_dir=out)
+    assert (out / RESULT).read_text() == "another start's"
+    assert (out / FIRST).read_bytes() == b""
+    assert result.code == 1
+    assert not result.lines("cell ")
+    assert result.err == (
+        "stopped: Another result file has the final name by now, so someone "
+        "has to move away the empty one under the first name.\n"
+    )
 
 
-def test_a_start_that_stopped_after_both_verdicts_may_finish(world):
-    first = world.run(stop_after=145)
-    assert first.lines("arm") == ["arm E: met", "arm P: met"]
-    assert world.run("--earlier", first.folder).code == 0
+def test_a_first_file_that_appears_after_the_looks_stays(world, monkeypatch):
+    out, look = world.folder / "shared", bite.check_names
+
+    def look_too_early(folder):
+        look(folder)
+        if world.asked:
+            (out / FIRST).write_text("another start's")
+
+    monkeypatch.setattr(bite, "check_names", look_too_early)
+    result = world.run(out_dir=out)
+    assert result.code == 1
+    assert result.err.endswith(" while writing the result file.\n")
+    assert [path.name for path in out.iterdir()] == [FIRST]
+    assert (out / FIRST).read_text() == "another start's"
 
 
-@pytest.mark.parametrize("how", ["--earlier", "--printed"])
-def test_another_commit_before_any_cell_needs_no_amendment(world, how):
-    first = world.run(stop_after=0)
-    assert first.lines("cell") == []
-    world.commit = "b" * 40
-    result = world.run(*again(world, first, how), stop_after=4)
-    assert len(result.lines("cell")) == 4
-
-
-@pytest.mark.parametrize("how", ["--earlier", "--printed"])
-def test_a_changed_program_needs_an_amendment_that_names_the_cells(world, how):
-    first = world.run(stop_after=3)
-    world.commit = "b" * 40
-    start = again(world, first, how)
-    reason = "program changed"
-    world.refuses("needs an amendment with the reason", *start)
-    wrong = world.amendment("cells lost", None)
-    world.refuses(f"the reason '{reason}'", *start, amendment=wrong)
-    for seen in (SEEN[:2], [*SEEN, bite.ALL_CELLS[3]], [*SEEN, SEEN[0]], None):
-        wrong = world.amendment(reason, seen)
-        world.refuses("exactly the cells", *start, amendment=wrong)
-    right = world.amendment(reason, SEEN[::-1])
-    result = world.run(*start, amendment=right)
-    assert result.code == 0
-    assert result.start()["amendment"]["reason"] == reason
-
-
-@pytest.mark.parametrize("how", ["--earlier", "--printed"])
-def test_after_a_change_only_a_cell_on_the_list_may_differ(world, how):
-    first = world.run(stop_after=3)
-    world.commit = "b" * 40
-    page = world.amendment("program changed", SEEN, may_change=[SEEN[1]])
-    start = again(world, first, how)
-    world.scores[SEEN[1]] = scored(SEEN[1], 0.01)
-    result = world.run(*start, amendment=page)
-    assert result.code == 0
-    assert len(result.start()["earlier"]) == 2
-    world.scores[SEEN[2]] = scored(SEEN[2], 0.01)
-    result = world.run(*start, amendment=page)
-    assert result.code == 3
-    assert result.lines("differs") == [f"differs: {SEEN[2]}"]
-
-
-@pytest.mark.parametrize("how", ["--earlier", "--printed"])
-@pytest.mark.parametrize("stop_after", [0, 3])
-def test_another_computer_needs_an_amendment_and_compares_no_cell(
-    world, how, stop_after
+@pytest.mark.parametrize("thing", ["folder", "file", "nothing"])
+def test_only_the_programs_own_file_counts_as_renamed(
+    world, monkeypatch, thing
 ):
-    first = world.run(stop_after=stop_after)
-    seen = bite.ALL_CELLS[:stop_after]
-    move(world)
-    start = again(world, first, how)
-    world.refuses("the reason 'another computer'", *start)
-    page = world.amendment("another computer", seen)
-    world.scores[SEEN[0]] = scored(SEEN[0], 0.01)
-    result = world.run(*start, stop_after=4, amendment=page)
-    assert len(result.lines("cell")) == 4
-    assert result.start()["earlier"] == []
+    """Something else has the final name, and the rename fails."""
+    out, rename = world.folder / "here", os.rename
+
+    def failing(old, new):
+        if thing == "folder":
+            new.mkdir()
+            rename(old, new)
+        elif thing == "file":
+            new.write_text("another's")
+        else:
+            rename(old, world.folder / "kept")
+        raise OSError
+
+    monkeypatch.setattr(os, "rename", failing)
+    result = world.run(out_dir=out)
+    assert result.code == 1
+    assert result.err == (
+        "stopped: An error stopped the program while renaming the result "
+        "file.\n"
+    )
+    whole = world.folder / "kept" if thing == "nothing" else out / FIRST
+    assert whole.read_bytes().endswith(END)
 
 
-def test_a_met_check_has_to_be_met_again_on_another_computer(world):
-    first = world.run()
-    move(world)
-    page = world.amendment("another computer", bite.ALL_CELLS, before="met")
-    world.set_long("P", 0.0)
-    result = world.run("--earlier", first.folder, amendment=page)
-    assert result.code == 2
+def test_a_folder_that_closes_after_the_rename(world, monkeypatch):
+    out, rename = world.folder / "here", os.rename
+
+    def closing(old, new):
+        rename(old, new)
+        out.chmod(0o000)
+
+    monkeypatch.setattr(os, "rename", closing)
+    try:
+        result = world.run(out_dir=out)
+    finally:
+        out.chmod(0o755)
+    assert result.code == 4
+    assert result.err.endswith(" while renaming the result file.\n")
+    assert [path.name for path in out.iterdir()] == [RESULT]
 
 
-def test_another_computer_and_another_commit_together(world):
-    first = world.run(stop_after=3)
-    world.commit = "b" * 40
-    page = world.amendment("program changed", SEEN, before="failed")
-    start = ["--earlier", first.folder]
-    world.refuses("has failed before", *start, amendment=page)
-    move(world)
-    page = world.amendment("another computer", SEEN, before="failed")
-    world.refuses("has failed before", *start, amendment=page)
-    page = world.amendment("another computer", SEEN)
-    second = world.run(*start, stop_after=1, amendment=page)
-    assert len(second.lines("cell")) == 1
-    # From here on it is an unchanged start on the new computer.
-    third = world.run("--earlier", second.folder, stop_after=2)
-    assert len(third.lines("cell")) == 2
-    assert len(third.start()["earlier"]) == 1
-    assert third.start()["cells_seen"] == SEEN
+def test_an_existing_folder_with_other_files_is_fine(world):
+    out = world.folder / "used"
+    out.mkdir()
+    (out / "notes.txt").write_text("not the program's")
+    assert world.run(out_dir=out).code == 0
+    assert {path.name for path in out.iterdir()} == {"notes.txt", RESULT}
+    assert (out / "notes.txt").read_text() == "not the program's"
 
 
-@pytest.mark.parametrize("moved", [False, True])
-@pytest.mark.parametrize("how", ["--earlier", "--printed"])
-def test_other_files_refuse_on_either_computer(world, how, moved):
-    first = world.run(stop_after=3)
-    page = None
-    if moved:
-        move(world)
-        page = world.amendment("another computer", SEEN)
-    start = again(world, first, how)
-    old_list, old_floor = list(world.list), world.floor["arm_p"]["K"]
-    file = world.dirs["psid"] / "new.txt"
-    file.write_bytes(b"new")
-    new = {"path": "new.txt", "bytes": 3, "sha256": digest(b"new")}
-    world.list = [*old_list, new]
-    world.refuses("aren't the ones the earlier", *start, amendment=page)
-    world.list = old_list
+def raising(name):
+    raise ValueError("0.9999777")
+
+
+#: What a scorer may answer in the place of a cell, and the sentence.
+ANSWERS = {
+    "an error": (raising, "An error in the scorer stopped the program while"),
+    "another cell": (
+        lambda name: scored(bite.ALL_CELLS[0], 0.9999777),
+        "The scorer's cells aren't the record's cells in its order:",
+    ),
+    "a pair more": (
+        lambda name: bite.ScoredCell(name, 40, [[0.9999777, 0.5]] * 6),
+        "The scorer's cells aren't the record's cells in its order:",
+    ),
+    "a single number": (
+        lambda name: bite.ScoredCell(name, 40, 0.9999777),
+        "An error in the scorer stopped the program while",
+    ),
+    "no number of people": (
+        lambda name: scored(name, 0.9999777, float("nan")),
+        "An error in the scorer stopped the program while",
+    ),
+    "text": (
+        lambda name: bite.ScoredCell(name, 40, [["0.9999777", 0.5]]),
+        "An error in the scorer stopped the program while",
+    ),
+}
+
+
+@pytest.mark.parametrize("answer", ANSWERS)
+@pytest.mark.parametrize("number", [2, 100])
+def test_a_wrong_answer_names_the_cell_and_no_value(
+    world, monkeypatch, answer, number
+):
+    traces, asked = recognizable(world), bite.ALL_CELLS[number]
+    give, sentence = ANSWERS[answer]
+    cell = Strawman.cell
+    monkeypatch.setattr(
+        Strawman,
+        "cell",
+        lambda self, name: give(name) if name == asked else cell(self, name),
+    )
+    result, left = everything_left(world, monkeypatch)
+    assert result.code == 1
+    assert result.err.startswith(f"stopped: {sentence} ")
+    assert result.err.endswith(f" {asked}.\n")
+    assert result.err.count("\n") == 1
+    for content in left.values():
+        assert not shows(content, [*traces, b"9999777"])
+    assert list(result.folder.iterdir()) == []
+
+
+def test_a_disk_that_takes_only_a_part(world):
+    """The system itself refuses the rest of the file."""
+    traces = recognizable(world)
+    limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+    arguments, folder = world.command()
+    try:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (5000, limits[1]))
+        outcome = world.start_here(arguments, world.make_scorer)
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+    code, out, err = outcome
+    assert code == 1
+    assert err == (
+        "stopped: An error stopped the program while writing the result "
+        "file.\n"
+    )
+    assert not shows(out.encode(), traces)
+    assert [(p.name, p.stat().st_size) for p in folder.iterdir()] == [
+        (FIRST, 5000)
+    ]
+
+
+@pytest.mark.parametrize("sync", ["file", "folder"])
+def test_a_full_disk(world, monkeypatch, sync):
+    """The file isn't whole for sure, or its name isn't."""
+    traces = recognizable(world)
+
+    def full(number):
+        is_file = stat.S_ISREG(os.fstat(number).st_mode)
+        if is_file == (sync == "file"):
+            raise OSError(errno.ENOSPC, "0.9999777")
+
+    out = world.folder / "here"
+    out.mkdir()
+    monkeypatch.setattr(bite.os, "fsync", full)
+    result = world.run(out_dir=out)
+    step = "writing the result file"
+    if sync == "folder":
+        step = "renaming the result file"
+    assert (
+        result.err == f"stopped: An error stopped the program while {step}.\n"
+    )
+    assert result.code == (1 if sync == "file" else 4)
+    left = FIRST if sync == "file" else RESULT
+    assert [path.name for path in out.iterdir()] == [left]
+    assert not shows(result.out.encode(), traces)
+
+
+@pytest.mark.parametrize("failing", [None, "E", "P"])
+def test_judging_a_result_file_again_agrees_with_the_run(world, failing):
+    if failing:
+        world.set_long(failing, 0.0)
+    result = world.run()
+    content = (result.folder / RESULT).read_bytes()
+    (line,) = result.lines("result ")
+    assert line == f"result {RESULT} {digest(content)}"
+    floor = world.floor_bytes()
+    check = bite.judge_again(
+        content, line.split()[2], floor, floor, bite.RULES
+    )
+    assert check.met == (result.code == 0)
+    assert [bite.verdict_text(v, 10) for v in check.arms.values()] == (
+        result.lines("arm ")
+    )
+
+
+def test_judging_again_refuses_another_file_or_first_floor_record(world):
+    content = (world.run().folder / RESULT).read_bytes()
+    posted, floor = digest(content), world.floor_bytes()
+    assert bite.judge_again(content, posted, floor, floor, bite.RULES).met
+    for place in range(0, len(content), 997):
+        changed = bytearray(content)
+        changed[place] ^= 1
+        with pytest.raises(bite.Refusal, match="the SHA-256 that was posted"):
+            bite.judge_again(bytes(changed), posted, floor, floor, bite.RULES)
+    for other in (digest(b"x"), posted.upper(), "", None):
+        with pytest.raises(bite.Refusal, match="the SHA-256 that was posted"):
+            bite.judge_again(content, other, floor, floor, bite.RULES)
+    # One field that no verdict needs, and then only a space more. The record
+    # that the check read is the first one, whatever the second is.
     world.floor["arm_p"]["K"] = 3.75
-    world.refuses("aren't the ones the earlier", *start, amendment=page)
-    world.floor["arm_p"]["K"] = old_floor
-    result = world.run(*start, stop_after=4, amendment=page)
-    assert len(result.lines("cell")) == 4
+    for other in (world.floor_bytes(), floor + b" "):
+        assert other != floor
+        for now in (floor, other):
+            with pytest.raises(bite.Refusal, match="fit the floor build's"):
+                bite.judge_again(content, posted, other, now, bite.RULES)
+        # As the second record, neither changes a thing.
+        assert bite.judge_again(content, posted, floor, other, bite.RULES).met
 
 
-def test_another_fill_on_the_same_computer_refuses(world):
-    first = world.run(stop_after=3)
-    computer = world.computer
-    move(world)
-    world.computer = world.refit["computer"] = computer
-    world.refuses("aren't the ones the earlier", "--earlier", first.folder)
-    printed = world.printed(first)
-    world.refuses("aren't the ones the earlier", "--printed", printed)
+def swap_two(items):
+    items[0], items[1] = items[1], items[0]
 
 
-def test_lost_cells_need_an_amendment(world):
-    reason = "cells lost"
-    world.refuses(f"the reason '{reason}'", "--cells-lost")
-    page = world.amendment(reason, SEEN)
-    world.refuses("exactly the cells", "--cells-lost", amendment=page)
-    page = world.amendment(reason, None, before="failed")
-    world.refuses("has failed before", "--cells-lost", amendment=page)
-    page = world.amendment(reason, None, before="met")
-    assert world.run("--cells-lost", amendment=page).code == 0
+#: Faults in a result file whose SHA-256 is right all the same.
+MISSHAPEN = {
+    "no field": lambda page: page.pop("computer"),
+    "a field more": lambda page: page.update(note="x"),
+    "schema": lambda page: page.update(schema="gate_h1_bite_result.v2"),
+    "a cell lost": lambda page: page["cells"].pop(),
+    "cells swapped": lambda page: swap_two(page["cells"]),
+    "a pair more": lambda page: page["cells"][0]["values"].append([0.5, 0.5]),
+    "kind of gap": lambda page: page["cells"][0].update(gap="difference"),
+    "a verdict lost": lambda page: page["verdicts"].pop(),
+    "verdicts swapped": lambda page: swap_two(page["verdicts"]),
+    "a verdict twice": lambda page: page["verdicts"].append(
+        page["verdicts"][1]
+    ),
+    "met, with an arm that isn't": lambda page: page["verdicts"][0].update(
+        met=False
+    ),
+    "margin of arm E": lambda page: page["rules"]["margins"].update(E=0.0),
+    "margin of arm P": lambda page: page["rules"]["margins"].update(P=0.0),
+}
 
 
-def test_an_amendment_that_no_rule_asks_for_refuses(world):
-    first = world.run(stop_after=3)
-    page = world.amendment("program changed", SEEN)
-    for start in (["--first-start"], ["--earlier", first.folder]):
-        world.refuses("No rule asks for", *start, amendment=page)
+@pytest.mark.parametrize("fault", [*MISSHAPEN, "cut", "twice", "empty"])
+def test_judging_again_refuses_a_file_of_another_form(world, fault):
+    content = (world.run().folder / RESULT).read_bytes()
+    page = page_of(content)
+    if fault in MISSHAPEN:
+        MISSHAPEN[fault](page)
+        content = json.dumps(page).encode() + END
+    else:
+        text = content.removesuffix(END)
+        cuts = {"cut": text[:-1], "twice": content + text, "empty": b""}
+        content = cuts[fault] + END
+    floor = world.floor_bytes()
+    with pytest.raises(bite.Refusal, match="result file has another form"):
+        bite.judge_again(content, digest(content), floor, floor, bite.RULES)
 
 
-@pytest.mark.parametrize(
-    "fields",
-    [
-        {"comment": "https://example.org/42"},
-        {"reason": "a new idea"},
-        {"cells_seen": ["E/m30_49/PIAx_p99"]},
-        {"cells_may_change": ["P/m_married"]},
-        {"cells_may_change": None},
-        {"verdict_before": "unknown"},
-        {"note": "one field more"},
-    ],
-)
-def test_an_amendment_with_a_fault_refuses(world, fields):
-    page = world.amendment("cells lost", None, **fields)
-    world.refuses(
-        "The amendment can't be read", "--cells-lost", amendment=page
-    )
+def test_judging_again_refuses_a_file_that_breaks_off_anywhere(world):
+    content, floor = (world.run().folder / RESULT).read_bytes(), b""
+    broken = [content[:end] for end in range(len(content))]
+    broken += [content + b"\n", content + b"complete", content[:-1] + b" \n"]
+    broken += [content.replace(END, end) for end in (b"\n", b"complete\n")]
+    for other in broken:
+        with pytest.raises(bite.Refusal, match="say that it is complete"):
+            bite.judge_again(other, digest(other), floor, floor, bite.RULES)
 
 
-@pytest.mark.parametrize("how", ["--earlier", "--printed"])
-def test_the_last_start_is_enough_after_several(world, how):
-    first = world.run(stop_after=50)
-    second = world.run("--earlier", first.folder, stop_after=2)
-    assert len(second.saved()) == 2
-    assert len(second.start()["earlier"]) == 50
-    name = bite.ALL_CELLS[48]
-    kept = world.scores[name]
-    world.scores[name] = scored(name, 0.01)
-    third = world.run(*again(world, second, how))
-    assert third.code == 3
-    assert third.lines("differs") == [f"differs: {name}"]
-    world.scores[name] = kept
-    assert world.run(*again(world, second, how)).code == 0
-
-
-@pytest.mark.parametrize("how", ["--earlier", "--printed"])
-def test_a_second_change_names_every_cell_seen_so_far(world, how):
-    first = world.run(stop_after=3)
-    world.commit = "b" * 40
-    page = world.amendment("program changed", SEEN, may_change=SEEN)
-    second = world.run("--earlier", first.folder, stop_after=0, amendment=page)
-    assert second.start()["earlier"] == []
-    world.commit = "c" * 40
-    start = again(world, second, how)
-    world.refuses("the reason 'program changed'", *start)
-    result = world.run(*start, stop_after=4, amendment=page)
-    assert len(result.lines("cell")) == 4
-
-
-@pytest.mark.parametrize(
-    "spoil",
-    [
-        lambda lines: lines[1:],
-        lambda lines: [x for x in lines if not x.startswith("computer")],
-        lambda lines: [x for x in lines if not x.startswith("rule P")],
-        lambda lines: [x for x in lines if not x.startswith("seen")],
-        lambda lines: [x for x in lines if "PIAx_p25" not in x],
-        lambda lines: [*lines, "a line of another program"],
-        lambda lines: [*lines[:-1], lines[-1][:-9]],
-        lambda lines: [*lines, lines[-1]],
-        lambda lines: [*lines, lines[0]],
-        lambda lines: [],
-        lambda lines: [x.replace("gap 0.0;", "gap 0.S;") for x in lines],
-        lambda lines: [x.replace("tolerance 0", "tolerance O") for x in lines],
-        lambda lines: [x.replace("margin 1.5", "margin l.5") for x in lines],
-    ],
-)
-def test_a_print_that_is_not_whole_refuses(world, spoil):
-    first = world.run(stop_after=3)
-    lines = spoil(first.out.splitlines())
-    assert lines != first.out.splitlines()
-    page = world.page(("\n".join(lines) + "\n").encode())
-    world.refuses("isn't a whole print", "--printed", page)
-
-
-def test_a_print_cut_anywhere_in_its_header_refuses(world):
-    first = world.run(stop_after=3)
-    second = world.run("--earlier", first.folder, stop_after=0)
-    *header, last = lines = second.out.splitlines()
-    assert last == "earlier: 3"
-    seen = next(i for i, x in enumerate(lines) if x.startswith("seen:"))
-    assert header[seen] == f"seen: {' '.join(SEEN)}"
-    cuts = [header[:end] for end in range(1, len(header) + 1)]
-    # Between two names, and with an earlier cell lost from the middle.
-    cuts.append([*header[:seen], f"seen: {SEEN[0]}"])
-    cuts.append([*header[:-1], last])
-    for cut in cuts:
-        page = world.page("\n".join(cut).encode())
-        world.refuses("isn't a whole print", "--printed", page)
-    third = world.run("--printed", world.printed(second), stop_after=0)
-    assert len(third.start()["earlier"]) == 3
-
-
-@settings(max_examples=200, deadline=None)
-@given(value=st.floats(allow_nan=False))
-def test_every_number_it_can_print_reads_back(value):
-    line = (
-        f"cell {SEEN[0]}: gap {value!r}; tolerance {value!r}; gates yes; "
-        "beyond the margin yes; can count no"
-    )
-    assert bite.read_cell_line(line) == (SEEN[0], True)
-
-
-def test_a_print_with_the_error_line_reads_back(world):
-    first = world.run(stop_after=3)
-    page = world.page((first.out + first.err).encode())
-    assert world.run("--printed", page).code == 0
+def test_judging_again_refuses_a_tolerance_that_is_not_the_floors(world):
+    """In a cell that can't count as well."""
+    page = world.run().page()
+    page["cells"][2]["tau"] = 0.0626
+    content = json.dumps(page).encode() + END
+    floor = world.floor_bytes()
+    with pytest.raises(bite.Refusal, match="fit the floor build's record"):
+        bite.judge_again(content, digest(content), floor, floor, bite.RULES)
 
 
 # --------------------------------------------------------------------------
@@ -1572,26 +2037,32 @@ def test_a_print_with_the_error_line_reads_back(world):
 def test_it_prints_and_saves_its_commit_computer_and_files(world):
     result = world.run()
     lines = result.out.splitlines()
-    assert lines[:2] == [
+    assert lines[:3] == [
+        f"announcement {POINTER}",
         f"commit {world.commit}",
         f"computer {world.computer}",
     ]
-    start = result.start()
-    assert start["commit"] == world.commit
-    assert start["computer"] == world.computer
-    assert start["software"] == dict(bite.RULES.software)
-    assert start["pointer"] == POINTER
-    assert start["amendment"] is None
-    data = {(f["source"], f["path"], f["sha256"]) for f in start["files"]}
+    page = result.page()
+    # One line, with the fields of every object in alphabetical order, and
+    # then the line that says it's complete.
+    text = json.dumps(page, sort_keys=True) + "\ncomplete\n"
+    assert (result.folder / RESULT).read_text() == text
+    assert page["schema"] == "gate_h1_bite_result.v1"
+    assert page["commit"] == world.commit
+    assert page["computer"] == world.computer
+    assert page["software"] == dict(bite.RULES.software)
+    assert page["rules"] == bite.rules_page(by_name(world.floor), bite.RULES)
+    assert page["met"] is True
+    data = {(f["source"], f["path"], f["sha256"]) for f in page["files"]}
     assert data >= {(s, p, digest(c)) for (s, p), c in FILES.items()}
-    assert sum(f["source"] == "record" for f in start["files"]) == 3
+    assert sum(f["source"] == "record" for f in page["files"]) == 4
     assert result.lines("file") == [
         f"file {f['source']} {f['path']} {f['sha256']}"
-        for f in start["files"]
+        for f in page["files"]
         if f["source"] != "fill"
     ]
     # The registration keeps the fills out of the print.
-    for f in start["files"]:
+    for f in page["files"]:
         assert (f["sha256"] in result.out) == (f["source"] != "fill")
 
 
@@ -1614,14 +2085,73 @@ def test_a_printed_cell_names_its_gap_and_its_tolerance(world):
         "gap": "difference",
         "people": 40,
         "values": [[0.25, 0.5]] * 5,
+        "mean_gap": -0.25,
     }
+
+
+def test_the_file_holds_each_count_and_the_size_of_each_record(world):
+    names = ["E/m30_49/Z_mean", "P/m_divsep/Zr_mean", "P/couples/ratio_p50"]
+    counts = [0, 9, 1234567]
+    for name, people in zip(names, counts, strict=True):
+        world.scores[name] = scored(name, 0.0, people)
+    result = world.run()
+    saved = {line["cell"]: line["people"] for line in result.saved()}
+    assert [saved[name] for name in names] == counts
+    records = [
+        (path, page.stat().st_size, digest(page.read_bytes()))
+        for path, page in (
+            ("gate-h1-floor-record.json", world.page(world.floor)),
+            ("gate-h1-refit-record.json", world.page(world.refit)),
+            ("psid-files.json", world.page(world.list)),
+            (
+                "gate-h1-floor-replicates.npz",
+                world.pages / "gate-h1-floor-replicates.npz",
+            ),
+        )
+    ]
+    assert records == [
+        (f["path"], f["bytes"], f["sha256"])
+        for f in result.saved("files")
+        if f["source"] == "record"
+    ]
+
+
+def test_the_file_says_whose_value_is_undefined_and_if_a_miss_is_small(world):
+    for name in long_cells("E"):
+        world.scores[name] = bite.ScoredCell(name, 40, [[0.5, None]])
+    world.scores[GATING["P"]] = scored(GATING["P"], -0.375, 9)
+    verdicts = world.run().saved("verdicts")
+    assert [(v["small"], v["strawman"]) for v in verdicts] == [
+        (False, False),
+        (True, True),
+    ]
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+@pytest.mark.parametrize("name", ["P/m_divsep/M_p50", GATING["P"]])
+def test_a_difference_too_large_for_a_float(world, name, sign):
+    """No float holds the gap, but the exact comparison stands."""
+    world.set_long("P", 0.0)
+    pair = [sign * 1.7e308, sign * -1.7e308]
+    world.scores[name] = bite.ScoredCell(name, 40, [pair] * 5)
+    result = world.run()
+    counts = name == GATING["P"]
+    assert (result.code, result.err) == (0 if counts else 2, "")
+    (line,) = [c for c in result.saved() if c["cell"] == name]
+    assert (line["mean_gap"], line["values"]) == (None, [pair] * 5)
+    (shown,) = result.lines(f"cell {name}:")
+    assert f": gap {sign * math.inf}; " in shown
+    assert "beyond the margin yes" in shown
+    largest = result.saved("verdicts")[1]["largest_miss_in_margins"]
+    assert largest == (None if counts else 0.0)
+    assert judge_again(world, result).met == counts
 
 
 @pytest.mark.parametrize("people", [1, 9, 10])
 def test_a_cell_of_arm_p_with_1_to_9_people_is_not_shown(world, people):
     name = "P/m_divsep/Zr_mean"
     world.scores[name] = scored(name, -0.375, people)
-    line = world.run(stop_after=80).lines(f"cell {name}:")[0]
+    line = world.run().lines(f"cell {name}:")[0]
     hidden = "gap fewer than 10;" in line
     assert hidden == ("beyond the margin fewer than 10;" in line)
     assert hidden == ("-0.375" not in line) == (people < 10)
@@ -1629,7 +2159,6 @@ def test_a_cell_of_arm_p_with_1_to_9_people_is_not_shown(world, people):
 
 def test_a_share_that_nobody_is_in_is_not_shown():
     # It may leave out fewer than 10, and the count of people is 0.
-    floor = by_name(floor_record())
     saved = {
         "cell": "P/couples/share_below_half",
         "tau": 0.03125,
@@ -1637,20 +2166,24 @@ def test_a_share_that_nobody_is_in_is_not_shown():
         "people": 0,
         "values": [[0.0625, 0.0]] * 5,
     }
-    line = bite.cell_text(saved, floor, bite.RULES)
+    line = bite.cell_text(
+        saved, True, False, 10, bite.measure(saved, saved["tau"], 2.0)
+    )
     assert "gap fewer than 10;" in line
     assert "beyond the margin fewer than 10;" in line
     assert "0.0625" not in line
     # A cell without anyone has no gap to hide.
     saved["values"] = [[None, None]] * 5
-    line = bite.cell_text(saved, floor, bite.RULES)
+    line = bite.cell_text(
+        saved, True, False, 10, bite.measure(saved, saved["tau"], 2.0)
+    )
     assert "gap undefined;" in line
 
 
 def test_a_small_cell_of_arm_e_is_shown(world):
     name = "E/m30_49/Z_mean"
     world.scores[name] = scored(name, -0.375, 3)
-    line = world.run(stop_after=10).lines(f"cell {name}:")[0]
+    line = world.run().lines(f"cell {name}:")[0]
     assert "gap -0.375;" in line
 
 
@@ -1663,7 +2196,11 @@ def test_a_failed_arms_largest_miss_from_a_small_cell_is_not_shown(world):
         "arm P: failed; largest gap over margin fewer than 10"
     ]
     assert "0.75" not in result.out
-    assert result.saved("verdict")[1]["largest_miss_in_margins"] == 0.75
+    verdict = result.saved("verdicts")[1]
+    assert (verdict["largest_miss_in_margins"], verdict["small"]) == (
+        0.75,
+        True,
+    )
 
 
 def test_a_miss_in_a_small_cell_still_counts(world):
@@ -1672,31 +2209,23 @@ def test_a_miss_in_a_small_cell_still_counts(world):
     result = world.run()
     assert result.code == 0
     assert "0.375" not in result.out
-    # Its print shows no miss in arm P. Only the arm's line says it was met.
-    assert world.run("--printed", world.printed(result)).code == 0
-    out = [x for x in result.out.splitlines() if not x.startswith("arm P")]
-    page = world.page(("\n".join(out[:-1]) + "\n").encode())
-    world.refuses("has failed before", "--printed", page)
 
 
 def test_nothing_shown_holds_a_small_cells_a_folds_or_an_errors_value(world):
     small, wide = "P/m_divsep/corr_lag10", "P/w_divsep/corr_lag4"
-    world.scores[small] = scored(small, -0.1234567, 7, true=0.7654321)
+    world.scores[small] = scored(small, -0.1237654, 7, true=0.7654321)
     folds = [[0.3141592, 0.2718281], [0.1618033, 0.5772156]]
     folds += [[0.1414213, 0.1732050], [0.2236067, 0.2645751], [0.5, 0.5]]
     world.scores[wide] = bite.ScoredCell(wide, 8675309, folds)
     world.error_text = "0.9999777 people 5550123"
-    marks = ["1234567", "7654321", "6419754", "8675309", "9999777", "5550123"]
+    marks = ["1237654", "7654321", "6416667", "8675309", "9999777", "5550123"]
     marks += [f"{value!r}"[2:] for pair in folds[:4] for value in pair]
     first = world.run(stop_after=140)
     assert first.code == 1
     assert "error in the scorer" in first.err
-    second = world.run("--earlier", first.folder)
+    second = world.run()
     assert second.code == 0
-    folds[0] = [0.3141593, 0.2718281]
-    third = world.run("--earlier", first.folder)
-    assert third.code == 3
-    for result in (first, second, third):
+    for result in (first, second):
         for mark in marks:
             assert mark not in result.out + result.err
 
@@ -1709,108 +2238,402 @@ def test_an_error_in_the_scorer_keeps_its_text_to_itself(world, error):
     world.make_scorer = broken
     result = world.run()
     assert (result.code, result.out) == (1, "")
-    assert (
-        result.err == "stopped: An error in the scorer stopped the program.\n"
+    assert result.err == (
+        "stopped: An error in the scorer stopped the program while opening "
+        "the scorer's files.\n"
     )
-    with pytest.raises(bite.Refusal) as caught:
+    with pytest.raises(bite.ScorerError) as caught:
         bite.ask(broken, None)
+    assert caught.value.args == ()
     assert caught.value.__context__ is None
 
 
-def test_an_error_as_the_scorers_generator_closes_is_not_shown(
-    world, monkeypatch
+@pytest.mark.parametrize(
+    ("name", "step"),
+    [
+        ("check_modules", "checking its inputs"),
+        ("sync_folder", "making the output folder"),
+    ],
+)
+@pytest.mark.parametrize("error", [OSError, KeyboardInterrupt])
+def test_an_error_before_the_scorer_names_its_step(
+    world, monkeypatch, name, step, error
 ):
-    first = world.run(stop_after=3)
-    edit_saved(first, SEEN[1], [[0.25, 0.5]])
-    honest = Strawman.cells
+    def broken(*arguments):
+        raise error("0.9999777")
 
-    def unclean(self, arm):
-        try:
-            yield from honest(self, arm)
-        finally:
-            raise RuntimeError("0.9999777")
-
-    # Python hands such an error to this hook, which prints it.
-    shown = []
-    monkeypatch.setattr(sys, "unraisablehook", shown.append)
-    monkeypatch.setattr(Strawman, "cells", unclean)
-    result = world.run("--earlier", first.folder)
-    assert (result.code, result.err, shown) == (3, "", [])
-
-
-def test_an_interrupt_ends_in_one_fixed_sentence(world, monkeypatch):
-    def interrupted(self, arm):
-        yield self.world.scores[bite.ALL_CELLS[0]]
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(Strawman, "cells", interrupted)
+    monkeypatch.setattr(bite, name, broken)
     result = world.run()
-    assert result.code == 1
-    assert len(result.lines("cell")) == 1
-    assert result.err == "stopped: An interrupt stopped the program.\n"
-
-
-def test_another_error_ends_in_one_fixed_sentence(world, monkeypatch):
-    def broken(path, value):
-        raise OSError("0.9999777")
-
-    monkeypatch.setattr(bite, "append", broken)
-    result = world.run()
+    who = "An error" if error is OSError else "An interrupt"
     assert (result.code, result.out) == (1, "")
-    assert result.err == "stopped: An error stopped the program.\n"
+    assert result.err == f"stopped: {who} stopped the program while {step}.\n"
+    assert world.asked == 0
 
 
 # --------------------------------------------------------------------------
 # Judging again, and the rules that may change
 # --------------------------------------------------------------------------
+def judge_again(world, result, rules=None, read=None):
+    """Judge a start's result file by the floor record of the world.
+
+    The start may have read another record, and the rules may have changed.
+    """
+    content = (result.folder / RESULT).read_bytes()
+    now = world.floor_bytes()
+    return bite.judge_again(
+        content, digest(content), read or now, now, rules or bite.RULES
+    )
+
+
 def test_a_changed_constant_can_only_turn_a_met_check_into_a_failed_one(world):
     first = world.run()
-    same = bite.judge_again(first.folder, world.floor, bite.RULES)
+    same = judge_again(world, first)
     assert same.met
     assert same.arms["P"].largest == 2.0
     stricter = dataclasses.replace(bite.RULES, margin_p=4.5)
-    changed = bite.judge_again(first.folder, world.floor, stricter)
+    changed = judge_again(world, first, stricter)
     assert not changed.met
     assert changed.arms["E"].met and not changed.arms["P"].met
-    wider = floor_record()
-    for name in long_cells("E"):
-        by_name(wider)[name].update(tau=0.09, limit=0.1)
-    over_its_limit(by_name(wider)[NOT_GATING["E"]])
-    strict = dataclasses.replace(bite.RULES, margin_e=3.0)
-    assert not bite.judge_again(first.folder, wider, strict).met
 
     world.set_long("P", -TAU)
     failed = world.run()
     assert failed.code == 2
     easier = dataclasses.replace(bite.RULES, margin_p=0.5)
-    changed = bite.judge_again(failed.folder, world.floor, easier)
+    changed = judge_again(world, failed, easier)
     assert not changed.met
     assert changed.arms["E"].met and not changed.arms["P"].met
-    # The same without the verdict lines, from the cells alone.
-    (failed.folder / bite.VERDICT_FILE).unlink()
-    assert not bite.judge_again(failed.folder, world.floor, easier).met
-
-
-def test_judging_again_refuses_a_folder_without_every_cell_that_counts(world):
-    folder = world.run(stop_after=100).folder
-    with pytest.raises(bite.Refusal, match="every cell that now counts"):
-        bite.judge_again(folder, world.floor, bite.RULES)
-
-
-def test_judging_again_uses_only_the_cells_the_start_has_scored(world):
-    first = world.run(stop_after=140)
-    assert bite.judge_again(first.folder, world.floor, bite.RULES).met
-    second = world.run("--earlier", first.folder, stop_after=0)
-    assert len(second.start()["earlier"]) == 140
-    with pytest.raises(bite.Refusal, match="every cell that now counts"):
-        bite.judge_again(second.folder, world.floor, bite.RULES)
 
 
 def test_judging_again_refuses_a_partition_that_cannot_lock(world):
-    folder = world.run().folder
+    result = world.run()
+    lock = (("E/m30_49/Q40_share",),)
+    rules = dataclasses.replace(bite.RULES, lock=lock)
+    with pytest.raises(bite.Refusal, match="lock rule"):
+        judge_again(world, result, rules)
+
+
+def tolerances(floor, factor, arms="EP"):
+    """Other constants, which make each tolerance wider or narrower."""
+    floor["commit"] = "9" * 40
+    floor["arm_e"]["z"] *= factor
+    floor["arm_p"]["K"] *= factor
+    for name, cell in by_name(floor).items():
+        if name[0] in arms and cell["gates"]:
+            for field in ("tau", "limit", "smallest_error"):
+                cell[field] *= factor
+
+
+@pytest.mark.parametrize(
+    ("factor", "met"), [(1.25, True), (2.0, False), (0.5, True)]
+)
+def test_judging_again_uses_the_tolerances_of_the_second_record(
+    world, factor, met
+):
+    first, read = world.run(), world.floor_bytes()
+    assert first.code == 0
+    tolerances(world.floor, factor)
+    # One cell fewer has enough events, and one more is over its limit.
+    not_sufficient(by_name(world.floor)["E/m30_49/C_mean"])
+    world.floor["arm_e"]["J"] -= 1
+    over_its_limit(by_name(world.floor)["P/w_divsep/corr_lag2"])
+    changed = judge_again(world, first, read=read)
+    # A start with the second record comes to the same.
+    second = world.run()
+    assert changed.met == met == (second.code == 0)
+    assert [bite.verdict_text(v, 10) for v in changed.arms.values()] == (
+        second.lines("arm ")
+    )
+    assert changed.arms["P"].largest == 2.0 / factor
+
+
+def new_draws_factor(floor, value):
+    """Another factor for arm P's draws. Return the change of its spreads."""
+    arm = floor["arm_p"]
+    change = math.sqrt(value / arm["draws_factor"])
+    arm["draws_factor"] = value
+    for cell in arm["cells"]:
+        if bite.is_number(cell["spread"]):
+            cell["spread"] *= change
+    return change
+
+
+@pytest.mark.parametrize(("value", "met"), [(1.5, True), (4.5, False)])
+@pytest.mark.parametrize("off", [0.0, 5e-10, -5e-10])
+def test_judging_again_follows_another_factor_of_the_draws(
+    world, value, met, off
+):
+    by_name(world.floor)["P/w_widowed/M_p25"].update(spread=None)
+    first, read = world.run(), world.floor_bytes()
+    change = new_draws_factor(world.floor, value)
+    by_name(world.floor)[GATING["P"]]["spread"] *= 1 + off
+    # The spreads alone decide nothing. The tolerances do.
+    assert judge_again(world, first, read=read).met
+    tolerances(world.floor, change, "P")
+    changed = judge_again(world, first, read=read)
+    assert (changed.arms["E"].met, changed.arms["P"].met) == (True, met)
+    second = world.run()
+    assert [bite.verdict_text(v, 10) for v in changed.arms.values()] == (
+        second.lines("arm ")
+    )
+
+
+#: Second records whose spreads don't follow the factor of the draws.
+STRAY = {
+    "one off by a millionth": lambda floor, change: by_name(floor)[
+        "P/m_married/M_p50"
+    ].update(spread=0.01 * change * (1 + 1e-6)),
+    "one off by two parts in 10^9": lambda floor, change: by_name(floor)[
+        "P/couples/share_below_half"
+    ].update(spread=0.01 * change * (1 - 2e-9)),
+    "a small one off by two parts in 10^9": lambda floor, change: by_name(
+        floor
+    )["P/w_widowed/M_p75"].update(spread=1e-5 * change * (1 + 2e-9)),
+    "one of arm E as well": lambda floor, change: by_name(floor)[
+        "E/m30_49/Z_mean"
+    ].update(spread=0.01 * change),
+    "one of arm E by a little": lambda floor, change: by_name(floor)[
+        "E/m30_49/Z_mean"
+    ].update(spread=0.01 * (1 + 1e-10)),
+    "one hidden now": lambda floor, change: by_name(floor)[
+        "P/m_never/M_p50"
+    ].update(spread="fewer than 10"),
+    "one shown now": lambda floor, change: by_name(floor)[
+        "P/m_widowed/corr_lag10"
+    ].update(spread=0.01 * change),
+    "one undefined now": lambda floor, change: by_name(floor)[
+        "P/w_widowed/M_p25"
+    ].update(spread=None),
+    "an undefined one shown now": lambda floor, change: by_name(floor)[
+        "P/w_widowed/M_p50"
+    ].update(spread=0.01),
+    "an undefined one hidden now": lambda floor, change: by_name(floor)[
+        "P/w_widowed/M_p50"
+    ].update(spread="fewer than 10"),
+    "the factor alone": lambda floor, change: [
+        # As the first record holds them, to the last bit.
+        cell.update(spread=1e-5 if cell["spread"] < 0.001 else 0.01)
+        for cell in floor["arm_p"]["cells"]
+        if bite.is_number(cell["spread"])
+    ],
+    "the spreads alone": lambda floor, change: floor["arm_p"].update(
+        draws_factor=1.1
+    ),
+}
+
+
+@pytest.mark.parametrize("fault", STRAY)
+def test_a_spread_that_does_not_follow_the_factor_is_refused(world, fault):
+    by_name(world.floor)["P/w_widowed/M_p50"].update(spread=None)
+    by_name(world.floor)["P/w_widowed/M_p75"].update(spread=1e-5)
+    first, read = world.run(), world.floor_bytes()
+    change = new_draws_factor(world.floor, 1.5)
+    STRAY[fault](world.floor, change)
+    with pytest.raises(bite.Refusal, match="in more than a constant decides"):
+        judge_again(world, first, read=read)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "fits"),
+    [
+        ("A ", "BA", True),
+        ("A ", "B ", False),
+        ("A ", "BC", False),
+        # A second move.
+        ("BA", "CA", True),
+        ("BA", "A ", True),
+        ("BA", "CB", False),
+        ("BA", "C ", False),
+        # The same computer, with another first one.
+        ("A ", "AB", False),
+        ("A ", "AA", False),
+        ("BA", "BC", False),
+        ("BA", "B ", False),
+    ],
+)
+def test_a_record_that_was_worked_out_again_on_another_computer(
+    world, old, new, fits
+):
+    """The letters are the record's computer and the first one it names."""
+
+    def on(letters):
+        ids = [x.strip() and digest(x.encode()) or None for x in letters]
+        world.floor.update(computer=ids[0], first_computer=ids[1])
+
+    on(old)
+    first, read = world.run(), world.floor_bytes()
+    assert first.code == 0
+    on(new)
+    tolerances(world.floor, 1.25)
+    if fits:
+        assert judge_again(world, first, read=read).met
+    # Nothing else may change with the computer, the replicates included.
+    others = {"file": "other.npz", "sha256": digest(b"other replicates")}
+    kept = world.floor["replicates"]
+    for replicates in [
+        *([] if fits else [kept]),
+        *({**kept, field: other} for field, other in others.items()),
+    ]:
+        world.floor["replicates"] = replicates
+        with pytest.raises(bite.Refusal, match="more than a constant decides"):
+            judge_again(world, first, read=read)
+
+
+@pytest.mark.parametrize("arm", ["E", "P"])
+def test_judging_again_counts_only_cells_that_gate_now(world, arm):
+    world.set_long(arm, 0.0)
+    world.scores[GATING[arm]] = scored(GATING[arm], -0.25)
+    first, read = world.run(), world.floor_bytes()
+    assert first.code == 0
+    over_its_limit(by_name(world.floor)[GATING[arm]])
+    changed = judge_again(world, first, read=read)
+    assert [a for a in "EP" if not changed.arms[a].met] == [arm]
+
+
+@pytest.mark.parametrize("arm", ["E", "P"])
+def test_an_arm_that_failed_stays_failed_by_other_constants(world, arm):
+    world.set_long(arm, -TAU)
+    first, read = world.run(), world.floor_bytes()
+    assert first.code == 2
+    tolerances(world.floor, 0.25)
+    # Scored afresh, it would be met now.
+    assert world.run().code == 0
+    changed = judge_again(world, first, read=read)
+    assert not changed.met
+    assert [a for a in "EP" if not changed.arms[a].met] == [arm]
+
+
+#: What another constant may change in the floor build's record.
+MAY_DIFFER = {
+    *("commit", "arm_e.J", "arm_e.z", "arm_p.K", "arm_p.draws_factor")
+} | {
+    f"{arm}.cells.{field}"
+    for arm in ("arm_e", "arm_p")
+    for field in (
+        *("sufficient", "tau", "limit", "gates", "reason", "removed_at"),
+        "smallest_error",
+    )
+}
+
+
+def places(form, above=""):
+    """Every field of a form, with a dot between an object and its field."""
+    if isinstance(form, list):
+        return places(form[0], above)
+    if not isinstance(form, dict):
+        return [above]
+    dot = above and above + "."
+    return [x for name in form for x in places(form[name], dot + name)]
+
+
+def other_value(value):
+    """Another value of the same kind."""
+    pairs = {"log_ratio": "difference", "epuf": "psid", "psid": "epuf"}
+    pairs |= {"difference": "log_ratio"}
+    if value is None:
+        return digest(b"another first computer")
+    if isinstance(value, str):
+        if bite.is_hash(value):
+            return digest(value.encode())
+        return pairs.get(value, value + "x")
+    return value + 1
+
+
+def with_another(record, place, number):
+    """A copy of a record with one other value, in one entry of a list."""
+    record = json.loads(json.dumps(record))
+    *above, name = place.split(".")
+    part = record
+    for step in above:
+        part = part[step]
+        part = part[number] if isinstance(part, list) else part
+    part[name] = other_value(part[name])
+    return record
+
+
+HAS_TO_AGREE = [x for x in places(bite.FLOOR_FORM) if x not in MAY_DIFFER]
+
+
+#: Only a percentile of arm E holds one, so the last cell and arm P's may not.
+NOT_IN_EVERY_CELL = {
+    ("arm_e.cells.spread_m", -1),
+    ("arm_p.cells.spread_m", 0),
+    ("arm_p.cells.spread_m", -1),
+}
+
+
+@pytest.mark.parametrize("number", [0, -1])
+@pytest.mark.parametrize("place", HAS_TO_AGREE)
+def test_a_field_that_no_constant_decides_has_to_agree(world, place, number):
+    first, read = world.run(), world.floor_bytes()
+    world.floor = with_another(world.floor, place, number)
+    sentence = "differs in more than a constant decides"
+    if place == "schema" or (place, number) in NOT_IN_EVERY_CELL:
+        sentence = "The floor build's record has another form"
+    with pytest.raises(bite.Refusal, match=sentence):
+        judge_again(world, first, read=read)
+
+
+def test_the_fields_of_the_floor_record_that_have_to_agree():
+    """So a field that somebody adds to the form shows up here."""
+    assert MAY_DIFFER <= set(places(bite.FLOOR_FORM))
+    cells = {"cell", "gap", "true_value", "events", "spread", "spread_m"}
+    assert set(HAS_TO_AGREE) == {
+        *("schema", "computer", "first_computer", "arm_p.F"),
+        *("replicates.file", "replicates.sha256"),
+        *(f"software.{name}" for name in dict(bite.RULES.software)),
+        *(f"files.{name}" for name in ("path", "source", "bytes", "sha256")),
+        *(f"arm_e.groups.{name}" for name in ("group", "N", "m")),
+        *(f"arm_{arm}.cells.{name}" for arm in "ep" for name in cells),
+    }
+
+
+@pytest.mark.parametrize("where", ["record", "arm_e", "arm_p", "cell"])
+def test_a_field_added_later_has_to_agree(world, monkeypatch, where):
+    """Until somebody says that a constant decides it."""
+    forms = {"record": bite.FLOOR_FORM, "cell": bite.FLOOR_CELL_FORM}
+    form = forms.get(where) or bite.FLOOR_FORM[where]
+    monkeypatch.setitem(form, "new", str)
+
+    def give(value):
+        cells = by_name(world.floor).values()
+        parts = {"record": [world.floor], "cell": cells}
+        for part in parts.get(where) or [world.floor[where]]:
+            part["new"] = value
+
+    give("a")
+    first, read = world.run(), world.floor_bytes()
+    assert first.code == 0
+    tolerances(world.floor, 1.25)
+    assert judge_again(world, first, read=read).met
+    give("b")
+    with pytest.raises(bite.Refusal, match="in more than a constant decides"):
+        judge_again(world, first, read=read)
+
+
+@pytest.mark.parametrize("fault", ["file more", "cell lost", "group lost"])
+def test_a_list_of_another_length_has_to_agree(world, fault):
+    first, read = world.run(), world.floor_bytes()
+    if fault == "file more":
+        world.floor["files"].append(
+            entry("psid", "individual/IND2023ER.txt", source="psid")
+        )
+    elif fault == "cell lost":
+        world.floor["arm_p"]["cells"].pop()
+    else:
+        world.floor["arm_e"]["groups"].pop()
+    with pytest.raises(bite.Refusal, match="in more than a constant decides"):
+        judge_again(world, first, read=read)
+
+
+def test_the_second_record_has_to_be_sound_and_to_lock(world):
+    first, read = world.run(), world.floor_bytes()
+    world.floor["arm_e"]["J"] -= 1
+    with pytest.raises(bite.Refusal, match="the form it must have"):
+        judge_again(world, first, read=read)
+    world.floor["arm_e"]["J"] += 1
     over_its_limit(by_name(world.floor)["P/m_married/M_p50"])
     with pytest.raises(bite.Refusal, match="lock rule"):
-        bite.judge_again(folder, world.floor, bite.RULES)
+        judge_again(world, first, read=read)
 
 
 CHANGES = {
@@ -1896,7 +2719,8 @@ def test_the_verdict_equals_a_slow_one(data, arm):
         }
         if data.draw(st.booleans()) and floor[name]["gates"]:
             over_its_limit(floor[name])
-    verdict = bite.judge_arm(arm, saved, floor, bite.RULES)
+    page = bite.rules_page(floor, bite.RULES)
+    verdict = bite.judge_arm(arm, saved, floor, page)
     margin = {"E": 1.5, "P": 2.0}[arm]
     assert verdict.met == slow_verdict(arm, saved, floor, margin)
 
@@ -1917,7 +2741,7 @@ def test_judging_again_never_turns_a_failed_check_into_a_met_one(
     with new_world(pages) as world:
         for arm, gap in zip("EP", gaps, strict=True):
             world.set_long(arm, 0.0 if gap is None else gap)
-        first = world.run()
+        first, read = world.run(), world.floor_bytes()
         assert first.code in (0, 2)
         floor = by_name(world.floor)
         for name in (*long_cells("E"), *long_cells("P")):
@@ -1931,7 +2755,7 @@ def test_judging_again_never_turns_a_failed_check_into_a_met_one(
             slow_verdict(arm, saved, floor, margin)
             for arm, margin in zip("EP", margins, strict=True)
         ]
-        changed = bite.judge_again(first.folder, world.floor, rules)
+        changed = judge_again(world, first, rules, read)
         assert changed.met == (first.code == 0 and all(slow))
 
 
@@ -1942,12 +2766,11 @@ def test_judging_again_never_turns_a_failed_check_into_a_met_one(
 )
 @given(
     stop_after=st.integers(0, 149),
-    how=st.sampled_from(["--earlier", "--printed"]),
     gaps=st.tuples(WIDE_GAPS, WIDE_GAPS),
     people=st.integers(1, 20),
 )
-def test_a_start_stopped_after_any_cell_ends_like_one_that_never_stopped(
-    pages, stop_after, how, gaps, people
+def test_a_start_after_a_stop_at_any_cell_ends_like_one_without_it(
+    pages, stop_after, gaps, people
 ):
     with new_world(pages) as world:
         for arm, gap in zip("EP", gaps, strict=True):
@@ -1961,11 +2784,740 @@ def test_a_start_stopped_after_any_cell_ends_like_one_that_never_stopped(
         whole = world.run()
         first = world.run(stop_after=stop_after)
         assert first.code == 1
-        failed = any("failed" in line for line in first.lines("arm"))
-        if failed:
-            world.refuses("has failed before", *again(world, first, how))
-            return
-        second = world.run(*again(world, first, how))
-        assert second.code == whole.code
-        for start in ("cell", "arm", "check"):
-            assert second.lines(start) == whole.lines(start)
+        assert_nothing_shown(first)
+        second = world.run(out_dir=first.folder)
+        assert (second.code, second.out) == (whole.code, whole.out)
+        for result in (whole, second):
+            check = judge_again(world, result)
+            assert check.met == (whole.code == 0)
+        assert second.page() == whole.page()
+
+
+@pytest.mark.parametrize(
+    ("pairs", "miss"),
+    [
+        (
+            [
+                [0.05, 0.55],
+                [0.55, 0.10],
+                [0.10, 0.05],
+                [0.75, 0.125],
+                [0.50, 0.50],
+            ],
+            False,
+        ),
+        (
+            [
+                [0.10000000000000002, 0.2],
+                [0.2, 0.1],
+                [0.1, 0.1],
+                [0.75, 0.125],
+                [0.5, 0.5],
+            ],
+            True,
+        ),
+    ],
+    ids=["tie", "just-over"],
+)
+def test_exact_five_fold_margin_in_every_judgment(world, pairs, miss):
+    name = "P/w_divsep/corr_lag10"
+    world.set_long("P", 0)
+    world.scores[name] = bite.ScoredCell(name, 40, pairs)
+    total = sum(Fraction(a) - Fraction(b) for a, b in pairs)
+    assert total == Fraction(5, 8) + (Fraction(1, 2**56) if miss else 0)
+    result = world.run()
+    assert result.code == (0 if miss else 2)
+    assert result.lines(f"cell {name}:") == [
+        f"cell {name}: gap 0.125; tolerance 0.0625; gates yes; "
+        f"beyond the margin {'yes' if miss else 'no'}; can count yes"
+    ]
+    assert (
+        next(c for c in result.saved() if c["cell"] == name)["mean_gap"]
+        == 0.125
+    )
+    assert judge_again(world, result).met == miss
+
+
+def test_the_product_of_margin_and_tolerance_is_exact(world):
+    name = GATING["E"]
+    world.set_long("E", 0)
+    by_name(world.floor)[name]["tau"] = 0.1
+    # The rounded product lies just above the exact product.
+    world.scores[name] = scored(name, 0.15000000000000002, true=0.0)
+    result = world.run()
+    assert result.code == 0
+    assert judge_again(world, result).met
+
+
+@pytest.mark.parametrize("method", ["__init__", "files", "cell"])
+@pytest.mark.parametrize("warn", [True, False])
+def test_scorer_output_stays_private_and_warnings_stop_the_run(
+    world, monkeypatch, method, warn
+):
+    private = "people=9, first fold=[0.25, 0.5]"
+    original = getattr(Strawman, method)
+
+    def noisy(*args):
+        print(private)
+        print(private, file=sys.stderr)
+        if warn:
+            warnings.warn(private, stacklevel=1)
+        return original(*args)
+
+    monkeypatch.setattr(Strawman, method, noisy)
+    result = world.run()
+    assert private not in result.out + result.err
+    if warn:
+        assert result.code == 1
+        step = "opening the scorer's files"
+        if method == "cell":
+            step = f"scoring {bite.ALL_CELLS[0]}"
+        assert (
+            result.err
+            == "stopped: An error in the scorer stopped the program while "
+            f"{step}.\n"
+        )
+        assert_nothing_shown(result)
+    else:
+        assert (result.code, result.err) == (0, "")
+        assert len(result.lines("cell ")) == 150
+
+
+@pytest.mark.parametrize(
+    "missing", [{"odd.bin"}, {"pre.bin"}, {"odd.bin", "pre.bin"}]
+)
+def test_the_scorer_must_open_both_fills_before_any_cell(world, missing):
+    world.opened = [f for f in world.opened if f.path not in missing]
+    result = world.run()
+    assert (result.code, result.out) == (1, "")
+    assert "both fills" in result.err
+    assert not list(result.folder.iterdir())
+
+
+def test_a_mac_empties_the_disks_own_cache_before_the_rename(
+    tmp_path, monkeypatch
+):
+    events = []
+    rename = os.rename
+
+    def note_rename(old, new):
+        events.append("rename")
+        rename(old, new)
+
+    def control(number, command):
+        events.append((command, os.fstat(number).st_size))
+
+    monkeypatch.setattr(bite.os, "fsync", lambda number: events.append("sync"))
+    monkeypatch.setattr(bite.os, "rename", note_rename)
+    monkeypatch.setattr(bite, "FULL_SYNC", 51, raising=False)
+    monkeypatch.setattr(bite.fcntl, "fcntl", control)
+    bite.write_result(tmp_path, b"four", bite.Progress())
+    assert events == ["sync", (51, 4), "rename", "sync"]
+
+
+def test_the_full_sync_is_the_systems_own(monkeypatch):
+    fresh = load(PROGRAM)
+    monkeypatch.setitem(sys.modules, "run_gate_h1_bite", bite)
+    assert fresh.FULL_SYNC == getattr(fcntl, "F_FULLFSYNC", None)
+    assert (fresh.FULL_SYNC is None) == (sys.platform != "darwin")
+
+
+def test_a_check_counts_as_what_it_says(world):
+    assert judge_again(world, world.run())
+    world.set_long("P", 0.0)
+    assert not judge_again(world, world.run())
+
+
+@pytest.mark.parametrize("arm", ["E", "P"])
+@pytest.mark.parametrize("margin", [0.0, -1.0, math.inf, math.nan])
+def test_a_margin_is_a_number_above_zero(world, monkeypatch, arm, margin):
+    rules = dataclasses.replace(
+        bite.RULES, **{f"margin_{arm.lower()}": margin}
+    )
+    monkeypatch.setattr(bite, "RULES", rules)
+    world.refuses("isn't a number above zero")
+
+
+@pytest.mark.parametrize("arm", ["E", "P"])
+def test_a_margin_times_a_tolerance_has_to_stay_above_zero(
+    world, monkeypatch, arm
+):
+    result = world.run()
+    rules = dataclasses.replace(
+        bite.RULES, **{f"margin_{arm.lower()}": 5e-324}
+    )
+    with pytest.raises(bite.Refusal, match="a finite number above zero"):
+        judge_again(world, result, rules)
+    monkeypatch.setattr(bite, "RULES", rules)
+    world.asked = 0
+    world.refuses("tolerance isn't a finite number above zero.")
+
+
+def test_a_margin_times_a_tolerance_has_to_be_finite(world):
+    cell = by_name(world.floor)["E/w30_49/corr_2006_T35"]
+    cell.update(tau=1.5e308, limit=1.6e308)
+    world.refuses("tolerance isn't a finite number above zero.")
+
+
+@pytest.mark.parametrize("tau", [0.0625, 0.10, 0.0])
+def test_a_removed_correlation_must_have_exceeded_its_limit(world, tau):
+    name = "P/w_divsep/corr_lag10"
+    world.set_long("P", 0)
+    world.scores[name] = scored(name, -0.25)
+    cell = by_name(world.floor)[name]
+    over_its_limit(cell)
+    cell.update(tau=tau, limit=0.10)
+    world.refuses("floor build's record doesn't have the form")
+
+
+def test_the_six_registered_software_versions():
+    assert dict(bite.Rules().software) == {
+        "python": "3.14.7",
+        "numpy": "2.5.5",
+        "pandas": "3.1.1",
+        "scipy": "1.18.1",
+        "scikit-learn": "1.8.0",
+        "quantile-forest": "1.4.2",
+    }
+
+
+def test_every_required_cell_and_alternative_in_the_lock():
+    assert bite.Rules().lock == (
+        ("E/m30_49/PIAx_p50",),
+        ("E/m30_49/Z_mean",),
+        ("E/m30_49/Q20_share",),
+        ("E/m50_69/PIAx_p50",),
+        ("E/m50_69/Z_mean",),
+        ("E/m50_69/Q20_share",),
+        ("E/w30_49/PIAx_p50",),
+        ("E/w30_49/Z_mean",),
+        ("E/w30_49/Q20_share",),
+        ("E/w50_69/PIAx_p50",),
+        ("E/w50_69/Z_mean",),
+        ("E/w50_69/Q20_share",),
+        ("E/m30_49/corr_2006_T35", "E/m30_49/corr_2006_1996"),
+        ("E/m50_69/corr_2006_T35", "E/m50_69/corr_2006_1996"),
+        ("E/w30_49/corr_2006_T35", "E/w30_49/corr_2006_1996"),
+        ("E/w50_69/corr_2006_T35", "E/w50_69/corr_2006_1996"),
+        ("P/m_married/M_p50",),
+        ("P/m_married/Zr_mean",),
+        ("P/m_not_disabled/M_p50",),
+        ("P/m_not_disabled/Zr_mean",),
+        ("P/w_married/M_p50",),
+        ("P/w_married/Zr_mean",),
+        ("P/w_not_disabled/M_p50",),
+        ("P/w_not_disabled/Zr_mean",),
+        (
+            "P/m_married/corr_2022_M",
+            "P/m_married/corr_lag10",
+            "P/m_not_disabled/corr_2022_M",
+            "P/m_not_disabled/corr_lag10",
+        ),
+        (
+            "P/w_married/corr_2022_M",
+            "P/w_married/corr_lag10",
+            "P/w_not_disabled/corr_2022_M",
+            "P/w_not_disabled/corr_lag10",
+        ),
+    )
+
+
+def test_an_unchecked_fill_stops_the_run_before_a_statistic(world):
+    world.opened.append(
+        bite.OpenedFile("unlisted.bin", "fill", 1, digest(b"x"))
+    )
+    result = world.run()
+    assert (result.code, result.out) == (1, "")
+    assert "hasn't checked" in result.err
+    assert not list(result.folder.iterdir())
+
+
+# --------------------------------------------------------------------------
+# The packages that Python loads
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "name", ["numpy", "pandas", "scipy", "sklearn", "quantile_forest"]
+)
+@pytest.mark.parametrize("fault", ["version", "no version", "folder", "none"])
+def test_a_package_that_python_loads(world, name, fault):
+    """The installed records are right, and what Python loads is not."""
+    right = vars(world.modules[name])
+    world.modules[name] = {
+        "version": SimpleNamespace(**right | {"__version__": "9.9.9"}),
+        "no version": SimpleNamespace(__file__=right["__file__"]),
+        "folder": SimpleNamespace(
+            **right | {"__file__": str(world.folder / name / "__init__.py")}
+        ),
+        "none": ImportError("0.9999777"),
+    }[fault]
+    missing = world.folder / "not there"
+    world.refuses("loads another copy", floor_record=missing)
+
+
+def test_the_packages_of_this_environment(monkeypatch):
+    """Two real packages pass, with the versions that are installed here."""
+    names = {"numpy": "numpy", "pandas": "pandas"}
+    monkeypatch.setattr(bite, "MODULES", names)
+    bite.check_modules(
+        {name: importlib.metadata.version(name) for name in names}
+    )
+
+
+# --------------------------------------------------------------------------
+# Every way in which text could get out, in a process of its own
+# --------------------------------------------------------------------------
+#: Starts the program with this file's invented world. The scorer speaks in
+#: one way for each method that is called.
+CHILD = """
+import atexit
+import ctypes
+import importlib.util
+import json
+import logging
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+_, tests, program, folder, way, start = sys.argv
+for stream in (sys.stdout, sys.stderr):
+    logging.getLogger().addHandler(logging.StreamHandler(stream))
+if "OWN_COPY" in os.environ:
+    own = os.fdopen(os.dup(int(os.environ["OWN_COPY"])), "w")
+    logging.getLogger().addHandler(logging.StreamHandler(own))
+if "STALE" in os.environ:
+    stale = open(os.environ["STALE"], "w")
+    os.close(stale.fileno())
+    logging.getLogger().addHandler(logging.StreamHandler(stale))
+spec = importlib.util.spec_from_file_location("bite_tests", tests)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module.bite = module.load(Path(program))
+world = module.World(Path(folder), Path(folder), pytest.MonkeyPatch())
+
+
+class Loud(module.Strawman):
+    def cell(self, name):
+        if name == module.bite.ALL_CELLS[1]:
+            exec(way)
+        return super().cell(name)
+
+
+arguments, _ = world.command(*json.loads(start))
+sys.exit(module.bite.main(arguments, lambda options: Loud(world)))
+"""
+#: A program that writes to every output that it was given.
+WRITER = """
+import os
+for output in range(1, 256):
+    try:
+        os.write(output, b"987654321")
+    except OSError:
+        pass
+"""
+WAYS = {
+    "Python's streams": """
+        for stream in (sys.stdout, sys.stderr):
+            print("987654321", file=stream, flush=True)
+    """,
+    "original streams": """
+        for stream in (sys.__stdout__, sys.__stderr__):
+            print("987654321", file=stream, flush=True)
+    """,
+    "log handler": 'logging.getLogger().error("987654321")',
+    "direct write": """
+        os.write(1, b"987654321")
+        os.write(2, b"987654321")
+    """,
+    "compiled code": """
+        library = ctypes.CDLL(None)
+        library.puts(b"987654321")
+        library.fflush(None)
+    """,
+    "compiled code at the end": 'ctypes.CDLL(None).puts(b"987654321")',
+    "child process": f"""
+        command = [sys.executable, "-c", {WRITER!r}]
+        subprocess.run(command, close_fds=False)
+    """,
+    "shutdown": """
+        for stream in (sys.stdout, sys.stderr):
+            atexit.register(print, "987654321", file=stream, flush=True)
+    """,
+}
+HIDING = "    os.dup2(nowhere, 1)\n    os.dup2(nowhere, 2)\n"
+KEEPING = "        fcntl.fcntl({0}, fcntl.F_DUPFD_CLOEXEC, 200),\n"
+
+
+def changed_program(folder, changes):
+    """A copy of the program with other text in the place of some."""
+    source = PROGRAM.read_text()
+    for removed, instead in changes.items():
+        assert source.count(removed) == 1
+        source = source.replace(removed, instead)
+    path = folder / "changed.py"
+    path.write_text(source)
+    return path
+
+
+def run_child(
+    folder,
+    way="pass",
+    program=PROGRAM,
+    closed="",
+    start=(),
+    unread="",
+    own=None,
+    stale=None,
+    limit=None,
+):
+    """The exit code and both outputs, closed as the shell is told.
+
+    The unread output, if any, is a pipe that nobody reads. A log handler may
+    have its own copy of an output, or a stream of its own whose descriptor is
+    closed. The limit is on the number of open files.
+    """
+    folder.mkdir(exist_ok=True)
+    way = textwrap.dedent(way).strip()
+    least = "" if limit is None else f"ulimit -n {limit}; "
+    more = {"OWN_COPY": own, "STALE": stale}
+    more = {name: str(value) for name, value in more.items() if value}
+    command = [
+        *("/bin/bash", "-c", f'{least}exec "$@" {closed}', "sh"),
+        *(sys.executable, "-B", "-c", CHILD, str(Path(__file__).resolve())),
+        *(str(program), str(folder), way, json.dumps(start)),
+    ]
+    reader, writer = os.pipe()
+    os.close(reader)
+    outputs = dict.fromkeys(("stdout", "stderr"), subprocess.PIPE)
+    if unread:
+        outputs[unread] = writer
+    try:
+        done = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            text=True,
+            env=os.environ | more,
+            **outputs,
+        )
+    finally:
+        os.close(writer)
+    return done.returncode, done.stdout or "", done.stderr or ""
+
+
+@pytest.fixture(scope="module")
+def whole_print(tmp_path_factory):
+    """What the invented world prints if nothing goes wrong."""
+    code, out, err = run_child(tmp_path_factory.mktemp("whole") / "world")
+    assert (code, err) == (0, "")
+    assert out.endswith("check: met\n")
+    return out
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_no_other_text_gets_out(tmp_path, whole_print, way):
+    outcome = run_child(tmp_path / "world", WAYS[way])
+    assert outcome == (0, whole_print, "")
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_it_would_get_out_of_a_program_that_hides_nothing(tmp_path, way):
+    """So the test above can fail."""
+    program = changed_program(tmp_path, {HIDING: ""})
+    code, out, err = run_child(tmp_path / "world", WAYS[way], program)
+    assert code == 0
+    assert "987654321" in out + err
+
+
+def test_a_child_process_would_write_to_the_private_copies(tmp_path):
+    """If it got them. The outputs themselves are hidden here."""
+    kept = {
+        text: text.replace("_CLOEXEC", "")
+        for text in (KEEPING.format(1), KEEPING.format(2))
+    }
+    program = changed_program(tmp_path, kept)
+    way = WAYS["child process"]
+    code, out, err = run_child(tmp_path / "world", way, program)
+    assert code == 0
+    assert "987654321" in out
+    assert "987654321" in err
+
+
+@pytest.mark.parametrize("closed", ["1>&-", "2>&-", "1>&- 2>&-"])
+def test_an_output_that_is_closed_at_the_start(tmp_path, closed):
+    outcome = run_child(tmp_path / "world", closed=closed)
+    assert outcome == (5, "", "")
+    assert not list((tmp_path / "world").glob("out-*"))
+
+
+#: Ways in which something could hold an output already: its own copy, a high
+#: number, descriptor 0, and the output's file opened once more by its name.
+HOLDERS = {
+    "copy": lambda number, path: os.dup(number),
+    "high number": lambda number, path: fcntl.fcntl(
+        number, fcntl.F_DUPFD_CLOEXEC, 200
+    ),
+    "input": lambda number, path: os.dup2(number, 0),
+    "name": lambda number, path: os.open(path, os.O_RDONLY),
+}
+
+
+def run_after(world, first):
+    """Run the program, and do this before its first step."""
+    hide = bite.hide_outputs
+
+    def late_hide():
+        first()
+        return hide()
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(bite, "hide_outputs", late_hide)
+        # A record that isn't there shows that nothing was read.
+        return world.run(floor_record=world.folder / "not there")
+
+
+@pytest.mark.parametrize("number", [1, 2])
+@pytest.mark.parametrize("holder", HOLDERS)
+def test_another_descriptor_that_leads_to_an_output(world, holder, number):
+    path, opened = world.folder / f"output-{number}", []
+    before = os.dup(0)
+    try:
+        result = run_after(
+            world, lambda: opened.append(HOLDERS[holder](number, path))
+        )
+    finally:
+        os.dup2(before, 0)
+        for descriptor in {before, *opened} - {0}:
+            os.close(descriptor)
+    sentence = f"stopped: Descriptor {opened[0]} leads to an output as well.\n"
+    assert (result.code, result.out, result.err) == (5, "", sentence)
+    assert not result.folder.exists()
+
+
+@pytest.mark.parametrize("number", [1, 2])
+def test_an_output_that_is_closed_after_the_start(world, number):
+    result = run_after(world, lambda: os.close(number))
+    assert (result.code, result.out, result.err) == (5, "", "")
+
+
+@pytest.mark.parametrize("name", ["__stdout__", "__stderr__"])
+def test_a_file_that_took_the_number_of_an_output(world, monkeypatch, name):
+    """Python has no stream for the output then, and the number is open."""
+    monkeypatch.setattr(sys, name, None)
+    result = run_after(world, lambda: None)
+    assert (result.code, result.out, result.err) == (5, "", "")
+
+
+@pytest.mark.parametrize("fault", ["list", "file"])
+def test_descriptors_that_cannot_be_read(world, monkeypatch, fault):
+    listdir, file_of = os.listdir, bite.file_of
+
+    def failing_list(folder="."):
+        if folder == "/dev/fd":
+            raise PermissionError(errno.EACCES, "0.9999777")
+        return listdir(folder)
+
+    def failing_file(descriptor):
+        if descriptor not in (1, 2):
+            raise OSError(errno.EIO, "0.9999777")
+        return file_of(descriptor)
+
+    if fault == "list":
+        monkeypatch.setattr(os, "listdir", failing_list)
+    else:
+        monkeypatch.setattr(bite, "file_of", failing_file)
+    result = run_after(world, lambda: None)
+    assert (result.code, result.out, result.err) == (5, "", "")
+
+
+@pytest.mark.parametrize("number", [1, 2])
+def test_a_log_handler_with_its_own_copy(tmp_path, number):
+    way = WAYS["log handler"]
+    code, out, err = run_child(tmp_path / "world", way, own=number)
+    assert (code, out) == (5, "")
+    assert re.fullmatch(
+        r"stopped: Descriptor \d+ leads to an output as well\.\n", err
+    )
+    assert not list((tmp_path / "world").glob("out-*"))
+
+
+def test_a_log_stream_whose_descriptor_is_closed(tmp_path, whole_print):
+    """Its number is free, and no private copy may take it."""
+    way = WAYS["log handler"]
+    outcome = run_child(tmp_path / "world", way, stale=tmp_path / "log")
+    assert outcome == (0, whole_print, "")
+
+
+def test_that_stream_would_get_text_out(tmp_path):
+    """If the copies took the lowest free numbers."""
+    low = {
+        text: text.replace("200", "3")
+        for text in (KEEPING.format(1), KEEPING.format(2))
+    }
+    program = changed_program(tmp_path, low)
+    code, out, _ = run_child(
+        tmp_path / "world",
+        WAYS["log handler"],
+        program,
+        stale=tmp_path / "log",
+    )
+    assert code == 0
+    assert "987654321" in out
+
+
+@pytest.mark.parametrize("limit", [150, 256])
+def test_a_limit_on_open_files(tmp_path, whole_print, limit):
+    """A job of launchd has 256."""
+    outcome = run_child(tmp_path / "world", limit=limit)
+    assert outcome == ((0, whole_print, "") if limit == 256 else (5, "", ""))
+
+
+@pytest.mark.parametrize("number", [1, 2])
+def test_that_handler_would_get_text_out(tmp_path, number):
+    look = "            raise SharedOutput(descriptor)\n"
+    program = changed_program(tmp_path, {look: "            pass\n"})
+    way = WAYS["log handler"]
+    outcome = run_child(tmp_path / "world", way, program, own=number)
+    assert outcome[0] == 0
+    assert "987654321" in outcome[number]
+
+
+def test_the_refit_has_the_same_lines_for_its_outputs():
+    """Word for word, once both programs are here."""
+    other = PROGRAM.with_name("fit_gate_h1_fill_refit.py")
+    if not other.exists():
+        pytest.skip("the refit's script isn't in this checkout")
+    shared = {"SharedOutput", "file_of", "hide_outputs", "write_lines"}
+    found = []
+    for path in (PROGRAM, other):
+        source = path.read_text()
+        found.append(
+            {
+                node.name: ast.get_source_segment(source, node)
+                for node in ast.parse(source).body
+                if getattr(node, "name", None) in shared
+            }
+        )
+    assert found[0].keys() == shared
+    assert found[0] == found[1]
+
+
+def test_an_output_that_nobody_reads(tmp_path):
+    """The first line fails, so nothing is written on either output."""
+    outcome = run_child(tmp_path / "world", unread="stdout")
+    assert outcome == (4, "", "")
+    assert not list((tmp_path / "world").glob("out-*/*"))
+
+
+def test_a_refusal_that_cannot_be_printed(tmp_path):
+    outcome = run_child(
+        tmp_path / "world", unread="stderr", start=["--no-such-option"]
+    )
+    assert outcome == (1, "", "")
+
+
+@pytest.mark.parametrize("error", [OSError("0.9999777"), KeyboardInterrupt()])
+def test_a_lost_sentence_raises_nothing(world, monkeypatch, error):
+    """An error out of the program would end in the same code by accident."""
+
+    def failing(output, content):
+        raise error
+
+    monkeypatch.setattr(bite.os, "write", failing)
+    result = world.run("--no-such-option")
+    assert (result.code, result.out, result.err) == (1, "", "")
+
+
+# --------------------------------------------------------------------------
+# Writing a line
+# --------------------------------------------------------------------------
+def test_an_output_that_takes_a_few_bytes_at_a_time(world, monkeypatch):
+    whole = world.run()
+    write = os.write
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            bite.os,
+            "write",
+            lambda output, content: write(output, content[:7]),
+        )
+        result = world.run()
+    assert (result.code, result.out, result.err) == (0, whole.out, "")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [0, OSError("0.9999777"), BlockingIOError(), KeyboardInterrupt()],
+    ids=["nothing taken", "error", "full pipe", "interrupt"],
+)
+@pytest.mark.parametrize("line", [1, 13, 63, 166])
+def test_an_output_that_fails_in_a_line(world, monkeypatch, answer, line):
+    """Nothing more is written. The result file stays, if it was there."""
+    whole = world.run()
+    lines = whole.out.splitlines(keepends=True)
+    assert (len(lines), lines[12][:5]) == (166, "cell ")
+    write, calls = os.write, []
+
+    def failing(output, content):
+        calls.append(output)
+        if len(calls) < line:
+            return write(output, content)
+        if len(calls) == line:
+            return write(output, content[:3])
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    with monkeypatch.context() as patch:
+        patch.setattr(bite.os, "write", failing)
+        result = world.run()
+    assert len(calls) == line + 1
+    assert (result.code, result.err) == (4, "")
+    assert result.out == "".join(lines[: line - 1]) + lines[line - 1][:3]
+    if line == 1:
+        assert list(result.folder.iterdir()) == []
+    else:
+        assert [path.name for path in result.folder.iterdir()] == [RESULT]
+        assert result.page() == whole.page()
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_failure_after_the_last_line_writes_nothing_more(
+    world, monkeypatch, failed
+):
+    if failed:
+        world.set_long("E", 0)
+    whole, say = world.run(), bite.Printer.say
+
+    def failing(printer, line, last=False):
+        say(printer, line, last)
+        if last:
+            raise OSError("0.9999777")
+
+    monkeypatch.setattr(bite.Printer, "say", failing)
+    result = world.run()
+    assert (result.code, result.out, result.err) == (4, whole.out, "")
+    assert result.page() == whole.page()
+
+
+def test_the_text_at_the_top_explains_every_exit_code():
+    explained = [
+        int(line[0])
+        for line in bite.__doc__.splitlines()
+        if line[:1].isdigit() and line[1:3] == "  "
+    ]
+    assert explained == [0, 1, 2, bite.NOT_PRINTED, bite.NO_OUTPUTS]
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "A file may be there under the first name.",
+        "as far as it could be written",
+        "or something failed after the last line",
+        "then there's no file",
+        "The scorer starts no copy of its own process",
+    ],
+)
+def test_the_text_at_the_top_follows_the_page(words):
+    assert words in " ".join(bite.__doc__.split())
