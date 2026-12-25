@@ -33,7 +33,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
-from functools import cache, partial
+from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -57,7 +57,6 @@ from populace_dynamics.cola_track_a import benefits as yearly
 from populace_dynamics.engine import di_entitlement_rates, steps
 from populace_dynamics.engine.accounting import PopulationEventKind
 from populace_dynamics.engine.loop import (
-    SCHEDULED_ENTRIES_KEY,
     PeriodModules,
     ProjectionEngine,
     ProjectionResult,
@@ -82,7 +81,10 @@ from populace_dynamics.open_population.newborn import (
     NewbornPacketStep,
     SexRatioPin,
 )
-from populace_dynamics.open_population.relational import ExitAwareMaritalStep
+from populace_dynamics.open_population.relational import (
+    ExitAwareMaritalStep,
+    RecordedDeathMaritalStep,
+)
 from populace_dynamics.open_population.streams import DirectRNGStreams
 from populace_dynamics.ss.params import SSAParameters
 from populace_dynamics.track_b import gross_benefits as gross
@@ -631,6 +633,13 @@ class Run:
         """The projected years."""
         return sorted(self.slices)[1:]
 
+    def numbers_given_out(self) -> set[int]:
+        """Everybody's number, also of those who died or left."""
+        numbers = {event.person_id for event in self.events}
+        for people in self.slices.values():
+            numbers.update(people["person_id"].tolist())
+        return numbers
+
     def new_claims(self, year: int) -> pd.DataFrame:
         """Those who are claimants at the end of a year and weren't before.
 
@@ -684,8 +693,8 @@ def saved(run: Run, without: Sequence[str] = ()) -> pd.DataFrame:
     """A run's last year, saved, to start another run from.
 
     Today a run leaves nothing else that it could be started from again. A
-    model that saves the count of years, or the last number given out,
-    hands them on through here.
+    model that saves the count of years hands it on through here. The
+    numbers that are taken go to :func:`open_run` as ``taken``.
     """
     return run.slices[max(run.slices)].drop(columns=list(without))
 
@@ -740,7 +749,9 @@ def closed_run(
     which hold in every year. ``births`` are births per woman by her age on
     the day of the birth, as published rates are, for the step that draws
     them, without a marital reader. Only the people of
-    ``start`` are on the roster that the marital step gets.
+    ``start`` are on the roster that the marital step gets. With
+    ``arrivals`` that step isn't allowed: the run then goes through the open
+    population's harness, with its step for recorded deaths.
     """
     first = int(start["year"].iloc[0]) + 1
     if mortality is None:
@@ -785,14 +796,24 @@ def closed_run(
         year: modules.initialize(frame)
         for year, frame in (arrivals or {}).items()
     }
-    if direct:
-        modules = _with_direct_streams(modules, seed, last_year - first + 1)
-    result = ProjectionEngine(modules).project(
-        start,
-        end_year=last_year,
-        draw_index=seed,
-        metadata={SCHEDULED_ENTRIES_KEY: entries} if entries else None,
-    )
+    if entries:
+        result = run_gate(
+            start,
+            dataclasses.replace(
+                modules, marital_core=RecordedDeathMaritalStep()
+            ),
+            GateRunRequest(last_year, draw_index=seed, start_year=first - 1),
+            scheduled_entries=entries,
+            reserved_real_ids=(),
+        ).projection
+    else:
+        if direct:
+            modules = _with_direct_streams(
+                modules, seed, last_year - first + 1
+            )
+        result = ProjectionEngine(modules).project(
+            start, end_year=last_year, draw_index=seed
+        )
     years = range(first - 1, last_year + 1)
     slices = dict(zip(years, result.slices, strict=True))
     return Run(slices, death_log, cell_log)
@@ -817,14 +838,23 @@ def donors(pool: pd.DataFrame, number_by_year: Mapping[int, float]):
     """Arrivals made by the donor builder, sized to a number of people.
 
     ``pool`` is a frame of :func:`people` with ``OPEN_COLUMNS``. All of it
-    goes in, the spouses, parents and households too, under these names.
-    One thing is put in afterwards: the builder has no column for a woman's
-    children so far, and the birth step refuses her without it.
+    goes in but the families: the builder refuses their columns, because it
+    can't carry them, and nothing here links them afterwards. One thing is
+    put in afterwards: a woman's children so far, because the birth step
+    refuses her without them.
     """
     children = dict(
         zip(pool["person_id"], pool[conventions.PARITY_COLUMN], strict=True)
     )
-    donor = pool.assign(
+    families = (
+        "marital_status",
+        "spouse_person_id",
+        "parent_person_id",
+        conventions.SECOND_PARENT_COLUMN,
+        "household_id",
+        conventions.PARITY_COLUMN,
+    )
+    donor = pool.drop(columns=list(families)).assign(
         entry_age=pool["age"],
         is_female=(pool["sex"] == "female").to_numpy(dtype=bool),
         source_year=pool["year"],
@@ -859,6 +889,8 @@ def donors(pool: pd.DataFrame, number_by_year: Mapping[int, float]):
         control_provenance={"table": "invented"},
         donor_provenance={"pool": "invented"},
         production=False,
+        # A pool stands on 31 December before the year of arrival.
+        entry_age_as_of=inflow.ENTRY_AGE_AS_OF,
     )
 
     def build(allocator):
@@ -884,6 +916,7 @@ def open_run(
     leaving: Callable | None = None,
     arrivals: Mapping[int, pd.DataFrame] | None = None,
     builders: Sequence[Callable] = (),
+    taken: Iterable[int] = (),
     seed: int = 0,
 ) -> Run:
     """The open population's run over ``first_year`` to ``last_year``.
@@ -892,7 +925,8 @@ def open_run(
     :func:`deaths_by` makes it. ``leaving`` gives each survivor's chance to
     leave, from the frame and the context of the year. People arrive as
     finished rows by year, with their numbers, or through the ``builders``
-    of :func:`donors`. The step order, the births, the newborn's row, the
+    of :func:`donors`. ``taken`` has the numbers that a run before this one
+    gave out. The step order, the births, the newborn's row, the
     exits and the marital step are the model's. Disability, pay and claims
     are switched off: no case of an open run compares them.
     """
@@ -915,12 +949,7 @@ def open_run(
     modules = PeriodModules(
         mortality=mortality,
         aging=steps.advance_age,
-        marital_core=ExitAwareMaritalStep(
-            partial(
-                adapters.widowhood_marital_step,
-                roster_ids=frozenset(start["person_id"].tolist()),
-            )
-        ),
+        marital_core=ExitAwareMaritalStep(RecordedDeathMaritalStep()),
         fertility=LiveRosterFertility(
             SimpleNamespace(fertility=table),
             BirthDecadeRule("refuse", _SOURCE),
@@ -948,6 +977,7 @@ def open_run(
         scheduled_entries=arrivals,
         schedule_builder=build if builders else None,
         emigration_hazard=leaving,
+        reserved_real_ids=sorted(taken),
     )
     years = range(first_year - 1, last_year + 1)
     slices = dict(zip(years, result.projection.slices, strict=True))

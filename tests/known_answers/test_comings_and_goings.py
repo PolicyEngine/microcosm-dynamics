@@ -165,7 +165,7 @@ class Village:
         gone = self.leaving.get(context.year, set())
         return frame["household_id"].isin(gone).to_numpy(dtype=float)
 
-    def run(self, start, first, last, **arrivals):
+    def run(self, start, first, last, **more):
         return feed.open_run(
             start,
             first,
@@ -173,7 +173,7 @@ class Village:
             births=self.births,
             deaths=self.deaths,
             leaving=self.leave,
-            **arrivals,
+            **more,
         )
 
     def in_one_piece(self, last=2035):
@@ -282,7 +282,9 @@ def test_the_widow_of_the_village(case, check, village, village_run):
 @known("5.1c")
 def test_the_village_after_a_restart(case, check, village):
     begun = village.in_one_piece(2032)
-    again = village.run(feed.saved(begun), 2033, 2035)
+    again = village.run(
+        feed.saved(begun), 2033, 2035, taken=begun.numbers_given_out()
+    )
     assert feed.near(village.books(begun, again), village.expected_books())
     numbers = _ways_in([begun, again])
     twice = [number for number, n in Counter(numbers).items() if n > 1]
