@@ -595,6 +595,16 @@ def test_an_error_keeps_the_units_before_it(machine, monkeypatch):
     assert list(c.read_run(out)[1]) == ["base", "niit"]
 
 
+def test_an_outcome_comes_back_from_its_file(tmp_path):
+    values = {"primary.hi": Decimal("0.1")}
+    values["primary.total"] = Decimal("700.000244140625")
+    outcomes = {"base": c.UnitOutcome("base", "DEFINITION_DRIFT", "a", values)}
+    path = _written(tmp_path / "o.json", c._as_json(outcomes))
+    content = json.loads(path.read_text())
+    assert content["base"]["values"]["primary.total"] == "700.000244140625"
+    assert c.read_outcomes(content) == outcomes
+
+
 def test_a_file_of_another_release_is_refused(machine):
     out = machine.path / "old.json"
     machine.run("pinned", out)
