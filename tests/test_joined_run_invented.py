@@ -3977,35 +3977,109 @@ def twice_to_the_same(monkeypatch, *spans, his=None, more=None, links=()):
 
 SIX_YEARS = (1990, 1), (1996, 1)
 SIX_MORE = (1997, 1), (2003, 1)
+IN_2024 = {3: (2024, 6), 5: None}
+
+
+@pytest.mark.parametrize(
+    ("spans", "met"),
+    [
+        # The manual's own two examples, by the month.
+        (((1980, 5), (1986, 5), (1987, 7), (1990, 9)), True),
+        (((1980, 5), (1986, 5), (1988, 1), (1990, 9)), False),
+        # The calendar year counts: 23 months are no gap, and 13 can be one.
+        (((1980, 1), (1986, 1), (1987, 12), (1990, 1)), True),
+        (((1980, 1), (1986, 12), (1988, 1), (1990, 1)), False),
+        # 120 months from the first wedding to the last divorce, and 119.
+        (((1980, 1), (1986, 1), (1987, 1), (1990, 1)), True),
+        (((1980, 1), (1986, 1), (1987, 1), (1989, 12)), False),
+        # Ten years before the first divorce are enough, whatever came later.
+        (((1970, 1), (1982, 1), (1987, 1), (1989, 1)), True),
+        # Three marriages: both gaps count, or the first or the second alone.
+        (
+            ((1980, 1), (1984, 1), (1985, 1), (1987, 1), (1988, 1), (1990, 1)),
+            1,
+        ),
+        (
+            ((1980, 1), (1984, 1), (1986, 1), (1987, 1), (1988, 1), (1990, 1)),
+            0,
+        ),
+        (
+            ((1980, 1), (1984, 1), (1985, 1), (1987, 1), (1989, 1), (1990, 1)),
+            0,
+        ),
+        (
+            ((1970, 1), (1971, 1), (1980, 1), (1985, 1), (1986, 1), (1990, 1)),
+            1,
+        ),
+        # Ten years before the second divorce, over a gap.
+        (
+            ((1970, 1), (1974, 1), (1975, 1), (1980, 1), (1985, 1), (1986, 1)),
+            1,
+        ),
+    ],
+)
+@pytest.mark.parametrize("dead", [False, True])
+def test_the_ten_years_of_two_marriages_to_one_worker(
+    monkeypatch, spans, met, dead
+):
+    """POMS RS 00202.005 A, and the same for a survivor.
+
+    Ten years from the first wedding to the last divorce, if the second
+    wedding came by the end of the calendar year after the first divorce's.
+    Amounts are in the next test. This one asks only whether there is one.
+    """
+    pairs = [each for each in zip(spans[::2], spans[1::2], strict=True)]
+    his = {3: (2024, 6), 5: None} if dead else {}
+    people = {
+        1: ((1950, 1), "male", None, his.get(3), None, his.get(5, 744)),
+        2: ((1950, 1), "female", None, None, None, 744),
+    }
+    ended = [(1, 2, *each, "divorce") for each in pairs]
+    now = WHOLE[0]
+    book = small_book(monkeypatch, people, ended, full={1: 1000.0})
+    paid = pay(book, first=now, last=now).paid
+    role = "surviving_divorced_spouse" if dead else "divorced_spouse"
+    assert paid.loc[paid["person_id"] == 2, "role"].tolist() == [role] * met
+    assert named(book, now, now) == []
 
 
 @pytest.mark.parametrize(
     ("spans", "his", "paid", "found"),
     [
-        # Six and six years, with the claim, an unpaid worker and a death.
-        ((SIX_YEARS, SIX_MORE), {}, None, 8),
-        ((SIX_YEARS, SIX_MORE), {5: 840}, None, 8),
-        ((SIX_YEARS, SIX_MORE), {3: (2024, 6), 5: None}, None, 8),
-        # The gap can be long, because nobody here has read how long it may be.
-        ((SIX_YEARS, ((2006, 1), (2012, 1))), {}, None, 8),
-        # 120 months together, and 119.
-        ((SIX_YEARS, ((1997, 1), (2001, 1))), {}, None, 8),
-        ((SIX_YEARS, ((1997, 1), (2000, 12))), {}, None, None),
-        # One of the two is long enough by itself.
-        ((((1984, 1), (1994, 1)), SIX_MORE), {}, 517, None),
-        ((SIX_YEARS, ((1997, 1), (2007, 1))), {}, 517, None),
+        # Six and six years, with a gap that counts: 156 months in all.
+        ((SIX_YEARS, SIX_MORE), {}, 517, None),
+        # The same gap, for a worker who dies at 61, and for one who waits.
+        ((SIX_YEARS, SIX_MORE), IN_2024, 1256, None),
+        ((SIX_YEARS, SIX_MORE), {5: 840}, None, 5),
+        # A wedding a year too late, so each marriage stands by itself.
+        ((SIX_YEARS, ((1998, 1), (2004, 1))), {}, None, None),
+        ((SIX_YEARS, ((1998, 1), (2004, 1))), IN_2024, None, None),
+        ((SIX_YEARS, ((1998, 1), (2004, 1))), {5: 840}, None, None),
+        # Twelve years, and five years later two more.
+        ((((1980, 1), (1992, 1)), ((1997, 1), (1999, 1))), {}, 517, None),
+        (
+            (((1980, 1), (1992, 1)), ((1997, 1), (1999, 1))),
+            IN_2024,
+            1256,
+            None,
+        ),
         # One marriage over the whole time.
         ((((1990, 1), (2003, 1)),), {}, 517, None),
+        ((((1990, 1), (2003, 1)),), IN_2024, 1256, None),
     ],
 )
-def test_two_marriages_that_reach_ten_years_only_together(
+def test_two_marriages_pay_what_one_over_the_whole_time_does(
     monkeypatch, spans, his, paid, found
 ):
-    """Reason 8, 416(d)(1) and (2) and 20 CFR 404.331(a).
+    """416(d)(1) and (2), by the manual's rule for the gap.
 
-    Half of his 1,593.90, less 35 percent for 60 months, is 517.90. Whether
-    the years before a second wedding count for her, the program doesn't know.
-    So it names her and pays nothing on his record.
+    - Half of his 1,593.90 is 796.95. She claims at 62, 60 months early: 36 at
+      25/36 and 24 at 5/12 of a percent are 35 percent. That leaves 518.01, or
+      517.90 after rounding down half the amount first.
+    - If he dies in June 2024, December's increase makes it 1,625.70. She was
+      61 and 5 months old, 67 of the 84 months from 60 to 67 early. 28.5 x
+      67/84 percent less leave 1,256.10.
+    - If he waits, his record could pay her before his claim: reason 5.
     """
     book, now = twice_to_the_same(monkeypatch, *spans, his=his), WHOLE[0]
     priced = pay(book, first=now, last=now)
@@ -4015,62 +4089,64 @@ def test_two_marriages_that_reach_ten_years_only_together(
     assert named(book, now, now + 5) == rows
 
 
-#: Somebody else whom she marries.
-OTHER = {3: ((1963, 1), "male", None, None, None, None)}
-IN_2024 = {3: (2024, 6), 5: None}
+def test_a_gap_does_not_count_for_a_new_weddings_first_year(monkeypatch):
+    """416(b) and (c) ask how long this marriage has lasted, not both.
+
+    They were married for twelve years and marry again a year later, in May
+    2024. For the first year of a spouse's benefit only the months since then
+    count here, so reason 4 names her until April 2025.
+    """
+    people = {
+        1: ((1963, 1), "male", None, None, None, 744),
+        2: ((1963, 1), "female", None, None, None, 744),
+    }
+    links = [
+        (1, 2, (2011, 1), (2023, 5), "divorce"),
+        (1, 2, (2024, 5), None, ""),
+    ]
+    book = small_book(monkeypatch, people, links, full={1: 1593.9})
+    case = case_at(book, WHOLE[1])
+    briefly = [
+        month_text(now)
+        for now in range(WHOLE[0], WHOLE[0] + 12)
+        if cover.married_briefly(case, case.people[2], now)
+    ]
+    assert briefly == ["2025-01", "2025-02", "2025-03", "2025-04"]
 
 
 @pytest.mark.parametrize(
-    ("his", "links", "months", "found"),
-    [
-        # While she's married, a living worker's record gives nothing.
-        ({}, [(3, 2, (2010, 1), None, "")], (0, 5), None),
-        ({}, [(3, 2, (2010, 1), (2025, 4), "divorce")], (0, 5), 3),
-        # A wedding after 60 ends that too, but not what a dead one's gives.
-        ({}, [(3, 2, (2023, 2), None, "")], (0, 5), None),
-        (IN_2024, [(3, 2, (2023, 2), None, "")], (0, 5), 0),
-        (IN_2024, [(3, 2, (2022, 2), None, "")], (0, 5), None),
-        # They're together again, or were when he died.
-        ({}, [(1, 2, (2010, 1), None, "")], (0, 5), None),
-        (IN_2024, [(1, 2, (2010, 1), (2024, 6), "death")], (0, 5), None),
-        # Together again after her claim, she keeps the earlier reduction.
-        ({}, [(1, 2, (2025, 3), None, "")], (14, 16), 14),
-    ],
+    ("second", "found"),
+    [(SIX_MORE, [2]), (((1998, 1), (2004, 1)), [])],
 )
-def test_when_ten_years_only_together_matter(
-    monkeypatch, his, links, months, found
+def test_a_disabled_survivor_of_two_short_marriages(
+    monkeypatch, second, found
 ):
-    more = OTHER if links[0][0] == 3 else {}
-    spans = SIX_YEARS, SIX_MORE
-    book = twice_to_the_same(monkeypatch, *spans, his=his, more=more)
-    links = [(1, 2, *each, "divorce") for each in spans] + links
-    book = small_book(
-        monkeypatch,
-        families._PEOPLE,
-        links,
-        {1: (1985, 2024, 1.0, 0.0)},
-        full={1: 1593.9},
-    )
-    first, last = (WHOLE[0] + n for n in months)
-    rows = named(book, first, last)
-    when = [row[3] for row in rows if row[1] == 8]
-    assert when == (
-        [month_text(WHOLE[0] + found)] if found is not None else []
-    )
+    """Reason 2 asks for the same ten years, 402(e)(1)(B)(ii).
+
+    She's 50 and disabled, with 300 of her own. 71.5 percent of his amount
+    would be more.
+    """
+    people = {
+        1: ((1963, 1), "male", None, (2024, 6), None, None),
+        2: ((1975, 1), "female", None, None, (2024, 3), None),
+    }
+    links = [(1, 2, *each, "divorce") for each in (SIX_YEARS, second)]
+    full, now = {1: 1593.9, 2: 300.0}, WHOLE[0]
+    book = small_book(monkeypatch, people, links, full=full)
+    assert [row[1] for row in named(book, now, now + 5)] == found
 
 
-def test_a_disabled_survivor_of_two_short_marriages(monkeypatch):
-    """At 50, 402(e)(1)(B)(ii), and not a month before."""
-    spans = SIX_YEARS, SIX_MORE
-    twice_to_the_same(monkeypatch, *spans, his=IN_2024)
-    for born, found in (((1975, 1), ["2025-01"]), ((1975, 2), ["2025-02"])):
-        people = dict(families._PEOPLE)
-        people[2] = born, "female", None, None, (2024, 3), None
-        links = [(1, 2, *each, "divorce") for each in spans]
-        full = {1: 1593.9}
-        book = small_book(monkeypatch, people, links, full=full)
-        rows = named(book, *span((2025, 1), (2025, 6)))
-        assert [row[3] for row in rows if row[1] == 8] == found
+def test_the_readme_names_the_rule_for_two_marriages_to_one_worker():
+    text = README.read_text()
+    for words in (
+        "POMS RS 00202.005",
+        "no later than the calendar year immediately following the calendar"
+        " year of the divorce",
+        "at least 10 years immediately before your divorce became final",
+        "20 CFR 404.336(a)(2)",
+        "That's our reading",
+    ):
+        assert words in text, words
 
 
 def test_the_months_run_from_her_claim_and_not_from_62(monkeypatch):
@@ -4461,8 +4537,8 @@ def test_readme_names_the_departures_and_the_refused_books():
     # What not_covered doesn't ask, so that it can name somebody needlessly.
     for words in ("(402(e)(4))", "416(b), (c) and (k)", "on an application"):
         assert words in hidden, words
-    assert "for eight kinds of families" in text
-    assert len(cover.REASONS) == 8
+    assert "for seven kinds of families" in text
+    assert len(cover.REASONS) == 7
     for section in ("(g)(1)(E)", "402(h)", "402(d)(1)(H)"):
         assert section in hidden, section
     assert "A family is everybody who is linked" in text

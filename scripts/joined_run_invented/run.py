@@ -43,7 +43,7 @@ YEARLY = (
 def stop_if_not_covered(
     lives: Lives, first: int = FIRST, last: int = LAST
 ) -> None:
-    """Stops, and names the families of the eight kinds of ``not_covered``."""
+    """Stops, and names the families of the seven kinds of ``not_covered``."""
     laws = [law() for law in dict.fromkeys(LAWS.values())]
     found = not_covered(lives, laws, increases(), first, last)
     if len(found):
