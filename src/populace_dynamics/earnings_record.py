@@ -76,7 +76,7 @@ LABELS = (
 
 def _set_text(row: object, name: str, allowed: tuple[str, ...] = ()) -> None:
     text = _text(getattr(row, name), name, allowed)
-    if not text:
+    if not text.strip():
         raise PayrollInputError(f"{name} must be a nonempty string")
     object.__setattr__(row, name, text)
 
@@ -241,6 +241,7 @@ class EarningsRecords:
 
         Where those weights add up to 0, the share is unknown, not 0.
         """
+        label = _text(label, "label", LABELS)
         weights = {
             count.label: count.weight
             for count in self.counts
@@ -417,6 +418,10 @@ def earnings_records(
 
     A refused year counts as refused and under its refusal only.
     """
+    if not isinstance(pays, Iterable):
+        raise PayrollInputError("pays must be a sequence of PayYear")
+    if not isinstance(parameters_by_year, Mapping):
+        raise PayrollInputError("parameters_by_year must be a mapping")
     by_key: dict[tuple[int, str], PayYear] = {}
     for pay in pays:
         _require_type(pay, PayYear)
@@ -428,8 +433,10 @@ def earnings_records(
     missing = [year for year in years if year not in parameters_by_year]
     if missing:
         raise PayrollInputError(f"missing parameters for years {missing}")
+    # Look each year up once, so that all its people have the same law.
+    parameters = {year: parameters_by_year[year] for year in years}
     records = tuple(
-        earnings_record(by_key[key], parameters_by_year[key[0]])
+        earnings_record(by_key[key], parameters[key[0]])
         for key in sorted(by_key)
     )
     weights: dict[tuple[int, str], list[Fraction]] = {
@@ -451,12 +458,14 @@ def work_earnings(
     record: EarningsRecord,
     wages_by_month: tuple[int, ...],
     self_employment_months: tuple[int, ...],
-    substantial_service_months: tuple[int, ...] = (),
+    substantial_service_months: tuple[int, ...],
 ) -> WorkEarnings:
     """Return the retirement ledger's input, in dollars.
 
     The caller supplies the counted wages of each month, in cents, and the
-    months of self-employment and of substantial services.
+    months of self-employment and of substantial services. These have no
+    default: 42 U.S.C. 403(f)(4)(A) presumes such services in every month
+    until it's shown that there were none.
     """
     _require_type(record, EarningsRecord)
     test = record.earnings_test
