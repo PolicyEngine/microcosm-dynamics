@@ -440,7 +440,8 @@ class Baseline(Protocol):
         increase in percent takes ``december_percent(year)`` of
         :class:`~populace_dynamics.benefit_parameter_path.
         BenefitParameterPath`: exact, and rounded to a tenth as the law
-        does (42 U.S.C. 415(i)(1)(D)).
+        does (42 U.S.C. 415(i)(1)(D)). It starts in 1983, because earlier
+        increases took effect in June.
         """
         ...
 

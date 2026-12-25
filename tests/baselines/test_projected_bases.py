@@ -235,7 +235,7 @@ def test_percents_come_from_the_series_rounded_to_a_tenth(name):
     path = build_parameter_path(baseline, _params(), **_PINS)
     rates = baseline.cola_rates(2023, 2100)
     assert path.december_percent(2025) == Fraction("2.8")
-    for year in range(1979, 2101):
+    for year in range(1983, 2101):
         percent = path.december_percent(year)
         assert percent.denominator in (1, 2, 5, 10)
         assert abs(float(percent) - 100 * rates[year]) <= 0.05 + 1e-9
