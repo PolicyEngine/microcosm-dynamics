@@ -247,6 +247,12 @@ def test_unknown_family_leaves_the_household_unresolved():
         people, "mint8_household", co_resident_assets="annuity"
     )
     assert mint["income"].tolist() == [44973] * 3
+    assert mint["status"].tolist() == ["resolved"] * 3
+
+    people = couple()
+    people.loc[1, "family_id"] = np.nan
+    pair = add_up_income(people, "money_income")
+    assert pair["reason"].tolist() == ["unknown:family_id"] * 2
 
 
 def test_reason_names_each_cause_once_and_sorted():
