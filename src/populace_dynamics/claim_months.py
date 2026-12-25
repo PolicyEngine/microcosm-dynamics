@@ -32,6 +32,7 @@ __all__ = [
     "PILE_AT_67_ASSUMED",
     "ClaimMonthError",
     "ClaimMonths",
+    "at_fra",
     "at_own_fra",
     "draw_month",
     "draw_word",
@@ -245,15 +246,46 @@ def draw_word(person_id: int, seed: int, use: str) -> int:
     return int.from_bytes(digest[:8], "big")
 
 
-def draw_month(months: ClaimMonths, word: int) -> int:
-    """The first month whose running total exceeds ``word / 2**64``."""
+def draw_month(
+    months: ClaimMonths, word: int, *, not_before: int | None = None
+) -> int:
+    """The first month whose running total exceeds ``word / 2**64``.
+
+    ``not_before`` is the first month of age that's still ahead when the
+    plan is drawn. Earlier months then count 0, and the rest is divided by
+    its sum.
+    """
     _check_word(word)
-    point, total = Fraction(word, _WORDS), Fraction(0)
-    for month, share in months.shares.items():
+    if not_before is not None and type(not_before) is not int:
+        raise ClaimMonthError("BAD_MONTH", f"{not_before!r} isn't a month")
+    ahead = {
+        month: share
+        for month, share in months.shares.items()
+        if not_before is None or month >= not_before
+    }
+    left = sum(ahead.values())
+    if left == 0:
+        raise ClaimMonthError(
+            "NO_MONTH_LEFT", f"no claims from month {not_before} on"
+        )
+    point, total = Fraction(word, _WORDS) * left, Fraction(0)
+    for month, share in ahead.items():
         total += share
         if total > point:
             return month
-    raise AssertionError("shares add up to 1, so a month was found")
+    raise AssertionError("the word is below 1, so a month was found")
+
+
+def at_fra(month: int, months: ClaimMonths) -> bool:
+    """Whether the month is the person's own FRA.
+
+    That claim is an outcome of its own and has a factor of 1.
+    """
+    if type(month) is not int or not months.first_age <= month <= _LAST:
+        raise ClaimMonthError(
+            "BAD_MONTH", f"{month!r} isn't from {months.first_age} to {_LAST}"
+        )
+    return month == months.fra
 
 
 def for_claim_chances(

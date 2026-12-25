@@ -151,6 +151,60 @@ def test_draw_month_takes_the_first_total_above_the_word(table):
     assert m.draw_month(half, 2**63) == 747
 
 
+def test_months_that_are_past_count_nothing(table):
+    months = m.at_own_fra(quiet(table), 804)
+    # Months 792 to 803 hold 5.0 and 804 to 840 hold 32.6 of the 37.6 that
+    # are left; 804 holds 3545/6768 of it, right after 25/188.
+    before, pile = Fraction(25, 188), Fraction(3545, 6768)
+    first = -(-before.numerator * 2**64 // before.denominator)
+    end = before + pile
+    last = -(-end.numerator * 2**64 // end.denominator)
+    for word, month in (
+        (0, 793),
+        (first - 1, 803),
+        (first, 804),
+        (last - 1, 804),
+        (last, 805),
+        (2**64 - 1, 840),
+    ):
+        assert m.draw_month(months, word, not_before=792) == month
+
+
+def test_a_limit_at_or_before_the_first_month_changes_nothing(table):
+    months = m.at_own_fra(quiet(table), 804)
+    for person in range(1, 301):
+        word = m.draw_word(person, 1, "month")
+        free = m.draw_month(months, word)
+        assert m.draw_month(months, word, not_before=None) == free
+        assert m.draw_month(months, word, not_before=745) == free
+        assert m.draw_month(months, word, not_before=0) == free
+        for limit in (746, 780, 804, 805, 840):
+            assert m.draw_month(months, word, not_before=limit) >= limit
+
+
+def test_no_month_is_left(table):
+    months = quiet(table)
+    assert m.draw_month(months, 0, not_before=840) == 840
+    _raises("NO_MONTH_LEFT", m.draw_month, months, 0, not_before=841)
+    early = m.ClaimMonths({750: Fraction(1)}, 792, 745, "invented")
+    assert m.draw_month(early, 2**64 - 1, not_before=750) == 750
+    _raises("NO_MONTH_LEFT", m.draw_month, early, 0, not_before=751)
+
+
+@pytest.mark.parametrize("limit", [792.0, "792", True])
+def test_a_limit_must_be_a_month(table, limit):
+    _raises("BAD_MONTH", m.draw_month, quiet(table), 0, not_before=limit)
+
+
+def test_a_claim_at_the_own_full_retirement_age(table):
+    at_66, at_67 = quiet(table), m.at_own_fra(quiet(table), 804)
+    assert m.at_fra(792, at_66) and not m.at_fra(792, at_67)
+    assert m.at_fra(804, at_67) and not m.at_fra(804, at_66)
+    assert [n for n in range(745, 841) if m.at_fra(n, at_67)] == [804]
+    for month in (744, 841, 804.0, None):
+        _raises("BAD_MONTH", m.at_fra, month, at_67)
+
+
 def test_two_thousand_people_follow_the_shares(table):
     months = m.at_own_fra(quiet(table), 804)
     drawn = [
