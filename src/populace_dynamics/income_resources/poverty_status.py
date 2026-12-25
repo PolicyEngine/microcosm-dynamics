@@ -36,7 +36,6 @@ from populace_dynamics.income_resources.income_concepts import (
     _numbers,
     _person_years,
     _require_columns,
-    _whole_years,
     check_people,
 )
 from populace_dynamics.min_benefit_track_m.thresholds import (
@@ -339,8 +338,8 @@ def poverty_rates(status: pd.DataFrame) -> pd.DataFrame:
     ``rate`` is the weight of the poor over the weight of everybody whose
     status is known, and NaN where nobody's is.
     """
-    _require_columns(status, ("year", "weight", "status"))
-    years = _whole_years(status)
+    _require_columns(status, ("person_id", "year", "weight", "status"))
+    years = [year for year, _ in _person_years(status)]
     weights = _numbers(status, "weight")
     if not all(weight >= 0 for weight in weights):
         raise ValueError("weight must be zero or more in every row")

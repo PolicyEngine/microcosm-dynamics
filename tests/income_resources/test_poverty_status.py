@@ -128,9 +128,23 @@ def test_rates_keep_the_unresolved_in_view():
     ]
 
 
+def test_rates_refuse_a_person_counted_twice(table):
+    # Two results put together would give a blend of their rates.
+    results = [
+        judge(couple(), table, rule=WEIGHTED, definition=definition)
+        for definition in ("money_income", "annuitized_assets")
+    ]
+    assert [poverty_rates(one)["rate"][0] for one in results] == [0, 1]
+    with pytest.raises(ValueError, match="repeated"):
+        poverty_rates(pd.concat(results))
+    with pytest.raises(ValueError, match="person_id"):
+        poverty_rates(results[0].drop(columns="person_id"))
+
+
 def test_rate_with_nobody_resolved_is_unknown():
     status = pd.DataFrame(
         {
+            "person_id": 1,
             "year": [2011, 2012],
             "weight": [1.0, 2.0],
             "status": ["unresolved", "poor"],
