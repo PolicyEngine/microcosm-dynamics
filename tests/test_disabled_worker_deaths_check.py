@@ -42,6 +42,16 @@ POPULATION = {
     for sex in SEXES
 }
 VALUES = ["expected", "lowest", "highest"]
+EXACT = {"population_footing": "exact_age", "footing_2000": "exact_age"}
+AT_LAST_BIRTHDAY = {
+    "population_footing": "last_birthday",
+    "footing_2000": "last_birthday",
+}
+#: The table of 2000 that the rates hold, by sex and exact age from 0.
+TABLE_2000 = {
+    sex: RATES.population_reference_death[number]
+    for number, sex in enumerate(SEXES)
+}
 
 
 def script(name: str):
@@ -57,6 +67,7 @@ def compare(rolls=ROLLS, rates=RATES, **changes):
         "population": POPULATION,
         "population_name": "trustees_2026",
         "years": (2007, 2008),
+        **EXACT,
     }
     return check.compare_disabled_worker_deaths(
         rolls, rates, **(options | changes)
@@ -122,7 +133,11 @@ def test_the_rolls_of_the_2008_report():
     ],
 )
 def test_men_of_60_and_over_in_2008(rate, count, expected, lowest, highest):
-    """The mean and the extremes of the study's rates at 60 to 65."""
+    """The mean and the extremes of the study's rates at 60 to 65.
+
+    The numbers for ``moved`` belong to exact ages: the Trustees' chances of
+    2008 and the table of 2000 are both for people exactly x years old.
+    """
     cells = compare(years=(2008,)).cells.set_index(
         ["year", "rate", "count", "sex", "first_age"]
     )
@@ -246,7 +261,8 @@ def test_the_trustees_chances_of_2000_are_a_little_below_the_table():
 
 def test_moved_rates_are_at_most_1():
     certain = invented_rates(np.full((2, 121), 0.9))
-    sure = check.death_rates(certain, "male", [60, 61], np.full(120, 0.5))
+    half = np.full(120, 0.5)
+    sure = check.death_rates(certain, "male", [60, 61], half, **EXACT)
     assert sure.tolist() == [1.0, 1.0]
 
 
@@ -265,6 +281,132 @@ def test_percent_is_missing_where_no_death_was_published():
         rolls, invented_rates(), population=FLAT, years=(2023,)
     ).totals
     assert totals["percent"].isna().all()
+
+
+# --- one footing --------------------------------------------------------
+
+
+def at_last_birthday(chances) -> np.ndarray:
+    """Any other footing does here: each age takes the mean with the next."""
+    chances = np.asarray(chances, dtype=float)
+    return np.append((chances[:-1] + chances[1:]) / 2, chances[-1])
+
+
+def test_moved_takes_both_chances_at_the_last_birthday():
+    """The study's 0.05 times 0.012 over 0.010 is 0.06, by hand."""
+    population = np.full(120, 0.012)
+    options = AT_LAST_BIRTHDAY | {"population_2000": np.full(120, 0.010)}
+    rates = check.death_rates(
+        invented_rates(), "male", [60, 66], population, **options
+    )
+    assert rates.tolist() == pytest.approx([0.06, 0.06])
+
+    # In the comparison: 500,000 at 0.04 * 1.2 and 500,000 at 0.05 * 1.2.
+    result = compare(
+        invented_rolls(),
+        invented_rates(),
+        population={(2023, sex): population for sex in SEXES},
+        years=(2023,),
+        **AT_LAST_BIRTHDAY,
+        population_2000={"female": np.full(120, 0.01), "male": [0.02] * 120},
+    )
+    assert result.footing == "last_birthday"
+    cells = result.cells
+    cells = cells[cells["count"] == "december_before"]
+    deaths = cells.groupby(["rate", "sex"])["expected"].sum()
+    assert deaths["study"].tolist() == pytest.approx([45_000, 45_000])
+    assert deaths["moved"].to_dict() == pytest.approx(
+        {"female": 54_000, "male": 27_000}
+    )
+
+
+def test_a_converted_table_changes_moved_and_the_same_table_does_not():
+    plain = compare()
+    assert plain.footing == "exact_age"
+    same = compare(population_2000=TABLE_2000)
+    pd.testing.assert_frame_equal(same.cells, plain.cells)
+    converted = compare(
+        population={
+            cell: at_last_birthday(q) for cell, q in POPULATION.items()
+        },
+        **AT_LAST_BIRTHDAY,
+        population_2000={
+            sex: at_last_birthday(q) for sex, q in TABLE_2000.items()
+        },
+    )
+    moved = plain.cells["rate"] == "moved"
+    pd.testing.assert_frame_equal(converted.cells[~moved], plain.cells[~moved])
+    assert (
+        converted.cells["expected"][moved] != plain.cells["expected"][moved]
+    ).all()
+
+
+MIXES = [
+    {"population_footing": "exact_age", "footing_2000": "last_birthday"},
+    {"population_footing": "last_birthday", "footing_2000": "exact_age"},
+]
+
+
+@pytest.mark.parametrize("mix", MIXES)
+@pytest.mark.parametrize("given", [False, True])
+def test_a_mix_of_footings_is_refused(mix, given):
+    table = {"population_2000": TABLE_2000} if given else {}
+    assert refusal(compare, **mix, **table).reason == "footing_differs"
+    table = {"population_2000": TABLE_2000["male"]} if given else {}
+    caught = refusal(
+        check.death_rates, RATES, "male", [60], [0.01] * 120, **mix, **table
+    )
+    assert caught.reason == "footing_differs"
+
+
+def test_the_table_inside_the_rates_is_by_exact_age_whatever_one_says():
+    caught = refusal(compare, **AT_LAST_BIRTHDAY)
+    assert (caught.reason, caught.cell) == ("footing_differs", "footing_2000")
+    caught = refusal(
+        check.death_rates,
+        RATES,
+        "male",
+        [60],
+        [0.01] * 120,
+        **AT_LAST_BIRTHDAY,
+    )
+    assert (caught.reason, caught.cell) == ("footing_differs", "footing_2000")
+
+
+@pytest.mark.parametrize("name", list(EXACT))
+def test_each_footing_has_to_be_named(name):
+    options = {
+        "population": POPULATION,
+        "population_name": "trustees_2026",
+        **EXACT,
+    }
+    del options[name]
+    with pytest.raises(TypeError, match=name):
+        check.compare_disabled_worker_deaths(ROLLS, RATES, **options)
+    for value in (None, "exact", ["exact_age"]):
+        caught = refusal(compare, **{name: value})
+        assert (caught.reason, caught.cell) == ("footing_not_named", name)
+    left = {key: value for key, value in EXACT.items() if key != name}
+    caught = refusal(
+        check.death_rates, RATES, "male", [60], [0.01] * 120, **left
+    )
+    assert (caught.reason, caught.cell) == ("footing_not_named", name)
+
+
+def test_a_table_of_2000_that_cannot_be_used_is_refused():
+    caught = refusal(compare, population_2000={"female": [0.01] * 120})
+    assert (caught.reason, caught.cell) == (
+        "population_missing",
+        (2000, "male"),
+    )
+    for value in (np.nan, -0.01, 0.0):
+        bad = np.full(120, 0.01)
+        bad[62] = value
+        caught = refusal(compare, population_2000=TABLE_2000 | {"male": bad})
+        assert (caught.reason, caught.cell) == (
+            "population_missing",
+            (2000, "male", 62),
+        )
 
 
 # --- refusals -----------------------------------------------------------
@@ -652,7 +794,7 @@ def test_moved_rates_are_those_of_the_mortality_step():
         assert rows["band_lower"].tolist() == ages.tolist()
         step = rows["expected_deaths_di_origin"] / rows["di_origin_weight"]
         ours = check.death_rates(
-            RATES, sex, ages, death_probability(2011, sex)
+            RATES, sex, ages, death_probability(2011, sex), **EXACT
         )
         assert ours == pytest.approx(step.to_numpy(), abs=1e-12)
 
@@ -703,6 +845,7 @@ def test_the_script_writes_sources_and_label_once(tmp_path, capsys):
     keys = sorted(record)
     assert keys == [
         "cells",
+        "footing",
         "label",
         "population_name",
         "rates_spec",
@@ -713,6 +856,7 @@ def test_the_script_writes_sources_and_label_once(tmp_path, capsys):
     assert is_sorted
     assert record["label"] == "Report only: no pass or fail"
     assert record["population_name"] == "trustees_2026"
+    assert record["footing"] == "exact_age"
     sources = record["sources"]
     assert sorted(sources) == ["population", "rates", "rolls"]
     assert sources["rolls"] == json.loads(json.dumps(ROLLS.sources))
@@ -742,7 +886,8 @@ def test_the_script_gives_each_year_and_sex_its_own_chances(monkeypatch):
     report = script("report_disabled_worker_deaths")
     given = {}
 
-    def instead(rolls, rates, *, population, population_name):
+    def instead(rolls, rates, *, population, population_name, **footings):
+        assert footings == EXACT
         given.update(population)
         return compare()
 

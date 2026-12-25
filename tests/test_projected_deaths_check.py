@@ -20,6 +20,12 @@ import pytest
 
 from populace_dynamics import projected_deaths_check as check
 from populace_dynamics.data import tr2026
+from populace_dynamics.engine.loop import (
+    SCHEDULED_ENTRIES_KEY,
+    MaritalStepResult,
+    PeriodModules,
+    ProjectionEngine,
+)
 from populace_dynamics.harness.m6_reporting import (
     build_mortality_anchor_disclosure,
 )
@@ -106,6 +112,68 @@ def test_men_of_65_and_66_in_2010(reference, chances, expected, percent):
     assert result.left_out.empty
     published = check.published_chances(reference, 2010, "male")
     assert published[65:67] == pytest.approx(chances, abs=5e-7)
+
+
+def test_people_who_come_in_during_a_year_count_in_it_whole(monkeypatch):
+    """100 people and 20 arrivals at 10 percent: 12 deaths are expected.
+
+    The model's own loop adds the arrivals, and its mortality step finds
+    them there.  The 12 who die are two arrivals and ten others.
+    """
+    slices = []
+
+    def mortality(frame, context, rng):
+        dead = frame["person_id"].isin([*range(10), 100, 101])
+        part = frame[["person_id", "age", "sex", "weight"]]
+        slices.append(part.assign(cal_year=context.year, death=dead))
+        return frame[~dead]
+
+    def aging(frame, context, rng):
+        return frame.assign(year=context.year, age=frame["age"] + 1)
+
+    def unchanged(frame, *others):
+        return frame
+
+    def marital(frame, context, rng):
+        return MaritalStepResult(sim_years=frame, births=pd.DataFrame())
+
+    everybody = pd.DataFrame(
+        {
+            "person_id": np.arange(120),
+            "year": 2009,
+            "sex": "female",
+            "age": 70,
+            "weight": 1.0,
+        }
+    )
+    ProjectionEngine(
+        PeriodModules(mortality, aging, marital, *[unchanged] * 4, unchanged)
+    ).project(
+        everybody[:100],
+        end_year=2010,
+        draw_index=0,
+        metadata={SCHEDULED_ENTRIES_KEY: {2010: everybody[100:]}},
+    )
+    people = check.from_mortality_slices(slices)
+    assert people.to_dict("records") == [
+        {
+            "year": 2010,
+            "sex": "female",
+            "age": 70,
+            "people": 120.0,
+            "deaths": 12.0,
+        }
+    ]
+
+    def ten_percent(reference, year, sex):
+        return np.full(check.AGES, 0.1)
+
+    monkeypatch.setattr(check, "published_chances", ten_percent)
+    bands = check.compare_projected_deaths(people, **SOURCES).bands
+    assert bands["reference"].tolist() == list(REFERENCES)
+    assert bands["people"].tolist() == [120.0, 120.0]
+    assert bands["expected"].tolist() == pytest.approx([12.0, 12.0])
+    assert bands["percent"].tolist() == pytest.approx([0.0, 0.0], abs=1e-9)
 
 
 def test_nchs_has_no_table_for_2011():

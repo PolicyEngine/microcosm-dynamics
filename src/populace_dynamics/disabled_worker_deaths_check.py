@@ -20,6 +20,15 @@ depends on the December.  In 2006 it is 65: people of that age were born in
 * ``moved``: what a projection applies by default, the study's rate times
   everybody's chance of dying in the year over that of 2000.
 
+**One footing.**  A chance of dying within a year at age x can be for people
+exactly x years old (``exact_age``), or for people of age x on 31 December,
+who are half a year older on average (``last_birthday``).  Both of
+everybody's chances in ``moved`` have to be on the same one, or half a
+year's aging would pass for a change since 2000.  The caller names the
+footing of each table, and a mix is refused as ``footing_differs``.  The
+table of 2000 that the rates hold is by exact age; to compare at the last
+birthday, the caller passes in a converted one.
+
 **Two counts**, because Table 50 counts a year's deaths: the December
 before, whom a projection's step meets, and the mean of the two Decembers.
 Both take the year's own rates.
@@ -65,6 +74,7 @@ __all__ = [
     "COUNTS",
     "DeathCheckRefused",
     "DisabledWorkerDeathsCheck",
+    "FOOTINGS",
     "LAST_AGE_BEFORE_RETIREMENT",
     "RATES",
     "Rolls",
@@ -81,6 +91,7 @@ ASR_2023_PATH = _ROOT / "data" / "external" / "di_asr_2023" / "tables.json"
 YEARS = (2007, 2008, 2023)
 RATES = ("study", "moved")
 COUNTS = ("december_before", "year_average")
+FOOTINGS = ("exact_age", "last_birthday")
 
 #: Table 19's age groups, as it names them.
 AGE_GROUPS = (
@@ -140,12 +151,14 @@ class DisabledWorkerDeathsCheck:
     does.  Beside its ``published`` deaths, ``percent`` is
     ``100 * (expected / published - 1)``, and ``percent_lowest`` and
     ``percent_highest`` likewise; they are missing where ``published`` is 0.
-    ``population_name`` says whose chances moved the study's rates.
+    ``population_name`` says whose chances moved the study's rates, and
+    ``footing`` which of :data:`FOOTINGS` they and those of 2000 are on.
     """
 
     cells: pd.DataFrame
     totals: pd.DataFrame
     population_name: str
+    footing: str
 
 
 # --- the published tables -----------------------------------------------
@@ -317,10 +330,38 @@ def _refuse_other_rates(rates: DIEntitlementRates) -> None:
         )
 
 
+def _refuse_mixed_footings(
+    population_footing: Any, footing_2000: Any, *, own_table: bool
+) -> None:
+    """Refuse a footing that isn't named, and two that aren't the same."""
+    for name, footing in (
+        ("population_footing", population_footing),
+        ("footing_2000", footing_2000),
+    ):
+        if not isinstance(footing, str) or footing not in FOOTINGS:
+            raise DeathCheckRefused(
+                "footing_not_named", name, f"must be in {FOOTINGS}"
+            )
+    if population_footing != footing_2000:
+        raise DeathCheckRefused(
+            "footing_differs",
+            "population_footing",
+            f"the year's chances are by {population_footing}, those of 2000 "
+            f"by {footing_2000}",
+        )
+    if not own_table and footing_2000 != "exact_age":
+        raise DeathCheckRefused(
+            "footing_differs",
+            "footing_2000",
+            "the table of 2000 inside the rates is by exact_age: pass in a "
+            "converted one as population_2000",
+        )
+
+
 def _population_at(
     population: Any, ages: np.ndarray, cell: tuple[Any, ...]
 ) -> np.ndarray:
-    """Everybody's chances at ``ages``, from chances by exact age from 0."""
+    """Everybody's chances at ``ages``, from chances by age from 0."""
     chances = np.asarray(population, dtype=np.float64)
     if chances.ndim != 1:
         raise DeathCheckRefused(
@@ -348,6 +389,7 @@ def _rates_at(
     sex: str,
     ages: np.ndarray,
     population: Any,
+    population_2000: Any,
     cell: tuple[Any, ...],
 ) -> np.ndarray:
     index = np.full(len(ages), SEXES.index(sex))
@@ -355,9 +397,19 @@ def _rates_at(
     if population is None:
         return study
     now = _population_at(population, ages, cell)
-    then = rates.population_reference_probability(
-        ages, index, age_bands=SINGLE_YEAR_AGE_BANDS
-    )
+    if population_2000 is None:
+        then = rates.population_reference_probability(
+            ages, index, age_bands=SINGLE_YEAR_AGE_BANDS
+        )
+    else:
+        cell_2000 = (2000, sex)
+        then = _population_at(population_2000, ages, cell_2000)
+        if not then.all():
+            raise DeathCheckRefused(
+                "population_missing",
+                (*cell_2000, int(ages[then == 0][0])),
+                "a chance of 0, which nothing can be set over",
+            )
     return np.minimum(study * now / then, 1.0)
 
 
@@ -366,15 +418,24 @@ def death_rates(
     sex: str,
     ages: Sequence[int],
     population: Sequence[float] | np.ndarray | None = None,
+    *,
+    population_footing: str | None = None,
+    footing_2000: str | None = None,
+    population_2000: Sequence[float] | np.ndarray | None = None,
 ) -> np.ndarray:
     """A disabled worker's chance of dying within a year, at each of ``ages``.
 
     Ages are those reached on 31 December before the year.  Without
     ``population`` this is the study's rate.  With it, everybody's chances
-    of dying in the year by exact age from 0, it is the ``moved`` rate that
-    :func:`populace_dynamics.engine.di_entitlement.apply_di_aware_mortality`
-    applies by default with a population model of single ages: the study's
+    of dying in the year by age from 0, it is the ``moved`` rate: the study's
     rate times ``population`` over the 2000 table, at most 1.
+
+    ``population_footing`` and ``footing_2000`` then have to name one of
+    :data:`FOOTINGS`, the same one.  ``population_2000`` is this sex's 2000
+    table by age from 0; without it, the one inside ``rates`` counts, which
+    is by exact age.  With that table and a population model of single ages,
+    :func:`populace_dynamics.engine.di_entitlement.apply_di_aware_mortality`
+    applies the ``moved`` rate by default.
     """
     _refuse_other_rates(rates)
     if sex not in SEXES:
@@ -389,7 +450,20 @@ def death_rates(
         raise DeathCheckRefused(
             "value_unusable", (sex, float(given[~fine][0])), "not an age"
         )
-    return _rates_at(rates, sex, given.astype(np.int64), population, (sex,))
+    if population is not None:
+        _refuse_mixed_footings(
+            population_footing,
+            footing_2000,
+            own_table=population_2000 is not None,
+        )
+    return _rates_at(
+        rates,
+        sex,
+        given.astype(np.int64),
+        population,
+        population_2000,
+        (sex,),
+    )
 
 
 # --- the comparison -----------------------------------------------------
@@ -430,6 +504,7 @@ def _sums(
     december: int,
     sex: str,
     population: Any,
+    population_2000: Any,
     year: int,
 ) -> np.ndarray:
     """A row for each age group and a column for each of ``_SUMS``."""
@@ -439,7 +514,9 @@ def _sums(
         people, _group_ages(december), strict=True
     ):
         ages = np.arange(first, last + 1)
-        chance = _rates_at(rates, sex, ages, population, (year, sex))
+        chance = _rates_at(
+            rates, sex, ages, population, population_2000, (year, sex)
+        )
         low, high = chance.min(), chance.max()
         # Rounding can put the mean of equal rates just past them.
         mean = np.clip(chance.mean(), low, high)
@@ -476,21 +553,40 @@ def compare_disabled_worker_deaths(
     rates: DIEntitlementRates,
     *,
     population: Mapping[tuple[int, str], Sequence[float] | np.ndarray],
+    population_footing: str,
     population_name: str,
+    footing_2000: str,
+    population_2000: Mapping[str, Sequence[float] | np.ndarray] | None = None,
     years: Sequence[int] = YEARS,
 ) -> DisabledWorkerDeathsCheck:
     """Set the deaths that ``rates`` give for the rolls beside Table 50's.
 
     ``population[year, sex]`` holds everybody's chances of dying in ``year``
-    by exact age from 0, as
-    :func:`populace_dynamics.data.tr2026.death_probability` gives them, and
-    ``population_name`` says whose they are.
+    by age from 0, and ``population_name`` says whose they are.
+    ``population_footing`` is the footing of all of them, one of
+    :data:`FOOTINGS`: "exact_age" for those of
+    :func:`populace_dynamics.data.tr2026.death_probability`.
+
+    ``footing_2000`` is the footing of the chances of 2000 and has to be the
+    same.  Those inside ``rates`` are by exact age.  ``population_2000``
+    replaces them with the caller's own, by sex and age from 0.
     """
     _refuse_other_rates(rates)
     if not isinstance(population_name, str) or not population_name.strip():
         raise DeathCheckRefused(
             "source_not_named", "population_name", "whose chances are they?"
         )
+    _refuse_mixed_footings(
+        population_footing,
+        footing_2000,
+        own_table=population_2000 is not None,
+    )
+    if population_2000 is not None:
+        for sex in SEXES:
+            if population_2000.get(sex) is None:
+                raise DeathCheckRefused(
+                    "population_missing", (2000, sex), "no chances"
+                )
     rows: list[tuple[Any, ...]] = []
     published: dict[int, float] = {}
     for year in _checked_years(years):
@@ -504,8 +600,9 @@ def compare_disabled_worker_deaths(
                 )
         for rate, sex in product(RATES, SEXES):
             chances = None if rate == "study" else population[year, sex]
+            then = None if population_2000 is None else population_2000[sex]
             before, after = (
-                _sums(rolls, rates, december, sex, chances, year)
+                _sums(rolls, rates, december, sex, chances, then, year)
                 for december in (year - 1, year)
             )
             counts = (before, (before + after) / 2)
@@ -527,4 +624,5 @@ def compare_disabled_worker_deaths(
         cells=cells,
         totals=pd.DataFrame(totals, columns=[*key, *_SUMS, *_BESIDE]),
         population_name=population_name,
+        footing=population_footing,
     )

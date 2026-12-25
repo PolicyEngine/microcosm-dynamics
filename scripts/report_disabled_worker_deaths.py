@@ -4,7 +4,9 @@ A report, without pass or fail: the deaths that the model's rates give for
 Social Security's published rolls of disabled workers, beside the deaths of
 Table 50 for 2007, 2008 and 2023.  See
 :mod:`populace_dynamics.disabled_worker_deaths_check`.  Everybody's chances
-are those of the 2026 Trustees Report.  Run from the repository root::
+are those of the 2026 Trustees Report, by exact age like the table of 2000
+that they are set over; the output says so as ``footing``.  Run from the
+repository root::
 
     .venv/bin/python scripts/report_disabled_worker_deaths.py --out FILE
 
@@ -37,6 +39,8 @@ from populace_dynamics.engine.di_entitlement_rates import (  # noqa: E402
 from populace_dynamics.projected_deaths_check import LABEL  # noqa: E402
 
 POPULATION_NAME = "trustees_2026"
+#: Of the Trustees' chances and of the table of 2000 inside the rates.
+FOOTING = "exact_age"
 
 
 def build_report() -> dict[str, Any]:
@@ -48,7 +52,9 @@ def build_report() -> dict[str, Any]:
         rolls,
         rates,
         population={cell: tr2026.death_probability(*cell) for cell in cells},
+        population_footing=FOOTING,
         population_name=POPULATION_NAME,
+        footing_2000=FOOTING,
     )
     population = {
         f"{year} {sex}": dataclasses.asdict(
@@ -59,6 +65,7 @@ def build_report() -> dict[str, Any]:
     return {
         "label": LABEL,
         "population_name": result.population_name,
+        "footing": result.footing,
         "rates_spec": rates.spec.as_dict(),
         "sources": {
             "rolls": dict(rolls.sources),

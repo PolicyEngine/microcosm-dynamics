@@ -15,6 +15,12 @@ on 31 December before ``year``, by the age that they had reached then, and
 the ``deaths`` among them during ``year``.  Two of the model's own outputs
 give such rows: :func:`from_cell_log` and :func:`from_mortality_slices`.
 
+**People who come in during a year.**  Whoever got the year's chance of
+dying counts in that year, whole.  :mod:`populace_dynamics.engine.loop` adds
+a year's arrivals before that year's mortality step, so they count in the
+year in which they arrive, at the age that they bring, like the people who
+were there on 31 December before it.
+
 **Which chance.**  A published ``q(x)`` is the chance of dying within a
 year at exact age ``x``.  People who are ``x`` years old on 31 December are
 half a year older on average, so their chance is ``1 - L(x+1) / L(x)``, with
@@ -24,11 +30,8 @@ the person-years ``L`` as in :mod:`populace_dynamics.data.life_table`::
 
 **What it can't show.**  Agreement with the source of a projection's own
 chances shows only that the projection's step works; ``chances_from`` says
-where they come from.  Deaths in the year of birth are in no row.  People
-whom :mod:`populace_dynamics.engine.loop` adds as scheduled entries are in
-the rows from the year in which they join, at the age that they bring, as if
-they had been there on 31 December before it.  With ``deaths_are="drawn"``
-the ``percent`` also holds chance.  Where
+where they come from.  Deaths in the year of birth are in no row.  With
+``deaths_are="drawn"`` the ``percent`` also holds chance.  Where
 :mod:`populace_dynamics.harness.m6_population` sets up the people, their
 ages come from interviews in the year after that 31 December: some are a
 year too high, which raises ``expected``.
