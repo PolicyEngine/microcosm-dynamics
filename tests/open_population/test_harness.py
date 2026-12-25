@@ -122,6 +122,7 @@ def _modules(death_probability=0.15, birth_probability=0.5):
         aging=advance_age,
         marital_core=no_marital_transitions,
         fertility=AsfrFertilityStep(
+            rates_by="age_reached",
             asfr=lambda year: {age: birth_probability for age in range(18, 45)}
         ),
         disability=_unchanged,
@@ -516,7 +517,7 @@ def test_known_gap_asfr_child_parent_ids_follow_mother_row_order():
             rng_registry=ProjectionRNGRegistry(0, 1),
             person_ordinals={1: 0, 2: 1},
         )
-        step = AsfrFertilityStep(asfr=lambda year: {30: 1.0})
+        step = AsfrFertilityStep(rates_by="age_reached", asfr=lambda year: {30: 1.0})
         result = step(
             frame,
             context,

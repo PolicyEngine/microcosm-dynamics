@@ -266,6 +266,7 @@ def open_population_modules(baseline, births, expected, deaths):
         aging=advance_age,
         marital_core=marital,
         fertility=AsfrFertilityStep(
+            rates_by="age_at_birth",
             asfr=baseline.asfr, birth_log=births, expected_log=expected
         ),
         disability=keep,

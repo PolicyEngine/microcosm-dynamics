@@ -265,6 +265,7 @@ def _measure(size: int, stream_mode: str) -> dict:
         aging=advance_age,
         marital_core=no_marital_transitions,
         fertility=AsfrFertilityStep(
+            rates_by="age_reached",
             asfr=lambda year: {age: 0.06 for age in range(18, 41)}
         ),
         disability=unchanged,

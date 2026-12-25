@@ -5292,6 +5292,7 @@ _FRESH_PROCESS_RUN = textwrap.dedent("""
         aging=advance_age,
         marital_core=no_marital_transitions,
         fertility=AsfrFertilityStep(
+            rates_by="age_reached",
             asfr=lambda year: {age: 0.2 for age in range(18, 45)}
         ),
         disability=unchanged,
@@ -5391,6 +5392,7 @@ def _modules(death=0.1, birth=0.2, probe=None):
         aging=advance_age,
         marital_core=no_marital_transitions,
         fertility=AsfrFertilityStep(
+            rates_by="age_reached",
             asfr=lambda year: {age: birth for age in range(18, 45)}
         ),
         disability=_unchanged,

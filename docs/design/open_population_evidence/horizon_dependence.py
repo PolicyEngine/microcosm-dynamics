@@ -79,6 +79,7 @@ MODULES = PeriodModules(
     aging=advance_age,
     marital_core=no_marriages,
     fertility=AsfrFertilityStep(
+        rates_by="age_reached",
         asfr=lambda year: {age: BIRTH_RATE for age in range(18, 45)}
     ),
     disability=unchanged,
