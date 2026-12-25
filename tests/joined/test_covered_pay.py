@@ -959,6 +959,16 @@ def test_a_law_without_an_index():
     refused("LAW_INCOMPLETE", fit, {1995: 1.0}, 21_800, law=law)
 
 
+@pytest.mark.parametrize("series", ["nawi", "wage_base"])
+@pytest.mark.parametrize("value", [0.0, -1.0])
+def test_a_law_with_an_amount_that_is_none(series, value):
+    law = law_of(FLAT_LAW.nawi.get, lambda year: 84_000.0)
+    getattr(law, series)[1990] = value
+    # Neither career reaches the end, where the law is asked again.
+    refused("LAW_INCOMPLETE", fit, level((35, 30_000)), 21_800, law=law)
+    refused("LAW_INCOMPLETE", fit, level((10, 60_000)), 21_800, law=law)
+
+
 def test_the_end_of_the_fit_is_asked_again(monkeypatch):
     monkeypatch.setattr(covered_pay, "earnings_aime", lambda *_: 4_999)
     refused("AVERAGE_DISAGREES", fit, level((35, 30_000)), 21_800)

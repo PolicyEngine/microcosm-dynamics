@@ -888,8 +888,10 @@ def _index_to(law: SSAParameters, to: int, through: int) -> _Index:
                     law.nawi[year]
                 )
             top = 100 * exact_number(law.wage_base_for(year)) * share
+            if share <= 0 or top <= 0:
+                raise ValueError("an index or maximum is 0 or less")
             worth[year] = share, top
-    except (KeyError, ZeroDivisionError) as error:
+    except (KeyError, ValueError, ZeroDivisionError) as error:
         raise JoinedRunError(
             "LAW_INCOMPLETE", f"no wage index or maximum for {year}"
         ) from error
