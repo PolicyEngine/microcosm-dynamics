@@ -1,0 +1,34 @@
+name: Build the data exposure list
+on:
+  push:
+    branches: ["scratch/schooling-list-*"]
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 431417878c0fe9088786991ad324871ffed69f34
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: pip install -q -e ".[dev]"
+      - name: Write the list
+        run: python scripts/track_b_exposure_inventory.py
+      - name: Nothing else changed
+        run: test "$(git status --porcelain | cut -c4-)" = docs/design/track_b_b0_2_exposure_inventory.json
+      - name: Check the list
+        run: python scripts/track_b_exposure_inventory.py --check
+      - name: Test the list
+        run: python -m pytest -q --tb=no -rf tests/test_track_b_exposure_inventory.py
+      - run: sha256sum docs/design/track_b_b0_2_exposure_inventory.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exposure-list
+          path: docs/design/track_b_b0_2_exposure_inventory.json
+          if-no-files-found: error
+          retention-days: 7
