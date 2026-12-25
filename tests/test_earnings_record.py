@@ -176,6 +176,15 @@ def test_pay_of_unknown_type_could_lift_church_pay_over_100_dollars():
     assert after_maximum(record.most) == Fraction("106.175")
 
 
+def test_one_unresolved_cent_is_a_gain_and_one_cent_less_a_loss():
+    for cents, most in ((1, 1), (0, 0), (-1, 0)):
+        part = PayPart("a", "unknown", cents, *["unresolved"] * 2, "INVENTED")
+        pay = PayYear("INVENTED", 2020, 1, (part,), False)
+        record = earnings_record(pay, PARAMETERS)
+        assert record.least.oasdi_person_taxable_payroll == 0
+        assert record.most.oasdi_person_taxable_payroll == most
+
+
 def test_case_4_the_yearly_maximum_applies_to_payroll_only():
     record = record_of(
         ("wage", 105_000, "covered_wage", "counts"),
