@@ -1123,6 +1123,16 @@ def test_rosters_that_gives_back_cannot_read():
     refused("BOOK_DISAGREES", gives_back, book, [last.iloc[1:]])
 
 
+def test_a_book_with_an_event_without_a_month():
+    rosters, book, _ = three_years()
+    tables = {name: getattr(book, name) for name in BOOKS}
+    more = (2025, None, "partner_death", 3, None, "drawn")
+    tables["events"] = pd.concat([book.events, rows("events", more)])
+    wrong = Book(**tables, known_through=book.known_through)
+    message = refused("BOOK_DISAGREES", gives_back, wrong, rosters)
+    assert "1 event(s) without a month" in message
+
+
 def test_the_book_and_its_digest():
     _, book, _ = three_years()
     tables = {name: getattr(book, name) for name in BOOKS}

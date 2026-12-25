@@ -1274,6 +1274,11 @@ def gives_back(
         if len(set(years)) < len(years):
             raise JoinedRunError("YEAR_ORDER", "two rosters of one year")
         rosters = dict(zip(years, rosters, strict=True))
+    no_month = int(book.events["month"].isna().sum())
+    if no_month:
+        raise JoinedRunError(
+            "BOOK_DISAGREES", f"{no_month} event(s) without a month"
+        )
     reader = _Reader(book)
     compared, wrong = 0, {}
     for year, roster in rosters.items():
