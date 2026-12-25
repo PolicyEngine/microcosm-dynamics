@@ -83,3 +83,14 @@ Must pass untouched: `tests/test_di_entitlement_validation_oracle.py`, `tests/te
 - **When does somebody come in?** The design note leaves it to a later milestone (§3.6, OP8(a)). Until then the share outside grows every year. By the 2040s the log may well hold most people of 20 to 40 in some cells, so whoever publishes disability numbers has to print it beside them.
 
 **How to work.** The briefs' `README.md` holds, except that this page names existing files that change. Read `weight_column` in `mortality_ses/` and don't edit it.
+
+## Added on 25 December: a way in, for later
+
+`outside_process(frame, process)` reads one more column, `admitted_<process>`, if the frame has it: true lets the row in, although its kind of entry or a lost kind would leave it out. Without the column nothing changes, and nobody fills it yet. A later rule decides who is let in and when, and names its source.
+
+- `admitted_<process>` true beside the marker `out_of_domain_<process>` true is a contradiction: refuse it by name.
+- A missing value on a newcomer's row is refused by name. On anybody else's row it means nothing.
+- The three words are for `"disability"`, `"claiming"` and `"earnings"`.
+- Tests: an immigrant with `admitted_claiming` true is asked about a claim and still isn't asked about an award; the frame without the column gives today's answers, row by row; both refusals. Plant one fault: true read as if it admitted to every process.
+
+Whoever checks this group makes the change if it isn't there yet.
