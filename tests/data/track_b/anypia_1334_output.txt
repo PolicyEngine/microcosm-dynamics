@@ -1,0 +1,10 @@
+# These lines come from SSA's ANYPIA calculator for invented worker w1334,
+# as the build record supplies them. The extract has no column labels, no
+# AIME and no rows for June or July 2001. The author inferred the column
+# meanings from the values: step date, number, birth date, PIA, family
+# maximum, worker benefit, age at the step date, and the codes L and T,
+# which the author did not interpret.
+
+1999-07-01: 999-99-9999 07/02/1929  612.20  956.10  701.00  70 and  0 months L T
+2000-01-01: 999-99-9999 07/02/1929  627.80  981.50  719.00  70 and  6 months L T
+2000-12-01: 999-99-9999 07/02/1929  649.70 1015.80  744.00  71 and  5 months L T
