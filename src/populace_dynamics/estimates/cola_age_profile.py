@@ -134,6 +134,13 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from populace_dynamics.group_breakdowns.respondents import (
+    RESPONDENT_COLUMNS,
+    SOURCE_PERSON,
+    count_codes,
+    linked_units,
+    respondent_codes,
+)
 from populace_dynamics.harness.panel import split_panel_by_person
 
 __all__ = [
@@ -927,10 +934,23 @@ class _Rows:
     flagged_zero_reform: int
     n_persons_weight_varies: int
     extra_columns: tuple[str, ...]
+    #: A code for each row's survey respondent; None if the rows carry no
+    #: source_person_id, and then every row counts.
+    respondent: np.ndarray | None = None
 
     @property
     def n(self) -> int:
         return int(self.draw.size)
+
+    def count(self, mask: np.ndarray) -> int:
+        """The respondents among the rows of ``mask``."""
+        return count_codes(self.respondent, mask)
+
+    def count_persons(self, mask: np.ndarray) -> int:
+        """Different people in ``mask``, a respondent's copies as one."""
+        if self.respondent is not None:
+            return self.count(mask)
+        return int(len(set(self.person_id[mask].tolist())))
 
 
 def _records(
@@ -967,6 +987,17 @@ def _records(
             raise ColaTabulationError(f"row {index} lacks {missing}")
         extras.update(str(k) for k in record if k not in REQUIRED_COLUMNS)
     return records, tuple(sorted(extras))
+
+
+def _respondents(records: list[Mapping[str, Any]]) -> np.ndarray | None:
+    marks = {
+        column: [record.get(column) for record in records]
+        for column in RESPONDENT_COLUMNS
+        if any(column in record for record in records)
+    }
+    if not marks:
+        return None
+    return respondent_codes(pd.DataFrame(marks, dtype=object))
 
 
 def _key(value: Any, index: int, column: str) -> int | str:
@@ -1050,6 +1081,9 @@ def _normalize(
     if not records:
         raise ColaTabulationError("rows must not be empty")
     n = len(records)
+    respondent = _respondents(records)
+    if respondent is not None:
+        extras = tuple(c for c in extras if c != SOURCE_PERSON)
     draw = np.empty(n, dtype=np.int64)
     weight = np.empty(n, dtype=np.float64)
     birth_year = np.empty(n, dtype=np.int64)
@@ -1172,6 +1206,7 @@ def _normalize(
             1 for values in person_weights.values() if len(values) > 1
         ),
         extra_columns=extras,
+        respondent=respondent,
     )
 
 
@@ -1269,14 +1304,23 @@ def _cell_values(
         )
     else:
         reasons[MEAN_OF_INDIVIDUAL_RATIOS] = "empty_alternative_membership"
+    members = {
+        "n_base": s_base,
+        "n_reform": s_reform,
+        "n_alternative": s_alt,
+    }
+    counted_rows = {}
+    if rows.respondent is not None:
+        counted_rows["rows"] = {
+            name: int(np.count_nonzero(mask)) for name, mask in members.items()
+        }
     return {
         "draw": int(draw),
         RATIO_OF_SCENARIO_MEANS: primary,
         MEAN_OF_INDIVIDUAL_RATIOS: alternative,
         "undefined_reasons": reasons,
-        "n_base": int(np.count_nonzero(s_base)),
-        "n_reform": int(np.count_nonzero(s_reform)),
-        "n_alternative": int(np.count_nonzero(s_alt)),
+        **{name: rows.count(mask) for name, mask in members.items()},
+        **counted_rows,
         "weight_base": weight_base,
         "weight_reform": weight_reform,
         "weight_alternative": weight_alt,
@@ -1435,7 +1479,7 @@ def _side_values(
                 entry[statistic] = _side_mean(values)
         groups[group.label] = entry
     return {
-        "n_persons": int(len(set(rows.person_id[subset].tolist()))),
+        "n_persons": rows.count_persons(subset),
         "n_family_units": int(len(set(rows.family_unit_id[subset].tolist()))),
         "n_rows": int(np.count_nonzero(subset)),
         "groups": groups,
@@ -1449,7 +1493,10 @@ def _floors(
     unit_values = (
         rows.family_unit_id if unit == FAMILY_UNIT else rows.person_id
     )
-    unit_frame = pd.DataFrame({unit: unit_values.tolist()})
+    # A respondent and all copies fall on one side, with their families.
+    unit_frame = pd.DataFrame(
+        {unit: linked_units(unit_values.tolist(), rows.respondent)}
+    )
     per_seed = []
     for seed in config.floor_seeds:
         side_a_frame, _side_b_frame = split_panel_by_person(
@@ -1770,7 +1817,7 @@ def _input_summary(
     in_scope = rows.group >= 0
     return {
         "n_rows": rows.n,
-        "n_persons": int(len(set(rows.person_id.tolist()))),
+        "n_persons": rows.count_persons(np.ones(rows.n, dtype=bool)),
         "n_family_units": int(len(set(rows.family_unit_id.tolist()))),
         "n_rows_per_draw": {
             str(d): int(np.count_nonzero(rows.draw == d))
