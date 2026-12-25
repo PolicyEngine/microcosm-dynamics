@@ -90,6 +90,16 @@ def test_one_year_between_interviews_at_midyear():
     assert chances(table, ALL)[KEY] == pytest.approx(0.05, abs=1e-4)
 
 
+def test_a_year_at_risk_is_365_and_a_quarter_days():
+    table = _count(
+        [
+            (1, "2001-01-01", "2005-01-01", 1.0),
+            (1, "2005-01-01", None, 1.0),
+        ]
+    )
+    assert _totals(table) == (0, pytest.approx(4.0))
+
+
 def test_two_years_between_interviews():
     start, end = "1990-07-01", "1992-07-01"
     alive = 1_000 * np.exp(-HAZARD * np.array([0.5, 1.5, 2.0]))
