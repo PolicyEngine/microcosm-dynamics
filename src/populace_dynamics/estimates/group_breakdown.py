@@ -2862,9 +2862,14 @@ def _mint_values(
     }
     n = int(np.count_nonzero(in_population))
     total = _fsum(weights[in_population])
+    n_current_law, n_decrease, n_increase = (
+        count_codes(respondent, mask) for mask in members.values()
+    )
     counts = {
+        "n_current_law": n_current_law,
         "weight_current_law": total,
-        **{k: count_codes(respondent, mask) for k, mask in members.items()},
+        "n_decrease": n_decrease,
+        "n_increase": n_increase,
         **_counted_rows(respondent, members),
     }
     if n == 0 or total <= 0.0:
