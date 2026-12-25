@@ -552,6 +552,26 @@ def test_a_departure_ends_no_marriage():
     assert gives_back(found, [village(), first, second]) == 8 + 7 + 7
 
 
+def test_what_follows_from_an_event_of_the_same_year():
+    november, may = at(2025, 11), at(2025, 5)
+    for seed in range(12):
+        # An absent partner's death comes after the departure, a recovery
+        # after the award, and a new award after the recovery.
+        town, book = Town(village()), begun(seed=seed)
+        town.happen("departure", 2, month=november)
+        town.happen("partner_death", 1)
+        town.happen("recovery", 7, month=may)
+        town.happen("award", 7)
+        town.happen("award", 5, month=november)
+        town.happen("recovery", 5)
+        roster, months = town.close(book, random.Random(seed))
+        assert months[1] >= november
+        assert months[3] >= may + 3
+        assert months[5] >= november
+        assert periods(book.book(), 7)[1] == (*[months[3]] * 2, None, "")
+        assert gives_back(book.book(), [roster]) == 7
+
+
 def test_a_divorce_from_somebody_who_left():
     town, book = Town(village()), begun()
     town.happen("departure", 2)
