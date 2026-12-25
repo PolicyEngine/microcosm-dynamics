@@ -91,13 +91,20 @@ def own_amount(case: Case, person: Person, now: int) -> Fraction:
     return case.record(person.id, now)[0].pia
 
 
+def disabled_from(person: Person) -> int:
+    """The first month in which the disability can have begun.
+
+    We take it to be in the year of the award, and the book doesn't say when.
+    So its January counts, which can name somebody without need.
+    """
+    return person.disable - person.disable % 12
+
+
 def disabled_in_time(case: Case, person: Person, worker: Person) -> bool:
     """402(e)(4) and (f)(4): within 84 months after the worker's death.
 
     They count from the last month with their child in care if that is later,
-    because of the mother's or father's benefit. The book doesn't say when in
-    the year of the award the disability began. So its first month counts, and
-    only somebody who is too late in any case is left out.
+    because of the mother's or father's benefit.
     """
     if person.disable is None or worker.death is None:
         return person.disable is not None
@@ -108,7 +115,7 @@ def disabled_in_time(case: Case, person: Person, worker: Person) -> bool:
         if care_child(case.people, person.id, worker.id, now) is not None
     )
     last = next(cared, worker.death)
-    return person.disable - person.disable % 12 <= last + SEVEN_YEARS
+    return disabled_from(person) <= last + SEVEN_YEARS
 
 
 def came_late(
@@ -119,10 +126,13 @@ def came_late(
     That's a wedding from 60 on, or from 50 on if disabled by then and in time
     for a benefit on that record.
     """
-    age, disable = wedding.start - person.born, person.disable
-    if disable is None or disable > wedding.start or age < AGE_50:
-        return age >= AGE_60
-    return age >= AGE_60 or disabled_in_time(case, person, worker)
+    age = wedding.start - person.born
+    return age >= AGE_60 or (
+        age >= AGE_50
+        and person.disable is not None
+        and disabled_from(person) <= wedding.start
+        and disabled_in_time(case, person, worker)
+    )
 
 
 def without_late_wedding(case: Case, person: Person, now: int) -> Person:

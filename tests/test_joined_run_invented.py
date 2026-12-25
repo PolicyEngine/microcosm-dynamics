@@ -4236,16 +4236,19 @@ def test_a_record_that_pays_only_later_in_the_window_counts(monkeypatch):
 def test_an_award_and_a_wedding_in_one_month(monkeypatch):
     """402(e)(3): at 55, with both in March 2024, the wedding doesn't count.
 
-    A month before the award it does.
+    The disability began in the year of the award, perhaps in January. So a
+    wedding from then on may not count either, and she's named. One in the
+    December before does count.
     """
     now = month(2025, 1)
     for wedding, found in (
         ((2024, 3), [(1, 7, 2, "2025-01")]),
-        ((2024, 2), []),
+        ((2024, 1), [(1, 7, 2, "2025-01")]),
+        ((2023, 12), []),
     ):
         book = disabled_later(monkeypatch, (2020, 1), (2024, 3), wedding)
         people = dict(families._PEOPLE)
-        people[2] = (1969, 3), *people[2][1:]
+        people[2] = (1968, 11), *people[2][1:]
         links = families._MARRIAGES
         full = {1: 1569.5, 2: 270.0}
         book = small_book(monkeypatch, people, links, full=full)
