@@ -59,6 +59,35 @@ def test_rows_by_group():
     assert len(FACTS["households"]) == len(ANSWERS["rows"]) == 116
 
 
+def test_every_household_loads_as_the_two_files_say():
+    """The defaults fill only what a household leaves out."""
+    defaults = FACTS["defaults"]
+    rows = {row["id"]: row for row in ANSWERS["rows"]}
+    for example in EXAMPLES.examples:
+        raw, row = RAW_FACTS[example.example_id], rows[example.example_id]
+        people = [defaults["person"] | person for person in raw["people"]]
+        assert example.facts == defaults["household"] | raw | {
+            "people": people
+        }
+        for name in ("key", "group", "configuration", "missing_fact"):
+            assert getattr(example, name) == row.get(name)
+        assert example.runner == row.get("runner")
+        assert list(example.clauses) == row["clauses"]
+        assert (example.refusal and example.refusal.name) == row.get("refusal")
+        assert [
+            (item.person, item.quantity, item.months, item.value)
+            for item in example.answers
+        ] == [
+            (
+                item["person"],
+                item["quantity"],
+                item["months"],
+                Fraction(item["value"]),
+            )
+            for item in row["answers"]
+        ]
+
+
 # Both files are fixed on purpose. The tests below check what each part
 # says. This one notices any other change.
 FILE_HASHES = {
@@ -1257,6 +1286,97 @@ def test_a_sentence_denied_left_out_or_added_is_noticed_in_every_row():
     )
 
 
+# Who has which facts and amounts in every household of two or more. If two
+# people traded some in both files, a recorded answer could belong to the wrong
+# person. Each stay follows below, and each household's own words stand above.
+PEOPLE = {
+    "A4": "p1 70, social_security 320; p2 70, social_security 151",
+    "A7": "p1 70, pension 225; p2 70",
+    "A9": "p1 70, social_security 400; p2 70",
+    "A11": "p1 70, social_security 400; p2 70, pension 200",
+    "A13": "p1 70, social_security 400; p2 70, social_security 200",
+    "A14": "p1 70, social_security 400; p2 70, social_security 200",
+    "B11": "p1 70; p2 70",
+    "B12": "p1 70, social_security 500; p2 70, social_security 300",
+    "B13": "p1 70, wages 285; p2 70, wages 285",
+    "B14a": "p1 70, bank_account 1500; p2 70, bank_account 1500",
+    "B14b": "p1 70, bank_account 1500; p2 70, bank_account 1501",
+    "B15": "p1 70, pension 120; p2 70",
+    "B16": "p1 70, pension 120; p2 70",
+    "B17": "p1 70, pension 120; p2 70",
+    "B18": "p1 70, pension 50; p2 70",
+    "B19": "p1 70; p2 70",
+    "B20": "p1 70; p2 70, pension 120",
+    "B29": "p1 70, social_security 500; p2 70",
+    "B37": "p1 70, social_security 1510; p2 70",
+    "C7": "p1 70; p2 70",
+    "C10": "p1 70, social_security 1600; p2 70",
+    "C13": "p1 70, social_security 1300; p2 70",
+    "D1": (
+        "p1 70; p2 60, not applying, pension 252; p3 10, child, not applying"
+    ),
+    "D2": (
+        "p1 50, disabled; p2 60, not applying, wages 401, pension 252; "
+        "p3 10, child, not applying"
+    ),
+    "D3": "p1 50, disabled, pension 100; p2 60, not applying, wages 201",
+    "D4": "p1 50, disabled, pension 100; p2 60, not applying, wages 405",
+    "D5": (
+        "p1 10, child, disabled; p2 40, not applying, pension 365; "
+        "p3 42, not applying, wages 1165; p4 12, child, not applying"
+    ),
+    "D6": (
+        "p1 10, child, disabled; p2 40, not applying, pension 542; "
+        "p3 8, child, disabled"
+    ),
+    "D7": (
+        "p1 10, child, disabled; p2 40, not applying, pension 924; "
+        "p3 8, child, disabled"
+    ),
+    "D8": (
+        "p1 10, child, disabled; p2 40, not applying, pension 350; "
+        "p3 42, not applying, wages 1525; p4 12, child, not applying; "
+        "p5 8, child, not applying"
+    ),
+    "D9": (
+        "p1 45, blind; p2 45, not applying, wages 605; p3 10, child, disabled"
+    ),
+    "D10": (
+        "p1 45, disabled; p2 45, not applying, wages 1065; "
+        "p3 10, child, disabled"
+    ),
+    "D18": "p1 70; p2 60, not applying",
+    "D19": "p1 50, disabled; p2 60, not applying",
+    "E7a": "p1 70; p2 60, not applying, pension 1500",
+    "E7b": "p1 70; p2 60, not applying, pension 1500",
+    "E17": "p1 70, social_security 500; p2 70, 0 work quarters",
+    "E26": "p1 70, social_security 500; p2 50, disabled",
+}
+
+
+def in_short(person):
+    """One person's facts and amounts, such as "p1 45, disabled, wages 65"."""
+    said = [f"{person['person']} {person['age']}"]
+    if person["parents_in_home"]:
+        said.append("child")
+    said += [flag for flag in ("blind", "disabled", "student") if person[flag]]
+    if not person["applies_for_ssi"]:
+        said.append("not applying")
+    for amounts in (person["monthly_income"], person["balances"]):
+        said += [f"{kind} {amount}" for kind, amount in amounts.items()]
+    if person["work_quarters"] is not None:
+        said.append(f"{person['work_quarters']} work quarters")
+    return ", ".join(said)
+
+
+def test_who_has_what_in_every_household_of_two_or_more():
+    assert PEOPLE == {
+        example.key: "; ".join(map(in_short, example.facts["people"]))
+        for example in EXAMPLES.examples
+        if len(example.facts["people"]) > 1
+    }
+
+
 IN_CARE = (
     "In a nursing home since the summer before, for every whole month of the "
     "year. Medicaid pays 80 percent of the cost of care. "
@@ -1274,36 +1394,54 @@ RETURNING = (
 # short. 42 U.S.C. 1382(e)(1)(J) lets a data match stand in for that word. The
 # other stays are for good, or Medicaid pays only half.
 STAYS = {
-    "A12": [STAYING],
-    "A14": [RETURNING],
-    "B18": [RETURNING, RETURNING],
-    "B19": [RETURNING],
-    "B20": [RETURNING],
-    "B26": [STAYING],
-    "B27": [
-        "In a private nursing home since the summer before, for every whole "
-        "month of the year. Medicaid pays exactly 50 percent of the cost of "
-        "care. A charity pays the nursing home the other 50 percent."
-    ],
-    "B37": [RETURNING],
-    "B44a": [STAYING],
-    "C10": [RETURNING],
-    "C13": [RETURNING],
+    "A12": {"p1": STAYING},
+    "A14": {"p1": RETURNING},
+    "B18": {"p1": RETURNING, "p2": RETURNING},
+    "B19": {"p1": RETURNING},
+    "B20": {"p1": RETURNING},
+    "B26": {"p1": STAYING},
+    "B27": {
+        "p1": (
+            "In a private nursing home since the summer before, for every "
+            "whole month of the year. Medicaid pays exactly 50 percent of the "
+            "cost of care. A charity pays the nursing home the other 50 "
+            "percent."
+        )
+    },
+    "B37": {"p1": RETURNING},
+    "B44a": {"p1": STAYING},
+    "C10": {"p1": RETURNING},
+    "C13": {"p1": RETURNING},
 }
 
 
 def stays_in(facts):
-    raw = {item["id"]: item for item in facts["households"]}
-    stays = defaultdict(list)
-    for key, row in ROW.items():
-        for person in raw[row["id"]]["people"]:
+    """Each person's stay, by household."""
+    stays = {}
+    for key in ROW:
+        for person in household(facts, key)["people"]:
             if "medical_facility" in person:
-                stays[key].append(person["medical_facility"])
+                stays.setdefault(key, {})[person["person"]] = person[
+                    "medical_facility"
+                ]
     return stays
 
 
 def test_each_stay_says_who_pays_and_how_long_it_lasts():
     assert stays_in(FACTS) == STAYS
+
+
+def test_a_stay_moved_to_the_other_spouse_is_noticed():
+    moved = set()
+    for key, stays in STAYS.items():
+        facts = copy.deepcopy(FACTS)
+        people = household(facts, key)["people"]
+        if len(people) == 2 and len(stays) == 1:
+            p1, p2 = people
+            p2["medical_facility"] = p1.pop("medical_facility")
+            assert stays_in(facts) == STAYS | {key: {"p2": stays["p1"]}}
+            moved.add(key)
+    assert moved == {"A14", "B19", "B20", "B37", "C10", "C13"}
 
 
 NO_WORD = (
@@ -1316,7 +1454,7 @@ NO_EARNINGS = (
 
 
 @pytest.mark.parametrize(
-    "key", [key for key in STAYS if RETURNING in STAYS[key]]
+    "key", [key for key in STAYS if RETURNING in STAYS[key].values()]
 )
 @pytest.mark.parametrize(
     ("old", "new"),
@@ -1333,20 +1471,14 @@ NO_EARNINGS = (
 )
 def test_a_stay_that_may_have_brought_full_benefits_is_noticed(key, old, new):
     """In B18, that is so when only one of the two spouses has the words."""
-    for place, stay in enumerate(STAYS[key]):
-        facts = copy.deepcopy(FACTS)
-        away = [
-            person
-            for person in household(facts, key)["people"]
-            if "medical_facility" in person
-        ]
+    for name, stay in STAYS[key].items():
         assert stay.count(old) == 1
-        away[place]["medical_facility"] = stay.replace(old, new)
-        found = stays_in(facts)
-        assert {name for name in STAYS if found[name] != STAYS[name]} == {key}
-        assert [
-            n for n, words in enumerate(found[key]) if words != STAYS[key][n]
-        ] == [place]
+        changed = stay.replace(old, new)
+        facts = copy.deepcopy(FACTS)
+        for person in household(facts, key)["people"]:
+            if person["person"] == name:
+                person["medical_facility"] = changed
+        assert stays_in(facts) == STAYS | {key: STAYS[key] | {name: changed}}
 
 
 TEMPORARY_STAY = {"20 CFR 416.1149(c)(1)(i)", "20 CFR 416.212"}
@@ -1378,7 +1510,7 @@ def test_each_answer_that_turns_on_a_temporary_stay_says_so():
     for key in STAYS:
         cited = " ".join(ROW[key]["clauses"])
         assert ("416.212" in cited) == (key in IF_NOT_A_COUPLE)
-        if RETURNING in STAYS[key]:
+        if RETURNING in STAYS[key].values():
             assert "20 CFR 416.1149(c)(1)(i)" in cited
     for key, others in IF_NOT_A_COUPLE.items():
         assert [item["value"] for item in ROW[key]["answers"]] != list(others)
@@ -1735,78 +1867,74 @@ def test_the_files_say_which_rates_show_a_group():
     assert alone == RATES_OF_ONE_GROUP
     shown = set().union(*alone.values())
     assert len(shown) == 7 and sum(rows[rates] for rates in shown) == 23
-    assert groups_disclosed(ANSWERS) == RATES_OF_ONE_GROUP
     assert (
         "In this set, seven pairs of rates belong only to rows based on SSA's "
         "examples."
     ) in [said for text in FACTS["about"] for said in sentences(text)]
 
 
-def holds_rates(sentence):
-    """Whether a sentence holds a pair of rates, however it's joined."""
-    numbers = set(re.findall(r"\d+", sentence))
-    return bool(re.search(r"\d{3}\s*/\s*\d{3}", sentence)) or any(
-        set(pair.split("/")) <= numbers
-        for pairs in RATES_OF_ONE_GROUP.values()
-        for pair in pairs
-    )
+def listed(group):
+    *others, last = sorted(RATES_OF_ONE_GROUP[group])
+    return f"{', '.join(others)} and {last}"
 
 
-def groups_disclosed(answers):
-    """The pairs of rates that the answers file gives each group, by label.
+ANSWERS_ABOUT = [
+    (
+        "The law's answers for the invented households in "
+        "worked_example_facts.json, with the clause and the arithmetic. "
+        "Anyone answering those households independently must not see this "
+        "file."
+    ),
+    (
+        "Amounts are exact: a decimal, or a fraction such as 994/3. A step "
+        "may use the rates and published amounts of its household, the named "
+        "amounts below, and the steps before it."
+    ),
+    (
+        "SSA's printed figure is kept only where it differs from the exact "
+        "answer."
+    ),
+    (
+        "Groups: A, based on SSA's printed examples, and B, invented, should "
+        "give a number. C is accepted today and should be refused. D, based "
+        "on the examples of SSA or its regulations, and E, invented, are "
+        "refused today. F needs a fact that no input holds. In this set, "
+        f"seven pairs of rates show the group: {listed('A')} appear only in "
+        f"A, and {listed('D')} only in D."
+    ),
+    (
+        "A row whose facts begin with 'Suppose' tests only the arithmetic "
+        "that follows from its premise."
+    ),
+    (
+        "Two blind readings were made, one after the other. In each, a "
+        "reader answered every household from the facts and the law, without "
+        "seeing this file. Where that reader's answer differed, or the "
+        "reader found the question not settled, first_blind_reading or "
+        "second_blind_reading keeps the reader's answer, the difference, and "
+        "the clause or the changed fact that settled it. Each reader worked "
+        "from the facts as they stood before that change."
+    ),
+    (
+        "A note says what the runner entry leaves out, adds or settles. "
+        "Where a point rests on SSA's manual, the note says so."
+    ),
+    (
+        "SSA's manual (POMS) was read as Axiom's library captured it on 10 "
+        "September 2026. Most of the sections cited here aren't in this "
+        "repository, so they are cited by number."
+    ),
+    (
+        "A runner entry gives each person's inputs where they differ from "
+        "the runner defaults. Income and shelter values are monthly there. "
+        "Balances are not."
+    ),
+]
 
-    One sentence says it all. A second one with a pair in it is an error.
-    """
-    pairs = r"\d+/\d+(?:, \d+/\d+)* and \d+/\d+"
-    (said,) = (
-        sentence
-        for text in answers["about"]
-        for sentence in sentences(text)
-        if holds_rates(sentence)
-    )
-    read = re.fullmatch(
-        "In this set, seven pairs of rates show the group: "
-        rf"({pairs}) appear only in ([A-F]), and ({pairs}) only in ([A-F])\.",
-        said,
-    )
-    assert read, said
-    first, first_group, second, second_group = read.groups()
-    return {
-        first_group: set(re.findall(r"\d+/\d+", first)),
-        second_group: set(re.findall(r"\d+/\d+", second)),
-    }
 
-
-@pytest.mark.parametrize(
-    ("old", "new"),
-    [
-        ("only in D.", "only in E."),
-        ("only in A,", "only in B,"),
-        ("512/769", "422/633"),
-    ],
-)
-def test_rates_disclosed_for_another_group_are_noticed(old, new):
-    answers = copy.deepcopy(ANSWERS)
-    (place,) = (n for n, text in enumerate(answers["about"]) if old in text)
-    answers["about"][place] = answers["about"][place].replace(old, new)
-    assert groups_disclosed(answers) != RATES_OF_ONE_GROUP
-
-
-@pytest.mark.parametrize(
-    "words",
-    [
-        "The pair 422/633 also appears in group E.",
-        "Group E uses 422 and 633 too.",
-        "Group B has rates of 512 / 769.",
-        "Group C has 994/1491.",
-    ],
-)
-def test_a_second_sentence_with_rates_is_refused(words):
-    for place in range(len(ANSWERS["about"])):
-        answers = copy.deepcopy(ANSWERS)
-        answers["about"][place] += f" {words}"
-        with pytest.raises(ValueError, match="too many values"):
-            groups_disclosed(answers)
+def test_what_the_answers_file_says_of_itself_is_pinned():
+    """From end to end, so that nothing added can contradict it."""
+    assert ANSWERS["about"] == ANSWERS_ABOUT
 
 
 # Words in quotation marks, with the source each is quoted from.
@@ -1911,18 +2039,6 @@ def test_the_manual_put_before_the_law_or_behind_an_amount_is_noticed():
 
 
 def test_the_manual_is_cited_and_never_quoted():
-    about = [said for text in ANSWERS["about"] for said in sentences(text)]
-    place = about.index(
-        "SSA's manual (POMS) was read as Axiom's library captured it on 10 "
-        "September 2026."
-    )
-    assert about[place - 1] == (
-        "Where a point rests on SSA's manual, the note says so."
-    )
-    assert about[place + 1] == (
-        "Most of the sections cited here aren't in this repository, so they "
-        "are cited by number."
-    )
     texts = [*strings(FACTS), *strings(ANSWERS)]
     assert not [text for text in texts if set(text) & set('"\u201c\u201d')]
     quoted = {
@@ -3684,34 +3800,225 @@ STEP_WORDS = {
         "F33"
     ),
 }
-# Each comparison that a step makes, with the rows that make it.
-COMPARISONS = {
-    "countable <= individual_rate": "A12",
-    "joint <= couple_rate": "A14 B20 B37 C10 C13",
-    "2000 <= resource_limit": "B10a",
-    "2001 <= resource_limit": "B10b",
-    "1500 + 1500 <= couple_resource_limit": "B14a",
-    "1500 + 1501 <= couple_resource_limit": "B14b",
-    "352 >= presumed": "B25",
-    "50 > facility_percent": "B27",
-    "40 >= quarters_needed": "B28a B28c F32",
-    "39 >= quarters_needed": "B28b",
-    "2026 - 2010 >= bar_years": "B28c",
-    "300 >= share": "B31a",
-    "200 < share": "B31b",
-    "owned <= resource_limit": "B34a B34b",
-    "1500 <= resource_limit": "B36",
-    "1900 <= resource_limit": "B44a B44b C6",
-    "2026 - 2018 < refugee_years": "C5a",
-    "2026 - 2023 < refugee_years": "C5b F33",
-    "left <= allocation": "D1",
-    "2026 - 2024 < sponsor_years": "D4 D7",
-    "1000 <= couple_resource_limit": "D19",
-    "50000 <= resource_limit": "E18",
-    "fund <= resource_limit": "E19",
-    "2500 <= resource_limit": "F17",
-    "2026 - 2023 >= bar_years": "F32",
-    "8 >= quarters_needed": "F33",
+# Every step's name and expression, with its rows. A row takes its steps in the
+# order of this table. In some rows the arithmetic would still pass if two
+# steps traded names or expressions.
+EXPRESSIONS = {
+    ("month", "2400 / 12"): "A1",
+    ("received", "200 - 20"): "A2b",
+    ("presumed", "individual_rate / 3 + general_exclusion"): (
+        "A5 A15 B20 B22 B23 B25 B33 C9 C13"
+    ),
+    ("presumed", "couple_rate / 3 + general_exclusion"): "B16 B17 C7",
+    ("joint", "400 + 200 - general_exclusion"): "A14",
+    ("joint", "120 + presumed - general_exclusion"): "B20",
+    ("joint", "1510 - general_exclusion"): "B37",
+    ("joint", "1600 - general_exclusion"): "C10",
+    ("joint", "1300 + presumed - general_exclusion"): "C13",
+    ("subsidy", "min(presumed, 410) - 280"): "A15",
+    ("unused", "general_exclusion - 12"): "B4",
+    ("loss", "-1200 / 12"): "B7 B8",
+    ("business", "352 >= presumed"): "B25",
+    ("reduced", "50 > facility_percent"): "B27",
+    ("enough_quarters", "40 >= quarters_needed"): "B28a B28c F32",
+    ("enough_quarters", "39 >= quarters_needed"): "B28b",
+    ("enough_quarters", "8 >= quarters_needed"): "F33",
+    ("bar_over", "2026 - 2010 >= bar_years"): "B28c",
+    ("bar_over", "2026 - 2023 >= bar_years"): "F32",
+    ("net_rent", "500 - 200"): "B30",
+    ("net_rent", "50 - 150"): "C2",
+    ("share", "900 / 3"): "B31a B31b",
+    ("sharing", "300 >= share"): "B31a",
+    ("short", "200 < share"): "B31b",
+    ("owned", "3000"): "B34a",
+    ("owned", "3000 / 2"): "B34b",
+    ("net_earnings", "6000 * self_employment_share / 12"): "B41",
+    ("interest", "5 - 5"): "C1",
+    ("within", "2026 - 2018 < refugee_years"): "C5a",
+    ("within", "2026 - 2023 < refugee_years"): "C5b F33",
+    ("within", "2026 - 2024 < sponsor_years"): "D4 D7",
+    ("allocation", "couple_rate - individual_rate"): "D1 D2 D4 D5 D7 D8",
+    ("summer_excluded", "min(2540, student_month)"): "D22",
+    (
+        "summer",
+        "(2540 - summer_excluded - general_exclusion - earned_exclusion) / 2",
+    ): "D22",
+    (
+        "september_excluded",
+        "min(1270, student_month, student_year - 3 * summer_excluded)",
+    ): "D22",
+    (
+        "september",
+        (
+            "max(1270 - september_excluded - general_exclusion - "
+            "earned_exclusion, 0) / 2"
+        ),
+    ): "D22",
+    (
+        "october_excluded",
+        (
+            "min(1270, student_month, student_year - 3 * summer_excluded - "
+            "september_excluded)"
+        ),
+    ): "D22",
+    (
+        "october",
+        "(1270 - october_excluded - general_exclusion - earned_exclusion) / 2",
+    ): "D22",
+    ("fund", "5000 - 5000"): "E19",
+    ("within_limit", "2000 <= resource_limit"): "B10a",
+    ("within_limit", "2001 <= resource_limit"): "B10b",
+    ("within_limit", "1500 + 1500 <= couple_resource_limit"): "B14a",
+    ("within_limit", "1500 + 1501 <= couple_resource_limit"): "B14b",
+    ("within_limit", "owned <= resource_limit"): "B34a B34b",
+    ("within_limit", "1500 <= resource_limit"): "B36",
+    ("within_limit", "1900 <= resource_limit"): "B44a B44b C6",
+    ("within_limit", "1000 <= couple_resource_limit"): "D19",
+    ("within_limit", "50000 <= resource_limit"): "E18",
+    ("within_limit", "fund <= resource_limit"): "E19",
+    ("within_limit", "2500 <= resource_limit"): "F17",
+    ("counted", "50 + 100 - infrequent_exclusion"): "F30",
+    ("aid", "200 - 200"): "F31",
+    ("p1_benefit", "individual_rate - (500 - general_exclusion)"): "B29",
+    ("p2_benefit", "individual_rate"): "B29",
+    ("countable", "(month - general_exclusion - earned_exclusion) / 2"): "A1",
+    ("countable", "200 - general_exclusion"): "A2a B39",
+    ("countable", "received - general_exclusion"): "A2b",
+    ("countable", "205 - general_exclusion"): "A3",
+    ("countable", "320 + 151 - general_exclusion"): "A4",
+    ("countable", "200 + presumed - general_exclusion"): "A5",
+    ("countable", "225 - general_exclusion"): "A7",
+    ("countable", "500 - general_exclusion"): "A8a B2 E17 E26",
+    ("countable", "250 - general_exclusion"): "A8b",
+    ("countable", "400 - general_exclusion"): "A9",
+    ("countable", "240 - general_exclusion"): "A10 A12",
+    ("countable", "400 + 200 - general_exclusion"): "A11 A13",
+    ("countable", "subsidy - general_exclusion"): "A15",
+    ("countable", "max(15 - general_exclusion, 0)"): "B3",
+    ("countable", "(400 - unused - earned_exclusion) / 2"): "B4",
+    ("countable", "(485 - general_exclusion - earned_exclusion) / 2"): "B6",
+    ("countable", "320 - general_exclusion"): "B7",
+    ("countable", "(485 + loss - general_exclusion - earned_exclusion) / 2"): (
+        "B8"
+    ),
+    ("countable", "1012 - general_exclusion"): "B9a",
+    ("countable", "1014 - general_exclusion"): "B9b",
+    ("countable", "500 + 300 - general_exclusion"): "B12",
+    ("countable", "(285 + 285 - general_exclusion - earned_exclusion) / 2"): (
+        "B13"
+    ),
+    ("countable", "120 + presumed - general_exclusion"): "B16 B22 B33",
+    ("countable", "120 + min(presumed, 200) - general_exclusion"): "B17 B23",
+    ("countable", "50 - general_exclusion"): "B18",
+    ("countable", "120 - general_exclusion"): "B24 B25 C6",
+    ("countable", "40 - general_exclusion"): "B26",
+    ("countable", "net_rent - general_exclusion"): "B30",
+    ("countable", "900 - general_exclusion"): "B40",
+    (
+        "countable",
+        "(net_earnings - general_exclusion - earned_exclusion) / 2",
+    ): "B41",
+    ("countable", "120 + interest - general_exclusion"): "C1",
+    ("countable", "presumed - general_exclusion"): "C7 C9",
+    ("countable", "1013.50 - general_exclusion"): "C8",
+    ("countable", "(605 - general_exclusion - earned_exclusion) / 2"): "D9",
+    ("countable", "(1065 - general_exclusion - earned_exclusion) / 2"): "D10",
+    ("countable", "1500 - general_exclusion"): "E7b",
+    ("countable", "1013 - general_exclusion"): "F1",
+    ("countable", "1120 - general_exclusion"): "F2",
+    ("countable", "(885 - general_exclusion - earned_exclusion - 100) / 2"): (
+        "F8"
+    ),
+    ("countable", "(4000 - general_exclusion - earned_exclusion) / 2"): "F23",
+    ("eligible", "countable <= individual_rate"): "A12",
+    ("eligible", "joint <= couple_rate"): "A14 B20 B37 C10 C13",
+    ("unrounded", "individual_rate - countable"): "C8",
+    ("before", "individual_rate - countable"): "C9",
+    ("federal", "individual_rate - countable"): "F1",
+    ("excess", "countable - individual_rate"): "F2",
+    ("total", "federal + california_aged_supplement"): "F1",
+    ("total", "california_aged_supplement - excess"): "F2",
+    ("working", "max(individual_rate - countable, 0)"): "F23",
+    ("after", "individual_rate"): "C9 F23",
+    (
+        "facility_benefit",
+        "max(facility_rate - (400 - general_exclusion), 0)",
+    ): "A14",
+    ("facility_benefit", "facility_rate"): "B19 B20",
+    ("facility_benefit", "max(facility_rate - joint, 0)"): "B37",
+    ("reduction", "individual_rate / 3"): "A6 B19 B21 B31b B32b",
+    ("reduction", "couple_rate / 3"): "B15",
+    ("home_benefit", "individual_rate - (200 - general_exclusion)"): "A14",
+    ("home_benefit", "individual_rate - reduction"): "B19",
+    ("home_benefit", "individual_rate - joint"): "B20",
+    ("home_benefit", "individual_rate"): "B37",
+    ("spouse_benefit", "min(couple_rate - countable, individual_rate)"): "D9",
+    ("spouse_benefit", "max(couple_rate - countable, 0)"): "D10",
+    ("countable", "200 - general_exclusion + reduction"): "A6",
+    ("countable", "120 - general_exclusion + reduction"): "B15 B21",
+    ("couple_benefit", "couple_rate - countable"): (
+        "A4 A7 A9 A11 A13 B12 B13 B15 B16 B17 C7 E26"
+    ),
+    ("couple_benefit", "facility_couple_rate - countable"): "B18",
+    ("earned", "(500 - earned_exclusion) / 2"): "A10",
+    ("earned", "max(40 - earned_exclusion, 0) / 2"): "B5",
+    ("countable", "600 - general_exclusion"): "B5",
+    ("unearned", "max(net_rent, 0)"): "C2",
+    ("unearned", "252 - allocation - general_exclusion"): "D2",
+    ("unearned", "365 - allocation - general_exclusion"): "D5",
+    ("unearned", "max(350 - 2 * allocation, 0)"): "D8",
+    ("left", "252 - allocation"): "D1",
+    ("left", "405 - allocation"): "D4",
+    ("left", "542 - general_exclusion - individual_rate"): "D6",
+    ("left", "924 - allocation - general_exclusion - individual_rate"): "D7",
+    ("left", "1525 - (2 * allocation - 350)"): "D8",
+    ("too_little", "left <= allocation"): "D1",
+    ("unearned", "100 - general_exclusion"): "D3 D4",
+    ("earned", "(401 - earned_exclusion) / 2"): "D2",
+    ("earned", "(201 - earned_exclusion) / 2"): "D3",
+    ("earned", "(left - earned_exclusion) / 2"): "D4",
+    ("earned", "(1165 - earned_exclusion) / 2"): "D5",
+    ("earned", "(left - general_exclusion - earned_exclusion) / 2"): "D8",
+    ("deemed", "unearned + earned - couple_rate"): "D5 D8",
+    ("deemed", "left / 2"): "D6 D7",
+    ("deemed", "countable - couple_rate"): "D10",
+    ("deemed", "1500 - 1500"): "E7a",
+    ("deemed", "1919.50 - individual_rate - individual_rate / 2"): "F11",
+    ("countable", "(1000 - general_exclusion - earned_exclusion) / 2"): "C2",
+    ("countable", "deemed - general_exclusion"): "D5 D6 D7 D8 F11",
+    ("child_countable", "max(deemed - general_exclusion, 0)"): "D10",
+    ("benefit", "individual_rate - countable"): (
+        "A1 A2a A2b A3 A5 A6 A8a A8b A15 B2 B3 B4 B6 B7 B8 B9a B9b B21 B22 "
+        "B23 B24 B25 B30 B33 B39 B40 B41 C1 C2 C6 D5 D6 D7 D8 E17 F8 F11"
+    ),
+    ("benefit", "couple_benefit / 2"): (
+        "A4 A7 A9 A11 A13 B12 B13 B15 B16 B17 B18 C7 E26"
+    ),
+    ("benefit", "individual_rate - countable - earned"): "A10 B5",
+    ("benefit", "max(facility_rate - countable, 0)"): "A12",
+    ("benefit", "individual_rate"): (
+        "B1 B10a B27 B28a B28c B31a B32a B34b B35 B36 B42 B43 B44b C5b D1 "
+        "D18 E2 E19 F33"
+    ),
+    ("benefit", "0"): (
+        "B10b B14b B28b B34a B38 C5a C10 C11 C12 C13 E1 E18 F13 F16 F17 F32"
+    ),
+    ("benefit", "couple_rate / 2"): "B11 B14a",
+    ("benefit", "facility_rate - countable"): "B26",
+    ("benefit", "individual_rate - reduction"): "B31b B32b",
+    ("benefit", "facility_rate"): "B44a",
+    ("benefit", "individual_rate - 300"): "C3",
+    ("benefit", "max(unrounded, minimum_payment)"): "C8",
+    ("benefit", "min(couple_rate - unearned - earned, individual_rate)"): "D2",
+    (
+        "benefit",
+        "min(couple_rate - unearned - earned, individual_rate - unearned)",
+    ): "D3 D4",
+    ("benefit", "individual_rate - deemed"): "E7a",
+    ("benefit", "min(couple_rate - countable, individual_rate)"): "E7b",
+    ("benefit", "individual_rate - aid"): "F31",
+    ("child_benefit", "individual_rate"): "D9",
+    ("child_benefit", "individual_rate - child_countable"): "D10",
 }
 # How each blind reader's answer differed, and what settled it.
 READINGS = {
@@ -3912,11 +4219,9 @@ def texts_in(answers):
         row["key"]: {
             "clauses": row["clauses"],
             "steps": {(step["name"], step["says"]) for step in row["steps"]},
-            "comparisons": {
-                step["expression"]
-                for step in row["steps"]
-                if isinstance(step["value"], bool)
-            },
+            "expressions": [
+                (step["name"], step["expression"]) for step in row["steps"]
+            ],
             "readings": {
                 reading: {
                     name: words
@@ -3938,15 +4243,17 @@ def texts_expected():
         key: {
             "clauses": law,
             "steps": set(),
-            "comparisons": set(),
+            "expressions": [],
             "readings": {},
         }
         for key, law in (clauses | {"F11": SPONSOR_LAW["clauses"]}).items()
     }
-    for part, table in (("steps", STEP_WORDS), ("comparisons", COMPARISONS)):
-        for said, keys in table.items():
-            for key in keys.split():
-                expected[key][part].add(said)
+    for said, keys in STEP_WORDS.items():
+        for key in keys.split():
+            expected[key]["steps"].add(said)
+    for said, keys in EXPRESSIONS.items():
+        for key in keys.split():
+            expected[key]["expressions"].append(said)
     for reading, rows in READINGS.items():
         for key, words in (rows | {"F11": SPONSOR_LAW[reading]}).items():
             expected[key]["readings"][reading] = words
@@ -4000,6 +4307,60 @@ def test_a_change_to_the_law_a_step_or_a_reading_is_noticed(
     assert text.count(old) == 1
     row[place] = json.loads(text.replace(old, new))
     assert rows_saying_otherwise(answers) == {key}
+
+
+# Which step answers each question, in the rows that need more than one. The
+# loader would accept the answers of two people, or of two periods, exchanged.
+ANSWERED_BY = {
+    "A14": {
+        "p1 every month": "facility_benefit",
+        "p2 every month": "home_benefit",
+    },
+    "B19": {
+        "p1 every month": "facility_benefit",
+        "p2 every month": "home_benefit",
+    },
+    "B20": {
+        "p1 every month": "facility_benefit",
+        "p2 every month": "home_benefit",
+    },
+    "B29": {"p1 every month": "p1_benefit", "p2 every month": "p2_benefit"},
+    "B37": {
+        "p1 every month": "facility_benefit",
+        "p2 every month": "home_benefit",
+    },
+    "C9": {
+        "p1 January to August": "before",
+        "p1 October to December": "after",
+    },
+    "D9": {
+        "p1 every month": "spouse_benefit",
+        "p3 every month": "child_benefit",
+    },
+    "D10": {
+        "p1 every month": "spouse_benefit",
+        "p3 every month": "child_benefit",
+    },
+    "D22": {
+        "p1 June to August": "summer",
+        "p1 September": "september",
+        "p1 October": "october",
+    },
+    "F23": {"p1 January to June": "working", "p1 July to December": "after"},
+}
+
+
+def test_each_answer_goes_to_its_own_person_and_months():
+    steps = {
+        key: {
+            f"{item['person']} {item['months']}": item["step"]
+            for item in row["answers"]
+        }
+        for key, row in ROW.items()
+    }
+    assert {
+        key: said for key, said in steps.items() if len(set(said.values())) > 1
+    } == ANSWERED_BY
 
 
 def test_each_note_on_a_noncitizen_names_the_exceptions_ruled_out():
