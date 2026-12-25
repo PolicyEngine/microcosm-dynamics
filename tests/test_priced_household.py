@@ -303,3 +303,33 @@ def test_wrong_inputs_stop(change):
     }
     with pytest.raises(PricedHouseholdError):
         PricedHousehold(**given)
+
+
+def test_the_reason_doesnt_depend_on_the_order_of_people():
+    """The rules name the first refusal that they meet."""
+    kit = replace(
+        _child("Kit"),
+        conditions=(g.BeneficiaryCondition.ENTITLED_ON_ANOTHER_RECORD,),
+    )
+    lou = replace(
+        _child("Lou"),
+        conditions=(g.BeneficiaryCondition.RATE_PROTECTED_BY_FINALITY,),
+    )
+    reasons = set()
+    for members in permutations((kit, lou, _child("Mia"))):
+        priced = _price({"al": _retired("Al", 1800, 3200, *members)})
+        assert not priced.outcome.supported
+        reasons.add(priced.outcome.unsupported.reason)
+    assert len(reasons) == 1
+
+
+def test_the_order_of_records_and_people_is_that_of_their_names():
+    records = {
+        "bo": _retired("Bo", 1000, 1800, _child("Zoe"), _child("Eve")),
+        "al": _retired("Al", 2000, 3500, _child("Kit")),
+    }
+    priced = _price(records)
+    assert list(priced.records) == ["al", "bo"]
+    people = [row.beneficiary_id for row in priced.records["bo"].beneficiaries]
+    assert people == ["Eve", "Zoe"]
+    assert _paid(priced) == _paid(_price(dict(reversed(records.items()))))
