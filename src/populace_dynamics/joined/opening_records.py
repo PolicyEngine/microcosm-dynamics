@@ -24,7 +24,7 @@ What isn't known is settled by five rules, each with a name that
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Set
 from dataclasses import dataclass
 from datetime import date
 from fractions import Fraction
@@ -48,6 +48,7 @@ from populace_dynamics.joined.run_calendar import (
 from populace_dynamics.joined.yearly_table import (
     ROSTER,
     TABLES,
+    _check_columns,
     check_rows,
     check_year,
     empty_rows,
@@ -121,23 +122,41 @@ _REASONS = (
 _FAULTS = (
     "CLAIM_MONTH_MISSING",
     "AWARD_MISSING",
+    "AWARD_BEFORE_BIRTH",
     "FULL_BENEFIT_MISSING",
     "NOT_62_THROUGHOUT",
     "FACTOR_DISAGREES",
     "AMOUNT_DISAGREES",
 )
 _GROUPS = ("core", "disability", "claims")
-_READ = (
-    "person_id",
-    "worker_type",
-    "full_benefit",
-    "claim_factor",
-    "monthly_retirement",
-    "monthly_disability",
-    "di_conversion_year",
-)
+#: What is read of the first table, in the types of the projection.
+_READ = {
+    "person_id": "int64",
+    "worker_type": "text",
+    "full_benefit": "float64",
+    "claim_factor": "float64",
+    "monthly_retirement": "float64",
+    "monthly_disability": "float64",
+    "di_conversion_year": "Int64",
+}
+_CUT = "cut_by_earnings_test"
 #: What the first table and the roster both say, as far as the table has it.
-_IN_BOTH = ("year", "birth_year", "weight", "di_conversion_year")
+_IN_BOTH = {
+    "year": "int64",
+    "birth_year": "int64",
+    "weight": "float64",
+    "di_conversion_year": "Int64",
+}
+#: What the payment rules read of a record.
+_OF_A_RECORD = (
+    "kind",
+    "eligibility_year",
+    "eligibility_dimes",
+    "aime",
+    "reduction_months",
+    "credit_months",
+    "first_disability_month",
+)
 
 
 @dataclass(frozen=True)
@@ -159,8 +178,16 @@ class OpeningRecords:
 def raised(amount: object, percents: Iterable[object]) -> Fraction:
     """The amount after these increases, cut to the dime after each one.
 
-    42 U.S.C. 415(i)(2)(A)(ii).
+    42 U.S.C. 415(i)(2)(A)(ii). A set or a mapping has no order in which the
+    increases could follow each other, so it's refused.
     """
+    if isinstance(percents, (str, Set, Mapping)) or not isinstance(
+        percents, Iterable
+    ):
+        raise JoinedRunError(
+            "NOT_IN_ORDER",
+            f"the increases must be a list, not a {type(percents).__name__}",
+        )
     return increase_by_colas(
         exact_number(amount, "amount"), [percent(each) for each in percents]
     )
@@ -175,6 +202,16 @@ def _between(
     return list(december_percents(increases, first, last).values())
 
 
+def _eligible_by_2024(eligibility_year: object) -> int:
+    year = plain_int(eligibility_year, "eligibility year")
+    if year > _START:
+        raise JoinedRunError(
+            "ELIGIBLE_AFTER_THE_FILE",
+            f"nobody first eligible in {year} is paid in {_START}",
+        )
+    return year
+
+
 def eligibility_amount(
     full_benefit: object, eligibility_year: int, increases: Mapping
 ) -> Fraction:
@@ -183,19 +220,15 @@ def eligibility_amount(
     It is the largest whole-dime amount that these increases don't raise
     above ``full_benefit``. By law a full benefit is in whole dimes, 42 U.S.C.
     415(a)(2)(C) and (i)(2)(A)(ii), so one within ``_AMOUNT_TOLERANCE`` of a
-    whole dime counts as that dime; any other stands as it is. Cut to the dime, d x (1 + p) is at most t dimes
-    if d x (1 + p) is below t + 1. So the largest d can be worked out for one
-    increase after the other, from the last to the first.
+    whole dime counts as that dime; any other stands as it is. Cut to the
+    dime, d x (1 + p) is at most t dimes if d x (1 + p) is below t + 1. So the
+    largest d can be worked out for one increase after the other, from the
+    last to the first.
     """
     full = exact_number(full_benefit, "full benefit")
     if full < 0:
         raise JoinedRunError("AMOUNT_BELOW_ZERO", "a full benefit is below 0")
-    year = plain_int(eligibility_year, "eligibility year")
-    if year > _START:
-        raise JoinedRunError(
-            "ELIGIBLE_AFTER_THE_FILE",
-            f"nobody first eligible in {year} is paid in {_START}",
-        )
+    year = _eligible_by_2024(eligibility_year)
     dimes = round(10 * full)
     if abs(full - Fraction(dimes, 10)) > _AMOUNT_TOLERANCE:
         dimes = math.floor(10 * full)
@@ -276,22 +309,43 @@ def most_below(
     ``year``, in whole dollars. The file's amount is raised by the increases
     from December 2024 on without rounding. The way back loses less than a
     dime, so that amount is below the one of a dime more. A float factor
-    counts by its shortest decimal; a ``Fraction`` such as 11/15 is exact.
+    counts by its shortest decimal; a ``Fraction`` such as 11/15 is exact. A
+    factor that isn't the one of the record's months is refused.
     """
+    lacking = (
+        [name for name in _OF_A_RECORD if name not in record]
+        if isinstance(record, (Mapping, pd.Series))
+        else ["everything"]
+    )
+    if lacking:
+        raise JoinedRunError(
+            "WRONG_COLUMNS", f"the record lacks {', '.join(lacking)}"
+        )
+    kind = record["kind"]
+    if not isinstance(kind, str) or kind not in ("retirement", "disability"):
+        raise JoinedRunError(
+            "BAD_WORD", "a record's kind must be retirement or disability"
+        )
     year = plain_int(year, "year")
     if year < _START:
         raise JoinedRunError(
             "WRONG_YEAR", f"{year} is before the file's year, {_START}"
         )
-    first = plain_int(record["eligibility_year"], "eligibility year")
+    first = _eligible_by_2024(record["eligibility_year"])
+    early = plain_int(record["reduction_months"], "reduction months")
+    late = plain_int(record["credit_months"], "credit months")
+    factor = exact_number(claim_factor, "claim factor")
+    if abs(factor - _factor(early, late, first, law)) > _FACTOR_TOLERANCE:
+        raise JoinedRunError(
+            "FACTOR_DISAGREES", "the claim factor isn't that of the months"
+        )
     dimes = plain_int(record["eligibility_dimes"], "dimes")
     limit = raised(
         Fraction(dimes + 1, 10), _between(increases, first, _START - 1)
     )
     for each in _between(increases, _START, year - 1):
         limit *= 1 + each / 100
-    limit *= exact_number(claim_factor, "claim factor")
-    return limit - _rules_pay(record, year, law, increases)
+    return limit * factor - _rules_pay(record, year, law, increases)
 
 
 # The records
@@ -310,14 +364,15 @@ def _checked_people(
     first_table: pd.DataFrame, roster: pd.DataFrame, awards: pd.DataFrame
 ) -> pd.DataFrame:
     """One row for each person with what both tables and the awards say."""
-    lacking = [name for name in _READ if name not in first_table.columns]
-    if lacking:
-        raise JoinedRunError(
-            "WRONG_COLUMNS", f"the first table lacks {', '.join(lacking)}"
-        )
+    for table in (first_table, roster):
+        _check_columns(table, {}, only=False)
+    there = {n: k for n, k in _IN_BOTH.items() if n in first_table.columns}
+    _check_columns(first_table, _READ | there, only=False)
+    first_table = first_table.reset_index(drop=True)
     wanted = {name for group in _GROUPS for name in ROSTER[group]}
     # check_year names the columns that aren't there.
     roster = roster[[name for name in roster.columns if name in wanted]]
+    roster = roster.reset_index(drop=True)
     check_year(roster, _START, groups=_GROUPS)
     check_rows("awards", awards)
     ids = first_table["person_id"]
@@ -332,11 +387,12 @@ def _checked_people(
         }
     )
     _check_same(first_table, roster)
-    cut = "cut_by_earnings_test"
-    if cut in first_table.columns:
-        _refuse({"EARNINGS_TEST_UNKNOWN": first_table[cut].isna()})
+    if _CUT in first_table.columns:
+        if str(first_table[_CUT].dtype) not in ("bool", "boolean"):
+            raise JoinedRunError("WRONG_COLUMNS", f"of another type: {_CUT}")
+        _refuse({"EARNINGS_TEST_UNKNOWN": first_table[_CUT].isna()})
     else:
-        first_table = first_table.assign(**{cut: False})
+        first_table = first_table.assign(**{_CUT: False})
     known = roster[
         [
             "person_id",
@@ -349,7 +405,8 @@ def _checked_people(
             "claim_age_months",
         ]
     ]
-    people = first_table[[*_READ, cut]].merge(known, on="person_id")
+    people = first_table[[*_READ, _CUT]].merge(known, on="person_id")
+    awards = awards.reset_index(drop=True)
     people = people.merge(awards, on="person_id", how="left")
     return people.sort_values("person_id", ignore_index=True)
 
@@ -399,7 +456,10 @@ def _check_kinds(people: pd.DataFrame) -> None:
         ],
         False,
     )
-    _refuse({"WORKER_TYPE_DISAGREES": ~fits.astype(bool)})
+    # A conversion after the file's year can't be known in it.
+    converted = people["di_conversion_year"]
+    ahead = (converted > _START).fillna(False).to_numpy(dtype=bool)
+    _refuse({"WORKER_TYPE_DISAGREES": ~fits.astype(bool) | ahead})
 
 
 @dataclass(frozen=True)
@@ -437,6 +497,8 @@ def _claim_of(person, law: SSAParameters) -> _Claim:
         if pd.isna(person.award_month):
             return _Claim(kind, at_62, _FILE_MONTH, fault="AWARD_MISSING")
         award = int(person.award_month)
+        if award < month_index(born.year, born.month):
+            return _Claim(kind, at_62, _FILE_MONTH, fault="AWARD_BEFORE_BIRTH")
         first = min(award, _FILE_MONTH)
         # 42 U.S.C. 415(a)(3)(B): the year of 62 or of the disability's
         # beginning, whichever is earlier.
@@ -468,18 +530,16 @@ def _claim_of(person, law: SSAParameters) -> _Claim:
     )
 
 
-def _factor(claim: _Claim, law: SSAParameters) -> Fraction:
+def _factor(
+    early: int, late: int, eligibility_year: int, law: SSAParameters
+) -> Fraction:
     """The share of the full benefit that these months give."""
     yearly = 0
-    if claim.late:
+    if late:
         yearly = exact_number(
-            law.delayed_credit_annual_rate(claim.eligibility_year - 62)
+            law.delayed_credit_annual_rate(eligibility_year - 62)
         )
-    return (
-        1
-        - worker_reduction_fraction(claim.early, law)
-        + claim.late * yearly / 12
-    )
+    return 1 - worker_reduction_fraction(early, law) + late * yearly / 12
 
 
 def _amount_fault(person, claim: _Claim, law: SSAParameters) -> str | None:
@@ -488,7 +548,8 @@ def _amount_fault(person, claim: _Claim, law: SSAParameters) -> str | None:
         return "FULL_BENEFIT_MISSING"
     factor = person.claim_factor
     # Written so that a missing number is a fault too.
-    if not abs(factor - float(_factor(claim, law))) <= _FACTOR_TOLERANCE:
+    right = _factor(claim.early, claim.late, claim.eligibility_year, law)
+    if not abs(factor - float(right)) <= _FACTOR_TOLERANCE:
         return "FACTOR_DISAGREES"
     own = person.monthly_retirement + person.monthly_disability
     if not abs(person.full_benefit * factor - own) <= _AMOUNT_TOLERANCE:

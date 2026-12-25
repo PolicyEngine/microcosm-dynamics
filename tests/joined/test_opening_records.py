@@ -639,6 +639,114 @@ def test_two_tables_that_say_different_things_of_the_same_people():
         assert caught.value.detail == detail
 
 
+def stopped(code, function, *arguments, **named):
+    with pytest.raises(JoinedRunError) as caught:
+        function(*arguments, **named)
+    assert caught.value.code == code, str(caught.value)
+    return caught.value.detail
+
+
+def test_a_first_table_of_other_types():
+    # A table that isn't one, an id of 1.0, a factor as text, a missing
+    # amount as None, a year as text, a column that stands there twice.
+    first, roster, awards = tables([EARLY, LATE])
+    ask = {"law": LAW, "increases": TWO}
+    text = first["claim_factor"].astype("str")
+    unknown = first["monthly_disability"].astype("object").mask([True, False])
+    for wrong, named in (
+        (None, "table"),
+        ([], "table"),
+        (first.astype({"person_id": "float64"}), "person_id"),
+        (first.astype({"person_id": "object"}), "person_id"),
+        (first.assign(claim_factor=text), "claim_factor"),
+        (first.assign(monthly_disability=unknown), "monthly_disability"),
+        (first.astype({"full_benefit": "float32"}), "full_benefit"),
+        (first.assign(year="2024"), "year"),
+        (first.assign(weight=100), "weight"),
+        (pd.concat([first, first[["claim_factor"]]], axis=1), "claim_factor"),
+        # Text, and numbers, aren't an answer to a question of yes or no.
+        (first.assign(cut_by_earnings_test="False"), "cut_by_earnings_test"),
+        (first.assign(cut_by_earnings_test=0.0), "cut_by_earnings_test"),
+    ):
+        found = stopped(
+            "WRONG_COLUMNS", opening_records, wrong, roster, awards, **ask
+        )
+        assert named in found
+    for wrong in (None, []):
+        for given in ((first, wrong, awards), (first, roster, wrong)):
+            stopped("WRONG_COLUMNS", opening_records, *given, **ask)
+
+
+def test_labels_of_rows_do_not_matter_and_nothing_is_changed():
+    given = tables([EARLY, LATE, disabled(MAY_1980, (2022, 9), 1667.0)])
+    ask = {"law": LAW, "increases": TWO}
+    found = opening_records(*given, **ask)
+    first, roster, awards = given
+    odd = (
+        first.set_index("person_id", drop=False),
+        roster.set_axis([0, 0, 0]),
+        awards.set_index("person_id", drop=False),
+    )
+    copies = [table.copy() for table in odd]
+    again = opening_records(*odd, **ask)
+    for name in ("records", "file_amounts", "counts"):
+        pd.testing.assert_frame_equal(
+            getattr(found, name), getattr(again, name)
+        )
+    for now, then in zip(odd, copies, strict=True):
+        pd.testing.assert_frame_equal(now, then)
+
+
+def test_an_award_before_the_birth():
+    # 2022 is a year, not a month; it would pass for an award of year 168.
+    for month in (2022, 0, month_index(1980, 4)):
+        who = disabled(MAY_1980, None, 1667.0) | {"award": month}
+        found = refused("AWARD_BEFORE_BIRTH", LATE, who)
+        assert found == "AWARD_BEFORE_BIRTH: 1 people"
+    who = disabled(MAY_1980, (1980, 5), 1667.0)
+    assert only(opened(who).file_amounts)["reason"] == (
+        "disabled_before_july_1980"
+    )
+
+
+def test_a_conversion_after_2024_hasnt_happened():
+    who = converted((1958, 8, 2), (2015, 3), 1500.0, year=2025)
+    found = refused("WORKER_TYPE_DISAGREES", who)
+    assert found == "WORKER_TYPE_DISAGREES: 1 people"
+
+
+def test_increases_come_in_an_order():
+    for good in ((3, 2), [3, 2], iter([3, 2]), {2023: 3, 2024: 2}.values()):
+        # 13.20 x 1.03 = 13.596 and 13.50 x 1.02 = 13.77; the other way
+        # round it's 13.80.
+        assert raised(Fraction("13.2"), good) == Fraction("13.7")
+    for wrong in (None, 2, "22", {3, 2}, {3: 2020, 2: 2021}):
+        stopped("NOT_IN_ORDER", raised, 1000, wrong)
+
+
+def test_a_record_that_most_below_cant_take():
+    record = only(opened(EARLY).records)
+    ask = {"law": LAW, "increases": TWO}
+    cells = record.to_dict()
+    assert most_below(cells, 0.8, 2024, **ask) == Fraction("0.08")
+    for factor in (0, -1, 1.0, 0.5, 0.8 + 2e-9):
+        stopped("FACTOR_DISAGREES", most_below, record, factor, 2024, **ask)
+    both = cells | {"credit_months": 5}
+    stopped("FACTOR_DISAGREES", most_below, both, 0.8, 2024, **ask)
+    whole = cells | {"reduction_months": 0}
+    assert most_below(whole, 1, 2024, **ask) == Fraction("0.1")
+    for kind in ("widow", "survivor", None, pd.NA):
+        wrong = cells | {"kind": kind}
+        stopped("BAD_WORD", most_below, wrong, 0.8, 2024, **ask)
+    late = cells | {"eligibility_year": 2025}
+    stopped("ELIGIBLE_AFTER_THE_FILE", most_below, late, 0.8, 2024, **ask)
+    for name in ("kind", "aime", "eligibility_dimes", "reduction_months"):
+        lacking = record.drop(name)
+        found = stopped("WRONG_COLUMNS", most_below, lacking, 0.8, 2024, **ask)
+        assert name in found
+    stopped("WRONG_COLUMNS", most_below, None, 0.8, 2024, **ask)
+
+
 def test_amounts_and_years_that_cant_be():
     for code, function, arguments in (
         ("AMOUNT_BELOW_ZERO", eligibility_amount, (-0.1, 2020, TWO)),
