@@ -226,8 +226,8 @@ def rises(**percents):
 
 
 class Priced:
-    def __init__(self, years):
-        self.years = tuple(years)
+    def __init__(self, years, last=(2034, 12)):
+        self.years, self.last = tuple(years), month(last)
         for name in ("amounts", "record_months", "rules_used"):
             tables = [getattr(year, name) for year in self.years]
             setattr(self, name, pd.concat(tables, ignore_index=True))
@@ -251,7 +251,7 @@ class Priced:
         Without the rights that pay nothing.
         """
         out = []
-        for now in range(self.first, self.last + 1):
+        for now in range(START, self.last + 1):
             due = self.found.get((person, now), {})
             due = {key: cell for key, cell in due.items() if cell != 0}
             if out and out[-1][2] == due:
@@ -264,14 +264,6 @@ class Priced:
             for a, b, due in out
             if due
         ]
-
-    @property
-    def first(self):
-        return START
-
-    @property
-    def last(self):
-        return max(self.record_months["benefit_month"].max(), START)
 
     def touched(self, rule):
         rows = self.rules_used[self.rules_used["rule"] == rule]
@@ -293,7 +285,8 @@ def pay(book, new=None, start=None, last=(2045, 12), **more):
             increases=more.get("increases", rises()),
             months_paid_after_recovery=more.get("after", 2),
             last=month(last),
-        )
+        ),
+        last,
     )
 
 
@@ -733,6 +726,344 @@ def test_two_marriages_to_the_same_man_are_joined():
     book = book_of(people, links)
     paid = pay(book, Full(book, full={1: 1_600}), last=(2026, 1))
     assert paid.spans(2) == []
+
+
+# Each other reason -----------------------------------------------------------
+
+
+def first_refusal(paid):
+    """Each reason with its first month, and whom it refuses then."""
+    found = {}
+    rows = paid.amounts[paid.amounts["reason"].notna()]
+    for row in rows.itertuples():
+        now, people = found.setdefault(row.reason, (row.benefit_month, set()))
+        if now == row.benefit_month:
+            people.add(row.person_id)
+    return {
+        reason: ((now // 12, now % 12 + 1), people)
+        for reason, (now, people) in found.items()
+    }
+
+
+def refused_to_the_end(paid, one, since):
+    """Nothing is known about this person from this month on."""
+    rows = paid.amounts[
+        (paid.amounts["person_id"] == one)
+        & (paid.amounts["benefit_month"] >= month(since))
+    ]
+    return len(rows) > 0 and rows["reason"].notna().all()
+
+
+def test_a_disabled_mother_whose_husband_dies():
+    people = {
+        1: who((1985, 3), dies=(2027, 6)),
+        2: who((2000, 5)),
+        3: who((2022, 8), 2, 1),
+    }
+    links = [(1, 2, (2020, 6), (2027, 6), "death")]
+    book = book_of(people, links, [(2, (2026, 4), None)])
+    ask = Full(book, full={1: 2_000, 2: 700})
+    paid = pay(book, ask, last=(2041, 1))
+    assert first_refusal(paid) == {
+        "disabled_on_another_record": ((2027, 6), {2, 3})
+    }
+    assert paid.spans(2)[0] == ("2026-04", "2027-05", {2: 700})
+    # After the child is 18 there's still nobody who knows her amount.
+    assert refused_to_the_end(paid, 2, (2027, 6))
+    # Her own 1,600 is above 75 percent of his 2,000. Then only the child's
+    # two records are refused, by the payment rules and until it's 18.
+    ask = Full(book, full={1: 2_000, 2: 1_600})
+    paid = pay(book, ask, last=(2041, 1))
+    assert first_refusal(paid) == {
+        "combined_family_maximum": ((2027, 6), {2, 3})
+    }
+    assert paid.of(2, (2040, 8)) == {2: 1_600}
+
+
+@pytest.mark.parametrize("father", [None, 1])
+def test_a_stepchild(father):
+    people = {
+        1: who((1963, 3), plan=744),
+        2: who((1975, 1)),
+        3: who((2015, 1), 2, father),
+    }
+    book = book_of(people, [(1, 2, (2020, 1))])
+    paid = pay(book, Full(book, full={1: 2_000}), last=(2034, 1))
+    if father:
+        assert first_refusal(paid) == {}
+        return
+    assert first_refusal(paid) == {"stepchild": ((2025, 3), {1, 3})}
+    # He stays refused once the child is 18, and the child is gone.
+    assert refused_to_the_end(paid, 1, (2025, 3))
+    assert paid.of(3, (2032, 12)) == {1: "stepchild"}
+    assert paid.of(3, (2033, 1)) == {}
+
+
+@pytest.mark.parametrize(
+    ("wedding", "refused"), [((2026, 1), True), ((2025, 12), False)]
+)
+def test_a_death_soon_after_the_wedding(wedding, refused):
+    people = {1: who((1963, 3), dies=(2026, 9)), 2: who((1965, 1))}
+    book = book_of(people, [(1, 2, wedding, (2026, 9), "death")])
+    paid = pay(book, Full(book, full={1: 2_000}), last=(2028, 1))
+    found = {"married_briefly": ((2026, 9), {2})} if refused else {}
+    assert first_refusal(paid) == found
+
+
+def test_a_claim_soon_after_the_wedding():
+    people = {1: who((1960, 1), plan=784), 2: who((1963, 1), plan=755)}
+    book = book_of(people, [(1, 2, (2025, 1))])
+    paid = pay(book, Full(book, full={1: 2_000}), last=(2028, 1))
+    assert first_refusal(paid) == {"married_briefly": ((2025, 12), {1, 2})}
+    assert refused_to_the_end(paid, 1, (2025, 12))
+
+
+class WithIfClaimed(Full):
+    def if_claimed(self, person_id, month):
+        return Full.new(self, person_id, "claim", month)
+
+
+@pytest.mark.parametrize(
+    ("kind", "hers", "refused"),
+    [
+        (WithIfClaimed, 700, True),
+        (WithIfClaimed, 1_000, False),
+        # Nobody says what his claim would give.
+        (Full, 1_000, True),
+    ],
+)
+def test_a_former_wife_of_a_worker_who_has_not_claimed(kind, hers, refused):
+    people = {1: who((1962, 3), plan=804), 2: who((1963, 3), plan=744)}
+    book = book_of(people, [(1, 2, (1995, 1), (2010, 1), "divorce")])
+    ask = kind(book, full={1: 2_000, 2: hers})
+    paid = pay(book, ask, last=(2030, 1))
+    reason = "divorced_worker_unpaid"
+    if not refused:
+        assert first_refusal(paid) == {}
+        return
+    assert first_refusal(paid) == {reason: ((2025, 3), {2})}
+    assert paid.of(2, (2025, 3)) == {1: reason, 2: reason}
+    # His own claim comes in March 2029, on a refused record.
+    assert paid.spans(1) == [("2029-03", "2030-01", {1: reason})]
+    months = paid.record_months[paid.record_months["worker_id"] == 1]
+    assert months["benefit_month"].min() == month((2025, 3))
+    assert set(months["reason"]) == {reason}
+
+
+def test_an_increase_that_would_change_the_record():
+    """Her own 1,006.90 pays 704.80, less than the second one's 704.90.
+
+    The increase of December makes both 718.90, and then his record gives
+    nothing more. The first one's 705.70 becomes 719.80 and would.
+    """
+    people = {
+        1: who((1963, 7), dies=(2025, 6)),
+        2: who((1963, 7), dies=(2025, 6)),
+        3: who((1963, 3), plan=744),
+    }
+    links = [
+        (1, 3, (1981, 1), (1991, 1), "divorce"),
+        (2, 3, (1992, 1), (2002, 1), "divorce"),
+    ]
+    book = book_of(people, links)
+    ask = Full(book, full={1: 705.7, 2: 704.9, 3: 1_006.9})
+    increases = rises(y2025=2)
+    paid = pay(book, ask, last=(2026, 2), increases=increases)
+    change = "former_spouse_record_would_change"
+    assert paid.of(3, (2025, 11)) == {3: 704.80, 2: 0}
+    assert first_refusal(paid) == {change: ((2025, 12), {3})}
+    assert paid.of(3, (2026, 2)) == {3: change, 2: change}
+
+
+def test_a_refused_december_leaves_open_what_is_protected():
+    people = {
+        1: who((1963, 3), plan=744),
+        2: who((1963, 3), plan=744),
+        3: who((1963, 3), plan=744),
+        4: who((2024, 6), 1, 2, dies=(2026, 12)),
+        5: who((2015, 6), 1),
+    }
+    links = [
+        (1, 2, (1990, 1), (2026, 3), "divorce"),
+        (3, 2, (2027, 1)),
+    ]
+    book = book_of(people, links)
+    ask = Full(book, full={1: 2_000})
+    paid = pay(book, ask, last=(2027, 6), increases=rises(y2026=2, y2025=2))
+    assert paid.of(1, (2026, 11)) == {1: 1_428}
+    assert paid.of(1, (2026, 12)) == {1: "divorced_spouse_care_history"}
+    unknown = "savings_clause_history_unknown"
+    for number in range(1, 7):
+        assert paid.of(1, (2027, number)) == {1: unknown}
+        assert paid.of(5, (2027, number)) == {1: unknown}
+
+
+def test_a_new_place_beside_an_own_file_amount():
+    people = {
+        1: who((1960, 1), plan=784),
+        2: who((1955, 1), plan="file"),
+        3: who((2015, 1), 1),
+    }
+    book = book_of(people, [(1, 2, (1980, 1))])
+    start = opening(amounts=[own_dollars(2, 500)])
+    paid = pay(book, Full(book, full={1: 2_000}), start, last=(2027, 1))
+    reason = "own_file_amount"
+    assert first_refusal(paid) == {reason: ((2025, 5), {1, 2, 3})}
+    assert paid.of(2, (2027, 1)) == {1: reason, "file": 500}
+    assert set(paid.amounts["record_kind"]) == {"retirement", "unknown"}
+
+
+def test_a_late_worker_whose_own_benefit_was_a_file_amount():
+    people = {
+        1: who((1950, 1), plan="file", dies=(2026, 3)),
+        2: who((1955, 1), plan="file"),
+    }
+    book = book_of(people, [(1, 2, (1980, 1), (2026, 3), "death")])
+    start = opening(
+        [record(2, 500, (2021, 5), eligible=2017)],
+        [own_dollars(1, 1_500, "retirement_before_62"), dependent(2, 200)],
+        closed=[(2, 1, "spouse")],
+    )
+    ask = Full(book, full={1: 2_000})
+    paid = pay(book, ask, start, last=(2027, 1))
+    assert paid.spans(1) == [("2024-12", "2026-02", {"file": 1_500})]
+    assert paid.spans(2) == [
+        ("2024-12", "2026-02", {2: 500, "file": 200}),
+        ("2026-03", "2027-01", {2: 500, 1: "late_worker_without_record"}),
+    ]
+    assert not [asked for asked in ask.asked if asked[1] == "death"]
+    his = paid.amounts[paid.amounts["person_id"] == 1]
+    assert set(his["record_kind"]) == {"retirement"}
+    assert set(his["worker_id"]) == {1} and set(his["role"]) == {"worker"}
+
+
+def test_a_late_partner_whom_nobody_knows():
+    people = {1: who((1966, 1)), 2: who((1960, 1)), 3: who((1966, 1))}
+    deaths = [(1, (2025, 3)), (2, (2025, 3)), (3, (2025, 3))]
+    book = book_of(people, [(2, 3, (2025, 9))], partner_deaths=deaths)
+    start = opening(amounts=[dependent(2, 300)])
+    # Number 2 marries at 65, and after that amount has ended.
+    paid = pay(book, None, start, last=(2026, 12))
+    unknown = {None: "late_partner_unknown"}
+    assert paid.spans(1) == [("2026-01", "2026-12", unknown)]
+    assert paid.spans(2) == [
+        ("2024-12", "2025-02", {"file": 300}),
+        ("2025-03", "2026-12", unknown),
+    ]
+    # Number 3 married at 59, and that ended the right.
+    assert paid.spans(3) == []
+
+
+def test_a_survivors_amount_beside_an_unknown_late_partner():
+    book = book_of({1: who((1950, 1))}, partner_deaths=[(1, (2025, 3))])
+    start = opening(amounts=[survivor(1, 900)])
+    paid = pay(book, None, start, last=(2025, 6))
+    unknown = "late_partner_unknown"
+    assert paid.of(1, (2025, 3)) == {None: unknown, "file": unknown}
+
+
+# Texts of new records --------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", ["not_insured", "never_claimed_by_70"])
+def test_two_texts_mean_that_nobody_is_on_the_record(text):
+    people = {1: who((1965, 1), dies=(2028, 1)), 2: who((1965, 1))}
+    book = book_of(people, [(1, 2, (1990, 1), (2028, 1), "death")])
+    paid = pay(book, Full(book, full={1: text}), last=(2030, 1))
+    assert len(paid.amounts) == len(paid.record_months) == 0
+
+
+def test_a_text_refuses_only_the_places_on_that_record():
+    people = {
+        1: who((1963, 1), dies=(2028, 1)),
+        2: who((1963, 1), plan=744),
+        3: who((2015, 1), 1, 2),
+    }
+    book = book_of(people, [(1, 2, (1990, 1), (2028, 1), "death")])
+    ask = Full(book, full={1: "pay_unknown", 2: 1_000})
+    paid = pay(book, ask, last=(2034, 1))
+    refused = {1: "pay_unknown"}
+    assert paid.spans(2) == [
+        ("2025-01", "2027-12", {2: 700}),
+        ("2028-01", "2034-01", {2: 700} | refused),
+    ]
+    assert paid.spans(3) == [
+        ("2025-01", "2027-12", {2: 250}),
+        ("2028-01", "2032-12", {2: 500} | refused),
+    ]
+    months = paid.record_months[paid.record_months["worker_id"] == 1]
+    assert months["people"].tolist()[-1] == 1
+    assert set(months["reason"]) == {"pay_unknown"}
+
+
+def test_an_own_amount_that_nobody_knows_comes_off_no_other():
+    people = {1: who((1963, 1), plan=744), 2: who((1963, 1), plan=744)}
+    book = book_of(people, [(1, 2, (1990, 1))])
+    ask = Full(book, full={1: 2_000, 2: "pay_unknown"})
+    paid = pay(book, ask, last=(2025, 6))
+    assert paid.of(2, (2025, 1)) == {1: "pay_unknown", 2: "pay_unknown"}
+    assert paid.of(1, (2025, 1)) == {1: "pay_unknown", 2: "pay_unknown"}
+
+
+def test_a_record_that_starts_later():
+    people = {1: who((1963, 1), plan=744), 2: who((1960, 1), plan=744)}
+    book = book_of(people, [(1, 2, (1990, 1))])
+    ask = Full(book, full={1: 1_000}, later={1: month((2025, 4))})
+    start = opening([record(2, 2_400, (2022, 1), eligible=2022, early=60)])
+    paid = pay(book, ask, start, last=(2025, 6))
+    # His own starts three months after the other: half of 2,400 less 35
+    # percent is 780, and then his 1,000 less 28.75 percent comes off.
+    assert paid.spans(1) == [
+        ("2025-01", "2025-03", {2: 780}),
+        ("2025-04", "2025-06", {1: 712.50, 2: 67.50}),
+    ]
+    assert ask.asked.count((1, "claim", month((2025, 1)))) == 1
+
+
+def test_a_currently_insured_worker_leaves_nothing_to_a_widow():
+    people = {
+        1: who((1970, 1), dies=(2025, 6)),
+        2: who((1964, 1)),
+        3: who((2012, 1), 1, 2),
+    }
+    book = book_of(people, [(1, 2, (1990, 1), (2025, 6), "death")])
+    ask = Full(book, full={1: 1_600}, insured="currently_only")
+    paid = pay(book, ask, last=(2031, 1))
+    assert paid.spans(2) == [("2025-06", "2027-12", {1: 1_200})]
+    assert set(paid.amounts["role"]) == {"mother_father", "child"}
+
+
+def test_january_can_raise_or_refuse_a_record():
+    book = book_of({1: who((1963, 1), plan=744)})
+    january = {
+        (1, 2025): {"eligibility_dimes": 11_000, "aime": 4_100},
+        (1, 2026): "pay_unknown",
+    }
+    ask = Full(book, full={1: 1_000}, january=january)
+    years = price_group(
+        [1],
+        Lives.of(book),
+        opening(),
+        ask,
+        law_name="today",
+        law=LAW,
+        increases=rises(),
+        months_paid_after_recovery=2,
+        last=month((2027, 6)),
+    )
+    paid = Priced(years, (2027, 6))
+    assert paid.spans(1) == [
+        ("2025-01", "2025-12", {1: 700}),
+        ("2026-01", "2026-12", {1: 770}),
+        ("2027-01", "2027-06", {1: "pay_unknown"}),
+    ]
+    assert [year.year for year in paid.years] == [2024, 2025, 2026, 2027]
+    assert len(paid.years[0].records) == 0
+    kept = paid.years[2].records.iloc[0]
+    assert (kept["eligibility_dimes"], kept["aime"]) == (11_000, 4_100)
+    # Everybody who lived in December is asked about, and nobody twice.
+    asked = [a for a in ask.asked if a[1] == "january"]
+    assert asked == [(1, "january", 2025), (1, "january", 2026)]
 
 
 # Against the older program ----------------------------------------------------
