@@ -1,0 +1,49 @@
+<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="cfr.xsl"?>
+<CFRGRANULE xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="CFRMergedXML.xsd">
+    <FDSYS>
+        <CFRTITLE>20</CFRTITLE>
+        <CFRTITLETEXT>Employees' Benefits</CFRTITLETEXT>
+        <VOL>2</VOL>
+        <DATE>2024-04-01</DATE>
+        <COVERONLY>false</COVERONLY>
+        <ORIGINALDATE>2024-04-01</ORIGINALDATE>
+        <ANCESTORS>
+            <PARENT HEADING="Title 20" SEQ="4">Employees' Benefits</PARENT>
+            <PARENT HEADING="CHAPTER III" SEQ="3">SOCIAL SECURITY ADMINISTRATION</PARENT>
+            <PARENT HEADING="PART 404" SEQ="2">FEDERAL OLD-AGE, SURVIVORS AND DISABILITY INSURANCE (1950- )</PARENT>
+            <PARENT HEADING="Subpart K" SEQ="1">Employment, Wages, Self-Employment, and Self-Employment Income</PARENT>
+            <PARENT HEADING="" SEQ="0">Work Excluded from Employment</PARENT>
+        </ANCESTORS>
+    </FDSYS>
+    <SECTION>
+        <SECTNO>§ 404.1022</SECTNO>
+        <SUBJECT>American Samoa, Guam, or the Commonwealth of the Northern Mariana Islands.</SUBJECT>
+        <P>
+            (a) 
+            <E T="03">Work in American Samoa, Guam, or the Commonwealth of the Northern Mariana Islands.</E>
+             Work in American Samoa, Guam, or the Commonwealth of the Northern Mariana Islands for a private employer is covered as employment the same as in the 50 States. Work done by a resident of the Republic of the Philippines working in Guam on a temporary basis as a nonimmigrant alien admitted to Guam under section 101(a)(15)(H)(ii) of the Immigration and Nationality Act is excluded from coverage regardless of the employer.
+        </P>
+        <P>
+            (b) 
+            <E T="03">Work for American Samoa or a political subdivision or wholly owned instrumentality of American Samoa.</E>
+             Work as an officer or employee (including a member of the legislature) of the government of American Samoa, its political subdivisions, or any wholly owned instrumentality of any one or more of these, is covered as employment (unless the work is covered by a retirement system established by a law of the United States). The officer or employee is not considered as an employee of the United States, an agency of the United States, or an instrumentality of the United States, for purposes of title II of the Act. We consider any pay for this work to have been paid by the government of American Samoa, or the political subdivision or the wholly owned instrumentality of American Samoa.
+        </P>
+        <P>
+            (c) 
+            <E T="03">Work for Guam, the Commonwealth of the Northern Mariana Islands (CNMI), or a political subdivision or wholly owned instrumentality of Guam or the CNMI.</E>
+             Work as an officer or employee (including a member of the legislature) of the government of the CNMI, its political subdivisions, or any wholly owned instrumentality of any one or more of these, is covered as employment beginning October 1, 2012. Work as an officer or employee (including a member of the legislature) of the government of Guam, its political subdivisions, or any wholly owned instrumentality of any one or more of these, is excluded from coverage as employment. However, the exclusion does not apply to employees classified as temporary or intermittent unless the work is—
+            <PRTPAGE P="288"/>
+        </P>
+        <P>(1) Covered by a retirement system established by a law of Guam or the CNMI;</P>
+        <P>(2) Done by an elected official;</P>
+        <P>(3) Done by a member of the legislature; or</P>
+        <P>(4) Done in a hospital or penal institution by a patient or inmate of the hospital or penal institution.</P>
+        <P>
+            (d) 
+            <E T="03">Medicare qualified government employment.</E>
+             If your work is not covered under Social Security, it may be covered as Medicare qualified government employment (see § 404.1018b(c) of this subpart).
+        </P>
+        <CITA>[45 FR 20075, Mar. 27, 1980, as amended at 57 FR 59914, Dec. 17, 1992; 69 FR 51556, Aug. 20, 2004; 79 FR 33684, June 12, 2014]</CITA>
+    </SECTION>
+</CFRGRANULE>
