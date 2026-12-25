@@ -11,8 +11,15 @@ wrong one fail.
 the 95 percent of the bounds and the tenth of the simulation error. The
 caller supplies every other number with the record behind it. We cannot see
 whether a run was aligned, whether a value and its reference share a unit,
-or whether a record says what the caller claims. Values are compared exactly,
-so design repeats that differ from the run by rounding alone count as spread.
+or whether a record says what the caller claims. A design repeat within a
+billionth of the run counts as equal to it, since rounding alone can do that.
+
+The bounds hold for all gated cells of a gate at once, over every ``family``;
+that column is only a label. An allowance is a size without a sign and widens
+both sides alike. A known error with a direction, such as a census undercount,
+isn't an allowance: whoever writes the record says whether the reference is
+corrected for it. ``pass_rates`` treats cells as independent. Cells that share
+people or draws aren't, so its shares are only as good as that assumption.
 
 Every table is a pandas frame with exactly the columns named here. A
 missing entry is None, NaN or pd.NA. Row order never matters.
@@ -47,6 +54,9 @@ from populace_dynamics.open_population.errors import OpenPopulationError
 ERROR_RATE = 0.05
 #: §5.3: the simulation error stays below a tenth of each tolerance.
 SIMULATION_DIVISOR = 10
+#: A repeat this close to the run, as a share of the run or of the reference,
+#: whichever is larger, differs from it by rounding alone.
+ROUNDING = 1e-9
 
 MEASURES = ("log_ratio", "difference")
 #: The parts of each tolerance that doesn't come from a survey (§5.3).
@@ -110,7 +120,7 @@ class RepeatMissing(OpenPopulationError):
 
 
 class RepeatsIdentical(OpenPopulationError):
-    """Refuse repeats that change no gated cell."""
+    """Refuse repeats that change no gated cell beyond rounding."""
 
     code = "REPEATS_IDENTICAL"
 
@@ -202,10 +212,12 @@ class SurveyRule:
 class GatePlan:
     """Hold what ``plan_gate`` fixed; each frame is handed out as a copy.
 
-    ``status`` is the weakest among the sources. ``table`` has the cells with
-    ``gated``, ``tolerance`` and the final ``reason``.
+    ``status`` is the weakest among the sources, those of ``cell_rules``
+    included. ``table`` has the cells with ``gated``, ``tolerance`` and the
+    final ``reason``.
     """
 
+    cell_rules: Mapping[str, ConventionSource]
     survey_rules: Mapping[str, SurveyRule]
     design: ReplicateDesign
     degrees: float
@@ -390,6 +402,7 @@ def _critical(gated: int, degrees: float) -> float:
 def plan_gate(
     cells: pd.DataFrame,
     *,
+    cell_rules: Mapping[str, ConventionSource],
     survey_rules: Mapping[str, SurveyRule],
     survey_spread: pd.DataFrame,
     allowances: pd.DataFrame,
@@ -402,15 +415,25 @@ def plan_gate(
 
     ``cells`` has ``cell``, ``family``, ``source_class``, ``measure``,
     ``eligible`` and ``reason``. It may have the reference columns, which stay
-    unread. ``survey_spread`` has ``cell``, ``level`` and ``variance``, from a
-    survey year already open; only ``log_ratio`` needs the level.
+    unread. ``cell_rules`` maps a name to the source of each rule by which the
+    cells and the start were made, such as dates, age at birth, cells and
+    attained age. We cannot see whether one is left out. ``survey_spread`` has
+    ``cell``, ``level`` and ``variance``, from a survey year already open;
+    only ``log_ratio`` needs the level.
     ``allowances`` has ``cell``, ``component``, ``amount`` and ``basis``, in
     logarithms or the reference's unit. ``degrees`` belongs to the design
     variance, with ``math.inf`` for the normal curve. ``source`` is the record
-    behind all arguments but the design and the rules, which name their own.
+    behind all arguments but the design and both kinds of rules, which name
+    their own.
     """
     table = _read_cells(cells, unread=_REFERENCE)[list(_PLANNED)]
     names = table["cell"]
+    if not isinstance(cell_rules, Mapping) or not cell_rules:
+        raise InvalidGateTable("cell_rules maps a name to a rule's source")
+    made_by = {
+        _text(name, "a cell rule's name"): _source(rule, "a cell rule")
+        for name, rule in cell_rules.items()
+    }
     if not isinstance(survey_rules, Mapping):
         raise InvalidGateTable("survey_rules maps a measure to its rule")
     rules = dict(survey_rules)
@@ -425,6 +448,7 @@ def plan_gate(
         [
             _source(source, "a plan"),
             design.source,
+            *made_by.values(),
             *(rule.source for rule in rules.values()),
         ]
     )
@@ -471,6 +495,7 @@ def plan_gate(
     if not gated.any():
         raise InvalidGateTable("no cell is gated")
     return GatePlan(
+        cell_rules=MappingProxyType(made_by),
         survey_rules=MappingProxyType(rules),
         design=design,
         degrees=float(degrees),
@@ -576,6 +601,15 @@ def _read_values(plan: GatePlan, values: object) -> dict[str, np.ndarray]:
     return drawn
 
 
+def _unmoved(
+    run: np.ndarray, repeats: np.ndarray, reference: np.ndarray
+) -> np.ndarray:
+    """Say where a repeat differs from the run by rounding at most."""
+    with np.errstate(all="ignore"):
+        room = ROUNDING * np.maximum(np.abs(run), np.abs(reference)[:, None])
+        return (np.abs(repeats - run) <= room) & np.isfinite(room)
+
+
 def _design_variances(
     run: np.ndarray, repeats: np.ndarray, design: ReplicateDesign
 ) -> np.ndarray:
@@ -639,8 +673,12 @@ def score_gate(
     ):
         if cell := first(gated & bad):
             raise InvalidGateTable(f"{cell} is gated and {what}")
-    for source in ("seed", "design"):
-        if (drawn[source] == drawn["run"])[gated].all():
+    unmoved = {
+        source: _unmoved(drawn["run"], drawn[source], reference)
+        for source in ("seed", "design")
+    }
+    for source, still in unmoved.items():
+        if still[gated].all():
             raise RepeatsIdentical(f"no {source} repeat moves a gated cell")
 
     with np.errstate(all="ignore"):
@@ -665,7 +703,11 @@ def score_gate(
     moves = distances[:, :count] - run[:, None]
     distance = run + moves.mean(axis=1)
     simulation_error = moves.std(axis=1, ddof=1) / math.sqrt(count)
-    design_variance = _design_variances(run, distances[:, count:], plan.design)
+    design_variance = np.where(
+        unmoved["design"].all(axis=1),
+        0.0,
+        _design_variances(run, distances[:, count:], plan.design),
+    )
 
     no_log_ratio = log & ((reference == 0) | (everything == 0).any(axis=1))
     known_noise = np.where(survey, reference_variance, 0.0)

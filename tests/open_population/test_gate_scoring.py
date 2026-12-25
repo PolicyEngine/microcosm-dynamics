@@ -107,6 +107,7 @@ def _rule(
 
 def _plan(cells: list[dict], **changes: object):
     arguments = {
+        "cell_rules": {"dates": INVENTED},
         "survey_rules": {},
         "survey_spread": NO_SPREAD,
         "allowances": NO_ALLOWANCES,
@@ -517,6 +518,7 @@ def test_no_class_borrows_anothers_procedure():
 def test_an_invented_source_stands_beside_no_other():
     for changes in (
         {"source": FROZEN},
+        {"cell_rules": {"dates": INVENTED, "age at birth": FROZEN}},
         {"design": ReplicateDesign(4, 0.5, PROPOSED)},
         {"survey_rules": {"log_ratio": _rule(source=FROZEN)}},
     ):
@@ -524,11 +526,14 @@ def test_an_invented_source_stands_beside_no_other():
             _survey_plan(**changes)
 
 
-@pytest.mark.parametrize("weak", ["source", "design", "survey_rules"])
+@pytest.mark.parametrize(
+    "weak", ["source", "cell_rules", "design", "survey_rules"]
+)
 def test_the_weakest_source_sets_the_status(weak):
     def sources(source: ConventionSource) -> dict:
         return {
             "source": source,
+            "cell_rules": {"dates": source, "attained age": FROZEN},
             "design": ReplicateDesign(4, 0.5, source),
             "survey_rules": {"log_ratio": _rule(source=source)},
         }
@@ -539,10 +544,54 @@ def test_the_weakest_source_sets_the_status(weak):
     assert mixed.status is ConventionStatus.PROPOSED
 
 
+def test_one_proposed_rule_behind_the_cells_stops_the_score():
+    cells = [_cell("a")]
+    values = _values(a=(102.0, [104.0, 103.0], [104.0, 100.0, 103.0, 101.0]))
+
+    def scored(dates: ConventionSource):
+        plan = _plan(
+            cells,
+            cell_rules={"cells": FROZEN, "dates": dates, "births": FROZEN},
+            allowances=_allowances({"a": 10.0}),
+            design=ReplicateDesign(4, 0.5, FROZEN),
+            source=FROZEN,
+        )
+        return score_gate(plan, pd.DataFrame(cells), values)
+
+    assert scored(FROZEN).status is ConventionStatus.FROZEN
+    with pytest.raises(RecordNotFrozen, match="proposed"):
+        scored(PROPOSED)
+
+
+def test_a_plan_keeps_the_rules_behind_its_cells():
+    rules = {"dates": INVENTED, "age at birth": INVENTED}
+    plan = _plan_a(cell_rules=rules)
+    kept = dict(rules)
+    rules.clear()
+    assert dict(plan.cell_rules) == kept
+    with pytest.raises(TypeError):
+        plan.cell_rules["dates"] = FROZEN
+
+
+def test_the_rules_behind_the_cells_have_no_default():
+    with pytest.raises(TypeError, match="cell_rules"):
+        plan_gate(
+            pd.DataFrame([_cell("a")]),
+            survey_rules={},
+            survey_spread=NO_SPREAD,
+            allowances=_allowances({"a": 10.0}),
+            design=ReplicateDesign(4, 0.5, INVENTED),
+            degrees=math.inf,
+            minimum_seeds=2,
+            source=INVENTED,
+        )
+
+
 def test_a_proposed_plan_is_not_scored_but_its_power_is_checked():
     cells = [_cell("a")]
     plan = _plan(
         cells,
+        cell_rules={"dates": PROPOSED},
         allowances=_allowances({"a": 10.0}),
         design=ReplicateDesign(4, 0.5, PROPOSED),
         source=PROPOSED,
@@ -632,6 +681,75 @@ def test_repeats_that_all_equal_the_run_are_refused(draws):
         _score_a(**draws)
 
 
+def test_repeats_that_only_round_leave_a_cell_without_spread():
+    cells = [_cell("still"), _cell("moves")]
+    plan = _plan(cells, allowances=_allowances({"still": 10.0, "moves": 10.0}))
+    seeds = [101.5, 100.5]
+    rounded = [101.0, 101.0, 101.0, np.nextafter(101.0, 200)]
+    values = _values(
+        still=(101.0, seeds, rounded),
+        moves=(101.0, seeds, [101.5, 100.5, 101.5, 100.5]),
+    )
+    score = score_gate(plan, pd.DataFrame(cells), values)
+    still, moves = _line(score, "still"), _line(score, "moves")
+    assert (still["verdict"], still["reason"]) == (
+        "too_imprecise",
+        "no_design_spread",
+    )
+    assert still["design_variance"] == 0.0
+    assert moves["verdict"] == "inside"
+    assert score.verdict == "too_imprecise"
+
+
+@pytest.mark.parametrize("measure", ["difference", "log_ratio"])
+@pytest.mark.parametrize("source", ["seeds", "design"])
+def test_repeats_that_all_round_to_the_run_are_refused(source, measure):
+    draws = {
+        "seeds": [104.0, 103.0],
+        "design": [104.0, 100.0, 103.0, 101.0],
+    }
+    equal = len(draws[source]) - 1
+    draws[source] = [np.nextafter(102.0, 0)] + [102.0] * equal
+    cells = [_cell("a", measure=measure)]
+    plan = _plan(cells, allowances=_allowances({"a": 10.0}))
+    values = _values(a=(102.0, draws["seeds"], draws["design"]))
+    kind = "seed" if source == "seeds" else "design"
+    with pytest.raises(RepeatsIdentical, match=kind):
+        score_gate(plan, pd.DataFrame(cells), values)
+
+
+@pytest.mark.parametrize(
+    ("run", "reference", "step", "moved"),
+    [
+        # A billionth of the larger of run and reference, of either sign.
+        (1000.0, 100.0, 0.9e-6, False),
+        (1000.0, 100.0, 1.1e-6, True),
+        (100.0, 1000.0, 0.9e-6, False),
+        (100.0, 1000.0, 1.1e-6, True),
+        (0.0, -1000.0, 0.9e-6, False),
+        (0.0, -1000.0, 1.1e-6, True),
+        (-1000.0, 0.0, -0.9e-6, False),
+        (-1000.0, 0.0, -1.1e-6, True),
+        # At 0 against 0 only an equal value stays.
+        (0.0, 0.0, 0.0, False),
+        (0.0, 0.0, 1e-30, True),
+    ],
+)
+def test_a_billionth_of_run_or_reference_is_rounding(
+    run, reference, step, moved
+):
+    cells = [_cell("a", reference=reference), _cell("moves")]
+    plan = _plan(cells, allowances=_allowances({"a": 1e4, "moves": 10.0}))
+    seeds = [run + 2.0, run - 1.0]
+    values = _values(
+        a=(run, seeds, [run, run + step, run, run]),
+        moves=(102.0, [104.0, 103.0], [104.0, 100.0, 103.0, 101.0]),
+    )
+    line = _line(score_gate(plan, pd.DataFrame(cells), values), "a")
+    assert bool(line["design_variance"] > 0) is moved
+    assert line["reason"] == (None if moved else "no_design_spread")
+
+
 def test_a_reported_cell_that_moves_does_not_help_the_gated_ones():
     cells = [_cell("a"), _cell("b", eligible=False, reason="too_few")]
     plan = _plan(cells, allowances=_allowances({"a": 10.0}))
@@ -699,6 +817,14 @@ def test_one_zero_is_enough_for_no_log_ratio(reference, draws):
         {"survey_rules": {"ratio": _rule()}},
         {"survey_rules": {"log_ratio": 0.3}},
         {"survey_rules": None},
+        {"cell_rules": {}},
+        {"cell_rules": None},
+        {"cell_rules": INVENTED},
+        {"cell_rules": [("dates", INVENTED)]},
+        {"cell_rules": {"dates": "a record"}},
+        {"cell_rules": {"dates": INVENTED, "cells": None}},
+        {"cell_rules": {" ": INVENTED}},
+        {"cell_rules": {1: INVENTED}},
         {"degrees": 10**400},
         {"allowances": _allowances({"a": 10.0, "b": 10.0})},
         {"allowances": _allowances({"a": 10.0}, CENSUS)},
