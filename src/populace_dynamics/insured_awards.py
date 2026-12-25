@@ -20,7 +20,12 @@ are counted apart.
   Recoveries, conversions at FRA and everybody's draw stay as they are.
   Nobody on the rolls is asked: a benefit ends with death, FRA or the
   disability (42 U.S.C. 423(a)(1)), not with insured status.
-* :func:`award_counts` adds up who was asked, by status and reason.
+* :func:`award_counts` adds up everybody at risk, by status, reason and age.
+
+**Newcomers come first.**  Whom
+:func:`populace_dynamics.engine.entrant_domains.outside_process` puts outside
+``"disability"`` isn't asked and gets no award, whatever their record says.
+The rates aren't raised for it, so total awards fall short.
 
 **The months are the caller's choice.**  A waiting period begins only once
 the person is insured (42 U.S.C. 423(c)(2)(B)), but the model draws the year
@@ -53,6 +58,7 @@ from populace_dynamics.engine.di_entitlement_rates import (
     SEXES,
     DIEntitlementRates,
 )
+from populace_dynamics.engine.entrant_domains import outside_process
 from populace_dynamics.engine.loop import PeriodContext
 from populace_dynamics.track_b.insured_status import (
     CoverageYear,
@@ -102,6 +108,7 @@ COUNT_COLUMNS = (
     "year",
     "status",
     "reason",
+    "start_age",
     "people",
     "weight",
     "expected_awards",
@@ -325,6 +332,7 @@ class Status(Enum):
     INSURED = "insured"
     NOT_INSURED = "not_insured"
     UNSETTLED = "unsettled"
+    OUTSIDE_MODEL = "outside_model"
 
 
 @dataclass(frozen=True)
@@ -347,6 +355,9 @@ class AwardRecord:
 @dataclass(frozen=True)
 class Answer:
     """One person's status for an award in one year.
+
+    ``OUTSIDE_MODEL`` says that nobody asked the rule, because the award rates
+    don't describe the person.
 
     ``month`` is the first month that is unsettled, or else the first in
     which the person isn't insured.  ``reason`` names why it's unsettled.
@@ -492,12 +503,16 @@ def apply_insured_di_entitlement(
     record_of: Callable[[Any, int], AwardRecord | None],
     weight_column: str | None,
     status_log: MutableMapping[int, pd.DataFrame],
+    outside_log: MutableMapping[int, pd.DataFrame] | None,
 ) -> pd.DataFrame:
     """The disability step, with awards to insured people only.
 
     ``record_of(person_id, year)`` gives the record of a person at risk, or
     ``None``.  Everybody at risk is asked, whatever the draw, because the
-    counts need it.  ``weight_column`` names the people's weights; ``None``
+    counts need it.  Only people outside the disability model aren't: they
+    have the status ``OUTSIDE_MODEL``, and ``outside_log`` gets them too, as
+    :func:`apply_di_entitlement` writes it, with the column ``weight``.
+    Without that log a year with such a person stops there.  ``weight_column`` names the people's weights; ``None``
     counts them equally.  ``status_log[year]`` gets a row for each person at
     risk (:data:`STATUS_LOG_COLUMNS`), where ``chance`` is the one that an
     insured person of that sex and age has, whatever the status.
@@ -519,16 +534,21 @@ def apply_insured_di_entitlement(
         rng,
         rates=replace(rates, incidence=np.zeros_like(rates.incidence)),
         fra_schedule=fra_schedule,
+        outside_log=outside_log,
     )
     rows = _at_risk(out, year, rates, fra_schedule)
     people = out.iloc[rows]
     answers = []
-    for person_id, birth_year, recovered in zip(
+    for person_id, birth_year, recovered, outside in zip(
         people["person_id"].tolist(),
         people["birth_year"].tolist(),
         people["di_recovery_year"].notna().tolist(),
+        outside_process(people, "disability").tolist(),
         strict=True,
     ):
+        if outside:
+            answers.append(Answer(Status.OUTSIDE_MODEL, "", None, False))
+            continue
         record = record_of(person_id, year)
         if record is not None:
             _check_against_frame(person_id, record, birth_year, recovered)
@@ -575,19 +595,24 @@ def apply_insured_di_entitlement(
 
 
 def award_counts(status_log: Mapping[int, pd.DataFrame]) -> pd.DataFrame:
-    """People at risk and their awards, by year, status and reason.
+    """People at risk and their awards, by year, status, reason and age.
 
-    ``expected_awards`` is weight times chance, so on the rows of people who
-    aren't insured or aren't settled it says what their status costs.  A
-    status that nobody has in a year keeps a row of zeros.
+    ``expected_awards`` is weight times chance, so on the rows of people
+    without the status ``insured`` it says what their status costs.  A status
+    that nobody has in a year keeps a row of zeros, without a ``start_age``.
     """
     counts = []
     for year in sorted(status_log):
         log = status_log[year]
         for status in Status:
             group = log[log["status"] == status.value]
-            for reason in sorted(set(group["reason"])) or [""]:
-                rows = group[group["reason"] == reason]
+            cells = sorted(
+                set(zip(group["reason"], group["start_age"], strict=True))
+            )
+            for reason, age in cells or [("", pd.NA)]:
+                rows = group[
+                    (group["reason"] == reason) & (group["start_age"] == age)
+                ]
                 weight = rows["weight"].to_numpy(dtype=np.float64)
                 chance = rows["chance"].to_numpy(dtype=np.float64)
                 awarded = rows["awarded"].to_numpy(dtype=bool)
@@ -596,6 +621,7 @@ def award_counts(status_log: Mapping[int, pd.DataFrame]) -> pd.DataFrame:
                         year,
                         status.value,
                         reason,
+                        age,
                         len(rows),
                         float(weight.sum()),
                         float((weight * chance).sum()),
@@ -603,4 +629,5 @@ def award_counts(status_log: Mapping[int, pd.DataFrame]) -> pd.DataFrame:
                         float(weight[awarded].sum()),
                     )
                 )
-    return pd.DataFrame(counts, columns=list(COUNT_COLUMNS))
+    table = pd.DataFrame(counts, columns=list(COUNT_COLUMNS))
+    return table.astype({"start_age": "Int64"})

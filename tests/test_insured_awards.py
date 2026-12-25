@@ -17,9 +17,12 @@ import pandas as pd
 import pytest
 from pandas.testing import assert_frame_equal
 
+from populace_dynamics.claim_months import ClaimMonths
+from populace_dynamics.claiming_by_month import claim_by_month
 from populace_dynamics.engine.di_entitlement import (
     DI_ENTITLEMENT_COMPONENT_TAG,
     DI_STATE_COLUMNS,
+    DIDomainError,
     apply_di_entitlement,
     di_stock_flow,
     prepare_opening_di_state,
@@ -28,6 +31,10 @@ from populace_dynamics.engine.di_entitlement_rates import (
     MAX_AGE,
     DIEntitlementRates,
     DIEntitlementSpec,
+)
+from populace_dynamics.engine.entrant_schedule import (
+    ENTRY_KIND_BIRTH,
+    ENTRY_KIND_IMMIGRANT,
 )
 from populace_dynamics.engine.loop import PeriodContext
 from populace_dynamics.engine.rng import (
@@ -549,6 +556,7 @@ def step(
     rates=None,
     weight=None,
     fra=fra_67,
+    outside=None,
 ):
     """The step for people awarded in the context's year."""
     return apply_insured_di_entitlement(
@@ -560,6 +568,7 @@ def step(
         record_of=record_of,
         weight_column=weight,
         status_log={} if log is None else log,
+        outside_log=outside,
     )
 
 
@@ -613,12 +622,130 @@ def test_only_the_insured_are_awarded_in_2022():
         [2022, "not_insured", ""],
         [2022, "unsettled", "no_record"],
         [2022, "unsettled", "unknown_earnings_years_decide_status"],
+        [2022, "outside_model", ""],
     ]
-    assert counts["people"].tolist() == [10, 1, 1, 1]
+    assert counts["start_age"].tolist() == [36, 36, 36, 36, pd.NA]
+    assert counts["people"].tolist() == [10, 1, 1, 1, 0]
     assert counts["expected_awards"].tolist() == pytest.approx(
-        [3.0, 0.3, 0.3, 0.3]
+        [3.0, 0.3, 0.3, 0.3, 0.0]
     )
-    assert counts["awards"].tolist() == [2, 0, 0, 0]
+    assert counts["awards"].tolist() == [2, 0, 0, 0, 0]
+
+
+def with_newcomers(**kinds) -> pd.DataFrame:
+    """Sixteen people, some of them immigrants or people born in the run.
+
+    The names are ``p`` and a number: ``p2="immigrant"``.
+    """
+    frame = sixteen_people().assign(weight=lambda f: f["person_id"] * 10.0)
+    kind = pd.Series(pd.NA, index=frame.index, dtype="object")
+    for name, value in kinds.items():
+        kind[f"row {name[1:]}"] = value
+    return frame.assign(entry_kind=kind, synthetic_entry=kind.notna())
+
+
+def test_newcomers_are_neither_asked_nor_awarded():
+    """Person 2 is insured and would draw an award; 13 is on the rolls."""
+    frame = with_newcomers(
+        p2=ENTRY_KIND_IMMIGRANT,
+        p5=ENTRY_KIND_BIRTH,
+        p13=ENTRY_KIND_IMMIGRANT,
+        p15=ENTRY_KIND_IMMIGRANT,
+    )
+    records, asked, log, outside = records_of_sixteen(), [], {}, {}
+    # Not even a record that contradicts the frame is looked at.
+    records[5] = record(date(1984, 2, 2), FIVE_YEARS)
+
+    def record_of(person_id, year):
+        asked.append(person_id)
+        return records.get(person_id)
+
+    out = step(frame, record_of, log, weight="weight", outside=outside)
+    events = by_person(out, "di_event")
+    assert {k for k, event in events.items() if event == "award"} == {12}
+    assert events[13] == "continuing"
+    assert not {2, 5, 13, 15} & set(asked)
+
+    row = log[2022].set_index("person_id")
+    assert row.loc[[2, 5], "status"].tolist() == ["outside_model"] * 2
+    assert row.loc[[2, 5], "chance"].tolist() == pytest.approx([0.3] * 2)
+    assert (row["status"] == "outside_model").sum() == 2
+    counts = award_counts(log).set_index("status").loc["outside_model"]
+    assert counts[["people", "weight", "awards"]].tolist() == [2, 70.0, 0]
+    assert counts["expected_awards"] == pytest.approx(21.0)
+    # The engine's own log counts the same two people, by age and sex.
+    assert outside[2022].to_dict("list") == {
+        "start_age": [36, 36],
+        "sex": ["female", "male"],
+        "people": [1, 1],
+        "weight": [50.0, 20.0],
+    }
+
+
+def test_a_newcomer_stops_the_step_without_an_outside_log():
+    frame = with_newcomers(p2=ENTRY_KIND_IMMIGRANT)
+    with pytest.raises(DIDomainError, match="^OUTSIDE_LOG_MISSING"):
+        step(frame, lookup(records_of_sixteen()))
+
+
+def test_an_admitted_newcomer_is_asked_like_anybody_else():
+    frame = with_newcomers(p2=ENTRY_KIND_IMMIGRANT, p5=ENTRY_KIND_IMMIGRANT)
+    frame["admitted_disability"] = frame["person_id"] == 2
+    log, outside = {}, {}
+    out = step(frame, lookup(records_of_sixteen()), log, outside=outside)
+    status = by_person(log[2022], "status")
+    assert (status[2], status[5]) == ("insured", "outside_model")
+    assert by_person(out, "di_event")[2] == "award"
+    assert outside[2022]["people"].tolist() == [1]
+
+
+def test_counts_are_by_age_at_the_start_of_the_year():
+    frame = sixteen_people()
+    frame.loc["row 1", "birth_year"] = 1990
+    frame["weight"] = 2.0
+    log = {}
+    step(frame, lookup({}), log, weight="weight")
+    counts = award_counts(log).query("status == 'unsettled'")
+    assert counts["start_age"].tolist() == [31, 36]
+    assert counts["people"].tolist() == [1, 12]
+    assert counts["weight"].tolist() == [2.0, 24.0]
+
+
+def test_the_claiming_step_reads_the_state_that_this_step_writes():
+    """Four people are 62, and an insured one is sure to get an award.
+
+    Whoever is awarded draws no month to claim; the others do.
+    """
+    frame = sixteen_people().iloc[:4].assign(birth_year=1960)
+    frame["birth_month"], frame["birth_day"] = 3, 15
+    frame["claimed"] = False
+    frame["claim_year"] = pd.array([pd.NA] * 4, dtype="Int64")
+    uninsured = frame["person_id"].tolist()[:2]
+
+    def record_of(person_id, year):
+        born = date(1960, 3, 15)
+        pay = (
+            {}
+            if person_id in uninsured
+            else dict.fromkeys(range(1990, 2022), 10_000)
+        )
+        return record(born, pay)
+
+    out = step(frame, record_of, rates=per_insured(1.0, 100))
+    shares = {745: Fraction(1, 2), 792: Fraction(1, 4), 840: Fraction(1, 4)}
+    row = ClaimMonths(shares, 792, 744, "invented claims")
+    claims = claim_by_month(
+        out,
+        context(frame["person_id"]),
+        unused_rng(),
+        months={(sex, 2022): row for sex in ("female", "male")},
+        last_row=2022,
+        seed=1,
+        fra_schedule=fra_67,
+    )
+    awarded = claims["di_event"] == "award"
+    assert awarded.tolist() == [False, False, True, True]
+    assert claims["claim_age_months"].isna().tolist() == awarded.tolist()
 
 
 def test_the_log_has_a_row_for_each_person_at_risk():
@@ -693,11 +820,12 @@ def test_a_status_that_nobody_has_is_counted_as_zero():
         where=context([15], 2023, 2),
     )
     counts = award_counts(log)
-    assert counts["year"].tolist() == [2022] * 3 + [2023] * 3
+    assert counts["year"].tolist() == [2022] * 4 + [2023] * 4
     assert counts["status"].tolist() == [s.value for s in Status] * 2
-    assert counts["people"].tolist() == [1, 0, 0, 0, 0, 0]
-    assert counts["reason"].tolist() == [""] * 6
-    numbers = counts.iloc[1:, 3:].to_numpy(dtype=float)
+    assert counts["people"].tolist() == [1, *[0] * 7]
+    assert counts["reason"].tolist() == [""] * 8
+    assert counts["start_age"].isna().tolist() == [False, *[True] * 7]
+    numbers = counts.iloc[1:, 4:].to_numpy(dtype=float)
     assert not numbers.any()
 
 
@@ -990,13 +1118,15 @@ def test_the_log_holds_those_whom_a_certain_award_would_reach(projection):
         reached = certain["person_id"][certain["di_event"] == "award"]
         assert log[year]["person_id"].tolist() == reached.tolist()
         statuses |= set(log[year]["status"])
-    assert statuses == {status.value for status in Status}
+    assert statuses == {"insured", "not_insured", "unsettled"}
 
 
 def test_the_counts_add_up_to_the_log_and_to_the_stock_and_flow(projection):
     slices, log = projection
     counts = award_counts(log).groupby("year").sum(numeric_only=True)
-    flow = di_stock_flow(slices, weight_column="weight").set_index("year")
+    flow = di_stock_flow(
+        slices, weight_column="weight", death_log=None
+    ).set_index("year")
     assert counts.index.tolist() == sorted(log)
     assert counts["awards"].tolist() == flow["awards"].tolist()
     assert counts["awards"].sum() > 5
