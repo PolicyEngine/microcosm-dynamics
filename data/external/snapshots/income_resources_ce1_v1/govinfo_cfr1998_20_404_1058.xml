@@ -1,0 +1,58 @@
+<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="cfr.xsl"?>
+<CFRGRANULE xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="CFRMergedXML.xsd">
+  <FDSYS>
+    <CFRTITLE>20</CFRTITLE>
+    <CFRTITLETEXT>Employees' Benefits</CFRTITLETEXT>
+    <VOL>2</VOL>
+    <DATE>1998-04-01</DATE>
+    <ORIGINALDATE>1998-04-01</ORIGINALDATE>
+    <COVERONLY>false</COVERONLY>
+    <TITLE>Special situations.</TITLE>
+    <GRANULENUM>404.1058</GRANULENUM>
+    <HEADING>Section 404.1058</HEADING>
+    <ANCESTORS>
+      <PARENT HEADING="" SEQ="4"/>
+      <PARENT HEADING="" SEQ="3"/>
+      <PARENT HEADING="PART 404" SEQ="2">FEDERAL OLD-AGE, SURVIVORS AND DISABILITY INSURANCE (1950- )</PARENT>
+      <PARENT HEADING="Subpart K" SEQ="1">Employment, Wages, Self-Employment, and Self-Employment Income</PARENT>
+      <PARENT HEADING="" SEQ="0">Wages</PARENT>
+    </ANCESTORS>
+  </FDSYS>
+  <SECTION>
+    <SECTNO>§ 404.1058</SECTNO>
+    <SUBJECT>Special situations.</SUBJECT>
+    <P>(a) <E T="03">Payments for service not in course of employer's trade or business (nonbusiness work) and payments to certain home workers—</E>(1) <E T="03">The $100 standard.</E> We do not include as wages cash pay of less than $100 paid to you in a calendar year by an employer for services not in the course of the employer's trade or business (nonbusiness work) and for services as a home worker as described in § 404.1008(d).</P>
+    <P>(2) <E T="03">How evaluation is made.</E> (i) We apply the $100 standard for a calendar year based on when the payments are made to you rather than when the pay is earned. To count toward the $100 amount, payment must be in cash (including checks or other forms of money). The $100 standard applies to each employer when you perform services not in the course of the employer's trade or business or as a homeworker for two or more employers.</P>
+    <P>(ii) If the employer has two or more employees, the standard applies to each employee. In applying the $100 standard, we disregard cash payments for any other type of services you perform for the employer.</P>
+
+    <P>(iii) The noncash payments an employer pays you for services not in the course of the employer's trade or business are not wages even if the employer has paid you cash wages of $100 or more <PRTPAGE P="282"/>in the calendar year for services of that type.</P>
+    <P>(iv) Amounts paid to you as a home worker as described in § 404.1008(d) are not wages unless you are paid $100 or more in cash in a calendar year. If you meet this test, any noncash payments you receive for your services also count as wages.</P>
+    <P>(v) Amounts paid to you as a home worker in a common-law employment relationship (see § 404.1007) count as wages regardless of amount or whether paid in cash or kind.</P>
+    <P>(3) <E T="03">Definitions.</E> The term <E T="03">services not in the course of the employer's trade or business</E> (also called nonbusiness work) means services that do not promote or advance the trade or business of the employer. Services performed for a corporation do not come within this definition. A homeworker is described in § 404.1008(c).</P>
+    <P>(b) <E T="03">Nonprofit, income-tax exempt organizations—</E>(1) <E T="03">The $100 standard.</E> We do not include as wages payments of less than $100 in a calendar year made by an employer that is an organization exempt from income tax under section 501 of the Code.</P>
+    <P>(2) <E T="03">How evaluation is made.</E> We apply the $100 standard for a calendar year based on when the payments are made to you rather than when the pay is earned. To figure the $100 amount, both cash and noncash payments are counted. The $100 standard applies to each employer where you render services for two or more nonprofit, income-tax exempt organizations during a calendar year. The $100 standard also applies to each of you where a nonprofit, income-tax exempt organization has two or more employees. In applying the standard, the tax-exempt status of the employer and not the nature or place of your services is controlling.</P>
+    <P>(c) <E T="03">Payments to members of the uniformed services—</E>(1) <E T="03">The standard.</E> We include as the wages of a member of the uniformed services—</P>
+    <P>(i) Basic pay, as explained in paragraph (c)(3) of this section, for performing the services described in paragraph (a)(1) of § 404.1019 of this subpart; or</P>
+    <P>(ii) Compensation, as explained in paragraph (c)(4) of this section, for performing the services described in paragraph (a)(2) of § 404.1019 of this subpart.</P>
+    <P>(2) <E T="03">Wages deemed paid.</E> These following provisions apply to members of the uniformed services who perform services as described in paragraph (a)(1) of § 404.1019 of this subpart.</P>
+    <P>(i) After 1977, a member of the uniformed services is considered to have been paid additional wages of $100 for each $300 of basic pay paid to the individual in a calendar year. The amount of additional wages deemed paid cannot be more than $1,200 for any calendar year. No wages may be deemed paid for units of basic pay which are less than $300.</P>
+    <P>(ii) Before 1978, a member of the uniformed services is considered to have been paid additional wages of $300 for each calendar quarter after 1956 in which the individual is paid any amount of basic pay.</P>
+    <P>(3) <E T="03">Basic pay. Basic pay</E> means the monthly pay prescribed by 37 U.S.C. 203 (Pay and Allowances for the Uniformed Services) for a member of the uniformed services on active duty or on active duty for training.</P>
+    <P>(4) <E T="03">Compensation.</E> “Compensation” refers to the remuneration received for services as a member of a uniformed service, based on regulations issued by the Secretary concerned (as defined in 37 U.S.C. 101(5) under 37 U.S.C. 206(a), where such member is not entitled to the basic pay (as defined by paragraph (3) of this section).</P>
+    <P>(d) <E T="03">Payments to volunteers and volunteer leaders in the Peace Corps.</E> If you are a <E T="03">volunteer</E> or <E T="03">volunteer leader</E> under the provisions of the Peace Corps Act (<E T="03">22 U.S.C. 2501ff</E>), payments for your services are wages with the exception of amounts in excess of the amounts certified as payable under section 5(<E T="03">c</E>) or 6(<E T="03">1</E>) of the Peace Corps Act. Amounts certified under those sections are considered to have been paid to the individual at the time the service is performed. See § 404.1018(<E T="03">e</E>) on coverage of these services.</P>
+    <P>(e) <E T="03">Moving expenses.</E> We do not include as wages amounts paid to, or on behalf of, an employee for moving expenses if it is reasonable to believe that a similar deduction is allowable under section 217 of the Code.<PRTPAGE P="283"/>
+    </P>
+    <P>(f) <E T="03">Payments by employer to survivor or estate of former employee.</E> We do not include as wages any payment by an employer to a survivor or the estate of a former employee after the calendar year in which the employee died.</P>
+    <P>(g) <E T="03">Payments to an employee who is entitled to disability insurance benefits.</E> We do not include as wages any payments made by an employer to an employee if at the time such payment is made—</P>
+    <P>(1) The employee is entitled to disability insurance benefits under the Act;</P>
+    <P>(2) The employee's entitlement to such benefits began before the calendar year in which the employer's payment is made; and</P>
+    <P>(3) The employee performed no work for the employer in the period in which the payments were paid by such employer (regardless of whether the employee worked in the period the payments were earned).</P>
+    <P>(h) <E T="03">Tips.</E> (1) We include as wages tips received by an employee if—</P>
+    <P>(i) The tips are paid in cash; and</P>
+    <P>(ii) The tips amount to $20 or more and are received in the course of employment by an employee in a calendar month.</P>
+    <P>(2) Cash tips include checks and other forms of money. Tips received in a form other than cash, such as passes, tickets, or other goods are not wages. If an employee works for more than one employer in a calendar month, we apply the $20 tip test to work done for each employer.</P>
+    <P>(i) <E T="03">Payments by employer under group legal services plan.</E> We do not include as wages any contribution, payment, or service, provided by an employer under a qualified group legal services plan which is excludable from the gross income of an employee, or the employee's spouse or dependents, under section 120 of the Code.</P>
+    <CITA>[45 FR 20075, Mar. 27, 1980, as amended at 52 FR 29662, Aug. 11, 1987. Redesignated and amended at 55 FR 7310, Mar. 1, 1990; 57 FR 59914, Dec. 17, 1992]</CITA>
+  </SECTION>
+</CFRGRANULE>
