@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import calendar
 import random
+from functools import partial
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -737,10 +739,11 @@ def another_cell(draw, roster, name):
     return draw.choice(numbers + [pd.NA] * 3 * (kind == "Int64"))
 
 
-def test_drawn_rosters_and_one_changed_cell():
-    draw = random.Random(4)
+@pytest.mark.parametrize("seed", range(4))
+def test_drawn_rosters_and_one_changed_cell(seed):
+    draw = random.Random(seed)
     seen = set()
-    for _ in range(300):
+    for _ in range(75):
         roster = drawn_roster(draw, 2025)
         assert expected_codes(roster, 2025) == set()
         check(roster, 2025)
@@ -760,3 +763,65 @@ def test_drawn_rosters_and_one_changed_cell():
             assert caught.value.code == told[0].split()[0]
             seen |= codes
     assert len(seen) >= 14
+
+
+def test_the_projection_from_2024_to_2027(monkeypatch):
+    """The worked example of the projection, with births on 2 July."""
+    families = pytest.importorskip("populace_dynamics.from_2024.families")
+    from populace_dynamics.from_2024 import in_payment, runner, widowing
+
+    folder = Path(__file__).parents[1] / "from_2024"
+    monkeypatch.syspath_prepend(str(folder))
+    figures = pytest.importorskip("from_2024_figures")
+
+    first, number = families.worked_example(), families.NUMBERS
+
+    def husband(year, age, sex):
+        return float((year, age, sex) == (2026, 79, "male"))
+
+    done = runner.run(
+        first,
+        tables=figures.InventedTables({2024: 2, 2025: 3, 2026: 5}, husband),
+        death_step=partial(figures.listed_deaths, deaths=families.DEATHS),
+        mark_deaths=widowing.mark_deaths,
+        marriage_step=widowing.marriage_step,
+        pay=in_payment.pay,
+        new_widow=widowing.new_widow,
+        params=figures.todays_law(),
+        di_rates=figures.recovery_rates(women=[62], men=[50]),
+        seed=0,
+    )
+    paid = first["monthly_retirement"].to_numpy() > 0
+    facts = first[["person_id"]].assign(
+        birth_month=7,
+        birth_day=2,
+        birth_date_drawn=True,
+        claim_plan=pd.Series(paid).map({True: "file", False: None}),
+        claim_age_months=pd.Series(paid).map({True: 744, False: None}),
+        earnings=0.0,
+    )
+    facts = typed(
+        facts.reindex(columns=list(TABLES["facts"])), TABLES["facts"]
+    )
+    rosters = {
+        year: roster_from_2024(table, facts)
+        for year, table in done.tables.items()
+    }
+    assert [len(roster) for roster in rosters.values()] == [24, 18, 17, 16]
+    assert [
+        int((roster["marital_status"] == "widowed").sum())
+        for roster in rosters.values()
+    ] == [3, 6, 8, 9]
+    for year, roster in rosters.items():
+        check(roster, year)
+    for year in (2025, 2026, 2027):
+        gone = [("death", who, None) for who in families.DEATHS[year]]
+        ines = [("partner_death", number["Ines"], None)] * (year == 2026)
+        step = rosters[year - 1], rosters[year]
+        check_step(*step, happened(*gone, *ines, year=year))
+        if ines:
+            refused(
+                "WIDOWED_WITHOUT_A_DEATH",
+                *(check_step, *step),
+                happened(*gone, year=year),
+            )
