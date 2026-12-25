@@ -93,6 +93,8 @@ Two helpers may work on branches that stand on each other. The one above merges 
 4. Then merge all repairs together in the order 756, 754, 755, 761, 766, 767, 768, 764, 769, 770, 771, solve the conflicts, and run once more. Which checks are still red with everything merged? That list is the result that matters most.
 Push the changes to `feed.py` and the marks as one draft pull request on top of 790, with the table in its description, titled "Take off the marks that the repairs earn". A repair that doesn't do what it says gets a comment on its own pull request with the check's name and both numbers, and its sweep helper or the next one repairs it.
 
+**AU. Claiming months, and how they move with the full retirement age.** `claim-months.md`: three small pull requests, one after the other, by one helper; a second helper who built none of it checks each before it opens. The design is settled, so nobody looks for what other models or studies found on this question, in this repository or anywhere else. Draft 726 (`monthly_claiming.py`) stands beside it: don't import it.
+
 **A sweep of drafts before their first outside reading:** `SWEEP.md`, one helper for each line.
 - **AF.** 783, 784 and 785.
 - **AG.** 786 and 787.
