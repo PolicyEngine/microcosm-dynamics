@@ -143,7 +143,7 @@ class CurrentCalculator(_Calculator):
                 f"the state has no {', '.join(missing)}: claims need the "
                 "step that draws months",
             )
-        self.careers = careers
+        self._known_careers = careers
         self.insured = insured
         self._counted: set[tuple[str, int]] = set()
 
@@ -161,7 +161,7 @@ class CurrentCalculator(_Calculator):
         )
 
     def _career(self, person_id: int) -> Career | NoCareer:
-        career = self.careers.get(person_id)
+        career = self._known_careers.get(person_id)
         if (
             not isinstance(career, Career | NoCareer)
             or career.person.person_id != person_id
@@ -208,7 +208,10 @@ class CurrentCalculator(_Calculator):
             last = min(last, event)
         key = (person_id, tag, year, event)
         if key not in self.cache:
-            history = {y: pay for y, pay in career.years.items() if y <= last}
+            # Years to 1950 are no computation base years (415(b)(2)(B)(ii)).
+            history = {
+                y: pay for y, pay in career.years.items() if 1950 < y <= last
+            }
             self.cache[key] = benefits.pia(
                 statutory_aime.aime(
                     history,
@@ -239,6 +242,9 @@ class CurrentCalculator(_Calculator):
             _year(state["claim_age_months"]),
             state["claim_at_fra"],
         )
+        if months is None and claim_year == _year(state["di_conversion_year"]):
+            # The conversion is the claim, and it comes at FRA.
+            return fra, True
         before_start = claim_year <= self.ctx.cohort.start_year
         if pd.isna(at_fra) and before_start and months is None:
             at_fra = False
@@ -255,9 +261,6 @@ class CurrentCalculator(_Calculator):
             return fra, True
         if months is not None:
             return months, False
-        if claim_year == _year(state["di_conversion_year"]):
-            # The conversion is the claim, and it comes at FRA.
-            return fra, True
         if not before_start:
             raise BenefitRuleError(
                 "CLAIM_MONTH_MISSING", "a claim of the run has no month"

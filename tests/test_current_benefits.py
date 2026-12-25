@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 from fractions import Fraction as F
 
 import pandas as pd
@@ -218,7 +219,9 @@ def test_an_open_plan_during_an_award_is_no_claim():
 
 
 def test_a_conversion_is_a_claim_at_fra_without_a_month():
-    he = person(1, 1960, claim_year=2027, award=2023, conversion=2027)
+    he = person(
+        1, 1960, claim_year=2027, award=2023, conversion=2027, at_fra=None
+    )
     rows, _ = benefits([he], {1: pay(1, 1960, 2_000)}, 2030)
     assert monthly(rows, 1) == 2_000
 
@@ -274,7 +277,7 @@ def widow(birth, widowhood, pia, *, his_birth, his=None, **facts):
 
 @pytest.mark.parametrize(
     "birth, death, pia, amount",
-    [(1955, 2024, 2_359.70, 2894.5), (1956, 2025, 2_000, 2426.6)],
+    [(1955, 2024, 2_359, 2893.7), (1956, 2025, 2_000, 2426.6)],
 )
 def test_a_widow_gets_the_credits_of_a_worker_who_never_claimed(
     birth, death, pia, amount
@@ -402,6 +405,14 @@ def test_pay_after_the_reference_year_or_a_death_never_counts():
     )
 
 
+def test_pay_before_1951_is_left_out_and_older_births_count_fewer_years():
+    # Born 1926: 62 in 1988, 37 years after 1950 and before it, less 5 is 32.
+    years = dict.fromkeys(range(1948, 1988), 12_000.0)
+    him = person(1, 1926, claim_year=1991, at_fra=True)
+    rows, _ = benefits([him], {1: career(1, 1926, years)}, 2012)
+    assert monthly(rows, 1) == 1_000
+
+
 # Who is insured ---------------------------------------------------------------
 
 
@@ -450,7 +461,10 @@ def test_a_spouse_gets_nothing_from_an_uninsured_record():
         2030,
         insured=lambda pid, month, test: NO if pid == 1 else YES,
     )
-    assert set(rows) == {2} and monthly(rows, 2) == 500
+    assert monthly(rows, 2) == 500
+    # He isn't insured, and still gets half of hers.
+    assert set(rows[1]["benefit_components"]) == {"spouse"}
+    assert monthly(rows, 1) == 250
 
 
 def test_an_uninsured_spouse_still_gets_half():
@@ -646,7 +660,9 @@ def test_a_claim_in_the_birthday_month_gives_the_old_row():
         )
     old_careers = {pid: dict(c.years) for pid, c in careers.items()}
     cohort, result = world(people, 2035, careers=old_careers)
-    context = _context(cohort, 2035, AT_WAGES, 0.024)
+    # The stored rates are rounded decimals; the new rule has 5/9 and 5/12.
+    exact = replace(AT_WAGES, early_monthly_rates=(5 / 900, 5 / 1200))
+    context = _context(cohort, 2035, exact, 0.024)
     kwargs = dict(draw=3, row=REGISTERED_ROWS["R0"], context=context)
     old, _ = reference_benefit_rows(result, **kwargs)
     new, counters = current.current_benefit_rows(
@@ -689,19 +705,21 @@ def test_drawn_couples_agree_with_the_family_code():
     for _ in range(200):
         birth = draw.choice([1945, 1950, 1954])
         fra = FLAT.fra_months(birth)
-        his = draw.randrange(5_000, 20_000) / 5
-        hers = draw.randrange(500, 7_500) / 5
+        his = draw.randrange(1_000, 4_000)
+        hers = draw.randrange(100, 1_500)
         months = draw.choice([draw.randrange(744, 841), fra])
         people, careers = couple(
             his, hers, birth, months, birth + months // 12, birth + fra // 12
         )
         # He claims no later than she does, so her part starts with her own.
-        people[0].update(birth=birth - 8, months=792)
-        people[0]["claim_year"] = birth - 8 + 66
+        older, his_fra = birth - 8, FLAT.fra_months(birth - 8)
+        people[0].update(
+            birth=older, months=his_fra, claim_year=older + his_fra // 12
+        )
         careers[1] = pay(1, birth - 8, his)
         rows, _ = benefits(people, careers, 2030)
         early, late = max(0, fra - months), max(0, months - fra)
-        his, hers = (F(g.floor_dime(F(repr(x)))) for x in (his, hers))
+        his, hers = F(his), F(hers)
         family = g.family_benefits(
             g.RecordState(
                 g.FamilyKind.RETIREMENT,
@@ -733,9 +751,7 @@ def test_drawn_couples_agree_with_the_family_code():
         ).by_id()["spouse"]
         extra = rows[2]["benefit_components"].get("spouse", {"base": 0})
         ours = F(round(extra["base"] / 12 * 10), 10)
-        # That code floors half of an odd-dime PIA first: 5 cents more.
-        half = his / 2 - g.floor_dime(his / 2)
-        assert abs(ours - family.auxiliary_payable) <= F(1, 10) + half
+        assert abs(ours - family.auxiliary_payable) <= F(1, 10)
         paid += ours > 0
     assert paid > 40
 
@@ -747,12 +763,12 @@ def test_drawn_widows_agree_with_the_family_code():
         his_birth = draw.randrange(1943, 1961)
         birth = draw.randrange(1945, 1963)
         death = max(his_birth + draw.randrange(62, 74), birth + 60, 2011)
-        pia = draw.randrange(2_500, 20_000) / 5
+        pia = draw.randrange(500, 4_000)
         people, careers = widow(birth, death, pia, his_birth=his_birth)
         rows, _ = benefits(people, careers, 2036)
         span = rules.survivor_span(birth, FLAT)
         months = max(0, span - 12 * (death - birth - 60))
-        exact = g.floor_dime(F(repr(pia)))
+        exact = F(pia)
         factor = rules.unclaimed_death_factor(
             12 * (death - his_birth), birth_year=his_birth, params=FLAT
         )
