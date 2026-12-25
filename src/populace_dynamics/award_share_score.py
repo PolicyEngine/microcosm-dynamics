@@ -1,13 +1,18 @@
 """Score a forecast of award shares by age against rows printed later.
 
 Supplement Table 6.B5.1 prints, by sex and entitlement year, the
-percentage of retired-worker awards at each age.  The model draws claim
-ages from those rows and uses the last row that it was given for every
-later year.  This module measures how far a forecast made from earlier
-rows lies from the rows printed later, for that rule
-(:func:`schedule_forecast`) and for a straight line through earlier years
-(:func:`trend_forecast`).  It reports the distance.  It sets no pass or
-fail.
+percentage of retired-worker awards at each age.  This module measures how
+far a forecast made from earlier rows lies from the rows printed later, for
+the rule of finished runs (:func:`schedule_forecast`) and for a straight
+line through earlier years (:func:`trend_forecast`).  It reports the
+distance.  It sets no pass or fail.
+
+Finished runs draw whole claim ages and reuse the schedule's last row for
+every later year; this scores that rule.  New runs draw months
+(``claiming_by_month.py``), with rows up to a named year and the claims at
+full retirement age moved to each person's own.  To score them, add up
+their months by age into a :class:`ClaimForecast` by hand and name the last
+row that was read.
 
 Published rows are read with ``ClaimAgeReference.row`` only.
 ``claiming.claim_age_distribution`` and ``claiming.claim_age_pmf`` answer
@@ -403,7 +408,7 @@ def score_forecast(
     forecast: ClaimForecast,
     outcome: ClaimAgeReference,
     *,
-    years: Iterable[int] = (2023, 2024, 2025),
+    years: Iterable[int],
 ) -> ShareScore:
     """Compare a forecast with the outcome's rows, men first.
 

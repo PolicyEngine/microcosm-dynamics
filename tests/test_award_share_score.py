@@ -121,12 +121,12 @@ def _schedule(reference, last_year=2022):
     )
 
 
-def _case(folder, **years):
+def _case(folder, *, years):
     """The model's rule from the old edition, scored on the new one."""
     forecast = score.schedule_forecast(
         _schedule(_old(folder)), years=(2023, 2024, 2025)
     )
-    return score.score_forecast(forecast, _new(folder), **years)
+    return score.score_forecast(forecast, _new(folder), years=years)
 
 
 def _shares(*values):
@@ -169,7 +169,7 @@ def test_men_2023_by_hand(tmp_path):
 
 
 def test_unpublished_years_are_counted_and_left_out(tmp_path):
-    result = _case(tmp_path)
+    result = _case(tmp_path, years=(2023, 2024, 2025))
     assert [(row.sex, row.year, row.state) for row in result.rows] == [
         ("male", 2023, score.SCORED),
         ("male", 2024, score.SCORED),
@@ -188,7 +188,7 @@ def test_unpublished_years_are_counted_and_left_out(tmp_path):
 
 
 def test_score_says_what_it_scored(tmp_path):
-    result = _case(tmp_path)
+    result = _case(tmp_path, years=(2023, 2024, 2025))
     assert result.supplement_year == 2026
     assert result.rule == score.LAST_ROW
     assert result.last_year_used == 2022
@@ -464,6 +464,14 @@ def test_bad_schedule_is_refused(pmf):
     )
 
 
+def test_the_years_to_score_have_to_be_named(tmp_path):
+    forecast = score.schedule_forecast(
+        _schedule(_old(tmp_path)), years=(2023, 2024, 2025)
+    )
+    with pytest.raises(TypeError, match="years"):
+        score.score_forecast(forecast, _new(tmp_path))
+
+
 def test_bad_years_are_refused(tmp_path):
     table = _trend_table(tmp_path / "years.json")
     schedule = ClaimingSchedule({(sex, 2022): _pmf() for sex in SEXES})
@@ -615,14 +623,15 @@ def _copied(source, source_year=None):
 
 def test_drawn_shares_score_zero_against_themselves(drawn):
     for one, two in drawn:
-        same = score.score_forecast(_copied(two), two)
+        same = score.score_forecast(_copied(two), two, years=LATER[1:])
         assert same.counts == {score.SCORED: 6}
         assert same.mean_misplaced == 0
         for row in same.rows:
             assert set(row.difference.values()) == {0}
             assert row.misplaced == row.mean_age_gap == 0
             assert sum(row.published.values()) == 1
-        for row in score.score_forecast(_copied(one, 2022), two).rows:
+        other = score.score_forecast(_copied(one, 2022), two, years=LATER[1:])
+        for row in other.rows:
             assert sum(row.difference.values()) == 0
             assert 0 < row.misplaced <= 1
 
@@ -633,6 +642,7 @@ def test_drawn_schedules_differ_by_their_last_rows(drawn):
             score.score_forecast(
                 score.schedule_forecast(_schedule(table), years=LATER[1:]),
                 two,
+                years=LATER[1:],
             )
             for table in (one, two)
         ]
@@ -656,7 +666,8 @@ def test_misplaced_equals_the_sum_from_the_claim_tables(drawn):
     for one, two in drawn:
         before = claim_pmf_from_reference(one)
         after = claim_pmf_from_reference(two)
-        for row in score.score_forecast(_copied(one, 2022), two).rows:
+        other = score.score_forecast(_copied(one, 2022), two, years=LATER[1:])
+        for row in other.rows:
             gap = groups(before[row.sex, 2022]) - groups(
                 after[row.sex, row.year]
             )
