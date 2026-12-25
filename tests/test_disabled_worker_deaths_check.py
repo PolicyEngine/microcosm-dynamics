@@ -311,13 +311,14 @@ def test_moved_takes_both_chances_at_the_last_birthday():
         population_2000={"female": np.full(120, 0.01), "male": [0.02] * 120},
     )
     assert result.footing == "last_birthday"
-    cells = result.cells
-    cells = cells[cells["count"] == "december_before"]
-    deaths = cells.groupby(["rate", "sex"])["expected"].sum()
-    assert deaths["study"].tolist() == pytest.approx([45_000, 45_000])
-    assert deaths["moved"].to_dict() == pytest.approx(
-        {"female": 54_000, "male": 27_000}
-    )
+    deaths = result.cells.groupby(["count", "rate", "sex"])["expected"].sum()
+    # The next December has twice the people, so the mean is 1.5 times them.
+    for count, times in (("december_before", 1), ("year_average", 1.5)):
+        study, moved = deaths[count]["study"], deaths[count]["moved"]
+        assert study.tolist() == pytest.approx([45_000 * times] * 2)
+        assert moved.to_dict() == pytest.approx(
+            {"female": 54_000 * times, "male": 27_000 * times}
+        )
 
 
 def test_a_converted_table_changes_moved_and_the_same_table_does_not():
