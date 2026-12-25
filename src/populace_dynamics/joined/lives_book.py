@@ -1036,7 +1036,7 @@ def _opening(
     _refuse(
         {
             "MARRIAGES_DISAGREE": m[both[0]].eq(m[both[1]])
-            | [side not in turned for side in sides]
+            | np.array([side not in turned for side in sides], dtype=bool)
             # The two are alive, so no marriage of theirs ended by a death.
             | (m["end_month"].isna() != m["ended"].isin([""]))
             | m["ended"].isin(["death"])
@@ -1132,13 +1132,15 @@ def _check_births(table: pd.DataFrame, lives: _Lives) -> None:
     mothers = {row[3]: row[4] for row in lives.events if row[2] == "birth"}
     wrong = 0
     for person, year, month, entry, *parents in _cells(
-        table[table["person_id"].map(lives.came)],
+        table,
         (
             *("person_id", "birth_year", "birth_month", "entry_kind"),
             *("parent_person_id", "second_parent_person_id"),
         ),
     ):
         born, known = 12 * year + month - 1, {*parents} - {None}
+        if not lives.came(person):
+            continue
         if person in mothers:
             wrong += (
                 born != lives.done["birth", person]
