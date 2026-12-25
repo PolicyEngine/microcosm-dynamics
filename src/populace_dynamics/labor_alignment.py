@@ -24,9 +24,10 @@ the next draw reads them. Read aligned pay from ``YearResult.people``, never
 from the frame: whether the frame holds the year's factor is the caller's
 choice, and an odd year's factor never gets there.
 
-A run that moves projected pay to its baseline's average wage does that
-first, where pay leaves the law, and aligns afterwards. The year's factor
-then corrects only what is left.
+Everything here is in the earnings law's own dollars, because the next draw
+reads the frame. A run whose baseline has another average wage divides its
+pay target by the year's rescaling factor, aligns, writes back, and only
+then moves pay to the baseline's wages. Rescaled pay never comes back here.
 """
 
 from __future__ import annotations
