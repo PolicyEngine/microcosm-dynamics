@@ -636,6 +636,11 @@ def test_years_must_be_whole_and_covered():
         {"years": (2030, 2031)},
         {"refused_people": [late]},
         {"family_months": [r for r in families if r.benefit_month != NOW]},
+        {
+            "family_months": [
+                r for r in families if r.benefit_month != MONTHS[-1]
+            ]
+        },
         {"family_months": []},
         {"family_months": weightless},
         {"people": [], "refused_people": []},
