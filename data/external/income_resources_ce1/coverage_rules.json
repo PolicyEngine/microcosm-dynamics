@@ -13628,6 +13628,243 @@
     {
       "cases": [
         {
+          "case_id": "railroad_service_in_pay_period",
+          "consequence": "deferred",
+          "defers_to": [
+            "railroad_service"
+          ],
+          "description": "410(b), third sentence: the subsection does not apply. The railroad family excludes the railroad service, and each other service keeps its own 410(a) result.",
+          "overrides": [
+            "one_half_or_more_included",
+            "more_than_one_half_excluded"
+          ],
+          "precedence": 1,
+          "when": {
+            "railroad_covered_service": "some of the service in the pay period for the same employer is service as an employee or employee representative as defined in 26 U.S.C. 3231"
+          }
+        },
+        {
+          "case_id": "one_half_or_more_included",
+          "consequence": "covered",
+          "description": "410(b), first sentence: all the employee's services for the pay period are deemed to be employment. Exactly one-half is enough.",
+          "precedence": 2,
+          "when": {
+            "assignment": "mixed service for one employer: the services performed during one-half or more of the pay period constitute employment, and the rest do not",
+            "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee"
+          }
+        },
+        {
+          "case_id": "more_than_one_half_excluded",
+          "consequence": "noncovered",
+          "description": "410(b), first sentence: none of the employee's services for the pay period is deemed to be employment.",
+          "precedence": 3,
+          "when": {
+            "assignment": "mixed service for one employer: the services performed during more than one-half of the pay period do not constitute employment, and the rest do",
+            "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee"
+          }
+        }
+      ],
+      "citations": [
+        {
+          "authority": "42 USC 410, current code and amendment/effective-date notes captured 2026-10-21",
+          "capture": "lii_42_410.html",
+          "location": "410(a)(9)",
+          "quote": "(9) Service performed by an individual as an employee or employee representative as defined in section 3231 of the Internal Revenue Code of 1986",
+          "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32"
+        },
+        {
+          "authority": "42 USC 410, current code and amendment/effective-date notes captured 2026-10-21",
+          "capture": "lii_42_410.html",
+          "location": "410(b), first sentence, more than one-half excluded",
+          "quote": "but if the services performed during more than one-half of any such pay period by an employee for the person employing him do not constitute employment, then none of the services of such employee for such period shall be deemed to be employment.",
+          "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32"
+        },
+        {
+          "authority": "42 USC 410, current code and amendment/effective-date notes captured 2026-10-21",
+          "capture": "lii_42_410.html",
+          "location": "410(b), first sentence, one-half or more included",
+          "quote": "If the services performed during one-half or more of any pay period by an employee for the person employing him constitute employment, all the services of such employee for such period shall be deemed to be employment;",
+          "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32"
+        },
+        {
+          "authority": "42 USC 410, current code and amendment/effective-date notes captured 2026-10-21",
+          "capture": "lii_42_410.html",
+          "location": "410(b), second sentence, pay period",
+          "quote": "means a period (of not more than thirty-one consecutive days) for which a payment of remuneration is ordinarily made to the employee by the person employing him.",
+          "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32"
+        },
+        {
+          "authority": "42 USC 410, current code and amendment/effective-date notes captured 2026-10-21",
+          "capture": "lii_42_410.html",
+          "location": "410(b), third sentence, railroad service",
+          "quote": "This subsection shall not be applicable with respect to services performed in a pay period by an employee for the person employing him, where any of such service is excepted by paragraph (9) of subsection (a).",
+          "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32"
+        },
+        {
+          "authority": "42 U.S.C. 410, official United States Code 1994 edition label",
+          "capture": "uscode_1994_42_410.html",
+          "location": "Amendments, 1950 entry; no entry after it names subsection (b)",
+          "quote": "1950\u2014Act Aug. 28, 1950, substituted a new section 410 for former section 410.",
+          "sha256": "c6e61ddfb7f7d16449707bde64476cb7421ec0ad55479e1d62efd91e1d54252b"
+        }
+      ],
+      "consequence": "covered",
+      "description": "Section 410(b) counts a whole pay period alike when one employer's work for one employee mixes employment with service that 410(a) excludes. If employment fills one-half or more of the pay period, all the period's services are employment. If excluded service fills more than one-half, none is. A pay period is at most 31 consecutive days. The rule does not apply where 410(a)(9), the railroad paragraph, excepts any of the period's service; each service then keeps its own 410(a) result.",
+      "effective_end": "2026-12-31",
+      "effective_start": "1968-01-01",
+      "family": "included_and_excluded_service",
+      "identification_class": "awaiting_ce2",
+      "open_alternatives": [],
+      "open_reason": null,
+      "parameters": {
+        "code_edition_evidence": [
+          {
+            "amendment_year_entries_verified_present": [
+              "1950",
+              "1954"
+            ],
+            "citation": {
+              "authority": "42 U.S.C. 410, official United States Code 1994 edition label",
+              "capture": "uscode_1994_42_410.html",
+              "location": "Historical comparison only, related to 410(b), 410(a)(9); Amendments entries: 1950, 1954",
+              "sha256": "c6e61ddfb7f7d16449707bde64476cb7421ec0ad55479e1d62efd91e1d54252b"
+            },
+            "contemporaneous_code_status": "unavailable",
+            "edition_year": 1994,
+            "historical_note_headings_verified_present": [],
+            "primary_history_citation_status": "no_separate_row_specific_act_poms_cfr_reference",
+            "primary_history_citations": [],
+            "scope": "Supports only the identified later-edition historical notes or source-credit comparison; it does not establish that later section text was in force in earlier years.",
+            "section": 410,
+            "section_references_verified_present": [
+              "410(b)",
+              "410(a)(9)"
+            ],
+            "support_kind": "historical_amendment_notes",
+            "title": 42,
+            "unavailable_contemporaneous_edition_labels": [
+              1964,
+              1970,
+              1976,
+              1982,
+              1988
+            ]
+          },
+          {
+            "amendment_year_entries_verified_present": [
+              "1950"
+            ],
+            "citation": {
+              "authority": "42 U.S.C. 410, official United States Code 1994 edition label",
+              "capture": "uscode_1994_42_410.html",
+              "location": "Section text as printed: 410(b), 410(a)(9)",
+              "sha256": "c6e61ddfb7f7d16449707bde64476cb7421ec0ad55479e1d62efd91e1d54252b"
+            },
+            "edition_year": 1994,
+            "historical_note_headings_verified_present": [],
+            "scope": "Supports the cited section text as printed in this named edition. The row's act, POMS and amendment-note citations separately establish effective dates and exceptions; this edition label alone does not establish the entire rule window.",
+            "section": 410,
+            "section_references_verified_present": [
+              "410(b)",
+              "410(a)(9)"
+            ],
+            "support_kind": "section_text_as_printed",
+            "title": 42
+          },
+          {
+            "amendment_year_entries_verified_present": [
+              "1950"
+            ],
+            "citation": {
+              "authority": "42 U.S.C. 410, official United States Code 2024 edition label",
+              "capture": "uscode_2024_42_410.html",
+              "location": "Section text as printed: 410(b), 410(a)(9)",
+              "sha256": "d8618e7d8bbcffae1d81a07cb2890fabaa60f8d274a58c7a5100be19cd94ee15"
+            },
+            "edition_year": 2024,
+            "historical_note_headings_verified_present": [],
+            "scope": "Supports the cited section text as printed in this named edition. The row's act, POMS and amendment-note citations separately establish effective dates and exceptions; this edition label alone does not establish the entire rule window.",
+            "section": 410,
+            "section_references_verified_present": [
+              "410(b)",
+              "410(a)(9)"
+            ],
+            "support_kind": "section_text_as_printed",
+            "title": 42
+          }
+        ],
+        "condition_cases": {
+          "effect_on_other_families": {
+            "cases": {
+              "more_than_one_half_excluded": [
+                "assignment"
+              ],
+              "one_half_or_more_included": [
+                "assignment"
+              ]
+            }
+          },
+          "excluded_share_of_pay_period_must_exceed": {
+            "cases": {
+              "more_than_one_half_excluded": [
+                "assignment"
+              ]
+            }
+          },
+          "minimum_included_share_of_pay_period": {
+            "cases": {
+              "one_half_or_more_included": [
+                "assignment"
+              ]
+            }
+          },
+          "pay_period_maximum_consecutive_days": {
+            "cases": {
+              "more_than_one_half_excluded": [
+                "month_or_exposure"
+              ],
+              "one_half_or_more_included": [
+                "month_or_exposure"
+              ]
+            }
+          },
+          "railroad_paragraph": {
+            "cases": {
+              "railroad_service_in_pay_period": [
+                "railroad_covered_service"
+              ]
+            }
+          },
+          "single_kind_service": {
+            "not_a_coverage_condition": "Work of a single kind meets neither mixed-work case, and applying 410(b) to it would change no outcome."
+          }
+        },
+        "effect_on_other_families": "A deemed result replaces the 410(a) result of every service in the pay period: under one_half_or_more_included the excluded part becomes employment, and under more_than_one_half_excluded the rest stops being employment. 410(b) speaks of employment alone, so the 409(a) pay tests of the other families still apply to service that it makes employment.",
+        "excluded_share_of_pay_period_must_exceed": "1/2",
+        "history": "The 1994 edition's notes say that the 1950 act substituted a new section 410, and they list no later change to subsection (b). The same notes say that the 1954 act renumbered the paragraphs of subsection (a), without saying how the cross-reference to paragraph (9) was conformed. No renumbering of paragraph (9) is noted after 1954.",
+        "minimum_included_share_of_pay_period": "1/2",
+        "pay_period_maximum_consecutive_days": 31,
+        "railroad_paragraph": "410(a)(9)",
+        "share_measure": "The statute compares the parts of the pay period during which each kind of service is performed. It gives no way to count hours or days, and it does not mention pay.",
+        "single_kind_service": "Where all the services in the pay period are employment, or none is, 410(b) repeats the 410(a) result. The residual leaves such work to the other families.",
+        "unit": "one pay period of one employee with one employer; a job that spans several pay periods is counted one period at a time"
+      },
+      "rare_exclusion": null,
+      "residual_default": {
+        "consequence": "covered",
+        "description": "The services are all of one kind, or the employer ordinarily pays for periods longer than 31 consecutive days or for no regular period, so 410(b) changes no result. Each service keeps its own 410(a) result; apply the other families."
+      },
+      "rule_id": "included_and_excluded_service_1968",
+      "trigger_facts": [
+        "assignment",
+        "month_or_exposure",
+        "railroad_covered_service"
+      ],
+      "worked_examples": []
+    },
+    {
+      "cases": [
+        {
           "case_id": "us_citizen_in_united_states",
           "consequence": "covered",
           "description": "411(c)(2)(C) makes this service a trade or business: covered as self-employment (POMS RS 01802.050 c).",
@@ -14702,45 +14939,78 @@
         {
           "case_id": "effective_waiver_concurring_employee",
           "consequence": "covered_above_threshold",
-          "description": "Under an actual certificate in effect for the service, these employees are covered: those who signed the List of Concurring Employees (Form SS-15a) filed with the certificate, and those hired afterwards (NPO503, \"the employees who signed the SS-15a, as well as those hired afterwards, were covered\"; NPO505; RS 01901.540 C.1, C.4). An employee added by a supplemental list, which counts only if filed \"prior to the expiration of the twenty-fourth month following the calendar quarter in which the certificate is filed\" (1958 (k)(1) note; C.6 NOTE), is covered only for service from the first day of the calendar quarter in which that list was filed (1958 (k)(1) note). An employee who, after the quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group is covered too: the 1958 (a)(8)(B) note makes the exclusion inapplicable to her service during the certificate's period. A worker hired between the filing and the effective date is covered from the effective date. Former 410(a)(10)(A)'s $50 quarterly remuneration test applies (threshold nonprofit_remuneration_quarter).",
+          "description": "Former 410(a)(8)(B)(i)-(iii) (72 Stat. 1035) lifts the exclusion for service during the period for which a certificate is in effect if an employee performs it whose signature appears on the list, \"who became an employee of such organization after the calendar quarter in which the certificate (other than a certificate referred to in clause (iii)) was filed\", or who after that quarter became a member of the 3121(k)(1)(E) group for which it was filed. The 1950 text has the same line (64 Stat. 497). The certificate's effective date plays no part. 26 CFR 31.3121(k)-1(c)(3) says the same: a former employee rehired after that quarter counts as a later employee, and the certificate \"is not effective\" for an employee of the filing quarter who signs no list. An employee on a supplemental list filed by the end of the month after the filing quarter is reached from the certificate's first day; one on a later list, which counts if filed before the end of the twenty-fourth month, only from the first day of the calendar quarter in which it was filed (3121(k)(1)(A) and (C), 72 Stat. 1045; 31.3121(k)-1(c)(3)(iv)). A special amended list of a certificate filed by April 1, 1978, after a refund counts as the first list (31.3121(k)-4(c)(3)(iii)). A request under section 403(b) of the Social Security Amendments of 1954 counts as a signature (31.3121(k)-3(c)(3)), and an employee who asked under Pub. L. 86-778 section 105(b) before July 30, 1965, and went on working there counts as hired on the first day of the next quarter (74 Stat. 944, kept by Pub. L. 89-97 section 316(c)(2)). SSA's manual reads otherwise: NPO503 and NPO505 say \"hired afterwards\" and \"hired after the request\", and RS 01901.540 C.4 covers all employees hired after the certificate's effective date. The act decides. Former 410(a)(10)(A)'s $50 test for each calendar quarter's service applies (threshold nonprofit_remuneration_quarter).",
           "precedence": 1,
           "when": {
             "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-            "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group",
+            "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)",
             "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
           }
         },
         {
           "case_id": "deemed_waiver_section_312c_request",
           "consequence": "covered_above_threshold",
-          "description": "The Pub. L. 95-216 section 312(c) note: where service for an organization deemed under 3121(k)(4) to have filed a certificate, performed before July 1, 1977, is not employment because 3121(k)(4)(C) makes the deemed certificate inapplicable to it, the remuneration \"shall, upon the request of such individual (filed on or before April 15, 1980\", with the taxes, be deemed remuneration for employment; POMS RS 01901.540 D.8 says the same. On either reading of the open case below the service is then covered, subject to former 410(a)(10)(A)'s $50 quarterly test (threshold nonprofit_remuneration_quarter), which the note's \"would constitute employment ... in the absence of such section 3121(k)(4)(C)\" keeps.",
+          "description": "Pub. L. 95-216 section 312(c) (91 Stat. 1533-1534): where service for an organization deemed under 3121(k)(4) to have filed a certificate, performed before July 1, 1977, is not employment because 3121(k)(4)(C) makes the certificate inapplicable to it, \"but would constitute employment (as so defined) in the absence of such section 3121(k)(4)(C)\", the remuneration \"shall, upon the request of such individual (filed on or before April 15, 1980\", with the taxes, be deemed remuneration for employment; POMS RS 01901.540 D.8 says the same. Only an employee whom the certificate otherwise reaches can ask. The case also holds the open case deemed_waiver_later_hires_partly_paid: a request is needed on one of its readings and the certificate applies on the other, so the service is covered on both. The $50 test for each calendar quarter's service (threshold nonprofit_remuneration_quarter) stays.",
           "overrides": [
             "deemed_waiver_k4c_period"
           ],
           "precedence": 2,
           "when": {
             "historical_fica_treatment": "the employee filed a request under Pub. L. 95-216 section 312(c) on or before April 15, 1980, with full payment of the employee taxes (or an installment arrangement under 3121(k)(8))",
-            "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) (the 1976 amendments' constructive filing), where the organization stopped paying the taxes before October 19, 1976, and the service falls before July 1, 1977, on or after the first day of the deemed certificate's applicable period, in a calendar quarter, after the organization stopped paying the taxes, for which it paid no taxes",
+            "nonprofit_coverage_waiver": "the condition of deemed_waiver_k4c_period or that of deemed_waiver_later_hires_partly_paid: certificate deemed filed under 3121(k)(4) that reaches the employee, remuneration paid before July 1, 1977, and taxes on it unpaid on December 20, 1977, paid after October 19, 1976, and before December 20, 1977, or refunded after September 8, 1976, where the remuneration was paid after a period of tax payments that ended before October 1, 1976, or the employee was hired after the calendar quarter in which that period began",
             "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
           }
         },
         {
           "case_id": "deemed_waiver_k4c_period",
           "consequence": "noncovered",
-          "description": "The Pub. L. 95-216 section 312(c) note treats service for an organization deemed under 3121(k)(4) to have filed a certificate, performed \"on or after the first day of the applicable period described in subparagraph (A)(ii) of such section 3121(k)(4) and before July 1, 1977\", as service that \"does not constitute employment ... because the waiver certificate which the organization is deemed to have filed is made inapplicable to such service by section 3121(k)(4)(C)\", and POMS RS 01901.540 D.8 describes the 1977 Amendments as \"forgiving the tax liability of organizations through 6/30/77 when the employer stopped paying taxes before 10/19/76 because no waiver certificates were filed\". The case's condition is that service, so former 410(a)(8)(B) excludes it unless the employee made a timely 312(c) request (deemed_waiver_section_312c_request, ranked above). Ranked above deemed_waiver_all_employees, whose condition this worker also meets: 3121(k)(4)(C) took this service back out of the deemed certificate's period (review r6 M-2 settles the round-5 open case on these two captures). Review r7 M-9: the window is each quarter, after the organization stopped paying, for which it paid no taxes, since D.8 forgives \"the tax liability\" through 6/30/77 and a quarter whose taxes were paid leaves none; it had read \"after the last calendar quarter for which the organization paid the taxes\", which missed an organization that resumed paying, whose unpaid quarters then took deemed_waiver_all_employees.",
+          "description": "3121(k)(4)(C) (91 Stat. 1533) makes a certificate deemed filed under 3121(k)(4) inapplicable to service whose taxes it forgives: taxes that \"remain unpaid on the date of the enactment\", December 20, 1977, or that were paid after October 19, 1976, and before that day. Two groups of remuneration paid before July 1, 1977, are in it. Clauses (i) and (iii): if the period for which the organization paid the taxes ended before October 1, 1976, what it paid after that period. Clauses (ii) and (iv): if it did not pay the taxes in that period for \"individuals who became its employees after the close of the calendar quarter in which such period began\", what it paid them, whether the period had ended or not. 26 CFR 31.3121(k)-4(a)(4) adds remuneration whose taxes were refunded or credited after September 8, 1976. The act dates the payment: service in June 1977 paid in July is under the certificate. Nothing is forgiven under 3121(k)(5). Former 410(a)(8)(B) then excludes the service unless the employee made a timely request (deemed_waiver_section_312c_request, ranked above). SSA's manual reads otherwise: RS 01901.540 D.8 forgives the taxes \"when the employer stopped paying taxes before 10/19/76\". The act decides: the period must have ended before October 1, 1976, by the quarters for which the taxes were paid and not by the day of payment, and October 19, 1976, concerns only late payments.",
           "precedence": 3,
           "when": {
-            "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) (the 1976 amendments' constructive filing), where the organization stopped paying the taxes before October 19, 1976, and the service falls before July 1, 1977, on or after the first day of the deemed certificate's applicable period, in a calendar quarter, after the organization stopped paying the taxes, for which it paid no taxes",
+            "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) that reaches the employee and that 3121(k)(4)(C) makes inapplicable to the service: the remuneration was paid before July 1, 1977; the taxes on it remained unpaid on December 20, 1977, or were paid after October 19, 1976, and before December 20, 1977; and either the period for which the organization paid the taxes ended before October 1, 1976, and the remuneration was paid after that period, or the employee was hired after the calendar quarter in which that period began and the organization paid the taxes in that period for no employee hired after that quarter. Or the organization obtained a refund or credit of the taxes on the remuneration after September 8, 1976",
             "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
           }
         },
         {
-          "case_id": "deemed_waiver_all_employees",
-          "consequence": "covered_above_threshold",
-          "description": "POMS RS 01901.540 D.7: under the 1976 amendments' constructive filing, an organization that paid the taxes for three consecutive quarters beginning with or after the September 1973 quarter and obtained no refund before 9/9/76 is deemed to have filed a valid waiver covering all employees, so no concurrence list limits it. C.2 makes the deemed waiver \"effective with the first day of the quarter for which payments were made\", so it reaches only service from that day. Former 410(a)(10)(A)'s $50 quarterly remuneration test applies (threshold nonprofit_remuneration_quarter).",
+          "case_id": "deemed_waiver_later_hires_partly_paid",
+          "consequence": "open",
+          "description": "3121(k)(4)(C)(ii) asks whether the taxes \"were not paid during the period\" with respect to individuals hired after the quarter in which the period began, and clause (iv) forgives the taxes on such remuneration \"which remain unpaid\". The act doesn't say what holds where the organization paid them for some of these employees, or for one of them for some quarters only. 26 CFR 31.3121(k)-4(a)(5) repeats the act.",
+          "open_alternatives": [
+            {
+              "description": "Each unpaid later employee's remuneration is forgiven by itself, since clause (iv) speaks of taxes that remain unpaid on remuneration paid to individuals: the certificate is inapplicable to the service, which former 410(a)(8)(B) excludes.",
+              "name": "worker_by_worker"
+            },
+            {
+              "description": "Clause (ii) is met only if the organization paid the taxes for no employee hired after that quarter: here it isn't, so the certificate applies and the service is covered above the $50 test for a calendar quarter's service.",
+              "name": "all_later_hires_together"
+            }
+          ],
+          "open_reason": "DEEMED_CERTIFICATE_LATER_HIRES_PARTLY_PAID_UNSETTLED: neither 3121(k)(4)(C)(ii) and (iv) nor 26 CFR 31.3121(k)-4(a)(5) says whether taxes paid for some employees hired after the quarter in which the period began keep the certificate in effect for the others, so the case refuses.",
           "precedence": 4,
           "when": {
-            "nonprofit_coverage_waiver": "certificate deemed filed under the 1976 amendments' constructive-filing provisions (no refund before 9/9/76), in effect for the service: the service falls on or after the first day of the first quarter for which the taxes were paid (RS 01901.540 C.2); taxes paid while the employer was waiting for an IRS ruling on its 501(c)(3) status do not count toward the constructive filing (RS 01901.540 D.8)",
+            "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) that reaches the employee as one hired after the calendar quarter in which the period of tax payments began: the remuneration was paid before July 1, 1977, and not after a period that ended before October 1, 1976; the taxes on it remained unpaid on December 20, 1977, or were paid after October 19, 1976, and before December 20, 1977; and the organization paid the taxes in that period for some employees hired after that quarter, or for this one for other quarters",
+            "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
+          }
+        },
+        {
+          "case_id": "deemed_waiver_reached_employee",
+          "consequence": "covered_above_threshold",
+          "description": "3121(k)(4)(A) (90 Stat. 2655-2656): an organization that paid the taxes for at least three consecutive calendar quarters without a certificate is deemed to have filed one on the first day of that period, effective from the first day of the quarter in which it began, \"and to have accompanied such certificate with a list\" of each employee with respect to whom the taxes were paid. 3121(k)(5) says the same of one whose taxes were refunded before September 9, 1976: its certificate is deemed filed on April 1, 1978 (91 Stat. 1532). Clause (ii) of 410(a)(8)(B) adds those hired after the quarter in which a certificate is \"deemed to have been filed\" (90 Stat. 2655; 26 CFR 31.3121(k)-4(a)(2)(iii) and (b)(3)), and the rules on supplemental lists hold too ((e)(1)). One quarter's taxes put an employee on the list, for all service from the certificate's first day. The period can have begun long before 1973: only one that ended before the close of the third quarter of 1973 is shut out (3121(k)(4)(B)(i); 31.3121(k)-4(a)(1)(iii)). None is deemed filed for an organization that applied for a ruling on its exemption before the period ended, and before October 19, 1976, if organized by October 9, 1969, and then stopped paying: no taxes for a quarter ending after the twelfth month from the ruling or beginning after the later of 1975 and the ruling (3121(k)(4)(B)(iii), 91 Stat. 1535). One that went on paying has its certificate. SSA's manual reads otherwise on two points: RS 01901.540 D.7 deems a waiver \"covering all employees\" and counts quarters \"beginning with or after the September 1973 quarter\", and 20 CFR 404.1025(b) names no list. The act decides. Former 410(a)(10)(A)'s $50 test for each calendar quarter's service applies (threshold nonprofit_remuneration_quarter).",
+          "precedence": 5,
+          "when": {
+            "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+            "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate",
+            "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
+          }
+        },
+        {
+          "case_id": "deemed_waiver_unreached_employee",
+          "consequence": "noncovered",
+          "description": "A deemed certificate comes with a list of the employees with respect to whom the taxes were paid (3121(k)(4)(A), and (5) for one deemed filed on April 1, 1978; 90 Stat. 2656-2657), and clause (ii) of 410(a)(8)(B) adds only those hired after the quarter in which it is deemed filed. An employee hired by the end of that quarter for whom the organization never paid is on no list and stays excluded, for (5) also one who had left before April 1978. No request helps: Pub. L. 95-216 section 312(c) needs service that \"would constitute employment\" but for 3121(k)(4)(C), and Pub. L. 86-778 section 105(b) a certificate actually filed. SSA's manual reads otherwise: RS 01901.540 D.7 deems a waiver \"covering all employees\". The act decides.",
+          "precedence": 6,
+          "when": {
+            "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+            "nonprofit_employee_concurrence": "the deemed certificate does not reach the employee for the service: hired by the end of the calendar quarter in which the certificate is deemed filed (the quarter in which the period of tax payments began or, under 3121(k)(5), April to June 1978) and for this service not rehired after it; no taxes paid on the employee's remuneration in that period; and not on a supplemental list, nor newly in the certificate's group, on the terms that hold for a filed certificate",
             "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
           }
         },
@@ -14751,7 +15021,7 @@
           "overrides": [
             "no_effective_waiver"
           ],
-          "precedence": 5,
+          "precedence": 7,
           "when": {
             "historical_fica_treatment": "the employee filed a request under Pub. L. 94-563 section 3 on or before April 15, 1980, with full repayment of the employee taxes so refunded or credited (or an installment arrangement under 3121(k)(8))",
             "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(5), where the service falls before the period for which that certificate is effective; the taxes paid on its remuneration were refunded or credited before September 9, 1976, otherwise than through a refund or credit that a valid certificate in effect would have allowed; and the service would be employment if the organization had actually filed a valid certificate effective as 3121(k)(5)(B) provides, with the employee's signature on the accompanying list",
@@ -14761,49 +15031,26 @@
         {
           "case_id": "section_105b_departed_employee_request",
           "consequence": "covered_above_threshold",
-          "description": "The Pub. L. 86-778 section 105(b) note (as amended by Pub. L. 89-97 section 316(c)): where \"an individual performed service in the employ of an organization with respect to which remuneration was paid before the first day of the calendar quarter in which the organization filed a waiver certificate pursuant to section 3121(k)(1)\", the service is excepted by former 410(a)(8)(B), and \"such organization paid, on or before the due date of the tax return for the calendar quarter before the calendar quarter in which the organization filed a certificate pursuant to section 3121(k)(1) of such Code, any amount, as taxes imposed by sections 3101 and 3111\" on it, then on the individual's request \"the remuneration with respect to which the amount has been paid as taxes shall be deemed to constitute remuneration for employment for purposes of title II of such Act\" (paragraph (1)). Paragraph (2) applies it only where the organization, \"on or before the date on which the request described in paragraph (1) is made, has filed a certificate pursuant to section 3121(k)(1) of such Code\"; paragraph (3): \"Paragraph (1) shall not apply with respect to an individual who is employed by the organization referred to in paragraph (2) on the date the certificate is filed.\"; paragraph (4) bars it after a credit or refund of the taxes unless the amount \"is repaid before January 1, 1968, or, if later, the first day of the third year after the year in which the organization filed a certificate pursuant to section 3121(k)(1) of such Code\"; paragraph (5): \"Paragraph (1) shall not apply to any service performed for the organization in a period for which a certificate filed pursuant to section 3121(k)(1) of such Code is not in effect.\" So the case keeps the actual-certificate text. Paragraph (1)(B)'s \"such service would have constituted employment as defined in section 210 of such Act\" keeps former 410(a)(10)(A)'s $50 quarterly remuneration test (threshold nonprofit_remuneration_quarter). Ranked above waiver_retroactive_period_hire_unlisted and waiver_nonconcurring_existing_employee, which such an employee can also meet; the note lifts both.",
+          "description": "The Pub. L. 86-778 section 105(b) note (as amended by Pub. L. 89-97 section 316(c)): where \"an individual performed service in the employ of an organization with respect to which remuneration was paid before the first day of the calendar quarter in which the organization filed a waiver certificate pursuant to section 3121(k)(1)\", the service is excepted by former 410(a)(8)(B), and \"such organization paid, on or before the due date of the tax return for the calendar quarter before the calendar quarter in which the organization filed a certificate pursuant to section 3121(k)(1) of such Code, any amount, as taxes imposed by sections 3101 and 3111\" on it, then on the individual's request \"the remuneration with respect to which the amount has been paid as taxes shall be deemed to constitute remuneration for employment for purposes of title II of such Act\" (paragraph (1)). Paragraph (2) applies it only where the organization, \"on or before the date on which the request described in paragraph (1) is made, has filed a certificate pursuant to section 3121(k)(1) of such Code\"; paragraph (3): \"Paragraph (1) shall not apply with respect to an individual who is employed by the organization referred to in paragraph (2) on the date the certificate is filed.\"; paragraph (4) bars it after a credit or refund of the taxes unless the amount \"is repaid before January 1, 1968, or, if later, the first day of the third year after the year in which the organization filed a certificate pursuant to section 3121(k)(1) of such Code\"; paragraph (5): \"Paragraph (1) shall not apply to any service performed for the organization in a period for which a certificate filed pursuant to section 3121(k)(1) of such Code is not in effect.\" So the case keeps the actual-certificate text. Paragraph (1)(B)'s \"such service would have constituted employment as defined in section 210 of such Act\" keeps former 410(a)(10)(A)'s $50 quarterly remuneration test (threshold nonprofit_remuneration_quarter). Ranked above waiver_nonconcurring_existing_employee, which such an employee also meets; the note lifts it. Pub. L. 89-97 section 316(c)(1) wrote this text (79 Stat. 386-387); as enacted the section reached only remuneration paid before July 1, 1960, and section 316(c)(2) keeps that text for requests filed before July 30, 1965.",
           "overrides": [
-            "waiver_retroactive_period_hire_unlisted",
             "waiver_nonconcurring_existing_employee"
           ],
-          "precedence": 6,
+          "precedence": 8,
           "when": {
             "historical_fica_treatment": "the employee (or a fiduciary acting for the employee or the estate, or a survivor) requested under Pub. L. 86-778 section 105(b), as amended by Pub. L. 89-97 section 316(c), that the remuneration be deemed remuneration for employment, on or after the date the organization filed its certificate; the organization paid the taxes on that remuneration on or before the due date of the tax return for the calendar quarter before the quarter in which it filed the certificate; and no credit or refund of those taxes (other than one that would be allowed if the service were employment) was obtained, or the amount was repaid before January 1, 1968 or, if later, the first day of the third year after the year in which the certificate was filed",
             "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-            "nonprofit_employee_concurrence": "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed",
-            "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
-          }
-        },
-        {
-          "case_id": "waiver_retroactive_period_hire_unlisted",
-          "consequence": "open",
-          "description": "Only a certificate effective before its filing date creates this group: for a prospective certificate every employee hired after the effective date was hired after the filing.",
-          "open_alternatives": [
-            {
-              "description": "RS 01901.540 C.4 governs: an employee hired after the certificate's effective date is covered for service in the certificate's period above the remuneration threshold, signed or not.",
-              "name": "effective_date_hire_reading"
-            },
-            {
-              "description": "NL 00902.500 NPO505 and NPO506 govern: an employee hired before the request who did not sign the Form SS-15a is not covered; only those hired after the request are covered without signing.",
-              "name": "request_date_hire_reading"
-            }
-          ],
-          "open_reason": "NONPROFIT_RETROACTIVE_HIRE_UNSETTLED: a certificate filed after 1965 may take effect up to 20 quarters before its filing (RS 01901.540 C.3.b). For an employee hired after that effective date and still employed, or already gone, when it was filed, who never signed the Form SS-15a, RS 01901.540 C.4 covers \"all employees hired after the effective date of the certificate\", while NL 00902.500 NPO505 covers only those who signed among \"persons employed at the time of the request\" and NPO506 tells an unsigned employee \"Since you were employed by the organization when Social Security coverage was requested, your service is not counted\". No capture holds the text of former 410(a)(8)(B)'s clause (ii): the 1976 amendment note shows only that its clauses (i), (ii) and (iii) each used the word \"filed\", and the 1958 amendment note paraphrases only its 3121(k)(1)(E) group provisions. So the statute's own words on which unsigned employees hired before the filing a certificate reached are not captured, and the case refuses.",
-          "precedence": 7,
-          "when": {
-            "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-            "nonprofit_employee_concurrence": "hired after the certificate's effective date and on or before its filing date (a certificate effective before it was filed, RS 01901.540 C.3.b), and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed",
+            "nonprofit_employee_concurrence": "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed; and not reached by the certificate for that service",
             "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
           }
         },
         {
           "case_id": "waiver_nonconcurring_existing_employee",
           "consequence": "noncovered",
-          "description": "An actual waiver covers an employee hired before it was filed only if the employee signed the Form SS-15a (NPO503, NPO505, NPO506; RS 01901.540 C.1), and a supplemental list only from the first day of the calendar quarter in which it was filed (1958 (k)(1) note). C.4 reaches only hires after the effective date, and the 1958 (a)(8)(B) note only employees who joined the certificate's 3121(k)(1)(E) group after its filing quarter. A supplemental list counts only if filed \"prior to the expiration of the twenty-fourth month following the calendar quarter in which the certificate is filed\" (1958 (k)(1) note). So these sources leave this employee's service excluded by former 410(a)(8)(B), except where section_105b_departed_employee_request, ranked above, applies: Pub. L. 86-778 section 105(b) deems the remuneration wages on the request of an employee no longer employed when the certificate was filed.",
-          "precedence": 8,
+          "description": "Former 410(a)(8)(B)(ii) (72 Stat. 1035) reaches an unlisted employee only if hired after the calendar quarter in which the certificate was filed, and 26 CFR 31.3121(k)-1(c)(3)(i) says that a certificate \"is not effective\" for an employee of that quarter who signs no list. So somebody hired on, before or shortly after the filing day but within the filing quarter stays excluded, and so does somebody hired after the effective date of a certificate that reaches back. NPO505 and NPO506 agree. RS 01901.540 C.4 reads otherwise: \"Services performed by all employees hired after the effective date of the certificate are mandatorily covered.\" The act decides. A supplemental list helps from the certificate's first day if it was filed by the end of the month after the filing quarter, and otherwise only from the quarter in which it was filed (3121(k)(1)(C), 72 Stat. 1045). The case section_105b_departed_employee_request, ranked above, is the one way in for somebody whom the organization no longer employed when the certificate was filed.",
+          "precedence": 9,
           "when": {
             "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-            "nonprofit_employee_concurrence": "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed",
+            "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later",
             "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
           }
         },
@@ -14811,7 +15058,7 @@
           "case_id": "no_effective_waiver",
           "consequence": "noncovered",
           "description": "Former 410(a)(8)(B) excludes service for a 501(c)(3) organization unless a certificate \"is (or is deemed to be) in effect\" for it (1976 amendment note), and the 1958 amendment keeps the exclusion for \"a group described in section 3121(k)(1)(E) ... with respect to which no certificate is in effect\". NPO508 c: \"Service performed for this employer prior to that date was not covered.\"",
-          "precedence": 9,
+          "precedence": 10,
           "when": {
             "nonprofit_coverage_waiver": "no actual or deemed certificate in effect for this service: none filed or deemed filed; the service falls before the certificate's effective date (for a deemed certificate, before the first day of the first quarter for which the taxes were paid); a termination took effect before the service; or the only certificate covers another 3121(k)(1)(E) group",
             "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
@@ -14820,35 +15067,195 @@
         {
           "case_id": "exempt_organization_small_remuneration",
           "consequence": "covered_above_threshold",
-          "description": "The 1977 amendment note to 3121(b)(10) says Pub. L. 95-216 section 356(c) \"struck out subpar. (A) which related to service performed in any calendar quarter in the employ of any organization exempt from income tax under section 501(a) (other than an organization described in section 401(a) or under section 521, if the remuneration for such service was less than $50\", and the 42 U.S.C. 410 note on subsec. (a)(10) says Pub. L. 95-216 \"struck out subpar. (A) which related to service performed in the employ of any exempt organization under section 101 of the Internal Revenue Code of 1939\". Neither limits the test to 501(c)(3) organizations, so the row applies it to service for another 501(a) organization, which former 410(a)(8)(B) does not exclude (see the residual): covered above former 410(a)(10)(A)'s $50 quarterly test (threshold nonprofit_remuneration_quarter). The 3121 note's parenthesis never closes, so its words do not settle whether \"or under section 521\" put 521 cooperatives inside the test, as 3121(a)(16) does from 1978, or inside the 401(a) exception. The text leaves 521 out, so this case does not reach a 521 cooperative's employee: pay below $50 for a calendar quarter reaches the open case cooperative_521_small_remuneration, and other pay the residual (review r7 low 8).",
-          "precedence": 10,
-          "when": {
-            "nonprofit_organization": "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3)"
-          }
-        },
-        {
-          "case_id": "cooperative_521_small_remuneration",
-          "consequence": "open",
-          "description": "From 1978, the small-remuneration test in 3121(a)(16) names an organization exempt \"under section 521\" while the one in 409(a)(14) (409(p) as Pub. L. 95-216 added it) names only one \"exempt from income tax under section 501\", and the 1978 row leaves open whether the test reaches a 521 cooperative; for 1968-1977 the 1977 note's parenthesis does not close, so its words do not say which side 521 was on (review r6 M-8: the case leaves the question open rather than choosing the covered residual). The case reads former 410(a)(10)'s amount, remuneration below $50 for a calendar quarter's service: at $50 or more both readings cover the pay, so the case does not reach it (review r7 M-8(a)).",
-          "open_alternatives": [
-            {
-              "description": "Read 521 inside the test, as 3121(a)(16) does from 1978: remuneration below the threshold is excluded (covered_above_threshold).",
-              "name": "inside_small_remuneration_test"
-            },
-            {
-              "description": "Read 521 outside the test before 1978: former 410(a)(10) does not reach the cooperative, and the residual applies (covered).",
-              "name": "outside_small_remuneration_test"
-            }
-          ],
-          "open_reason": "COOPERATIVE_521_SMALL_REMUNERATION_UNSETTLED: no CE1 capture prints former 410(a)(10) as in force in 1968-1977, and the 1977 amendment note that records the 521 wording does not close its parenthesis, so whether a 521 farmers' cooperative's employees fell under the small-remuneration test before 1978 is not settled; the case refuses.",
+          "description": "Former 410(a)(10)(A) (410(a)(11)(A) as Pub. L. 81-734 enacted it, 64 Stat. 497) excludes \"Service performed in any calendar quarter in the employ of any organization exempt from income tax\" if the remuneration for such service is less than $50. It named the exemptions of section 101 of the 1939 Code, which 26 U.S.C. 7852(b) reads as the 1954 Code's provisions. 26 CFR 31.3121(b)(10)-1(a) names them: an organization exempt \"under section 501(a) (other than an organization described in section 401(a)) or under section 521\". So the test reaches a farmers' cooperative exempt under 521 as it does another 501(a) organization, neither of which former 410(a)(8)(B) excludes (see the residual): covered above the $50 test (threshold nonprofit_remuneration_quarter). The rule closes the parenthesis that the 1977 amendment note to 3121(b)(10) leaves open. The test goes by the quarter of the service, \"rather than on the remuneration paid in a calendar quarter\" (31.3121(b)(10)-1(a) and its example 3).",
           "precedence": 11,
           "when": {
-            "amount": "remuneration for service performed in a calendar quarter in the organization's employ less than $50",
-            "nonprofit_organization": "employer is a farmers' cooperative exempt from income tax under section 521"
+            "nonprofit_organization": "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3), or a farmers' cooperative exempt under section 521"
           }
         }
       ],
       "citations": [
+        {
+          "authority": "20 CFR 404.1025 (1998 edition)",
+          "capture": "govinfo_cfr1998_20_404_1025.xml",
+          "location": "(b)",
+          "sha256": "a101ee989220b478783af07275b7904bf8c26cdb0fa083ec8cdacf9ec485b69c"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-1 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_1.xml",
+          "location": "(c)(3)(i)",
+          "quote": "An organization's certificate is not effective with respect to the services of an employee who is in its employ in the calendar quarter in which the certificate is filed and who does not sign Form SS-15a or Form SS-15a Supplement",
+          "sha256": "3e0be715b87896eb5414b0b442822766baeef815df5a551d73c5be9b606bb5b6"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-1 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_1.xml",
+          "location": "(c)(3)(ii)",
+          "quote": "A former employee of the organization who is rehired on or after the first day following the close of the calendar quarter in which such a certificate is filed shall be considered to have entered the employ of the organization after such calendar quarter",
+          "sha256": "3e0be715b87896eb5414b0b442822766baeef815df5a551d73c5be9b606bb5b6"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-1 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_1.xml",
+          "location": "(c)(3)(iv)(a)",
+          "quote": "On and after the first day for which the certificate is in effect, if the supplemental list is filed on or before the last day of the month following the calendar quarter in which the certificate is filed",
+          "sha256": "3e0be715b87896eb5414b0b442822766baeef815df5a551d73c5be9b606bb5b6"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-3 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_3.xml",
+          "location": "(c)(3)",
+          "quote": "will be deemed to have signed the list accompanying the certificate filed by the organization",
+          "sha256": "ffecc3eb40ee00aa4c7f127f4e5959dfbd2021774082a0ec888f023c980f71e7"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-4 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_4.xml",
+          "location": "(a)(1)(iii)",
+          "quote": "at least three consecutive calendar quarters and that did not terminate before the end of the third calendar quarter of 1973",
+          "sha256": "f627c2b8eaab629dc94d2253b9981ed12302d773420767a52bf3b572ada9948c"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-4 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_4.xml",
+          "location": "(a)(2)(iii)",
+          "quote": "The services of all employees entering or reentering the employ of an organization on or after the first day following the close of the calendar quarter in which the organization is deemed to have filed the waiver certificate, performed on or after the day of such entry or reentry, shall be covered by the certificate.",
+          "sha256": "f627c2b8eaab629dc94d2253b9981ed12302d773420767a52bf3b572ada9948c"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-4 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_4.xml",
+          "location": "(a)(4)",
+          "quote": "terminated prior to October 1, 1976",
+          "sha256": "f627c2b8eaab629dc94d2253b9981ed12302d773420767a52bf3b572ada9948c"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-4 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_4.xml",
+          "location": "(a)(4), refunds after 8 September 1976",
+          "quote": "an organization that received a refund or credit of the taxes described in paragraph (a)(1)(iii) of this section after September 8, 1976, shall not be liable for the taxes",
+          "sha256": "f627c2b8eaab629dc94d2253b9981ed12302d773420767a52bf3b572ada9948c"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-4 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_4.xml",
+          "location": "(a)(5)",
+          "quote": "(whether the period has terminated or not) with respect to remuneration paid by the organization to individuals who became its employees after the close of the calendar quarter in which such period began",
+          "sha256": "f627c2b8eaab629dc94d2253b9981ed12302d773420767a52bf3b572ada9948c"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-4 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_4.xml",
+          "location": "(b)(2)-(3)",
+          "quote": "to have filed a valid waiver certificate under section 3121(k)(1) on April 1, 1978",
+          "sha256": "f627c2b8eaab629dc94d2253b9981ed12302d773420767a52bf3b572ada9948c"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-4 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_4.xml",
+          "location": "(e)(1)",
+          "quote": "in the same way they would apply if the certificate had been actually filed on that day under section 3121(k)(1)",
+          "sha256": "f627c2b8eaab629dc94d2253b9981ed12302d773420767a52bf3b572ada9948c"
+        },
+        {
+          "authority": "26 CFR 31.3121(b)(10)-1 (2025 edition)",
+          "capture": "govinfo_cfr2025_26_31_3121b10_1.xml",
+          "location": "(a)",
+          "quote": "Services performed by an employee in a calendar quarter in the employ of an organization exempt from income tax under section 501(a) (other than an organization described in section 401(a)) or under section 521 are excepted from employment if the remuneration for the services is less than $50.",
+          "sha256": "b24d1eb3609df2fb460b427d7182bb4bca4a93e954e302826cac96568d63fadc"
+        },
+        {
+          "authority": "26 CFR 31.3121(b)(10)-1 (2025 edition)",
+          "capture": "govinfo_cfr2025_26_31_3121b10_1.xml",
+          "location": "(a)",
+          "quote": "based on the remuneration earned during a calendar quarter rather than on the remuneration paid in a calendar quarter",
+          "sha256": "b24d1eb3609df2fb460b427d7182bb4bca4a93e954e302826cac96568d63fadc"
+        },
+        {
+          "authority": "Public Law 81-734, 28 August 1950 (64 Stat. 477)",
+          "capture": "govinfo_statute64_pl81_734_section_104a.txt",
+          "location": "section 104(a): 210(a)(11)(A), later 410(a)(10)(A), 64 Stat. 497",
+          "quote": "Service performed in any calendar quarter in the employ of any organization exempt from income tax under section",
+          "sha256": "fa7d5e0d427fc924871a660b0a83bac2fb8f3775a9cfa37b7025a057ed9ee61e"
+        },
+        {
+          "authority": "Public Law 81-734, 28 August 1950 (64 Stat. 477)",
+          "capture": "govinfo_statute64_pl81_734_section_104a.txt",
+          "location": "section 104(a): 210(a)(9)(B)(ii), 64 Stat. 497",
+          "quote": "who became an employee of such organization after the calendar quarter in which the certificate was filed",
+          "sha256": "fa7d5e0d427fc924871a660b0a83bac2fb8f3775a9cfa37b7025a057ed9ee61e"
+        },
+        {
+          "authority": "Public Law 85-840, 28 August 1958 (72 Stat. 1013)",
+          "capture": "govinfo_statute72_pl85_840_sections_312_405.txt",
+          "location": "section 312(a): 210(a)(8)(B)(ii), 72 Stat. 1035",
+          "quote": "the calendar quarter in which the certificate (other than a certificate referred to in clause (iii)) was filed",
+          "sha256": "1417640416609ba7c73dd8fba8bd69bf30de459454c162255cc4105b1693ad74"
+        },
+        {
+          "authority": "Public Law 85-840, 28 August 1958 (72 Stat. 1013)",
+          "capture": "govinfo_statute72_pl85_840_sections_312_405.txt",
+          "location": "section 405(a): 3121(k)(1)(C), 72 Stat. 1045",
+          "quote": "whose name appears on a supplemental list filed after the first month following the calendar quarter in",
+          "sha256": "1417640416609ba7c73dd8fba8bd69bf30de459454c162255cc4105b1693ad74"
+        },
+        {
+          "authority": "Public Law 86-778, 13 September 1960 (74 Stat. 924)",
+          "capture": "govinfo_statute74_pl86_778_section_105b.txt",
+          "location": "section 105(b)(5), 74 Stat. 944",
+          "quote": "shall be deemed to have become an employee of such organization",
+          "sha256": "4d5ff54e034f47b104056d0718d6e4522b0e25e25c90d87abddabe3b961cd84c"
+        },
+        {
+          "authority": "Public Law 89-97, 30 July 1965 (79 Stat. 286)",
+          "capture": "govinfo_statute79_pl89_97_section_316.txt",
+          "location": "section 316(c)(1): section 105(b) of Public Law 86-778 as rewritten, 79 Stat. 386-387",
+          "quote": "is amended to read as follows",
+          "sha256": "194e653855e323d503e5508c61726e6943a425507c374fee27c5f3e7a3cfa994"
+        },
+        {
+          "authority": "Public Law 89-97, 30 July 1965 (79 Stat. 286)",
+          "capture": "govinfo_statute79_pl89_97_section_316.txt",
+          "location": "section 316(c)(2), 79 Stat. 387",
+          "quote": "with respect to any request filed under section 105(b)(1) of such Amendments before such date",
+          "sha256": "194e653855e323d503e5508c61726e6943a425507c374fee27c5f3e7a3cfa994"
+        },
+        {
+          "authority": "Public Law 94-563, 19 October 1976 (90 Stat. 2655)",
+          "capture": "govinfo_statute90_pl94_563.txt",
+          "location": "section 1(a)(2): \"(or deemed to have been filed)\" in 210(a)(8)(B)(i)-(iii), 90 Stat. 2655",
+          "quote": "by inserting after \"filed\" in clauses (i), (ii), and (iii) the following",
+          "sha256": "959ed146d6840a60cfa3671d888ef39d0bf2fef382e4d82444049261cd3dba27"
+        },
+        {
+          "authority": "Public Law 94-563, 19 October 1976 (90 Stat. 2655)",
+          "capture": "govinfo_statute90_pl94_563.txt",
+          "location": "section 1(c): 3121(k)(4)(A), 90 Stat. 2656",
+          "quote": "of each employee with respect to whom the taxes described in such subparagraph were paid (and each such employee shall be deemed for such purposes to have concurred in the filing of the certificate)",
+          "sha256": "959ed146d6840a60cfa3671d888ef39d0bf2fef382e4d82444049261cd3dba27"
+        },
+        {
+          "authority": "Public Law 95-216, 20 December 1977 (91 Stat. 1509)",
+          "capture": "govinfo_statute91_pl95_216_section_312.txt",
+          "location": "section 312(b)(1): 3121(k)(4)(C)(ii), 91 Stat. 1533",
+          "quote": "who became its employees after the close of the calendar quarter in which such period began",
+          "sha256": "b82f2549fd5549ee823cdc79116263a78dcce861cb2afd74bfcf59ac9d39d520"
+        },
+        {
+          "authority": "Public Law 95-216, 20 December 1977 (91 Stat. 1509)",
+          "capture": "govinfo_statute91_pl95_216_section_312.txt",
+          "location": "section 312(b)(1): 3121(k)(4)(C), 91 Stat. 1533",
+          "quote": "which remain unpaid on the date of the enactment of this subparagraph, or which were paid after October 19, 1976, but prior to the date of the enactment of this subparagraph, shall not be due or payable",
+          "sha256": "b82f2549fd5549ee823cdc79116263a78dcce861cb2afd74bfcf59ac9d39d520"
+        },
+        {
+          "authority": "Public Law 95-216, 20 December 1977 (91 Stat. 1509)",
+          "capture": "govinfo_statute91_pl95_216_section_312.txt",
+          "location": "section 312(g): 3121(k)(4)(B)(iii), 91 Stat. 1535",
+          "quote": "taxes under sections 3101 and 3111 with respect to any",
+          "sha256": "b82f2549fd5549ee823cdc79116263a78dcce861cb2afd74bfcf59ac9d39d520"
+        },
         {
           "authority": "42 U.S.C. 410 (LII capture 2026-10-21, text and historical amendment notes)",
           "capture": "lii_42_410.html",
@@ -15033,10 +15440,17 @@
           "location": "Pub. L. 95-216 section 312(c) note",
           "quote": "because the waiver certificate which the organization is deemed to have filed is made inapplicable to such service by section 3121(k)(4)(C) of such Code, but would constitute employment (as so defined) in the absence of such section 3121(k)(4)(C), the remuneration paid for such service shall, upon the request of such individual (filed on or before April 15, 1980",
           "sha256": "b1dd2eb2a7bd33fb05465b8f44ff0092cc12b09c26e4ab504b1bc21f286d6405"
+        },
+        {
+          "authority": "26 U.S.C. 7852 (2024 edition)",
+          "capture": "uscode_2024_26_7852.html",
+          "location": "7852(b)",
+          "quote": "Any reference in any other law of the United States or in any Executive order to any provision of the Internal Revenue Code of 1939 shall",
+          "sha256": "eff0f4e2a8898badc2aa9588ee7171b3eef391a157a26857a29400f042a405c5"
         }
       ],
       "consequence": "covered",
-      "description": "Before mandatory coverage, service for a 501(c)(3) organization is covered only while an actual or deemed waiver certificate is in effect for it, and under an actual certificate only for employees it reaches; the separate small-remuneration test applies, to it and to service for other organizations exempt under 501(a).",
+      "description": "Before mandatory coverage, service for a 501(c)(3) organization is covered only while an actual or deemed waiver certificate is in effect for it, and only for employees whom the certificate reaches; the separate small-remuneration test applies, to it and to service for other organizations exempt under 501(a) or 521.",
       "effective_end": "1977-12-31",
       "effective_start": "1968-01-01",
       "family": "nonprofit_service",
@@ -15089,17 +15503,20 @@
             ]
           }
         ],
-        "concurrence_list": "The Form SS-15a filed with the certificate lists the concurring employees; the list may be amended by a supplemental list within 24 months after the calendar quarter in which the certificate is filed (RS 01901.540 C.6 NOTE; 1958 (k)(1) note), and a supplemental list makes the certificate effective for an employee on it only from the first day of the calendar quarter in which it is filed. An employee who joins the certificate's 3121(k)(1)(E) group after its filing quarter is covered without signing (1958 (a)(8)(B) note).",
+        "concurrence_list": "The Form SS-15a filed with the certificate lists the concurring employees. The list may be amended by a supplemental list within 24 months after the calendar quarter in which the certificate is filed (3121(k)(1)(A), 72 Stat. 1045; RS 01901.540 C.6 NOTE). One filed by the end of the month after that quarter makes the certificate effective for an employee on it from the certificate's first day, and a later one only from the first day of the calendar quarter in which it is filed (3121(k)(1)(C); 26 CFR 31.3121(k)-1(c)(3)(iv)). A deemed certificate's list holds the employees for whom the taxes were paid (3121(k)(4)(A)). An employee who is hired, or joins the certificate's 3121(k)(1)(E) group, after the filing quarter is covered without signing (410(a)(8)(B)(ii)-(iii)).",
         "condition_cases": {
           "concurrence_list": {
             "cases": {
+              "deemed_waiver_reached_employee": [
+                "nonprofit_employee_concurrence"
+              ],
+              "deemed_waiver_unreached_employee": [
+                "nonprofit_employee_concurrence"
+              ],
               "effective_waiver_concurring_employee": [
                 "nonprofit_employee_concurrence"
               ],
               "waiver_nonconcurring_existing_employee": [
-                "nonprofit_employee_concurrence"
-              ],
-              "waiver_retroactive_period_hire_unlisted": [
                 "nonprofit_employee_concurrence"
               ]
             }
@@ -15109,9 +15526,6 @@
           },
           "waiver_history": {
             "cases": {
-              "deemed_waiver_all_employees": [
-                "nonprofit_coverage_waiver"
-              ],
               "deemed_waiver_k4c_period": [
                 "nonprofit_coverage_waiver"
               ],
@@ -15119,9 +15533,20 @@
                 "nonprofit_coverage_waiver",
                 "historical_fica_treatment"
               ],
+              "deemed_waiver_later_hires_partly_paid": [
+                "nonprofit_coverage_waiver"
+              ],
+              "deemed_waiver_reached_employee": [
+                "nonprofit_coverage_waiver",
+                "nonprofit_employee_concurrence"
+              ],
               "deemed_waiver_section_312c_request": [
                 "nonprofit_coverage_waiver",
                 "historical_fica_treatment"
+              ],
+              "deemed_waiver_unreached_employee": [
+                "nonprofit_coverage_waiver",
+                "nonprofit_employee_concurrence"
               ]
             }
           }
@@ -15132,10 +15557,11 @@
           "amount_cents": 5000,
           "comparison": "at_least",
           "concept": "remuneration for service to a qualifying tax-exempt organization",
-          "source": "Former 410(a)(10)(A); repealed for remuneration and service after 1977 by Public Law 95-216 section 351."
+          "source": "Former 410(a)(10)(A); repealed for remuneration and service after 1977 by Public Law 95-216 section 351. It goes by the calendar quarter of the service, not of the payment (26 CFR 31.3121(b)(10)-1(a))."
         },
         "threshold_id": "nonprofit_remuneration_quarter",
         "unread_trigger_facts": {
+          "amount": "The remuneration that the threshold nonprofit_remuneration_quarter compares, by the calendar quarter of the service; the row's covered_above_threshold cases apply it and no case states an amount.",
           "month_or_exposure": "The service period the threshold aggregates over (the calendar quarter of former 410(a)(10)(A)); the cases state their own dates in their text (for example 'before July 1, 1977'), so none reads this fact.",
           "reporting_unit": "The aggregation unit of the threshold nonprofit_remuneration_quarter (same employer, employee and calendar quarter); no case condition depends on it."
         },
@@ -15146,7 +15572,7 @@
         ],
         "waiver_history": [
           {
-            "constructive_filing": "Three consecutive paid quarters beginning with or after the September 1973 quarter, subject to refund/validation exceptions in RS 01901.540 D.7-D.8.",
+            "constructive_filing": "A period of tax payments of at least three consecutive calendar quarters that did not end before the close of the third quarter of 1973 (3121(k)(4)(A) and (B)(i); 26 CFR 31.3121(k)-4(a)(1)(iii)), subject to the exceptions for refunds and for rulings in 3121(k)(4)(B)(ii)-(iii). RS 01901.540 D.7 counts quarters beginning with or after the September 1973 quarter; the act decides.",
             "law": "Public Law 94-563 as amended by Public Law 95-216",
             "service_effect": "after 1950 to extent actual/deemed waiver covers service"
           },
@@ -15160,7 +15586,7 @@
       "rare_exclusion": null,
       "residual_default": {
         "consequence": "covered",
-        "description": "No case holds, so the employer is neither an organization described in 501(c)(3) and exempt under 501(a) nor another organization exempt under 501(a) (other than one described in 401(a)): former 410(a)(8)(B) does not exclude the service and no case of this row applies its remuneration test; apply the other families (a 521 cooperative's employee paid less than $50 for a calendar quarter's service reaches the open case cooperative_521_small_remuneration; at $50 or more both of its readings cover the pay)."
+        "description": "No case holds, so the employer is neither an organization described in 501(c)(3) and exempt under 501(a), nor another organization exempt under 501(a) (other than one described in 401(a)), nor a cooperative exempt under 521: former 410(a)(8)(B) does not exclude the service and the $50 test does not reach it; apply the other families."
       },
       "rule_id": "nonprofit_1968_1977",
       "trigger_facts": [
@@ -15179,70 +15605,59 @@
         {
           "case_id": "effective_waiver_concurring_employee",
           "consequence": "covered_above_threshold",
-          "description": "Under an actual certificate in effect for the service, these employees are covered: those who signed the List of Concurring Employees (Form SS-15a) filed with the certificate, and those hired afterwards (NPO503, \"the employees who signed the SS-15a, as well as those hired afterwards, were covered\"; NPO505; RS 01901.540 C.1, C.4). An employee added by a supplemental list, which counts only if filed \"prior to the expiration of the twenty-fourth month following the calendar quarter in which the certificate is filed\" (1958 (k)(1) note; C.6 NOTE), is covered only for service from the first day of the calendar quarter in which that list was filed (1958 (k)(1) note). An employee who, after the quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group is covered too: the 1958 (a)(8)(B) note makes the exclusion inapplicable to her service during the certificate's period. A worker hired between the filing and the effective date is covered from the effective date. From 1978, 409(a)(14)'s $100 annual remuneration test applies (threshold nonprofit_remuneration_year).",
+          "description": "Former 410(a)(8)(B)(i)-(iii) (72 Stat. 1035) lifts the exclusion for service during the period for which a certificate is in effect if an employee performs it whose signature appears on the list, \"who became an employee of such organization after the calendar quarter in which the certificate (other than a certificate referred to in clause (iii)) was filed\", or who after that quarter became a member of the 3121(k)(1)(E) group for which it was filed. The 1950 text has the same line (64 Stat. 497). The certificate's effective date plays no part. 26 CFR 31.3121(k)-1(c)(3) says the same: a former employee rehired after that quarter counts as a later employee, and the certificate \"is not effective\" for an employee of the filing quarter who signs no list. An employee on a supplemental list filed by the end of the month after the filing quarter is reached from the certificate's first day; one on a later list, which counts if filed before the end of the twenty-fourth month, only from the first day of the calendar quarter in which it was filed (3121(k)(1)(A) and (C), 72 Stat. 1045; 31.3121(k)-1(c)(3)(iv)). A special amended list of a certificate filed by April 1, 1978, after a refund counts as the first list (31.3121(k)-4(c)(3)(iii)). A request under section 403(b) of the Social Security Amendments of 1954 counts as a signature (31.3121(k)-3(c)(3)), and an employee who asked under Pub. L. 86-778 section 105(b) before July 30, 1965, and went on working there counts as hired on the first day of the next quarter (74 Stat. 944, kept by Pub. L. 89-97 section 316(c)(2)). SSA's manual reads otherwise: NPO503 and NPO505 say \"hired afterwards\" and \"hired after the request\", and RS 01901.540 C.4 covers all employees hired after the certificate's effective date. The act decides. From 1978, 409(a)(14)'s $100 annual remuneration test applies (threshold nonprofit_remuneration_year).",
           "precedence": 1,
           "when": {
             "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-            "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group",
+            "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)",
             "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
           }
         },
         {
-          "case_id": "deemed_waiver_all_employees",
+          "case_id": "deemed_waiver_reached_employee",
           "consequence": "covered_above_threshold",
-          "description": "POMS RS 01901.540 D.7: under the 1976 amendments' constructive filing, an organization that paid the taxes for three consecutive quarters beginning with or after the September 1973 quarter and obtained no refund before 9/9/76 is deemed to have filed a valid waiver covering all employees, so no concurrence list limits it. C.2 makes the deemed waiver \"effective with the first day of the quarter for which payments were made\", so it reaches only service from that day. From 1978, 409(a)(14)'s $100 annual remuneration test applies (threshold nonprofit_remuneration_year). 3121(k)(4)(C)'s window, which the Pub. L. 95-216 section 312(c) note dates \"before July 1, 1977\", closed before this row begins.",
+          "description": "3121(k)(4)(A) (90 Stat. 2655-2656): an organization that paid the taxes for at least three consecutive calendar quarters without a certificate is deemed to have filed one on the first day of that period, effective from the first day of the quarter in which it began, \"and to have accompanied such certificate with a list\" of each employee with respect to whom the taxes were paid. 3121(k)(5) says the same of one whose taxes were refunded before September 9, 1976: its certificate is deemed filed on April 1, 1978 (91 Stat. 1532). Clause (ii) of 410(a)(8)(B) adds those hired after the quarter in which a certificate is \"deemed to have been filed\" (90 Stat. 2655; 26 CFR 31.3121(k)-4(a)(2)(iii) and (b)(3)), and the rules on supplemental lists hold too ((e)(1)). One quarter's taxes put an employee on the list, for all service from the certificate's first day. The period can have begun long before 1973: only one that ended before the close of the third quarter of 1973 is shut out (3121(k)(4)(B)(i); 31.3121(k)-4(a)(1)(iii)). None is deemed filed for an organization that applied for a ruling on its exemption before the period ended, and before October 19, 1976, if organized by October 9, 1969, and then stopped paying: no taxes for a quarter ending after the twelfth month from the ruling or beginning after the later of 1975 and the ruling (3121(k)(4)(B)(iii), 91 Stat. 1535). One that went on paying has its certificate. SSA's manual reads otherwise on two points: RS 01901.540 D.7 deems a waiver \"covering all employees\" and counts quarters \"beginning with or after the September 1973 quarter\", and 20 CFR 404.1025(b) names no list. The act decides. 3121(k)(4)(C) takes out only remuneration paid before July 1, 1977, which this row doesn't hold. From 1978, 409(a)(14)'s $100 annual remuneration test applies (threshold nonprofit_remuneration_year).",
           "precedence": 2,
           "when": {
-            "nonprofit_coverage_waiver": "certificate deemed filed under the 1976 amendments' constructive-filing provisions (no refund before 9/9/76), in effect for the service: the service falls on or after the first day of the first quarter for which the taxes were paid (RS 01901.540 C.2); taxes paid while the employer was waiting for an IRS ruling on its 501(c)(3) status do not count toward the constructive filing (RS 01901.540 D.8)",
+            "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+            "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate",
+            "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
+          }
+        },
+        {
+          "case_id": "deemed_waiver_unreached_employee",
+          "consequence": "noncovered",
+          "description": "A deemed certificate comes with a list of the employees with respect to whom the taxes were paid (3121(k)(4)(A), and (5) for one deemed filed on April 1, 1978; 90 Stat. 2656-2657), and clause (ii) of 410(a)(8)(B) adds only those hired after the quarter in which it is deemed filed. An employee hired by the end of that quarter for whom the organization never paid is on no list and stays excluded, for (5) also one who had left before April 1978. No request helps: Pub. L. 95-216 section 312(c) needs service that \"would constitute employment\" but for 3121(k)(4)(C), and Pub. L. 86-778 section 105(b) a certificate actually filed. SSA's manual reads otherwise: RS 01901.540 D.7 deems a waiver \"covering all employees\". The act decides.",
+          "precedence": 3,
+          "when": {
+            "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+            "nonprofit_employee_concurrence": "the deemed certificate does not reach the employee for the service: hired by the end of the calendar quarter in which the certificate is deemed filed (the quarter in which the period of tax payments began or, under 3121(k)(5), April to June 1978) and for this service not rehired after it; no taxes paid on the employee's remuneration in that period; and not on a supplemental list, nor newly in the certificate's group, on the terms that hold for a filed certificate",
             "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
           }
         },
         {
           "case_id": "section_105b_departed_employee_request",
           "consequence": "covered_above_threshold",
-          "description": "The Pub. L. 86-778 section 105(b) note (as amended by Pub. L. 89-97 section 316(c)): where \"an individual performed service in the employ of an organization with respect to which remuneration was paid before the first day of the calendar quarter in which the organization filed a waiver certificate pursuant to section 3121(k)(1)\", the service is excepted by former 410(a)(8)(B), and \"such organization paid, on or before the due date of the tax return for the calendar quarter before the calendar quarter in which the organization filed a certificate pursuant to section 3121(k)(1) of such Code, any amount, as taxes imposed by sections 3101 and 3111\" on it, then on the individual's request \"the remuneration with respect to which the amount has been paid as taxes shall be deemed to constitute remuneration for employment for purposes of title II of such Act\" (paragraph (1)). Paragraph (2) applies it only where the organization, \"on or before the date on which the request described in paragraph (1) is made, has filed a certificate pursuant to section 3121(k)(1) of such Code\"; paragraph (3): \"Paragraph (1) shall not apply with respect to an individual who is employed by the organization referred to in paragraph (2) on the date the certificate is filed.\"; paragraph (4) bars it after a credit or refund of the taxes unless the amount \"is repaid before January 1, 1968, or, if later, the first day of the third year after the year in which the organization filed a certificate pursuant to section 3121(k)(1) of such Code\"; paragraph (5): \"Paragraph (1) shall not apply to any service performed for the organization in a period for which a certificate filed pursuant to section 3121(k)(1) of such Code is not in effect.\" So the case keeps the actual-certificate text. Paragraph (1)(B)'s \"such service would have constituted employment as defined in section 210 of such Act\" keeps the $100 annual remuneration test (threshold nonprofit_remuneration_year). Ranked above waiver_retroactive_period_hire_unlisted and waiver_nonconcurring_existing_employee, which such an employee can also meet; the note lifts both.",
+          "description": "The Pub. L. 86-778 section 105(b) note (as amended by Pub. L. 89-97 section 316(c)): where \"an individual performed service in the employ of an organization with respect to which remuneration was paid before the first day of the calendar quarter in which the organization filed a waiver certificate pursuant to section 3121(k)(1)\", the service is excepted by former 410(a)(8)(B), and \"such organization paid, on or before the due date of the tax return for the calendar quarter before the calendar quarter in which the organization filed a certificate pursuant to section 3121(k)(1) of such Code, any amount, as taxes imposed by sections 3101 and 3111\" on it, then on the individual's request \"the remuneration with respect to which the amount has been paid as taxes shall be deemed to constitute remuneration for employment for purposes of title II of such Act\" (paragraph (1)). Paragraph (2) applies it only where the organization, \"on or before the date on which the request described in paragraph (1) is made, has filed a certificate pursuant to section 3121(k)(1) of such Code\"; paragraph (3): \"Paragraph (1) shall not apply with respect to an individual who is employed by the organization referred to in paragraph (2) on the date the certificate is filed.\"; paragraph (4) bars it after a credit or refund of the taxes unless the amount \"is repaid before January 1, 1968, or, if later, the first day of the third year after the year in which the organization filed a certificate pursuant to section 3121(k)(1) of such Code\"; paragraph (5): \"Paragraph (1) shall not apply to any service performed for the organization in a period for which a certificate filed pursuant to section 3121(k)(1) of such Code is not in effect.\" So the case keeps the actual-certificate text. Paragraph (1)(B)'s \"such service would have constituted employment as defined in section 210 of such Act\" keeps the $100 annual remuneration test (threshold nonprofit_remuneration_year). Ranked above waiver_nonconcurring_existing_employee, which such an employee also meets; the note lifts it. Pub. L. 89-97 section 316(c)(1) wrote this text (79 Stat. 386-387); as enacted the section reached only remuneration paid before July 1, 1960, and section 316(c)(2) keeps that text for requests filed before July 30, 1965.",
           "overrides": [
-            "waiver_retroactive_period_hire_unlisted",
             "waiver_nonconcurring_existing_employee"
           ],
-          "precedence": 3,
+          "precedence": 4,
           "when": {
             "historical_fica_treatment": "the employee (or a fiduciary acting for the employee or the estate, or a survivor) requested under Pub. L. 86-778 section 105(b), as amended by Pub. L. 89-97 section 316(c), that the remuneration be deemed remuneration for employment, on or after the date the organization filed its certificate; the organization paid the taxes on that remuneration on or before the due date of the tax return for the calendar quarter before the quarter in which it filed the certificate; and no credit or refund of those taxes (other than one that would be allowed if the service were employment) was obtained, or the amount was repaid before January 1, 1968 or, if later, the first day of the third year after the year in which the certificate was filed",
             "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-            "nonprofit_employee_concurrence": "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed",
-            "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
-          }
-        },
-        {
-          "case_id": "waiver_retroactive_period_hire_unlisted",
-          "consequence": "open",
-          "description": "Only a certificate effective before its filing date creates this group: for a prospective certificate every employee hired after the effective date was hired after the filing.",
-          "open_alternatives": [
-            {
-              "description": "RS 01901.540 C.4 governs: an employee hired after the certificate's effective date is covered for service in the certificate's period above the remuneration threshold, signed or not.",
-              "name": "effective_date_hire_reading"
-            },
-            {
-              "description": "NL 00902.500 NPO505 and NPO506 govern: an employee hired before the request who did not sign the Form SS-15a is not covered; only those hired after the request are covered without signing.",
-              "name": "request_date_hire_reading"
-            }
-          ],
-          "open_reason": "NONPROFIT_RETROACTIVE_HIRE_UNSETTLED: a certificate filed after 1965 may take effect up to 20 quarters before its filing (RS 01901.540 C.3.b). For an employee hired after that effective date and still employed, or already gone, when it was filed, who never signed the Form SS-15a, RS 01901.540 C.4 covers \"all employees hired after the effective date of the certificate\", while NL 00902.500 NPO505 covers only those who signed among \"persons employed at the time of the request\" and NPO506 tells an unsigned employee \"Since you were employed by the organization when Social Security coverage was requested, your service is not counted\". No capture holds the text of former 410(a)(8)(B)'s clause (ii): the 1976 amendment note shows only that its clauses (i), (ii) and (iii) each used the word \"filed\", and the 1958 amendment note paraphrases only its 3121(k)(1)(E) group provisions. So the statute's own words on which unsigned employees hired before the filing a certificate reached are not captured, and the case refuses.",
-          "precedence": 4,
-          "when": {
-            "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-            "nonprofit_employee_concurrence": "hired after the certificate's effective date and on or before its filing date (a certificate effective before it was filed, RS 01901.540 C.3.b), and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed",
+            "nonprofit_employee_concurrence": "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed; and not reached by the certificate for that service",
             "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
           }
         },
         {
           "case_id": "waiver_nonconcurring_existing_employee",
           "consequence": "noncovered",
-          "description": "An actual waiver covers an employee hired before it was filed only if the employee signed the Form SS-15a (NPO503, NPO505, NPO506; RS 01901.540 C.1), and a supplemental list only from the first day of the calendar quarter in which it was filed (1958 (k)(1) note). C.4 reaches only hires after the effective date, and the 1958 (a)(8)(B) note only employees who joined the certificate's 3121(k)(1)(E) group after its filing quarter. A supplemental list counts only if filed \"prior to the expiration of the twenty-fourth month following the calendar quarter in which the certificate is filed\" (1958 (k)(1) note). So these sources leave this employee's service excluded by former 410(a)(8)(B), except where section_105b_departed_employee_request, ranked above, applies: Pub. L. 86-778 section 105(b) deems the remuneration wages on the request of an employee no longer employed when the certificate was filed.",
+          "description": "Former 410(a)(8)(B)(ii) (72 Stat. 1035) reaches an unlisted employee only if hired after the calendar quarter in which the certificate was filed, and 26 CFR 31.3121(k)-1(c)(3)(i) says that a certificate \"is not effective\" for an employee of that quarter who signs no list. So somebody hired on, before or shortly after the filing day but within the filing quarter stays excluded, and so does somebody hired after the effective date of a certificate that reaches back. NPO505 and NPO506 agree. RS 01901.540 C.4 reads otherwise: \"Services performed by all employees hired after the effective date of the certificate are mandatorily covered.\" The act decides. A supplemental list helps from the certificate's first day if it was filed by the end of the month after the filing quarter, and otherwise only from the quarter in which it was filed (3121(k)(1)(C), 72 Stat. 1045). The case section_105b_departed_employee_request, ranked above, is the one way in for somebody whom the organization no longer employed when the certificate was filed.",
           "precedence": 5,
           "when": {
             "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-            "nonprofit_employee_concurrence": "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed",
+            "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later",
             "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
           }
         },
@@ -15259,7 +15674,7 @@
         {
           "case_id": "cooperative_521_small_remuneration",
           "consequence": "open",
-          "description": "3121(a)(16) excludes small remuneration paid by an organization exempt \"under section 521\", while the title II text, 409(a)(14) (409(p) as Pub. L. 95-216 added it; 409(a)(14)(A) in the 1994 edition), names only an organization \"exempt from income tax under section 501\". The 401(a) half of the same disagreement is the open case section_401a_trust_small_remuneration; review r7 M-8(e) opens this half, which the row had closed by following 3121(a)(16). The case reads the $100 amount both texts share: at $100 or more in the year both readings cover the pay, so the case does not reach it. Ranked above exempt_organization_small_remuneration, whose 3121(a)(16) class also names 521.",
+          "description": "3121(a)(16) excludes small remuneration paid by an organization exempt \"under section 521\", while the title II text, 409(a)(14) (409(p) as Pub. L. 95-216 added it; 409(a)(14)(A) in the 1994 edition), names only an organization \"exempt from income tax under section 501\". The 401(a) half of the same disagreement is the open case section_401a_trust_small_remuneration; review r7 M-8(e) opens this half, which the row had closed by following 3121(a)(16). The case reads the $100 amount both texts share: at $100 or more in the year both readings cover the pay, so the case does not reach it. Ranked above exempt_organization_small_remuneration, whose 3121(a)(16) class also names 521. 20 CFR 404.1058(b)(1), SSA's own rule, repeats the Act and names only section 501, which favors the first reading. 26 U.S.C. 521(a) counts the cooperative as exempt \"for purposes of any law which refers to organizations exempt from income taxes\", which favors the second, though 409(a)(14) names a section and not the class. Neither settles it.",
           "open_alternatives": [
             {
               "description": "409(a)(14) names only an organization exempt under section 501, so no $100 test reaches a 521 cooperative's pay, which is covered.",
@@ -15270,7 +15685,7 @@
               "name": "section_3121a16_reading"
             }
           ],
-          "open_reason": "COOPERATIVE_521_SMALL_REMUNERATION_FROM_1978_UNSETTLED: 3121(a)(16) names an organization exempt \"under section 521\" and the captured 409(a)(14) text names only one exempt \"under section 501\"; no capture reconciles them, so whether a 521 cooperative's remuneration below $100 a year is wages for title II is not settled and the case refuses.",
+          "open_reason": "COOPERATIVE_521_SMALL_REMUNERATION_FROM_1978_UNSETTLED: 3121(a)(16) names an organization exempt \"under section 521\" and the captured 409(a)(14) text names only one exempt \"under section 501\"; neither 26 U.S.C. 521(a) nor 20 CFR 404.1058(b)(1) reconciles them, so whether a 521 cooperative's remuneration below $100 a year is wages for title II is not settled and the case refuses.",
           "precedence": 7,
           "when": {
             "amount": "remuneration paid by the organization to the employee in the calendar year less than $100",
@@ -15309,6 +15724,138 @@
         }
       ],
       "citations": [
+        {
+          "authority": "20 CFR 404.1025 (1998 edition)",
+          "capture": "govinfo_cfr1998_20_404_1025.xml",
+          "location": "(b)",
+          "sha256": "a101ee989220b478783af07275b7904bf8c26cdb0fa083ec8cdacf9ec485b69c"
+        },
+        {
+          "authority": "20 CFR 404.1058 (1998 edition)",
+          "capture": "govinfo_cfr1998_20_404_1058.xml",
+          "location": "(b)(1)",
+          "quote": "We do not include as wages payments of less than $100 in a calendar year made by an employer that is an organization exempt from income tax under section 501 of the Code.",
+          "sha256": "b68b4a0c9f72b12130a259e7505afde1fe54b74099956204fd939f2b367726a2"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-1 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_1.xml",
+          "location": "(c)(3)(i)",
+          "quote": "An organization's certificate is not effective with respect to the services of an employee who is in its employ in the calendar quarter in which the certificate is filed and who does not sign Form SS-15a or Form SS-15a Supplement",
+          "sha256": "3e0be715b87896eb5414b0b442822766baeef815df5a551d73c5be9b606bb5b6"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-1 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_1.xml",
+          "location": "(c)(3)(ii)",
+          "quote": "A former employee of the organization who is rehired on or after the first day following the close of the calendar quarter in which such a certificate is filed shall be considered to have entered the employ of the organization after such calendar quarter",
+          "sha256": "3e0be715b87896eb5414b0b442822766baeef815df5a551d73c5be9b606bb5b6"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-1 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_1.xml",
+          "location": "(c)(3)(iv)(a)",
+          "quote": "On and after the first day for which the certificate is in effect, if the supplemental list is filed on or before the last day of the month following the calendar quarter in which the certificate is filed",
+          "sha256": "3e0be715b87896eb5414b0b442822766baeef815df5a551d73c5be9b606bb5b6"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-3 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_3.xml",
+          "location": "(c)(3)",
+          "quote": "will be deemed to have signed the list accompanying the certificate filed by the organization",
+          "sha256": "ffecc3eb40ee00aa4c7f127f4e5959dfbd2021774082a0ec888f023c980f71e7"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-4 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_4.xml",
+          "location": "(a)(1)(iii)",
+          "quote": "at least three consecutive calendar quarters and that did not terminate before the end of the third calendar quarter of 1973",
+          "sha256": "f627c2b8eaab629dc94d2253b9981ed12302d773420767a52bf3b572ada9948c"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-4 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_4.xml",
+          "location": "(a)(2)(iii)",
+          "quote": "The services of all employees entering or reentering the employ of an organization on or after the first day following the close of the calendar quarter in which the organization is deemed to have filed the waiver certificate, performed on or after the day of such entry or reentry, shall be covered by the certificate.",
+          "sha256": "f627c2b8eaab629dc94d2253b9981ed12302d773420767a52bf3b572ada9948c"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-4 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_4.xml",
+          "location": "(b)(2)-(3)",
+          "quote": "to have filed a valid waiver certificate under section 3121(k)(1) on April 1, 1978",
+          "sha256": "f627c2b8eaab629dc94d2253b9981ed12302d773420767a52bf3b572ada9948c"
+        },
+        {
+          "authority": "26 CFR 31.3121(k)-4 (1998 edition)",
+          "capture": "govinfo_cfr1998_26_31_3121k_4.xml",
+          "location": "(e)(1)",
+          "quote": "in the same way they would apply if the certificate had been actually filed on that day under section 3121(k)(1)",
+          "sha256": "f627c2b8eaab629dc94d2253b9981ed12302d773420767a52bf3b572ada9948c"
+        },
+        {
+          "authority": "Public Law 81-734, 28 August 1950 (64 Stat. 477)",
+          "capture": "govinfo_statute64_pl81_734_section_104a.txt",
+          "location": "section 104(a): 210(a)(9)(B)(ii), 64 Stat. 497",
+          "quote": "who became an employee of such organization after the calendar quarter in which the certificate was filed",
+          "sha256": "fa7d5e0d427fc924871a660b0a83bac2fb8f3775a9cfa37b7025a057ed9ee61e"
+        },
+        {
+          "authority": "Public Law 85-840, 28 August 1958 (72 Stat. 1013)",
+          "capture": "govinfo_statute72_pl85_840_sections_312_405.txt",
+          "location": "section 312(a): 210(a)(8)(B)(ii), 72 Stat. 1035",
+          "quote": "the calendar quarter in which the certificate (other than a certificate referred to in clause (iii)) was filed",
+          "sha256": "1417640416609ba7c73dd8fba8bd69bf30de459454c162255cc4105b1693ad74"
+        },
+        {
+          "authority": "Public Law 85-840, 28 August 1958 (72 Stat. 1013)",
+          "capture": "govinfo_statute72_pl85_840_sections_312_405.txt",
+          "location": "section 405(a): 3121(k)(1)(C), 72 Stat. 1045",
+          "quote": "whose name appears on a supplemental list filed after the first month following the calendar quarter in",
+          "sha256": "1417640416609ba7c73dd8fba8bd69bf30de459454c162255cc4105b1693ad74"
+        },
+        {
+          "authority": "Public Law 86-778, 13 September 1960 (74 Stat. 924)",
+          "capture": "govinfo_statute74_pl86_778_section_105b.txt",
+          "location": "section 105(b)(5), 74 Stat. 944",
+          "quote": "shall be deemed to have become an employee of such organization",
+          "sha256": "4d5ff54e034f47b104056d0718d6e4522b0e25e25c90d87abddabe3b961cd84c"
+        },
+        {
+          "authority": "Public Law 89-97, 30 July 1965 (79 Stat. 286)",
+          "capture": "govinfo_statute79_pl89_97_section_316.txt",
+          "location": "section 316(c)(1): section 105(b) of Public Law 86-778 as rewritten, 79 Stat. 386-387",
+          "quote": "is amended to read as follows",
+          "sha256": "194e653855e323d503e5508c61726e6943a425507c374fee27c5f3e7a3cfa994"
+        },
+        {
+          "authority": "Public Law 89-97, 30 July 1965 (79 Stat. 286)",
+          "capture": "govinfo_statute79_pl89_97_section_316.txt",
+          "location": "section 316(c)(2), 79 Stat. 387",
+          "quote": "with respect to any request filed under section 105(b)(1) of such Amendments before such date",
+          "sha256": "194e653855e323d503e5508c61726e6943a425507c374fee27c5f3e7a3cfa994"
+        },
+        {
+          "authority": "Public Law 94-563, 19 October 1976 (90 Stat. 2655)",
+          "capture": "govinfo_statute90_pl94_563.txt",
+          "location": "section 1(a)(2): \"(or deemed to have been filed)\" in 210(a)(8)(B)(i)-(iii), 90 Stat. 2655",
+          "quote": "by inserting after \"filed\" in clauses (i), (ii), and (iii) the following",
+          "sha256": "959ed146d6840a60cfa3671d888ef39d0bf2fef382e4d82444049261cd3dba27"
+        },
+        {
+          "authority": "Public Law 94-563, 19 October 1976 (90 Stat. 2655)",
+          "capture": "govinfo_statute90_pl94_563.txt",
+          "location": "section 1(c): 3121(k)(4)(A), 90 Stat. 2656",
+          "quote": "of each employee with respect to whom the taxes described in such subparagraph were paid (and each such employee shall be deemed for such purposes to have concurred in the filing of the certificate)",
+          "sha256": "959ed146d6840a60cfa3671d888ef39d0bf2fef382e4d82444049261cd3dba27"
+        },
+        {
+          "authority": "Public Law 95-216, 20 December 1977 (91 Stat. 1509)",
+          "capture": "govinfo_statute91_pl95_216_section_312.txt",
+          "location": "section 312(g): 3121(k)(4)(B)(iii), 91 Stat. 1535",
+          "quote": "taxes under sections 3101 and 3111 with respect to any",
+          "sha256": "b82f2549fd5549ee823cdc79116263a78dcce861cb2afd74bfcf59ac9d39d520"
+        },
         {
           "authority": "42 U.S.C. 409 (LII capture 2026-10-24)",
           "capture": "lii_42_409.html",
@@ -15485,10 +16032,17 @@
           "capture": "uscode_1994_42_409.html",
           "location": "409(p)(1); 1977 amendment note; Public Law 95-216 section 351(d) effective-date note",
           "sha256": "260f3fe34bf11da3230021e1a1f558c925e2f0898b687d28ebcb3704b1220d27"
+        },
+        {
+          "authority": "26 U.S.C. 521 (2024 edition)",
+          "capture": "uscode_2024_26_521.html",
+          "location": "521(a)",
+          "quote": "shall be considered an organization exempt from income taxes for purposes of any law which refers to organizations exempt from income taxes",
+          "sha256": "b5f4c60d9266716a591cba6d8c1827a0be1b126e686056b71f813dcd2400398d"
         }
       ],
       "consequence": "covered",
-      "description": "Before mandatory coverage, service for a 501(c)(3) organization is covered only while an actual or deemed waiver certificate is in effect for it, and under an actual certificate only for employees it reaches; the separate small-remuneration test applies, to it and to service for other organizations exempt under 501(a); below $100 a year, the row leaves open whether the test reaches a 401(a) trust or a 521 cooperative.",
+      "description": "Before mandatory coverage, service for a 501(c)(3) organization is covered only while an actual or deemed waiver certificate is in effect for it, and only for employees whom the certificate reaches; the separate small-remuneration test applies, to it and to service for other organizations exempt under 501(a); below $100 a year, the row leaves open whether the test reaches a 401(a) trust or a 521 cooperative.",
       "effective_end": "1983-12-31",
       "effective_start": "1978-01-01",
       "family": "nonprofit_service",
@@ -15534,17 +16088,20 @@
             ]
           }
         ],
-        "concurrence_list": "The Form SS-15a filed with the certificate lists the concurring employees; the list may be amended by a supplemental list within 24 months after the calendar quarter in which the certificate is filed (RS 01901.540 C.6 NOTE; 1958 (k)(1) note), and a supplemental list makes the certificate effective for an employee on it only from the first day of the calendar quarter in which it is filed. An employee who joins the certificate's 3121(k)(1)(E) group after its filing quarter is covered without signing (1958 (a)(8)(B) note).",
+        "concurrence_list": "The Form SS-15a filed with the certificate lists the concurring employees. The list may be amended by a supplemental list within 24 months after the calendar quarter in which the certificate is filed (3121(k)(1)(A), 72 Stat. 1045; RS 01901.540 C.6 NOTE). One filed by the end of the month after that quarter makes the certificate effective for an employee on it from the certificate's first day, and a later one only from the first day of the calendar quarter in which it is filed (3121(k)(1)(C); 26 CFR 31.3121(k)-1(c)(3)(iv)). A deemed certificate's list holds the employees for whom the taxes were paid (3121(k)(4)(A)). An employee who is hired, or joins the certificate's 3121(k)(1)(E) group, after the filing quarter is covered without signing (410(a)(8)(B)(ii)-(iii)).",
         "condition_cases": {
           "concurrence_list": {
             "cases": {
+              "deemed_waiver_reached_employee": [
+                "nonprofit_employee_concurrence"
+              ],
+              "deemed_waiver_unreached_employee": [
+                "nonprofit_employee_concurrence"
+              ],
               "effective_waiver_concurring_employee": [
                 "nonprofit_employee_concurrence"
               ],
               "waiver_nonconcurring_existing_employee": [
-                "nonprofit_employee_concurrence"
-              ],
-              "waiver_retroactive_period_hire_unlisted": [
                 "nonprofit_employee_concurrence"
               ]
             }
@@ -15554,8 +16111,13 @@
           },
           "waiver_history": {
             "cases": {
-              "deemed_waiver_all_employees": [
-                "nonprofit_coverage_waiver"
+              "deemed_waiver_reached_employee": [
+                "nonprofit_coverage_waiver",
+                "nonprofit_employee_concurrence"
+              ],
+              "deemed_waiver_unreached_employee": [
+                "nonprofit_coverage_waiver",
+                "nonprofit_employee_concurrence"
               ]
             }
           }
@@ -15621,7 +16183,7 @@
         ],
         "waiver_history": [
           {
-            "constructive_filing": "Three consecutive paid quarters beginning with or after the September 1973 quarter, subject to refund/validation exceptions in RS 01901.540 D.7-D.8.",
+            "constructive_filing": "A period of tax payments of at least three consecutive calendar quarters that did not end before the close of the third quarter of 1973 (3121(k)(4)(A) and (B)(i); 26 CFR 31.3121(k)-4(a)(1)(iii)), subject to the exceptions for refunds and for rulings in 3121(k)(4)(B)(ii)-(iii). RS 01901.540 D.7 counts quarters beginning with or after the September 1973 quarter; the act decides.",
             "law": "Public Law 94-563 as amended by Public Law 95-216",
             "service_effect": "after 1950 to extent actual/deemed waiver covers service"
           },
@@ -15718,7 +16280,7 @@
         {
           "case_id": "cooperative_521_small_remuneration",
           "consequence": "open",
-          "description": "3121(a)(16) excludes small remuneration paid by an organization exempt \"under section 521\", while the title II text, 409(a)(14) (409(p) as Pub. L. 95-216 added it; 409(a)(14)(A) in the 1994 edition), names only an organization \"exempt from income tax under section 501\". The 401(a) half of the same disagreement is the open case section_401a_trust_small_remuneration; review r7 M-8(e) opens this half, which the row had closed by following 3121(a)(16). The case reads the $100 amount both texts share: at $100 or more in the year both readings cover the pay, so the case does not reach it.",
+          "description": "3121(a)(16) excludes small remuneration paid by an organization exempt \"under section 521\", while the title II text, 409(a)(14) (409(p) as Pub. L. 95-216 added it; 409(a)(14)(A) in the 1994 edition), names only an organization \"exempt from income tax under section 501\". The 401(a) half of the same disagreement is the open case section_401a_trust_small_remuneration; review r7 M-8(e) opens this half, which the row had closed by following 3121(a)(16). The case reads the $100 amount both texts share: at $100 or more in the year both readings cover the pay, so the case does not reach it. 20 CFR 404.1058(b)(1), SSA's own rule, repeats the Act and names only section 501, which favors the first reading. 26 U.S.C. 521(a) counts the cooperative as exempt \"for purposes of any law which refers to organizations exempt from income taxes\", which favors the second, though 409(a)(14) names a section and not the class. Neither settles it.",
           "open_alternatives": [
             {
               "description": "409(a)(14) names only an organization exempt under section 501, so no $100 test reaches a 521 cooperative's pay, which is covered.",
@@ -15729,7 +16291,7 @@
               "name": "section_3121a16_reading"
             }
           ],
-          "open_reason": "COOPERATIVE_521_SMALL_REMUNERATION_FROM_1978_UNSETTLED: 3121(a)(16) names an organization exempt \"under section 521\" and the captured 409(a)(14) text names only one exempt \"under section 501\"; no capture reconciles them, so whether a 521 cooperative's remuneration below $100 a year is wages for title II is not settled and the case refuses.",
+          "open_reason": "COOPERATIVE_521_SMALL_REMUNERATION_FROM_1978_UNSETTLED: 3121(a)(16) names an organization exempt \"under section 521\" and the captured 409(a)(14) text names only one exempt \"under section 501\"; neither 26 U.S.C. 521(a) nor 20 CFR 404.1058(b)(1) reconciles them, so whether a 521 cooperative's remuneration below $100 a year is wages for title II is not settled and the case refuses.",
           "precedence": 6,
           "when": {
             "amount": "remuneration paid by the organization to the employee in the calendar year less than $100",
@@ -15738,6 +16300,13 @@
         }
       ],
       "citations": [
+        {
+          "authority": "20 CFR 404.1058 (1998 edition)",
+          "capture": "govinfo_cfr1998_20_404_1058.xml",
+          "location": "(b)(1)",
+          "quote": "We do not include as wages payments of less than $100 in a calendar year made by an employer that is an organization exempt from income tax under section 501 of the Code.",
+          "sha256": "b68b4a0c9f72b12130a259e7505afde1fe54b74099956204fd939f2b367726a2"
+        },
         {
           "authority": "Pub. L. 98-21, 97 Stat. 65 (1983)",
           "capture": "govinfo_statute97_pg65_extract.pdf",
@@ -15843,6 +16412,13 @@
           "location": "409(a)(14)(A)",
           "quote": "(14)(A) Remuneration paid by an organization exempt from income tax under section 501 of the Internal Revenue Code of 1986 in any calendar year to an employee for service rendered in the employ of such organization",
           "sha256": "260f3fe34bf11da3230021e1a1f558c925e2f0898b687d28ebcb3704b1220d27"
+        },
+        {
+          "authority": "26 U.S.C. 521 (2024 edition)",
+          "capture": "uscode_2024_26_521.html",
+          "location": "521(a)",
+          "quote": "shall be considered an organization exempt from income taxes for purposes of any law which refers to organizations exempt from income taxes",
+          "sha256": "b5f4c60d9266716a591cba6d8c1827a0be1b126e686056b71f813dcd2400398d"
         }
       ],
       "consequence": "covered_above_threshold",
@@ -22468,7 +23044,7 @@
           "defers_to": [
             "fishing_crew_share_service"
           ],
-          "description": "411(c)(2)(F). Pub. L. 94-455 section 1207(f)(4)(A) applies the 411 amendment to taxable years ending after December 31, 1954, subject to subparagraph (B); the fishing family decides the arrangement.",
+          "description": "411(c)(2)(F). Pub. L. 94-455 section 1207(f)(4)(A), as amended by Pub. L. 95-600 section 701(z), applies the 411 amendment to taxable years ending after December 31, 1954, subject to subparagraph (B); the fishing family decides the arrangement.",
           "precedence": 8,
           "when": {
             "fishing_catch_share_arrangement": "410(a)(20) catch-share service on a small boat"
@@ -22491,7 +23067,7 @@
         {
           "authority": "26 U.S.C. 3121 (LII capture 2026-10-24, text and notes)",
           "capture": "lii_26_3121.html",
-          "location": "Pub. L. 94-455 section 1207(f)(4)(A) effective-date note",
+          "location": "Pub. L. 94-455 section 1207(f)(4)(A) effective-date note, as amended by Pub. L. 95-600 section 701(z)",
           "quote": "shall apply to taxable years ending after December 31, 1954",
           "sha256": "f18d8a59469a924b01e3c5d845b12455a0f33512981f828f9dd4d67d0b6f0304"
         },
@@ -22664,7 +23240,7 @@
           "410(a)(11), (12), (15) domestic US citizen service, with the later 410(r) exception",
           "Ministerial/religious 411(c)(4) service",
           "State/local sole-fee uncovered position",
-          "Small-boat fishing under 410(a)(20), for taxable years ending after December 31, 1954 (Pub. L. 94-455 section 1207(f)(4)(A))",
+          "Small-boat fishing under 410(a)(20), for taxable years ending after December 31, 1954 (Pub. L. 94-455 section 1207(f)(4)(A), as amended by Pub. L. 95-600 section 701(z))",
           "Electing church under 410(a)(8)(B) from 1984"
         ],
         "general_rule": "employee_service_excluded_under_411(c)(2)",
@@ -33923,11 +34499,18 @@
           "capture": "lii_42_410.html",
           "location": "410(a) and amendment/effective-date notes",
           "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32"
+        },
+        {
+          "authority": "26 CFR 31.3121(b)(10)-1 (2025 edition)",
+          "capture": "govinfo_cfr2025_26_31_3121b10_1.xml",
+          "location": "(a)",
+          "quote": "based on the remuneration earned during a calendar quarter rather than on the remuneration paid in a calendar quarter",
+          "sha256": "b24d1eb3609df2fb460b427d7182bb4bca4a93e954e302826cac96568d63fadc"
         }
       ],
       "comparison": "at_least",
       "description": "Fixed $50 per employer/employee calendar quarter; not a separate threshold for each pay component.",
-      "eligible_concept": "Remuneration for one employee's services to one qualifying tax exempt organization in one calendar quarter; coverage still requires a valid actual or deemed waiver where applicable.",
+      "eligible_concept": "Remuneration for one employee's services to one qualifying tax exempt organization in one calendar quarter, by the quarter of the services, whenever it was paid; coverage still requires a valid actual or deemed waiver where applicable.",
       "indexing": null,
       "monotone": false,
       "published_values": {
