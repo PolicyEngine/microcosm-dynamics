@@ -20,6 +20,12 @@ has a ``reason`` and no ledger, stays in every count, and leaves its months
 and everybody's grace year unknown. A contradiction in the caller's own
 facts stops the run with an ``EarningsTestYearsError``.
 
+``disability_reading`` changes nothing yet: a record holds one benefit type a
+month. The monthly limit is a twelfth of the yearly amount
+(``monthly_limit_policy``), and self-employment in the year of full
+retirement age is rounded down to whole dollars (``nese_proration_policy``).
+Both are the ledger's own readings.
+
 This is the law's arithmetic for invented families. It claims nothing about
 real amounts, and nobody works or claims differently because of the test.
 """
@@ -83,9 +89,15 @@ _KINDS = {
     BenefitType.DIVORCED_SPOUSE: ARFBenefitKind.SPOUSE,
     BenefitType.WIDOW: ARFBenefitKind.WIDOW,
 }
+#: Benefits without a cut for age, whose end can bring a grace year.
+_CHILD_OR_PARENT = frozenset(
+    {BenefitType.CHILD, BenefitType.CDB, BenefitType.MOTHER_FATHER}
+)
 _AGE_62 = 62 * 12
 _LOST_MONTHS_UNKNOWN = "lost_months_unknown"
 _GRACE_UNKNOWN = "grace_history_unknown"
+_ENDING_NOT_STATED = "ending_not_stated"
+_MAXIMUM_NOT_STATED = "family_maximum_not_stated"
 
 
 class EarningsTestYearsError(ValueError):
@@ -219,10 +231,20 @@ class FamilyYear:
     numbers, the months of reduction in force. It returns the year's record
     with the rates that follow, ``fra_month``, a Boolean
     ``two_record_entitlement`` and no ``grace``. A month's rates may depend
-    on that month's numbers only.
+    on that month's numbers only. A month that the guard of the savings
+    clause refuses goes into that month's ``RecordState.deferred_refusal``.
+    Only the family maximum lowers a child's or a mother's or father's rate,
+    so a lower one refuses the year unless ``family_maximum_binding_months``
+    names the month, or another record accounts for it.
 
     ``joining`` has the history of each person new to the run, and
-    ``endings`` the ends of entitlement in this year, by person.
+    ``endings`` the ends of entitlement in this year, by person. The end of
+    a child's or a mother's or father's benefit, or of a spouse's before 62,
+    can bring a grace year. If such a benefit stops within the year and the
+    person has no entry, the year is refused, except after the person's
+    death. An empty list says that no ending counts, as in a pause. Nothing
+    in its own year shows an ending in December: the caller has to declare
+    it.
     """
 
     year: int
@@ -537,6 +559,59 @@ def _check_record(
             )
 
 
+def _ending_not_stated(
+    record: RecordYear,
+    people: Mapping[str, Joining],
+    endings: Mapping[str, Sequence[TerminationEvent]],
+) -> bool:
+    """Whether a benefit whose end can count stops without a word.
+
+    A spouse's end counts while the benefit rests on a child in care alone,
+    so until the first month that the spouse is 62 throughout. No end counts
+    after the person's death, or if another benefit follows in the next
+    month (20 CFR 404.435(b)(4)). A disabled child's end needs a word too,
+    even in a year on disability benefits alone, which has no grace year.
+    """
+    january = 12 * record.year
+    for person in record.beneficiaries:
+        if person.death_month is not None or person.beneficiary_id in endings:
+            continue
+        birth = people[person.beneficiary_id].birth_date
+        by_age = _index(age_attainment_month(birth, _AGE_62))
+        # Only a birth on the 2nd makes somebody 62 on the first of a month.
+        by_age += birth.day != 2
+        for month in range(1, 12):
+            if (
+                month not in person.entitled_months
+                or month + 1 in person.entitled_months
+            ):
+                continue
+            benefit = person.benefit_types[month - 1]
+            if benefit in _CHILD_OR_PARENT or (
+                _KINDS.get(benefit) is ARFBenefitKind.SPOUSE
+                and january + month - 1 < by_age
+            ):
+                return True
+    return False
+
+
+def _maximum_not_stated(record: RecordYear) -> bool:
+    """Whether a rate is lower that only the family maximum can lower.
+
+    A spouse's or widow(er)'s lower rate can also be a cut for age, which
+    ``_check_rates`` compares.
+    """
+    return any(
+        person.gross_rates[month - 1] < person.original_rates[month - 1]
+        for person in record.beneficiaries
+        if not (person.two_record_entitlement or person.deemed_entitled)
+        for month in (
+            person.entitled_months - record.family_maximum_binding_months
+        )
+        if person.benefit_types[month - 1] in _CHILD_OR_PARENT
+    )
+
+
 def _check_rates(
     record: RecordYear,
     reductions: Iterable[_Reduction],
@@ -717,9 +792,10 @@ def run_year(
     """Settle one family's year and bring its state up to date.
 
     If several reasons to refuse the year hold, the first of these counts: a
-    refusal inside ``price``, ``lost_months_unknown``, the merged rules' own
-    reasons, ``grace_history_unknown``. ``ret_parameters`` must hold every
-    year of the run.
+    refusal inside ``price``, ``ending_not_stated``,
+    ``family_maximum_not_stated``, ``lost_months_unknown``, the merged rules'
+    own reasons, ``grace_history_unknown``. ``ret_parameters`` must hold
+    every year of the run.
     """
     if type(key) is not str or not key:
         raise InvalidFamilyInput("key must be a nonempty str")
@@ -800,6 +876,10 @@ def run_year(
         except FamilyConfigurationUnsupported as error:
             return refuse(error.reason.value)
         _check_record(record, year, fra_months, claims)
+        if _ending_not_stated(record, people, family_year.endings):
+            return refuse(_ENDING_NOT_STATED)
+        if _maximum_not_stated(record):
+            return refuse(_MAXIMUM_NOT_STATED)
         entitled = _entitled(record)
         _check_rates(record, reductions, table, entitled, ssa_parameters)
         # What this year itself takes counts once the months have settled.
