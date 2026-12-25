@@ -75,6 +75,7 @@ from populace_dynamics.open_population import inflow_controls as inflow
 from populace_dynamics.open_population.gates import GateRunRequest, run_gate
 from populace_dynamics.open_population.live_fertility import (
     BirthDecadeRule,
+    LaterGenerationUndefined,
     LiveRosterFertility,
 )
 from populace_dynamics.open_population.newborn import (
@@ -96,6 +97,7 @@ LAST_YEAR = 2100
 _EXCEPTIONS = {
     "AssertionError": AssertionError,
     "FamilyConfigurationUnsupported": gross.FamilyConfigurationUnsupported,
+    "LaterGenerationUndefined": LaterGenerationUndefined,
 }
 
 
@@ -735,8 +737,9 @@ def closed_run(
     the test's own; ``mortality`` is another death model in its place.
     Disabled workers die with the chance ``disabled_deaths``. There are no
     awards and no recoveries, and nobody claims without ``claim_shares``,
-    which hold in every year. ``births`` are births per woman by age for
-    the step that draws them, without a marital reader. Only the people of
+    which hold in every year. ``births`` are births per woman by her age on
+    the day of the birth, as published rates are, for the step that draws
+    them, without a marital reader. Only the people of
     ``start`` are on the roster that the marital step gets.
     """
     first = int(start["year"].iloc[0]) + 1
@@ -773,7 +776,10 @@ def closed_run(
     if births is not None:
         by_age = {int(age): rate for age, rate in births.items()}
         modules = dataclasses.replace(
-            modules, fertility=AsfrFertilityStep(asfr=lambda year: by_age)
+            modules,
+            fertility=AsfrFertilityStep(
+                asfr=lambda year: by_age, rates_by="age_at_birth"
+            ),
         )
     entries = {
         year: modules.initialize(frame)
