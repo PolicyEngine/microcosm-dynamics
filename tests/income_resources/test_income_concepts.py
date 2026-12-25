@@ -462,6 +462,19 @@ def test_refused_people(change):
         add_up_income(change(couple()), "money_income")
 
 
+@pytest.mark.parametrize("definition, choice", CASES)
+def test_refusals_that_need_somebody_alone(definition, choice):
+    # In a couple, another refusal would answer for each of these.
+    elsewhere = person(2, household=2, family=2, year=2011)
+    for people, words in (
+        (frame(person(1, household=None)), "household_id is missing"),
+        (frame(person(1, spouse_person_id=9)), "isn't there"),
+        (frame(person(1, spouse_person_id=2), elsewhere), "isn't there"),
+    ):
+        with pytest.raises(ValueError, match=words):
+            add_up_income(people, definition, co_resident_assets=choice)
+
+
 @pytest.mark.parametrize("name", TEN)
 def test_only_earnings_and_asset_income_can_be_a_loss(name):
     people = couple()
