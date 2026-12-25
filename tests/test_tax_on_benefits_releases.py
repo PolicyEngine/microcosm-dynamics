@@ -766,6 +766,14 @@ def test_committed_record():
             if outcome.values:
                 again = c.settle(outcome.values)
                 assert again == (outcome.status, outcome.message)
+    # The releases' own totals: 2.61.0's as tests/test_tax_on_benefits_oracle.py
+    # has them, and the current release's, which equal the hand values.
+    for side, totals in (("old", (9398, 700, 500)), ("new", (8486, 0, 300))):
+        for name, total in zip(("niit", "actc", "eitc"), totals, strict=True):
+            own = sides[side][name].values["pe_us.tob_revenue_total"]
+            assert abs(own - total) <= Decimal("0.01")
+    assert date.fromisoformat(record["date"])
+    assert len(record["commit"]) == 40
     for name, worked in UNITS.items():
         old = sides["old"][name]
         assert old.status == "OK"
