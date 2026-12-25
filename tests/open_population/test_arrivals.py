@@ -258,6 +258,238 @@ def test_a_closed_roster_gets_track_as_frames(exits):
 
 
 # ---------------------------------------------------------------------------
+# Somebody arrives whose spouse is no longer there
+# ---------------------------------------------------------------------------
+#: The resident's and the newcomer's number: a wife arrives, or a husband.
+SEXES = {"wife arrives": (1, 12), "husband arrives": (2, 11)}
+
+
+def _arrives_alone(sexes, step="exit aware", *, spouse=None, **kwargs):
+    """A resident's spouse arrives in 2027, with a weight of 2.5."""
+    resident, newcomer = sexes
+    entry = _people([(newcomer, spouse or resident)], 2026)
+    run = _run(
+        _people([(resident, newcomer), (3, pd.NA)]),
+        2029,
+        STEPS[step],
+        scheduled_entries={2027: entry.assign(weight=2.5)},
+        **kwargs,
+    )
+    return run, {
+        year: _row(frame, newcomer)
+        for year, frame in _frames(run).items()
+        if year >= 2027
+    }
+
+
+def _log(run):
+    return [
+        (line.person_id, line.year, line.outcome, line.weight)
+        for line in run.arrivals_without_spouse
+    ]
+
+
+@pytest.mark.parametrize("sexes", SEXES.values(), ids=SEXES)
+@pytest.mark.parametrize("step", STEPS)
+@pytest.mark.parametrize("death", [2025, 2026, 2027, 2028])
+def test_a_newcomer_is_widowed_in_the_year_of_the_death(sexes, step, death):
+    resident, newcomer = sexes
+    run, rows = _arrives_alone(sexes, step, deaths={resident: death})
+    for year, row in rows.items():
+        if year < death:
+            assert row["marital_status"] == "married"
+            assert row["spouse_person_id"] == resident
+            assert pd.isna(row["widowhood_year"])
+            continue
+        assert row["marital_status"] == "widowed"
+        assert row["widowhood_year"] == death
+        assert row["late_spouse_person_id"] == resident
+        assert pd.isna(row["spouse_person_id"])
+        assert row["widowed_in_projection"]
+    # Only a death before the arrival needs the log.
+    before = [(newcomer, 2027, "widowed", 2.5)] if death < 2027 else []
+    assert _log(run) == before
+
+
+@pytest.mark.parametrize("sexes", SEXES.values(), ids=SEXES)
+@pytest.mark.parametrize("departure", [2025, 2026, 2027, 2028])
+def test_a_newcomers_spouse_who_left_is_abroad(sexes, departure):
+    resident, newcomer = sexes
+    run, rows = _arrives_alone(sexes, moves={resident: departure})
+    for year, row in rows.items():
+        assert row["marital_status"] == "married"
+        assert pd.isna(row["widowhood_year"])
+        assert pd.isna(row["late_spouse_person_id"])
+        assert not row["widowed_in_projection"]
+        if year < departure:
+            assert row["spouse_person_id"] == resident
+            continue
+        assert pd.isna(row["spouse_person_id"])
+        assert row["spouse_abroad_person_id"] == resident
+        assert row["spouse_abroad_year"] == departure
+    before = [(newcomer, 2027, "spouse_abroad", 2.5)]
+    assert _log(run) == (before if departure < 2027 else [])
+
+
+@pytest.mark.parametrize("sexes", SEXES.values(), ids=SEXES)
+@pytest.mark.parametrize("step", STEPS)
+def test_a_newcomers_spouse_who_was_never_there_stops_the_run(sexes, step):
+    # Number 99 is taken in the source file, but nobody in the run has it.
+    with pytest.raises(
+        OpenPopulationError,
+        match=rf"ARRIVAL_SPOUSE_UNKNOWN.*{sexes[1]}\b.*2027",
+    ):
+        _arrives_alone(sexes, step, spouse=99, reserved_real_ids=(99,))
+
+
+@pytest.mark.parametrize("first", [11, 12])
+def test_couples_who_arrive_apart(first):
+    """The other one is still to come, has died or has left."""
+    second = 23 - first
+
+    def run(**kwargs):
+        return _run(
+            _people([(1, pd.NA)]),
+            2029,
+            STEPS["exit aware"],
+            scheduled_entries={
+                2026: _people([(first, second)], 2025),
+                2028: _people([(second, first)], 2027),
+            },
+            **kwargs,
+        )
+
+    together = run()
+    assert _log(together) == []
+    for year, frame in _frames(together).items():
+        for person in {first, second} & set(frame["person_id"]):
+            assert _row(frame, person)["marital_status"] == "married", year
+            assert _row(frame, person)["spouse_person_id"] == 23 - person
+    # Arrived and died, or left, in 2026.
+    died = run(deaths={first: 2026})
+    row = _row(_frames(died)[2028], second)
+    assert [row["marital_status"], row["widowhood_year"]] == ["widowed", 2026]
+    left = run(moves={first: 2026})
+    row = _row(_frames(left)[2028], second)
+    assert [row["marital_status"], row["spouse_abroad_year"]] == [
+        "married",
+        2026,
+    ]
+    assert _log(died) == [(second, 2028, "widowed", 1)]
+    assert _log(left) == [(second, 2028, "spouse_abroad", 1)]
+
+
+def test_a_newcomer_who_dies_on_arrival_is_in_the_log():
+    run = _run(
+        _people([(1, 12)]),
+        2028,
+        STEPS["recorded"],
+        deaths={1: 2026, 12: 2027},
+        scheduled_entries={2027: _people([(12, 1)], 2026)},
+    )
+    assert _log(run) == [(12, 2027, "widowed", 1)]
+    assert 12 not in set(_frames(run)[2027].get("person_id", []))
+
+
+def test_newcomers_without_a_spouse_or_a_link_stay_as_they_are():
+    entry = _people([(11, pd.NA), (12, pd.NA), (13, 1)], 2026)
+    # Married to nobody in the file, and divorced with an old link.
+    entry["marital_status"] = ["married", "never_married", "divorced"]
+    run = _run(
+        _people([(1, pd.NA)]),
+        2028,
+        STEPS["exit aware"],
+        deaths={1: 2026},
+        scheduled_entries={2027: entry},
+    )
+    last = _frames(run)[2028]
+    assert last["marital_status"].tolist() == entry["marital_status"].tolist()
+    assert last["widowhood_year"].isna().all()
+    assert _log(run) == []
+
+
+def test_a_run_without_marriages_widows_no_newcomer_either():
+    """There a resident whose spouse dies stays married too."""
+    run = _run(
+        _people([(1, 12), (3, 4), (4, 3)]),
+        2028,
+        no_marital_transitions,
+        fertility=_unchanged,
+        deaths={1: 2026, 3: 2026},
+        scheduled_entries={2027: _people([(12, 1)], 2026)},
+    )
+    last = _frames(run)[2028]
+    assert last["marital_status"].tolist() == ["married", "married"]
+    assert _log(run) == []
+
+
+@settings(max_examples=40, deadline=None)
+@given(
+    couples=st.lists(
+        st.tuples(
+            st.integers(2025, 2029),
+            st.sampled_from(["stays", "dies", "leaves"]),
+            st.integers(2025, 2029),
+            st.booleans(),
+        ),
+        min_size=1,
+        max_size=6,
+    )
+)
+def test_each_newcomer_is_what_the_spouses_record_says(couples):
+    """Everybody beside them, in any order of the arrival and the exit."""
+    residents, cohorts, deaths, moves = [(1, pd.NA)], {}, {}, {999: 2025}
+    want, log = [], []
+    for i, (arrival, fate, exit_year, woman) in enumerate(couples):
+        newcomer, spouse = 100 + 2 * i + (not woman), 10 + 2 * i + woman
+        residents.append((spouse, newcomer))
+        cohorts.setdefault(arrival, []).append((newcomer, spouse))
+        {"dies": deaths, "leaves": moves, "stays": {}}[fate][
+            spouse
+        ] = exit_year
+        want.append((newcomer, spouse, fate, exit_year))
+        if fate != "stays" and exit_year < arrival:
+            word = "widowed" if fate == "dies" else "spouse_abroad"
+            log.append((arrival, newcomer, word))
+    run = _run(
+        _people(residents),
+        2029,
+        STEPS["exit aware"],
+        deaths=deaths,
+        moves=moves,
+        scheduled_entries={
+            year: _people(rows, year - 1) for year, rows in cohorts.items()
+        },
+    )
+    for year, frame in _frames(run).items():
+        here = set(frame["person_id"])
+        for newcomer, spouse, fate, exit_year in want:
+            if newcomer not in here:
+                continue
+            row = _row(frame, newcomer)
+            gone = fate != "stays" and exit_year <= year
+            dead = gone and fate == "dies"
+            assert row["marital_status"] == ("widowed" if dead else "married")
+            if dead:
+                assert row["widowhood_year"] == exit_year
+                assert row["late_spouse_person_id"] == spouse
+            else:
+                assert pd.isna(row["widowhood_year"])
+            if gone:
+                assert pd.isna(row["spouse_person_id"])
+            else:
+                assert row["spouse_person_id"] == spouse
+            if gone and not dead:
+                assert row["spouse_abroad_person_id"] == spouse
+                assert row["spouse_abroad_year"] == exit_year
+    lines = [
+        (line.year, line.person_id, line.outcome)
+        for line in run.arrivals_without_spouse
+    ]
+    assert lines == sorted(log)
+
+
+# ---------------------------------------------------------------------------
 # The marriage slot
 # ---------------------------------------------------------------------------
 def _old_step(people):
