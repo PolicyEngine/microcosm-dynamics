@@ -3,9 +3,10 @@
 PSID use follows the project's data-access record.
 
 Every setup and record file that these tests use is invented and lies in
-a temporary folder. Some tests need no file. The two items keep the names and labels of the registration of
-H1. Their columns, the interview number's item and every value are
-invented. The records' widths and columns say nothing about the real file.
+a temporary folder. Some tests need no file. The two items keep the names
+and labels of the registration of H1. Their columns, the interview
+number's item and every value are invented. The records' widths and
+columns say nothing about the real file.
 """
 
 from __future__ import annotations
@@ -519,11 +520,14 @@ def test_label_off_by_one_character(family, variable, change):
     ],
     ids=["space-after", "space-before", "two-spaces", "lower-case", "longer"],
 )
-def test_near_duplicate_label_elsewhere_is_no_match(family, variable, change):
-    """Only an exact copy of the label counts as a second carrier."""
+@pytest.mark.parametrize("carrier", ["XFILL", "XEND"])
+def test_near_duplicate_label_elsewhere_is_no_match(
+    family, variable, change, carrier
+):
+    """Only an exact copy counts as a second carrier, before or after."""
     records = [_record(907, "12", " 0"), _record(11, "QZ", "17")]
     expected = family(records)()
-    layout = _relabel("XFILL", change(LABELS[variable]))
+    layout = _relabel(carrier, change(LABELS[variable]))
     pd.testing.assert_frame_equal(family(records, layout=layout)(), expected)
 
 
@@ -844,12 +848,21 @@ def test_no_value_in_a_library_error(family, monkeypatch, site, inside):
             read()
     error = caught.value
     invented.assert_clean(
-        error, record, "35678", "QZ", b"~\xff", "~\xff", "planted"
+        error,
+        record,
+        "35678",
+        "QZ",
+        b"~\xff",
+        "~\xff",
+        "~\ufffd",
+        "planted",
     )
     assert error.kind == (
         "unreadable records" if site == "read" else "internal error"
     )
-    assert error.fault is not None
+    # The planted error is the one that the reader met.
+    planted = "OSError" if site == "read" else "ValueError"
+    assert error.fault.startswith(f"{planted} at ")
     assert error.__context__ is error.__cause__ is None
     assert error.__suppress_context__ is True
 
