@@ -454,8 +454,8 @@ def test_reference_noise_widens_the_bounds(comparison, verdict, reason):
     assert line["critical"] == pytest.approx(1.9600, abs=5e-5)
     assert line["distance"] == pytest.approx(0.09531, abs=5e-6)
     assert line["reference_variance"] == pytest.approx(0.0025)
-    assert line["lower"] == pytest.approx(-0.0108, abs=5e-5)
-    assert line["upper"] == pytest.approx(0.2015, abs=5e-5)
+    assert line["lower"] == pytest.approx(-0.0103, abs=5e-5)
+    assert line["upper"] == pytest.approx(0.2009, abs=5e-5)
     assert (line["verdict"], line["reason"]) == (verdict, reason)
 
 

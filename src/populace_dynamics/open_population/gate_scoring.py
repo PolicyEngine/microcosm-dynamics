@@ -2,7 +2,7 @@
 
 Implement docs/design/open_population.md §5.3 for the gate records in
 docs/design/open_population_op0_1.md. ``plan_gate`` fixes each cell's
-tolerance and the width of the bounds before a result is known.
+tolerance and the rule for the bounds before a result is known.
 ``score_gate`` calls each cell inside, outside or too imprecise.
 ``pass_rates`` shows how often a true model would pass such a gate and a
 wrong one fail.
@@ -13,6 +13,7 @@ caller supplies every other number with the record behind it. We cannot see
 whether a run was aligned, whether a value and its reference share a unit,
 or whether a record says what the caller claims. A design repeat within a
 billionth of the run counts as equal to it, since rounding alone can do that.
+The same holds for a seed repeat. Such a repeat adds nothing to a variance.
 
 The bounds hold for all gated cells of a gate at once, over every ``family``;
 that column is only a label. An allowance is a size without a sign and widens
@@ -20,6 +21,32 @@ both sides alike. A known error with a direction, such as a census undercount,
 isn't an allowance: whoever writes the record says whether the reference is
 corrected for it. ``pass_rates`` treats cells as independent. Cells that share
 people or draws aren't, so its shares are only as good as that assumption.
+
+A bound is a critical value times the root of the summed variances. Few seed
+repeats estimate their variance badly, so the critical value is Student's t at
+the combined degrees of freedom of Welch and Satterthwaite: with a design
+variance D of d degrees and a seed variance S of s degrees, one for each
+repeat, they are (D + S)^2 / (D^2 / d + S^2 / s). An infinite d leaves its
+term out. The reference variance is taken as known and doesn't enter.
+
+That is an approximation. This table measures it: how often, in percent of
+20,000 normal draws, the bounds hold in every cell at once, where d is 80.
+The columns give the cells and the true S / D.
+
+             1 cell                      20 cells
+ repeats   0.1     1    10   100    0.1     1    10   100
+       1    95.4  93.2  87.3  89.4   95.2  83.7  34.1  31.5
+       2    95.2  94.3  92.2  94.0   95.4  89.4  66.3  75.6
+       4    94.9  94.4  94.0  95.0   95.1  92.9  86.7  92.5
+       9    95.2  95.1  95.0  94.9   95.3  94.5  93.6  94.6
+      19    95.0  95.1  94.9  95.0   94.6  95.1  94.6  95.1
+
+``FEWEST_SEED_REPEATS`` is the table's smallest number of repeats with at
+least 94 percent in every column. ``plan_gate`` refuses every smaller one,
+since its bounds would hold less often than they say. A design of few degrees
+misses too often as well, where it brings most of the uncertainty: with d of
+4, 19 repeats, 20 cells and S / D of 0.1, the bounds hold in 88 percent. No
+limit on d is set here.
 
 Every table is a pandas frame with exactly the columns named here. A
 missing entry is None, NaN or pd.NA. Row order never matters.
@@ -57,6 +84,10 @@ SIMULATION_DIVISOR = 10
 #: A repeat this close to the run, as a share of the run or of the reference,
 #: whichever is larger, differs from it by rounding alone.
 ROUNDING = 1e-9
+
+#: The fewest seed repeats whose bounds hold in at least 94 percent of draws
+#: everywhere in the module's table of coverage.
+FEWEST_SEED_REPEATS = 19
 
 MEASURES = ("log_ratio", "difference")
 #: The parts of each tolerance that doesn't come from a survey (§5.3).
@@ -123,6 +154,12 @@ class RepeatsIdentical(OpenPopulationError):
     """Refuse repeats that change no gated cell beyond rounding."""
 
     code = "REPEATS_IDENTICAL"
+
+
+class TooFewRepeats(OpenPopulationError):
+    """Refuse a plan whose seed repeats are too few for its bounds."""
+
+    code = "TOO_FEW_REPEATS"
 
 
 class InvalidGateTable(OpenPopulationError):
@@ -223,7 +260,6 @@ class GatePlan:
     degrees: float
     minimum_seeds: int
     source: ConventionSource
-    critical: float
     status: ConventionStatus
     _cells: pd.DataFrame = field(repr=False)
     _survey_spread: pd.DataFrame = field(repr=False)
@@ -253,7 +289,11 @@ class GatePlan:
 
 @dataclass(frozen=True, eq=False)
 class GateScore:
-    """Hold the gate's verdict and a row for each cell, in the plan's order."""
+    """Hold the gate's verdict and a row for each cell, in the plan's order.
+
+    A row's ``critical`` value times the root of its summed variances is half
+    the width of its bounds.
+    """
 
     verdict: str
     status: ConventionStatus
@@ -394,9 +434,25 @@ def _weakest(sources: Iterable[ConventionSource]) -> ConventionStatus:
     return next(status for status in ConventionStatus if status in found)
 
 
-def _critical(gated: int, degrees: float) -> float:
-    """Widen two-sided bounds so that they hold in all gated cells at once."""
-    return float(t.ppf(1 - ERROR_RATE / (2 * gated), degrees))
+def _critical(
+    gated: int,
+    design_variance: np.ndarray,
+    seed_variance: np.ndarray,
+    *,
+    degrees: float,
+    seed_repeats: int,
+) -> np.ndarray:
+    """Widen two-sided bounds so that they hold in all gated cells at once.
+
+    The degrees are Welch and Satterthwaite's, in shares of the two variances,
+    whose squares can't leave the range of a float. Without any variance the
+    bounds have no width, whatever the degrees.
+    """
+    with np.errstate(all="ignore"):
+        design = design_variance / (design_variance + seed_variance)
+        below = design**2 / degrees + (1 - design) ** 2 / seed_repeats
+        combined = np.where(below > 0, 1 / below, math.inf)
+    return t.ppf(1 - ERROR_RATE / (2 * gated), combined)
 
 
 def plan_gate(
@@ -422,7 +478,8 @@ def plan_gate(
     only ``log_ratio`` needs the level.
     ``allowances`` has ``cell``, ``component``, ``amount`` and ``basis``, in
     logarithms or the reference's unit. ``degrees`` belongs to the design
-    variance, with ``math.inf`` for the normal curve. ``source`` is the record
+    variance, with ``math.inf`` for a known one. ``minimum_seeds`` starts at
+    ``FEWEST_SEED_REPEATS``. ``source`` is the record
     behind all arguments but the design and both kinds of rules, which name
     their own.
     """
@@ -444,6 +501,12 @@ def plan_gate(
         raise InvalidGateTable("design must be a ReplicateDesign")
     if not _number(degrees, "degrees") > 0:
         raise InvalidGateTable("degrees must be positive")
+    minimum_seeds = _whole(minimum_seeds, 1, "minimum_seeds")
+    if minimum_seeds < FEWEST_SEED_REPEATS:
+        raise TooFewRepeats(
+            f"{minimum_seeds} seed repeats, fewer than the "
+            f"{FEWEST_SEED_REPEATS} whose bounds hold as often as they say"
+        )
     status = _weakest(
         [
             _source(source, "a plan"),
@@ -499,9 +562,8 @@ def plan_gate(
         survey_rules=MappingProxyType(rules),
         design=design,
         degrees=float(degrees),
-        minimum_seeds=_whole(minimum_seeds, 1, "minimum_seeds"),
+        minimum_seeds=minimum_seeds,
         source=source,
-        critical=_critical(int(gated.sum()), float(degrees)),
         status=status,
         _cells=table,
         _survey_spread=spread,
@@ -521,7 +583,7 @@ def _verdicts(
     reference_variance: np.ndarray,
     *,
     tolerance: np.ndarray,
-    critical: float,
+    critical: np.ndarray,
     no_log_ratio: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Give the bounds and each cell's place in ``_OUTCOMES``.
@@ -663,6 +725,8 @@ def score_gate(
 
     if cell := first(~survey & ~np.isnan(noise)):
         raise WrongProcedure(f"{cell} can't have a reference variance")
+    if cell := first(gated & np.isinf(everything).any(axis=1)):
+        raise InvalidGateTable(f"{cell} is gated and has an infinite value")
     if cell := first(gated & np.isnan(everything).any(axis=1)):
         raise RepeatMissing(f"{cell} is gated and lacks a value")
     negative = log & ((reference < 0) | (everything < 0).any(axis=1))
@@ -680,6 +744,15 @@ def score_gate(
     for source, still in unmoved.items():
         if still[gated].all():
             raise RepeatsIdentical(f"no {source} repeat moves a gated cell")
+    # A zero counts as one even where it's within rounding of the run.
+    any_zero = (everything == 0).any(axis=1)
+    everything = np.hstack(
+        [drawn["run"]]
+        + [
+            np.where(still, drawn["run"], drawn[source])
+            for source, still in unmoved.items()
+        ]
+    )
 
     with np.errstate(all="ignore"):
         ratio = np.where(
@@ -703,26 +776,31 @@ def score_gate(
     moves = distances[:, :count] - run[:, None]
     distance = run + moves.mean(axis=1)
     simulation_error = moves.std(axis=1, ddof=1) / math.sqrt(count)
-    design_variance = np.where(
-        unmoved["design"].all(axis=1),
-        0.0,
-        _design_variances(run, distances[:, count:], plan.design),
-    )
+    design_variance = _design_variances(run, distances[:, count:], plan.design)
 
-    no_log_ratio = log & ((reference == 0) | (everything == 0).any(axis=1))
+    no_log_ratio = log & ((reference == 0) | any_zero)
     known_noise = np.where(survey, reference_variance, 0.0)
-    total = distance + simulation_error + design_variance + known_noise
+    with np.errstate(all="ignore"):
+        seed_variance = simulation_error**2
+        total = distance + seed_variance + design_variance + known_noise
     if cell := first(gated & ~no_log_ratio & ~np.isfinite(total)):
         raise InvalidGateTable(
             f"{cell} has a distance or variance out of range"
         )
+    critical = _critical(
+        int(gated.sum()),
+        design_variance,
+        seed_variance,
+        degrees=plan.degrees,
+        seed_repeats=count - 1,
+    )
     lower, upper, outcome = _verdicts(
         distance,
         simulation_error,
         design_variance,
         known_noise,
         tolerance=table["tolerance"].to_numpy(),
-        critical=plan.critical,
+        critical=critical,
         no_log_ratio=no_log_ratio,
     )
     verdicts = [_OUTCOMES[place] for place in outcome]
@@ -735,6 +813,7 @@ def score_gate(
             simulation_error=simulation_error,
             design_variance=design_variance,
             reference_variance=reference_variance,
+            critical=np.where(bounded, critical, math.nan),
             lower=np.where(bounded, lower, math.nan),
             upper=np.where(bounded, upper, math.nan),
             verdict=[
@@ -778,7 +857,9 @@ def pass_rates(
     (surveys only), ``design_variance`` and ``seed_variance`` of one draw, in
     the measure's scale. ``profiles`` has ``profile``, ``cell`` and
     ``distance``, the model's true error; exactly one profile, the true
-    model, is 0 in every cell. Cells are independent, and all profiles meet
+    model, is 0 in every cell. The shares hold for these variances alone. As in
+    a score, a variance of the seeds or of the design that's 0 in every cell is
+    refused, and the critical values follow each trial's estimates. Cells are independent, and all profiles meet
     the same errors, held at once for all trials and gated cells. The bounds
     ``lower`` and ``upper`` are Wilson's, at 95 percent, and cover only the
     number of trials.
@@ -815,6 +896,9 @@ def pass_rates(
     bad = names[~((variances >= 0) & (variances < math.inf)).all(axis=1)]
     if len(bad):
         raise InvalidGateTable(f"noise lacks a variance of {bad[0]}")
+    for source in ("seed", "design"):
+        if (variances[f"{source}_variance"] == 0).all():
+            raise RepeatsIdentical(f"no {source} repeat moves a gated cell")
 
     errors = _read(
         profiles,
@@ -840,6 +924,13 @@ def pass_rates(
     error = rng.normal(size=shape) * np.sqrt(reference + design + simulation)
     design = design * _estimate_ratios(rng, plan.degrees, shape)
     simulation = simulation * _estimate_ratios(rng, seed_repeats, shape)
+    critical = _critical(
+        len(names),
+        design,
+        simulation,
+        degrees=plan.degrees,
+        seed_repeats=seed_repeats,
+    )
     rows = []
     for profile, truth in zip(truths.index, truths.to_numpy(), strict=True):
         _, _, outcome = _verdicts(
@@ -848,7 +939,7 @@ def pass_rates(
             design,
             reference,
             tolerance=table["tolerance"].to_numpy(),
-            critical=plan.critical,
+            critical=critical,
             no_log_ratio=np.zeros(len(names), dtype=bool),
         )
         found = _gate_verdicts(outcome)
