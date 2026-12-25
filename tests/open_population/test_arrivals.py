@@ -365,15 +365,15 @@ def test_couples_who_arrive_apart(first):
         for person in {first, second} & set(frame["person_id"]):
             assert _row(frame, person)["marital_status"] == "married", year
             assert _row(frame, person)["spouse_person_id"] == 23 - person
-    # Arrived and died, or left, in 2026.
+    # Arrived in 2026, and died in that year or left in the next.
     died = run(deaths={first: 2026})
     row = _row(_frames(died)[2028], second)
     assert [row["marital_status"], row["widowhood_year"]] == ["widowed", 2026]
-    left = run(moves={first: 2026})
+    left = run(moves={first: 2027})
     row = _row(_frames(left)[2028], second)
     assert [row["marital_status"], row["spouse_abroad_year"]] == [
         "married",
-        2026,
+        2027,
     ]
     assert _log(died) == [(second, 2028, "widowed", 1)]
     assert _log(left) == [(second, 2028, "spouse_abroad", 1)]
@@ -381,14 +381,14 @@ def test_couples_who_arrive_apart(first):
 
 def test_a_newcomer_who_dies_on_arrival_is_in_the_log():
     run = _run(
-        _people([(1, 12)]),
+        _people([(1, 12), (3, pd.NA)]),
         2028,
         STEPS["recorded"],
         deaths={1: 2026, 12: 2027},
         scheduled_entries={2027: _people([(12, 1)], 2026)},
     )
     assert _log(run) == [(12, 2027, "widowed", 1)]
-    assert 12 not in set(_frames(run)[2027].get("person_id", []))
+    assert 12 not in set(_frames(run)[2027]["person_id"])
 
 
 def test_newcomers_without_a_spouse_or_a_link_stay_as_they_are():

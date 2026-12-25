@@ -73,10 +73,13 @@ from populace_dynamics.open_population.exits import (
 )
 from populace_dynamics.open_population.marital_merge import _same
 from populace_dynamics.open_population.relational import (
+    ArrivalWithoutSpouse,
     ExitAwareMaritalStep,
     RecordedDeathMaritalStep,
     UnboundMaritalStep,
     exact_links,
+    require_known_spouses,
+    settle_arrivals,
 )
 from populace_dynamics.open_population.schedule import (
     SCHEDULE_PROVENANCE_KEY,
@@ -176,6 +179,10 @@ class OpenPopulationResult:
     came without one. ``sources["exit_law"]`` names the source of each input
     of the exit law. It is None without a law, and ``"unstated"`` for a
     law that doesn't name its sources.
+
+    ``arrivals_without_spouse`` has a line for each newcomer whose spouse
+    died or left the country in an earlier year of the run: the number, the
+    year of arrival, which of the two, and the weight.
     """
 
     projection: ProjectionResult
@@ -188,6 +195,7 @@ class OpenPopulationResult:
     rng_streams: RNGStreamMode
     rng_stream_class: str
     sources: Mapping[str, Any]
+    arrivals_without_spouse: tuple[ArrivalWithoutSpouse, ...] = ()
 
     def read_prefix(self, end_year: int) -> ProjectionResult:
         """Copy a prefix of this run without scheduling or simulating again."""
@@ -616,6 +624,7 @@ def _project(
     )
     if scheduled and not marital_step_handles_arrivals:
         _require_open_roster_step(modules.marital_core)
+    require_known_spouses(shared[SCHEDULED_ENTRIES_KEY], current["person_id"])
     ledger = EventLedger()
     exit_step = _ExitAdapter(
         modules.mortality,
@@ -624,6 +633,12 @@ def _project(
         _entry_year_check(record, shared[SCHEDULED_ENTRIES_KEY]),
     )
     marital_core = _bound(modules.marital_core, ledger)
+    # Newcomers get what the marital step gives residents: a run whose step
+    # widows nobody, or never reads departures, leaves them as scheduled.
+    departures = type(marital_core) is ExitAwareMaritalStep
+    inner = marital_core.inner if departures else marital_core
+    widowing = type(inner) is RecordedDeathMaritalStep
+    without_spouse: list[ArrivalWithoutSpouse] = []
     fertility = modules.fertility
     if type(marital_core) is ExitAwareMaritalStep:
         fertility = marital_core.adopting(fertility)
@@ -642,6 +657,15 @@ def _project(
                 kind=PopulationEventKind.SCHEDULED_ENTRY,
                 entry_kind=ENTRY_KIND_IMMIGRANT,
             )
+            frame, lines = settle_arrivals(
+                frame,
+                arrivals=entries["person_id"],
+                ledger=ledger,
+                year=context.year,
+                widowing=widowing,
+                departures=departures,
+            )
+            without_spouse.extend(lines)
         return exit_step(frame, context, rng)
 
     household_step = _fixed_stock(modules.household_composition)
@@ -727,6 +751,7 @@ def _project(
             "schedule": deepcopy(record),
             "exit_law": _exit_law_sources(emigration_hazard),
         },
+        arrivals_without_spouse=tuple(without_spouse),
     )
 
 

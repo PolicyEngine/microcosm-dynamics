@@ -44,6 +44,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -93,6 +94,22 @@ class UnboundMaritalStep(EmigrationMaritalIncompatibility):
     """Refuse to infer exit causes without this run's ledger."""
 
     code = "MARITAL_STEP_UNBOUND"
+
+
+class ArrivalSpouseUnknown(OpenPopulationError):
+    """Refuse a schedule that links a newcomer to nobody in the run."""
+
+    code = "ARRIVAL_SPOUSE_UNKNOWN"
+
+
+@dataclass(frozen=True)
+class ArrivalWithoutSpouse:
+    """A newcomer whose spouse died or left in an earlier year of the run."""
+
+    person_id: int
+    year: int
+    outcome: Literal["widowed", "spouse_abroad"]
+    weight: float
 
 
 def _integer(value: object, name: str) -> int:
@@ -221,6 +238,119 @@ def apply_spouse_abroad(
     return out
 
 
+def _married_links(frame: pd.DataFrame) -> pd.Series:
+    """The links of married people; empty without the two columns."""
+    if not {_STATUS, _LINK} <= set(frame.columns):
+        return pd.Series(dtype="Int64")
+    married = frame[_STATUS].eq("married").to_numpy(dtype=bool, na_value=False)
+    return frame.loc[married, _LINK].dropna()
+
+
+def require_known_spouses(
+    cohorts: Mapping[int, pd.DataFrame], opening_ids: Iterable[int]
+) -> None:
+    """Refuse a married newcomer whose spouse the run will never have had.
+
+    A spouse of the opening roster or of any cohort is known: whoever isn't
+    there when the newcomer arrives has a recorded death or departure, or is
+    still to come.  Anybody else is a fault in the schedule.
+    """
+    known = set(opening_ids)
+    for cohort in cohorts.values():
+        known.update(cohort["person_id"])
+    for year, cohort in sorted(cohorts.items()):
+        links = _married_links(cohort)
+        strangers = links.index[[link not in known for link in links]]
+        if len(strangers):
+            people = sorted(cohort.loc[strangers, "person_id"])
+            raise ArrivalSpouseUnknown(
+                f"the schedule marries {people[:10]}, who arrive in {year}, "
+                "to somebody who isn't in the run and has neither a recorded "
+                f"death nor a recorded departure ({len(people)} in all)"
+            )
+
+
+def settle_arrivals(
+    frame: pd.DataFrame,
+    *,
+    arrivals: Iterable[int],
+    ledger: EventLedger,
+    year: int,
+    widowing: bool,
+    departures: bool,
+) -> tuple[pd.DataFrame, tuple[ArrivalWithoutSpouse, ...]]:
+    """Bring this year's newcomers up to date with their spouses' records.
+
+    A schedule is written before the run, so a spouse can die or leave before
+    the newcomer arrives.  A death recorded in an earlier year widows the
+    newcomer as of that year.  After a departure the newcomer is married to
+    somebody abroad, as of the year of the departure.  A spouse who is only
+    absent changes nothing.  ``widowing`` and ``departures`` say which of the
+    two the run's marital step does for residents.
+    """
+    newcomers = frame.loc[frame["person_id"].isin(set(arrivals))]
+    links = _married_links(newcomers)
+    absent = set(links[~links.isin(frame["person_id"])])
+    if not absent:
+        return frame, ()
+    gone = {
+        event.person_id: event
+        for event in ledger.events
+        if event.person_id in absent
+        and event.year < year
+        and event.kind
+        in (PopulationEventKind.DEATH, PopulationEventKind.EMIGRATION)
+    }
+    dead: dict[int, list] = {}
+    left: dict[int, set[int]] = {}
+    log = []
+    for index, link in links.items():
+        event = gone.get(link)
+        if event is None:
+            continue
+        if event.kind is PopulationEventKind.DEATH:
+            if not widowing:
+                continue
+            dead.setdefault(event.year, []).append(index)
+        else:
+            if not departures:
+                continue
+            left.setdefault(event.year, set()).add(int(link))
+        log.append(
+            ArrivalWithoutSpouse(
+                person_id=int(frame.at[index, "person_id"]),
+                year=year,
+                outcome=(
+                    "widowed"
+                    if event.kind is PopulationEventKind.DEATH
+                    else "spouse_abroad"
+                ),
+                weight=float(frame.at[index, "weight"]),
+            )
+        )
+    settled = frame.copy()
+    for death_year, rows in sorted(dead.items()):
+        _widow(settled, frame.index.isin(rows), death_year)
+    for departure_year, spouses in sorted(left.items()):
+        settled = apply_spouse_abroad(
+            settled, emigrant_ids=spouses, year=departure_year
+        )
+    return settled, tuple(sorted(log, key=lambda line: line.person_id))
+
+
+def _widow(state: pd.DataFrame, rows: np.ndarray, year: int) -> None:
+    """Widow these rows in place as of ``year``, the year of the death."""
+    missing = sorted(set(_WIDOWHOOD) - set(state.columns))
+    if missing:
+        raise InvalidRelationalInput(f"widowhood needs columns {missing}")
+    links = _integers(state[_LINK])
+    state.loc[rows, _STATUS] = "widowed"
+    state.loc[rows, "widowhood_year"] = year
+    state.loc[rows, "late_spouse_person_id"] = links[rows]
+    state.loc[rows, _LINK] = pd.NA
+    state.loc[rows, "widowed_in_projection"] = True
+
+
 @dataclass(frozen=True)
 class RecordedDeathMaritalStep:
     """Widow a married person in the year their spouse's death is recorded.
@@ -230,7 +360,9 @@ class RecordedDeathMaritalStep:
     roster.  In an open run a spouse can also be scheduled for a later year,
     be abroad or never have been on the roster.  None of those widows
     anybody: this step reads the run's own ``DEATH`` events.  Its result has
-    the same columns as Track A's.  It draws no random numbers.
+    the same columns as Track A's.  It draws no random numbers.  Deaths before
+    a newcomer's arrival are :func:`settle_arrivals`'s, which the harness
+    calls when the newcomer joins.
     """
 
     ledger: EventLedger | None = None
@@ -276,11 +408,7 @@ class RecordedDeathMaritalStep:
             & ~state["person_id"].isin(died).to_numpy(dtype=bool)
         )
         if widowed.any():
-            state.loc[widowed, _STATUS] = "widowed"
-            state.loc[widowed, "widowhood_year"] = year
-            state.loc[widowed, "late_spouse_person_id"] = links[widowed]
-            state.loc[widowed, _LINK] = pd.NA
-            state.loc[widowed, "widowed_in_projection"] = True
+            _widow(state, widowed, year)
         births = pd.DataFrame(
             {
                 "parent_person_id": pd.Series(dtype="int64"),
