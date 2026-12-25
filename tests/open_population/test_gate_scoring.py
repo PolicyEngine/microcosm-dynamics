@@ -28,8 +28,8 @@ from populace_dynamics.open_population.gate_scoring import (
     RepeatMissing,
     RepeatsIdentical,
     SurveyRule,
-    TooFewRepeats,
     ToleranceUnset,
+    TooFewRepeats,
     WrongProcedure,
     pass_rates,
     plan_gate,
@@ -1451,7 +1451,7 @@ def _coverage_table() -> dict[tuple[int, int, float], float]:
         numbers = line.split()
         if len(numbers) == 9 and numbers[0].isdigit():
             for key, share in zip(ratios, numbers[1:], strict=True):
-                table[int(numbers[0]), *key] = float(share)
+                table[(int(numbers[0]), *key)] = float(share)
     return table
 
 
@@ -1609,3 +1609,41 @@ def test_an_infinite_value_is_refused_before_a_log_of_zero(source, measure):
         draws[source] = [math.inf] + draws[source][1:]
     with pytest.raises(InvalidGateTable, match="a is gated and .*infinite"):
         score_gate(plan, pd.DataFrame(cells), _values(a=tuple(draws.values())))
+
+
+@pytest.mark.parametrize(
+    ("comparison", "count", "planned", "share"),
+    [
+        (Comparison.TWO_HALVES, 20, 1.0, 0.062),
+        (Comparison.ONE_SAMPLE, 3, 1.0, 0.0),
+        (Comparison.TWO_HALVES, 20, 4.0, 1.0),
+        (Comparison.ONE_SAMPLE, 3, 4.0, 0.907),
+    ],
+)
+def test_pass_rates_depend_on_the_variance_behind_the_tolerance(
+    comparison, count, planned, share
+):
+    """Give reference and design a variance of 1 each, and the seeds none.
+
+    A bound is then Bonferroni's normal value times the root of 2 wide.
+    """
+    names = [f"c{i:02}" for i in range(count)]
+    plan = _plan(
+        [_survey(name, measure="difference") for name in names],
+        survey_rules={"difference": _rule(comparison, ceiling=99.0)},
+        survey_spread=_spread(**dict.fromkeys(names, planned)),
+    )
+    root = math.sqrt(2)
+    room = plan.table["tolerance"][0] / root - norm.ppf(1 - 0.025 / count)
+    exact = max(2 * norm.cdf(room) - 1, 0) ** count
+    assert exact == pytest.approx(share, abs=5e-4)
+    noise = pd.DataFrame({"cell": names}).assign(
+        reference_variance=1.0, design_variance=1.0, seed_variance=1e-9
+    )
+    profiles = pd.DataFrame({"cell": names}).assign(
+        profile="true", distance=0.0
+    )
+    rates = pass_rates(
+        plan, noise, profiles, seed_repeats=19, trials=20_000, seed=3
+    )
+    assert _share(rates, "true", "inside") == pytest.approx(exact, abs=0.01)

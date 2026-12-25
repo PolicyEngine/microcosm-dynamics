@@ -48,6 +48,10 @@ misses too often as well, where it brings most of the uncertainty: with d of
 4, 19 repeats, 20 cells and S / D of 0.1, the bounds hold in 88 percent. No
 limit on d is set here.
 
+An infinite value in a gated cell is a fault and no result, so it's refused
+before any verdict. ``pass_rates`` refuses variances that no score accepts:
+where nothing moves a gated cell, the gate never scores and has no power.
+
 Every table is a pandas frame with exactly the columns named here. A
 missing entry is None, NaN or pd.NA. Row order never matters.
 """
