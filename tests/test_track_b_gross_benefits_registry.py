@@ -827,6 +827,7 @@ FEATURE_CLASSES = {
     "redistribution:partial",
     "redistribution:own_age_reduced",
     "outside:divorced_spouse",
+    "outside:disabled_surviving_divorced_spouse",
     "outside:surviving_divorced_spouse",
     "outside:ieds",
     "rib_lim",

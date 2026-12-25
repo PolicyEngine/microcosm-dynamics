@@ -143,6 +143,11 @@ ROLE_ROWS = {
         (1, 2),
     ),
     g.Role.DISABLED_WIDOW: ((INVALID, INVALID), (INVALID, INVALID), (1, 2)),
+    g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE: (
+        (INVALID, INVALID),
+        (INVALID, INVALID),
+        (1, 2),
+    ),
     g.Role.MOTHER_FATHER: (
         (INVALID, INVALID),
         (INVALID, INVALID),

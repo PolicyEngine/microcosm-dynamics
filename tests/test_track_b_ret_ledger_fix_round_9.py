@@ -50,7 +50,10 @@ def _state(pia, maximum):
 
 
 def _caregiver(role, months=60, period=60, *, care="c1", own=None):
-    if role is g.Role.DISABLED_WIDOW:
+    if role in (
+        g.Role.DISABLED_WIDOW,
+        g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE,
+    ):
         return g.Beneficiary("w", role, child_in_care=care, own_benefit=own)
     return g.Beneficiary(
         "w",
@@ -504,7 +507,12 @@ def test_a_living_workers_divorced_spouse_has_no_care_minimum():
 # G: invariants over random families, through the public API
 # ---------------------------------------------------------------------------
 ROLES = st.sampled_from(
-    (g.Role.WIDOW, g.Role.SURVIVING_DIVORCED_SPOUSE, g.Role.DISABLED_WIDOW)
+    (
+        g.Role.WIDOW,
+        g.Role.SURVIVING_DIVORCED_SPOUSE,
+        g.Role.DISABLED_WIDOW,
+        g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE,
+    )
 )
 families = st.tuples(
     st.integers(3, 30_000).map(lambda n: F(n, 10)),

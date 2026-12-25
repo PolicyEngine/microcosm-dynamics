@@ -42,11 +42,11 @@ This contract does not cover access to private names, monkeypatching modules,
 or another thread mutating an input during the call. It admits no broader
 security or population claim.
 
-Only a survivor record can declare insured_at_death. A widow(er), surviving
-divorced spouse, disabled widow(er) or parent needs a worker who died fully
-insured. G rejects CURRENTLY_ONLY for these roles and refuses the family
-when the caller omits the status. A child or a mother or father caring for
-a child can qualify on either fully or currently insured records, so those
+Only a survivor record can declare insured_at_death. A widow(er) or
+surviving divorced spouse, disabled or not, and a parent need a worker who
+died fully insured. G rejects CURRENTLY_ONLY for these roles and refuses the
+family when the caller omits the status. A child or a mother or father caring
+for a child can qualify on either fully or currently insured records, so those
 roles alone need no declaration (42 U.S.C. 402(d)-(h), POMS RS 00301.101).
 
 What this layer computes, for one insured worker's record and one month:
@@ -76,9 +76,9 @@ What this layer computes, for one insured worker's record and one month:
    worker's own is decreased proportionately (POMS RS 00615.756: OB x
    available / total OB, not to exceed OB, dime-floored). In a life case the
    worker's PIA (never the DRC-increased benefit, RS 00615.695) is deducted
-   from the maximum first. Divorced spouses and surviving divorced spouses
-   are paid outside the maximum and ignored in everyone else's computation
-   (403(a)(3)(C); RS 00615.680-.682).
+   from the maximum first. Divorced spouses and surviving divorced spouses,
+   disabled ones included, are paid outside the maximum and ignored in
+   everyone else's computation (403(a)(3)(C); RS 00615.680-.682).
 4. **Dual-entitlement redistribution.** For payment months from October
    1999, other auxiliaries are reduced only by what a dually entitled
    beneficiary is actually paid before any age reduction; the maximum is
@@ -101,7 +101,9 @@ What this layer computes, for one insured worker's record and one month:
    entitled widow(er) with an entitled child and unknown care status
    refuses. This minimum applies from January 1973; G's payment scope
    starts in January 1983. Its floor months are ARF crediting months at
-   FRA (RS 00615.340), recorded by R3 rather than this monthly snapshot.
+   62, for those from 60 through the month before 62, and at FRA
+   (402(q)(1)(B)(ii), (7)(D); RS 00615.340, .580). R3 records them for an
+   aged widow(er). For a disabled one, the caller declares the months left.
 6. **Dual entitlement.** 402(k)(3)(A): the auxiliary benefit, after 402(q)
    and 403(a), is reduced (not below zero) by the person's own old-age or
    disability benefit after 402(q). For an aged spouse entitled to the own
@@ -146,7 +148,11 @@ the DIB eligibility year (403(a)(2)(D)). The
 403(a)(6) disability maximum applies only while DIB entitlement continues;
 when the DIB converts to a RIB or the worker dies, build a retirement or
 survivor record, whose maximum is the ordinary AIME maximum (RS
-00615.742.2).
+00615.742.2). A period of disability that would reduce the benefits payable
+on the record isn't taken into consideration (20 CFR 404.320(a)), so the
+caller also has to compare the PIA worked out without that period. G takes
+the caller's choice of PIA and eligibility year and doesn't make this
+comparison (issue #666).
 
 All arithmetic is exact (``fractions.Fraction``). SSA requires fractions,
 not decimal equivalents, because decimals often yield an answer 10 cents
@@ -156,6 +162,12 @@ loaded from policyengine-us), rejecting non-finite or mismatched rates
 with InvalidFamilyInput (a ValueError subclass) before coverage refusals. The exact
 statutory fraction is then used; NAWI, full retirement ages and
 delayed-credit rates come from that bundle and must be finite when used.
+A schedule may set a full retirement age of up to 840 months (age 70). The
+person's own one, less 744 months (age 62), limits a worker's or spouse's
+months early. Without a birth year the limit is 60 under every schedule.
+A widow(er)'s period comes from the date of birth and today's survivor ages,
+not from the schedule. So a widow(er)'s amounts hold only under a law that
+leaves survivors' retirement ages as they are.
 Delayed-credit months run from full retirement age to age 70
 (402(w)(2)(A)), at most ``840 - FRA`` months for each cohort (POMS RS
 00615.692E); the bundle's four-year ``max_delayed_months`` is not used,
@@ -171,11 +183,14 @@ a person entitled as an auxiliary on more than one record (403(a)(3)(A)
 combined maximums, RS 00615.768A), so a multi-worker family cannot be
 computed one record at a time by accident. :func:`family_benefits`
 computes one record only when the caller passes ``standalone=True``.
-Input errors (:class:`InvalidFamilyInput`) are reported before any
-coverage refusal, so :func:`evaluate_family` never counts an invalid row as
-a coverage gap. Constructors and entry points share one field-validation
-layer, including nested declarations, enum classes, calendar/cohort years,
-exact integer/Boolean types and all existing cross-field checks. Public
+It and :func:`household_benefits` report input errors
+(:class:`InvalidFamilyInput`) before any coverage refusal, so
+:func:`evaluate_family` never counts a row that they reject as a coverage gap.
+:func:`check_household_records` holds a worker's or spouse's months early to
+60 unless it gets the parameters. Constructors and entry points share one
+field-validation layer, including nested declarations, enum classes,
+calendar/cohort years, exact integer/Boolean types and all existing
+cross-field checks. Public
 result, refusal and outcome types are sealed with the package-private
 Track B capability: each layer's computation creates its own types, and
 direct construction, replacement or copying is an input error. Every layer
@@ -374,7 +389,11 @@ __all__ = [
     "worker_reduction_fraction",
 ]
 
-GROSS_BENEFITS_VERSION = "track-b-g-v2"
+# The version moves when G begins to compute a configuration that it used to
+# refuse or couldn't express. v3 adds the disabled surviving divorced spouse
+# and a disabled widow(er)'s declared reduction months. v4 takes a full
+# retirement age of up to 70.
+GROSS_BENEFITS_VERSION = "track-b-g-v4"
 
 # ---------------------------------------------------------------------------
 # Statutory constants (each cited; none is a fitted or chosen value)
@@ -423,8 +442,22 @@ _AGE_70_MONTHS = 70 * 12
 #: POMS RS 00615.692E: the longest window on the chart (births before
 #: 02/02/12), a bound on every cohort's delayed-credit months.
 _MAX_DELAYED_CREDIT_MONTHS = 84
-_MAX_WORKER_REDUCTION_MONTHS = 60
-_MAX_SPOUSE_REDUCTION_MONTHS = 60
+#: The longest full retirement age G takes from a schedule: age 70, where
+#: delayed credits stop (402(w)(2)(A)).
+_MAX_FRA_MONTHS = _AGE_70_MONTHS
+_AGE_62_MONTHS = 62 * 12
+#: The most worker's or spouse's months early that a dated declaration can
+#: hold: from age 62, the earliest entitlement (20 CFR 404.310(a), .330(c),
+#: .331(d)), to the month before the FRA (402(q)(6)). The person's own FRA
+#: sets the limit once the parameters are at hand
+#: (:func:`_cohort_reduction_months`).
+_MAX_REDUCTION_MONTHS = _MAX_FRA_MONTHS - _AGE_62_MONTHS
+#: Without a birth year no FRA is known. The limit is then today's longest
+#: FRA, 67, less 62, whatever schedule the parameters hold.
+_MAX_UNDATED_REDUCTION_MONTHS = 60
+#: The range check on the length of 402(q)(9)(A)'s first bracket (36 months),
+#: not on anyone's months early.
+_MAX_BRACKET_MONTHS = 60
 #: POMS RS 00615.301B.2: FRA rises in two-month increments from 65 to
 #: 67, so total possible reduction months are exactly 60, 62, ..., 84.
 _SURVIVOR_PERIODS = frozenset(range(60, 85, 2))
@@ -907,8 +940,10 @@ class StatutoryRates:
         for name in ("worker_bracket_months", "spouse_bracket_months"):
             months = getattr(self, name)
             _input_type(months, int, name)
-            if not 1 <= months <= _MAX_WORKER_REDUCTION_MONTHS:
-                raise InvalidFamilyInput(f"{name} must be between 1 and 60")
+            if not 1 <= months <= _MAX_BRACKET_MONTHS:
+                raise InvalidFamilyInput(
+                    f"{name} must be between 1 and {_MAX_BRACKET_MONTHS}"
+                )
         _input_text(self.pe_us_revision, "pe_us_revision")
 
 
@@ -974,8 +1009,10 @@ def _check_parameter_series(params: SSAParameters) -> None:
             number = _parameter_number(value, name)
             if name == "fra_months_by_birth_year":
                 _input_type(value, int, "Full retirement age months")
-                if not 756 <= number <= 804:
-                    raise InvalidFamilyInput("FRA months must be in 756..804")
+                if not 756 <= number <= _MAX_FRA_MONTHS:
+                    raise InvalidFamilyInput(
+                        f"FRA months must be in 756..{_MAX_FRA_MONTHS}"
+                    )
             elif not 0 <= number <= 1:
                 raise InvalidFamilyInput("DRC annual rate must be in 0..1")
 
@@ -1298,16 +1335,28 @@ def _spouse_reduction(months: int, rates: StatutoryRates) -> Fraction:
 
 
 @_validated_entry
-def worker_reduction_fraction(months: int, params: SSAParameters) -> Fraction:
-    """402(q)(1) old-age reduction for ``months`` months (RS 00615.101)."""
-    months = _months(months, "months", _MAX_WORKER_REDUCTION_MONTHS)
+def worker_reduction_fraction(
+    months: int, params: SSAParameters, *, birth_year: int | None = None
+) -> Fraction:
+    """402(q)(1), (9)(A) old-age reduction (RS 00615.101).
+
+    ``months`` is at most the cohort's FRA less 744, or 60 without a
+    ``birth_year``.
+    """
+    months = _cohort_reduction_months(months, birth_year, params, "months")
     return _worker_reduction(months, _statutory_rates_validated(params))
 
 
 @_validated_entry
-def spouse_reduction_fraction(months: int, params: SSAParameters) -> Fraction:
-    """402(q)(1) spouse's reduction for ``months`` months (RS 00615.201)."""
-    months = _months(months, "months", _MAX_SPOUSE_REDUCTION_MONTHS)
+def spouse_reduction_fraction(
+    months: int, params: SSAParameters, *, birth_year: int | None = None
+) -> Fraction:
+    """402(q)(1), (9)(A) spouse's reduction (RS 00615.201).
+
+    ``months`` is at most the cohort's FRA less 744, or 60 without a
+    ``birth_year``, which is the spouse's own.
+    """
+    months = _cohort_reduction_months(months, birth_year, params, "months")
     return _spouse_reduction(months, _statutory_rates_validated(params))
 
 
@@ -1366,9 +1415,10 @@ def _fra_months(birth_year: int, params: SSAParameters) -> int:
         _input_year(year, "FRA year")
         _exact(months, "Full retirement age months")
         _input_type(months, int, "Full retirement age months")
-        if year <= previous or not 756 <= months <= 804:
+        if year <= previous or not 756 <= months <= _MAX_FRA_MONTHS:
             raise InvalidFamilyInput(
-                "FRA schedule needs increasing years and months in 756..804"
+                "FRA schedule needs increasing years and months in "
+                f"756..{_MAX_FRA_MONTHS}"
             )
         previous = year
     months = params.fra_months(birth_year)
@@ -1446,17 +1496,47 @@ def _delayed_credit_months(
 def _cohort_reduction_months(
     months: int, birth_year: int | None, params: SSAParameters, label: str
 ) -> int:
-    """402(q)(6): months cannot precede age 62 (RS 00615.010)."""
-    if birth_year is not None:
-        _input_year(birth_year, "birth_year")
-    upper = 60 if birth_year is None else _fra_months(birth_year, params) - 744
+    """Months run from age 62 at the earliest to the FRA (402(q)(6)).
+
+    Without a birth year the limit is 60 under every schedule.
+    """
+    if birth_year is None:
+        upper = _MAX_UNDATED_REDUCTION_MONTHS
+    else:
+        upper = _fra_months(birth_year, params) - _AGE_62_MONTHS
     return _months(months, label, upper)
+
+
+def _declared_reduction_limit(birth_year: int | None) -> int:
+    """The limit a constructor can check, with no parameters to read.
+
+    A dated declaration gets the outer limit. Every function that computes
+    from it applies :func:`_check_declared_reduction` first.
+    """
+    if birth_year is None:
+        return _MAX_UNDATED_REDUCTION_MONTHS
+    return _MAX_REDUCTION_MONTHS
+
+
+def _check_declared_reduction(
+    months: int, birth_year: int | None, params: SSAParameters, label: str
+) -> None:
+    """Apply the FRA limit that a declaration's constructor couldn't.
+
+    A cohort with no FRA in the schedule is a KeyError. More than 60 months
+    is an input error there too, as it is without a birth year.
+    """
+    try:
+        _cohort_reduction_months(months, birth_year, params, label)
+    except KeyError:
+        _months(months, label, _MAX_UNDATED_REDUCTION_MONTHS)
+        raise
 
 
 def _check_own_benefit(own: OwnBenefit, params: SSAParameters) -> None:
     """The own-benefit input checks that need the parameter bundle."""
     own = _checked_input(own, OwnBenefit, "own")
-    _cohort_reduction_months(
+    _check_declared_reduction(
         own.reduction_months, own.birth_year, params, "reduction_months"
     )
     _delayed_credit_months(own.delayed_credit_months, own.birth_year, params)
@@ -1536,18 +1616,24 @@ def worker_age_adjusted(
 
 @_validated_entry
 def spouse_age_reduced(
-    amount: object, reduction_months: int, params: SSAParameters
+    amount: object,
+    reduction_months: int,
+    params: SSAParameters,
+    *,
+    birth_year: int | None = None,
 ) -> Fraction:
     """A spouse's benefit (after the maximum) reduced for age, dime-floored.
 
-    RF 1-36: x (144 - RF)/144; RF 37-60: x (180 - ARM)/240 (POMS RS
-    00615.201B.1.c). ``amount`` is the OB, or the family-maximum share when
-    the maximum applies.
+    RF 1-36: x (144 - RF)/144; from RF 37: x (180 - ARM)/240, with ARM the
+    months beyond 36 (POMS RS 00615.201B.1.c; 402(q)(9)(A)). ``amount`` is
+    the OB, or the family-maximum share when the maximum applies.
+    ``birth_year`` is the spouse's own. It sets the limit on
+    ``reduction_months``, as in :func:`spouse_reduction_fraction`.
     """
     rates = _statutory_rates_validated(params)
     value = _dimes(amount, "spouse benefit")
-    months = _months(
-        reduction_months, "reduction_months", _MAX_SPOUSE_REDUCTION_MONTHS
+    months = _cohort_reduction_months(
+        reduction_months, birth_year, params, "reduction_months"
     )
     return _floor_dime_validated(
         value * (1 - _spouse_reduction(months, rates))
@@ -1647,7 +1733,9 @@ class Role(Enum):
     SURVIVING_DIVORCED_SPOUSE = "surviving_divorced_spouse"  # outside
     MOTHER_FATHER = "mother_father"  # 402(g), incl. surviving divorced
     PARENT = "parent"  # 402(h): one or two entitled parents
-    DISABLED_WIDOW = "disabled_widow"  # 402(e)/(f): fixed 28.5% from 1/1984
+    DISABLED_WIDOW = "disabled_widow"  # 402(e)/(f): DWB, from 1/1984
+    # 402(e)/(f), W6/WR: the DWB rate, outside the maximum (RS 00615.682)
+    DISABLED_SURVIVING_DIVORCED_SPOUSE = "disabled_surviving_divorced_spouse"
 
 
 @dataclass(frozen=True)
@@ -1676,6 +1764,9 @@ _ROLE_COMPATIBILITY = MappingProxyType(
             _DEATH_RECORDS, accepts_parent_count=True
         ),
         Role.DISABLED_WIDOW: _RoleCompatibility(
+            _DEATH_RECORDS, accepts_basis=True
+        ),
+        Role.DISABLED_SURVIVING_DIVORCED_SPOUSE: _RoleCompatibility(
             _DEATH_RECORDS, accepts_basis=True
         ),
     }
@@ -1711,16 +1802,23 @@ def _check_role_arguments(
 
 
 _OUTSIDE_MAXIMUM = frozenset(
-    {Role.DIVORCED_SPOUSE, Role.SURVIVING_DIVORCED_SPOUSE}
+    {
+        Role.DIVORCED_SPOUSE,
+        Role.SURVIVING_DIVORCED_SPOUSE,
+        Role.DISABLED_SURVIVING_DIVORCED_SPOUSE,
+    }
 )
 _SPOUSE_ROLES = frozenset(
     {Role.SPOUSE, Role.SPOUSE_CHILD_IN_CARE, Role.DIVORCED_SPOUSE}
 )
 _AGED_WIDOW_ROLES = frozenset({Role.WIDOW, Role.SURVIVING_DIVORCED_SPOUSE})
-_WIDOW_ROLES = _AGED_WIDOW_ROLES | {Role.DISABLED_WIDOW}
+_DISABLED_WIDOW_ROLES = frozenset(
+    {Role.DISABLED_WIDOW, Role.DISABLED_SURVIVING_DIVORCED_SPOUSE}
+)
+_WIDOW_ROLES = _AGED_WIDOW_ROLES | _DISABLED_WIDOW_ROLES
 _FULLY_INSURED_ONLY_ROLES = _WIDOW_ROLES | {Role.PARENT}
-_AGE_REDUCED_ROLES = frozenset({Role.SPOUSE, Role.DIVORCED_SPOUSE}) | (
-    _AGED_WIDOW_ROLES
+_AGE_REDUCED_ROLES = (
+    frozenset({Role.SPOUSE, Role.DIVORCED_SPOUSE}) | _WIDOW_ROLES
 )
 
 
@@ -2276,6 +2374,8 @@ class OwnBenefit:
     own-RIB reductions with positive PIA for a known cohort before 1916
     need pre-1978 money history and refuse (RS 00615.005C.2). An omitted
     cohort invokes the current formula, not a historical award validation.
+    More than 60 reduction months also need ``birth_year`` here. The cohort's
+    FRA less 744 limits them when the benefit is computed.
     A DIB is unreduced and has no credits here (402(q)(2) cases refuse when
     computed, after all family input checks, rather than in this constructor).
     """
@@ -2294,7 +2394,7 @@ class OwnBenefit:
         _months(
             read("reduction_months"),
             "reduction_months",
-            _MAX_WORKER_REDUCTION_MONTHS,
+            _declared_reduction_limit(read("birth_year")),
         )
         _delayed_credit_months(
             read("delayed_credit_months"), read("birth_year"), None
@@ -2342,10 +2442,33 @@ class Beneficiary:
     """One auxiliary or survivor on the worker's record for the month.
 
     * ``reduction_months``: 402(q) months (after any ARF) for an aged
-      spouse, divorced spouse or widow(er); zero for other roles.
+      spouse, divorced spouse or widow(er); zero for other roles. For a
+      disabled widow(er) or disabled surviving divorced spouse, see the
+      next field.
     * ``reduction_period_months``: a widow(er)'s total possible reduction
       months (60-84, :func:`widow_reduction_period_months`); required when
-      ``reduction_months`` is positive.
+      ``reduction_months`` is positive. A disabled widow(er) or disabled
+      surviving divorced spouse who declares neither field, or zero months
+      without a period, has the full 28.5 percent reduction. That states
+      that entitlement began by 60 and, from 62, that no month at 60 or 61
+      was credited. A period with zero months is an input error: below full
+      retirement age, the payment month itself is still in the period.
+      Otherwise the caller declares both: this field for every month from 60 to
+      full retirement age, and ``reduction_months`` for the months that remain.
+      Those run from 60, or from the first month of entitlement if later, to
+      full retirement age (402(q)(6)). So a person first entitled to the aged
+      benefit after 60, who then switches to the disabled one, has fewer months
+      before 62 too (RS 00615.315). From the month the person attains 62,
+      credited months from that start through the month before 62 leave them
+      (402(q)(1)(B)(ii)(I), (7)). Months before 60 are outside the period, so
+      the caller doesn't subtract them. With a birth year, more missing months
+      than have passed since the cohort could first be 60 (January of cohort
+      year + 60) are an input error. The caller certifies the rest, a later
+      birthday included. The earnings test can need a disabled role after the
+      survivors' full retirement age (``RETBeneficiary`` in ``ret_ledger.py``).
+      From that month, every credited month leaves ``reduction_months``, those
+      from 62 on included (402(q)(1)(B)(ii)(II); RS 00615.340). A person with
+      none left can't take a disabled role.
     * ``original_benefit_basis``: a widow(er)'s OB when it exceeds the death
       PIA (deceased's delayed credits or windexing, POMS RS 00615.301A.3,
       .302, .710); defaults to the PIA.
@@ -2361,7 +2484,9 @@ class Beneficiary:
     * ``birth_year``: SSA cohort year (January 2 through the following
       January 1), shared with ``own_benefit.birth_year``. Either supplied
       field fixes both reduction bounds and the widow(er)'s period under
-      RS 00615.301B.2; different supplied years are an input error. An aged
+      RS 00615.301B.2; different supplied years are an input error. One of
+      them must be given for a spouse with more than 60 reduction months;
+      an own benefit with more than 60 needs its own. An aged
       widow(er) with own RIB needs a cohort in at least one field.
       A reduced spouse before cohort 1916 or a reduced widow(er) before
       1928 needs pre-1978 money history unless the amount is settled without
@@ -2459,24 +2584,44 @@ class Beneficiary:
             )
         if read("reduction_months") < 0:
             raise InvalidFamilyInput("reduction_months must be nonnegative")
+        # Either field supplies the one effective cohort.
+        birth_year = read("birth_year")
+        if birth_year is None and read("own_benefit") is not None:
+            birth_year = read("own_benefit").birth_year
         _months(
             read("reduction_months"),
             "reduction_months",
             (
                 84
                 if read("role") in _WIDOW_ROLES
-                else _MAX_SPOUSE_REDUCTION_MONTHS
+                else _declared_reduction_limit(birth_year)
             ),
         )
         if read("reduction_months") and read("role") not in _AGE_REDUCED_ROLES:
             raise InvalidFamilyInput(
                 f"A {read('role').value} benefit is not reduced for age"
             )
+        if (
+            read("role") in _DISABLED_WIDOW_ROLES
+            and read("reduction_months")
+            and read("reduction_period_months") is None
+        ):
+            raise InvalidFamilyInput(
+                f"A {read('role').value} with reduction_months needs "
+                "reduction_period_months; with neither, the reduction is "
+                "28.5 percent"
+            )
+        if (
+            read("role") in _DISABLED_WIDOW_ROLES
+            and read("reduction_period_months") is not None
+            and not read("reduction_months")
+        ):
+            raise InvalidFamilyInput(
+                f"A {read('role').value} with reduction_period_months needs "
+                "at least one of reduction_months; with neither, the "
+                "reduction is 28.5 percent"
+            )
         if read("reduction_period_months") is not None:
-            if read("role") is Role.DISABLED_WIDOW:
-                raise InvalidFamilyInput(
-                    "DWB uses a fixed reduction, not reduction months"
-                )
             if read("role") not in _WIDOW_ROLES:
                 raise InvalidFamilyInput(
                     "Only a widow(er) has a survivor reduction period"
@@ -2504,7 +2649,9 @@ class WorkerRecord:
     and credit months describe the living worker's own RIB (retirement
     records only).
     ``worker_birth_year`` describes the insured person's SSA cohort for
-    every record kind, whether or not the worker is entitled. Delayed
+    every record kind, whether or not the worker is entitled. More than
+    60 reduction months need that cohort, whose FRA less 744 limits them
+    in :func:`record_state`. Delayed
     credits need that cohort and run from full retirement age to
     70 (:func:`delayed_credit_window_months`, checked by
     :func:`record_state`). ``rib_lim_benefit`` is, for a death, the
@@ -2512,11 +2659,12 @@ class WorkerRecord:
     None when the deceased never received a reduced benefit.
 
     Only a SURVIVOR record accepts ``insured_at_death``. Declare FULLY for
-    WIDOW, SURVIVING_DIVORCED_SPOUSE, DISABLED_WIDOW or PARENT. G rejects
-    CURRENTLY_ONLY for these roles and refuses the family if the caller
-    omits the declaration. CHILD and MOTHER_FATHER accept either status or
-    None. Use MOTHER_FATHER for a widow(er) who qualifies through care on
-    a currently insured record (POMS RS 00301.101).
+    WIDOW, SURVIVING_DIVORCED_SPOUSE, DISABLED_WIDOW,
+    DISABLED_SURVIVING_DIVORCED_SPOUSE or PARENT. G rejects CURRENTLY_ONLY
+    for these roles and refuses the family if the caller omits the
+    declaration. CHILD and MOTHER_FATHER accept either status or None. Use
+    MOTHER_FATHER for a widow(er) who qualifies through care on a currently
+    insured record (POMS RS 00301.101).
 
     WORKER_NOT_ENTITLED attests the living worker's eligibility and a
     divorce of at least two continuous years for every divorced spouse
@@ -2543,7 +2691,7 @@ class WorkerRecord:
         _months(
             read("worker_reduction_months"),
             "worker_reduction_months",
-            _MAX_WORKER_REDUCTION_MONTHS,
+            _declared_reduction_limit(read("worker_birth_year")),
         )
         object.__setattr__(
             self, "eligibility_pia", _dimes(read("eligibility_pia"), "PIA")
@@ -2745,7 +2893,7 @@ def record_state(record: WorkerRecord, params: SSAParameters) -> RecordState:
         disability_maximum = _disability_family_maximum_validated(
             record.eligibility_pia, record.aime
         )
-    _cohort_reduction_months(
+    _check_declared_reduction(
         record.worker_reduction_months,
         record.worker_birth_year,
         params,
@@ -3331,7 +3479,7 @@ def _check_beneficiary_inputs(
     if beneficiary.role in _AGE_REDUCED_ROLES and beneficiary.role not in (
         _WIDOW_ROLES
     ):
-        _cohort_reduction_months(
+        _check_declared_reduction(
             beneficiary.reduction_months,
             beneficiary.birth_year,
             params,
@@ -3346,6 +3494,53 @@ def _check_beneficiary_inputs(
         _check_own_benefit(own, params)
 
 
+def _survivor_reduction(beneficiary: Beneficiary) -> tuple[int, int] | None:
+    """A widow(er)'s 402(q) months and period; None when nothing reduces.
+
+    A disabled widow(er) who declares no period has the whole reduction.
+    Any whole period gives the same 28.5 percent (402(q)(9)(B)), so the
+    cohort isn't needed.
+    """
+    period = beneficiary.reduction_period_months
+    if beneficiary.role in _DISABLED_WIDOW_ROLES and period is None:
+        return 84, 84
+    months = beneficiary.reduction_months
+    return (months, period) if months else None
+
+
+def _check_disabled_missing_months(
+    beneficiary: Beneficiary, payment_month: YearMonth
+) -> None:
+    """Bound the months that can be missing from a disabled reduction.
+
+    The reduction period starts at 60 or, if later, with the first month of
+    entitlement (402(q)(6)(A)(iii)). A switch from the aged benefit keeps
+    its reduction factor (RS 00615.315B), so months can be missing before
+    62. Credited months leave from 62 (402(q)(1)(B)(ii)(I)). Every missing
+    month is therefore a month from 60 on, before the payment month. Cohort
+    Y attains 60 in January of Y+60 at the earliest, which gives the most
+    such months. The caller answers for a later birthday, for credited
+    months declared before 62, and for every month when no birth year is
+    declared.
+    """
+    period = beneficiary.reduction_period_months
+    if (
+        beneficiary.role not in _DISABLED_WIDOW_ROLES
+        or period is None
+        or beneficiary.birth_year is None
+    ):
+        return
+    years = payment_month.year - beneficiary.birth_year - 60
+    elapsed = max(0, 12 * years + payment_month.month - 1)
+    if beneficiary.reduction_months < period - elapsed:
+        raise InvalidFamilyInput(
+            f"A {beneficiary.role.value} is missing "
+            f"{period - beneficiary.reduction_months} of {period} reduction "
+            f"months, but at most {elapsed} months have passed since age 60 "
+            "(402(q)(6)(A)(iii), (7))"
+        )
+
+
 def _refuse_beneficiary(
     beneficiary: Beneficiary, payment_month: YearMonth
 ) -> None:
@@ -3353,7 +3548,7 @@ def _refuse_beneficiary(
     bid = beneficiary.beneficiary_id
     if beneficiary.own_benefit is not None:
         _refuse_own_benefit(beneficiary.own_benefit)
-    if beneficiary.role is Role.DISABLED_WIDOW:
+    if beneficiary.role in _DISABLED_WIDOW_ROLES:
         if payment_month < _construct_declared(YearMonth, 1984, 1):
             raise _computed(
                 FamilyConfigurationUnsupported,
@@ -3432,6 +3627,7 @@ class _Row:
     mother_father_rate: Fraction = Fraction(0)
     note: str = ""
     dwb_under_60: bool = False
+    dwb_after_1977: bool = False
 
     @property
     def dual(self) -> bool:
@@ -3446,9 +3642,38 @@ def _dwb_under_60(beneficiary: Beneficiary, payment_month: YearMonth) -> bool:
     depend on the unsupplied birth month and are not treated as under 60.
     """
     return (
-        beneficiary.role is Role.DISABLED_WIDOW
+        beneficiary.role in _DISABLED_WIDOW_ROLES
         and beneficiary.birth_year is not None
         and payment_month.year <= beneficiary.birth_year + 59
+    )
+
+
+def _dwb_after_1977(
+    beneficiary: Beneficiary, payment_month: YearMonth
+) -> bool:
+    """A disabled role whose missing months date the entitlement after 1977.
+
+    Before the month of attaining 62, only a first entitlement after 60
+    leaves months out (402(q)(1)(B)(i), (6)(A)(iii)). From then to full
+    retirement age, credited months can explain at most the 24 at 60 and 61
+    (402(q)(1)(B)(ii)(I)). So with more months missing, the entitlement began
+    after 60. A person below full retirement age in 1984 or later, when these
+    roles are first paid, attained 60 after 1977. From full retirement age,
+    credited months can explain every missing one, so the count proves
+    nothing. Cohort Y attains each age in January at the earliest.
+    """
+    year = beneficiary.birth_year
+    period = beneficiary.reduction_period_months
+    if (
+        beneficiary.role not in _DISABLED_WIDOW_ROLES
+        or year is None
+        or period is None
+    ):
+        return False
+    elapsed = 12 * (payment_month.year - year - 60) + payment_month.month - 1
+    credited = 0 if elapsed < 24 else 24
+    return (
+        elapsed < period and period - beneficiary.reduction_months > credited
     )
 
 
@@ -3638,7 +3863,10 @@ def _parisi_counted(
     if method_c:
         excess = max(Fraction(0), row.standard - own.pia)
         age_reduction = excess - _spouse_age_reduced_validated(
-            excess, beneficiary.reduction_months, params
+            excess,
+            beneficiary.reduction_months,
+            params,
+            birth_year=beneficiary.birth_year,
         )
     else:
         age_reduction = row.standard - age_adjusted
@@ -3659,7 +3887,8 @@ def _refuse_historical_auxiliary(
     DWB history after conversion at FRA, so its possible age is also 50.
     Ordinary aged WIB starts at 60, but these inputs do not attest that
     there was no prior DWB. Current
-    reduction months after an ARF cannot date the original entitlement.
+    reduction months after an ARF cannot date the original entitlement,
+    except for a disabled role where :func:`_dwb_after_1977` proves it.
     Historical current-money reductions are absent. The full interval
     from zero to the unreduced rate therefore supplies conservative bounds;
     a modern reduction fraction cannot bound its historical counterpart.
@@ -3677,12 +3906,13 @@ def _refuse_historical_auxiliary(
         first_age = 62
         if isinstance(beneficiary.child_in_care, str):
             return
-    elif role is Role.DISABLED_WIDOW:
+    elif role in _DISABLED_WIDOW_ROLES:
         # Source conflict us:oasdi-dwb-1984-pre-1978-history
         # RS 00615.301B.1.e: "all disabled widow(er)s under age 60 receive
         # .715 of the full unreduced WIB for 1/84 and later", whatever the
-        # entitlement date; .005C.2's money history governs only from 60.
-        if row.dwb_under_60:
+        # entitlement date; .005C.2's money history governs only from 60,
+        # and only for an entitlement before 1978.
+        if row.dwb_under_60 or row.dwb_after_1977:
             return
         first_age = 50
     elif role in _AGED_WIDOW_ROLES:
@@ -3690,14 +3920,11 @@ def _refuse_historical_auxiliary(
     else:
         return
     year = beneficiary.birth_year
-    if (
-        year is None
-        or year + first_age >= 1978
-        or (
-            role is not Role.DISABLED_WIDOW
-            and not beneficiary.reduction_months
-        )
-    ):
+    if role in _WIDOW_ROLES:
+        reduced = _survivor_reduction(beneficiary) is not None
+    else:
+        reduced = beneficiary.reduction_months > 0
+    if year is None or year + first_age >= 1978 or not reduced:
         return
 
     own = beneficiary.own_benefit
@@ -3754,18 +3981,19 @@ def _beneficiary_age_factor(
         beneficiary.child_in_care, str
     ):
         return Fraction(1)
-    if beneficiary.role in _SPOUSE_ROLES:
+    # No months early means no reduction, so no FRA is needed.
+    if beneficiary.role in _SPOUSE_ROLES and beneficiary.reduction_months:
         return 1 - _spouse_reduction_fraction_validated(
-            beneficiary.reduction_months, params
-        )
-    if beneficiary.role is Role.DISABLED_WIDOW:
-        return Fraction(715, 1000)
-    if beneficiary.role in _WIDOW_ROLES and beneficiary.reduction_months:
-        return 1 - _survivor_reduction_fraction_validated(
             beneficiary.reduction_months,
-            beneficiary.reduction_period_months,
             params,
+            birth_year=beneficiary.birth_year,
         )
+    if beneficiary.role in _WIDOW_ROLES:
+        reduction = _survivor_reduction(beneficiary)
+        if reduction is not None:
+            return 1 - _survivor_reduction_fraction_validated(
+                *reduction, params
+            )
     return Fraction(1)
 
 
@@ -3801,7 +4029,10 @@ def _reduce_and_offset(
     if beneficiary.role in (Role.SPOUSE, Role.DIVORCED_SPOUSE):
         if own is None or not beneficiary.own_benefit_first:
             reduced = _spouse_age_reduced_validated(
-                rate, beneficiary.reduction_months, params
+                rate,
+                beneficiary.reduction_months,
+                params,
+                birth_year=beneficiary.birth_year,
             )
             if own is None:
                 return reduced, reduced
@@ -3815,7 +4046,10 @@ def _reduce_and_offset(
         # spousal reduction of the excess over the own PIA.
         excess = max(Fraction(0), rate - own.pia)
         reduced_excess = _spouse_age_reduced_validated(
-            excess, beneficiary.reduction_months, params
+            excess,
+            beneficiary.reduction_months,
+            params,
+            birth_year=beneficiary.birth_year,
         )
         age_adjusted = max(
             Fraction(0),
@@ -3827,17 +4061,12 @@ def _reduce_and_offset(
         return age_adjusted, max(Fraction(0), age_adjusted - row.own_mba)
     if beneficiary.role in _WIDOW_ROLES:
         reduced = rate
-        if beneficiary.role is Role.DISABLED_WIDOW:
-            # 402(e)/(f), 402(q)(8); RS 00615.310B.1/B.3 and .301:
-            # fixed 28.5% from January 1984, reduction rounded up to dime.
-            reduced = rate - _ceil_dime_validated(rate * Fraction(285, 1000))
-        elif beneficiary.reduction_months:
-            reduced = _survivor_age_reduced_validated(
-                rate,
-                beneficiary.reduction_months,
-                beneficiary.reduction_period_months,
-                params,
-            )
+        # RS 00615.301B.1; for DWB from January 1984, .310B.1/B.3: 28.5
+        # percent. Months before a first entitlement after 60 leave it, and
+        # from 62 so do months credited before 62 (402(q)(1)(B), (6), (7)).
+        reduction = _survivor_reduction(beneficiary)
+        if reduction is not None:
+            reduced = _survivor_age_reduced_validated(rate, *reduction, params)
         if apply_rib_lim and state.rib_lim_benefit is not None:
             rates = _statutory_rates_validated(params)
             limit = max(
@@ -3955,6 +4184,7 @@ def _check_family_inputs(
         raise InvalidFamilyInput("beneficiary_id values must be unique")
     for beneficiary in beneficiaries:
         _check_beneficiary_inputs(beneficiary, state, params)
+        _check_disabled_missing_months(beneficiary, payment_month)
         if isinstance(beneficiary.child_in_care, str):
             child = next(
                 (
@@ -4077,7 +4307,8 @@ def _mother_father_care_rate(
     its maximum share, and any settled Parisi redistribution. The
     hypothetical 202(g) mother/father is subject to the maximum, including
     for a surviving divorced caregiver (RS 00615.682). Only the actual
-    202(e)/(f) surviving divorced spouse stays outside (403(a)(3)(C)).
+    202(e)/(f) surviving divorced spouse, aged or disabled, stays outside
+    (403(a)(3)(C)).
     The comparison has no age reduction or RIB-LIM; its own-benefit offset
     is applied by the actual widow computation. 402(q)(5)(D) substitutes
     only this caregiver's entitlement, so another caregiver keeps its care
@@ -4287,6 +4518,7 @@ def _original_entitlement_rows(
                 own_mba=own_mba,
                 note=note,
                 dwb_under_60=_dwb_under_60(beneficiary, payment_month),
+                dwb_after_1977=_dwb_after_1977(beneficiary, payment_month),
             )
         )
     return rows
@@ -4584,7 +4816,9 @@ def _family_benefits(
         worker_age_reduction_factor=(
             1
             - _worker_reduction_fraction_validated(
-                state.worker.reduction_months, params
+                state.worker.reduction_months,
+                params,
+                birth_year=state.worker.birth_year,
             )
             if worker_benefit is not None and state.worker is not None
             else Fraction(1)
@@ -5288,6 +5522,7 @@ def _readjust_deduction_rows(
                 rate=rate,
                 counted=rate,
                 dwb_under_60=_dwb_under_60(member, payment_month),
+                dwb_after_1977=_dwb_after_1977(member, payment_month),
             )
             minimum = care_minimums.get(bid)
             if minimum is not None:
@@ -5474,7 +5709,11 @@ def _same_own_benefit(declared: OwnBenefit | None, actual: OwnBenefit) -> bool:
 
 
 @_validated_entry
-def check_household_records(records: Mapping[str, HouseholdRecord]) -> None:
+def check_household_records(
+    records: Mapping[str, HouseholdRecord],
+    *,
+    params: SSAParameters | None = None,
+) -> None:
     """Refuse a household that one-record computations would misstate.
 
     * A person entitled as an auxiliary or survivor on two or more records
@@ -5490,11 +5729,37 @@ def check_household_records(records: Mapping[str, HouseholdRecord]) -> None:
       record, must agree (RS 00615.003/.010). A known cohort is carried
       into immutable copies for subsequent family validation/computation.
 
-    Input errors are raised before either refusal, so a coverage refusal
-    never masks one.
+    Every input error that this function checks is raised before either
+    refusal. With ``params``, each worker's or spouse's own FRA limits their
+    months early. Without them that limit is 60, so a household with a longer
+    one needs them. It doesn't run the family checks of
+    :func:`household_benefits`, such as the limit on delayed credits or a
+    widow(er)'s period, so its refusal can come before those errors.
     """
-    _, held = _check_household_inputs(records)
+    records, held = _check_household_inputs(records)
+    for record in records.values():
+        _check_record_reductions(record, params)
     _refuse_household(held)
+
+
+def _check_record_reductions(
+    record: HouseholdRecord, params: SSAParameters | None
+) -> None:
+    """Limit each worker's and spouse's months early on one record."""
+    declared: list[WorkerRecord | OwnBenefit | Beneficiary] = []
+    if record.state.worker is not None:
+        declared.append(record.state.worker)
+    for beneficiary in record.beneficiaries:
+        if beneficiary.role in _AGE_REDUCED_ROLES - _WIDOW_ROLES:
+            declared.append(beneficiary)
+        if beneficiary.own_benefit is not None:
+            declared.append(beneficiary.own_benefit)
+    for item in declared:
+        months, label = item.reduction_months, "reduction_months"
+        if params is None:
+            _months(months, label, _MAX_UNDATED_REDUCTION_MONTHS)
+        else:
+            _check_declared_reduction(months, item.birth_year, params, label)
 
 
 def _check_household_inputs(

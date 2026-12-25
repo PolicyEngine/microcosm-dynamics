@@ -59,9 +59,11 @@ alternatives cannot silently produce ordinary-only uninsured answers. With
 no declared death, RIB or DIB month, the query month is a hypothetical
 entitlement month; a declared one replaces it for currently insured status,
 even where the worker has earned QCs since. Neither is medical or
-administrative adjudication. Annual QC assignment is favorable and
-retrospective; callers must supply only information available at their
-decision time. Each test returns its own assignment witness.
+administrative adjudication. Annual QC assignment after 1977 is favorable
+and retrospective; callers must supply only information available at their
+decision time. Each test returns its own assignment witness, except that
+agricultural QCs for 1955-77 share one placement across every test. A record
+whose candidate placements give different results refuses.
 
 All public declarations use the shared exact-type schema. Ordered sequences
 retain multiplicity; conditions are membership collections. Computed values,
@@ -73,7 +75,7 @@ from __future__ import annotations
 
 import calendar
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from datetime import date, timedelta
 from enum import Enum
 from fractions import Fraction
@@ -109,6 +111,8 @@ from populace_dynamics.track_b.gross_benefits import (
 )
 
 VERSION = "track-b-insured-v1"
+# This module's own limit, not the law's. One placement can take seconds.
+_FARM_PLACEMENT_LIMIT = 256
 
 
 class EarningsProvenance(Enum):
@@ -196,6 +200,9 @@ class InsuredUnsupportedReason(Enum):
     HISTORICAL_SUBSEQUENT = "subsequent_special_before_1983_unsupported"
     SUBSEQUENT_LONG_PERIOD = "subsequent_special_long_period_unsupported"
     ASSIGNMENT_COMPLEXITY = "disability_boundary_assignments_unsupported"
+    FARM_QC_PLACEMENT = "agricultural_qc_placement_decides_result"
+    FARM_QC_LIMIT = "agricultural_qc_placements_past_limit"
+    FARM_QC_UNKNOWN_YEAR = "unknown_year_beside_movable_agricultural_qcs"
 
 
 @_sealed_refusal(InsuredUnsupportedReason)
@@ -981,7 +988,9 @@ def _observable_coverage_paths(
     decisive path is refused without fabricating these filing facts.
     Direct QC declarations supply credited quarters, not raw wage totals.
     RS 00301.480 likewise reveals a possible pre1956 alternate disability
-    path from onset and earnings; its application facts remain unmodeled.
+    path from onset and earnings. The input holds no filing date, so A's
+    September 1960 condition and B.2's bar on some applications remain
+    unmodeled.
     """
     # A successful witness at or after FRA cannot resolve an earlier
     # alternate route requiring a freeze or DIB month before FRA. UNKNOWN
@@ -1037,7 +1046,14 @@ def _observable_coverage_paths(
 def _pre1956_alternate_possible(
     person, credits, month, exit_month, *, lower_credits=None
 ):
-    """RS00301.480 possibility, without guessing filing eligibility."""
+    """Whether RS00301.480 A's counts leave its route possible.
+
+    B.1 dates a start from July 1, 1952 through December 31, 1955. The
+    route also needs an application filed in or after September 1960 (A),
+    and B.2 bars some filed from July 3, 1962 through November 30, 1964.
+    The input holds no filing date, so this tests neither. True means only
+    that the route is possible.
+    """
     if person.disability_onset is None or person.disability_onset >= date(
         1956, 1, 1
     ):
@@ -1114,7 +1130,11 @@ def _twenty_of_forty_by(person, credits, first, last, exit_month):
 
 
 def _pre1956_counts(person, credits, quarter, exit_month):
-    """Whether RS00301.480 B.1's counts can hold at one start quarter."""
+    """Whether RS00301.480 A's counts can hold at one start quarter.
+
+    They are 20 QCs by the quarter's end (b), and every quarter from
+    1951Q1 up to that quarter a QC, with at least six (c).
+    """
     # RS00301.132 B.2/C.2: all prior periods are used or disregarded
     # for the continuous clock too; credited endpoints stay eligible.
     for use_periods in (
@@ -1200,6 +1220,25 @@ def _deferred_credit_bounds(year, row):
     return (fixed, flexible), (fixed, 4 - len(fixed))
 
 
+class _ExitYearCredits(tuple):
+    """The query year's credits once coverage has ended, farm QCs placed.
+
+    The date last insured looks past the query, so a farm QC can sit in a
+    later quarter. No quarter is a QC before it begins (Act 213(a)(2)(B)(v);
+    404.146(a)), and the year's pay fixes how many there are. Until then the
+    QC takes the last free quarter that has begun (``_farm_choices``). Every
+    other set of begun quarters is a candidate of its own, so a date that
+    turns on this choice refuses.
+    """
+
+    def begun_by(self, qid):
+        quarters, first = self[0], self[0][0] // 4 * 4
+        begun = range(first, min(max(qid, self.query), first + 3) + 1)
+        kept = [quarter for quarter in quarters if quarter in begun]
+        free = [quarter for quarter in begun[::-1] if quarter not in kept]
+        return tuple(sorted(kept + free[: len(quarters) - len(kept)]))
+
+
 def _world(
     person,
     credits,
@@ -1226,9 +1265,12 @@ def _world(
     # person is born nor the year coverage ends adds a bar. The history stops
     # at the exit year (``_validate_history``), so the exit bars every later
     # year, and declared quarterly credits after it are input errors.
-    for year, (fixed, flexible) in credits.items():
+    for year, row in credits.items():
+        fixed, flexible = row
         if not include_zero and not fixed and not flexible:
             continue
+        if isinstance(row, _ExitYearCredits):
+            fixed = row.begun_by(qid)
         allowed = _allowed_quarters(
             year,
             through_quarter=qid,
@@ -1884,19 +1926,22 @@ def _prior_basis(person, lower, upper, index, month, exit_month, **options):
     the prior wherever a placement meets them.
 
     Past blindness supports a prior only from January 1973
-    (``_blind_basis``). RS00301.480 B.1 can begin a period from July 1952
-    through 1955 on its own counts, and a listed prior's establishment shows
-    its application conditions were met. Such a prior holds, and returns
-    None because placement can't move it, where B.1's counts hold at its
-    start on every completion and no completion has 20 of 40 in a quarter
-    from its start through September 1960, which RS00301.480 A would read
-    as excluding the route. Where only some completion or one reading of A
-    supports it, it refuses by that route's name. Where every completion
-    has 20 of 40 in a quarter the prior covers, both readings exclude the
-    route. Any other prior no placement supports rests on credits or facts
-    this record omits, and those could move other results, so the rule
-    refuses it by name. Upper credits bound every completion of an UNKNOWN
-    year. ``options`` reach every route test, so
+    (``_blind_basis``). RS00301.480 A can begin a period on its own counts,
+    from July 1, 1952 through December 31, 1955 (B.1). The input holds no
+    filing date. So for a listed prior on this route, the rule assumes an
+    application in or after September 1960 (A) that B.2's bar, on some filed
+    from July 3, 1962 through November 30, 1964, doesn't reach. That is this
+    module's reading of a listed prior, not SSA's rule. Such a prior holds,
+    and returns None because placement can't move it, where A's counts hold
+    at its start on every completion and no completion has 20 of 40 in a
+    quarter from its start through September 1960, which A's any-quarter
+    reading would take as excluding the route. Where only some completion or
+    one reading of A supports it, it refuses by that route's name. Where
+    every completion has 20 of 40 in a quarter the prior covers, both
+    readings exclude the route. Any other prior no placement supports rests
+    on credits or facts this record omits, and those could move other
+    results, so the rule refuses it by name. Upper credits bound every
+    completion of an UNKNOWN year. ``options`` reach every route test, so
     ``ignore_fully_insured`` asks whether the prior's counts alone hold.
     """
     if person.prior_disability_periods[index].special_insured:
@@ -2006,11 +2051,11 @@ def _refuse_undecided_priors(person, lower, upper, month, exit_month):
     that more credits only help, so lower credits speak for every completion.
     More credits by a prior's start can instead unseat a flagged prior, which
     needs 404.130(b) to fail there (``_flag_fits``), or an unflagged prior
-    from July 1952 through 1955 that rests on RS00301.480 B.1, a route that
+    from July 1952 through 1955 that rests on RS00301.480 A, a route that
     20 of 40 in a later quarter through September 1960 can exclude
     (RS00301.480 A). The rule checks those on every completion of the years
     open by the prior's start (``_completions``). Credits after its start
-    year move neither its first quarter's tests nor B.1's counts and only add
+    year move neither its first quarter's tests nor A's counts and only add
     to a later 20 of 40, so upper credits speak for every completion of those
     years.
     """
@@ -2080,10 +2125,12 @@ def _completions(lower, upper, last):
     """Credits for each completion of the years open through ``last``.
 
     A year before 1978 credits fixed quarters, so each set of its quarters
-    within the bounds is a completion, and agricultural QCs that a test may
-    place support a prior wherever every set they can fill does. A later
-    year's count takes any placement (RS00301.230 B). More than 4096
-    completions refuse by name.
+    within the bounds is a completion. Agricultural QCs for 1955-77 add no
+    open set, because such a year's lower and upper credits are equal. Those
+    that can move are in their candidate quarters here, except when
+    ``insured_status`` works out the record as declared. A later year's count
+    takes any placement (RS00301.230 B). More than 4096 completions refuse by
+    name.
     """
     years = [y for y in upper if y <= last and lower[y] != upper[y]]
     options = []
@@ -3237,14 +3284,173 @@ def insured_status(
     own conditions remain declared facts and are not tested.
     History validation runs first. Uncomputable QC rows use bounded
     unknown credits only for this proof; a possible declaration retains
-    its original conversion refusal, including its reason and detail.
+    its original conversion refusal, including its reason and detail, unless
+    agricultural QCs that can move refuse the record first.
     No entry date, imputation, or pre-entry zero convention exists.
+    Agricultural QCs for 1955-77 that could occupy other quarters refuse
+    unless every candidate placement gives one result. Its quarters are then
+    an example, and not a finding that SSA would assign those quarters. No
+    status, count or date rests on them. An input error that every placement
+    gives stands only if the record as declared raises one too.
     """
     _validate_history(
         person, years, month, coverage_end_month, totalization_credits
     )
+    options = person, month, test, coverage_end_month, totalization_credits
+    # Once coverage has ended, the date last insured looks past the query.
+    later = (
+        test in (InsuredTest.ALL, InsuredTest.DISABILITY)
+        and coverage_end_month is not None
+        and coverage_end_month <= month
+    )
+    # A year with one choice keeps its ordinary credits.
+    farm = {
+        year: choices
+        for year, row in sorted(years.items())
+        if row.agricultural_wages is not None and 1955 <= year <= 1977
+        if len(choices := _farm_choices(year, row, person, month, later)) > 1
+    }
+    if not farm:
+        return _placed_status({}, years, *options)
+    if any(
+        row.provenance is EarningsProvenance.UNKNOWN for row in years.values()
+    ):
+        _refuse(
+            InsuredUnsupportedReason.FARM_QC_UNKNOWN_YEAR,
+            "Agricultural QCs can move and another year is UNKNOWN",
+        )
+    count = prod(map(len, farm.values()))
+    if count > _FARM_PLACEMENT_LIMIT:
+        _refuse(
+            InsuredUnsupportedReason.FARM_QC_LIMIT,
+            f"{count} placements of agricultural QCs; this module, not the "
+            f"law, stops at {_FARM_PLACEMENT_LIMIT}",
+        )
+    # The search ends at the first two results that differ. Where none do,
+    # the result returned is an example: the first with the highest score in
+    # ``_shown``, since a quarter inside a prior period in use shows no QC.
+    chosen = None
+    for placed in product(*farm.values()):
+        try:
+            outcome = _placed_status(
+                dict(zip(farm, placed, strict=True)), years, *options
+            )
+        except (InvalidFamilyInput, InsuredConfigurationUnsupported) as error:
+            outcome = error
+        if chosen is None:
+            chosen = outcome
+        elif _reported(outcome) != _reported(chosen):
+            _refuse(
+                InsuredUnsupportedReason.FARM_QC_PLACEMENT,
+                "Candidate placements of agricultural QCs give different "
+                "results",
+            )
+        elif _shown(outcome) > _shown(chosen):
+            chosen = outcome
+    if isinstance(chosen, InvalidFamilyInput):
+        # Fixing the farm QCs can split a search that is over its own limit
+        # into parts under it. Each part then proves the established period
+        # impossible, where the record as declared refuses. So the input
+        # error stands only if that record raises one too.
+        _placed_status({}, years, *options)
+        # That record can also answer. A joint search over the limit proves
+        # nothing, and a status that no history changes then stands.
+        _refuse(
+            InsuredUnsupportedReason.FARM_QC_PLACEMENT,
+            "Each candidate placement of agricultural QCs is an input error, "
+            "and the record as declared isn't",
+        )
+    if isinstance(chosen, Exception):
+        raise chosen
+    return chosen
+
+
+def _farm_choices(year, row, person, month, later):
+    """A year's credits for each candidate placement of its farm QCs.
+
+    Act 213(a)(2)(B)(iv) assigns them to the last quarters "which can be but"
+    aren't otherwise QCs, so that choice comes first. 404.146 bars a quarter
+    after death and one not yet begun, which "cannot be a QC" (RS 00301.240),
+    so the last quarters are the last ones begun by the query. A quarter inside
+    a prior disability period stays, because (d)(2) lets it be a QC where the
+    period isn't used, and ``_world`` drops it where it is. ``later`` adds
+    quarters after the query.
+    """
+    fixed, flexible = _credits(year, row, False)
+    death = _qid(person.death_date) if person.death_date else None
+    free = [
+        quarter
+        for quarter in _allowed_quarters(
+            year,
+            through_quarter=year * 4 + 3 if later else _qid(month),
+            death_quarter=death,
+        )
+        if quarter not in fixed
+    ]
+    # A quarter paid after death isn't a QC. It goes only now, because
+    # ``_credits`` uses it to work out the number of farm QCs.
+    if death is not None:
+        fixed = [quarter for quarter in fixed if quarter <= death]
+    # In reverse, ``combinations`` starts with the last quarters.
+    choices = [
+        (tuple(sorted((*fixed, *moved))), 0)
+        for moved in combinations(free[::-1], min(flexible, len(free)))
+    ]
+    if later and year == month.year:
+        choices = list(map(_ExitYearCredits, choices))
+        for choice in choices:
+            choice.query = _qid(month)
+    return choices
+
+
+def _shown(outcome):
+    """How many quarters a result lists as QCs, to pick the example.
+
+    The score adds the quarters of the year-by-year map to those of each
+    decision's ``assigned_quarters``. It leaves out
+    ``upper_assigned_quarters``. It picks which equal result to return, so it
+    changes only the quarters given as an example.
+    """
+    if isinstance(outcome, Exception):
+        return 0
+    decisions = outcome.fully, outcome.currently, outcome.disability
+    shown = [d.assigned_quarters for d in decisions if d is not None]
+    return sum(map(len, (*shown, *outcome.assigned_quarters.values())))
+
+
+def _reported(outcome):
+    """All that an outcome reports, except which quarters hold the QCs."""
+    if isinstance(outcome, Exception):
+        return type(outcome), getattr(outcome, "reason", None), str(outcome)
+    return {
+        field.name: (
+            _reported(value) if isinstance(value, StatusDecision) else value
+        )
+        for field in fields(outcome)
+        for value in (getattr(outcome, field.name),)
+        if not field.name.endswith("assigned_quarters")
+    }
+
+
+def _placed_status(
+    placed,
+    years,
+    person,
+    month,
+    test,
+    coverage_end_month,
+    totalization_credits,
+):
+    """``insured_status`` for a validated history.
+
+    ``placed`` replaces the credits of the farm years whose QCs can move.
+    ``years`` keeps every row as declared, for the checks that read it.
+    """
     lower, upper, deferred = {}, {}, {}
     for year, row in sorted(years.items()):
+        if year in placed:
+            lower[year] = upper[year] = placed[year]
+            continue
         try:
             lower[year] = _credits(year, row, False)
             upper[year] = _credits(year, row, True)

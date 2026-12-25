@@ -92,7 +92,7 @@ def test_committed_invented_conformance_report_regenerates_byte_for_byte(
 
 def test_lattice_is_the_complete_documented_cartesian_product(regenerated):
     # Stars-and-bars counts multisets independently of the iterator. Keeping
-    # all nine roles, including invalid record-role pairs, is intentional.
+    # every role, including invalid record-role pairs, is intentional.
     multisets = sum(comb(len(g.Role) + size - 1, size) for size in range(3))
     condition_choices = (
         1 + len(g.RecordCondition) + len(g.BeneficiaryCondition)
@@ -101,9 +101,9 @@ def test_lattice_is_the_complete_documented_cartesian_product(regenerated):
         len(g.FamilyKind) * multisets * 8 * 2 * 3 * condition_choices * 3
     )
     keys = [case.key for case in report.configurations()]
-    assert multisets == 55
+    assert multisets == 66
     assert condition_choices == 15
-    assert expected == 356400
+    assert expected == 427680
     assert len(keys) == len(set(keys)) == expected
     assert regenerated["lattice"]["denominator"]["rows"] == expected
     definition = regenerated["lattice"]["definition"]
@@ -247,10 +247,10 @@ def test_pre_1978_own_rib_history_is_outside_the_1946_lattice(regenerated):
         == 0
     )
     assert lattice["denominator"] == {
-        "rows": 356400,
-        "supported": 8831,
-        "refused": 60775,
-        "invalid": 286794,
+        "rows": 427680,
+        "supported": 9545,
+        "refused": 67117,
+        "invalid": 351018,
     }
 
 

@@ -230,10 +230,25 @@ def _assign_qcs(
 ) -> tuple[int, ...]:
     """Maximize this window; otherwise keep ordinary agricultural order.
 
-    Act 213(a)(2)(B)(iv) assigns pre-1978 agricultural credits to the last
-    uncredited quarters, with reassignment to meet the stated tests. The
-    post-1977 rule has no ordinary latest-quarter preference, so its ties
-    use the earliest assignment deterministically.
+    Act 213(a)(2)(B)(iv) assigns agricultural credits for 1955-77 to the last
+    uncredited quarters. For a worker who has attained 62, died or is under a
+    disability, the sentence after (vii) reassigns them where a stated
+    requirement isn't met under (iv) but would be met by the move. Where those
+    credits could move, ``insured_status`` passes each candidate as fixed
+    quarters and compares the results. It passes them as flexible credits only
+    to work out the record as declared, when every candidate gives the same
+    input error. A year with one placement still passes flexible credits, and
+    they fill every free quarter. The post-1977 rule has no ordinary
+    latest-quarter preference, so its ties use the earliest assignment
+    deterministically.
+
+    That sentence and 404.141(c)(2) move a farm QC only for purposes of
+    meeting a requirement, so two requirements may use different quarters.
+    One placement for every test is this module's choice. It doesn't change
+    an answer that every candidate gives: a test that takes any candidate
+    that meets it then gives the same status, count and date. The design
+    note's section on farm pay names the results that this doesn't cover,
+    among them refusals and input errors.
     """
     target = frozenset(window)
     latest = bool(allowed) and allowed[0] // 4 < 1978

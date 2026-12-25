@@ -344,13 +344,21 @@ def test_one_scope_keeps_records_households_and_events_apart():
 # G: invariants over random caregiver pairs, through the public API
 # ---------------------------------------------------------------------------
 ROLES = st.sampled_from(
-    (g.Role.WIDOW, g.Role.SURVIVING_DIVORCED_SPOUSE, g.Role.DISABLED_WIDOW)
+    (
+        g.Role.WIDOW,
+        g.Role.SURVIVING_DIVORCED_SPOUSE,
+        g.Role.DISABLED_WIDOW,
+        g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE,
+    )
 )
 MONTHS = st.sampled_from((1, 12, 30, 60))
 
 
 def _member(key, role, months, care="child"):
-    if role is g.Role.DISABLED_WIDOW:
+    if role in (
+        g.Role.DISABLED_WIDOW,
+        g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE,
+    ):
         return g.Beneficiary(key, role, child_in_care=care)
     return g.Beneficiary(
         key,
@@ -456,6 +464,7 @@ KINDS = {
     g.Role.WIDOW: T.WIDOW,
     g.Role.SURVIVING_DIVORCED_SPOUSE: T.WIDOW,
     g.Role.DISABLED_WIDOW: T.DWB,
+    g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE: T.DWB,
 }
 
 

@@ -464,6 +464,7 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/estimates/lifetime_measures.py"),
     Path("src/populace_dynamics/group_breakdowns/__init__.py"),
     Path("src/populace_dynamics/group_breakdowns/common.py"),
+    Path("src/populace_dynamics/group_breakdowns/compared_run.py"),
     Path("src/populace_dynamics/group_breakdowns/compared_tables.py"),
     Path("src/populace_dynamics/group_breakdowns/cola.py"),
     Path("src/populace_dynamics/group_breakdowns/fra68.py"),
@@ -543,6 +544,8 @@ POST_REVIEW_SOURCE_EXCLUSIONS = (
     Path("src/populace_dynamics/data/psid_job_crosswalk.py"),
     Path("src/populace_dynamics/data/psid_job_crosswalk_evidence.py"),
     Path("src/populace_dynamics/data/psid_job_crosswalk_registry.py"),
+    Path("src/populace_dynamics/income_resources/starting_wealth.py"),
+    Path("src/populace_dynamics/income_resources/rank_ageing.py"),
 )
 POST_REVIEW_SHARED_SOURCE_BLOBS = {
     Path(

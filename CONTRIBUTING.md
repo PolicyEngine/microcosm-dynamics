@@ -1,104 +1,34 @@
-# Contributing to Social Security Model
+# Contributing to Microcosm Dynamics
 
-Thank you for your interest in contributing to the open-source Social Security dynamic microsimulation model!
+You can help whether you write code or know Social Security's rules.
 
-## Project Status
+## What helps most
 
-This project is currently in the **planning and documentation phase**.
-The main product right now is a clearer, more honest project plan with
-explicit validation gates and decision points. A gate is a test that
-we register publicly before we run it, with its pass rule fixed in
-advance. A component that faces a gate enters the model only after it
-passes; mortality, claiming, disability-insurance entitlement and
-immigrant entrants run without a gate so far.
+If the model departs from the law, tell us in an [issue](https://github.com/PolicyEngine/microcosm-dynamics/issues). Give the case you tried, the result you got and the statute, regulation or section of the Social Security Administration's operations manual (POMS) that says otherwise. You can also turn one of the agency's worked examples into a test, or point us to a published table or study to compare the model with.
 
-## How to Contribute
+To find something to build, read the next steps in the [parity ledger](docs/parity-ledger.md). Some depend on others and the ledger can trail the code, so tell us in an issue which one you'd like to take.
 
-### Documentation Improvements
+## Set up and test
 
-The most valuable contributions right now are improvements to the planning documentation:
-
-1. Fork the repository
-2. Create a feature branch: `git checkout -b improve-docs`
-3. Make your changes to files in `docs/`
-4. Build and preview locally:
-   ```bash
-   quarto render docs
-   quarto preview docs
-   ```
-5. Submit a pull request
-
-### Types of Welcome Contributions
-
-- **Clarifications**: Improve unclear explanations
-- **Citations**: Add relevant academic references to `references.bib`
-- **Data sources**: Suggest additional calibration targets or data sources
-- **Methodology**: Propose improvements to the technical approach
-- **Scope discipline**: Point out places where the plan overclaims,
-  understates risk, or blurs near-term and long-term deliverables
-- **Validation**: Suggest better targets, benchmarks, or stop/go
-  criteria
-- **Typo fixes**: Correct spelling, grammar, or formatting issues
-
-### Future Code Contributions
-
-Once implementation begins (Phase 1), we will welcome contributions to:
-
-- Data preparation scripts
-- Imputation algorithms
-- Calibration methods
-- Validation tests
-- Documentation
-
-## Development Setup
-
-### Requirements
-
-- Python 3.10-3.14
-- Quarto CLI 1.9+
-
-### Installation
+Fork the repository and clone your fork with its full history, which one of our tests looks up. In a virtual environment with Python 3.10 to 3.14 (GitHub runs the full suite on 3.14), run:
 
 ```bash
-# Clone the repository
-git clone https://github.com/PolicyEngine/social-security-model.git
-cd social-security-model
-
-# Install Python dependencies
-make install
-
-# Install pre-commit hooks (optional but recommended)
-pip install pre-commit
-pre-commit install
+make install      # package and development tools
+pytest tests/ss   # tests of the benefit rules
+make test         # full test suite
+make format       # Black
 ```
 
-### Building Documentation
+Pytest skips the tests that need survey files or a `policyengine-us` checkout.
 
-```bash
-quarto render docs    # Build HTML
-quarto preview docs   # Serve locally
-```
+We write the [documentation](https://policyengine.github.io/microcosm-dynamics/) as a Quarto book in `docs/`. With Quarto 1.9 or later, `make docs` builds it and `make docs-serve` serves it at http://localhost:3004.
 
-## Code Style
+## Send a pull request
 
-- **Python**: Black formatter with 79-character line length
-- **Markdown**: Follow existing document structure and formatting
-- **Citations**: Use Pandoc citation syntax, e.g. `[@key]` or
-  `[@key1; @key2]`
+Open your pull request against `master`, say what you changed and why, and if the change touches code, add a test that fails without it. `make format` covers the whole repository, so commit only the files you meant to change. GitHub tests each pull request, and every check has to pass before we merge.
 
-## Pull Request Process
+Before anyone scores a new component, we post on [issue #42](https://github.com/PolicyEngine/microcosm-dynamics/issues/42) which statistics we'll compare and how close counts as a pass. Suggest both in your pull request, and wait for our post before you score yours.
 
-1. Ensure your changes build without errors
-2. Run `make format` to format any Python code
-3. Update documentation if needed
-4. Submit PR with clear description of changes
-5. Address any review feedback
+## Questions
 
-## Questions?
-
-- Open a GitHub issue for questions or discussion
-- Email: max@policyengine.org
-
-## Code of Conduct
-
-We are committed to providing a welcoming and inclusive environment. Please be respectful and constructive in all interactions.
+Open an issue, or write to Max Ghenis at max@policyengine.org. We welcome everyone, and ask you to keep disagreements respectful and about the work.

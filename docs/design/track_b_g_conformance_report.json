@@ -156,31 +156,31 @@
     "scope": "Separate invented monthly deduction denominator. G v2 had no deduction entry point; no historical lattice row is reclassified."
   },
   "denominator_kind": "finite invented configuration lattice; no population data or population weights",
-  "gross_benefits_version": "track-b-g-v2",
+  "gross_benefits_version": "track-b-g-v4",
   "lattice": {
     "by_payment_era": {
       "before_october_1999": {
-        "invalid": 95598,
-        "refused": 21165,
-        "rows": 118800,
-        "supported": 2037
+        "invalid": 117006,
+        "refused": 23313,
+        "rows": 142560,
+        "supported": 2241
       },
       "from_january_2024": {
-        "invalid": 95598,
-        "refused": 19141,
-        "rows": 118800,
-        "supported": 4061
+        "invalid": 117006,
+        "refused": 21187,
+        "rows": 142560,
+        "supported": 4367
       },
       "october_1999_through_december_2023": {
-        "invalid": 95598,
-        "refused": 20469,
-        "rows": 118800,
-        "supported": 2733
+        "invalid": 117006,
+        "refused": 22617,
+        "rows": 142560,
+        "supported": 2937
       }
     },
     "definition": {
       "birth_band": "1946 for the focal beneficiary and own RIB; widow reduction period 72 months. The living worker is unreduced, without credits; IEDS worker records have no worker payment.",
-      "child_in_care": "Every widow(er), surviving divorced spouse, disabled widow(er) and divorced spouse receives the selected care input. None is unknown; False attests no care; entitled_child names the first child role on this record, or an absent-child sentinel if no child is present. Divorced spouses explicitly attest no entitled child in care at first entitlement. Unknown current care may refuse; naming an absent or non-entitled child is invalid. All three flag cells remain in the denominator even when the flag does not affect a role.",
+      "child_in_care": "Every widow(er), surviving divorced spouse, disabled widow(er), disabled surviving divorced spouse and divorced spouse receives the selected care input. None is unknown; False attests no care; entitled_child names the first child role on this record, or an absent-child sentinel if no child is present. Divorced spouses explicitly attest no entitled child in care at first entitlement. Unknown current care may refuse; naming an absent or non-entitled child is invalid. All three flag cells remain in the denominator even when the flag does not affect a role.",
       "declared_conditions": [
         {
           "condition": null,
@@ -293,9 +293,10 @@
         "surviving_divorced_spouse",
         "mother_father",
         "parent",
-        "disabled_widow"
+        "disabled_widow",
+        "disabled_surviving_divorced_spouse"
       ],
-      "role_multiset_count": 55,
+      "role_multiset_count": 66,
       "role_multiset_sizes": [
         0,
         1,
@@ -309,35 +310,35 @@
       ]
     },
     "denominator": {
-      "invalid": 286794,
-      "refused": 60775,
-      "rows": 356400,
-      "supported": 8831
+      "invalid": 351018,
+      "refused": 67117,
+      "rows": 427680,
+      "supported": 9545
     },
     "refused_by_reason": {
-      "administrative_finality": 9831,
+      "administrative_finality": 10713,
       "care_minimum_partial_deduction": 0,
-      "combined_family_maximum": 4860,
+      "combined_family_maximum": 5238,
       "deduction_age_work_interaction": 0,
-      "deemed_or_putative_spouse": 9720,
+      "deemed_or_putative_spouse": 10476,
       "delayed_credits_born_before_1917": 0,
       "di_entitlement_before_july_1980": 0,
-      "dib_after_reduced_rib": 4971,
-      "dib_guarantee_pia": 4971,
+      "dib_after_reduced_rib": 5475,
+      "dib_guarantee_pia": 5475,
       "disabled_widow_before_1984": 0,
       "divorced_spouse_care_history": 0,
       "divorced_spouse_child_in_care_unknown": 196,
       "drug_addiction_suspension": 0,
-      "dual_entitlement_sequence": 6844,
+      "dual_entitlement_sequence": 8468,
       "election_certificate_suspension": 0,
       "eligibility_before_1983": 0,
       "foreign_work_deduction": 0,
-      "government_pension_offset": 3240,
+      "government_pension_offset": 3492,
       "independently_entitled_divorced_spouse": 0,
       "insured_status_at_death_undeclared": 0,
       "maritime_deduction": 0,
       "multiple_auxiliary_records": 0,
-      "non_aime_formula_pia": 4971,
+      "non_aime_formula_pia": 5475,
       "own_rib_history_before_1978": 0,
       "parent_benefit": 0,
       "parisi_before_october_1999": 832,
@@ -351,10 +352,10 @@
       "savings_clause_membership_change": 0,
       "savings_clause_rate_procedure": 0,
       "sole_full_deduction_zero_dual_composition": 0,
-      "widow_child_in_care_unknown": 168,
-      "widow_drc_savings_clause": 4860,
+      "widow_child_in_care_unknown": 224,
+      "widow_drc_savings_clause": 5238,
       "widow_drc_savings_clause_history_unknown": 0,
-      "workers_compensation_offset": 4971
+      "workers_compensation_offset": 5475
     }
   },
   "registry": {
@@ -381,6 +382,7 @@
       "maximum:disability_cap": 4,
       "maximum:disability_floor": 0,
       "maximum:nonbinding": 6,
+      "outside:disabled_surviving_divorced_spouse": 0,
       "outside:divorced_spouse": 0,
       "outside:ieds": 0,
       "outside:surviving_divorced_spouse": 1,
@@ -397,6 +399,7 @@
       "reduction:worker": 1,
       "rib_lim": 1,
       "role:child": 25,
+      "role:disabled_surviving_divorced_spouse": 0,
       "role:disabled_widow": 0,
       "role:divorced_spouse": 0,
       "role:mother_father": 9,
@@ -456,6 +459,12 @@
           "tests/test_track_b_gross_benefits.py::test_disabled_worker_family_can_leave_nothing_for_auxiliaries"
         ]
       },
+      "outside:disabled_surviving_divorced_spouse": {
+        "reason": "RS 00615.682 leaves W6/WR outside the maximum, but its worked figures are for an aged D6.",
+        "tests": [
+          "tests/test_track_b_gross_benefits_disabled_divorced.py::test_only_the_maximum_separates_the_two_disabled_roles"
+        ]
+      },
       "outside:divorced_spouse": {
         "reason": "The captures give the outside-maximum rule without a monetary living-worker divorce example.",
         "tests": [
@@ -478,6 +487,12 @@
         "reason": "RS 00209.015 gives the 75%-each rule without a monetary parent example.",
         "tests": [
           "tests/test_track_b_gross_benefits_parents_ieds.py::test_parent_hand_reference_one_or_two_entitled_parents"
+        ]
+      },
+      "role:disabled_surviving_divorced_spouse": {
+        "reason": "RS 00615.682 and .310 give the W6/WR rules without a worked example of a disabled surviving divorced spouse.",
+        "tests": [
+          "tests/test_track_b_gross_benefits_disabled_divorced.py::test_issue_660_family_pays_the_manuals_amounts"
         ]
       },
       "role:disabled_widow": {
@@ -512,7 +527,7 @@
         ]
       }
     },
-    "sha256": "58bc989f71090b513f9ed86fd22935e37d8237501477fee38eaef82952bab036",
+    "sha256": "6933c876f8dd4210035acd5d044a15c9a7d35677bad4ca4e71aa32655cae2113",
     "supported_classes": [
       "cola_path",
       "credits:own_rib",
@@ -533,6 +548,7 @@
       "maximum:disability_cap",
       "maximum:disability_floor",
       "maximum:nonbinding",
+      "outside:disabled_surviving_divorced_spouse",
       "outside:divorced_spouse",
       "outside:ieds",
       "outside:surviving_divorced_spouse",
@@ -549,6 +565,7 @@
       "reduction:worker",
       "rib_lim",
       "role:child",
+      "role:disabled_surviving_divorced_spouse",
       "role:disabled_widow",
       "role:divorced_spouse",
       "role:mother_father",

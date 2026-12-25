@@ -26,6 +26,7 @@ tag_vocabulary:
 - maximum:disability_cap
 - maximum:disability_floor
 - maximum:nonbinding
+- outside:disabled_surviving_divorced_spouse
 - outside:divorced_spouse
 - outside:ieds
 - outside:surviving_divorced_spouse
@@ -42,6 +43,7 @@ tag_vocabulary:
 - reduction:worker
 - rib_lim
 - role:child
+- role:disabled_surviving_divorced_spouse
 - role:disabled_widow
 - role:divorced_spouse
 - role:mother_father
@@ -74,6 +76,7 @@ supported_classes:
 - maximum:disability_cap
 - maximum:disability_floor
 - maximum:nonbinding
+- outside:disabled_surviving_divorced_spouse
 - outside:divorced_spouse
 - outside:ieds
 - outside:surviving_divorced_spouse
@@ -90,6 +93,7 @@ supported_classes:
 - reduction:worker
 - rib_lim
 - role:child
+- role:disabled_surviving_divorced_spouse
 - role:disabled_widow
 - role:divorced_spouse
 - role:mother_father
@@ -135,6 +139,11 @@ invented_only_classes:
       exact 403(a)(6) references.
     tests:
     - tests/test_track_b_gross_benefits.py::test_disabled_worker_family_can_leave_nothing_for_auxiliaries
+  outside:disabled_surviving_divorced_spouse:
+    reason: RS 00615.682 leaves W6/WR outside the maximum, but its worked figures
+      are for an aged D6.
+    tests:
+    - tests/test_track_b_gross_benefits_disabled_divorced.py::test_only_the_maximum_separates_the_two_disabled_roles
   outside:divorced_spouse:
     reason: The captures give the outside-maximum rule without a monetary living-worker
       divorce example.
@@ -152,6 +161,11 @@ invented_only_classes:
     reason: RS 00209.015 gives the 75%-each rule without a monetary parent example.
     tests:
     - tests/test_track_b_gross_benefits_parents_ieds.py::test_parent_hand_reference_one_or_two_entitled_parents
+  role:disabled_surviving_divorced_spouse:
+    reason: RS 00615.682 and .310 give the W6/WR rules without a worked example of
+      a disabled surviving divorced spouse.
+    tests:
+    - tests/test_track_b_gross_benefits_disabled_divorced.py::test_issue_660_family_pays_the_manuals_amounts
   role:disabled_widow:
     reason: RS 00615.310/.315 provide rules without a numerical DWB example.
     tests:

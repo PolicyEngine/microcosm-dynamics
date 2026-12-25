@@ -77,11 +77,11 @@ model = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/PolicyEngine/social-security-model"
-Documentation = "https://policyengine.github.io/social-security-model"
-Repository = "https://github.com/PolicyEngine/social-security-model"
-Issues = "https://github.com/PolicyEngine/social-security-model/issues"
-Changelog = "https://github.com/PolicyEngine/social-security-model/releases"
+Homepage = "https://github.com/PolicyEngine/microcosm-dynamics"
+Documentation = "https://policyengine.github.io/microcosm-dynamics/"
+Repository = "https://github.com/PolicyEngine/microcosm-dynamics"
+Issues = "https://github.com/PolicyEngine/microcosm-dynamics/issues"
+Changelog = "https://github.com/PolicyEngine/microcosm-dynamics/releases"
 PolicyEngine = "https://policyengine.org"
 
 [build-system]

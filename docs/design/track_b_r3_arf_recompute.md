@@ -437,7 +437,7 @@ amount. The chart starts at $1.
 | --- | --- | --- |
 | Worker (`None`) | `RETIREMENT` | 1 without DRCs, 2 with |
 | Worker (`None`) | `DISABILITY` | 1 |
-| `WIDOW`, `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW` | `SURVIVOR` | 1 without DRCs, 2 with |
+| `WIDOW`, `SURVIVING_DIVORCED_SPOUSE`, `DISABLED_WIDOW`, `DISABLED_SURVIVING_DIVORCED_SPOUSE` | `SURVIVOR` | 1 without DRCs, 2 with |
 | `CHILD` | `SURVIVOR` | 3 |
 | `MOTHER_FATHER` | `SURVIVOR` | 3 |
 | `CHILD`, `SPOUSE`, `DIVORCED_SPOUSE` | `RETIREMENT` or `DISABILITY` | 4 |
@@ -585,6 +585,7 @@ case or removed from a denominator.
 | Waived or disadvantageous recomputation | `recompute_waived_or_disadvantageous`; CFR .287, RS 00605.407. A higher PIA does not prove higher total family payment |
 | Special earnings credits | `recompute_special_earnings_credits`; 415(f)(6) requires additional evidence |
 | Death before FRA | `recompute_death_before_fra_415f5`; separate formula under 415(f)(5). Missing FRA is an input error |
+| Pay above the last listed contribution and benefit base, in a later year | `recompute_wage_base_not_listed`; the base for that year isn't in the parameters. Pay up to the last listed base counts in full, because a base never falls (42 U.S.C. 430(b)) |
 
 ## Shared result and denominator contract
 

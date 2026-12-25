@@ -254,7 +254,7 @@ maximum feasible QCs by the immutable start horizon, respecting death and
 coverage exit. Fewer than six proves impossibility even with UNKNOWN
 prior history and a fully-route flag. Section 404.130(b) requires twenty;
 (c) and (d) retain at least six; (f) changes elapsed quarters rather than
-that floor; RS .480 also requires twenty. Blindness with a fully-route
+that floor; RS .480 A also requires twenty. Blindness with a fully-route
 flag alone bypasses this proof because 404.130(e) has no recent-credit
 test and the flag presumes its fully insured prerequisite. Blindness
 without that flag still needs six ordinary fully insured QCs.
@@ -426,7 +426,7 @@ never both. `CoverageYear` has a required canonical `EarningsProvenance`:
 | --- | --- |
 | `OBSERVED` | An explicit earnings or QC declaration; the rule does not verify how it was observed. |
 | `CONVENTION_FILLED` | The same declaration plus a nonempty `convention_id`; amounts have identical statutory treatment. |
-| `UNKNOWN` | No earnings or QC values allowed. Evaluate all-zero and maximum feasible-QC bounds. |
+| `UNKNOWN` | No earnings or QC values allowed. Evaluate all-zero and maximum feasible-QC bounds. A record whose 1955–77 farm QCs can move refuses instead. |
 
 Before 1978, direct QCs require `qc_quarters`, exactly four Boolean flags;
 otherwise use four `quarterly_wages`, optional `self_employment`, and
@@ -484,7 +484,8 @@ history can make the first (round 23). Thus a disability witness can show
 20 recent QCs and still be uninsured because its duration-of-work
 requirement is not met.
 The low and high witnesses each optimize assignment for that particular
-test. They need not have the same assignment or prior-period treatment.
+test. They need not have the same assignment or prior-period treatment, but
+all of them share one placement of the farm QCs of 1955–77.
 FULLY's witness keeps whichever treatment gives the larger margin, so where
 QCs sit inside a listed prior it can report the disregarded treatment's
 count and requirement beside a `qcs_by_year` mapping and a
@@ -592,8 +593,8 @@ configuration receives `ongoing_disability_period_dli_horizon_unsupported`.
 | QC index | $250 × NAWI(y−2)/$9,226.48, nearest $10, ties upward, no decrease from the previous amount (213(d); OACT). No float tolerance. |
 | Pre-1978 wages | $50 in a quarter; maximum taxable wages or qualifying combined wages/SE give four gift QCs (213(a); 404.141; RS .310/.345). |
 | Calendar-year SE | At least $400 gives four QCs from 1951; below $400 contributes only to the applicable maximum-earnings rule (RS .340/.345). |
-| Agriculture | 1955–77 annual $100 increments, up to four, added to uncredited quarters. Covered 1951–54 agricultural wages must already be included in quarterly covered wages (RS .320/.325). |
-| Flexible assignment | Assign annual credits to whichever allowed quarters favor each test. Distinct tests expose distinct witnesses (404.143/.145; RS .230). |
+| Agriculture | 1955–77 annual $100 increments, up to four, added to uncredited quarters. Covered 1951–54 agricultural wages must already be included in quarterly covered wages (RS .320/.325). Where these QCs could occupy other quarters, a record answers only if every candidate placement gives one result ([below](#farm-pay-that-could-be-a-qc-in-more-than-one-quarter)). |
+| Flexible assignment | Assign annual credits, other than 1955–77 agricultural QCs, to whichever allowed quarters favor each test. Distinct tests expose distinct witnesses (404.143/.145; RS .230). |
 | Fully insured | One QC per elapsed year after 1950 or age 21 year, minimum six, maximum 40; stop before query, age 62, or death. Exclude only years partially or wholly in an established period; medical onset alone never caps elapsed years (214(a);404.110;RS .105). |
 | Early male retirement cohorts | Before January 2, 1911 use age 65; January 2, 1911–January 1, 1913 use 1975 (404.110(b)(2)(iii)–(iv); RS .105). Before 62 the query year ends a living man's count; from the year he reaches 62 it runs to that retirement year whatever the query, and a death year ends it if earlier (404.110(b)(3); round 23). |
 | Early male disability prerequisite | For every man born before January 2, 1913, the disability-specific fully insured elapsed-year endpoint is 1975 or the earlier relevant disability year (404.132(b)). It can differ from the retirement fully insured decision. |
@@ -629,9 +630,12 @@ Input errors are raised before any of these coverage decisions. The enum is
 a subclass of the shared `FamilyConfigurationUnsupported`.
 
 The refusal order starts with full schema and history validation, including
-every raw row. The establishment possibility checks then precede coverage
-refusals. Within those checks, declared foreign credits come first,
-followed by any credit-route flag or raw-earnings flag without a complete
+every raw row. A record whose farm QCs can move is then refused if it has an
+UNKNOWN year or too many placements, and otherwise takes the rest of this order
+inside each placement. If every placement gives the same input error, the record
+takes this order once more with no farm QC fixed. The establishment possibility
+checks precede coverage refusals. Within those checks, declared foreign credits
+come first, followed by any credit-route flag or raw-earnings flag without a complete
 direct-QC envelope. The known-history nonblind
 minimum-requirement proof follows before every boundary enumeration.
 A fully-route flag then preserves possibility immediately for blindness.
@@ -713,6 +717,9 @@ input. An input error propagates and creates no row.
 | Separate pre1955 agricultural annual wages | `pre1955_agricultural_allocation_unsupported` |
 | Pre1951 self-employment income | `pre1951_self_employment_unsupported` |
 | Earnings require an increment after 2027 | `qc_amount_year_unsupported` |
+| Candidate placements of 1955–77 agricultural QCs give different results, or all give the same input error and the record as declared would get an answer | `agricultural_qc_placement_decides_result` |
+| More than 256 candidate placements of those QCs, a limit of this module and not of the law | `agricultural_qc_placements_past_limit` |
+| Those QCs can move and any other declared year is UNKNOWN | `unknown_year_beside_movable_agricultural_qcs` |
 | Query before 1968; blind query before 1973; a query before May 1983 for the holder of a flagged prior whose age-31 quarter begins before then (round 23: 404.130(c) still covers an onset before 31) | `entitlement_before_1968_unsupported`, `blindness_before_1973_unsupported`, `subsequent_special_before_1983_unsupported` |
 | A subsequent-special period past 40 counted quarters where half the whole period and 20 of the last 40 give different results | `subsequent_special_long_period_unsupported` |
 | More than 4,096 disability-boundary combinations on the record or, where no completion can insure an established current period, on some completion of its UNKNOWN years, a first start that placement or prior treatment can move with no one filling supporting the returned result, a lower date some ending can't reach on a filling with the reported start, a status or lower date some annual placement doesn't attain with no period in force under UNKNOWN priors or UNKNOWN establishment, a listed prior that annual placement decides where an UNKNOWN year stands open or no filling that keeps the prior attains the result, a listed prior that no completion supports (before any input error the record would raise), or a date last insured that turns on whether annual placement let 404.130(b) begin the current period, after every credit-count proof applicable to the surviving flag classes and foreign-credit declaration | `disability_boundary_assignments_unsupported` |
@@ -773,7 +780,7 @@ allocation or adjudicate application facts.
 | Condition | Observable trigger or absent fact |
 | --- | --- |
 | `SIMPLIFIED_PRE1951` | Raw 1937–1950 quarterly wages provide an aggregate divided by $400; post1950 upper QCs and the fully insured prerequisite bound whether it could decide status (213(c); 404.110(d); RS .315). UNKNOWN pre1951 years can supply unbounded raw wages and therefore also trigger the refusal. Direct `qc_quarters` declare credited quarters rather than raw wages and add nothing to the aggregate, so declaring pre-1951 years as flags waives this route: RS 00301.315 C.1's John Doe, born 1926-09-08, with 1949 declared as four QC flags, computes FULLY false at 27 of 37 in September 1991, while $5,700 of 1949 wages or an UNKNOWN 1949 refuses by this name (round 23). The simplified method does not apply to a disability claim. Filing, retroactivity, and section 227 facts remain unmodeled. |
-| `DISABILITY_BEFORE_1956` | The explicit flag adds no route beyond this automatic check. Medical onset and QCs reveal a possible RS .480 alternative: at least 20 total QCs and every counted quarter from 1951Q1 through the quarter before a qualifying 1952Q3–1955Q4 candidate quarter at or after onset, with at least six such quarters, under favorable all-period use or disregard (RS .132 B.2, C.2). For declared current establishment, that candidate must fit the immutable declared-end/continuity/death/FRA horizon. RS .480 A excludes the route when the lower-credit filling has 20/40 in the rule's disabled-quarter scan before October 1960; if only some fillings do, the alternate remains possible. Refuse automatically when this could change a failed disability predicate. Application conditions remain unmodeled. |
+| `DISABILITY_BEFORE_1956` | The explicit flag adds no route beyond this automatic check. Medical onset and QCs reveal a possible alternative under RS .480 A and B.1: at least 20 total QCs and every counted quarter from 1951Q1 through the quarter before a qualifying 1952Q3–1955Q4 candidate quarter at or after onset, with at least six such quarters, under favorable all-period use or disregard (RS .132 B.2, C.2). For declared current establishment, that candidate must fit the immutable declared-end/continuity/death/FRA horizon. RS .480 A excludes the route when the lower-credit filling has 20/40 in the rule's disabled-quarter scan before October 1960; if only some fillings do, the alternate remains possible. Refuse automatically when this could change a failed disability predicate. Application conditions remain unmodeled. |
 | `DEEMED_FULLY_INSURED` | Wages and dates do not identify covered nonprofit employment or veteran status; retain the explicit flag (404.111–.112; RS .106/.107/.470). |
 | `TRANSITIONAL_INSURED` | Cohort dates alone do not identify the necessary historical benefit/application facts; retain the explicit flag (RS .101's transitional-benefit referrals). |
 | `RAILROAD_CREDITS`, `MILITARY_CREDITS` | Ordinary covered earnings do not identify railroad or military service and additional credits; retain explicit flags (RS .350; RS .120/.470). |
@@ -850,11 +857,11 @@ to a statutory sentence that does not state it.
 | --- | --- |
 | I1. A period cannot end before its onset or derived insured start; a supplied administrative end requires a declared established current period and closes a calendar month. | A216(i)(2)(C) says a period begins on the disability day or "the first day of the first quarter thereafter"; (D) says it ends "with the close" of the earlier listed month. C321(a), (c) agree. Every specialist route must still have a nonempty chronological period; no ordinary witness alone decides whether a specialist supplied the insured start. The end/established association is also a declaration contract. |
 | I2. Birth, disability onset, death, prior periods, entitlement, and SSN assignment must have consistent lifetime ordering. A query or coverage end cannot precede birth; medical onset or supplied entitlement cannot follow the query month; onset cannot follow death. A DIB entitlement month must precede the FRA month, and an RIB entitlement month cannot precede the month of attaining 62 (round 23). | B404.102 defines "You or your" as "the worker whose insured status is being considered"; A216(i)(2)(A) requires a period "during which an individual was under a disability". Dates refer to that same living worker. This lifetime and observation-calendar contract is independent of the insured route. It permits onset later within the query month and the quarter of death rather than imposing a day-of-query restriction. The entitlement bounds are an interface premise: the benefit calendar comes from Act 223(a)(1) and 202(a)(2), which are not captured, and an event outside it contradicts the declaration rather than posing an insured-status question. |
-| I3. An established period must start before its FRA-ending boundary, including no start in the FRA month. A declared end of the current period or a supplied prior after the preceding month end is an input error, as a continuity date after it already was (round 23). | A216(i)(2)(B): "no such period shall begin ... after such individual attains retirement age"; (D)(i) ends at "the month preceding the month" of FRA. C321(a), (c)(1) say the same. A start after the mandatory month-end is impossible under both clauses, including first-day birthdays. The cap supplies no evidence against an earlier UNKNOWN end. No completion ends a period later, so a later declared end is a contradiction, not a value to cap. |
+| I3. An established period must start before its FRA-ending boundary, including no start in the FRA month. A declared end of the current period or a supplied prior after the preceding month end is an input error, as a continuity date after it already was (round 23). | A216(i)(2)(B): "no such period shall begin as to any individual after such individual attains retirement age"; (D)(i) ends at "the month preceding the month" of FRA. C321(a), (c)(1) say the same. A start after the mandatory month-end is impossible under both clauses, including first-day birthdays. The cap supplies no evidence against an earlier UNKNOWN end. No completion ends a period later, so a later declared end is a contradiction, not a value to cap. |
 | I4. Supplied prior periods precede the current onset and query, share no day with each other, and stay within the lifetime. A period may begin in the quarter the one before ended (round 23). | B404.130(f) refers to "a prior period of disability established for you". C321(a) says "Your period of disability begins on the day your disability begins if you are insured for disability on that day", and C321(b)–(c) end a period on a month's last day, so a new period can begin in the quarter the last one ended; RS .140 example 7 is that case. The shared quarter is an endpoint quarter of both periods, which B404.146(d)(1) and B404.130(f) count where it is a QC. Days, not quarters, are the declared history representation; specialist credits cannot change what "prior" means. UNKNOWN history is not treated as supplied empty history. |
 | I5. A supplied `special_insured` prior period begins before the age-31 attainment quarter. | B404.130(d)(1): a prior period "began before age 31" and the worker "were only insured under paragraph (c)"; (c)(1) requires age 31 not yet attained. A216(i)(3)(B)(iii) expressly uses "before the quarter" of age 31. The flag declares this particular adjudicated young-worker route, not every possible special credit regime. |
 | I6. An alien worker's actual pre2004 SSN assignment conflicts with declared SSPA applicability; birth on/after January 1, 2004 conflicts with declared exemption. Both never-assigned and an assigned SSN, or assignment before birth, remain invalid. A worker born before 2004 may pair a post2003 assignment or never-assigned status with an adjudicated exemption. | RS .102 B.1 says an alien assigned an SSN before 2004 "is exempt", including a nonwork SSN. B.3.b says, "If an alien worker could have legitimately been assigned an SSN before 1/1/2004, the worker is exempt from the requirements of section 211 of the SSPA." Its wrong-number SS-5 scenario issued another person's number "instead of assigning the alien worker their own SSN". Thus observed or convention-filled exemption overrides either later-assignment or never-assigned presumptions when legitimate pre2004 assignment was possible. Birth on/after January 1, 2004 rules out that exception independently of the assignment record. B.4.b's worker without an SSN "is nevertheless considered to meet the work SSN requirement" when work-authorized; meeting that requirement alone supplies no exemption. |
-| I7. Explicit quarterly QCs cannot occur before birth, after the query/coverage-end quarter, or after the death quarter; positive quarterly wages cannot occur before birth or after the query/coverage-end quarter. Every required coverage year is declared exactly once through the earliest query, exit, or death year. | A213(a)(2)(B)(i), (v): "no quarter after the quarter in which an individual dies" and "no quarter shall be counted ... prior to the beginning of such quarter"; B404.146(a)-(b) agree. Wages paid after the death quarter still count toward that year's total under A213(a)(2)(B)(ii), so they contradict nothing (round 23). Birth and supplied-record exit caps on dated rows, complete years, and no implicit zeros are interface premises. An annual count is undated, so neither cap bars a quarter of its year (round 23). Specialist earned-basis or additional-credit declarations remain refusals and do not reinterpret an explicit ordinary covered-quarter declaration. |
+| I7. Explicit quarterly QCs cannot occur before birth, after the query/coverage-end quarter, or after the death quarter; positive quarterly wages cannot occur before birth or after the query/coverage-end quarter. Every required coverage year is declared exactly once through the earliest query, exit, or death year. | A213(a)(2)(B)(i), (v): "no quarter after the quarter in which an individual dies" and "no quarter shall be counted as a quarter of coverage prior to the beginning of such quarter"; B404.146(a)-(b) agree. Wages paid after the death quarter still count toward that year's total under A213(a)(2)(B)(ii), so they contradict nothing (round 23). Birth and supplied-record exit caps on dated rows, complete years, and no implicit zeros are interface premises. An annual count is undated, so neither cap bars a quarter of its year (round 23). Specialist earned-basis or additional-credit declarations remain refusals and do not reinterpret an explicit ordinary covered-quarter declaration. |
 | I8. A declared current establishment is invalid only after the shared possibility check excludes every route and every feasible prior/earnings filling. One ordinary filling must satisfy its insured start, recovery or administrative end, and continuity constraints together. | C320(b)(2) requires insured disability "in the calendar quarter in which you became disabled, or in a later calendar quarter"; C321(a) chooses the first such quarter. B404.130(a) supplies four ordinary rules and RS .480 supplies the alternate historical rule. The start horizon uses an inferred recovery month when I14 permits one, otherwise the declared end, together with continuity/query/death/FRA caps. Maximum credits establish only monotone insurance by that fixed horizon; no derived start can overlap a prior (I4). A listed prior that some completion leaves unsupported, or a completion that could exceed the boundary cap, refuses by name before this input error (rounds 23 and 24). An ordinary start found only through placement or treatment search establishes possibility and retains a named refusal; it does not select a status witness. An ordinary or alternate witness after the horizon cannot supply possibility. Foreign credits and the flag classes determine which credit-count proofs apply, in the refusal order above, before any alternate or boundary enumeration. The alternate's 20/40 exclusion instead uses U10's earliest date shared by every completion; a later witness cannot prove impossibility under every defensible reading of RS .480 A. |
 | I9. Except for blindness with a fully-route flag, fewer than six maximum feasible QCs by the immutable start horizon proves current establishment impossible after foreign credits, credit-route flags, and unresolved raw-earnings flags have preserved their possible routes. | B404.110(b)(1): "You need at least 6 QCs but not more than 40 QCs"; B404.130(a): "you must be fully insured". The flag table supplies each exception's captured premise. A record composed entirely of direct final QC declarations (`qc_count` or `qc_quarters`) and UNKNOWN years fixes or bounds all admissible final credits from RR compensation and fiscal/short taxable-year allocation. This is the direct-credit input contract, not a claim that ordinary RSDI credits exhaust freeze-only military credits: B404.133 expressly supplies the latter, so `MILITARY_CREDITS` remains a separate credit route even with direct rows. Any raw row leaves the raw-earnings route unresolved. Period exclusions alone cannot add ordinary QCs. RS .480 A separately requires 20 QCs and the explicit `DISABILITY_BEFORE_1956` flag adds no route beyond the automatic alternate, so it cannot rescue a below-six declaration. Fully-route flags replace only the fully insured prerequisite; nonblind recent rules retain the universal horizon floor in I17, even under UNKNOWN prior history. Blindness with a fully-route flag bypasses that floor under 404.130(e). No ordinary floor applies to the unmodeled foreign-credit route (U11). |
 | I10. The supported calendar, mandatory historical sex, and explicit establishment declaration must be supplied: birth years 1870–9900, query years through 9990, sex for births before January 2, 1913, and establishment provenance whenever onset is present. | These are interface-domain requirements. B404.110(b)(2) and .132 apply different historical male/female endpoints; B404.110(c) excludes only a period "we established for you". Missing facts are not inferred. Calendar limits reserve space for date arithmetic and assert no legal incapacity outside the implementation domain; alternative credit routes cannot supply missing declared facts. |
@@ -872,10 +879,10 @@ to a statutory sentence that does not state it.
 | --- | --- |
 | U1. UNKNOWN prior history can collapse to empty solely for impossibility validation when no earliest prior period could start insured, on/after birth, before current onset and the FRA end. | C320(b)(2) and C321(a) require an insured beginning without a still-earlier period. A216(i)(2)(A) permits "five full calendar months' duration or" DIB entitlement "for one or more months". The scan therefore admits a one-month period and maximum feasible earnings. Any possible ordinary or specialist starting route stops the proof. It establishes no observed empty-history fact. |
 | U2. UNKNOWN current establishment needs no new-period alternative if there is no medical onset or onset is at/after the statutory latest starting month. | A216(i)(2)(A)-(D) and C321 prohibit a period without disability or a nonempty pre-FRA interval. This removes an impossible new-period alternative only; it does not remove UNKNOWN prior history or an existing period's UNKNOWN administrative end. |
-| U3. With unknown prior/current periods, true ordinary FULLY and CURRENTLY status under favorable all-period disregard decides true. A DISABILITY witness must also survive any current-establishment completion that ends the disability before that witness. Every annual placement must attain the status at the quarter it reports with no period in force, because a period's own start can rule a filling out (round 19). | C320(a): "If benefits ... would be denied or reduced because of a period of disability, the period of disability will not be taken into consideration." B404.130(f) also permits counting all prior quarters if favorable. RS .120 requires all periods used or all disregarded; selective exclusions are not assumed. Specialist credit regimes are refused first. |
+| U3. With unknown prior/current periods, true ordinary FULLY and CURRENTLY status under favorable all-period disregard decides true. A DISABILITY witness must also survive any current-establishment completion that ends the disability before that witness. Every annual placement must attain the status at the quarter it reports with no period in force, because a period's own start can rule a filling out (round 19). | C320(a): "If benefits payable on your earnings record would be denied or reduced because of a period of disability, the period of disability will not be taken into consideration." B404.130(f) also permits counting all prior quarters if favorable. RS .120 requires all periods used or all disregarded; selective exclusions are not assumed. Specialist credit regimes are refused first. |
 | U4. With unknown periods, fewer than six maximum QCs feasible by the immutable horizon proves establishment impossible after routes adding undeclared credits are excluded, except for blindness with a fully-route flag; it supplies no foreign-credit impossibility proof. | B404.110(b)(1) and B404.130(a) supply the ordinary six-QC prerequisite. U3's disregard cannot manufacture credits. UNKNOWN prior history disables both I15 and I16; current nonblindness cannot exclude a past blind prior. The separate emptiness proof tests the earliest prior as blind, and proves emptiness only if no earlier quarter can supply fully insured status or the alternate. It can preserve a fully-route refusal with empty recent windows only after the universal six-QC horizon floor clears (I17). Foreign credits, credit-route flags, and raw-earnings flags outside a complete direct envelope also preserve named refusals. The direct-envelope contract and declared pre1956 alternate still obey I9; that alternate flag adds no route beyond B4. Blindness alone supplies no credits and does not replace the ordinary fully insured prerequisite. |
 | U5. UNKNOWN earnings decide a requested Boolean only if all lower/upper ordinary earnings witnesses agree, under the permitted fixed-period/all-period treatments; an uncertain established start refuses only after at least one feasible filling survives. | B404.143 credits one QC for each increment, maximum four; B404.130 and .146 supply assignment/exclusion rules. Adding ordinary QCs cannot invalidate a fixed treatment. A derived start cannot be silently held fixed when the completion changes it. If a lower or upper representative cannot construct the declared period, but another single filling meets its end and continuity constraints, the public result is `unknown_earnings_years_decide_status`, unless a listed prior that no completion supports refuses first (round 23). If no ordinary filling can qualify by the declared end and all independent routes are impossible, it is an input error and creates no row, provided each listed prior holds on every completion and no completion can exceed the boundary cap; otherwise it refuses by name (round 24). A deferred raw-conversion row uses temporary unknown fillings only for possibility, then retains its conversion refusal. Specialist possibilities and administrative-end candidates are considered separately. |
-| U6. UNKNOWN administrative end decides a status only when every end-quarter candidate from start through query/cap, plus permitted continuation, agrees, after applying any continuity lower bound. | A216(i)(2)(D) uses "whichever ... is the earlier"; C321(c)(3) includes "the last month for which you received benefits" after substantial gainful activity. Medical continuity cannot exclude early ends; a dated administrative continuity observation can. FRA/death caps limit the latest candidate and do not turn the unknown into a fact. Both ending and prior-history unknown facts remain disclosed when both are missing; UNKNOWN prior history uses the universal envelopes rather than inventing a derived current period to enumerate. The unchanged completion enumeration can include early endings rejected by I14 if declared concretely. Agreement across that larger set still implies agreement across every valid completion, while disagreement can preserve an extra refusal. An actual supplied end keeps its declared-date semantics; known ending provenance requires an ending date. |
+| U6. UNKNOWN administrative end decides a status only when every end-quarter candidate from start through query/cap, plus permitted continuation, agrees, after applying any continuity lower bound. | A216(i)(2)(D) uses "whichever of the following months is the earlier"; C321(c)(3) includes "the last month for which you received benefits" after substantial gainful activity. Medical continuity cannot exclude early ends; a dated administrative continuity observation can. FRA/death caps limit the latest candidate and do not turn the unknown into a fact. Both ending and prior-history unknown facts remain disclosed when both are missing; UNKNOWN prior history uses the universal envelopes rather than inventing a derived current period to enumerate. The unchanged completion enumeration can include early endings rejected by I14 if declared concretely. Agreement across that larger set still implies agreement across every valid completion, while disagreement can preserve an extra refusal. An actual supplied end keeps its declared-date semantics; known ending provenance requires an ending date. |
 | U7. UNKNOWN SSPA applicability preserves an ordinary QC-only false status, but never a QC-only true status. | RS .102 B.2 says the worker "must meet one of the following additional requirements" and may fail "even if" the QC requirement is met. Applicability can remove ordinary insurance and cannot supply missing QCs. Known applicability retains adjudication refusal; any separate specialist path is refused first. |
 | U8. With UNKNOWN prior history, a known current period's start is certain onset only if the lower credits insure the onset on every annual placement with no period in force (round 19); otherwise the start stays unknown. | A216(i)(2)(C) and C321(a) make insured onset the earliest legal start. C320(a)'s disregard permits that witness, and no route can move this period before medical onset. Other potentially valid histories prevent an impossibility error but do not fabricate a start. |
 | U9. A continues-through observation removes only candidate administrative ends before its date; it never supplies an ending endpoint or removes UNKNOWN-end disclosure. | C321(c) enumerates actual ending events. Observation of a period still in force supplies a lower bound on those events, not their occurrence. Same-quarter ends remain possible, while a later-quarter observation makes the query quarter interior. |
@@ -886,13 +893,13 @@ to a statutory sentence that does not state it.
 | ID and bound | Captured text and alternative-route defense |
 | --- | --- |
 | B1. UNKNOWN annual ordinary QCs range from zero through four, reduced to the year's quarters begun by the query and not after the death quarter; neither birth nor a coverage exit bars a quarter of its own year (round 23). Deferred raw-conversion rows use their feasible minimum/maximum fillings only for establishment possibility. Exact annual amounts are monotone in earnings; every calendar year stays in 0–4. | B404.143: "we cannot credit you with more than four QCs for any calendar year"; A213(a)(2)(B)(vi) prohibits duplicate calendar-quarter QCs; B404.146 excludes unbegun/death quarters, and RS .230 B lets a QC take "any quarter in the calendar year" subject to those limits. The exit bars only later years, which the history omits. Additional-credit regimes retain refusal and cannot escape this bound through an ordinary result. Deferred rows still raise their original conversion refusal after a valid possibility survives; no temporary filling is exposed as a computed status. |
-| B2. Ordinary fully insured requirements lie in 6–40 and exclude only established disability years. Every elapsed-year endpoint uses its relevant candidate year and the historical sex/cohort rule. | B404.110(b)(1), (b)(2), (c), .132; A214(a) says "not counting ... any year any part of which was included in a period of disability". Medical onset without establishment cannot freeze years. Deemed/transitional alternatives are refused before using the ordinary requirement as universal. |
+| B2. Ordinary fully insured requirements lie in 6–40 and exclude only established disability years. Every elapsed-year endpoint uses its relevant candidate year and the historical sex/cohort rule. | B404.110(b)(1), (b)(2), (c), .132; A214(a) says "not counting as an elapsed year for purposes of paragraph (1) any year any part of which was included in a period of disability". Medical onset without establishment cannot freeze years. Deemed/transitional alternatives are refused before using the ordinary requirement as universal. |
 | B3. A simplified-pre1951 possibility uses the smallest known freeze requirement, or six for unresolved establishment/history, and maximum post1950 ordinary credits without exclusions. UNKNOWN pre1951 raw wages remain potentially decisive. DISABILITY compares the same bound at each quarter where the recent rule holds or blindness removes it. | A213(c) grants "one quarter of coverage for each $400" subject to resulting fully insured status; B404.110(c)-(d); RS .315 B.1-B.2 record alternate historical/application conditions. This is an over-approximation for refusal, not a computed deemed-credit answer. A favorable ordinary witness with a higher requirement cannot narrow it. |
-| B4. An alternate-pre1956 possibility uses maximum feasible QCs and an eligible 1952Q3–1955Q4 start with at least 20 total QCs and at least six continuous credited clock quarters, under favorable all-period use or disregard. It survives unless lower credits establish 20/40 in U10's shared disabled-quarter scan. | RS .480 A requires "at least 20 quarters of coverage" and "all quarters beginning with 03/51 ... are QCs", with "at least six"; B.1 permits the first freeze day 07/01/52 through 12/31/55. RS .132 B.2 applies prior-period exclusions to the continuous alternate clock, retaining credited beginning/ending quarters; C.2 requires all periods used or all disregarded. Candidate starts obey I8/I14's latest permissible horizon, so recovery before July 1952 cannot be rescued by the first alternate start. Exclusion instead obeys U10's earliest shared date, including the two-month offset for declared ends and continuity. A lower-credit ordinary 20/40 witness in that shared interval removes the route for all credit fillings; an upper-only or later witness preserves the named refusal. Unmodeled application conditions can remove candidates but do not prove an input error. An explicit `DISABILITY_BEFORE_1956` flag adds no route beyond this check. A fully-route flag may rely on this same alternate possibility when its ordinary recent rules fail; neither flag adjudicates the alternate's application conditions. |
+| B4. An alternate-pre1956 possibility uses maximum feasible QCs and an eligible 1952Q3–1955Q4 start with at least 20 total QCs and at least six continuous credited clock quarters, under favorable all-period use or disregard. It survives unless lower credits establish 20/40 in U10's shared disabled-quarter scan. | RS .480 A requires "at least 20 quarters of coverage" and "all quarters beginning with 03/51 up to (but not including) that quarter are QCs and there are at least six such QCs"; B.1 permits the first freeze day 07/01/52 through 12/31/55. RS .132 B.2 applies prior-period exclusions to the continuous alternate clock, retaining credited beginning/ending quarters; C.2 requires all periods used or all disregarded. Candidate starts obey I8/I14's latest permissible horizon, so recovery before July 1952 cannot be rescued by the first alternate start. Exclusion instead obeys U10's earliest shared date, including the two-month offset for declared ends and continuity. A lower-credit ordinary 20/40 witness in that shared interval removes the route for all credit fillings; an upper-only or later witness preserves the named refusal. Unmodeled application conditions can remove candidates but do not prove an input error. An explicit `DISABILITY_BEFORE_1956` flag adds no route beyond this check. A fully-route flag may rely on this same alternate possibility when its ordinary recent rules fail; neither flag adjudicates the alternate's application conditions. |
 | B5. Universal recent, fully-prerequisite, and annual count envelopes use zero through maximum feasible ordinary lifetime/year QCs whenever unknown periods/earnings can switch witnesses. | A213(a)(2)(B)(vi) prohibits double credit; B404.146(d) excludes interiors unless disregarded. Every concrete ordinary assignment is a subset of feasible unique lifetime quarters. The envelope permits every witness, even when adding QCs switches to a lower-count witness. Specialist possibilities remain refusals. |
 | B6. With known earnings and an UNKNOWN ending, returned count bounds include all end-candidate counts admitted by continuity; with entirely known facts they remain exact. | B404.120(b), .130(f), .146(d) distinguish credited endpoints and excluded interiors. All candidate quarters are enumerated, including early endpoints and capped-FRA candidates, subject to any continues-through observation; extrema therefore cover each completion. A continuity date is never inserted as a credited endpoint. No monotonic endpoint-count premise is used. |
 | B7. DLI lies through query without frozen exit, or through the pre-FRA-quarter/death horizon with frozen coverage; `None` is the bottom bound. A future exit cannot remove query censoring. | RS .148 defines DLI as "the last day in the last quarter" in which status is met and limits the search relative to FRA. B404.146(b) caps credits after death; A216(i)(2)(B) caps new periods. Future undeclared work is not assumed zero. Specialist routes are refused before this ordinary DLI calculation. |
-| B8. For a nonblind ordinary worker with no prior period, no DLI can lie more than 39 quarters after the last credited quarter. | B404.130(b)(2) requires "at least 20 QCs in the 40-quarter period ... ending with that quarter". After 39 later quarters no original QC remains. Blindness and prior-period special/exclusion routes disable this search shortcut; flagged or observable specialist routes refuse. |
+| B8. For a nonblind ordinary worker with no prior period, no DLI can lie more than 39 quarters after the last credited quarter. | B404.130(b)(2) requires "at least 20 QCs in the 40-quarter period (see paragraph (f) of this section) ending with that quarter". After 39 later quarters no original QC remains. Blindness and prior-period special/exclusion routes disable this search shortcut; flagged or observable specialist routes refuse. |
 | B9. With unknown periods the disregard DLI is a lower bound and the permitted query/FRA/death horizon is the upper bound; unknown SSPA applicability reduces any positive DLI lower bound to `None`. | C320(a) permits favorable disregard; B404.130(f) permits counting all prior-period quarters; RS .102 B.2 imposes an additional requirement. The bound does not infer a particular recovery or history. Exemption can recover the ordinary upper witness but cannot exceed the calendar horizon. Round 19 requires every annual placement to reach the lower bound with no period in force, and refuses by name otherwise. |
 | B10. UNKNOWN-ending DLI bounds include every end candidate. With an unresolved ongoing end, known prior history, and frozen-exit future horizon beyond query, the named DLI-horizon refusal remains. | C321(c)'s alternative endings and RS .148's last qualifying quarter permit different historical DLI witnesses. The candidate extrema bound all declared endings; no recovery beyond the query is inferred. Refusal covers the unobserved future administrative fact. Round 17 requires every ending to reach the lower date on a filling with the reported start, and refuses by name otherwise. Under UNKNOWN priors every placement must reach it with no period in force, so no ending changes it (round 19). |
 | B11. The rule searches at most 4,096 combinations of disability endpoint assignments exactly, after any applicable impossibility proof. | B404.143(b) and RS .230 permit favorable assignment; B404.130(f) makes credited endpoints decisive. Six-QC and I15's minimum-requirement checks precede `_boundary_variants`, including both alternate-path calls and UNKNOWN-prior-history feasibility. A remaining excess returns `disability_boundary_assignments_unsupported`; computational complexity is neither a statutory impossibility bound nor permission to retain an all-invalid declaration. A middle count can have more assignments than either bound, so an input error also needs every completion's count within the cap (round 24). |
@@ -1006,10 +1013,24 @@ properties. The final execution report lists exact commands and results.
   requires only fully insured:
   `test_property_windows_and_blindness_rule`, with the boundary example
   `test_special_insured_quarter_before_31_boundary`.
-- Invalid input cannot become a refusal row; every valid refusal remains
-  in the shared row and weight denominator:
-  `test_property_input_errors_are_atomic_before_refusal` and
-  `test_property_refusal_denominator_conserves_rows_and_weights`.
+- Invalid input cannot become a refusal row, with one exception. An error from
+  the history checks always stays. But if farm QCs can move, a record whose
+  established current period is impossible as declared can refuse in three ways:
+  - It has an UNKNOWN year or more than 256 placements, so no placement is
+    worked out.
+  - Its placements give different outcomes. For example, one is an input error,
+    and the others are refused because they don't support a listed prior period.
+  - Every placement gives the same refusal. For example, two listed priors need
+    the QC in different quarters. As declared, each check chooses for itself. No
+    one placement supports both.
+
+  In the other direction, if every placement gives the same input error, the
+  error stands only if the record as declared is an input error too. Every
+  valid refusal remains in the shared row and weight denominator:
+  `test_property_input_errors_are_atomic_before_refusal`,
+  `test_property_refusal_denominator_conserves_rows_and_weights`,
+  `test_an_input_error_can_become_a_refusal_the_placements_give` and
+  `test_a_search_over_its_limit_stays_a_refusal`.
 - Exact fiscal allocation conserves supplied income:
   `test_exact_sei_allocation_conserves_income`. This is private worked
   arithmetic, not an expansion of the public supported configuration.
@@ -1340,7 +1361,7 @@ A deferred-allocation control has birth February 2, 1920, onset February
 December 31, 1954, and January 1968 FULLY query, with observed facts.
 Credits are one in 1938,
 four in each of 1946–1948, one in 1949, four in 1951, and two in 1952;
-other years are zero. The prior has RS .480's 20 lifetime and six
+other years are zero. The prior has RS .480 A's 20 lifetime and six
 continuous credits. Round 10 opens the alternate current route when prior
 periods are used for the continuous clock. All 16 concrete 1954 masks are
 valid: a credited Q1 starts the period on the onset day, in the quarter
@@ -1373,7 +1394,7 @@ The automatic historical-bound counterexample has a woman born February
 prior history, fourteen older QCs, and six QCs in the mandatory
 1951Q1–1952Q2 window. She has twenty lifetime QCs but
 fails the ordinary recent-work test. A March or June 1952 declared end,
-or a continuity observation in either month, cannot use RS .480's first
+or a continuity observation in either month, cannot use RS .480 B.1's first
 permitted July 1, 1952 start. The declaration is therefore input-invalid.
 A July declared end now also fails, because it implies May recovery. A
 September declared end implies July recovery and preserves the automatic
@@ -1646,7 +1667,7 @@ follows RS .480 A's “for freeze or DIB”; establishment is not a condition.
 The source conflict remains
 `us:oasdi-insured-pre1956-alternate-any-quarter-scan`. RS .480 A says a
 worker "though under a disability, does not have 20/40 for freeze or DIB in
-any quarter before 10/60". "Any quarter" supports the literal scan;
+any quarter before 10/60". Its "any quarter" supports the literal scan;
 "though under a disability" and "for freeze or DIB" support the narrower
 scan through the declared period. C321(b), quoted above, links a recovery
 ending to the disability ending two months earlier. The former direct use of the administrative
@@ -1733,9 +1754,9 @@ and computes no payment.
   pre-1956 alternate for a worker with 20/40 "in any quarter before 10/60",
   and its other words reach only quarters the period covers. The scan stops
   at the latest date every completion's period covers, and a possible route
-  refuses by name (`disability_before_1956_unsupported`). A listed prior's
-  establishment shows its holder met the route's application conditions, so
-  B.1's counts on every completion, with 20/40 on none through September
+  refuses by name (`disability_before_1956_unsupported`). For a listed prior,
+  the rule assumes that A's and B.2's filing conditions were met (round 23), so
+  A's counts on every completion, with 20/40 on none through September
   1960, hold such a prior. Where only one reading of A, or only some completion,
   allows it, it refuses by the route's name; where every completion has
   20/40 in a quarter the prior covers, both readings exclude the route
@@ -3423,7 +3444,7 @@ onset on 2007-01-01, no prior gives 2007-04-01, and a prior from 1990 through
 
 ### A man's elapsed years
 
-404.110(b)(2)(iv) ends a man's count at "the year you became age 65" if he
+404.110(b)(2)(iv) ends a man's count at the year he became age 65 if he
 became 62 before 1973, and (iii) ends it at 1975 if he became 62 in 1973 or
 1974. `7b5b126a` ended a living man's count at the query year, so a man born
 1908-07-01 with 20 QCs from 1951 to 1970 was fully insured in December 1971 at
@@ -3473,14 +3494,40 @@ refuses by name, one from January 1973 computes
 for FULLY as well (`test_a_1965_prior_cannot_rest_on_past_blindness`).
 
 Without that basis, a listed prior from July 1952 through 1955 can still rest
-on RS 00301.480 B.1, which begins a period on its own counts. A listed prior's
-establishment shows its holder met the route's application conditions, so such
-a prior holds where B.1's counts hold at its start on every completion and no
-completion has 20 of 40 in a quarter from its start through September 1960,
-which RS 00301.480 A would read as excluding the route. Where only some
-completion or one reading of A supports it, it refuses by that route's name,
-and where every completion has 20 of 40 in a quarter the prior covers, both
-readings exclude the route
+on RS 00301.480, which begins a period on its own counts:
+
+- A gives the route. It is for a worker under a disability who doesn't have 20
+  of 40 "in any quarter before 10/60" and who applies "in or after 09/60". The
+  start quarter ends with at least 20 QCs (b). Every quarter from 1951Q1 up to,
+  but not including, the start quarter is a QC, and there are at least six (c).
+- B.1 gives the dates. A freeze can begin on the route from July 1, 1952
+  through December 31, 1955. The first month a DIB can be paid on it is October
+  1960. A worker who hadn't attained 50 in or before October 1960 can't be
+  entitled before November 1960.
+- B.2 closes the route to applications filed after July 2, 1962 and before
+  December 1, 1964. The exception is a worker who was living on December 1, 1964
+  and continuously disabled from filing until then or, if earlier, until 65.
+
+`Person` holds no filing date. For a listed prior on this route, the rule
+assumes that the worker applied in or after September 1960 (A) and that B.2
+doesn't bar the application. It takes both from the listing itself, since a
+listed prior is an established one. That is this module's reading, not SSA's
+rule. The rule also doesn't compare A's date with 404.320(b)(3), which limits
+how long after a period a worker can apply.
+
+For a current period the rule assumes neither filing fact. Where the route is
+possible, it refuses by name if the period is established. The disability test
+also refuses if establishment is UNKNOWN, or if no 404.130 rule is known to be
+met before full retirement age. If the period is declared not established and
+such a rule is met, the test answers with that rule's quarter, though the route
+could give an earlier one.
+
+A listed prior on this route holds where A's counts hold at its start on every
+completion and no completion has 20 of 40 in a quarter from its start through
+September 1960, which A's any-quarter reading takes as excluding the route.
+Where only some completion or one reading of A supports it, the rule refuses by
+that route's name, and where every completion has 20 of 40 in a quarter the
+prior covers, both readings exclude the route
 (`test_a_pre1956_listed_prior_rests_on_rs00301_480`). A current period can then
 begin after such a prior
 (`test_a_listed_alternate_prior_lets_a_later_period_begin`). The reading
@@ -3663,8 +3710,8 @@ the one-placement check, `flag_fits_always` makes that check pass wherever
 404.130(b) can hold, and `flag_middle` searches only the bounds.
 `precedence_possible` and `precedence_unknown` let the input error or the
 UNKNOWN-earnings refusal come first. `pre1956_scan` scans past the quarters the
-prior covers, and `pre1956_none` refuses the B.1 prior. `low21` lets past
-blindness begin a prior before 1973, `blind_basis_1972` lets it begin one in
+prior covers, and `pre1956_none` refuses the RS 00301.480 prior. `low21` lets
+past blindness begin a prior before 1973, `blind_basis_1972` lets it begin one in
 1972, and `nit29` restores the general detail.
 `low12`, `low12_prior`, `low16_dib`, `low16_rib`, `low19`, `low23`, `low24` and
 `nit25` undo each low's check. `first_onset_short` and `first_onset_odd` move
@@ -3828,19 +3875,21 @@ the input error
   reviewer's r6 mutation, which leaves the start year out of `_flag_fits`'s
   completions, passed every module the reviewer ran (low), and now fails that
   test.
-- An unflagged prior from July 1952 through 1955 can rest on RS 00301.480 B.1,
+- An unflagged prior from July 1952 through 1955 can rest on RS 00301.480 A,
   a route a holder can lose by meeting 20 of 40 in a later quarter through
   September 1960, so credits by its start can help or hurt it. Before 1978, QCs
   fall in fixed quarters, so `_completions` makes a completion of each set of
-  an open year's quarters; agricultural QCs, which a test may place, support a
-  prior wherever every set they can fill does. For a woman born 1915-03-02 with
+  an open year's quarters. (Agricultural QCs that a test could place then
+  supported a prior wherever every set they could fill did. Those that can move
+  now have their quarters before this step, except when the record is worked out
+  again as declared.) For a woman born 1915-03-02 with
   a 1953Q1 prior, a 1953Q1 QC meets 404.130(b) there. Without one, a 1953Q2 QC
   brings 20 of 40 a quarter after the prior, and only the any-quarter reading
-  of RS 00301.480 A counts that quarter against B.1
+  of RS 00301.480 A counts that quarter against the route
   (`test_a_quarter_after_the_start_can_exclude_the_pre1956_route`). A count the
   rule placed to suit each test would put that QC in 1953Q1 and hide the
   completion. Credits after the start year move neither the prior's
-  first-quarter tests nor B.1's counts and only add to a later 20 of 40, so it
+  first-quarter tests nor A's counts and only add to a later 20 of 40, so it
   reads upper credits for those years
   (`test_years_after_a_pre1956_start_count_at_their_upper_credits`). B.1 covers
   no period that begins before July 1952, so for a prior from January 1952 it
@@ -4004,6 +4053,260 @@ To replay `proof_keeps_last_40`, follow `round_25_replay` in
 `track_b_insured_status_mutations.json`. We'll run round 26 with round 24's 135
 mutations and every round 17 and 18 mutation that still has code to target,
 `proof_keeps_last_40` among them.
+
+## Farm pay that could be a QC in more than one quarter
+
+This is a statutory reading, tested on invented declarations only.
+
+Act 213(a)(2)(B)(iv) turns covered farm pay for 1955 to 1977 into QCs: one for
+each $100, up to four. It assigns them to the last quarters that aren't
+otherwise QCs. The sentence after (vii) assigns them to other quarters for a
+worker who has attained 62, died or is under a disability, where a named
+requirement isn't met under (iv) but would be met by the move. 404.141(c)(2)
+adds a move that meets a requirement earlier in the year. Each test used to place these QCs for itself.
+A result could therefore mix a count from one placement with a date from
+another, and #612 lists wrong answers that came from that.
+
+`insured_status` no longer chooses a placement for farm QCs that can move. It
+takes each set of quarters that could hold them as a candidate, and works out
+the whole result for one candidate after another. It answers only if all the
+results are the same, and stops at the first that differs. A candidate need not
+be a move that SSA could make: the module doesn't test the conditions for a
+move, so it can refuse a record whose QCs would stay where (iv) puts them. There
+the rule is stricter than the law.
+
+1. **The law can fix the quarters.** Pay under $100 gives no QC. Four QCs fill the year. A quarter that
+   already counts can't take another QC (iv), nor can one after the quarter of
+   death ((i); 404.146(b)) or one that hasn't begun by the query ((v);
+   404.146(a)). If the year has no more free quarters than QCs, there's one
+   placement. The record then gets the answer it got before.
+
+   At a query in the farm year, or for a worker who died in it, a QC counts at
+   once, in the last free quarter that has begun, and doesn't wait for the
+   year's last quarter. (iv) gives it to "the last quarter of such year which
+   can be" one, and a quarter that hasn't begun "cannot be a QC" (RS 00301.240,
+   item 4). The table in 404.141(c)(1) and the list in RS 00301.320 say only
+   "last", and both are subject to that limit. (v) says that no quarter "shall
+   be counted" as a QC before it begins, which could mean that the QC exists and
+   waits. But 404.146(a) says that SSA can't credit such a quarter at all, so it
+   isn't one that "can be" a QC.
+
+   The code does this for a test at the query's own quarter or, if the worker
+   died earlier, at the quarter of death. Once coverage has ended, it also does
+   it at later quarters of the query's year. A test at an earlier quarter
+   doesn't count a QC that a placement puts after it. For example, a
+   woman born 1925-02-02 has QCs from 1961Q1 through 1965Q3, $100 of 1970 farm
+   pay and an onset on 1970-08-15. On a September 1970 query, the QC sits in
+   Q1, Q2 or Q3, and each gives 20 of 40 at 1970Q3, so the record answers. On a
+   March 1971 query, Q4 is also on the list. With the QC there, 1970Q3 has 19
+   of 40 and 1970Q4 is the first insured quarter, so the record refuses.
+   404.141(c)(2) lets a QC move to meet a requirement earlier in the year, so
+   here too the rule is stricter than the law
+   (`test_a_later_query_can_refuse_what_an_earlier_one_answered`).
+2. **All results are the same.** The record gets that result, a refusal
+   included. The comparison covers what was asked for at the query. It doesn't
+   show that no move would insure the worker earlier in the year.
+
+   An input error needs one more step. Some searches stop at 4,096 choices and
+   then prove nothing, so the record is refused or answered. Fixing the farm
+   QCs can split such a search into parts under that limit, and each part can
+   prove the established current period impossible. So if every placement gives
+   the same input error, the record is worked out again with no farm QC fixed.
+   An input error there stands. A refusal there stands too, with its own
+   reason. If the record would get an answer, it refuses with the reason for
+   placements that differ, `agricultural_qc_placement_decides_result`.
+
+   The same split can let a record be answered. A record can refuse as declared
+   because a search over its listed prior periods, or over the first start of
+   its established current period, has more than 4,096 choices. If each
+   placement stays within that limit and all give one answer, the record gets
+   that answer. `test_a_search_split_under_its_limit_can_answer` holds a case
+   with listed prior periods.
+3. **Any two differ.** The record refuses. A refusal beside an answer counts as
+   a difference. So does a different window, count or date with the same
+   status.
+
+A "result" is everything the returned object reports except which quarters hold
+the QCs (`assigned_quarters` and `upper_assigned_quarters`). Those quarters are
+an example. To pick it, the module scores each placement: it adds the quarters
+in the result's year-by-year map to those in each decision's
+`assigned_quarters`, and leaves out `upper_assigned_quarters`. The highest score
+wins, and the first placement tried wins a tie. The list starts with the latest
+quarters. The quarters shown aren't a finding that SSA would assign them there,
+and no status, count or date rests on them.
+
+Only the credits of a year whose QCs can move are replaced. The declared rows
+stay, because some checks read them: a railroad, fiscal-year or short-year flag
+can matter for a year of earnings and not for a year of declared QCs. A farm
+year with one placement keeps its ordinary credits.
+
+**One placement for every test.** The sentence after (vii) moves QCs "for
+purposes only of determining compliance with such requirements". 404.141(c)(2)
+says, "We can only reassign QCs for purposes of meeting these requirements." So
+the law may let two requirements use different quarters for the same QCs. The
+module works out each result with one placement for every test. That is this
+module's choice, not a rule in these sources.
+
+The choice doesn't change an answer, within the limits below. Read the law as
+letting each test, at the quarter it tests, take any placement on the list that
+meets it. A test that no placement meets keeps (iv)'s own, the first on the
+list. Suppose that every placement gives the same answer.
+
+- *Period dates.* The dates of listed priors are declared. An established
+  current period starts at the first insured quarter from onset. No placement
+  insures a quarter before the common start, and every placement insures that
+  one. So the start stays.
+- *Statuses, counts and windows.* With the period dates fixed, a test at one
+  quarter depends only on the placement it takes. Where a status is met, every
+  placement gives it the same quarter, requirement, count and window. A status
+  that isn't met at any quarter shows the quarter with the highest count. All
+  its tests keep (iv)'s placement, so that is one placement's result.
+- *The date last insured.* No placement insures a quarter after the common
+  date, and every placement insures that one. So the date stays. One case needs
+  more. 404.130(d) opens only after a period that rested on 404.130(c) alone,
+  and placement can decide whether 404.130(b) held at the period's start. With
+  listed priors, the module compares the date both ways for each placement that
+  meets 404.130(b) there. With no listed prior, placements that differ on
+  404.130(b) give one answer only if it shows the 404.130(c) count at the
+  start, the same on each. So a year that decides 404.130(b) has its free
+  quarters outside the 404.130(c) window, at least 37 quarters before the
+  start, where 404.130(d) doesn't count them later either. The list holds each
+  year's placements with every placement of the other years. So a placement
+  that 404.130(d) could use in a mix is also on the list with a start that
+  rested on 404.130(c) alone, and it gives no later date.
+- *UNKNOWN periods.* Where prior periods or a current period's establishment
+  are UNKNOWN, an insured status and the lower date rest on tests with no
+  unknown period in use, and the ranges don't depend on placement. Where only
+  the period's end is UNKNOWN, a mixed value stays within the reported range,
+  though a mix need not reach both ends of it.
+
+The argument doesn't cover:
+
+- a refusal. Two listed priors can need different quarters of one year. A woman
+  born 1925-02-02 has QCs from 1955Q2 through 1959Q4 and from 1961Q1 through
+  1965Q3, and $100 of 1960 farm pay. Her priors run from January through June
+  1960 and from July 1970 through June 1971. The first needs the QC in 1960Q1,
+  and the second needs it in 1960Q4. Every placement refuses, and so does the
+  record (`test_two_priors_can_need_different_quarters_of_one_year`);
+- an input error;
+- a result where the placement of a QC from 1978 on can move the start of the
+  established current period, or decides whether a listed prior could begin.
+  One placement of those later QCs has to keep that start and reach the result,
+  and two farm placements can need different ones;
+- a mix that moves a QC when the move meets no test. The law moves a QC only to
+  meet a requirement. Such a mix can give an earlier date last insured
+  (`test_a_placement_can_decide_the_basis_behind_one_answer`), or show an unmet
+  status at another quarter.
+
+**A prior period of disability.** 404.146(d) bars a quarter inside a period but
+not its first or last one, and (d)(2) lifts the bar where the period isn't
+used. The list keeps these quarters. `_world` drops such a QC when it uses the
+period. Every set of quarters that the law allows is then on the list, and the
+others can only add refusals.
+
+**After coverage ends.** The date last insured then looks past the query, and a
+farm QC of the query's own year can sit in a quarter that begins later. If that
+date is asked for, the list runs through the end of the year. The pay is all in
+by then, so it fixes how many QCs there are. (v) and 404.146(a) keep each out of
+a quarter that hasn't begun. Until such a quarter begins, its QC takes the last
+free quarter that has, as in rule 1. The texts don't say
+whether a QC that sat in one quarter stays there once a later one begins. So
+both are on the list: every set of begun quarters, and every set that includes a
+later one. A date that depends on this choice refuses.
+
+Unless a cap applies, the date is the last day on which she would be insured if
+she became disabled then. It is capped at the day before the quarter of full
+retirement age (RS 00301.148 B.2.e) and at the end of the quarter of death.
+Asked again after the year ends, the same day can refuse, because a QC could
+then sit in a later quarter.
+
+A quarter that begins after the query can decide the date. A worker has four QCs
+a year from 1951 to 1959, 18 from 1972Q1 to 1976Q2, a prior period from 1976Q4
+to 1977Q3 and $200 of farm pay in 1977. Coverage ends in 1977Q3. Every pair of
+quarters begun by then gives 1981-12-31. The last two quarters of the year give
+1982-09-30, so the record refuses. (That prior period has too few QCs before it
+for 404.130(b), so it could only rest on blindness, 404.130(e).)
+
+**UNKNOWN years.** If the farm QCs can move and any other declared year is
+UNKNOWN, whether before 1978 or later, the record refuses without trying the ways to
+fill it. An UNKNOWN row can't declare farm earnings, so a year with declared farm
+pay is never partly UNKNOWN. If the declared farm QCs can't move, an UNKNOWN
+year is treated as before. That year could itself have had farm pay. Its QCs
+would then be in one of the sets of quarters that its bounds already cover.
+
+**The limit.** More than 256 placements refuse before any is worked out. If the
+record also has an UNKNOWN year, the refusal for that year comes first. The limit is this
+module's, and it bounds the work. Two runs on GitHub's runners had 7,893 invented
+records with known earnings and 2 to 256 placements. In the first, half took
+under 0.05 seconds. In the two runs, 28 and 22 took more than 10 seconds, and
+the slowest took about four and five minutes. Four farm years of $200 make
+1,296 placements and refuse.
+
+**Order.** The history checks still run first, so a missing year or a QC after
+coverage ends stays an input error. The check that an established current
+period has a possible start depends on where the QCs are. It runs inside each
+placement, and doesn't run for a record that the limit or an UNKNOWN year
+refuses. If every placement gives the same input error, it runs once more with
+no farm QC fixed. The coverage refusals below the history checks, such as foreign
+credits, a declared flag or a query before 1968, also run inside each
+placement. A record that meets one of them as well as the limit or an UNKNOWN
+year reports the farm reason.
+
+**Answers that stay.** Take a record with known earnings that used to be
+answered. Each test, at its own quarter, counted the farm QCs in some set of
+quarters begun by then. Each such set is part of a whole placement on this list,
+so some placement gives that test the same count. (One check counted fewer. The
+next heading describes it.) Once coverage has ended, a
+test after the query also sees quarters that began after it, and those are on
+the list as well. This is about the arithmetic of one test, not about one
+complete record. Worked out as a complete record, that placement can fail
+another test or refuse, so an old answer need not be the answer of any
+placement.
+
+A run of 14,353 invented records had 2,211 with known earnings and two or more
+placements that all gave one result. Master answered each of them, and each
+keeps its status, dates and counts. Another 848 records with known earnings that
+master answered now refuse: 574 because two placements differ, and 274 because
+they pass the limit.
+
+**One fault made master refuse too much.** When an earlier or current period of
+disability is UNKNOWN, the lower date last insured has to hold on every placement
+with no period in use, because a period can be disregarded (404.130(f)). That check
+(`_every_placement_passes`) tests a date after the query, but master counted only the
+farm QCs whose quarters had begun by the query. It came up short and refused. A
+placed year now shows the QCs of the quarter tested. So 20 invented records that
+master refuses have an answer here. All 20 are among the 5,652 with ended coverage,
+and none among the older 14,353. On each, every placement written as an ordinary
+record in December gives the same dates. A farm year with one placement keeps its
+ordinary credits, and there the query still cuts them off.
+
+For example, a worker's earlier periods of disability are UNKNOWN. She has four QCs
+a year from 1951 to 1959, 18 from 1972Q3 to 1976Q4 and $200 of farm pay in 1977.
+Coverage ends in March 1977, when the query is made. The 40 quarters that end in 1982Q2 begin in 1972Q3. They hold 18 + 2 = 20 QCs
+wherever the two sit in 1977, so the lower date is 1982-06-30.
+
+A second query can check a date last insured that isn't capped: with the same
+earnings, a worker who becomes disabled on that date is insured, and one who
+becomes disabled the next day isn't. Both days must be possible onsets. Some
+dates can't be checked this way, though the record has an answer:
+
+- The module takes no query before 1968
+  (`test_a_date_before_1968_stands_though_a_query_then_refuses`).
+- It takes no onset on or before the last day of a listed prior period, and none
+  after a death
+  (`test_a_farm_qc_waits_when_death_comes_later_in_the_year`).
+- A date capped before the quarter of full retirement age says nothing about the
+  next day. The worker can still meet the earnings test then
+  (`test_a_capped_date_can_precede_an_insured_day`), so only the first half of
+  the check applies.
+- The second query can refuse because its own farm QC placements give different
+  results.
+
+The other limits are older than this rule.
+
+`tests/test_track_b_insured_status_farm_placement.py` lists the candidate quarters
+itself and writes each placement as an ordinary record with $50 of nonfarm
+wages in each QC's quarter.
 
 ## Not in scope
 

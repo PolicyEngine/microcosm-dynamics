@@ -37,11 +37,24 @@ WRITTEN = """{
   }
 }
 """
+TOTALS = [
+    "unit: 3",
+    "artifact: 2",
+    "integration_psid: 0",
+    "reproduction_legacy: 0",
+    "oracle_policyengine: 0",
+    "total: 5",
+]
 
 
 @pytest.fixture
 def suite(tmp_path):
-    """Five tests in two modules, one of which holds two tiers."""
+    """Five tests in two modules, one of which holds two tiers.
+
+    Its populace package has no fit module, so populace-fit isn't installed.
+    """
+    (tmp_path / "populace").mkdir()
+    (tmp_path / "populace/__init__.py").touch()
     (tmp_path / "scripts").mkdir()
     shutil.copy(SCRIPT, tmp_path / "scripts")
     (tmp_path / "pytest.ini").write_text("[pytest]\n")
@@ -65,7 +78,7 @@ def count(suite, *args, **env):
     done = subprocess.run(
         [sys.executable, str(suite / "scripts/count_test_tiers.py"), *args],
         cwd=suite.parent,
-        env=os.environ | env,
+        env=os.environ | {"PYTHONPATH": str(suite)} | env,
         capture_output=True,
         text=True,
     )
@@ -77,20 +90,13 @@ def test_writes_one_line_for_each_module(suite):
     assert done.returncode == 0, done.stderr
     assert written == WRITTEN
     assert json.loads(written)["modules"]["tests/test_a.py"]["unit"] == 3
-    assert done.stdout.splitlines()[-6:] == [
-        "unit: 3",
-        "artifact: 2",
-        "integration_psid: 0",
-        "reproduction_legacy: 0",
-        "oracle_policyengine: 0",
-        "total: 5",
-    ]
+    assert done.stdout.splitlines()[-6:] == TOTALS
 
 
 def test_totals_writes_nothing(suite):
     done, written = count(suite, "--totals")
     assert (done.returncode, written) == (0, "before")
-    assert done.stdout.splitlines()[-1] == "total: 5"
+    assert done.stdout.splitlines()[-6:] == TOTALS
 
 
 def test_inherited_options_leave_no_test_out(suite):
@@ -141,6 +147,64 @@ def test_a_module_skipped_while_collecting_is_named(suite):
 
 
 @pytest.mark.parametrize(
+    "option, code",
+    [
+        ("-h", 0),
+        ("--help", 0),
+        ("--other --help", 0),
+        ("--total", 2),
+        ("--other", 2),
+        ("tests", 2),
+        ("--totals --other", 2),
+        ("--other --totals", 2),
+    ],
+)
+def test_help_and_unknown_options_stop_before_pytest(suite, option, code):
+    (suite / "pytest.py").write_text("raise SystemExit('imported')\n")
+    done, written = count(suite, *option.split())
+    assert (done.returncode, written) == (code, "before"), done.stderr
+    assert "usage: " in (done.stderr if code else done.stdout)
+    if code == 0:
+        assert "Write tests/tier_counts.json: each test" in done.stdout
+        assert "print totals, write nothing" in done.stdout
+
+
+@pytest.mark.parametrize("options, code", [([], 1), (["--totals"], 0)])
+def test_only_totals_run_where_populace_fit_is_installed(suite, options, code):
+    (suite / "populace/fit.py").touch()
+    if code:
+        (suite / "pytest.py").write_text("raise SystemExit('imported')\n")
+    done, written = count(suite, *options)
+    assert (done.returncode, written) == (code, "before"), done.stderr
+    assert ("populace-fit is installed" in done.stderr) == (code == 1)
+    assert done.stdout.splitlines()[-6:] == ([] if code else TOTALS)
+
+
+def test_counts_where_no_populace_package_is_installed(suite):
+    """Python raises this error when the package is missing altogether."""
+    (suite / "populace/__init__.py").write_text(
+        "raise ModuleNotFoundError(\"No module named 'populace'\", "
+        "name='populace')\n"
+    )
+    done, written = count(suite)
+    assert (done.returncode, written) == (0, WRITTEN), done.stderr
+
+
+def check_policy(monkeypatch, tmp_path, modules, tier_names, tests):
+    """Run the policy test on invented counts and a one-tier collection."""
+    manifest = tmp_path / "tier_counts.json"
+    manifest.write_text(json.dumps({"schema_version": 2, "modules": modules}))
+    monkeypatch.setattr(policy, "MANIFEST_PATH", manifest)
+    names = [f"tests/test_a.py::test_{n}" for n in range(tests)]
+    collection = {
+        "tier_names": tier_names,
+        "items": [(name, ("unit",)) for name in names],
+    }
+    check = "test__given_collected_suite__then_tiers_match_policy_manifest"
+    getattr(policy, check)(collection)
+
+
+@pytest.mark.parametrize(
     "modules",
     [
         {"tests/test_a.py": {"unit": 5}, "tests/test_gone.py": {}},
@@ -152,13 +216,29 @@ def test_a_module_skipped_while_collecting_is_named(suite):
     ],
 )
 def test_policy_names_a_module_that_differs(monkeypatch, tmp_path, modules):
-    manifest = tmp_path / "tier_counts.json"
-    manifest.write_text(json.dumps({"schema_version": 2, "modules": modules}))
-    monkeypatch.setattr(policy, "MANIFEST_PATH", manifest)
-    collection = {
-        "tier_names": ("unit",),
-        "items": [(f"tests/test_a.py::test_{n}", ("unit",)) for n in range(5)],
-    }
-    check = "test__given_collected_suite__then_tiers_match_policy_manifest"
     with pytest.raises(AssertionError, match="tests/test_(a|gone).py"):
-        getattr(policy, check)(collection)
+        check_policy(monkeypatch, tmp_path, modules, ("unit",), 5)
+
+
+@pytest.mark.parametrize(
+    "modules, message",
+    [
+        ({"tests/test_a.py": {"unit": 1}}, "without tests: {'artifact'}"),
+        (
+            {"tests/test_a.py": {"unit": 1}, "tests/test_z.py": {"unit": 2}},
+            "this test where populace-fit isn't installed.*"
+            "test_z.py': {'collected': 'missing', 'committed': {'unit': 2}",
+        ),
+        (
+            {},
+            "tests/test_a.py': "
+            "{'collected': {'unit': 1}, 'committed': 'missing'",
+        ),
+    ],
+)
+def test_policy_fails_on_an_empty_tier(
+    monkeypatch, tmp_path, modules, message
+):
+    """It names a module that's on one side only before the empty tier."""
+    with pytest.raises(AssertionError, match=message):
+        check_policy(monkeypatch, tmp_path, modules, ("artifact", "unit"), 1)

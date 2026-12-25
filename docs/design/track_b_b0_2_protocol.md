@@ -1041,3 +1041,37 @@ new version.
   `q6_exclusions` format, is committed, so that successor-design review
   roots can exclude it (B0.2 plan, section 2).
 <!-- protocol:end -->
+
+## Amendment 1, 2026-12-24: the accuracy count leaves the release
+
+**Written after version 1's run. No run is planned.** The block above stays as
+it is, because it's the record of version 1. The block allows a change after a
+run only as a new protocol version, so a later run needs a version 2 with this
+amendment in its block, a review, and a freeze of its own.
+
+**What goes.** From version 2 on, the B3 support table doesn't count, for each
+wave and older band, the rows with a positive accuracy code
+(`accuracy_positive_rows`). Version 1's script stays as it is. No other count
+changes.
+
+**Why.** The accuracy codes say whether PSID assigned or edited an amount.
+`src/populace_dynamics/data/family.py` doesn't list all of them (issue #685).
+For the reference person's labor income, it misses the codes of some parts of
+the total in the waves 2001 to 2023, and for the spouse's in 2015 to 2023. A row
+in which only such a part was assigned doesn't count as positive, so the count
+can be too low. The issue finds the income amounts themselves unaffected.
+
+**What it doesn't affect.** This protocol calls the count a data-quality count.
+No rule here uses it to choose a row, a band or a weight. The rule for a valid
+row reads the person's role, income amount and weight, and not the accuracy
+code. Version 2's disclosure audit has one kind of published set less to
+protect.
+
+**What version 2's script still reads.** It has to rebuild B0.1's published
+sets, and one of them is B0.1's "Assigned or edited" rows. For that set alone,
+it still reduces the codes to "positive", by the list that B0.1 used. With a
+complete list, the set could differ from the number that B0.1 published.
+
+**In version 2's block,** the bullet on rows with a positive accuracy code
+leaves "B3 support", and the rule on units no longer names an accuracy-positive
+row.

@@ -20,9 +20,18 @@ Auxiliary work readjusts binding family-maximum rates through G when the
 caller supplies the monthly statutory and household facts. Other deduction
 events remain refused. No unsupported row is dropped
 from an outcome denominator or silently computed as a single worker.
+Before the NH's death, a spouse's or child's benefit needs the NH's own
+entitlement that month (20 CFR 404.330, .350(a)); an independently entitled
+divorced spouse's doesn't (404.331). An ordinary mother's or father's
+benefit needs a listed child, and a record without one keeps its row as a
+refusal. A deemed benefit is on this record for deductions only (Act
+203(b)(1); CFR .420), so in a deemed month its recipient is outside this
+family's maximum and G context.
 G's declared monthly own-benefit facts establish two-record entitlement;
-an optional annual declaration must agree with those facts. Actual or
-estimated excess on two records remains refused (RS 02501.145-.150).
+an optional annual declaration must agree with those facts, except that a
+deemed month can hold an own benefit that no context shows. Actual or
+estimated excess on two records remains refused, because this module doesn't
+charge two records together (RS 02501.145-.150).
 Supplied G cohorts constrain the RET FRA declaration to the whole possible
 attainment-month interval, for the NH and every auxiliary. The old-age FRA
 governs all roles, including survivors (Act 203(f)(9); RS 02501.021B.3).
@@ -124,6 +133,9 @@ class RETUnsupportedReason(Enum):
     VOCATIONAL_REHABILITATION = "vocational_rehabilitation_refusal"
     OTHER_DEDUCTION = "other_deduction_event"
     DEEMED_ENTITLEMENT_BASIS = "deemed_entitlement_marriage_basis"
+    PARENT_WITHOUT_LISTED_CHILD = (
+        "mother_father_benefit_without_a_listed_child"
+    )
 
 
 # Preserve the R2 module's original import name.
@@ -136,6 +148,14 @@ class RETConfigurationUnsupported(FamilyConfigurationUnsupported):
 
 
 class RecordKind(Enum):
+    """Whether the NH is alive when the record year starts.
+
+    ``RETIREMENT`` and ``DISABILITY`` mean the same thing to RET: a living
+    NH. The NH's own benefit type in each month says which benefit is paid
+    and which kind of G context fits, so either covers a year in which the
+    NH moves from DIB to RIB.
+    """
+
     RETIREMENT = "retirement"
     DISABILITY = "disability"
     DECEASED = "deceased"
@@ -260,6 +280,8 @@ class RETBeneficiary:
     on this NH's ledger. No month is deemed without both flags. With them,
     ``deemed_months`` names the deemed months when the person also has a
     benefit on this record, and ``None`` means every entitled month.
+    In a deemed month the person is outside this family's maximum, so that
+    month's G context leaves them out.
     An ordinary child's Act 203(b)(1) age facts need
     explicit ``deemed_child_age_18_months``; such a married non-disabled
     child is entitled only if 402(d)(5) kept the benefit through a marriage
@@ -270,12 +292,22 @@ class RETBeneficiary:
     ``two_record_entitlement=None`` derives entitlement from supplied G
     monthly own-benefit facts, or asserts no known two-record entitlement
     without context. An explicit boolean must agree with those G facts.
+    A G context leaves a person out of a deemed month, so nothing is derived
+    from one. The caller must declare an own entitlement held then as
+    ``True``, which stands even if the contexts for the person's other months
+    show none. Left ``None``, with no context that shows an own benefit, RET
+    charges own excess as if there were no second record. This module doesn't
+    charge two records together (RS 02501.145-.150).
     ``own_work_exempt_months`` must stay empty: Act 203(f)(1)(C) reaches
     only a child under a disability that month or three months before
-    (202(s)(3)), and (D)'s widow(er) entitled before 60 is a disabled
-    widow(er) whose entitlement ends at the termination month (402(e)(1)),
-    so every month the Act exempts is a CDB or DWB month, which the ledger
-    exempts automatically.
+    (202(s)(3)), and (D) reaches a widow(er) entitled before 60, who starts
+    as a disabled widow(er). The ledger exempts CDB and DWB months
+    automatically. SSA converts a DWB to an aged widow(er)'s benefit at the
+    survivor FRA (RS 00615.310A), but (D) still exempts this person. Declare
+    ``DWB`` for them until the old-age FRA: RET charges a ``WIDOW`` month.
+    From the survivor FRA, the disabled role's ``reduction_months`` in a G
+    context leave out every credited month (402(q)(1)(B)(ii)(II)). If none is
+    left, that role can't hold the record, so give these months no G context.
     """
 
     beneficiary_id: str
@@ -371,8 +403,8 @@ class RETBeneficiary:
             )
         if self.own_work_exempt_months:
             raise InvalidFamilyInput(
-                "Act 203(f)(1)(C)-(D) exempt only disability-based months "
-                "(202(s)(3); 402(e)(1)); declare them as CDB or DWB"
+                "The ledger exempts only disability-based months; declare "
+                "the months that Act 203(f)(1)(C)-(D) exempts as CDB or DWB"
             )
         if self.deemed_months is not None:
             deemed = _months(self.deemed_months, "deemed_months")
@@ -436,6 +468,11 @@ def _deemed_months(b: RETBeneficiary) -> frozenset[int]:
 class RETFamilyMonth:
     """G's declared monthly inputs, including household memberships.
 
+    ``beneficiaries`` names every auxiliary entitled this month except a
+    deemed one, whose benefit another record pays. ``state.kind`` follows
+    the NH's own benefit this month: ``DISABILITY`` for DIB, ``SURVIVOR`` on
+    a deceased record and ``RETIREMENT`` otherwise. No context fits a
+    survivor's benefit in the year of an NH who was living.
     Ordered beneficiaries accept tuple/list; household keys and values are
     nonempty built-in strings. These are the same dated inputs used to
     compute the RET beneficiary's gross/original rates, not inferred from
@@ -551,6 +588,9 @@ class RecordYear:
             raise InvalidFamilyInput(
                 "Living NH must be present; deceased NH must be absent"
             )
+        nh = None
+        if self.kind is not RecordKind.DECEASED:
+            nh = beneficiaries[ids.index(self.nh_id)]
         for name in (
             "fiscal_year",
             "short_taxable_year",
@@ -565,15 +605,12 @@ class RecordYear:
         ):
             object.__setattr__(self, name, _months(getattr(self, name), name))
         for b in beneficiaries:
-            if b.deemed_entitled and (
-                b.beneficiary_id == self.nh_id
-                or self.kind is not RecordKind.RETIREMENT
-            ):
-                raise InvalidFamilyInput(
-                    "Deemed entitlement requires a different living RIB NH"
-                )
             if b.deemed_entitled:
-                nh = beneficiaries[ids.index(self.nh_id)]
+                if nh is None or b is nh:
+                    raise InvalidFamilyInput(
+                        "Deemed entitlement requires a living NH other than "
+                        "the deemed person"
+                    )
                 if any(
                     m not in nh.entitled_months
                     or nh.benefit_types[m - 1] is not BenefitType.RIB
@@ -603,11 +640,6 @@ class RecordYear:
                     raise InvalidFamilyInput("A living NH receives RIB or DIB")
         object.__setattr__(self, "beneficiaries", beneficiaries)
         _months(self.family_months, "Family context months")
-        expected_kind = {
-            RecordKind.RETIREMENT: g.FamilyKind.RETIREMENT,
-            RecordKind.DISABILITY: g.FamilyKind.DISABILITY,
-            RecordKind.DECEASED: g.FamilyKind.SURVIVOR,
-        }[self.kind]
         contextual_people = set()
         contextual_two_records = set()
         cohorts: dict[str, int] = {}
@@ -625,8 +657,20 @@ class RecordYear:
 
         insured_at_death = None
         for month, context in self.family_months.items():
+            if nh is None:
+                expected_kind = g.FamilyKind.SURVIVOR
+            elif (
+                month in nh.entitled_months
+                and nh.benefit_types[month - 1] is BenefitType.DIB
+            ):
+                expected_kind = g.FamilyKind.DISABILITY
+            else:
+                expected_kind = g.FamilyKind.RETIREMENT
             if context.state.kind is not expected_kind:
-                raise InvalidFamilyInput("G and RET record kinds differ")
+                raise InvalidFamilyInput(
+                    "G context kind does not fit the NH's benefit in month "
+                    f"{month}"
+                )
             status = context.state.insured_at_death
             if status is not None:
                 if (
@@ -642,12 +686,14 @@ class RecordYear:
                 for b in beneficiaries
                 if b.beneficiary_id != self.nh_id
                 and month in b.entitled_months
+                and month not in _deemed_months(b)
             }
             if {
                 b.beneficiary_id for b in context.beneficiaries
             } != auxiliary_ids:
                 raise InvalidFamilyInput(
-                    "G context must include every entitled RET auxiliary"
+                    "G context must name every entitled RET auxiliary "
+                    "except a deemed one"
                 )
             role_types = {
                 g.Role.SPOUSE: (BenefitType.SPOUSE,),
@@ -658,6 +704,7 @@ class RecordYear:
                 g.Role.SURVIVING_DIVORCED_SPOUSE: (BenefitType.WIDOW,),
                 g.Role.MOTHER_FATHER: (BenefitType.MOTHER_FATHER,),
                 g.Role.DISABLED_WIDOW: (BenefitType.DWB,),
+                g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE: (BenefitType.DWB,),
             }
             ret_people = {b.beneficiary_id: b for b in beneficiaries}
             if self.kind is not RecordKind.DECEASED:
@@ -698,10 +745,7 @@ class RecordYear:
         # 404.332(b)(5)). A survivor's can start in the month of death
         # (404.337(a), .341(a)), and a child can have one on either side
         # (404.352(a)).
-        death = 1
-        for b in beneficiaries:
-            if b.beneficiary_id == self.nh_id:
-                death = b.death_month or 13
+        death = 1 if nh is None else nh.death_month or 13
         for month in range(1, 13):
             allowed = {BenefitType.CHILD, BenefitType.CDB}
             if month < death:
@@ -726,6 +770,22 @@ class RecordYear:
                         f"An auxiliary cannot receive {benefit.value} on a "
                         f"{self.kind.value} record in month {month}"
                     )
+            # A living worker's spouse or child needs the worker's own
+            # entitlement (404.330, .350(a)). An independently entitled
+            # divorced spouse doesn't (404.331). A deemed month has passed
+            # the RIB check above.
+            if month >= death or month in nh.entitled_months:
+                continue
+            for b in beneficiaries:
+                benefit = b.benefit_types[month - 1]
+                if (
+                    month in b.entitled_months
+                    and benefit is not BenefitType.DIVORCED_SPOUSE
+                ):
+                    raise InvalidFamilyInput(
+                        f"An auxiliary cannot receive {benefit.value} in "
+                        f"month {month} without the living NH's entitlement"
+                    )
         if insured_at_death is g.InsuredAtDeath.CURRENTLY_ONLY:
             # G checks each role against the status in its own months. In
             # an entitled month with no G context, RET checks the declared
@@ -745,11 +805,13 @@ class RecordYear:
                         )
         for beneficiary in beneficiaries:
             key = beneficiary.beneficiary_id
+            declared = beneficiary.two_record_entitlement
             if (
                 key in contextual_people
-                and beneficiary.two_record_entitlement is not None
-                and beneficiary.two_record_entitlement
-                != (key in contextual_two_records)
+                and declared is not None
+                and declared != (key in contextual_two_records)
+                # No context shows an own benefit held in a deemed month.
+                and not (declared and _deemed_months(beneficiary))
             ):
                 raise InvalidFamilyInput(
                     "G and RET two-record entitlement facts differ"
@@ -1323,7 +1385,7 @@ def _check_settled_family_facts(record: RecordYear) -> None:
                         "G context does not match RET rates"
                     )
                 declared = nh.gross_rates[month - 1]
-                if record.kind is RecordKind.DISABILITY:
+                if state.kind is g.FamilyKind.DISABILITY:
                     if (settled("F2") and declared != state.pia) or (
                         settled("F2", upper_bound=True)
                         and declared > state.pia
@@ -1426,7 +1488,10 @@ def _check_family_baseline(
     month: int,
     context: RETFamilyMonth,
 ) -> None:
-    """Compare RET's monthly declarations with G's full allocation."""
+    """Compare RET's monthly declarations with G's full allocation.
+
+    A deemed benefit has no row in G's result: another record pays it.
+    """
     baseline = g._family_benefits_validated(
         state,
         context.beneficiaries,
@@ -1441,7 +1506,10 @@ def _check_family_baseline(
         raise InvalidFamilyInput("G and RET binding maximum facts differ")
     for beneficiary in record.beneficiaries:
         key = beneficiary.beneficiary_id
-        if month not in beneficiary.entitled_months:
+        if (
+            month not in beneficiary.entitled_months
+            or month in _deemed_months(beneficiary)
+        ):
             continue
         if key == record.nh_id:
             gross = baseline.worker_benefit
@@ -1543,6 +1611,34 @@ def apply_ret_year(
                 reason,
                 "Outside R2's admitted scope",
             )
+    # A mother's or father's benefit needs the worker's child in care, who is
+    # entitled to a child's benefit (404.339(e), .340(e), .341(b)(2)). A child
+    # paid on another record is disregarded in this record's rates (RS
+    # 00615.770B.8), so a caller can leave that child out of a lawful record.
+    child_months = {
+        m
+        for b in record.beneficiaries
+        for m in b.entitled_months - _deemed_months(b)
+        if b.benefit_types[m - 1] in (BenefitType.CHILD, BenefitType.CDB)
+    }
+    for b in record.beneficiaries:
+        alone = [
+            m
+            for m in sorted(b.entitled_months - _deemed_months(b))
+            if b.benefit_types[m - 1] is BenefitType.MOTHER_FATHER
+            and m not in child_months
+        ]
+        if alone:
+            raise _computed(
+                RETConfigurationUnsupported,
+                UnsupportedReason.PARENT_WITHOUT_LISTED_CHILD,
+                "A mother's or father's benefit needs the worker's entitled "
+                f"child, and month {alone[0]} lists none. List the child. If "
+                "another record pays the child, a zero rate counts where no "
+                "G context is supplied. A G context must declare that record, "
+                "and the child's original rate must match G's",
+                beneficiary_id=b.beneficiary_id,
+            )
     for b in record.beneficiaries:
         # Source conflict us:oasdi-ret-deemed-entitlement-basis
         if b.deemed_entitled and any(
@@ -1605,7 +1701,7 @@ def apply_ret_year(
             raise _computed(
                 RETConfigurationUnsupported,
                 UnsupportedReason.TWO_RECORD_EARNINGS,
-                "RS .145-.150 need coordinated records",
+                "R2 doesn't charge two records together (RS 02501.145-.150)",
                 beneficiary_id=key,
             )
         facts[key] = (
@@ -1691,17 +1787,22 @@ def apply_ret_year(
         # 402(q)(5)(D) reads this month's deductions with or without a
         # binding actual maximum, because a surviving divorced caregiver
         # sits outside it and the mother or father it compares with inside.
+        # A deemed benefit is outside this family's maximum (203(a), (b)(1)):
+        # its deductions free no room here, and its recipient takes none.
         for m in range(1, 13):
+            family = {
+                k: b for k, b in people.items() if m not in _deemed_months(b)
+            }
             deductees = {
                 k: net[k, m]
-                for k in people
+                for k in family
                 if k != record.nh_id and own_deductions[k, m] > 0
             }
             if not deductees:
                 continue
             if not any(
                 m in b.entitled_months and b.original_rates[m - 1] > 0
-                for k, b in people.items()
+                for k, b in family.items()
                 if k not in deductees
             ):
                 continue
