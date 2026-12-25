@@ -59,6 +59,14 @@ baseline's claim-age table, the A3 builder and
 A ``registered_real`` cohort is never built here: the registered entry
 point's cohort code prepares it and passes it in, so this module never
 reads PSID files.
+
+The claiming rule: ``run_track_a`` knows only the step that draws whole
+ages.  :func:`project_track_a` takes ``claiming``, :data:`OLD_WHOLE_AGES`
+or :data:`BY_MONTH` (``claiming_by_month``), and under a 2026 baseline it
+refuses to choose one itself.  By month, a cohort stops at a named
+refusal where the table or the law has nothing for it: the one that
+starts in 2008 needs a row before 2009 (``ROW_MISSING``), and births
+before 1943 have an FRA below 66 (``FRA_MISSING``).
 """
 
 from __future__ import annotations
@@ -66,12 +74,20 @@ from __future__ import annotations
 import dataclasses
 import warnings
 from collections.abc import Mapping, MutableMapping
+from functools import partial
 from typing import Any
 
 import pandas as pd
 
 from populace_dynamics.baselines.base import Baseline
 from populace_dynamics.baselines.legacy import TR2008Legacy
+from populace_dynamics.claiming_by_month import (
+    BIRTH_DATE_DRAWN,
+    ClaimingPlanError,
+    MonthlyClaims,
+    claim_by_month,
+    draw_birth_dates,
+)
 from populace_dynamics.cohorts import psid2010
 from populace_dynamics.cola_track_a import invented
 from populace_dynamics.cola_track_a.adapters import (
@@ -96,7 +112,9 @@ from populace_dynamics.estimates.cola_age_profile import (
 from populace_dynamics.ss.params import SSAParameters, load_ssa_parameters
 
 __all__ = [
+    "BY_MONTH",
     "INVENTED_SEED",
+    "OLD_WHOLE_AGES",
     "RUNNER_LABEL_CAVEAT",
     "build_track_a_inputs",
     "invented_track_a_cohorts",
@@ -106,6 +124,9 @@ __all__ = [
 
 #: The invented generator's seed in both dry runs (``--seed`` default).
 INVENTED_SEED = 20260922
+#: The two claiming rules of :func:`project_track_a`.
+OLD_WHOLE_AGES = "old_whole_ages"
+BY_MONTH = "by_month"
 RUNNER_LABEL_CAVEAT = (
     "cola_track_a.runner labels the rate path 'TR2008 <alternative>' and "
     "records a population mortality that is not the A2 class as having no "
@@ -352,6 +373,47 @@ def _check_invented(cohort: TrackACohort) -> None:
     )
 
 
+def _claiming_rule(
+    claiming: str | None, monthly: MonthlyClaims | None, *, legacy: bool
+) -> str:
+    """The rule a projection uses; under a 2026 baseline it must be said."""
+    if claiming is None:
+        if not legacy:
+            raise ClaimingPlanError(
+                "CLAIMING_RULE_UNSTATED",
+                f"say claiming={OLD_WHOLE_AGES!r} or {BY_MONTH!r}; under "
+                "this baseline neither is the default",
+            )
+        claiming = OLD_WHOLE_AGES
+    if claiming not in (OLD_WHOLE_AGES, BY_MONTH):
+        raise ClaimingPlanError(
+            "CLAIMING_RULE_UNKNOWN", f"no claiming rule is {claiming!r}"
+        )
+    if claiming == BY_MONTH and legacy:
+        raise ClaimingPlanError(
+            "CLAIMING_RULE_NOT_LEGACY",
+            f"the TR2008 baseline takes only {OLD_WHOLE_AGES!r}",
+        )
+    if (claiming == BY_MONTH) != (monthly is not None):
+        raise ClaimingPlanError(
+            "MONTHLY_CLAIMS_MISPLACED",
+            f"monthly_claims goes with claiming={BY_MONTH!r}, and only there",
+        )
+    return claiming
+
+
+def _with_birth_dates(frame: pd.DataFrame, seed: int) -> pd.DataFrame:
+    """The opening slice with even birth dates, if it has only years."""
+    if {"birth_month", "birth_day"} <= set(frame.columns):
+        return frame
+    drawn = draw_birth_dates(
+        frame["person_id"], frame["birth_year"], seed=seed
+    )
+    return frame.assign(
+        birth_month=drawn["birth_month"], birth_day=drawn["birth_day"]
+    )
+
+
 def project_track_a(
     inputs: TrackAInputs,
     config: TrackAConfig,
@@ -360,6 +422,10 @@ def project_track_a(
     death_log: (
         MutableMapping[int, MutableMapping[int, pd.DataFrame]] | None
     ) = None,
+    claiming: str | None = None,
+    monthly_claims: MonthlyClaims | None = None,
+    claim_log: MutableMapping[int, dict[int, dict[str, Any]]] | None = None,
+    run_record: MutableMapping[str, Any] | None = None,
 ) -> dict[int, ProjectionResult]:
     """Project every INVENTED population once through ``config``'s year.
 
@@ -374,8 +440,23 @@ def project_track_a(
     records by year.  The DI-aware mortality adapter's infeasible-cell
     warnings are absorbed, as ``run_track_a`` counts them; any other
     warning is an error.
+
+    ``claiming`` names the claiming rule.  Left out, it is
+    :data:`OLD_WHOLE_AGES` under the legacy baseline, which takes no other,
+    and a refusal (``CLAIMING_RULE_UNSTATED``) under any other.
+    :data:`BY_MONTH` needs ``monthly_claims``, gives people without a birth
+    month or day an even one, and writes the step's log to
+    ``claim_log[wave]``.  ``run_record["inputs_provenance"]``, when a
+    mapping is given, receives a copy of the inputs' record whose
+    ``["baseline"]["claiming_rule"]`` names the rule; the inputs' own
+    record stays as it is, because ``run_track_a`` can read it too.
     """
     recorded = dict(inputs.provenance).get("baseline", {})
+    rule = _claiming_rule(
+        claiming,
+        monthly_claims,
+        legacy=recorded.get("name") == TR2008Legacy().name,
+    )
     cap = recorded.get("claim_table_max_year")
     if cap is not None and int(cap) != config.claim_table_max_year:
         raise ValueError(
@@ -391,6 +472,24 @@ def project_track_a(
         inputs.claiming_pmf, max_table_year=config.claim_table_max_year
     )
     fra_schedule = fra_schedule_from_parameters(inputs.params)
+    if run_record is not None:
+        named = {**recorded, "claiming_rule": rule}
+        if monthly_claims is not None:
+            named["claiming_last_row"] = monthly_claims.last_row
+            named["claiming_seed"] = monthly_claims.seed
+            named["claiming_birth_dates"] = {
+                wave: (
+                    "given"
+                    if {"birth_month", "birth_day"}
+                    <= set(cohorts[wave].initial_slice.columns)
+                    else BIRTH_DATE_DRAWN
+                )
+                for wave in config.anchor_waves
+            }
+        run_record["inputs_provenance"] = {
+            **inputs.provenance,
+            "baseline": named,
+        }
     results = {}
     for wave in config.anchor_waves:
         cohort = cohorts[wave]
@@ -404,10 +503,27 @@ def project_track_a(
             schedule=schedule,
             death_log=log,
         )
+        opening = cohort.initial_slice
+        if monthly_claims is not None:
+            opening = _with_birth_dates(opening, monthly_claims.seed)
+            claims: dict[int, dict[str, Any]] = {}
+            if claim_log is not None:
+                claim_log[wave] = claims
+            modules = dataclasses.replace(
+                modules,
+                claiming=partial(
+                    claim_by_month,
+                    months=monthly_claims.months,
+                    last_row=monthly_claims.last_row,
+                    seed=monthly_claims.seed,
+                    fra_schedule=inputs.params,
+                    claim_log=claims,
+                ),
+            )
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always", RuntimeWarning)
             results[wave] = ProjectionEngine(modules).project(
-                cohort.initial_slice,
+                opening,
                 end_year=config.reference_year,
                 draw_index=int(draw_index),
                 metadata={},
