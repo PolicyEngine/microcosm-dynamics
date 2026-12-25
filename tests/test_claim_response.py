@@ -15,6 +15,7 @@ from populace_dynamics.claim_months import (
     EVEN_12,
     EVEN_LATE_AGES,
     ClaimMonthError,
+    ClaimMonths,
     at_own_fra,
     draw_month,
     draw_word,
@@ -40,8 +41,28 @@ def months(sex="male", fra=804, first_age=745):
     return at_own_fra(quiet, fra)
 
 
-def move(month, *, now=NOW, reform=REFORM, run=r.HIGH, word=0):
-    return r.move_month(month, now=now, reform=reform, run=run, word=word)
+def move(
+    month, *, now=NOW, reform=REFORM, run=r.HIGH, word=0, not_before=None
+):
+    """``not_before`` is the first month of ``now`` unless it's given."""
+    if not_before is None:
+        not_before = now.first_age
+    return r.move_month(
+        month,
+        now=now,
+        reform=reform,
+        run=run,
+        word=word,
+        not_before=not_before,
+    )
+
+
+def mean_added(table, *, now=NOW, reform=REFORM, run=r.HIGH, not_before=None):
+    if not_before is None:
+        not_before = now.first_age
+    return r.mean_months_added(
+        table, now=now, reform=reform, run=run, not_before=not_before
+    )
 
 
 @pytest.mark.parametrize(
@@ -78,9 +99,7 @@ def test_five_people(run, expected):
     ],
 )
 def test_mean_months_added(sex, run, mean):
-    found = r.mean_months_added(
-        months(sex), now=NOW, reform=REFORM, run=RUNS[run]
-    )
+    found = mean_added(months(sex), now=NOW, reform=REFORM, run=RUNS[run])
     assert found == mean
 
 
@@ -111,7 +130,7 @@ def test_two_thousand_people():
     for name, run in RUNS.items():
         mean = sum(added[name]) / 2000
         spread = sum((x - mean) ** 2 for x in added[name]) / 1999
-        exact = r.mean_months_added(table, now=NOW, reform=REFORM, run=run)
+        exact = mean_added(table, now=NOW, reform=REFORM, run=run)
         assert abs(mean - exact) < 4 * (spread / 2000) ** 0.5
 
 
@@ -128,7 +147,7 @@ def test_nobody_moves_under_an_unchanged_law(run, fra):
                 "CLAIMS_HELD_FIXED",
             )
     shares = months(fra=fra)
-    assert r.mean_months_added(shares, now=law, reform=law, run=run) == 0
+    assert mean_added(shares, now=law, reform=law, run=run) == 0
 
 
 def test_nobody_moves_in_the_run_of_that_name():
@@ -136,9 +155,7 @@ def test_nobody_moves_in_the_run_of_that_name():
     for month in range(745, 841):
         for word in WORDS:
             assert move(month, run=r.NOBODY_MOVES, word=word).month == month
-    mean = r.mean_months_added(
-        months(), now=NOW, reform=REFORM, run=r.NOBODY_MOVES
-    )
+    mean = mean_added(months(), now=NOW, reform=REFORM, run=r.NOBODY_MOVES)
     assert mean == 0
 
 
@@ -238,7 +255,7 @@ def test_a_later_first_age_raises_everybody_below_it():
     expected = sum(
         share * max(768 - month, 0) for month, share in table.shares.items()
     )
-    mean = r.mean_months_added(table, now=NOW, reform=later, run=r.HIGH)
+    mean = mean_added(table, now=NOW, reform=later, run=r.HIGH)
     assert mean == expected
 
 
@@ -255,7 +272,7 @@ def test_mean_agrees_with_an_even_grid_of_words(run, reform):
             word = (2 * cell + 1) * 2**64 // (2 * cells)
             result = move(month, reform=reform, run=run, word=word)
             total += share * Fraction(result.month - month, cells)
-    mean = r.mean_months_added(table, now=NOW, reform=reform, run=run)
+    mean = mean_added(table, now=NOW, reform=reform, run=run)
     assert mean == total
 
 
@@ -264,7 +281,7 @@ def test_births_on_the_2nd_spread_from_744():
     given = {"now": now, "reform": reform, "run": r.LOW}
     at = 3 * 2**62
     drawn = [
-        r.move_month(804, word=at + (2 * n + 1) * 2**62 // 120, **given).month
+        move(804, word=at + (2 * n + 1) * 2**62 // 120, **given).month
         for n in range(60)
     ]
     assert drawn == list(range(744, 804))
@@ -272,7 +289,118 @@ def test_births_on_the_2nd_spread_from_744():
     # 30.5 back on average.
     table = months(first_age=744)
     mean = table.shares[804] * (9 - Fraction(61, 8))
-    assert r.mean_months_added(table, **given) == mean
+    assert mean_added(table, **given) == mean
+
+
+def test_nobody_claims_in_the_past():
+    # The full retirement age falls from 804 to 792.
+    earlier = {"reform": r.Law(792, 745), "run": r.PILE_ONLY}
+    entered = move(804, not_before=804, **earlier)
+    assert entered.month == 804
+    assert entered.labels == (
+        "COUPLES_CHOOSE_ALONE",
+        "OUTSIDE_PAST",
+        "RAISED_TO_ENTRY",
+    )
+    for not_before in (745, 791, 792):
+        free = move(804, not_before=not_before, **earlier)
+        assert free.month == 792
+        assert "RAISED_TO_ENTRY" not in free.labels
+    between = move(804, not_before=793, **earlier)
+    assert between.month == 793 and "RAISED_TO_ENTRY" in between.labels
+
+
+def test_the_spread_rest_of_the_pile_stays_ahead():
+    low = {"run": r.LOW, "word": 3 * 2**62}
+    assert move(804, **low).month == 745
+    entered = move(804, not_before=780, **low)
+    assert entered.month == 780 and "RAISED_TO_ENTRY" in entered.labels
+
+
+def test_the_label_names_the_limit_that_sets_the_month():
+    reform = r.Law(780, 760)
+    # 757 moves by -24 to 733, before both limits.
+    for not_before, month, label in (
+        (745, 760, "RAISED_TO_FIRST_AGE"),
+        (757, 760, "RAISED_TO_FIRST_AGE"),
+    ):
+        moved = move(757, reform=reform, not_before=not_before)
+        assert (moved.month, moved.labels[-1]) == (month, label)
+        assert "RAISED_TO_ENTRY" not in moved.labels
+    moved = move(770, reform=reform, not_before=765)
+    assert (moved.month, moved.labels[-1]) == (765, "RAISED_TO_ENTRY")
+    assert "RAISED_TO_FIRST_AGE" not in moved.labels
+
+
+def test_whoever_has_claimed_already_is_not_moved():
+    _raises("BAD_MONTH", move, 803, not_before=804)
+    # Also under an unchanged law, where nobody moves.
+    _raises("BAD_MONTH", move, 803, reform=NOW, not_before=804)
+    assert move(804, not_before=804).month == 816
+
+
+@pytest.mark.parametrize("not_before", [744, 841, 804.0, "804", True])
+def test_bad_entry_months(not_before):
+    _raises("BAD_MONTH", move, 840, not_before=not_before)
+    _raises("BAD_MONTH", mean_added, months(), not_before=not_before)
+
+
+def test_the_entry_month_has_no_default():
+    given = {"now": NOW, "reform": REFORM, "run": r.HIGH}
+    with pytest.raises(TypeError, match="not_before"):
+        r.move_month(804, word=0, **given)
+    with pytest.raises(TypeError, match="not_before"):
+        r.mean_months_added(months(), **given)
+
+
+def test_the_mean_takes_the_months_ahead_as_one():
+    # Half at 750, a quarter each at 804 and 840. From 760 on, the last two
+    # are half each, and the pile's half falls by 12, or by 4 from 800 on.
+    quarter = Fraction(1, 4)
+    table = ClaimMonths(
+        {750: 2 * quarter, 804: quarter, 840: quarter}, 804, 745, "invented"
+    )
+    given = {"reform": r.Law(792, 745), "run": r.PILE_ONLY}
+    assert mean_added(table, **given) == -3
+    assert mean_added(table, not_before=760, **given) == -6
+    assert mean_added(table, not_before=800, **given) == -2
+    assert mean_added(table, not_before=804, **given) == 0
+    short = ClaimMonths({750: Fraction(1)}, 804, 745, "invented")
+    _raises("NO_MONTH_LEFT", mean_added, short, not_before=751, **given)
+
+
+@pytest.mark.parametrize(
+    ("run", "reform", "not_before"),
+    [
+        (r.PILE_ONLY, r.Law(792, 745), 804),
+        (r.LOW, r.Law(816, 745), 780),
+        (r.HIGH, r.Law(780, 768), 790),
+        (r.LOW, r.Law(816, 768), 760),
+    ],
+)
+def test_the_mean_from_an_entry_month_is_the_mean_over_all_words(
+    run, reform, not_before
+):
+    # 59 * 4 words hit every spread month and both sides of each share.
+    table, cells = months(), 236
+    total, left = Fraction(0), Fraction(0)
+    for month, share in table.shares.items():
+        if month < not_before:
+            continue
+        left += share
+        for cell in range(cells):
+            word = (2 * cell + 1) * 2**64 // (2 * cells)
+            moved = move(
+                month,
+                reform=reform,
+                run=run,
+                word=word,
+                not_before=not_before,
+            )
+            assert moved.month >= not_before
+            total += share * Fraction(moved.month - month, cells)
+    found = mean_added(table, reform=reform, run=run, not_before=not_before)
+    assert found == total / left
 
 
 def _raises(code, call, *args, **kwargs):
@@ -338,14 +466,14 @@ def test_mean_needs_the_months_of_the_same_law():
     given = {"reform": REFORM, "run": r.HIGH}
     _raises(
         "NOT_PRESENT_LAW",
-        r.mean_months_added,
+        mean_added,
         months(fra=792),
         now=NOW,
         **given,
     )
     _raises(
         "BAD_FIRST_AGE",
-        r.mean_months_added,
+        mean_added,
         months(),
         now=r.Law(804, 744),
         **given,
