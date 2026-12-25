@@ -20,6 +20,21 @@ has a ``reason`` and no ledger, stays in every count, and leaves its months
 and everybody's grace year unknown. A contradiction in the caller's own
 facts stops the run with an ``EarningsTestYearsError``.
 
+Four of these refusals look stricter than they need to be, for a reason:
+
+* A death explains an ending only if the benefit runs to the month before
+  it. An earlier end can bring a grace year of its own, and without a word
+  the test would take months that the law protects.
+* The first month of every claim is checked at once with ``arf``'s own rule,
+  not only when lost months come back. A claim from too early a month cuts
+  each year's benefit too much, also for somebody who never works.
+* The ledger can't tell a record that says nothing about its family maximum
+  from one that says there is none. So each year needs the word
+  ``family_maximum_stated``, until the ledger itself asks.
+* If the grace year's history is unknown, the year is answered only if every
+  possible history gives each month the same amounts. The history stays
+  unknown for the next year all the same.
+
 ``disability_reading`` changes nothing yet: a record holds one benefit type a
 month. The monthly limit is a twelfth of the yearly amount
 (``monthly_limit_policy``), and self-employment in the year of full
@@ -37,6 +52,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from fractions import Fraction
 from functools import partial
+from itertools import combinations
 from math import ceil
 from types import MappingProxyType
 
@@ -45,6 +61,7 @@ from populace_dynamics.track_b.arf import (
     ARFBenefitKind,
     ARFClaim,
     ARFOutcome,
+    _check_claim,
     age_attainment_month,
     apply_arf,
     evaluate_arf,
@@ -60,6 +77,7 @@ from populace_dynamics.track_b.gross_benefits import (
     worker_age_adjusted,
 )
 from populace_dynamics.track_b.ret_grace import (
+    DISABILITY_TYPES,
     BenefitType,
     DisabilityGraceReading,
     GraceMonth,
@@ -74,6 +92,8 @@ from populace_dynamics.track_b.ret_ledger import (
     RecordYear,
     RETBeneficiary,
     RETLedger,
+    RETOutcome,
+    _deemed_months,
     apply_ret_year,
     evaluate_ret,
 )
@@ -235,16 +255,22 @@ class FamilyYear:
     clause refuses goes into that month's ``RecordState.deferred_refusal``.
     Only the family maximum lowers a child's or a mother's or father's rate,
     so a lower one refuses the year unless ``family_maximum_binding_months``
-    names the month, or another record accounts for it.
+    names the month, or another record accounts for it: in every month for
+    somebody on two records, and in each deemed month.
+
+    ``family_maximum_stated`` says that the record's
+    ``family_maximum_binding_months`` is a statement, so that an empty set
+    means "it binds in no month". Without it the year is refused.
 
     ``joining`` has the history of each person new to the run, and
     ``endings`` the ends of entitlement in this year, by person. The end of
     a child's or a mother's or father's benefit, or of a spouse's before 62,
     can bring a grace year. If such a benefit stops within the year and the
-    person has no entry, the year is refused, except after the person's
-    death. An empty list says that no ending counts, as in a pause. Nothing
-    in its own year shows an ending in December: the caller has to declare
-    it.
+    person has no entry, the year is refused, except if the person dies in
+    the next month. An empty list says that no ending counts, as in a pause.
+    Nothing in its own year shows an ending in December: the caller has to
+    declare it. A year with disability benefits only has no grace year for
+    an ending, so it needs no entry.
     """
 
     year: int
@@ -254,16 +280,19 @@ class FamilyYear:
     endings: Mapping[str, Sequence[TerminationEvent]] = field(
         default_factory=dict
     )
+    family_maximum_stated: bool = False
 
     def __post_init__(self):
         if type(self.year) is not int:
             raise InvalidFamilyInput("year must be an int")
         if not callable(self.price):
             raise InvalidFamilyInput("price must be callable")
+        if type(self.family_maximum_stated) is not bool:
+            raise InvalidFamilyInput("family_maximum_stated must be boolean")
         object.__setattr__(self, "claims", _claims(self.claims))
         object.__setattr__(self, "joining", _people(self.joining))
-        endings = MappingProxyType(dict(self.endings))
-        object.__setattr__(self, "endings", endings)
+        endings = {who: tuple(ends) for who, ends in self.endings.items()}
+        object.__setattr__(self, "endings", MappingProxyType(endings))
 
 
 @dataclass(frozen=True)
@@ -285,7 +314,9 @@ class YearResult:
     """One family's year: a ledger, or the reason why there is none.
 
     ``raises`` lists this year's raises that lower the months in force. A
-    refused year has none. ``state`` opens the next year.
+    refused year has none. ``state`` opens the next year, and
+    ``grace_unknown`` names everybody whose grace year is unknown in it,
+    after an answered year too.
     """
 
     key: str
@@ -299,6 +330,13 @@ class YearResult:
     def __post_init__(self):
         if (self.ledger is None) == (self.reason is None):
             raise InvalidFamilyInput("A year has a ledger or a reason")
+        object.__setattr__(self, "raises", tuple(self.raises))
+
+    @property
+    def grace_unknown(self) -> tuple[str, ...]:
+        """Everybody of whom nobody knows if the grace year is used up."""
+        people = self.state.people.items()
+        return tuple(sorted(who for who, p in people if p.grace is None))
 
 
 # ---------------------------------------------------------------------------
@@ -334,6 +372,12 @@ def _reduction(
         raise InvalidFamilyInput(
             "A reduction for age cannot start after full retirement age"
         )
+    try:
+        _check_claim(claim, ssa_parameters)
+    except InvalidFamilyInput as error:
+        raise EarningsTestYearsError(
+            "claim_not_possible", f"{key[0]}'s {key[1].value}: {error}"
+        ) from error
     raises = [full]
     if claim.kind is ARFBenefitKind.WIDOW:
         at_62 = _index(age_attainment_month(claim.birth_date, _AGE_62))
@@ -568,13 +612,16 @@ def _ending_not_stated(
 
     A spouse's end counts while the benefit rests on a child in care alone,
     so until the first month that the spouse is 62 throughout. No end counts
-    after the person's death, or if another benefit follows in the next
-    month (20 CFR 404.435(b)(4)). A disabled child's end needs a word too,
-    even in a year on disability benefits alone, which has no grace year.
+    if it is the person's death, or if another benefit follows in the next
+    month (20 CFR 404.435(b)(4)). A benefit that stopped before the month
+    ahead of the death had an end of its own. A year on disability benefits
+    alone has no grace year, so no end in it matters.
     """
     january = 12 * record.year
     for person in record.beneficiaries:
-        if person.death_month is not None or person.beneficiary_id in endings:
+        if person.beneficiary_id in endings or DISABILITY_TYPES.issuperset(
+            person.benefit_types[month - 1] for month in person.entitled_months
+        ):
             continue
         birth = people[person.beneficiary_id].birth_date
         by_age = _index(age_attainment_month(birth, _AGE_62))
@@ -584,6 +631,7 @@ def _ending_not_stated(
             if (
                 month not in person.entitled_months
                 or month + 1 in person.entitled_months
+                or month + 1 == person.death_month
             ):
                 continue
             benefit = person.benefit_types[month - 1]
@@ -604,9 +652,11 @@ def _maximum_not_stated(record: RecordYear) -> bool:
     return any(
         person.gross_rates[month - 1] < person.original_rates[month - 1]
         for person in record.beneficiaries
-        if not (person.two_record_entitlement or person.deemed_entitled)
+        if not person.two_record_entitlement
         for month in (
-            person.entitled_months - record.family_maximum_binding_months
+            person.entitled_months
+            - record.family_maximum_binding_months
+            - _deemed_months(person)
         )
         if person.benefit_types[month - 1] in _CHILD_OR_PARENT
     )
@@ -713,8 +763,30 @@ def _grace_months(
     return tuple(months)
 
 
+def _used_up(person: RETBeneficiary | None, year: int) -> GraceYearState:
+    """The history that protects least: the grace year was used last year.
+
+    The person had the year's first kind of benefit until December, so the
+    year itself starts no new grace year with it (403(f)(1)(E)). A disability
+    benefit of a worker (section 223) isn't a kind that counts here.
+    """
+    kinds = [BenefitType.RIB]
+    if person is not None:
+        kinds = [
+            person.benefit_types[month - 1]
+            for month in sorted(person.entitled_months)
+            if person.benefit_types[month - 1] is not BenefitType.DIB
+        ] or kinds
+    return GraceYearState(
+        last_met_year=year - 1,
+        previous_entitled_types=frozenset(kinds[:1]),
+        had_entitlement=True,
+        last_processed_year=year - 1,
+    )
+
+
 def _grace_decisions(
-    people: Mapping[str, Joining],
+    histories: Mapping[str, GraceYearState],
     on_record: Mapping[str, RETBeneficiary],
     fra_months: Mapping[str, int | None],
     family_year: FamilyYear,
@@ -722,21 +794,21 @@ def _grace_decisions(
     policy: MonthlyLimitPolicy,
     reading: DisabilityGraceReading,
 ) -> dict[str, GraceYearDecision]:
-    """Everybody's grace year, from a blank history if theirs is unknown.
+    """Everybody's grace year after the given histories.
 
     A record holds one benefit type a month, so ``reading``, which is about
     a month with two, makes no difference yet.
     """
     decisions = {}
-    for person_id, person in people.items():
+    for person_id, history in histories.items():
         fra_month = fra_months[person_id]
         limit = _monthly_limit(parameters, family_year.year, fra_month, policy)
         decisions[person_id] = grace_year(
             family_year.year,
-            GraceYearState() if person.grace is None else person.grace,
+            history,
             _grace_months(on_record.get(person_id), limit),
             fra_month=1 if fra_month == 0 else fra_month,
-            termination_events=tuple(family_year.endings.get(person_id, ())),
+            termination_events=family_year.endings.get(person_id, ()),
             disability_reading=reading,
         )
     return decisions
@@ -863,6 +935,24 @@ def run_year(
             ssa_parameters,
         )
 
+    def settle(record, decisions) -> RETOutcome:
+        """The ledger's outcome, given everybody's grace year."""
+        beneficiaries = tuple(
+            replace(b, grace=decisions[b.beneficiary_id])
+            for b in record.beneficiaries
+        )
+        return evaluate_ret(
+            key,
+            weight,
+            partial(
+                apply_ret_year,
+                replace(record, beneficiaries=beneficiaries),
+                ret_parameters,
+                monthly_limit_policy=monthly_limit_policy,
+                nese_proration_policy=nese_proration_policy,
+            ),
+        )
+
     known = {p for p, person in people.items() if person.grace is not None}
     table = in_force({}, {}).months
     # Months before the first raise don't depend on it, so each further
@@ -878,7 +968,9 @@ def run_year(
         _check_record(record, year, fra_months, claims)
         if _ending_not_stated(record, people, family_year.endings):
             return refuse(_ENDING_NOT_STATED)
-        if _maximum_not_stated(record):
+        if not family_year.family_maximum_stated or _maximum_not_stated(
+            record
+        ):
             return refuse(_MAXIMUM_NOT_STATED)
         entitled = _entitled(record)
         _check_rates(record, reductions, table, entitled, ssa_parameters)
@@ -887,37 +979,31 @@ def run_year(
         if reason is not None:
             return refuse(reason)
         on_record = {b.beneficiary_id: b for b in record.beneficiaries}
-        decisions = _grace_decisions(
-            people,
-            on_record,
-            fra_months,
-            family_year,
-            ret_parameters,
-            monthly_limit_policy,
-            disability_reading,
-        )
-        record = replace(
-            record,
-            beneficiaries=tuple(
-                (
-                    replace(b, grace=decisions[person_id])
-                    if person_id in known
-                    else b
-                )
-                for person_id, b in on_record.items()
-            ),
-        )
-        outcome = evaluate_ret(
-            key,
-            weight,
-            partial(
-                apply_ret_year,
-                record,
+        # If the history is unknown, a blank one protects the most, because a
+        # quiet month starts a grace year, and a used one the least.
+        most, least = (
+            _grace_decisions(
+                {
+                    person_id: (
+                        unknown(on_record.get(person_id))
+                        if person.grace is None
+                        else person.grace
+                    )
+                    for person_id, person in people.items()
+                },
+                on_record,
+                fra_months,
+                family_year,
                 ret_parameters,
-                monthly_limit_policy=monthly_limit_policy,
-                nese_proration_policy=nese_proration_policy,
-            ),
+                monthly_limit_policy,
+                disability_reading,
+            )
+            for unknown in (
+                lambda _: GraceYearState(),
+                partial(_used_up, year=year),
+            )
         )
+        outcome = settle(record, least)
         if outcome.unsupported is not None:
             return refuse(outcome.unsupported.reason.value)
         found = _lost_months(record, outcome.ledger)
@@ -932,20 +1018,27 @@ def run_year(
         )
     if plan.reason is not None:
         return refuse(plan.reason)
-    # A blank history protects a quiet month if any history does. So it
-    # shows both whether an unknown one matters and whether this year uses
-    # the grace year up.
-    if any(
-        worker.excess
-        and worker.beneficiary_id not in known
-        and decisions[worker.beneficiary_id].protected_months
+    # Only somebody with excess pay loses anything by an unknown history. Each
+    # of them may have used the grace year up or not, whatever the others did.
+    in_doubt = [
+        worker.beneficiary_id
         for worker in outcome.ledger.workers
-    ):
-        return refuse(_GRACE_UNKNOWN)
+        if worker.excess
+        and worker.beneficiary_id not in known
+        and most[worker.beneficiary_id].protected_months
+    ]
+    for size in range(1, len(in_doubt) + 1):
+        for unused in combinations(in_doubt, size):
+            fresh = {person_id: most[person_id] for person_id in unused}
+            other = settle(record, {**least, **fresh}).ledger
+            if other is None or other.months != outcome.ledger.months:
+                return refuse(_GRACE_UNKNOWN)
+    # A protected month without excess pay uses the year up in any case.
     grace = {
         person_id: decision.next_state
-        for person_id, decision in decisions.items()
+        for person_id, decision in most.items()
         if (person_id in known or decision.protected_months)
+        and person_id not in in_doubt
         and not (
             person_id in on_record
             and on_record[person_id].two_record_entitlement

@@ -218,6 +218,7 @@ def family_year(
     calls=None,
     edit=lambda record: record,
     endings=None,
+    maximum_stated=True,
     **changes,
 ):
     """One year of an invented family; the first member is the worker.
@@ -249,6 +250,7 @@ def family_year(
         claims_of(members, year, **changes),
         joining or {},
         endings or {},
+        family_maximum_stated=maximum_stated,
     )
 
 
@@ -426,6 +428,110 @@ def test_excess_pay_with_an_unknown_grace_year_is_refused():
     results = run([busy], [2021, 2022], grace=None)
     assert reasons(results) == {2021: None, 2022: None}
     assert results[-1].state.people["rosa"].grace is None
+
+
+USED_IN_2021 = grace_year(
+    2021,
+    GraceYearState(),
+    [GraceMonth({BenefitType.RIB}, {BenefitType.RIB}, True)] * 12,
+).next_state
+
+
+def test_an_unknown_grace_year_refuses_only_a_year_that_turns_on_it():
+    """The end of Mia's benefit protects January to June by itself."""
+    ends = {"mia": [TerminationEvent(6, BenefitType.MOTHER_FATHER)]}
+    unknown = mia_s_2022(ends, grace=None)
+    known = mia_s_2022(ends)
+    assert unknown.reason is None
+    assert unknown.ledger.months == known.ledger.months
+    assert sum(y.own_withheld(unknown, "mia").values()) == 0
+    assert unknown.state.people["mia"].grace is None
+    assert unknown.grace_unknown == ("mia",)
+    assert known.grace_unknown == ()
+    # Without the event her quiet months are safe in a grace year only.
+    refused = mia_s_2022({"mia": []}, grace=None)
+    assert refused.reason == "grace_history_unknown"
+    assert refused.grace_unknown == ("kid", "mia")
+
+
+@pytest.mark.parametrize(
+    ("paid", "answered"),
+    [
+        # 720 of excess comes out of January, a month with work. Quiet
+        # months from February on would be safe, but nothing reaches them.
+        ((23760, *[0] * 11), True),
+        # 720 of excess reaches January, which is quiet.
+        ((0, 23760, *[0] * 10), False),
+        # 1,820 of excess takes January's 1,400 and 420 of February's. That
+        # month is quiet with nothing and with 1,700, and not with 1,900.
+        ((25960, *[0] * 11), False),
+        ((24260, 1700, *[0] * 10), False),
+        ((24060, 1900, *[0] * 10), True),
+    ],
+)
+def test_an_unknown_grace_year_that_no_deduction_reaches(paid, answered):
+    ann = Member(
+        "ann",
+        date(1962, 1, 2),
+        (Benefit(BenefitType.RIB, (2024, 1), 2000),),
+        {2024: paid},
+    )
+    fresh, used, unknown = (
+        run([ann], [2024], grace=grace)[0]
+        for grace in (
+            GraceYearState(),
+            replace(
+                USED_IN_2021, last_met_year=2023, last_processed_year=2023
+            ),
+            None,
+        )
+    )
+    same = fresh.ledger.months == used.ledger.months
+    assert (same, unknown.reason is None) == (answered, answered)
+    if answered:
+        assert unknown.ledger.months == fresh.ledger.months
+        assert unknown.grace_unknown == ("ann",)
+
+
+def test_no_history_protects_less_or_more_than_the_two_compared():
+    """Drawn years and histories, with benefits that change and pause."""
+    rng = np.random.default_rng(20261225)
+    kinds = [None, *(k for k in BenefitType if k is not BenefitType.DWB)]
+    seen = Counter()
+
+    def drawn_months():
+        months = []
+        while len(months) < 12:
+            kind = kinds[rng.integers(len(kinds))]
+            months += [(kind, bool(rng.random() < 0.3))] * int(
+                rng.integers(1, 9)
+            )
+        return [
+            GraceMonth({kind}, {kind}, quiet) if kind else GraceMonth()
+            for kind, quiet in months[:12]
+        ]
+
+    for _ in range(1500):
+        months = drawn_months()
+        person = RETBeneficiary(
+            "ann",
+            tuple(
+                next(iter(m.entitled_types), BenefitType.RIB) for m in months
+            ),
+            frozenset(n for n, m in enumerate(months, 1) if m.entitled_types),
+            (0,) * 12,
+            (0,) * 12,
+        )
+        history = GraceYearState()
+        for year in range(2024 - int(rng.integers(0, 5)), 2024):
+            history = grace_year(year, history, drawn_months()).next_state
+        most, own, least = (
+            grace_year(2024, state, months).protected_months
+            for state in (GraceYearState(), history, y._used_up(person, 2024))
+        )
+        assert least <= own <= most
+        seen[bool(least), bool(own), bool(most)] += 1
+    assert min(seen[case] for case in [(0, 0, 1), (0, 1, 1), (1, 1, 1)]) > 20
 
 
 def test_the_monthly_limit_decides_which_year_is_the_grace_year():
@@ -706,7 +812,7 @@ def test_a_loss_that_the_next_price_takes_back_refuses_nothing():
     )
     result = y.run_year(
         results[-1].state,
-        y.FamilyYear(2024, year.price, claims, joining, {}),
+        replace(year, claims=claims),
         **SETTINGS,
     )
     assert result.reason is None
@@ -775,7 +881,7 @@ def test_the_rate_before_a_claim_starts_is_not_reduced_for_age():
     year = family_year(2023, [HAL, early], edit=whole)
     result = y.run_year(
         opening,
-        y.FamilyYear(2023, year.price, claims_of([HAL, WEN], 2023), {}, {}),
+        replace(year, claims=claims_of([HAL, WEN], 2023)),
         **SETTINGS,
     )
     assert result.reason is None
@@ -967,7 +1073,23 @@ def test_a_refused_year_leaves_its_mark_on_the_later_ones():
     assert caught.value.reason == "year_refused"
 
 
-def mia_s_2022(endings, **changes):
+def test_families_and_their_weights_add_up():
+    both = replace(ROSA, two_records=(2022,))
+    results = [
+        replace(result, key=str(weight))
+        for family, weights in ((ROSA, (2, 3)), (both, (5, 7)))
+        for weight in weights
+        for result in run([family], [2021, 2022], weight=weight)
+    ]
+    assert y.count_years(results)[2022] == {
+        "everybody": (4, 17),
+        "answered": (2, 5),
+        "refused": (2, 12),
+        "excess_earnings_on_two_records": (2, 12),
+    }
+
+
+def mia_s_2022(endings, grace=GraceYearState(), **changes):  # noqa: B008
     """Mia's benefit as a mother ends when her child turns 16 in June.
 
     She starts to work in July and earns enough to lose all six months.
@@ -983,7 +1105,12 @@ def mia_s_2022(endings, **changes):
         date(2006, 6, 5),
         (Benefit(BenefitType.CHILD, (2021, 1), 900),),
     )
-    opening = run([mia, kid], [2021])[-1].state
+    opening = run([mia, kid], [2021], grace=grace)[-1].state
+    if grace is None:
+        # A year without excess pay would settle her history.
+        mother = replace(opening.people["mia"], grace=None)
+        people = {**opening.people, "mia": mother}
+        opening = replace(opening, people=people)
     year = family_year(2022, [replace(mia, **changes), kid], endings=endings)
     return y.run_year(opening, year, **SETTINGS)
 
@@ -1011,6 +1138,51 @@ def test_a_mother_s_death_needs_no_word_about_the_ending():
     assert sum(y.own_withheld(result, "mia").values()) == 5 * 900
 
 
+def test_a_death_explains_only_an_ending_in_the_month_before_it():
+    """Mia's benefit ends in June, and she dies in November."""
+    facts = {"pay": {2022: pay(8000, 7, 10)}, "dies": (2022, 11)}
+    assert mia_s_2022({}, **facts).reason == "ending_not_stated"
+    ends = {"mia": [TerminationEvent(6, BenefitType.MOTHER_FATHER)]}
+    declared = mia_s_2022(ends, **facts)
+    assert sum(y.own_withheld(declared, "mia").values()) == 0
+    no_ending = mia_s_2022({"mia": []}, **facts)
+    assert sum(y.own_withheld(no_ending, "mia").values()) == 6 * 900
+
+
+@pytest.mark.parametrize(
+    ("months", "dies", "refused"),
+    [
+        ([(1, 6)], 7, False),
+        # One month between the last benefit and the death is enough.
+        ([(1, 6)], 8, True),
+        # The pause in the spring had its own end, whatever came after it.
+        ([(1, 3), (5, 10)], 11, True),
+        ([(1, 11)], 12, False),
+    ],
+)
+def test_every_ending_before_the_last_one_needs_a_word(months, dies, refused):
+    benefits = tuple(
+        Benefit(BenefitType.MOTHER_FATHER, (2022, first), 900, (2022, last))
+        for first, last in months
+    )
+    result = mia_s_2022({}, benefits=benefits, dies=(2022, dies), pay={})
+    assert result.reason == ("ending_not_stated" if refused else None)
+
+
+def test_the_caller_s_list_of_endings_is_copied():
+    ends = [TerminationEvent(6, BenefitType.MOTHER_FATHER)]
+    year = y.FamilyYear(2022, print, {}, {}, {"mia": ends})
+    ends.clear()
+    assert year.endings["mia"] == (
+        TerminationEvent(6, BenefitType.MOTHER_FATHER),
+    )
+    raised = []
+    state = y.FamilyState(2022, {}, {})
+    result = y.YearResult("family", F(1), 2022, None, "x", raised, state)
+    raised.append(None)
+    assert result.raises == ()
+
+
 CHILD, CDB = BenefitType.CHILD, BenefitType.CDB
 
 
@@ -1018,7 +1190,8 @@ CHILD, CDB = BenefitType.CHILD, BenefitType.CDB
     ("birth", "benefits", "refused"),
     [
         (date(2006, 5, 5), [(CHILD, 1, 6)], True),
-        (date(1980, 5, 5), [(CDB, 1, 6)], True),
+        # A year with disability benefits only has no grace year to give.
+        (date(1980, 5, 5), [(CDB, 1, 6)], False),
         # Another benefit in the next month, or in a later one only.
         (date(2003, 6, 5), [(CHILD, 1, 6), (CDB, 7, 12)], False),
         (date(2003, 6, 5), [(CHILD, 1, 6), (CDB, 8, 12)], True),
@@ -1084,6 +1257,16 @@ def lowered(gross, binding=(), type_=CHILD, others=(), **facts):
     return run([hal, *children, *others], [2024], edit=edit)[0]
 
 
+def test_a_year_without_a_word_on_the_family_maximum_is_refused():
+    """The ledger can't tell silence from "it binds in no month"."""
+    stated, silent = (
+        run([ROSA], [2021], maximum_stated=word)[0] for word in (True, False)
+    )
+    assert stated.reason is None
+    assert silent.reason == "family_maximum_not_stated"
+    assert y.FamilyYear(2021, print, {}).family_maximum_stated is False
+
+
 def test_a_lower_child_s_rate_needs_a_named_maximum():
     """3,500 for the family leaves 750 of 1,000 for each of two children."""
     share = {"kay": 750, "kit": 750}
@@ -1108,6 +1291,28 @@ def test_another_record_can_lower_a_child_s_rate_too():
     assert lowered(share, two_record_entitlement=True).reason is None
     deemed = {"deemed_entitled": True, "deemed_married_to_nh": True}
     assert lowered(share, type_=CDB, **deemed).reason is None
+
+
+@pytest.mark.parametrize(
+    ("deemed", "binding", "reason"),
+    [
+        ({1}, (), "family_maximum_not_stated"),
+        (range(1, 12), (), "family_maximum_not_stated"),
+        ({1}, range(2, 13), None),
+        ({1}, range(3, 13), "family_maximum_not_stated"),
+        (range(1, 13), (), None),
+    ],
+)
+def test_a_deemed_month_excuses_no_other_month(deemed, binding, reason):
+    result = lowered(
+        {"kay": 750, "kit": 750},
+        binding,
+        type_=CDB,
+        deemed_entitled=True,
+        deemed_married_to_nh=True,
+        deemed_months=frozenset(deemed),
+    )
+    assert result.reason == reason
 
 
 def test_a_lower_mother_s_rate_needs_a_named_maximum():
@@ -1190,7 +1395,7 @@ def test_an_ended_benefit_that_is_still_listed_refuses_nothing():
     results = run([dead], [2022, 2023, 2024])
     assert reasons(results)[2024] == "lost_months_unknown"
     year = family_year(2025, [dead])
-    listed = y.FamilyYear(2025, year.price, claims_of([ROSA], 2025), {}, {})
+    listed = replace(year, claims=claims_of([ROSA], 2025))
     assert y.run_year(results[-1].state, listed, **SETTINGS).reason is None
 
 
@@ -1335,6 +1540,27 @@ def test_the_caller_s_mistakes_stop_the_run(reason, options):
     assert stop(**options) == reason
 
 
+@pytest.mark.parametrize("name", ["hal", "wen", "kid"])
+def test_everybody_has_to_say_if_there_is_a_second_record(name):
+    kid = Member("kid", date(2012, 5, 5), (Benefit(CHILD, (2021, 11), 1000),))
+
+    def edit(record):
+        people = tuple(
+            (
+                replace(b, two_record_entitlement=None)
+                if b.beneficiary_id == name
+                else b
+            )
+            for b in record.beneficiaries
+        )
+        return replace(record, beneficiaries=people)
+
+    family = [HAL, WEN, kid]
+    opening = run(family, range(2021, 2024))[-1].state
+    reason = stop(opening, family, 2024, edit=edit)
+    assert reason == "two_records_undeclared"
+
+
 def test_a_person_on_the_record_only_is_unknown():
     lodger = replace(
         WEN, benefits=(replace(WEN.benefits[0], first=(2022, 1)),)
@@ -1380,6 +1606,50 @@ def test_a_claim_needs_the_person_s_birth_date_and_a_place_in_the_first_year():
     opening = run([waiting], [2021])[0].state
     assert not opening.claims
     assert stop(opening) == "claim_differs"
+
+
+def test_a_claim_before_the_first_whole_month_at_62_stops_the_run():
+    """Born on 20 January 1960, she's 62 throughout February 2022 first.
+
+    From January she would be 60 months early and get 910 for good. From
+    February it's 59 months: 1,300 less 36/180 and 23/240.
+    """
+    early = Member(
+        "ann", date(1960, 1, 20), (Benefit(BenefitType.RIB, (2022, 1), 1300),)
+    )
+    opening = y.FamilyState(2021, {}, {})
+    joining = {"ann": y.Joining(early.birth, GraceYearState(), {})}
+    with pytest.raises(y.EarningsTestYearsError) as caught:
+        y.run_year(opening, family_year(2022, [early], joining), **SETTINGS)
+    assert caught.value.reason == "claim_not_possible"
+    assert "minimum age" in str(caught.value)
+    benefit = replace(early.benefits[0], first=(2022, 2))
+    results = run([replace(early, benefits=(benefit,))], range(2022, 2024))
+    assert [rate(results, "ann", 2022, m) for m in (1, 2)] == [0, F("915.4")]
+    assert rate(results, "ann", 2023, 12) == F("915.4")
+
+
+@pytest.mark.parametrize(
+    ("type_", "birth", "first", "stopped"),
+    [
+        # 62 on the first of a month if born on the 2nd.
+        (BenefitType.RIB, date(1960, 1, 2), (2022, 1), False),
+        (BenefitType.SPOUSE, date(1960, 1, 20), (2021, 12), True),
+        (BenefitType.WIDOW, date(1962, 1, 20), (2021, 12), True),
+        (BenefitType.WIDOW, date(1962, 1, 20), (2022, 1), False),
+    ],
+)
+def test_every_kind_of_claim_has_a_first_possible_month(
+    type_, birth, first, stopped
+):
+    member = Member("ann", birth, (Benefit(type_, first, 1000),))
+    claims = claims_of([member], 2022)
+    joining = {"ann": y.Joining(birth, GraceYearState(), {})}
+    year = y.FamilyYear(2022, print, claims, joining)
+    with pytest.raises((y.EarningsTestYearsError, InvalidFamilyInput)) as got:
+        y.run_year(y.FamilyState(2021, {}, {}), year, **SETTINGS)
+    # The other claims get as far as the price, which isn't a record here.
+    assert stopped == (type(got.value) is y.EarningsTestYearsError)
 
 
 def test_a_claim_stands_under_its_own_kind_of_benefit():
@@ -1450,11 +1720,7 @@ def couple(amount, *, name, binding=(), **changes):
     year = family_year(2024, members, edit=edit)
     claims = dict(year.claims)
     claims["wen", SPOUSE] = replace(claims["wen", SPOUSE], **changes)
-    result = y.run_year(
-        opening,
-        y.FamilyYear(2024, year.price, claims, {}, {}),
-        **SETTINGS,
-    )
+    result = y.run_year(opening, replace(year, claims=claims), **SETTINGS)
     assert result.reason is None
 
 
@@ -1513,6 +1779,7 @@ def test_delayed_credits_may_raise_a_worker_s_rate_from_retirement_age():
         lambda: y.FamilyState(2021, {}, {"rosa": None}),
         lambda: y.FamilyYear(2022.0, print, {}, {}, {}),
         lambda: y.FamilyYear(2022, None, {}, {}, {}),
+        lambda: y.FamilyYear(2022, print, {}, family_maximum_stated=1),
         lambda: y.FamilyYear(2022, print, {}, {"rosa": ROSA.birth}, {}),
         lambda: y.FamilyYear(2022, print, {("rosa", RIB): 36}, {}, {}),
         lambda: y.YearResult(
