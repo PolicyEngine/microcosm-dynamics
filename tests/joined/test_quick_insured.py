@@ -879,6 +879,28 @@ def test_who_is_missed_by_december():
     refused("REPEATED_PERSON", missed_in, asked, [7, 7], 2027)
 
 
+def test_a_refusal_is_neither_missed_by_december_nor_insured_later():
+    # 8's period runs to June 2027. Of 9 nobody knows the pay of 2027.
+    lives = {
+        8: career(B1980, 2027, years((2012, 2021))),
+        9: career(
+            *(B1980, 2027, [2002, 2003, *years((2020, 2023))]),
+            others=(quarters(2024, 3), unknown(2027)),
+        ),
+    }
+    persons = {8: somebody(B1980, SPAN), 9: somebody(B1980)}
+    asked = InsuredQuestion(Book(lives), persons, AMOUNTS)
+    unknown_pay = "unknown_earnings_years_decide_status"
+    for month, answers in (
+        ((2026, 12), ["earlier_period_not_over", False]),
+        ((2027, 7), [True, unknown_pay]),
+    ):
+        month = month_index(*month)
+        found = [asked.insured(one, DISABILITY, month) for one in (8, 9)]
+        assert found == answers
+    assert len(missed_in(asked, [8, 9], 2027)) == 0
+
+
 # --- Drawn careers against the full rule ---------------------------------
 
 
