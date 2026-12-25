@@ -93,7 +93,6 @@ from collections.abc import (
     MutableMapping,
     Sequence,
 )
-from numbers import Real
 from typing import Any, Protocol
 
 import numpy as np
@@ -107,7 +106,9 @@ from populace_dynamics.engine.di_entitlement_rates import (
 )
 from populace_dynamics.engine.entrant_domains import (
     _check_person_ids,
+    _real_array,
     _true_flags,
+    _whole_array,
     _whole_numbers,
     outside_process,
 )
@@ -189,33 +190,8 @@ def _require(frame: pd.DataFrame, columns: Iterable[str], label: str) -> None:
         raise ValueError(f"{label} is missing columns {missing}")
 
 
-def _whole_array(values: Any, label: str) -> np.ndarray:
-    """Whole numbers without a gap; a fraction is refused, not cut off."""
-    numbers = _whole_numbers(values, label)
-    if numbers.isna().any():
-        raise ValueError(f"{label} has missing values")
-    return numbers.to_numpy(dtype=np.int64)
-
-
 def _int_array(frame: pd.DataFrame, column: str) -> np.ndarray:
     return _whole_array(frame[column], f"column {column!r}")
-
-
-def _real_array(values: Any, label: str) -> np.ndarray:
-    """Numbers as floats: no booleans, texts, gaps or lengths of time."""
-    series = pd.Series(values)
-    if series.isna().any():
-        raise ValueError(f"{label} has missing values, but must be finite")
-    if series.dtype.kind not in "iuf" and not all(
-        isinstance(value, Real)
-        and not isinstance(value, (bool, np.bool_, np.timedelta64))
-        for value in series.astype(object)
-    ):
-        raise ValueError(f"{label} must hold numbers")
-    out = series.to_numpy(dtype=np.float64)
-    if not np.isfinite(out).all():
-        raise ValueError(f"{label} must be finite")
-    return out
 
 
 def _sex_index(frame: pd.DataFrame) -> np.ndarray:

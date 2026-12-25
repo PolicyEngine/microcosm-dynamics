@@ -128,6 +128,31 @@ def _whole_numbers(values: Any, label: str) -> Any:
     return pd.arrays.IntegerArray(out, missing)
 
 
+def _whole_array(values: Any, label: str) -> np.ndarray:
+    """Whole numbers without a gap; a fraction is refused, not cut off."""
+    numbers = _whole_numbers(values, label)
+    if numbers.isna().any():
+        raise ValueError(f"{label} has missing values")
+    return numbers.to_numpy(dtype=np.int64)
+
+
+def _real_array(values: Any, label: str) -> np.ndarray:
+    """Numbers as floats: no booleans, texts, gaps or lengths of time."""
+    series = pd.Series(values)
+    if series.isna().any():
+        raise ValueError(f"{label} has missing values, but must be finite")
+    if series.dtype.kind not in "iuf" and not all(
+        isinstance(value, Real)
+        and not isinstance(value, (bool, np.bool_, np.timedelta64))
+        for value in series.astype(object)
+    ):
+        raise ValueError(f"{label} must hold numbers")
+    out = series.to_numpy(dtype=np.float64)
+    if not np.isfinite(out).all():
+        raise ValueError(f"{label} must be finite")
+    return out
+
+
 def _check_person_ids(
     values: Any, label: str, *, distinct: bool = True
 ) -> None:

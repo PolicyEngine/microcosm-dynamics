@@ -851,7 +851,17 @@ def test_the_stock_table_asks_for_the_death_log_by_name():
 
 # --- what the frames may hold -------------------------------------------------
 
-BAD_IDS = [True, 1.0, "1", None, np.nan, pd.NA, " ", np.timedelta64(1), 2**63]
+BAD_IDS = [
+    True,
+    1.0,
+    "1",
+    None,
+    np.nan,
+    pd.NA,
+    " ",
+    np.timedelta64(1, "D"),
+    2**63,
+]
 
 
 def with_ids(frame, ids):
@@ -922,7 +932,7 @@ def test_whole_ids_of_every_kind_are_taken(dtype):
 
 @pytest.mark.parametrize("column", ["birth_year", "birth_month", "year"])
 @pytest.mark.parametrize(
-    "bad", [0.5, True, "3", np.timedelta64(3), np.inf, None], ids=repr
+    "bad", [0.5, True, "3", np.timedelta64(3, "D"), np.inf, None], ids=repr
 )
 @pytest.mark.parametrize("entrance", ["opening", "awards", "deaths"])
 def test_a_date_is_no_fraction_text_or_boolean(entrance, column, bad):
