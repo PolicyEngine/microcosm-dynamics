@@ -10,6 +10,7 @@ import pytest
 from populace_dynamics.baselines import (
     build_track_a_inputs,
     get_baseline,
+    invented_track_a_cohorts,
     project_track_a,
     track_a_config_for,
 )
@@ -167,3 +168,23 @@ def test_by_month_puts_the_new_step_into_the_projection(tr2026, monthly):
         assert set(logs[wave]) == {
             int(x["year"].iloc[0]) for x in result.slices[1:]
         }
+
+
+def test_a_birth_month_without_a_day_is_not_drawn_over(tr2026, monthly):
+    inputs, config = tr2026
+    cohorts = {
+        wave: dataclasses.replace(
+            cohort, initial_slice=cohort.initial_slice.assign(birth_month=6)
+        )
+        for wave, cohort in invented_track_a_cohorts(
+            config, get_baseline("tr2026_intermediate")
+        ).items()
+    }
+    with refusal("BIRTH_DATE_MISSING"):
+        project_track_a(
+            inputs,
+            config,
+            cohorts=cohorts,
+            claiming="by_month",
+            monthly_claims=monthly,
+        )
