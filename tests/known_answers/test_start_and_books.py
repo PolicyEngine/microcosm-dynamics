@@ -912,7 +912,8 @@ def _balances(case, flows):
     opening = 100 * case["tables"]["opening_balance_each_fund"]
     result = account_funds(
         [
-            AnnualFlow(fund, year, 100 * into, 100 * paid)
+            # Nobody in the case owes income tax on benefits.
+            AnnualFlow(fund, year, 100 * into, 100 * paid, benefit_tax=0)
             for fund, by_year in flows.items()
             for year, (into, paid) in by_year.items()
         ],
