@@ -21,7 +21,6 @@ from populace_dynamics.joined.run_calendar import (
     JoinedRunError,
     as_date,
     cohort_year,
-    month_reached,
     year_month,
 )
 from populace_dynamics.joined.yearly_table import (
@@ -81,6 +80,9 @@ def month(year, number):
     return 12 * year + number - 1
 
 
+LAST_MONTH = month(2060, 12)
+
+
 def the_index(first, last):
     """Pay equal to the growing wages."""
     return {year: 1_000 * (year - 1950) for year in range(first, last + 1)}
@@ -90,7 +92,7 @@ def steady(amount, first, last):
     return dict.fromkeys(range(first, last + 1), amount)
 
 
-def book_of(*people, periods=(), known_through=month(2060, 12)):
+def book_of(*people, periods=(), known_through=LAST_MONTH):
     """``people`` are id, birth date, month of death, plan and weight."""
     rows = [
         (
@@ -192,7 +194,7 @@ def one(
     answers=None,
     fitted=(),
     increases=INCREASES,
-    known_through=month(2060, 12),
+    known_through=LAST_MONTH,
 ):
     """The records of person 1 alone, with weight 1,000."""
     book = book_of(
@@ -682,7 +684,9 @@ def test_eligible_before_1983(born):
 def test_62_in_1983_is_the_first_year_that_counts():
     death = month(2025, 6)
     pay = steady(3_000, 1951, 1970)
-    records, _, _ = one(date(1921, 1, 2), pay, death=death)
+    records, _, _ = one(
+        date(1921, 1, 2), pay, death=death, answers={FULLY: True}
+    )
     row = records.new(1, "death", death)
     # 33 elapsed years less 5 make 27: 1951 to 1982 are 32.
     assert row["eligibility_year"] == 1983
@@ -982,67 +986,85 @@ EVENTS = ("claim", "award", "death")
 
 
 def drawn(rng, event):
-    """A birth date, pay in whole dollars and the months of one event."""
+    """A birth date, pay in whole dollars, and the months of one event."""
+    index = month(rng.randint(2025, 2090), rng.randint(1, 12))
     if event == "claim":
-        born = date(rng.randint(1940, 1995), rng.randint(1, 12), 1)
         age = rng.randint(745, 860)
     else:
-        born = date(rng.randint(1945, 2003), rng.randint(1, 12), 1)
         age = rng.randint(22 * 12, 66 * 12)
-    born = born.replace(day=rng.choice([1, 2, 3, 15, 28]))
-    index = month_reached(born, 0) + age
-    start = index - (5 if rng.random() < 0.8 else 0)
-    first = cohort_year(born) + rng.randint(15, 30)
+    year, before = divmod(index - age, 12)
+    born = date(year, before + 1, rng.choice([1, 2, 3, 15, 28]))
+    start = index - rng.choice([0, 5, 5, 5])
+    first = max(1951, cohort_year(born) + rng.randint(15, 30))
     pay = {
         year: rng.randint(1, 200_000)
-        for year in range(max(first, 1951), index // 12 + 8)
+        for year in range(first, index // 12 + 6)
         if rng.random() < 0.8
     }
     return born, pay, index, start
 
 
-def ask(event, born, pay, index, start, under, **named):
-    records, _, _ = one(
-        born,
-        pay,
-        under=under,
-        death=index if event == "death" else None,
-        periods=[(start, index, None)] if event == "award" else (),
-        answers={FULLY: True},
+def ask_all(event, cases, under, increases=INCREASES):
+    """One object for all drawn cases, and each one's record.
+
+    Everybody is insured, and the ids are the places in the list.
+    """
+    book = book_of(
+        *(
+            (who, born, index if event == "death" else None, "drawn", 1.0)
+            for who, (born, _, index, _) in enumerate(cases)
+        ),
+        periods=[
+            (who, start, index, None)
+            for who, (_, _, index, start) in enumerate(cases)
+            if event == "award"
+        ],
         known_through=month(2098, 12),
-        **named,
     )
-    return records, records.new(1, event, index)
+    records = CareerRecords(
+        book,
+        Pay(book, {who: pay for who, (_, pay, _, _) in enumerate(cases)}),
+        lambda person_id, test, index: True,
+        law=under,
+        increases=increases,
+        fitted=(),
+    )
+    rows = [
+        records.new(who, event, index)
+        for who, (_, _, index, _) in enumerate(cases)
+    ]
+    assert records.refused().empty
+    return records, rows
 
 
+@pytest.mark.parametrize("under", [FLAT, GROWING], ids=["flat", "growing"])
 @pytest.mark.parametrize("event", EVENTS)
-def test_more_pay_never_lowers_the_amount(event):
+def test_more_pay_never_lowers_the_amount(event, under):
     rng = random.Random(f"more {event}")
-    for _ in range(500):
-        under = rng.choice([FLAT, GROWING])
-        born, pay, index, start = drawn(rng, event)
-        _, row = ask(event, born, pay, index, start, under)
+    cases = [drawn(rng, event) for _ in range(250)]
+    richer = []
+    for born, pay, index, start in cases:
         year = rng.randint(max(1951, cohort_year(born) + 15), index // 12)
         more = pay | {year: pay.get(year, 0) + rng.randint(1, 50_000)}
-        _, other = ask(event, born, more, index, start, under)
+        richer.append((born, more, index, start))
+    _, before = ask_all(event, cases, under)
+    _, after = ask_all(event, richer, under)
+    for row, other in zip(before, after, strict=True):
         assert other["eligibility_dimes"] >= row["eligibility_dimes"]
         assert other["aime"] >= row["aime"]
+    assert before != after
 
 
-def test_a_chain_of_januaries_is_one_sequence():
+@pytest.mark.parametrize("under", [FLAT, GROWING], ids=["flat", "growing"])
+def test_a_chain_of_januaries_is_one_sequence(under):
     rng = random.Random("chain")
+    cases = [drawn(rng, "claim") for _ in range(250)]
+    increases = {
+        year: Fraction(rng.randint(0, 80), 10) for year in range(1983, 2101)
+    }
+    records, rows = ask_all("claim", cases, under, increases)
     kept = changed = 0
-    for _ in range(500):
-        under = rng.choice([FLAT, GROWING])
-        born, pay, index, start = drawn(rng, "claim")
-        first = index // 12
-        increases = {
-            year: Fraction(rng.randint(0, 80), 10)
-            for year in range(1983, 2101)
-        }
-        records, row = ask(
-            *("claim", born, pay, index, start, under), increases=increases
-        )
+    for (born, pay, index, _), row in zip(cases, rows, strict=True):
         cohort = cohort_year(born)
         ratio = Fraction(under.nawi[cohort + 60]) / Fraction(under.nawi[1977])
         basis = RecomputationBasis(
@@ -1052,10 +1074,10 @@ def test_a_chain_of_januaries_is_one_sequence():
             tuple(math.floor(v * ratio + Fraction(1, 2)) for v in (180, 1085)),
             year_month(index),
         )
-        years = range(first, first + 5)
+        years = tuple(range(index // 12, index // 12 + 5))
         folded = recompute_sequence(
             basis,
-            {year: Fraction(pay.get(year, 0)) for year in range(1951, 2100)},
+            {year: Fraction(pay.get(year, 0)) for year in range(1951, 2099)},
             years,
             Fraction(row["eligibility_dimes"], 10),
             under,
@@ -1063,9 +1085,8 @@ def test_a_chain_of_januaries_is_one_sequence():
         )
         for year, step in zip(years, folded, strict=True):
             before, row = row, records.january(row, year)
-            assert (
-                row["eligibility_dimes"] == 10 * step.eligibility_pia_in_force
-            )
+            dimes = 10 * step.eligibility_pia_in_force
+            assert row["eligibility_dimes"] == dimes
             if step.decision.applied:
                 changed += 1
                 assert row["aime"] == step.aime
@@ -1078,21 +1099,21 @@ def test_a_chain_of_januaries_is_one_sequence():
 @pytest.mark.parametrize("event", ["award", "death"])
 def test_a_chain_of_januaries_changes_no_other_record(event):
     rng = random.Random(f"chain {event}")
-    for _ in range(500):
-        born, pay, index, start = drawn(rng, event)
-        records, row = ask(event, born, pay, index, start, FLAT)
-        for year in range(index // 12, index // 12 + 3):
+    cases = [drawn(rng, event) for _ in range(500)]
+    records, rows = ask_all(event, cases, FLAT)
+    for (_, _, index, _), row in zip(cases, rows, strict=True):
+        for year in range(index // 12, index // 12 + 5):
             assert records.january(row, year) == row
 
 
+@pytest.mark.parametrize("under", [FLAT, GROWING], ids=["flat", "growing"])
 @pytest.mark.parametrize("event", EVENTS)
-def test_the_float_formulas_agree(event):
+def test_the_float_formulas_agree(event, under):
     rng = random.Random(f"floats {event}")
+    cases = [drawn(rng, event) for _ in range(1_000)]
+    _, rows = ask_all(event, cases, under)
     hairs = 0
-    for _ in range(2_000):
-        under = rng.choice([FLAT, GROWING])
-        born, pay, index, start = drawn(rng, event)
-        _, row = ask(event, born, pay, index, start, under)
+    for (born, pay, index, start), row in zip(cases, rows, strict=True):
         birth = born.year - (born.month == born.day == 1)
         last = index // 12 - (event != "death")
         base = {year: paid for year, paid in pay.items() if year <= last}
@@ -1119,7 +1140,6 @@ def test_the_float_formulas_agree(event):
             assert abs(exact - round(exact)) < Fraction(1, 10**6)
             average = row["aime"]
         assert row["eligibility_year"] == eligible
-        assert row["eligibility_dimes"] == round(
-            10 * pia(average, eligible, under)
-        )
-    assert hairs < 20
+        dimes = round(10 * pia(average, eligible, under))
+        assert row["eligibility_dimes"] == dimes
+    assert hairs < 10
