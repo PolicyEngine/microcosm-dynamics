@@ -188,27 +188,39 @@ class Town:
         return typed(pd.DataFrame(out, columns=list(COLUMNS), dtype="object"))
 
     def close(self, book, draw=None):
-        """Hand the year to a book, in any order if there's a ``draw``."""
-        table = rows("events", *(e[:5] + ("drawn",) for e in self.events))
-        sources = [e[5] or "given" for e in self.events]
-        table["source"] = pd.Series(sources, dtype="object")
-        if draw is not None:
-            draw.shuffle(places := list(range(len(table))))
-            table = table.iloc[places]
-        got = book.add_rows(table).sort_index()
-        born = got[got["kind"] == "birth"]
-        self.year += 1
-        for person, month in zip(born.person_id, born.month, strict=True):
-            for cells in (*self.people.values(), *self.newcomers):
-                if cells["person_id"] == person:
-                    cells["birth_month"] = month % 12 + 1
-        roster = self.frame(self.people.values())
-        newcomers = self.frame(self.newcomers) if self.newcomers else None
-        if draw is not None:
-            roster = roster.sample(frac=1, random_state=draw.randrange(99))
-        book.close_year(roster, newcomers)
-        self.events, self.came, self.newcomers = [], set(), []
-        return roster, got["month"].tolist()
+        return close([self], book, draw)
+
+
+def close(towns, book, draw=None):
+    """Hand the towns' year to one book, in any order if there's a ``draw``.
+
+    It gives back the roster and the months.
+    """
+    events = [event for town in towns for event in town.events]
+    table = rows("events", *(e[:5] + ("drawn",) for e in events))
+    sources = [e[5] or "given" for e in events]
+    table["source"] = pd.Series(sources, dtype="object")
+    if draw is not None:
+        draw.shuffle(places := list(range(len(table))))
+        table = table.iloc[places]
+    got = book.add_rows(table).sort_index()
+    born = got[got["kind"] == "birth"]
+    born = dict(zip(born["person_id"], born["month"], strict=True))
+    here, gone = [], []
+    for town in towns:
+        town.year += 1
+        here += town.people.values()
+        gone += town.newcomers
+        town.events, town.came, town.newcomers = [], set(), []
+    for cells in (*here, *gone):
+        if cells["person_id"] in born:
+            cells["birth_month"] = born[cells["person_id"]] % 12 + 1
+    roster = towns[0].frame(here)
+    newcomers = towns[0].frame(gone) if gone else None
+    if draw is not None:
+        roster = roster.sample(frac=1, random_state=draw.randrange(99))
+    book.close_year(roster, newcomers)
+    return roster, got["month"].tolist()
 
 
 WEDDING = at(1975, 6)
@@ -1096,9 +1108,9 @@ def test_the_book_and_its_digest():
 # Drawn histories
 
 
-def drawn_start(draw):
+def drawn_start(draw, before):
     """Up to eight people, their marriages, awards and pay."""
-    ids = draw.sample(range(1, 90), draw.randint(2, 8))
+    ids = [before + i for i in draw.sample(range(90), draw.randint(2, 8))]
     people, marriages, awards, pay = {}, [], [], []
     for person in ids:
         born = draw.randint(1945, 2010)
@@ -1205,81 +1217,88 @@ def as_tables(parts, draw=None):
     return out
 
 
-def drawn_history(seed, *, mix=None, draw=0, last=2030, given=None):
-    """A book of six years, its rosters, and each year's months."""
-    chance = random.Random(seed)
-    people, *parts = drawn_start(chance)
-    town = Town(pd.DataFrame({"person_id": [0], "year": [2024]}))
-    town.people = people
-    first = town.frame(people.values())
+def drawn_histories(seeds, *, mix=None, draw=0, last=2030, given=None):
+    """One book of some histories, its rosters, and each year's months.
+
+    The histories share nobody: a person's id has the seed in front.
+    """
+    chances = [random.Random(seed) for seed in seeds]
+    towns, parts = [], [[], [], []]
+    for seed, chance in zip(seeds, chances, strict=True):
+        town = Town(pd.DataFrame({"person_id": [0], "year": [2024]}))
+        town.people, *more = drawn_start(chance, 1000 * seed)
+        towns.append(town)
+        for part, table in zip(parts, more, strict=True):
+            part += table
+    first = towns[0].frame([p for t in towns for p in t.people.values()])
     book = EventBook()
     book.start(
-        first, groups=STAGE_1, seed=seed, draw=draw, **as_tables(parts, mix)
+        first,
+        **{"groups": STAGE_1, "seed": seeds[0], "draw": draw},
+        **as_tables(parts, mix),
     )
-    unused = random.Random(seed).sample(range(100, 999), 90)
+    unused = [list(range(1000 * s + 999, 1000 * s + 100, -1)) for s in seeds]
     rosters, months = [first], []
     for year in range(2025, last + 1):
-        drawn_year(chance, town, unused)
+        for one in zip(chances, towns, unused, strict=True):
+            drawn_year(*one)
         if given is not None:
-            town.events = [
-                (year, month, *event[2:5], "given")
-                for event, month in zip(
-                    town.events, given[year - 2025], strict=True
-                )
-            ]
-        roster, found = town.close(book, mix)
+            left = iter(given[year - 2025])
+            for town in towns:
+                town.events = [
+                    (year, next(left), *event[2:5], "given")
+                    for event in town.events
+                ]
+        roster, found = close(towns, book, mix)
         rosters.append(roster)
         months.append(found)
     return book, rosters, months
 
 
+# Twenty books of ten histories, each with up to 12 people.
 @pytest.mark.parametrize("part", range(4))
 def test_drawn_histories(part):
-    kinds, moved = set(), 0
-    for seed in range(part, 200, 4):
-        book, rosters, months = drawn_history(seed)
+    kinds = set()
+    for first in range(1 + 50 * part, 51 + 50 * part, 10):
+        seeds = range(first, first + 10)
+        book, rosters, months = drawn_histories(seeds)
         found = book.book()
         kinds |= set(found.events["kind"])
         assert gives_back(found, rosters) == sum(map(len, rosters))
 
-        mix = random.Random(seed + 1)
-        again, _, _ = drawn_history(seed, mix=mix)
+        mix = random.Random(first)
+        again, _, _ = drawn_histories(seeds, mix=mix)
         assert again.book().digest() == found.digest()
 
         # Its own months, given in any order, are all open.
-        given, _, _ = drawn_history(seed, mix=mix, given=months)
+        given, _, _ = drawn_histories(seeds, mix=mix, given=months)
         for name in ("people", "marriages"):
             pd.testing.assert_frame_equal(
                 getattr(given.book(), name), getattr(found, name)
             )
 
-        stop = 2025 + seed % 5
-        early, _, _ = drawn_history(seed, last=stop)
+        stop = 2025 + first // 10 % 5
+        early, _, _ = drawn_histories(seeds, last=stop)
         assert early.book().digest() == book.book(stop).digest()
 
-        other = drawn_history(seed, draw=1)[0].book()
+        other = drawn_histories(seeds, draw=1)[0].book()
+        assert other.digest() != found.digest()
         for name in BOOKS:
             one, two = getattr(found, name), getattr(other, name)
-            months_too = [c for c in one if c.endswith("month")]
-            order = [c for c in one if c not in months_too and c != "source"]
+            fixed = [c for c in one if not c.endswith("month")]
             left, right = (
-                sorted(map(repr, told(table, *order))) for table in (one, two)
+                sorted(map(repr, told(table, *fixed))) for table in (one, two)
             )
             assert left == right, name
-        moved += found.digest() != other.digest()
 
-        for name, start in (
-            ("marriages", "start_month"),
-            ("disability_periods", "start_month"),
-        ):
+        for name in ("marriages", "disability_periods"):
             for _, table in getattr(found, name).groupby("person_id"):
-                order = told(table, start, "end_month")
+                order = told(table, "start_month", "end_month")
                 order.sort(key=lambda row: (row[0], row[1] or 10**6))
                 for (_, end), (begin, _) in pairwise(order):
                     assert end is not None
                     assert begin >= end + (name != "marriages")
     assert len(kinds) == 9
-    assert moved > 40
 
 
 # The two programs beside this one, if they are there
