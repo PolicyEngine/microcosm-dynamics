@@ -727,8 +727,9 @@ def test_unknown_pay_never_becomes_a_known_0():
                 ("year", 2023, "WRONG_YEAR"),
             ):
                 roster = inside(year, **cells)
-                roster[name] = roster[name].where(name != "year", 2023)
-                roster.loc[0, name] = cell
+                if name == "year":
+                    roster["year"] = cell
+                roster.loc[roster["person_id"] == ADA, name] = cell
                 refused(code, function, roster)
 
 
