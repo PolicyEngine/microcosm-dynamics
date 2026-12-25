@@ -334,7 +334,8 @@ def definition_gaps(components: Mapping[str, Any]) -> tuple[str, ...]:
     """The identities behind ``chapter1_liability`` that don't hold.
 
     A release that adds a term to its income tax breaks one of them, and
-    then our reading of the liability no longer covers it.
+    then our reading of the liability no longer covers it. The tolerance
+    goes by the largest of these amounts, since this sees only one state.
     """
     amounts = {
         name: Decimal(str(components[name]))
