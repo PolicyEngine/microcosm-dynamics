@@ -13,6 +13,7 @@ from pandas.testing import assert_frame_equal
 from scipy.integrate import quad
 from scipy.stats import chi2, norm, t
 
+from populace_dynamics.open_population import gate_scoring
 from populace_dynamics.open_population.acs_reader import ReplicateDesign
 from populace_dynamics.open_population.conventions import (
     ConventionSource,
@@ -27,6 +28,7 @@ from populace_dynamics.open_population.gate_scoring import (
     RepeatMissing,
     RepeatsIdentical,
     SurveyRule,
+    TooFewRepeats,
     ToleranceUnset,
     WrongProcedure,
     pass_rates,
@@ -113,7 +115,7 @@ def _plan(cells: list[dict], **changes: object):
         "allowances": NO_ALLOWANCES,
         "design": ReplicateDesign(4, 0.5, INVENTED),
         "degrees": math.inf,
-        "minimum_seeds": 2,
+        "minimum_seeds": 19,
         "source": INVENTED,
     }
     assert set(changes) <= set(arguments)
@@ -134,6 +136,22 @@ def _values(**draws: tuple[float, list[float], list[float]]) -> pd.DataFrame:
             for repeat, value in enumerate(block)
         ]
     )
+
+
+def _seeds(run: float, step: float = 2.0, count: int = 19) -> list[float]:
+    """Give seed values that lie half at the run and half a step above it.
+
+    With the run they are 20 draws: ten at the run, ten at run + step. Their
+    mean is run + step / 2, and its error is step / 2 / sqrt(19).
+    """
+    return [run] * (count // 2) + [run + step] * (count - count // 2)
+
+
+#: The numbers behind most cells: a distance of 3 from a reference of 100, a
+#: simulation error of 1 / sqrt(19) and, under a factor of 0.5, a design
+#: variance of 5.
+DESIGN = [104.0, 100.0, 103.0, 101.0]
+DRAWS = (102.0, _seeds(102.0), DESIGN)
 
 
 def _line(score, cell: str) -> pd.Series:
@@ -174,7 +192,6 @@ def test_a_cell_above_the_ceiling_is_reported_and_not_gated():
         "near": None,
         "far": "tolerance_above_ceiling",
     }
-    assert plan.critical == pytest.approx(norm.ppf(0.975))
 
 
 @pytest.mark.parametrize(("ceiling", "gated"), [(0.321, True), (0.32, False)])
@@ -248,7 +265,7 @@ def _two_cells(tolerance: float):
         survey_spread=_spread(wide=400.0),
         allowances=_allowances({"A": tolerance, "B": tolerance}),
     )
-    draws = (102.0, [104.0, 103.0], [104.0, 100.0, 103.0, 101.0])
+    draws = DRAWS
     values = _values(
         **{name: draws for name in ("wide", "B", "set aside", "A")}
     )
@@ -266,7 +283,7 @@ def _two_cells(tolerance: float):
             "outside",
         ),
         (
-            5.0,
+            2.0,
             ("too_imprecise", "simulation_error"),
             ("too_imprecise", "simulation_error"),
             "too_imprecise",
@@ -276,13 +293,13 @@ def _two_cells(tolerance: float):
 def test_two_cells_get_their_verdicts(tolerance, first, second, gate):
     plan, score = _two_cells(tolerance)
     for name, verdict, distance, lower, upper in (
-        ("A", first, 3.0, -2.176, 8.176),
-        ("B", second, 23.0, 17.824, 28.176),
+        ("A", first, 3.0, -2.038, 8.038),
+        ("B", second, 23.0, 17.962, 28.038),
     ):
         line = _line(score, name)
         assert (line["verdict"], line["reason"]) == verdict
         assert line["distance"] == pytest.approx(distance)
-        assert line["simulation_error"] == pytest.approx(0.5774, abs=5e-5)
+        assert line["simulation_error"] == pytest.approx(0.2294, abs=5e-5)
         assert line["lower"] == pytest.approx(lower, abs=5e-4)
         assert line["upper"] == pytest.approx(upper, abs=5e-4)
     assert (score.verdict, score.status) == (gate, plan.status)
@@ -296,7 +313,7 @@ def test_cells_that_are_not_gated_are_reported_without_bounds():
     assert math.isnan(aside["distance"])
     assert wide["verdict"] == "report_only"
     assert wide["reason"] == "tolerance_above_ceiling"
-    logs = [math.log(value / 200) for value in (102, 104, 103)]
+    logs = [math.log(value / 200) for value in (102, 104)]
     assert wide["distance"] == pytest.approx(statistics.mean(logs))
     assert wide["reference_variance"] == pytest.approx(100 / 200**2)
     unbounded = score.table.set_index("cell").loc[["set aside", "wide"]]
@@ -304,36 +321,38 @@ def test_cells_that_are_not_gated_are_reported_without_bounds():
 
 
 def test_bounds_count_every_gated_cell():
-    plan, score = _two_cells(8.0)
-    assert plan.critical == pytest.approx(2.2414, abs=5e-5)
+    _, score = _two_cells(8.0)
+    assert _line(score, "A")["critical"] == pytest.approx(2.2414, abs=5e-5)
     assert _line(score, "A")["reason"] == "bound_crosses_tolerance"
 
 
 def test_bounds_count_the_gated_cells_of_all_families():
-    plan = _plan(
-        [_cell("a", family="births"), _cell("b", family="stocks")],
-        allowances=_allowances({"a": 10.0, "b": 10.0}),
+    cells = [_cell("a", family="births"), _cell("b", family="stocks")]
+    plan = _plan(cells, allowances=_allowances({"a": 10.0, "b": 10.0}))
+    score = score_gate(plan, pd.DataFrame(cells), _values(a=DRAWS, b=DRAWS))
+    assert score.table["critical"].tolist() == pytest.approx(
+        [2.2414] * 2, abs=5e-5
     )
-    assert plan.critical == pytest.approx(2.2414, abs=5e-5)
 
 
 def test_too_few_draws_give_no_verdict():
-    _, score = _two_cells(5.0)
+    _, score = _two_cells(2.0)
     line = _line(score, "B")
-    assert line["lower"] > 5.0
+    assert line["lower"] > 2.0
     assert line["verdict"] == "too_imprecise"
     assert line["reason"] == "simulation_error"
 
 
 def test_a_simulation_error_of_exactly_a_tenth_is_too_much():
-    # Two draws, 100 and 102, have a standard error of 1.
+    # Twenty draws whose squared distances from 100 add up to 380 have a
+    # variance of 20, so their mean has a standard error of 1.
     cells = [_cell("a")]
-    values = _values(a=(100.0, [102.0], [101.0, 100.0, 100.0, 99.0]))
+    steps = [6.0] * 5 + [2.0, 2.0, 1.0, 1.0]
+    seeds = [100.0] + [100 + s for s in steps] + [100 - s for s in steps]
+    values = _values(a=(100.0, seeds, [101.0, 100.0, 100.0, 99.0]))
     verdicts = []
     for tolerance in (10.0, 10.1):
-        plan = _plan(
-            cells, allowances=_allowances({"a": tolerance}), minimum_seeds=1
-        )
+        plan = _plan(cells, allowances=_allowances({"a": tolerance}))
         score = score_gate(plan, pd.DataFrame(cells), values)
         assert _line(score, "a")["simulation_error"] == 1.0
         verdicts.append(score.verdict)
@@ -348,7 +367,7 @@ def test_design_repeats_belong_to_the_run():
 def test_a_gate_is_inside_when_every_gated_cell_is():
     cells = [_cell("a"), _cell("b", eligible=False, reason="too_few")]
     plan = _plan(cells, allowances=_allowances({"a": 10.0}))
-    draws = (102.0, [104.0, 103.0], [104.0, 100.0, 103.0, 101.0])
+    draws = DRAWS
     score = score_gate(plan, pd.DataFrame(cells), _values(a=draws, b=draws))
     assert score.verdict == "inside"
 
@@ -356,7 +375,7 @@ def test_a_gate_is_inside_when_every_gated_cell_is():
 def test_a_distance_below_the_limit_is_outside_too():
     cells = [_cell("a", reference=130.0)]
     plan = _plan(cells, allowances=_allowances({"a": 10.0}))
-    draws = (102.0, [104.0, 103.0], [104.0, 100.0, 103.0, 101.0])
+    draws = DRAWS
     score = score_gate(plan, pd.DataFrame(cells), _values(a=draws))
     assert score.verdict == "outside"
     assert _line(score, "a")["upper"] < -10.0
@@ -366,7 +385,7 @@ def test_a_distance_below_the_limit_is_outside_too():
 def test_a_bound_at_the_limit_decides_nothing_alone(reference):
     """Put the tolerance on either bound, and just above it."""
     cells = [_cell("a", reference=reference)]
-    draws = (102.0, [104.0, 103.0], [104.0, 100.0, 103.0, 101.0])
+    draws = DRAWS
 
     def scored(tolerance: float) -> pd.Series:
         plan = _plan(cells, allowances=_allowances({"a": tolerance}))
@@ -374,7 +393,7 @@ def test_a_bound_at_the_limit_decides_nothing_alone(reference):
         return _line(score, "a")
 
     near, far = sorted(scored(99.0)[["lower", "upper"]].abs())
-    assert (near, far) == pytest.approx((18.4737, 27.5263), abs=5e-5)
+    assert (near, far) == pytest.approx((18.5944, 27.4056), abs=5e-5)
     assert scored(far)["reason"] == "bound_crosses_tolerance"
     assert scored(math.nextafter(far, 99))["verdict"] == "inside"
     assert scored(near)["verdict"] == "outside"
@@ -386,7 +405,7 @@ def test_a_bound_at_the_limit_decides_nothing_alone(reference):
 def test_a_difference_may_be_zero_or_negative(reference):
     cells = [_cell("a", reference=reference)]
     plan = _plan(cells, allowances=_allowances({"a": 10.0}))
-    draws = (0.0, [2.0, 1.0], [2.0, -2.0, 1.0, -1.0])
+    draws = (0.0, _seeds(0.0), [2.0, -2.0, 1.0, -1.0])
     score = score_gate(plan, pd.DataFrame(cells), _values(a=draws))
     assert _line(score, "a")["distance"] == pytest.approx(1.0 - reference)
     assert score.verdict == "inside"
@@ -395,7 +414,7 @@ def test_a_difference_may_be_zero_or_negative(reference):
 def test_a_still_design_is_named_before_too_few_draws():
     cells = [_cell("still"), _cell("moves")]
     plan = _plan(cells, allowances=_allowances({"still": 10.0, "moves": 10.0}))
-    noisy = [90.0, 114.0]
+    noisy = _seeds(102.0, 24.0)
     values = _values(
         still=(102.0, noisy, [102.0] * 4),
         moves=(102.0, noisy, [104.0, 100.0, 103.0, 101.0]),
@@ -428,11 +447,11 @@ def test_reference_noise_widens_the_bounds(comparison, verdict, reason):
         design=ReplicateDesign(4, 0.25, INVENTED),
     )
     up, down = (220 * math.exp(step) for step in (0.02, -0.02))
-    seeds = [220 * math.exp(step) for step in (0.01, -0.01)]
+    seeds = [220 * math.exp(s) for s in [0.0] + [0.01] * 9 + [-0.01] * 9]
     values = _values(a=(220.0, seeds, [up, down, up, down]))
     score = score_gate(plan, pd.DataFrame(cells), values)
     line = _line(score, "a")
-    assert plan.critical == pytest.approx(1.9600, abs=5e-5)
+    assert line["critical"] == pytest.approx(1.9600, abs=5e-5)
     assert line["distance"] == pytest.approx(0.09531, abs=5e-6)
     assert line["reference_variance"] == pytest.approx(0.0025)
     assert line["lower"] == pytest.approx(-0.0108, abs=5e-5)
@@ -455,8 +474,8 @@ def _score_a(cells: list[dict] | None = None, **draws: object):
     plan = _plan([row], allowances=_allowances({"a": 0.3}))
     parts = {
         "run": 102.0,
-        "seeds": [104.0, 103.0],
-        "design": [104.0, 100.0, 103.0, 101.0],
+        "seeds": _seeds(102.0),
+        "design": DESIGN,
     }
     values = _values(a=tuple((parts | draws).values()))
     return score_gate(plan, pd.DataFrame(cells or [row]), values)
@@ -546,7 +565,7 @@ def test_the_weakest_source_sets_the_status(weak):
 
 def test_one_proposed_rule_behind_the_cells_stops_the_score():
     cells = [_cell("a")]
-    values = _values(a=(102.0, [104.0, 103.0], [104.0, 100.0, 103.0, 101.0]))
+    values = _values(a=DRAWS)
 
     def scored(dates: ConventionSource):
         plan = _plan(
@@ -582,7 +601,7 @@ def test_the_rules_behind_the_cells_have_no_default():
             allowances=_allowances({"a": 10.0}),
             design=ReplicateDesign(4, 0.5, INVENTED),
             degrees=math.inf,
-            minimum_seeds=2,
+            minimum_seeds=19,
             source=INVENTED,
         )
 
@@ -596,7 +615,7 @@ def test_a_proposed_plan_is_not_scored_but_its_power_is_checked():
         design=ReplicateDesign(4, 0.5, PROPOSED),
         source=PROPOSED,
     )
-    draws = (102.0, [104.0, 103.0], [104.0, 100.0, 103.0, 101.0])
+    draws = DRAWS
     with pytest.raises(RecordNotFrozen, match="proposed"):
         score_gate(plan, pd.DataFrame(cells), _values(a=draws))
     assert len(_rates_a(plan)) == 3
@@ -625,7 +644,7 @@ def test_a_changed_reason_changes_the_plan():
     aside = _cell("b", eligible=False, reason="too_few")
     cells = [_cell("a"), aside]
     plan = _plan(cells, allowances=_allowances({"a": 10.0}))
-    draws = (102.0, [104.0, 103.0], [104.0, 100.0, 103.0, 101.0])
+    draws = DRAWS
     values = _values(a=draws, b=draws)
     score_gate(plan, pd.DataFrame(cells), values)
     changed = pd.DataFrame([_cell("a"), aside | {"reason": "too_wide"}])
@@ -636,7 +655,7 @@ def test_a_changed_reason_changes_the_plan():
 def test_every_repeat_holds_every_cell():
     cells = [_cell("a"), _cell("b", eligible=False, reason="too_few")]
     plan = _plan(cells, allowances=_allowances({"a": 10.0}))
-    draws = (102.0, [104.0, 103.0], [104.0, 100.0, 103.0, 101.0])
+    draws = DRAWS
     values = _values(a=draws, b=draws)
     score_gate(plan, pd.DataFrame(cells), values)
     for at in values.index:
@@ -654,7 +673,7 @@ def test_every_repeat_holds_every_cell():
 @pytest.mark.parametrize(
     "draws",
     [
-        {"seeds": [104.0]},
+        {"seeds": _seeds(102.0, count=18)},
         {"seeds": []},
         {"design": [104.0, 100.0, 103.0]},
         {"design": [104.0, 100.0, 103.0, 101.0, 102.5]},
@@ -667,14 +686,14 @@ def test_the_planned_number_of_repeats_is_needed(draws):
 
 def test_a_gap_in_the_repeats_is_a_missing_repeat():
     plan = _plan_a()
-    values = _values(a=(102.0, [104.0, 103.0, 105.0], [104.0, 100, 103, 101]))
+    values = _values(a=(102.0, _seeds(102.0, count=20), DESIGN))
     gap = values[(values["source"] != "seed") | (values["repeat"] != 1)]
     with pytest.raises(RepeatMissing, match="seed repeat 1"):
         score_gate(plan, pd.DataFrame([_cell("a")]), gap)
 
 
 @pytest.mark.parametrize(
-    "draws", [{"seeds": [102.0] * 2}, {"design": [102.0] * 4}]
+    "draws", [{"seeds": [102.0] * 19}, {"design": [102.0] * 4}]
 )
 def test_repeats_that_all_equal_the_run_are_refused(draws):
     with pytest.raises(RepeatsIdentical):
@@ -684,7 +703,7 @@ def test_repeats_that_all_equal_the_run_are_refused(draws):
 def test_repeats_that_only_round_leave_a_cell_without_spread():
     cells = [_cell("still"), _cell("moves")]
     plan = _plan(cells, allowances=_allowances({"still": 10.0, "moves": 10.0}))
-    seeds = [101.5, 100.5]
+    seeds = _seeds(101.0, 0.5)
     rounded = [101.0, 101.0, 101.0, np.nextafter(101.0, 200)]
     values = _values(
         still=(101.0, seeds, rounded),
@@ -705,8 +724,8 @@ def test_repeats_that_only_round_leave_a_cell_without_spread():
 @pytest.mark.parametrize("source", ["seeds", "design"])
 def test_repeats_that_all_round_to_the_run_are_refused(source, measure):
     draws = {
-        "seeds": [104.0, 103.0],
-        "design": [104.0, 100.0, 103.0, 101.0],
+        "seeds": _seeds(102.0),
+        "design": DESIGN,
     }
     equal = len(draws[source]) - 1
     draws[source] = [np.nextafter(102.0, 0)] + [102.0] * equal
@@ -740,10 +759,10 @@ def test_a_billionth_of_run_or_reference_is_rounding(
 ):
     cells = [_cell("a", reference=reference), _cell("moves")]
     plan = _plan(cells, allowances=_allowances({"a": 1e4, "moves": 10.0}))
-    seeds = [run + 2.0, run - 1.0]
+    seeds = _seeds(run)
     values = _values(
         a=(run, seeds, [run, run + step, run, run]),
-        moves=(102.0, [104.0, 103.0], [104.0, 100.0, 103.0, 101.0]),
+        moves=DRAWS,
     )
     line = _line(score_gate(plan, pd.DataFrame(cells), values), "a")
     assert bool(line["design_variance"] > 0) is moved
@@ -753,9 +772,9 @@ def test_a_billionth_of_run_or_reference_is_rounding(
 def test_a_reported_cell_that_moves_does_not_help_the_gated_ones():
     cells = [_cell("a"), _cell("b", eligible=False, reason="too_few")]
     plan = _plan(cells, allowances=_allowances({"a": 10.0}))
-    moving = (102.0, [104.0, 103.0], [104.0, 100.0, 103.0, 101.0])
+    moving = DRAWS
     for still in (
-        (102.0, [102.0] * 2, moving[2]),
+        (102.0, [102.0] * 19, moving[2]),
         (102.0, moving[1], [102.0] * 4),
     ):
         with pytest.raises(RepeatsIdentical):
@@ -763,12 +782,12 @@ def test_a_reported_cell_that_moves_does_not_help_the_gated_ones():
 
 
 def test_some_cells_may_stay_still_beside_one_that_moves():
-    moving = (102.0, [104.0, 103.0], [104.0, 100.0, 103.0, 101.0])
+    moving = DRAWS
     draws = {
         "moves": moving,
-        "same seeds": (102.0, [102.0] * 2, moving[2]),
+        "same seeds": (102.0, [102.0] * 19, moving[2]),
         "same design": (102.0, moving[1], [102.0] * 4),
-        "empty": (0.0, [0.0] * 2, [0.0] * 4),
+        "empty": (0.0, [0.0] * 19, [0.0] * 4),
     }
     cells = [_cell(name, measure="log_ratio") for name in draws]
     plan = _plan(cells, allowances=_allowances(dict.fromkeys(draws, 0.3)))
@@ -910,7 +929,7 @@ def test_a_gated_cell_needs_a_reference(changes):
 def test_a_gated_survey_cell_needs_its_reference_variance(variance):
     plan = _survey_plan()
     cells = pd.DataFrame([_survey("a", reference_variance=variance)])
-    draws = (202.0, [204.0, 203.0], [204.0, 200.0, 203.0, 201.0])
+    draws = (202.0, _seeds(202.0), [204.0, 200.0, 203.0, 201.0])
     with pytest.raises(InvalidGateTable, match="a"):
         score_gate(plan, cells, _values(a=draws))
 
@@ -929,8 +948,8 @@ def test_numbers_of_a_reported_cell_never_stop_the_score():
         _survey("bare", reference_variance=None, **aside),
     ]
     plan = _plan(cells, allowances=_allowances({"a": 10.0}))
-    draws = (102.0, [104.0, 103.0], [104.0, 100.0, 103.0, 101.0])
-    odd = (-102.0, [math.inf, 103.0], [None, 100.0, 103.0, 101.0])
+    draws = DRAWS
+    odd = (-102.0, [math.inf] + [103.0] * 18, [None, 100.0, 103.0, 101.0])
     values = _values(a=draws, minus=odd, bare=draws)
     score = score_gate(plan, pd.DataFrame(cells), values)
     minus, bare = _line(score, "minus"), _line(score, "bare")
@@ -943,7 +962,7 @@ def test_numbers_of_a_reported_cell_never_stop_the_score():
 
 def test_values_hold_known_cells_and_sources_once():
     plan, cells = _plan_a(), pd.DataFrame([_cell("a")])
-    values = _values(a=(102.0, [104.0, 103.0], [104.0, 100, 103, 101]))
+    values = _values(a=DRAWS)
     score_gate(plan, cells, values)
     more = {"cell": "a", "source": "seed", "repeat": 0, "value": 1.0}
     for change in (
@@ -975,6 +994,7 @@ def test_every_refusal_has_its_own_code():
         PlanChanged: "PLAN_CHANGED",
         RepeatMissing: "REPEAT_MISSING",
         RepeatsIdentical: "REPEATS_IDENTICAL",
+        TooFewRepeats: "TOO_FEW_REPEATS",
         InvalidGateTable: "INVALID_GATE_TABLE",
     }
     for refusal, code in codes.items():
@@ -997,7 +1017,7 @@ def test_a_plan_reads_no_reference_and_cannot_be_moved():
     assert plan.table["tolerance"].tolist() == [10.0]
     assert plan.allowances["amount"].sum() == 10.0
     with pytest.raises(FrozenInstanceError):
-        plan.critical = 1.0
+        plan.degrees = 1.0
 
 
 # Properties.
@@ -1014,7 +1034,6 @@ def test_bounds_miss_as_rarely_as_they_say():
         degrees=80,
         minimum_seeds=20,
     )
-    single = t.ppf(0.975, 80) / plan.critical
     missed = missed_by_one = 0
     for _ in range(200):
         truth = rng.uniform(-20, 20, 10)
@@ -1029,6 +1048,13 @@ def test_bounds_miss_as_rarely_as_they_say():
         )
         table = score_gate(plan, pd.DataFrame(cells), values).table
         half = table["upper"] - table["distance"]
+        # Both variances are positive, so these are 20 to 100 degrees.
+        degrees = 1 / (
+            (table["design_variance"] / half**2 * table["critical"] ** 2) ** 2
+            / 80
+            + (table["simulation_error"] / half * table["critical"]) ** 4 / 20
+        )
+        single = t.ppf(0.975, degrees) / table["critical"]
         gap = (table["distance"] - truth).abs()
         missed += (gap > half).any()
         missed_by_one += (gap > half * single).any()
@@ -1036,7 +1062,18 @@ def test_bounds_miss_as_rarely_as_they_say():
     assert missed_by_one > 40
 
 
-def _expected_line(row: dict, tolerance, critical, factor, draws) -> tuple:
+def _expected_critical(design, chance, cells, degrees, repeats) -> float:
+    """Work Welch and Satterthwaite's degrees out as they're written."""
+    below = chance**2 / repeats
+    if not math.isinf(degrees):
+        below += design**2 / degrees
+    combined = (design + chance) ** 2 / below if below else math.inf
+    return float(t.ppf(1 - 0.05 / (2 * cells), combined))
+
+
+def _expected_line(
+    row: dict, tolerance, cells, degrees, factor, draws
+) -> tuple:
     """Work one gated cell out from its own draws, without arrays."""
     run, seeds, design = draws
     log = row["measure"] == "log_ratio"
@@ -1054,6 +1091,7 @@ def _expected_line(row: dict, tolerance, critical, factor, draws) -> tuple:
     )
     noise = row["reference_variance"] or 0.0
     noise = noise / row["reference"] ** 2 if log else noise
+    critical = _expected_critical(spread, error**2, cells, degrees, len(seeds))
     half = critical * math.sqrt(error**2 + spread + noise)
     lower, upper = mean - half, mean + half
     if error >= tolerance / 10:
@@ -1064,7 +1102,7 @@ def _expected_line(row: dict, tolerance, critical, factor, draws) -> tuple:
         verdict = ("outside", None)
     else:
         verdict = ("too_imprecise", "bound_crosses_tolerance")
-    return (mean, error, spread, lower, upper), verdict
+    return (mean, error, spread, critical, lower, upper), verdict
 
 
 def test_every_cell_keeps_its_line_in_any_order():
@@ -1090,11 +1128,11 @@ def test_every_cell_keeps_its_line_in_any_order():
             if i and not rng.integers(4):
                 row |= {"eligible": False, "reason": "too_few"}
             centre = reference * math.exp(rng.normal(scale=0.15))
-            steps = np.exp(rng.normal(scale=0.02, size=13))
+            steps = np.exp(rng.normal(scale=0.02, size=24))
             draws[row["cell"]] = (
                 float(centre),
-                [float(x) for x in centre * steps[:8] ** 0.7],
-                [float(x) for x in centre * steps[8:]],
+                [float(x) for x in centre * steps[:19] ** 0.7],
+                [float(x) for x in centre * steps[19:]],
             )
             cells.append(row)
         design = ReplicateDesign(5, 0.2, INVENTED)
@@ -1137,12 +1175,18 @@ def test_every_cell_keeps_its_line_in_any_order():
                 assert line["verdict"] == "report_only"
                 continue
             numbers, verdict = _expected_line(
-                row, line["tolerance"], plan.critical, 0.2, draws[row["cell"]]
+                row,
+                line["tolerance"],
+                int(lines["gated"].sum()),
+                9.0,
+                0.2,
+                draws[row["cell"]],
             )
             columns = [
                 "distance",
                 "simulation_error",
                 "design_variance",
+                "critical",
                 "lower",
                 "upper",
             ]
@@ -1276,29 +1320,28 @@ def test_pass_rates_match_the_normal_curve():
 def test_pass_rates_estimate_the_design_variance_again():
     # With the planned variance of 16 as its estimate, no result is inside:
     # t's 2.571 times 4 is above the tolerance of 10.
-    plan = _plan_a(degrees=5)
+    plan, critical = _plan_a(degrees=5), t.ppf(0.975, 5)
     rates = _rates_a(
         plan,
-        noise={"design_variance": 16.0, "seed_variance": 0.0},
+        noise={"design_variance": 16.0, "seed_variance": 1e-9},
         trials=40_000,
     )
 
     def inside(ratio: float) -> float:
-        room = 10 - plan.critical * 4 * math.sqrt(ratio)
+        room = 10 - critical * 4 * math.sqrt(ratio)
         return (2 * norm.cdf(room / 4) - 1) * 5 * chi2.pdf(5 * ratio, 5)
 
-    exact = quad(inside, 0, (10 / 4 / plan.critical) ** 2)[0]
+    exact = quad(inside, 0, (10 / 4 / critical) ** 2)[0]
     assert exact > 0.2
     assert _share(rates, "true", "inside") == pytest.approx(exact, abs=0.015)
 
 
-@pytest.mark.parametrize("seeds", [1, 24])
+@pytest.mark.parametrize("seeds", [19, 24])
 def test_pass_rates_estimate_the_seed_variance_again(seeds):
     # One draw's variance of 25 over 25 draws puts the planned error, 1, at a
-    # tenth of the tolerance, so the estimate decides. One seed beside the
-    # run leaves it one degree.
+    # tenth of the tolerance, so the estimate decides.
     noise = {"design_variance": 1e-6, "seed_variance": seeds + 1.0}
-    plan = _plan_a(minimum_seeds=1)
+    plan = _plan_a()
     rates = _rates_a(plan, noise=noise, trials=40_000, seed_repeats=seeds)
     assert _share(rates, "true", "too_imprecise") == pytest.approx(
         chi2.sf(seeds, seeds), abs=0.015
@@ -1364,10 +1407,205 @@ def test_pass_rates_need_every_gated_cell_and_enough_seeds():
     with pytest.raises(InvalidGateTable, match="a"):
         _rates_a(_survey_plan())
     with pytest.raises(RepeatMissing):
-        _rates_a(seed_repeats=1)
+        _rates_a(seed_repeats=18)
     plan = _plan(
         [_cell("a"), _cell("b")],
         allowances=_allowances({"a": 10.0, "b": 10.0}),
     )
     with pytest.raises(InvalidGateTable, match="b"):
         _rates_a(plan)
+
+
+# Bounds for a run with few repeats.
+
+
+def _coverage(repeats: int, cells: int, ratio: float, *, naive=False) -> float:
+    """Count how often bounds from 20,000 runs hold in every cell at once.
+
+    The design has 80 degrees and a variance of 1. The mean of the run and its
+    seed repeats has ``ratio`` times that, from draws made one by one.
+    """
+    rng = np.random.default_rng(1225 + repeats)
+    held = 0
+    for _ in range(20):
+        size = (1000, cells)
+        chance = rng.normal(size=(repeats + 1, *size))
+        chance *= math.sqrt(ratio * (repeats + 1))
+        error = rng.normal(size=size) + chance.mean(axis=0)
+        seed = chance.var(axis=0, ddof=1) / (repeats + 1)
+        design = rng.chisquare(80, size) / 80
+        degrees = (design + seed) ** 2 / (design**2 / 80 + seed**2 / repeats)
+        critical = t.ppf(1 - 0.05 / (2 * cells), 80 if naive else degrees)
+        inside = np.abs(error) <= critical * np.sqrt(design + seed)
+        held += int(inside.all(axis=1).sum())
+    return held / 200
+
+
+def _coverage_table() -> dict[tuple[int, int, float], float]:
+    """Read the table of coverage from the module's text."""
+    ratios = [
+        (cells, ratio) for cells in (1, 20) for ratio in (0.1, 1, 10, 100)
+    ]
+    table = {}
+    for line in gate_scoring.__doc__.splitlines():
+        numbers = line.split()
+        if len(numbers) == 9 and numbers[0].isdigit():
+            for key, share in zip(ratios, numbers[1:], strict=True):
+                table[int(numbers[0]), *key] = float(share)
+    return table
+
+
+@pytest.mark.parametrize(
+    ("repeats", "cells", "ratio"), [(1, 1, 100), (9, 20, 10), (19, 20, 10)]
+)
+def test_the_table_of_coverage_can_be_repeated(repeats, cells, ratio):
+    table = _coverage_table()
+    assert len(table) == 40
+    measured = _coverage(repeats, cells, ratio)
+    assert measured == pytest.approx(table[repeats, cells, ratio], abs=1.0)
+
+
+def test_the_designs_degrees_alone_would_miss_too_often():
+    assert _coverage(1, 1, 100, naive=True) == pytest.approx(72, abs=1.0)
+
+
+def test_the_fewest_repeats_come_from_the_table():
+    table = _coverage_table()
+    worst = {}
+    for (repeats, _, _), share in table.items():
+        worst[repeats] = min(share, worst.get(repeats, 100.0))
+    assert sorted(worst) == [1, 2, 4, 9, 19]
+    enough = min(repeats for repeats in worst if worst[repeats] >= 94)
+    assert enough == gate_scoring.FEWEST_SEED_REPEATS
+
+
+@pytest.mark.parametrize("count", [1, 2, 4, 9, 18])
+def test_a_plan_refuses_too_few_repeats(count):
+    with pytest.raises(TooFewRepeats, match=str(count)):
+        _plan_a(minimum_seeds=count)
+    assert _plan_a(minimum_seeds=19).minimum_seeds == 19
+
+
+def test_bounds_widen_where_the_seeds_bring_the_uncertainty():
+    # Design and seeds bring 1/19 each: (2/19)^2 / ((1/19)^2 / 19) is 76
+    # degrees with a known design variance, and 38 where it has 19 too.
+    cells = [_cell("a")]
+    root = math.sqrt(0.5 / 19)
+    design = [102 + root, 102 - root] * 2
+    values = _values(a=(102.0, _seeds(102.0), design))
+    for degrees, combined in ((math.inf, 76), (19, 38)):
+        plan = _plan(
+            cells, allowances=_allowances({"a": 10.0}), degrees=degrees
+        )
+        line = _line(score_gate(plan, pd.DataFrame(cells), values), "a")
+        critical = t.ppf(0.975, combined)
+        assert line["critical"] == pytest.approx(critical, rel=1e-9)
+        assert line["upper"] == pytest.approx(
+            3 + critical * math.sqrt(2 / 19), rel=1e-9
+        )
+
+
+def test_pass_rates_widen_their_bounds_as_the_score_does():
+    # The seeds bring nearly everything: 19 degrees, though the design has
+    # more. The simulation error of 0.9 is below a tenth of 10 in most draws.
+    noise = {"design_variance": 1e-6, "seed_variance": 20 * 0.81}
+    error = 9.2
+    profiles = [
+        {"profile": "true", "cell": "a", "distance": 0.0},
+        {"profile": "near", "cell": "a", "distance": error},
+    ]
+    rates = _rates_a(
+        _plan_a(degrees=80), noise, profiles, trials=40_000, seed_repeats=19
+    )
+
+    def inside(critical: float) -> float:
+        def at(ratio: float) -> float:
+            room = 10 - critical * 0.9 * math.sqrt(ratio)
+            return (
+                (
+                    norm.cdf((room - error) / 0.9)
+                    - norm.cdf((-room - error) / 0.9)
+                )
+                * 19
+                * chi2.pdf(19 * ratio, 19)
+            )
+
+        return quad(at, 0, (1 / 0.9) ** 2)[0]
+
+    exact, narrow = inside(t.ppf(0.975, 19)), inside(t.ppf(0.975, 80))
+    assert narrow - exact > 0.01
+    assert _share(rates, "near", "inside") == pytest.approx(exact, abs=0.005)
+
+
+@pytest.mark.parametrize(
+    ("column", "source"),
+    [("seed_variance", "seed"), ("design_variance", "design")],
+)
+def test_a_gate_that_never_scores_has_no_power(column, source):
+    names = ["a", "b"]
+    plan = _plan(
+        [_cell(name) for name in names],
+        allowances=_allowances(dict.fromkeys(names, 10.0)),
+    )
+    noise = pd.DataFrame({"cell": names}).assign(
+        reference_variance=None, design_variance=1.0, seed_variance=1.0
+    )
+    profiles = pd.DataFrame({"cell": names}).assign(
+        profile="true", distance=0.0
+    )
+    arguments = {"seed_repeats": 19, "trials": 10, "seed": 1}
+    noise[column] = [0.0, 1.0]
+    assert len(pass_rates(plan, noise, profiles, **arguments)) == 3
+    noise[column] = 0.0
+    with pytest.raises(RepeatsIdentical, match=source):
+        pass_rates(plan, noise, profiles, **arguments)
+
+
+@pytest.mark.parametrize("measure", ["difference", "log_ratio"])
+def test_movements_that_round_are_zero_in_the_variances(measure):
+    """A billionth of 1e9 is 1, so moves of 0.9 are rounding there."""
+    cells = [
+        _cell("large", reference=1e9, measure=measure),
+        _cell("small", reference=100.0, measure=measure),
+    ]
+    plan = _plan(cells, allowances=_allowances({"large": 0.3, "small": 0.3}))
+    small = (100.0, _seeds(100.0, 0.02), [100.02, 99.98, 100.02, 99.98])
+    seeds, design = _seeds(1e9, 0.9), [1e9 + 0.9, 1e9 - 0.9, 1e9, 1e9 + 3]
+
+    def scored(seeds, design) -> pd.Series:
+        values = _values(large=(1e9, seeds, design), small=small)
+        return _line(score_gate(plan, pd.DataFrame(cells), values), "large")
+
+    line = scored(seeds, design)
+    unit = 1.0 if measure == "difference" else 1e-9
+    assert line["distance"] == 0.0
+    assert line["simulation_error"] == 0.0
+    # Only the last repeat moved: 0.5 times 3 squared.
+    assert line["design_variance"] == pytest.approx(4.5 * unit**2, rel=1e-6)
+    line = scored(seeds, design[:3] + [1e9])
+    assert line["design_variance"] == 0.0
+    assert line["reason"] == "no_design_spread"
+
+
+def test_a_zero_stays_a_zero_where_it_counts_as_rounding():
+    """The run is a trillionth of the reference, and one repeat is 0."""
+    cells = [_cell("a", measure="log_ratio"), _cell("b")]
+    plan = _plan(cells, allowances=_allowances({"a": 0.3, "b": 10.0}))
+    draws = (1e-10, [1e-10] * 19, [1e-10, 0.0, 1e-10, 1e-10])
+    values = _values(a=draws, b=DRAWS)
+    line = _line(score_gate(plan, pd.DataFrame(cells), values), "a")
+    assert line["reason"] == "no_log_ratio"
+
+
+@pytest.mark.parametrize("measure", ["difference", "log_ratio"])
+@pytest.mark.parametrize("source", ["run", "seeds", "design"])
+def test_an_infinite_value_is_refused_before_a_log_of_zero(source, measure):
+    draws = {"run": 0.0, "seeds": _seeds(0.0), "design": [2.0, 1.0, 0.0, 3.0]}
+    cells = [_cell("a", measure=measure)]
+    plan = _plan(cells, allowances=_allowances({"a": 10.0}))
+    if source == "run":
+        draws["run"] = math.inf
+    else:
+        draws[source] = [math.inf] + draws[source][1:]
+    with pytest.raises(InvalidGateTable, match="a is gated and .*infinite"):
+        score_gate(plan, pd.DataFrame(cells), _values(a=tuple(draws.values())))
