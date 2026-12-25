@@ -959,6 +959,7 @@ def _behind(row, birth_date: date, law: SSAParameters) -> _Behind:
         return JoinedRunError("BAD_RECORD", f"a record of the file {what}")
 
     born, onset, through = cohort_year(birth_date), None, _LAST_YEAR
+    first = 0
     if row.kind not in ("retirement", "disability"):
         raise bad(f"is of the kind {row.kind}")
     if not pd.isna(row.first_disability_month):
@@ -967,6 +968,8 @@ def _behind(row, birth_date: date, law: SSAParameters) -> _Behind:
         through = onset - 1
     elif row.kind == "disability":
         raise bad("pays a disability without its first month")
+    if max(row.first_month, first) // 12 > _LAST_YEAR + 1:
+        raise bad("starts after 2024")
     if row.eligibility_dimes < 0 or (not pd.isna(row.aime) and row.aime < 0):
         raise bad("has an amount below 0")
     try:

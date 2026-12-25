@@ -932,6 +932,19 @@ def test_a_wrong_record(code, change):
     refused(code, fit, level((35, 30_000)), **change)
 
 
+@pytest.mark.parametrize("pay_of_2024", [0.0, 21_000.0])
+def test_a_record_of_the_file_that_starts_later(pay_of_2024):
+    more = DISABLED_RECORD | {
+        "first_month": month_index(2025, 8),
+        "first_disability_month": month_index(2025, 8),
+    }
+    pay = dict.fromkeys(range(2001, 2024), 21_000) | {2024: pay_of_2024}
+    ask = {"people": DISABLED, "year": 2025, **more}
+    refused("BAD_RECORD", fit, pay, 12_518, **ask)
+    later = {"first_month": month_index(2025, 1)}
+    refused("BAD_RECORD", fit, level((35, 30_000)), 21_800, **later)
+
+
 def test_somebody_else_in_the_records():
     pay = pay_of(*whole_past(1, 1962, {}))
     records = table("records", [record(2, 2024, 21_800)])
