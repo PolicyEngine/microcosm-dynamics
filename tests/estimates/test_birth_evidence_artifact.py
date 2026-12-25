@@ -309,6 +309,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/data/psid_work_hours.py"),
         Path("src/populace_dynamics/data/psid_work_hours_registry.py"),
         Path("src/populace_dynamics/data/psid_worker_status.py"),
+        Path("src/populace_dynamics/data/psid_completed_schooling.py"),
         Path("src/populace_dynamics/data/psid_worker_status_registry.py"),
         # The income-and-resources aggregate-table readers (D4) are opt-in
         # source readers; nothing in the historical projection imports them.
