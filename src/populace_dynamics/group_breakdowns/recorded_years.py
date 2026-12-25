@@ -16,6 +16,15 @@ shared average of whoever is married to them. Without a marriage record
 the shared average is open: a wife's record may name a husband for whom
 there is none. Each open average has its reason, and
 :func:`fifths_on_record` ranks the others and counts the open ones.
+
+People whose years are all on record without pay stay out of the fifths
+too, and have a line of their own, ``never_paid``. With a single open year
+somebody isn't among them.
+
+A married year that isn't in the spouse's career follows a word that the
+caller names, :class:`SpouseOutsideCareer`. It is about years before the
+first year of that career and from the claim on. A year that is unknown
+after the first one and before a claim leaves the average open under both.
 """
 
 from __future__ import annotations
@@ -23,6 +32,7 @@ from __future__ import annotations
 import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
+from enum import Enum
 
 import numpy as np
 import pandas as pd
@@ -47,6 +57,7 @@ __all__ = [
     "MEASURES",
     "Fifths",
     "RecordedYearsError",
+    "SpouseOutsideCareer",
     "averages_on_record",
     "fifths_on_record",
 ]
@@ -54,6 +65,12 @@ __all__ = [
 #: The averages of :func:`averages_on_record`; ``*_reason`` is beside each.
 MEASURES = ("own", "shared", "aime")
 _SHARES = ("share_known", "share_filled", "share_projected")
+#: Reasons for people whom ``career_coverage`` calls ``known_no_pay``. Its
+#: rule asks for enough known years, and these two ask for all of them.
+_NEVER_PAID = "never_paid"
+_NO_PAY_AND_OPEN_YEARS = "no_pay_and_open_years"
+_YEAR_MISSING = "spouse_earnings_year_unavailable"
+_ALONE = "years_own_pay_alone"
 _FIRST_AGE = 22
 _LAST_AIME_AGE = 61
 #: 42 U.S.C. 415(b)(2)(B)(ii): years after 1950 count.
@@ -68,6 +85,15 @@ class RecordedYearsError(ValueError):
         self.code = code
 
 
+class SpouseOutsideCareer(str, Enum):
+    """What a married year outside the spouse's career counts as."""
+
+    #: Nothing: the shared average stays open.
+    OPEN = "open"
+    #: The person's own pay, not halved, as in a year without that spouse.
+    OWN_PAY_ALONE = "own_pay_alone"
+
+
 @dataclass(frozen=True)
 class Fifths:
     """Fifths of one average, and who has none.
@@ -75,12 +101,17 @@ class Fifths:
     ``fifth`` follows the rows of the persons table, with
     ``lifetime_measures.NOT_COMPUTED`` for people left open.
     ``unclassified`` gives people and weight by reason, age and sex, and
-    ``rows`` if the table holds copies of respondents.
+    ``rows`` if the table holds copies of respondents. ``never_paid`` gives
+    the same by age and sex for people without pay in any year, who aren't
+    in ``unclassified``. ``own_pay_alone`` counts the ranked people, and
+    their years, whose average the word of that name touches.
     """
 
     measure: str
     fifth: pd.Series
     unclassified: pd.DataFrame
+    never_paid: pd.DataFrame
+    own_pay_alone: dict[str, int]
 
 
 def _check(
@@ -118,7 +149,18 @@ def _why_none(career: Career | NoCareer | None) -> str | None:
     if isinstance(career, Career):
         return None
     reason = NoCareerReason.NO_RECORD if career is None else career.reason
+    if reason is NoCareerReason.KNOWN_NO_PAY:
+        whole = sum(getattr(career, share) for share in _SHARES) == 1
+        return _NEVER_PAID if whole else _NO_PAY_AND_OPEN_YEARS
     return reason.value
+
+
+def _outside(spouse: Career, year: int, claim_year: int | None) -> bool:
+    """Whether a year without pay on record lies outside the career."""
+    return year not in spouse.years and (
+        year < min(spouse.years)
+        or (claim_year is not None and year >= claim_year)
+    )
 
 
 def _spouse_reason(
@@ -145,6 +187,8 @@ def averages_on_record(
     rule: CoverageRule,
     *,
     analysis_year: int,
+    spouse_outside_career: SpouseOutsideCareer | str,
+    claim_years: Mapping[int, int],
 ) -> pd.DataFrame:
     """One row for each person of ``persons``: averages, or why not.
 
@@ -152,13 +196,23 @@ def averages_on_record(
     spouses too. ``marriages`` is the marriage history and the ids of the
     people who have one; somebody who has one without a marriage in it
     never married. ``aime`` counts years to ``analysis_year``, and is
-    provisional for people under 62 then.
+    provisional for people under 62 then. ``claim_years`` gives the claim
+    year by person, as in ``careers_with_origin``; whoever isn't in it
+    hasn't claimed. It is read for ``own_pay_alone`` only.
 
     The columns: :data:`MEASURES`, each with its reason,
-    ``n_ages_covered``, the shares of the rule's years that are known,
+    ``years_own_pay_alone``, ``n_ages_covered``, the shares of the rule's years that are known,
     filled and projected, and the career's labels.
     """
     _check(careers, rule)
+    try:
+        word = SpouseOutsideCareer(spouse_outside_career)
+    except ValueError:
+        raise RecordedYearsError(
+            "SPOUSE_RULE_MISSING",
+            "spouse_outside_career is one of "
+            + ", ".join(each.value for each in SpouseOutsideCareer),
+        ) from None
     episodes, history_ids = marriages
     frame = pd.DataFrame(
         [
@@ -175,7 +229,12 @@ def averages_on_record(
         missing_spouse=lm.MissingSpousePolicy.NOT_COMPUTED,
     )
 
-    def average(shared: bool) -> pd.DataFrame:
+    def average(
+        shared: bool,
+        frame: pd.DataFrame = frame,
+        people: pd.DataFrame = people,
+        episodes: pd.DataFrame = episodes,
+    ) -> pd.DataFrame:
         return lm.report_average_indexed_earnings_22_62(
             frame,
             people,
@@ -185,6 +244,39 @@ def averages_on_record(
             marriage_history_person_ids=history_ids if shared else None,
             conventions=conventions,
         ).frame
+
+    def alone(place: int, person_id: int) -> tuple[float, int] | None:
+        """The shared average with own pay alone in years outside.
+
+        Half of the own pay and as much again is the own pay, so the
+        spouse gets the same amount in such a year, for this average only.
+        """
+        own = careers[person_id].years
+        hers = episodes[episodes["person_id"] == person_id]
+        spouses = {int(i) for i in hers["spouse_person_id"].dropna()}
+        rows = [
+            (spouse, year, amount)
+            for spouse in spouses
+            if isinstance(careers.get(spouse), Career)
+            for year, amount in own.items()
+            if _outside(careers[spouse], year, claim_years.get(spouse))
+        ]
+        if not rows:
+            return None
+        near = frame[frame["person_id"].isin(spouses | {person_id})]
+        result = average(
+            True,
+            pd.concat([near, pd.DataFrame(rows, columns=frame.columns)]),
+            people.iloc[[place]],
+            hers,
+        ).iloc[0]
+        if not pd.isna(result["reason"]):
+            return None
+        absent = "married_years_spouse_year_absent"
+        return (
+            float(result["average_indexed_earnings"]),
+            int(found["shared"][0].at[place, absent]),
+        )
 
     found = {
         "own": (average(False), "average_indexed_earnings"),
@@ -211,6 +303,16 @@ def averages_on_record(
             reason = _why_none(career)
             if reason is None and not pd.isna(measure.at[place, "reason"]):
                 reason = str(measure.at[place, "reason"])
+            value = measure.at[place, column]
+            if name == "shared":
+                row[_ALONE] = 0
+                if (
+                    reason == _YEAR_MISSING
+                    and word is SpouseOutsideCareer.OWN_PAY_ALONE
+                ):
+                    again = alone(place, person_id)
+                    if again is not None:
+                        (value, row[_ALONE]), reason = again, None
             if reason == "spouse_career_unavailable":
                 reason = _spouse_reason(person_id, careers, episodes)
             if name == "aime" and reason is None:
@@ -219,11 +321,7 @@ def averages_on_record(
                 first = max(birth + _FIRST_AGE, _FIRST_YEAR)
                 if set(range(first, last + 1)) - set(career.years):
                     reason = "years_before_62_unknown"
-            row[name] = (
-                float(measure.at[place, column])
-                if reason is None
-                else math.nan
-            )
+            row[name] = float(value) if reason is None else math.nan
             row[f"{name}_reason"] = reason
         row["n_ages_covered"] = int(
             found["own"][0].at[place, "n_ages_covered"]
@@ -235,6 +333,7 @@ def averages_on_record(
     columns = [
         "person_id",
         *(part for name in MEASURES for part in (name, f"{name}_reason")),
+        _ALONE,
         "n_ages_covered",
         *_SHARES,
         "labels",
@@ -302,10 +401,24 @@ def fifths_on_record(
                 "rows": len(group),
             }
         )
-    unclassified = pd.DataFrame(
+    open_ones = pd.DataFrame(
         rows, columns=["reason", "age", "sex", "people", "weight", "rows"]
     )
     if SOURCE_PERSON not in persons.columns:
-        unclassified = unclassified.drop(columns="rows")
+        open_ones = open_ones.drop(columns="rows")
+    never = open_ones["reason"] == _NEVER_PAID
+    years = averages[_ALONE].to_numpy()
+    touched = (years > 0) & values.notna().to_numpy() & (measure == "shared")
     fifth.index = persons.index
-    return Fifths(measure, fifth, unclassified)
+    return Fifths(
+        measure,
+        fifth,
+        unclassified=open_ones[~never].reset_index(drop=True),
+        never_paid=open_ones[never]
+        .drop(columns="reason")
+        .reset_index(drop=True),
+        own_pay_alone={
+            "people": count_codes(codes, touched),
+            "years": int(years[touched].sum()),
+        },
+    )

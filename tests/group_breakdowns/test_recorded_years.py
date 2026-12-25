@@ -87,9 +87,25 @@ def married(*couples):
     )
 
 
-def average(careers, persons, marriages, params=PARAMS, year=2015, rule=RULE):
+def average(
+    careers,
+    persons,
+    marriages,
+    params=PARAMS,
+    year=2015,
+    rule=RULE,
+    word="open",
+    claims=None,
+):
     return ry.averages_on_record(
-        careers, persons, params, marriages, rule, analysis_year=year
+        careers,
+        persons,
+        params,
+        marriages,
+        rule,
+        analysis_year=year,
+        spouse_outside_career=word,
+        claim_years=claims or {},
     ).set_index("person_id")
 
 
@@ -226,6 +242,121 @@ def test_four_fifths_of_the_years_are_just_enough(years, reason):
     out = average(careers, table({1: 1950}), (married(), [1]), FLAT)
     assert (out.at[1, "own_reason"] or "").startswith(reason or "")
     assert math.isnan(out.at[1, "own"]) is (reason is not None)
+
+
+# A spouse's years outside their career -----------------------------------------
+
+
+def _younger_wife(**hers):
+    """He is 22 in 2000, she is 20, and her career begins in 2002.
+
+    As ``careers_with_origin`` gives it, her years from 15 to 21 are unknown.
+    """
+    his = dict.fromkeys(range(2000, 2040), 30_000.0)
+    pay = dict.fromkeys(range(1995, 2002), None) | dict.fromkeys(
+        range(2002, 2042), 10_000.0
+    )
+    pay |= {int(year[1:]): amount for year, amount in hers.items()}
+    unknown = {year: UNKNOWN for year in pay if pay[year] is None}
+    careers = complete(
+        [recorded(1, 1978, his), recorded(2, 1980, pay, origins=unknown)],
+        FLAT.nawi,
+    )
+    couple = (married((1, 2, 1999), (2, 1, 1999)), [1, 2])
+    return careers, table({1: 1978, 2: 1980}), couple
+
+
+def test_a_year_before_the_spouses_career_follows_the_word():
+    case = _younger_wife()
+    out = average(*case, FLAT, 2045)
+    assert out.at[1, "shared_reason"] == "spouse_earnings_year_unavailable"
+    assert list(out["years_own_pay_alone"]) == [0, 0]
+    out = average(*case, FLAT, 2045, word="own_pay_alone")
+    # 2000 and 2001 at 30,000, and 38 years at half of 40,000.
+    assert out.at[1, "shared"] == 20_500
+    assert out.at[1, "shared_reason"] is None
+    assert out.at[1, "own"] == 30_000
+    # At 60 and 61 she is past his last year, and nobody says he claimed.
+    assert math.isnan(out.at[2, "shared"])
+    assert list(out["years_own_pay_alone"]) == [2, 0]
+    out = average(*case, FLAT, 2045, word="own_pay_alone", claims={1: 2040})
+    assert out.at[2, "shared"] == (38 * 20_000 + 2 * 10_000) / 40
+    assert list(out["own"]) == [30_000, 10_000]
+    assert list(out["years_own_pay_alone"]) == [2, 2]
+
+
+def test_an_unknown_year_after_the_first_pay_leaves_the_average_open():
+    # Pay at 19 is on record, and 20 and 21 are not.
+    case = _younger_wife(y1999=5_000.0)
+    for word in ("open", "own_pay_alone"):
+        out = average(*case, FLAT, 2045, word=word)
+        assert out.at[1, "shared_reason"] == (
+            "spouse_earnings_year_unavailable"
+        )
+        assert out.at[1, "years_own_pay_alone"] == 0
+
+
+def test_a_year_after_the_spouses_claim_follows_the_word():
+    # Born 1945, she claims at 62 in 2007; he is 57 then.
+    hers = dict.fromkeys(range(1967, 2007), 10_000.0)
+    his = dict.fromkeys(range(1972, 2012), 30_000.0)
+    careers = complete(
+        [recorded(1, 1950, his), recorded(2, 1945, hers, claim_year=2007)],
+        FLAT.nawi,
+    )
+    case = (
+        careers,
+        table({1: 1950}),
+        (married((1, 2, 1970), (2, 1, 1970)), [1, 2]),
+        FLAT,
+    )
+    claimed = average(*case, word="own_pay_alone", claims={2: 2007})
+    assert claimed.at[1, "shared"] == (35 * 20_000 + 5 * 30_000) / 40
+    assert claimed.at[1, "years_own_pay_alone"] == 5
+    # Without a claim, or with one in 2008, a year is unknown.
+    for word, claims in (
+        ("own_pay_alone", {}),
+        ("own_pay_alone", {2: 2008}),
+        ("open", {2: 2007}),
+    ):
+        out = average(*case, word=word, claims=claims)
+        assert math.isnan(out.at[1, "shared"])
+
+
+def test_the_output_counts_whom_the_word_touches():
+    careers, persons, marriages = _younger_wife()
+    out = average(
+        careers,
+        persons,
+        marriages,
+        FLAT,
+        2045,
+        word="own_pay_alone",
+        claims={1: 2040},
+    ).reset_index()
+    for measure, people, years in (("shared", 2, 4), ("own", 0, 0)):
+        result = ry.fifths_on_record(
+            out, persons, measure, year=2045, scope=WHOLE
+        )
+        assert result.own_pay_alone == {"people": people, "years": years}
+
+
+def test_the_word_has_no_default():
+    careers, persons, marriages = _younger_wife()
+    with pytest.raises(TypeError, match="spouse_outside_career"):
+        ry.averages_on_record(
+            careers,
+            persons,
+            FLAT,
+            marriages,
+            RULE,
+            analysis_year=2045,
+            claim_years={},
+        )
+    for word in (None, "", "alone"):
+        _refused(
+            "SPOUSE_RULE_MISSING", average, *_younger_wife(), FLAT, word=word
+        )
 
 
 # Refusals ---------------------------------------------------------------------
@@ -401,11 +532,46 @@ def test_unclassified_people_are_counted_as_respondents():
     ]
 
 
-def test_people_without_any_pay_are_named_apart():
+def test_people_who_never_had_pay_have_a_line_of_their_own():
+    # 35 years to cover: 35 zeros, 34 zeros and an open year, four with pay.
+    rule = cc.CoverageRule(27, 61, F(4, 5), cc.UnknownYears.OWN_MEAN, "test")
+    zeros = dict.fromkeys(range(1977, 2012), 0.0)
+    open_year = {year: 0.0 for year in zeros if year != 1990}
+    items = [recorded(1, 1950, zeros), recorded(2, 1950, open_year)]
+    items += [
+        recorded(pid, 1950, dict.fromkeys(zeros, 1_000.0 * pid))
+        for pid in range(3, 7)
+    ]
+    persons = table(dict.fromkeys(range(1, 7), 1950), weight=[2.0] * 6)
+    out = average(
+        complete(items, FLAT.nawi, rule),
+        persons,
+        (married(), range(1, 7)),
+        FLAT,
+        rule=rule,
+    ).reset_index()
+    for measure in ("own", "shared"):
+        result = ry.fifths_on_record(
+            out, persons, measure, year=2015, scope=WHOLE
+        )
+        ranked = result.fifth != lm.NOT_COMPUTED
+        assert list(ranked) == [False, False, True, True, True, True]
+        line = {"age": 65, "sex": "female", "people": 1, "weight": 2.0}
+        assert result.never_paid.to_dict("records") == [line]
+        assert result.unclassified.to_dict("records") == [
+            {"reason": "no_pay_and_open_years"} | line
+        ]
+
+
+def test_copies_of_somebody_never_paid_are_one_respondent():
     pay = dict.fromkeys(range(1972, 2012), 0.0)
-    items = [recorded(1, 1950, pay)]
-    left = fifths(items, table({1: 1950}), (married(), [1]), "own")
-    assert list(left.unclassified["reason"]) == ["known_no_pay"]
+    items = [recorded(pid, 1950, pay) for pid in (1, 2)]
+    persons = table({1: 1950, 2: 1950}, source_person_id=[1, 1])
+    result = fifths(items, persons, (married(), [1, 2]), "own")
+    assert result.unclassified.empty
+    assert result.never_paid.to_dict("records") == [
+        {"age": 65, "sex": "female", "people": 1, "weight": 2.0, "rows": 2}
+    ]
 
 
 def test_another_table_of_people_is_refused():
