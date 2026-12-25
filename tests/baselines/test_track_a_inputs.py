@@ -41,6 +41,7 @@ from populace_dynamics.baselines import (
     project_track_a,
     track_a_config_for,
 )
+from populace_dynamics.baselines.base import last_birthday_chance
 from populace_dynamics.baselines.track_a import RUNNER_LABEL_CAVEAT
 from populace_dynamics.cola_track_a.config import TrackAConfig
 from populace_dynamics.cola_track_a.mortality import Tr2008YearAwareMortality
@@ -303,7 +304,8 @@ def test_2026_inputs_come_from_the_baseline(inputs_2026):
         for year in model.years:
             for sex in ("female", "male"):
                 assert np.array_equal(
-                    model.qx_by_year[year][sex], baseline.qx(year)[sex]
+                    model.qx_by_year[year][sex],
+                    last_birthday_chance(baseline.qx(year)[sex]),
                 )
         assert inputs.claiming_pmf == baseline.claim_pmf()
         assert (
