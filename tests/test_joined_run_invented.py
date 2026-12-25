@@ -3850,6 +3850,111 @@ def test_a_divorced_parent_keeps_the_care_benefit_at_60(monkeypatch, sexes):
     assert named(book, *months) == []
 
 
+#: She turns 60 in January 2025. Her first husband died a year before and her
+#: second one in that month, each after more than ten years. The son of the
+#: first one is 13.
+CARE_AT_60 = {
+    1: ((1962, 1), "male", None, (2024, 1), None, None),
+    2: ((1959, 1), "male", None, (2025, 1), None, None),
+    3: ((1965, 1), "female", None, None, None, None),
+    4: ((2011, 6), "male", (1, 3), None, None, None),
+}
+
+
+@pytest.mark.parametrize(
+    ("father", "full", "paid", "worker", "found"),
+    [
+        # The first record is larger only because of the child.
+        (1, {1: OF_2024, 2: 1502.3}, 1162, 2, [(1, 6, 3, "2025-01")]),
+        # The son is the second one's, and that record is the one in use.
+        (2, {1: 1594.0, 2: 1472.7}, 1195, 2, []),
+    ],
+)
+def test_the_care_of_a_child_counts_on_both_records(
+    monkeypatch, father, full, paid, worker, found
+):
+    """Reason 6 and the floor of 402(q)(5)(D).
+
+    - The two records stand at 1,600.80 and 1,625.90. A benefit that starts at
+      60 keeps 71.5 percent: 1,144.50 and 1,162.50. In a month with the child
+      in care the cut can't go below 75 percent: 1,200.60 on the first one.
+      ``price`` pays the later record's 1,162.
+    - Or the later record stands at 1,593.90 and has the child: 1,195.40. The
+      other one's 1,625.80 leaves 1,162.40, so ``price`` pays the larger one.
+    """
+    people = CARE_AT_60 | {4: (*CARE_AT_60[4][:2], (father, 3), *[None] * 3)}
+    links = [
+        (1, 3, (1990, 1), (2012, 1), "divorce"),
+        (2, 3, (2013, 1), (2023, 6), "divorce"),
+    ]
+    book = small_book(monkeypatch, people, links, full=full)
+    now = month(2025, 1)
+    hers = months_of(pay(book, first=now, last=now), 3)["2025-01"]
+    assert hers == {worker: paid}
+    assert named(book, now, now) == found
+    case = case_at(book, now)
+    offered = {
+        place.worker: cover.dollars_from(
+            case,
+            case.people[3],
+            place._replace(start=pricing.Start(84, False)),
+            now,
+        )
+        for place in pricing.options_for(case, case.people[3], {1, 2}, now)
+    }
+    assert offered == ({1: 1200, 2: 1162} if found else {1: 1162, 2: 1195})
+
+
+@pytest.mark.parametrize("death", [None, (2024, 1)])
+@pytest.mark.parametrize("hers", [None, 300.0, 700.0, 1300.0])
+@pytest.mark.parametrize("claim", [744, 804])
+def test_the_amount_with_a_child_is_the_one_from_the_whole_record(
+    monkeypatch, death, hers, claim
+):
+    """``dollars_from`` leaves the child off the record, for the maximum.
+
+    Wherever the maximum doesn't cut the whole record, this gives the same
+    amount: for a divorced wife, a surviving one and a widow, with a small, a
+    larger or no benefit of her own, and with an early or a later claim.
+    """
+    people = {
+        1: ((1956, 1), "male", None, death, None, claim),
+        2: ((1960, 6), "female", None, None, None, 744),
+        3: ((2012, 1), "male", (1, 2), None, None, None),
+    }
+    links = [(1, 2, (1990, 1), (2020, 1), "divorce")]
+    full = {1: 1400.0} | ({2: hers} if hers else {})
+    book, now = small_book(monkeypatch, people, links, full=full), WHOLE[0]
+    case = case_at(book, now)
+    states = {w: case.record(w, now) for w in case.bases}
+    if death:
+        roles = Role.WIDOW, Role.SURVIVING_DIVORCED_SPOUSE
+        starts = [pricing.Start(n, False) for n in (0, 30, 80)]
+    else:
+        roles, starts = (Role.DIVORCED_SPOUSE,), [pricing.Start(0, True)]
+    child = pricing.beneficiary(
+        pricing.Place(1, Role.CHILD), case.people[3], states
+    )
+    compared = 0
+    for role in roles:
+        for start in starts:
+            place = pricing.Place(1, role, 3, start)
+            result = family_benefits(
+                states[1][0],
+                [pricing.beneficiary(place, case.people[2], states), child],
+                payment_month=pricing.year_month(now),
+                params=case.law,
+                standalone=True,
+            )
+            if result.family_maximum_binding:
+                continue
+            compared += 1
+            assert cover.dollars_from(case, case.people[2], place, now) == (
+                result.by_id()["2"].whole_dollar_auxiliary
+            )
+    assert compared >= 1
+
+
 # Amounts by hand ------------------------------------------------------------
 
 #: The SHA-256 of the file with the 57 questions.

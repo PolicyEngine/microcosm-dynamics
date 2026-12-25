@@ -66,6 +66,12 @@ NINE_MONTHS, ONE_YEAR = 9, 12
 #: Months from the divorce to a benefit on an unpaid worker's record,
 #: 402(b)(4)(A) and (c)(4)(A).
 TWO_YEARS = 24
+#: What somebody gets for the care of the worker's child instead.
+CARE_ROLE = {
+    Role.DIVORCED_SPOUSE: Role.SPOUSE_CHILD_IN_CARE,
+    Role.WIDOW: Role.MOTHER_FATHER,
+    Role.SURVIVING_DIVORCED_SPOUSE: Role.MOTHER_FATHER,
+}
 COLUMNS = ("family", "reason", "person_id", "month")
 
 
@@ -288,6 +294,22 @@ def without_late_wedding(person: Person, now: int) -> Person:
     return replace(person, marriages=kept)
 
 
+def ways_to_pay(place: Place) -> list[Place]:
+    """The benefits whose larger one this record pays, with nobody else on it.
+
+    With the worker's child in care, a widow's or widower's reduction for age
+    can't go below what a mother or father gets, 402(q)(5)(D), and a divorced
+    spouse gets what a wife or husband with the child does, 402(q)(5)(A)(ii).
+    So the child counts without being on the record, where it would bring in
+    the family maximum.
+    """
+    alone = place._replace(child=None)
+    if place.child is None or place.role not in CARE_ROLE:
+        return [alone]
+    care = Place(place.worker, CARE_ROLE[place.role])
+    return [alone, care] if place.role in WIDOWS else [care]
+
+
 def dollars_from(case: Case, person: Person, place: Place, now: int) -> float:
     """What this record alone pays the person besides the own benefit.
 
@@ -298,18 +320,20 @@ def dollars_from(case: Case, person: Person, place: Place, now: int) -> float:
         for w in (place.worker, person.id)
         if record_pays(case, case.people[w], now)
     }
-    alone = beneficiary(place._replace(child=None), person, states)
-    try:
-        found = family_benefits(
-            states[place.worker][0],
-            [alone],
-            payment_month=year_month(now),
-            params=case.law,
-            standalone=True,
-        )
-    except FamilyConfigurationUnsupported:
-        return inf
-    return found.beneficiaries[0].whole_dollar_auxiliary
+    found = []
+    for way in ways_to_pay(place):
+        try:
+            result = family_benefits(
+                states[place.worker][0],
+                [beneficiary(way, person, states)],
+                payment_month=year_month(now),
+                params=case.law,
+                standalone=True,
+            )
+        except FamilyConfigurationUnsupported:
+            return inf
+        found.append(result.beneficiaries[0].whole_dollar_auxiliary)
+    return max(found)
 
 
 def largest(
