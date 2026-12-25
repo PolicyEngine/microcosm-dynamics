@@ -328,9 +328,16 @@ def with_memory(
 ) -> pd.DataFrame:
     """The roster of 2024 with the group "pay_memory".
 
-    Whoever the law doesn't take keeps the pay of 2024.
+    Whoever the law doesn't take keeps the pay of 2024. Everybody whom it
+    takes has to be there.
     """
     _check_start(roster)
+    gone = generator.domain_person_ids.difference(roster["person_id"])
+    if gone:
+        raise JoinedRunError(
+            "OTHER_PEOPLE",
+            f"people of the law who aren't in the roster: {len(gone)}",
+        )
     others = [name for name in roster if name not in _MEMORY]
     out = generator.materialize_initial_frame(roster[others])
     inside = out["earnings_domain"].to_numpy(dtype=bool)

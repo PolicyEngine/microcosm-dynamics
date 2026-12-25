@@ -609,6 +609,14 @@ def test_a_wrong_start_is_refused():
     )
 
 
+def test_a_law_for_other_people_is_refused():
+    roster, past = people_of_2024((ADA, 1980, KNOWN), (12, 1970, KNOWN))
+    model = model_for(roster, past)
+    for others in (roster.iloc[:1], roster.assign(person_id=[7, 8])):
+        text = refused("OTHER_PEOPLE", with_memory, others, model)
+        assert "12" not in text
+
+
 def inside(year, **cells):
     """Ada inside the law, beside Ben outside it, in a roster of ``year``."""
     rosters = run([(ADA, 1980, KNOWN), (5, 2004, {2024: 8.0})], last=2026)
