@@ -6,6 +6,7 @@ Every rate, person, weight and retirement age here is INVENTED.
 from __future__ import annotations
 
 import hashlib
+import pickle
 from functools import partial
 
 import numpy as np
@@ -499,7 +500,7 @@ def test_admitted_lets_a_newcomer_into_the_named_process_only():
             )
 
 
-def test_an_immigrant_admitted_to_claiming_is_asked_for_a_claim_only():
+def test_somebody_let_into_claiming_is_still_outside_disability():
     frame = people([2], 1960, year=2026, kind=ENTRY_KIND_IMMIGRANT)
     frame["admitted_claiming"] = pd.array([True], dtype="boolean")
     assert edm.excluded_claiming_ids(frame) == set()
@@ -522,23 +523,64 @@ def test_an_immigrant_admitted_to_claiming_is_asked_for_a_claim_only():
     assert out["di_event"].tolist() == ["award"]
 
 
-def test_admitted_beside_a_true_marker_is_refused():
+def test_an_admission_that_is_missing_or_contradicted_is_refused():
+    newcomer_rows = (1, 2, 3)
+    for row in newcomer_rows:
+        for others in (True, False):
+            admitted = pd.array([others] * 4, dtype="boolean")
+            admitted[row] = pd.NA
+            frame = newcomers().assign(admitted_disability=admitted)
+            for seen in (frame, frame.drop(columns=ENTRY_KIND_COLUMN)):
+                with pytest.raises(edm.EntrantDomainError) as caught:
+                    edm.outside_process(seen, "disability")
+                assert isinstance(caught.value, ValueError)
+                assert caught.value.code == "ADMISSION_MISSING"
+                assert str(caught.value).startswith("ADMISSION_MISSING: 1 ")
     for row in range(4):
         frame = newcomers().assign(admitted_disability=False)
         frame[MARKER] = False
+        assert edm.outside_process(frame, "disability").sum() == 3
         frame.loc[row, ["admitted_disability", MARKER]] = True
-        with pytest.raises(ValueError, match="ADMITTED_AND_OUTSIDE"):
+        with pytest.raises(edm.EntrantDomainError) as caught:
             edm.outside_process(frame, "disability")
+        assert caught.value.code == "ADMISSION_CONTRADICTED"
+        assert str(caught.value).startswith("ADMISSION_CONTRADICTED: 1 ")
 
 
-@pytest.mark.parametrize("row", [1, 2, 3])
-def test_a_newcomer_without_a_word_on_admission_is_refused(row):
-    frame = newcomers()
-    admitted = pd.array([True] * 4, dtype="boolean")
-    admitted[row] = pd.NA
-    frame["admitted_disability"] = admitted
-    with pytest.raises(ValueError, match="ADMISSION_MISSING"):
-        edm.outside_process(frame, "disability")
+def test_an_admission_error_survives_a_worker_process():
+    error = edm.EntrantDomainError("ADMISSION_MISSING", "one newcomer")
+    again = pickle.loads(pickle.dumps(error))
+    assert again.code == "ADMISSION_MISSING"
+    assert str(again) == str(error) == "ADMISSION_MISSING: one newcomer"
+
+
+def test_without_the_column_nothing_changes():
+    draw = np.random.default_rng(754)
+    kinds = [
+        *(None, ENTRY_KIND_INCUMBENT, ENTRY_KIND_REALIZED_OPENER),
+        *(ENTRY_KIND_IMMIGRANT, ENTRY_KIND_BIRTH),
+    ]
+    size = 500
+    kind = [kinds[k] for k in draw.integers(0, 5, size)]
+    synthetic = draw.random(size) < 0.5
+    marked = draw.random(size) < 0.2
+    frame = pd.DataFrame(
+        {
+            ENTRY_KIND_COLUMN: pd.Series(kind, dtype=object),
+            "synthetic_entry": synthetic,
+            MARKER: marked,
+        }
+    )
+    expected = [
+        bool(m)
+        or k in (ENTRY_KIND_IMMIGRANT, ENTRY_KIND_BIRTH)
+        or (bool(s) and k is None)
+        for k, s, m in zip(kind, synthetic, marked, strict=True)
+    ]
+    assert edm.outside_process(frame, "disability").tolist() == expected
+    # Another process's column is no column of this one.
+    other = frame.assign(admitted_claiming=pd.NA)
+    assert edm.outside_process(other, "disability").tolist() == expected
 
 
 def test_a_missing_admission_means_nothing_on_other_rows():

@@ -34,6 +34,7 @@ from populace_dynamics.engine.steps import materialize_maternal_births
 __all__ = [
     "EXCLUDED_DOMAINS",
     "EntrantClaimingAdapter",
+    "EntrantDomainError",
     "EntrantExclusionReport",
     "entrant_mask",
     "materialize_births_with_provenance",
@@ -73,6 +74,21 @@ EXCLUDED_DOMAINS: Mapping[str, str] = {
         "transfer to them"
     ),
 }
+
+
+class EntrantDomainError(ValueError):
+    """What a frame says about letting somebody in is missing or contradicted.
+
+    ``code`` is ``ADMISSION_MISSING`` or ``ADMISSION_CONTRADICTED``.
+    """
+
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(code, detail)
+        self.code = code
+        self.detail = detail
+
+    def __str__(self) -> str:
+        return f"{self.code}: {self.detail}"
 
 
 def entrant_mask(
@@ -152,15 +168,17 @@ def _let_in(
     if column not in frame:
         return admitted
     if (admitted & marked).any():
-        raise ValueError(
-            f"ADMITTED_AND_OUTSIDE: {int((admitted & marked).sum())} rows "
-            f"have {column} true beside {_OUTSIDE_MARKERS[process]} true"
+        raise EntrantDomainError(
+            "ADMISSION_CONTRADICTED",
+            f"{int((admitted & marked).sum())} row(s) have {column} true "
+            f"beside {_OUTSIDE_MARKERS[process]} true",
         )
     unsaid = newcomer & frame[column].isna().to_numpy()
     if unsaid.any():
-        raise ValueError(
-            f"ADMISSION_MISSING: {int(unsaid.sum())} newcomers have no "
-            f"{column}; it must say true or false for each of them"
+        raise EntrantDomainError(
+            "ADMISSION_MISSING",
+            f"{int(unsaid.sum())} newcomer(s) have no {column}; it must say "
+            "true or false for each of them",
         )
     return admitted
 
@@ -196,10 +214,16 @@ def outside_process(frame: pd.DataFrame, process: str) -> np.ndarray:
 
     The column ``admitted_<process>``, if the frame has it, lets a row in
     where it is true, although its entry kind or a lost kind would leave it
-    out. It counts for that process only. True beside a true marker is
-    refused (``ADMITTED_AND_OUTSIDE``), and so is a missing value on a
-    newcomer's row (``ADMISSION_MISSING``); on other rows a missing value
-    means nothing. No code fills this column yet.
+    out. It counts for that process only, and on anybody else's row false or
+    missing pushes nobody out. :class:`EntrantDomainError` refuses true beside
+    a true marker (``ADMISSION_CONTRADICTED``) and a missing value on a
+    newcomer's row (``ADMISSION_MISSING``).
+
+    No code fills this column yet. For whoever does: the newborn packet sets
+    the marker to true on every child and knows no ``admitted_...``. So the
+    rule that lets people in also sets their marker to false, and it fills the
+    column for each newcomer, with false until then, before the disability
+    step.
 
     ``process`` is ``"disability"``, ``"claiming"`` or ``"earnings"``.
     Fertility and marital steps ask arrivals and newborns by rules of their
