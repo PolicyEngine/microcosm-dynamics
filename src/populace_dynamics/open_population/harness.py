@@ -24,10 +24,11 @@ an OP1 refusal that says so.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from functools import wraps
+from numbers import Integral, Real
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -434,6 +435,46 @@ def _keeping_marriages(step: Callable) -> Callable:
     return checked
 
 
+def _part(
+    record: Mapping[str, Any] | None,
+    name: object,
+    refusal: type[OpenPopulationError] = SourcesNotFrozen,
+) -> Mapping[Any, Any]:
+    """One part of a schedule's record; empty if the record hasn't got it."""
+    part = None if record is None else record.get(name)
+    if part is None:
+        return {}
+    if not isinstance(part, Mapping):
+        raise refusal(f"{name} in the schedule's record isn't a mapping")
+    return part
+
+
+def _whole_number(value: object) -> bool:
+    """A yes, 1.0 and a length of time are no numbers of a person."""
+    return isinstance(value, Integral) and not isinstance(
+        value, (bool, np.bool_, np.timedelta64)
+    )
+
+
+def _chance(value: object, year: int) -> float:
+    if value is None:
+        return np.nan
+    if not isinstance(value, Real) or isinstance(
+        value, (bool, np.bool_, np.timedelta64)
+    ):
+        raise EntryYearExitsUnstated(
+            f"a first-year exit chance of {year} isn't a number"
+        )
+    return float(value)
+
+
+def _says_something(value: object) -> bool:
+    """Whether a record's entry is more than a blank word or an empty list."""
+    if isinstance(value, str):
+        return bool(value.strip())
+    return isinstance(value, (Mapping, Sequence)) and len(value) > 0
+
+
 def _entry_year_check(
     record: Mapping[str, Any] | None, cohorts: Mapping[int, pd.DataFrame]
 ) -> Callable:
@@ -442,8 +483,25 @@ def _entry_year_check(
     Only scheduled people count. The opening roster may hold somebody with
     the same entry year, whom no control sized.
     """
-    bridge = (record or {}).get("timing_bridge") or {}
-    by_year = bridge.get("entry_year_exit_by_donor") or {}
+    by_year = _part(
+        _part(record, "timing_bridge"),
+        "entry_year_exit_by_donor",
+        EntryYearExitsUnstated,
+    )
+    named_chances = {
+        year: {donor: _chance(value, year) for donor, value in part.items()}
+        for year in by_year
+        if (part := _part(by_year, year, EntryYearExitsUnstated))
+    }
+    keys = [
+        *by_year,
+        *(donor for one in named_chances.values() for donor in one),
+    ]
+    if not all(map(_whole_number, keys)):
+        # A year or a donor written as text would match nobody, without a word.
+        raise EntryYearExitsUnstated(
+            "entry_year_exit_by_donor needs whole numbers for years and donors"
+        )
 
     def check(arrived: pd.DataFrame, applied: np.ndarray, year: int) -> None:
         if year not in cohorts:
@@ -456,14 +514,26 @@ def _entry_year_check(
         if not ours.any():
             return
         arrived, applied = arrived.loc[ours], applied[ours]
-        named = by_year.get(year)
-        if named is None or "donor_person_id" not in arrived:
+        named = named_chances.get(year)
+        # Joining the roster can turn the donors' numbers into floats, so
+        # read them in the cohort as it was scheduled.
+        cohort = cohorts[year]
+        if named is None or "donor_person_id" not in cohort:
             assumed = np.full(len(arrived), np.nan)
         else:
+            donors = dict(
+                zip(
+                    cohort["person_id"], cohort["donor_person_id"], strict=True
+                )
+            )
             assumed = np.array(
                 [
-                    np.nan if pd.isna(donor) else named.get(donor, np.nan)
-                    for donor in arrived["donor_person_id"]
+                    (
+                        named.get(donor, np.nan)
+                        if _whole_number(donor)
+                        else np.nan
+                    )
+                    for donor in map(donors.get, arrived["person_id"])
                 ],
                 dtype=np.float64,
             )
@@ -513,17 +583,19 @@ def _require_schedule_record(
     families: str | None,
 ) -> None:
     """Check what a production run or a rehearsal knows of its arrivals."""
+    if record is not None and not isinstance(record, Mapping):
+        raise SourcesNotFrozen("the schedule's record isn't a mapping")
     if kind == "gate" or not scheduled:
         return
-    record = record or {}
     if (
         kind == "production"
-        and (record.get("timing_bridge") or {}).get("production") is not True
+        and _part(record, "timing_bridge").get("production") is not True
     ):
         raise SourcesNotFrozen(
             "the schedule's record is missing or says production: False"
         )
-    if record.get("families") is None and families != "none":
+    said = _says_something((record or {}).get("families"))
+    if not said and families != "none":
         raise FamiliesUnstated(
             "the schedule's record doesn't say what became of the arrivals' "
             'families; link them, or pass families="none"'

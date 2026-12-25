@@ -683,7 +683,10 @@ def _require_net_migration(
     the outflow, so as many residents too few leave, and net migration is
     that much too high.
     """
-    if net_migration_open not in (None, "accepted_for_a_test"):
+    if net_migration_open is not None and (
+        not isinstance(net_migration_open, str)
+        or net_migration_open != "accepted_for_a_test"
+    ):
         raise NetMigrationOpen(
             'net_migration_open must be "accepted_for_a_test" or left out'
         )
@@ -738,7 +741,10 @@ def inflow_schedule_builder(
     ``AlignedExitLaw.annual_risk`` returns them. The run compares the
     first-year chances in ``entry_year_exit_by_donor`` with those it applies.
     """
-    if entry_age_as_of != ENTRY_AGE_AS_OF:
+    if (
+        not isinstance(entry_age_as_of, str)
+        or entry_age_as_of != ENTRY_AGE_AS_OF
+    ):
         raise EntryAgeDateUnstated(
             f"entry_age must hold on {ENTRY_AGE_AS_OF}; shift the ages of "
             "a survey taken later"

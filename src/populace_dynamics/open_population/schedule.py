@@ -64,6 +64,12 @@ def _reserved(reserved_real_ids: Iterable[int] | None) -> frozenset[int]:
             "if nobody was left out; after a restart that's every number "
             "that the first run ever gave out"
         )
+    # An empty text or table is no list of nobody, and bytes read as numbers.
+    if isinstance(
+        reserved_real_ids,
+        (str, bytes, bytearray, Mapping, pd.DataFrame),
+    ) or not isinstance(reserved_real_ids, Iterable):
+        raise IdOrStreamCollision("reserved_real_ids must be a list of IDs")
     return frozenset(_ids(reserved_real_ids))
 
 
@@ -72,7 +78,7 @@ def _ids(values: Iterable[object]) -> list[int]:
     result = []
     for value in values:
         if (
-            isinstance(value, (bool, np.bool_))
+            isinstance(value, (bool, np.bool_, np.timedelta64))
             or not isinstance(value, Integral)
             or not _INT64_MIN <= int(value) <= _INT64_MAX
         ):
@@ -91,9 +97,9 @@ def _frames(
         raise TypeError("scheduled entries must be a mapping")
     result = {}
     for raw_year, frame in frames.items():
-        if isinstance(raw_year, (bool, np.bool_)) or not isinstance(
-            raw_year, Integral
-        ):
+        if isinstance(
+            raw_year, (bool, np.bool_, np.timedelta64)
+        ) or not isinstance(raw_year, Integral):
             raise ValueError("scheduled entry years must be integers")
         year = int(raw_year)
         if not isinstance(frame, pd.DataFrame):

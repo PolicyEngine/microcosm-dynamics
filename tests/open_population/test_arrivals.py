@@ -23,7 +23,10 @@ from populace_dynamics.cola_track_a.adapters import (
 )
 from populace_dynamics.cola_track_a.opening import MARITAL_COLUMNS
 from populace_dynamics.engine.accounting import PopulationEventKind
-from populace_dynamics.engine.entrant_schedule import ENTRY_KIND_IMMIGRANT
+from populace_dynamics.engine.entrant_schedule import (
+    ENTRY_KIND_IMMIGRANT,
+    EntrantSchedule,
+)
 from populace_dynamics.engine.loop import (
     PeriodContext,
     PeriodModules,
@@ -60,6 +63,7 @@ from populace_dynamics.open_population.inflow_controls import (
 from populace_dynamics.open_population.relational import (
     ExitAwareMaritalStep,
     RecordedDeathMaritalStep,
+    settle_arrivals,
 )
 from populace_dynamics.open_population.schedule import (
     prepare_scheduled_entries,
@@ -1211,3 +1215,271 @@ def test_five_years_add_up_to_control_births_deaths_and_outflow():
         assert booked[PopulationEventKind.SCHEDULED_ENTRY] == 3
         assert booked[PopulationEventKind.DEATH] == 1
         assert booked[PopulationEventKind.EMIGRATION] == 1
+
+
+# ---------------------------------------------------------------------------
+# Values that look like an answer and aren't one
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "link", [True, 1.0, "1", np.timedelta64(1, "ns")], ids=repr
+)
+@pytest.mark.parametrize("marital", [no_marital_transitions, *STEPS.values()])
+def test_a_link_that_only_equals_a_number_is_refused(link, marital):
+    """A yes equals 1, and somebody in the run has that number."""
+    entry = _people([(12, 1)], 2026)
+    entry["spouse_person_id"] = pd.Series([link], dtype=object)
+    with pytest.raises(OpenPopulationError, match="INVALID_RELATIONAL_INPUT"):
+        _run(
+            _people([(1, pd.NA)]),
+            2028,
+            marital,
+            fertility=_unchanged,
+            scheduled_entries={2027: entry},
+        )
+
+
+def test_a_newcomer_married_to_themselves_stops_the_run():
+    with pytest.raises(OpenPopulationError, match="ARRIVAL_SPOUSE_UNKNOWN"):
+        _run(
+            _people([(1, pd.NA)]),
+            2028,
+            STEPS["recorded"],
+            scheduled_entries={2027: _people([(12, 12)], 2026)},
+        )
+
+
+@pytest.mark.parametrize("missing", ["column", "value"])
+def test_a_newcomers_spouse_needs_a_marital_status(missing):
+    """Without one her husband's death would widow nobody, unseen."""
+    entry = _people([(12, 1), (14, pd.NA)], 2026)
+    if missing == "column":
+        del entry["marital_status"]
+    else:
+        entry["marital_status"] = [None, "never_married"]
+    with pytest.raises(
+        OpenPopulationError, match="1 who arrive in 2027 .* no marital_status"
+    ) as refused:
+        _run(
+            _people([(1, 12)]),
+            2028,
+            STEPS["recorded"],
+            deaths={1: 2026},
+            scheduled_entries={2027: entry},
+        )
+    assert "12" not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "kind", [PopulationEventKind.DEATH, PopulationEventKind.EMIGRATION]
+)
+def test_newcomers_are_settled_whatever_the_rows_are_called(kind):
+    """Two rows with one label, and the caller's frame stays as it was."""
+    frame = _people([(4, 3), (2, 1), (3, 4)], 2027).set_axis([5, 5, 0])
+    before = frame.copy(deep=True)
+    ledger = EventLedger()
+    ledger.record(
+        pd.DataFrame({"person_id": [1], "weight": [1.0]}), year=2026, kind=kind
+    )
+    settled, log = settle_arrivals(
+        frame,
+        arrivals=[2],
+        ledger=ledger,
+        year=2027,
+        widowing=True,
+        departures=True,
+    )
+    assert_frame_equal(frame, before)
+    assert settled.index.tolist() == [5, 5, 0]
+    assert settled["person_id"].tolist() == [4, 2, 3]
+    died = kind is PopulationEventKind.DEATH
+    assert settled["marital_status"].tolist() == [
+        "married",
+        "widowed" if died else "married",
+        "married",
+    ]
+    assert settled["spouse_person_id"].isna().tolist() == [False, True, False]
+    assert [line.person_id for line in log] == [2]
+
+
+@pytest.mark.parametrize(
+    "numbers",
+    ["", " ", "12", b"ab", {}, {7: 1}, pd.DataFrame(), 5, True]
+    + [[np.timedelta64(5, "ns")], [True], [1.0], ["1"], [pd.NA]],
+    ids=repr,
+)
+def test_reserved_numbers_are_a_list_of_whole_numbers(numbers):
+    with pytest.raises(OpenPopulationError, match="ID_OR_STREAM_COLLISION"):
+        prepare_scheduled_entries(
+            _people([(1, pd.NA)]), reserved_real_ids=numbers
+        )
+
+
+def test_a_cohorts_year_is_a_whole_number():
+    with pytest.raises(ValueError, match="years must be integers"):
+        prepare_scheduled_entries(
+            _people([(1, pd.NA)]),
+            frames={np.timedelta64(2027, "ns"): _people([(2, pd.NA)], 2026)},
+            reserved_real_ids=(),
+        )
+
+
+def _changed(build, **parts):
+    """``build``'s schedule with other words in its record."""
+
+    def changed(allocator):
+        schedule = build(allocator)
+        schedule.provenance.update(parts)
+        return schedule
+
+    return changed
+
+
+@pytest.mark.parametrize(
+    "words", ["", " \t", {}, [], False, True, 0, float("nan")], ids=repr
+)
+def test_a_blank_word_about_the_families_says_nothing(words):
+    with pytest.raises(OpenPopulationError, match="FAMILIES_UNSTATED"):
+        _production(build=_changed(_cohort(FROZEN), families=words))
+
+
+def test_a_list_of_records_about_the_families_counts():
+    _production(build=_changed(_cohort(FROZEN), families=[{"linked": 0}]))
+
+
+@pytest.mark.parametrize("bridge", ["frozen", [1], True], ids=repr)
+def test_a_record_of_another_kind_is_refused_by_name(bridge):
+    build = _changed(_cohort(FROZEN), timing_bridge=bridge)
+    with pytest.raises(OpenPopulationError, match="SOURCES_NOT_FROZEN"):
+        _production(build=build, families="none")
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        {"2026": {1: 0.1, 2: 0.1}},
+        {2026: {"1": 0.1, "2": 0.1}},
+        {2026: {True: 0.1, 2: 0.1}},
+        {2026: {1: "0.1", 2: 0.1}},
+        {2026: {1: False, 2: 0.0}},
+        [2026],
+    ],
+    ids=repr,
+)
+def test_a_records_exits_that_match_nobody_are_refused(named):
+    """The run lets nobody leave, which hides what sized the cohort."""
+    build = _changed(
+        _schedule(_donors([30, 31]), 1),
+        timing_bridge={"entry_year_exit_by_donor": named},
+    )
+    with pytest.raises(OpenPopulationError, match="ENTRY_YEAR_EXITS_UNSTATED"):
+        _arrivals_run(build, None)
+
+
+def _own_schedule(entry, chance):
+    """A builder of the caller's own, for one person who came as donor 1."""
+
+    def build(allocator):
+        allocator.allocate(1)
+        return EntrantSchedule(
+            {2026: entry},
+            {},
+            {
+                "timing_bridge": {
+                    "entry_year_exit_by_donor": {2026: {1: chance}}
+                }
+            },
+        )
+
+    return build
+
+
+def test_a_donors_number_is_read_before_the_join_makes_it_a_float():
+    entry = _residents(1, 1.0, 2025).assign(
+        person_id=pd.array([21], dtype="Int64"),
+        donor_person_id=np.array([1], dtype=np.int64),
+    )
+    _arrivals_run(_own_schedule(entry, 0.2), _constant(0.2))
+    for applied in (0.0, 0.3):
+        with pytest.raises(
+            OpenPopulationError, match="ENTRY_YEAR_EXITS_DIFFER"
+        ):
+            _arrivals_run(_own_schedule(entry, 0.2), _constant(applied))
+    for lookalike in (True, 1.0):
+        entry["donor_person_id"] = pd.Series([lookalike], dtype=object)
+        with pytest.raises(
+            OpenPopulationError, match="ENTRY_YEAR_EXITS_UNSTATED"
+        ):
+            _arrivals_run(_own_schedule(entry, 0.2), _constant(0.2))
+
+
+def test_first_year_exits_are_checked_if_mortality_drops_the_entry_year():
+    build = _schedule(_donors([30, 31]), 1, share=1.0, risk=0.1)
+    modules = _modules(no_marital_transitions, fertility=_unchanged)
+    modules = replace(
+        modules,
+        mortality=lambda frame, context, rng: frame.drop(
+            columns="entry_year", errors="ignore"
+        ),
+    )
+    with pytest.raises(OpenPopulationError, match="ENTRY_YEAR_EXITS_DIFFER"):
+        run_gate(
+            _residents(),
+            modules,
+            GateRunRequest(2026),
+            schedule_builder=build,
+            emigration_hazard=_constant(0.2),
+            reserved_real_ids=(),
+        )
+
+
+@pytest.mark.parametrize(
+    "chances",
+    [
+        lambda frame: pd.Series([1.0, 0, 0], index=frame.index).iloc[::-1],
+        lambda frame: np.ma.array([1.0, 0, 0], mask=[1, 0, 0]),
+        lambda frame: ["1", "0", "0"],
+        lambda frame: np.array([1, 0, 0], dtype="m8[ns]"),
+        lambda frame: [np.nan, 0, 0],
+        lambda frame: [1.0 + 1e-12, 0, 0],
+        lambda frame: [1.0, 0],
+        lambda frame: None,
+    ],
+    ids="reordered masked text time nan above_one short nothing".split(),
+)
+def test_a_hazards_chances_belong_to_the_survivors_one_by_one(chances):
+    with pytest.raises(OpenPopulationError, match="EMIGRATION_HAZARD_INVALID"):
+        run_gate(
+            _people([(1, pd.NA), (2, pd.NA), (3, pd.NA)]),
+            _modules(no_marital_transitions, fertility=_unchanged),
+            GateRunRequest(2025),
+            emigration_hazard=lambda frame, context: chances(frame),
+            reserved_real_ids=(),
+        )
+
+
+@pytest.mark.parametrize(
+    "chances",
+    [
+        lambda frame: pd.Series([1.0, 0, 0], index=frame.index),
+        lambda frame: pd.Series([1.0, 0, 0], index=[7, 8, 9]),
+        lambda frame: [True, False, False],
+    ],
+    ids="labels own_labels yes_and_no".split(),
+)
+def test_a_hazards_chances_count_by_position(chances):
+    run = run_gate(
+        _people([(1, pd.NA), (2, pd.NA), (3, pd.NA)]),
+        _modules(no_marital_transitions, fertility=_unchanged),
+        GateRunRequest(2025),
+        emigration_hazard=lambda frame, context: chances(frame),
+        reserved_real_ids=(),
+    )
+    assert [event.person_id for event in run.events] == [1]
+
+
+@pytest.mark.parametrize(
+    "word", ["entry_age_as_of", "net_migration_open"], ids=str
+)
+def test_a_list_of_words_is_no_word(word):
+    with pytest.raises(OpenPopulationError, match="UNSTATED|MIGRATION_OPEN"):
+        _schedule(_donors([30]), 1, **{word: np.array(["a", "b"])})

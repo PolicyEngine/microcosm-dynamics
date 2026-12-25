@@ -243,7 +243,8 @@ def _married_links(frame: pd.DataFrame) -> pd.Series:
     if not {_STATUS, _LINK} <= set(frame.columns):
         return pd.Series(dtype="Int64")
     married = frame[_STATUS].eq("married").to_numpy(dtype=bool, na_value=False)
-    return frame.loc[married, _LINK].dropna()
+    # A yes or 1.0 equals the number 1, so read the links before comparing.
+    return _integers(frame.loc[married, _LINK].dropna())
 
 
 def require_known_spouses(
@@ -253,14 +254,34 @@ def require_known_spouses(
 
     A spouse of the opening roster or of any cohort is known: whoever isn't
     there when the newcomer arrives has a recorded death or departure, or is
-    still to come.  Anybody else is a fault in the schedule.
+    still to come.  Anybody else is a fault in the schedule, and so are a
+    newcomer married to themselves and a link without a marital status: a
+    later death would widow nobody, without a word.
     """
     known = set(opening_ids)
     for cohort in cohorts.values():
         known.update(cohort["person_id"])
     for year, cohort in sorted(cohorts.items()):
+        if _LINK in cohort:
+            linked = cohort[_LINK].notna().to_numpy()
+            silent = (
+                cohort[_STATUS].isna().to_numpy()
+                if _STATUS in cohort
+                else np.ones(len(cohort), dtype=bool)
+            )
+            if (linked & silent).any():
+                raise InvalidRelationalInput(
+                    f"{int((linked & silent).sum())} who arrive in {year} "
+                    "have a spouse and no marital_status"
+                )
         links = _married_links(cohort)
-        strangers = links.index[[link not in known for link in links]]
+        own = cohort.loc[links.index, "person_id"]
+        strangers = links.index[
+            [
+                link not in known or link == person
+                for link, person in zip(links, own, strict=True)
+            ]
+        ]
         if len(strangers):
             people = sorted(int(i) for i in cohort.loc[strangers, "person_id"])
             raise ArrivalSpouseUnknown(
@@ -288,11 +309,16 @@ def settle_arrivals(
     absent changes nothing.  ``widowing`` and ``departures`` say which of the
     two the run's marital step does for residents.
     """
+    if not (widowing or departures):
+        return frame, ()
+    # Work on labels that name one row each, and give the caller's back.
+    labels = frame.index
+    frame, given = frame.reset_index(drop=True), frame
     newcomers = frame.loc[frame["person_id"].isin(set(arrivals))]
     links = _married_links(newcomers)
     absent = set(links[~links.isin(frame["person_id"])])
     if not absent:
-        return frame, ()
+        return given, ()
     gone = {
         event.person_id: event
         for event in ledger.events
@@ -335,6 +361,7 @@ def settle_arrivals(
         settled = apply_spouse_abroad(
             settled, emigrant_ids=spouses, year=departure_year
         )
+    settled.index = labels
     return settled, tuple(sorted(log, key=lambda line: line.person_id))
 
 
