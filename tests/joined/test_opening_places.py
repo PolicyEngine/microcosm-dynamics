@@ -820,6 +820,41 @@ def test_refusals():
     refuse("LINK_DISAGREES", people)
 
 
+@pytest.mark.parametrize("name", ["monthly_dependents", "monthly_disability"])
+def test_a_missing_amount_in_any_column_type(name):
+    for kind, cell in (("Float64", pd.NA), ("object", None), ("object", "9")):
+        first, *others = franks().tables
+        first[name] = first[name].astype(kind)
+        first.loc[2, name] = cell
+        named = {"law": LAW, "increases": TWO, "tolerance": 1}
+        refused("AMOUNT_MISSING", opening_places, first, *others, **named)
+
+
+def test_a_child_in_care_is_under_16():
+    """The file pays November 2024, so 16 can come in December at the first."""
+    for birth, passes in (
+        (date(2008, 12, 2), True),
+        (date(2008, 12, 1), False),
+        (date(1990, 7, 2), False),
+    ):
+        people = People().add(1, 1980, role="carer", care=2, survivors=9.0)
+        people.add(2, birth.year, birth=birth)
+        if passes:
+            assert cells(people.open().file_amounts, "last_month") == [
+                (FILE_MONTH,)
+            ]
+        else:
+            refused("CARE_CHILD_TOO_OLD", people.open)
+
+
+def test_a_record_that_begins_after_the_file():
+    people = franks()
+    people.workers[0]["first_month"] = FILE_MONTH
+    assert len(people.open().places) == 2
+    people.workers[0]["first_month"] = FILE_MONTH + 1
+    refused("RECORD_NOT_BEGUN", people.open)
+
+
 def test_other_people():
     first, *others = franks().tables
     named = {"law": LAW, "increases": TWO, "tolerance": 1}

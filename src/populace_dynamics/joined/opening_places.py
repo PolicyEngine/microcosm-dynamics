@@ -24,10 +24,11 @@ for months lost to the earnings test.
 from __future__ import annotations
 
 import math
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import date
 from fractions import Fraction
+from numbers import Real
 from typing import NamedTuple
 
 import pandas as pd
@@ -355,7 +356,7 @@ class _File:
     records: Mapping[int, Mapping[str, object]]
     marriages: Sequence[object]
     #: Whose own benefit has no record.
-    own_unknown: Collection[int]
+    own_unknown: Set[int]
 
 
 def _refuse(faults: Mapping[str, Collection[object]]) -> None:
@@ -367,6 +368,11 @@ def _refuse(faults: Mapping[str, Collection[object]]) -> None:
     ]
     if found:
         raise JoinedRunError(found[0].split(":")[0], "; ".join(found))
+
+
+def _is_amount(cell: object) -> bool:
+    """Whether it's a number from 0 on; a missing one isn't."""
+    return isinstance(cell, Real) and bool(0 <= cell < math.inf)
 
 
 def _known(cell: object) -> int | None:
@@ -425,6 +431,9 @@ def _read(
     _refuse(
         {
             "RECORD_WITHOUT_A_ROW": set(records["worker_id"]) - people.keys(),
+            "RECORD_NOT_BEGUN": records.index[
+                records["first_month"] > through
+            ],
             "LINK_DISAGREES": [
                 row
                 for row in rows
@@ -450,13 +459,12 @@ def _read(
         for dollars in (row.monthly_retirement, row.monthly_disability)
     ]
     each_amount = [(row.person_id, dollars) for row, _, dollars in amounts]
-    # Written so that a missing number is a fault too.
     _refuse(
         {
             "AMOUNT_MISSING": {
                 person
                 for person, dollars in each_amount + own
-                if not 0 <= dollars < math.inf
+                if not _is_amount(dollars)
             }
         }
     )
@@ -477,6 +485,18 @@ def _read(
                 for row, *_ in amounts
                 if row.family_role == "carer"
                 and _known(row.care_child_person_id) not in people
+            }
+        }
+    )
+    _refuse(
+        {
+            # Its benefit would have ended before the file's month.
+            "CARE_CHILD_TOO_OLD": {
+                row.person_id
+                for row, *_ in amounts
+                if row.family_role == "carer"
+                and month_reached(born[row.care_child_person_id], _AT_16)
+                <= through
             }
         }
     )
@@ -815,9 +835,8 @@ def opening_places(
     for worker, family in families.items():
         ids = (worker, *(paid.person_id for paid in family))
         found = next((refused[i] for i in ids if i in refused), None)
-        if found is None:
-            if any(paid.person_id in file.own_unknown for paid in family):
-                found = "OWN_RECORD_MISSING"
+        if found is None and not file.own_unknown.isdisjoint(ids):
+            found = "OWN_RECORD_MISSING"
         if found is None:
             found = _closest(
                 worker, family, file, states, month=through, law=law
