@@ -812,9 +812,13 @@ def nearest(value):
 
 
 def single_person_tax(paid):
-    """12 percent on half of what 30000 and half of benefits top 25000 by."""
-    income = 3_000_000 + Fraction(paid, 2)
-    return nearest(Fraction(12, 100) * (income - 2_500_000) / 2)
+    """12 percent on half of what 30000 and half of benefits top 25000 by.
+
+    Never on more than half of the benefits, as 26 U.S.C. 86(a)(1) has it.
+    """
+    half = Fraction(paid, 2)
+    included = min(half, (3_000_000 + half - 2_500_000) / 2)
+    return nearest(Fraction(12, 100) * included)
 
 
 def on(function, asked=None):
@@ -988,6 +992,11 @@ def test_the_function_gets_whole_cents_rounded_down():
     case = taxed([(100, 200, 0)], opening=(50, 0), rate=Fraction(1, 100))
     account(case, paid_benefit_tax=on(lambda _: 0, asked))
     assert asked[0] == ("OASI", 8100, 150)
+    # At 1.5 percent they pay 150.75, which the nearest cent would raise.
+    asked.clear()
+    case = taxed([(100, 200, 0)], opening=(50, 0), rate=Fraction(3, 200))
+    account(case, paid_benefit_tax=on(lambda _: 0, asked))
+    assert asked[0] == ("OASI", 8100, 150)
 
 
 def test_refusals_of_the_paid_tax():
@@ -1003,6 +1012,61 @@ def test_refusals_of_the_paid_tax():
     # The function says that full payment brings more tax than scheduled.
     with pytest.raises(accounts.PaidTaxInvalidError, match="disagrees"):
         account(case, paid_benefit_tax=on(lambda _: 900_000))
+
+
+@pytest.mark.parametrize("convention", CONVENTIONS)
+def test_a_tax_at_full_payment_other_than_the_scheduled_one_is_refused(
+    convention,
+):
+    # Full payment comes up on the way: 9998, then 10000, where the function
+    # gives -100 and the schedule -101. Without the check it settles on 9999.
+    case = taxed([(10_099, 10_000, -101)])
+    rule = on(lambda paid: -(paid // 100))
+    with pytest.raises(accounts.PaidTaxInvalidError, match="disagrees"):
+        account(case, convention, rule)
+
+
+def test_a_net_tax_of_zero_needs_no_function_but_uses_one():
+    # The tax is 0 at the full 200 and 5 at 105: a caller whose taxes can
+    # cancel hands on the function.
+    case = taxed([(100, 200, 0)])
+    rule = on(lambda paid: paid // 20 - max(0, paid - 100) // 10)
+    row = indexed(account(case))["OASI", "payable", 8100]
+    assert (row.cost_paid, row.benefit_tax) == (100, 0)
+    row = indexed(account(case, paid_benefit_tax=rule))[
+        "OASI", "payable", 8100
+    ]
+    assert (row.cost_paid, row.benefit_tax) == (105, 5)
+
+
+def test_the_pool_needs_a_function_for_a_tax_of_di_alone():
+    # The pool spends 50 of DI's 100 in year 1; alone, DI pays year 2.
+    case = taxed(
+        [(0, 50, 0), (0, 0, 0)],
+        [(0, 0, 0), (0, 100, 5)],
+        opening=(0, 100),
+    )
+    with pytest.raises(accounts.PaidTaxMissingError, match="OASDI_combined"):
+        account(case)
+
+
+def test_a_tax_on_payments_can_make_the_pool_pay_less():
+    # Tax of 10 percent on DI's payments; the pool halves it, as if each
+    # fund's benefits were cut alike. Alone they pay 0 and 100, pooled 94.
+    case = taxed([(0, 100, 0)], [(90, 100, 10)])
+
+    def rule(fund, year, paid):
+        return {"OASI": 0, "DI": paid // 10, FUNDS[2]: paid // 20}[fund]
+
+    result = account(case, paid_benefit_tax=rule)
+    assert result.separate_payable[0].cost_paid == 100
+    assert indexed(result)[FUNDS[2], "payable", 8100].cost_paid == 94
+
+
+def test_the_example_tax_never_covers_more_than_half_of_the_benefits():
+    assert single_person_tax(0) == 0
+    assert single_person_tax(600_000) == 36_000
+    assert single_person_tax(2_400_000) == 102_000
 
 
 def test_refusals_of_the_scheduled_tax():

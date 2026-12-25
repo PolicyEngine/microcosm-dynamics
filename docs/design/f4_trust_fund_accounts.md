@@ -91,8 +91,8 @@ Every domain refusal derives from `AccountInputError`, a `ValueError`:
 | --- | --- |
 | `ExactValueError` | Wrong record type; non-integer year, flow, benefit tax or reserve; non-`Fraction` rate |
 | `NegativeFlowError` | Negative noninterest income or scheduled cost; income and tax on benefits together below 0, scheduled or paid |
-| `PaidTaxMissingError` | A year with tax on benefits falls short and `paid_benefit_tax` is `None`; the message names fund and year |
-| `PaidTaxInvalidError` | `paid_benefit_tax` returns something other than a built-in integer, or contradicts the tax on scheduled benefits |
+| `PaidTaxMissingError` | A year falls short, its scheduled `benefit_tax` isn't 0 and `paid_benefit_tax` is `None`; the message names fund and year. The pooled account looks at each fund's tax. A net tax of 0 within one fund doesn't stop the run, so a caller whose taxes can cancel supplies the function |
+| `PaidTaxInvalidError` | `paid_benefit_tax` returns something other than a built-in integer, or gives another tax than the scheduled one for a full payment that comes up on the way |
 | `PaidTaxUnsettledError` | No stable tax on paid benefits after 100 rounds |
 | `NegativeOpeningReservesError` | Negative opening reserves |
 | `NegativeRateError` | Negative rate |
@@ -218,7 +218,7 @@ checks a forty-year range.
 | Lower cost has the same monotonicity | `test_monotonicity_in_income_and_cost` with `cost` |
 | Zero rates make conventions agree; positive flows and rate can distinguish them | `test_zero_rate_conventions_agree`; `test_positive_rate_conventions_differ` |
 | Combined equals separate before either shortfall; combined depletion never precedes the earlier separate depletion; combined closing never exceeds separate closing | `test_combined_against_separate` under both conventions |
-| At zero rates, cumulative combined payment never falls below cumulative separate payment | `test_zero_rate_cumulative_combined_payment_bound` under both conventions |
+| At zero rates, and with income that doesn't depend on what is paid, cumulative combined payment never falls below cumulative separate payment | `test_zero_rate_cumulative_combined_payment_bound` under both conventions |
 | Mid-year shortfall solution satisfies its defining equation exactly | `test_closed_form_substitution` |
 | Only paid benefits bring tax, on each account by its own payment | `test_only_paid_benefits_bring_tax`; `test_each_account_asks_for_the_tax_on_its_own_payment`; `test_paid_tax_invariants_and_independent_solution` |
 | If the tax swaps between two values, the smaller payment holds and the difference stays in the fund | `test_a_tax_that_swaps_takes_the_smaller_payment` |
@@ -240,6 +240,11 @@ zero-rate case opens OASI at 0 and DI at 100 cents, gives neither income,
 and supplies OASI costs 50 then 0 and DI costs 0 then 100. Separate accounts
 pay 0 then 100; the combined account pays 50 then 50.
 `test_combined_need_not_pay_more_each_year` checks both conventions.
+
+Tax on paid benefits also breaks the zero-rate bound, because the pool can
+tax a payment less than the fund that owes it.
+`test_a_tax_on_payments_can_make_the_pool_pay_less` pins an INVENTED year in
+which separate accounts pay 100 cents and the combined account pays 94.
 
 No positive-rate cumulative bound applies: pooling can give up interest
 by spending reserves sooner. `test_positive_rate_has_no_cumulative_payment_bound`

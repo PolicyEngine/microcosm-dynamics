@@ -195,11 +195,17 @@ def _paid_and_tax(fund, year, amounts, taxed, tax_on, capacity):
         return paid, tax
     before = None
     for _ in range(_MOST_TAX_ROUNDS):
-        after = tax_on(fund, year, math.floor(paid))
+        asked = math.floor(paid)
+        after = tax_on(fund, year, asked)
         if type(after) is not int:
             raise PaidTaxInvalidError(
                 f"paid_benefit_tax must return a built-in int for {fund} "
                 f"in {year}"
+            )
+        if asked == cost and after != amounts[2]:
+            raise PaidTaxInvalidError(
+                f"paid_benefit_tax for {fund} in {year} disagrees with the "
+                "tax on scheduled benefits"
             )
         if other + after < 0:
             raise NegativeFlowError(
@@ -213,11 +219,6 @@ def _paid_and_tax(fund, year, amounts, taxed, tax_on, capacity):
             # and the difference stays in the fund.
             if next_paid < paid:
                 paid, after = next_paid, tax
-            if paid == cost:
-                raise PaidTaxInvalidError(
-                    f"paid_benefit_tax for {fund} in {year} disagrees with "
-                    "the tax on scheduled benefits"
-                )
             return paid, after
         before, tax, paid = tax, after, next_paid
     raise PaidTaxUnsettledError(
@@ -300,7 +301,11 @@ def account_funds(
     The scheduled path takes the tax on scheduled benefits. The payable path
     takes the same while it pays in full. In a year that falls short it asks
     ``paid_benefit_tax`` for the tax on what is paid, once per round and per
-    account, and refuses to go on without it unless there is no such tax.
+    account. Without the function it refuses such a year if the scheduled
+    tax isn't 0; the pooled account looks at each fund's tax. A
+    ``benefit_tax`` of 0 counts as no tax. Taxes that cancel within one fund
+    can add up to 0 on scheduled benefits and not on smaller ones: supply
+    the function wherever that can happen.
     """
     interest_convention = _snapshot_name(interest_convention)
     if interest_convention not in ("opening_balance", "mid_year_flows"):

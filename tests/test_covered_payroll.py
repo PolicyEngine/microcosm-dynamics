@@ -1248,6 +1248,16 @@ def test_a_year_without_any_weight_is_refused_by_name():
     )
     with pytest.raises(NoWeightError, match=str(source.year)):
         build_annual_payroll([source], {source.year: invented_parameters()})
+    # A year with weight beside it doesn't help.
+    weighted = replace(source, year=source.year - 1, weight=Fraction(1))
+    with pytest.raises(NoWeightError, match=str(source.year)):
+        build_annual_payroll(
+            [weighted, source],
+            {
+                weighted.year: invented_parameters(),
+                source.year: invented_parameters(),
+            },
+        )
 
 
 @settings(max_examples=20, deadline=None, phases=PHASES)
