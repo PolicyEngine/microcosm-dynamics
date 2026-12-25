@@ -7,12 +7,15 @@ looks at its edition and last year, not at a share.
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import importlib.util
 import json
 from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from populace_dynamics import award_share_score as score
@@ -437,6 +440,7 @@ def _pmf(**changes):
         {(sex, 2022): {62: 0.5, 70: 0.5} for sex in SEXES},
         {(sex, 2022): _pmf(**{"71": 0.1}) for sex in SEXES},
         {("male", 2022): _pmf()},
+        {("female", 2022): _pmf()},
         {},
         {("male", 2022): _pmf(), ("female", 2021): _pmf()},
         {(sex, 2022): _pmf(**{"62": -0.1}) for sex in SEXES},
@@ -448,6 +452,7 @@ def _pmf(**changes):
         "ages 62 and 70 only",
         "age 71",
         "no women",
+        "no men",
         "no row",
         "different last years",
         "negative",
@@ -508,12 +513,34 @@ def test_another_file_is_refused(tmp_path):
     )
 
 
+def test_each_published_outcome_is_a_fresh_copy(tmp_path, monkeypatch):
+    """Neither another copy nor the loader's own one can change it."""
+    cached = _new(tmp_path)
+    path = tmp_path / "new.json"
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    monkeypatch.setattr(score, "_OUTCOME_SHA256", digest)
+    first, second = score.published_outcome(path), score.published_outcome(
+        path
+    )
+    before = copy.deepcopy(second)
+    assert first == second == cached
+    for changed in (first, cached):
+        changed.row("male", 2023)["raw"]["age62"] = 99.0
+        changed.row("male", 2023)["categories"].clear()
+        changed.provenance["source"] = "changed"
+        assert second == before
+        assert score.published_outcome(path) == before
+
+
 def test_hand_made_forecast_without_a_group_is_refused(tmp_path):
     shares = _shares("3/8", "1/16", "1/16", "1/8", "1/4", "3/40", "1/20")
     outcome = _new(tmp_path)
     for broken in (
         {k: v for k, v in shares.items() if k != "age67_69"},
         shares | {"age67_69": float("nan")},
+        shares | {"age67_69": np.float32("nan")},
+        shares | {"age67_69": None},
+        shares | {"age67_69": pd.NA},
     ):
         forecast = score.ClaimForecast(
             score.LAST_ROW, 2022, {("male", 2023): broken}
@@ -536,12 +563,59 @@ def _score_hand_made(folder, shares, *, sex="male", year=2023):
     return score.score_forecast(forecast, _new(folder), years=(2023, 2024))
 
 
-def test_forecast_in_percent_is_refused_with_its_sum(tmp_path):
+@pytest.mark.parametrize("sex", SEXES)
+@pytest.mark.parametrize(
+    ("low", "high"),
+    [
+        (Fraction(-1, 10**12), Fraction(1, 20)),
+        (Fraction(-1, 2), Fraction(1, 2)),
+        (Fraction(-1, 2), Fraction(11, 10)),
+        (float("-inf"), float("inf")),
+        (0.0, float("inf")),
+        (0.0, "a tenth"),
+        (0.0, True),
+    ],
+)
+def test_a_share_outside_0_to_1_is_refused(tmp_path, sex, low, high):
+    """Such shares can still add up to 1, so the sum doesn't show them."""
+    shares = _shares(*RIGHT) | {"age63": low, "age70plus": high}
+    if isinstance(high, Fraction):
+        rest = 1 - sum(shares.values()) + shares["age62"]
+        shares["age62"] = rest
+        assert sum(shares.values()) == 1
+    assert (
+        _reason(_score_hand_made, tmp_path, shares, sex=sex)
+        == score.BAD_FORECAST
+    )
+
+
+def test_a_share_may_be_0_or_1(tmp_path):
+    for one in (Fraction(1), 1.0, 1, np.float64(1)):
+        shares = dict.fromkeys(score.CLAIM_GROUPS, 0) | {"age67_69": one}
+        result = _score_hand_made(tmp_path, shares)
+        assert result.counts == {score.SCORED: 4}
+
+
+def test_a_schedule_with_one_group_alone_is_scored(tmp_path):
+    """Its three ages can add up to a hair above 1 in floats."""
+    ages = {67: 0.6, 68: 0.3, 69: 0.4}
+    rng = np.random.default_rng(1)
+    while sum(value / sum(ages.values()) for value in ages.values()) <= 1:
+        ages = dict(zip(ages, rng.random(3).tolist(), strict=True))
+    pmf = dict.fromkeys(range(62, 71), 0.0) | ages
+    schedule = ClaimingSchedule({(sex, 2022): pmf for sex in SEXES})
+    forecast = score.schedule_forecast(schedule, years=(2023,))
+    result = score.score_forecast(forecast, _new(tmp_path), years=(2023,))
+    assert result.counts == {score.SCORED: 2}
+    assert result.rows[0].forecast["age67_69"] == 1
+
+
+def test_forecast_in_percent_is_refused_with_its_share(tmp_path):
     percent = {group: 100 * v for group, v in _shares(*RIGHT).items()}
     with pytest.raises(score.AwardShareScoreError) as caught:
         _score_hand_made(tmp_path, percent)
     assert caught.value.reason == score.BAD_FORECAST
-    assert "male 2023 adds up to 100.0" in str(caught.value)
+    assert "male 2023 has 37.5 for age62" in str(caught.value)
 
 
 @pytest.mark.parametrize("year", [2023, 2024])
