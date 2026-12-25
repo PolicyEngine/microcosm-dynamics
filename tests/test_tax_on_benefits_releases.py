@@ -388,6 +388,37 @@ def test_tolerance_grows_with_the_largest_liability():
     )
 
 
+@pytest.mark.parametrize(
+    "largest, allowed",
+    [
+        (Decimal(100), Decimal("0.01")),
+        # Four float32 steps are 1/64 of a dollar at 40,000 dollars.
+        (Decimal(40_000), Decimal("0.015625")),
+    ],
+)
+def test_the_tolerance_to_the_last_fraction(monkeypatch, largest, allowed):
+    beyond = allowed + Decimal("0.000001")
+    values = dict.fromkeys(c.VALUE_NAMES, Decimal(0))
+    values["current.income_tax"] = largest
+    old = c.UnitOutcome("unit", "OK", "", values)
+    for change, moved in ((allowed, {}), (beyond, {"netted.hi": beyond})):
+        new = replace(old, values=values | {"netted.hi": change})
+        assert changed(c.compare({"unit": old}, {"unit": new})) == moved
+    gap = ("income_tax_before_refundable_credits",)
+    for more, gaps in ((allowed, ()), (beyond, gap)):
+        assert c.definition_gaps(state(largest, before=largest + more)) == gaps
+    # Taxes that far apart are equal, and a total that small is zero.
+    for apart, total, status in (
+        (allowed, beyond, "INCLUSION_IGNORED"),
+        (beyond, beyond, "OK"),
+        (allowed, allowed, "OK"),
+    ):
+        states = dict.fromkeys(STATES, state(largest))
+        states["current"] = state(largest + apart)
+        run = engine(20_000, 30_000, states, total=total)
+        assert answer(monkeypatch, "base", run).status == status
+
+
 def test_either_release_can_set_the_tolerance():
     (small,) = drawn_outcomes(1).values()
     small = replace(small, values=dict.fromkeys(c.VALUE_NAMES, Decimal(3)))
