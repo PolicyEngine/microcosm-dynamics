@@ -1382,6 +1382,11 @@ def cohort_demographics(
     The step records ages from the frame for the year before its target
     year (the 2014 frame for the 2015 step).  The engine's convention is
     ``age = year - birth_year``, so each birth year is that year minus age.
+
+    That can be a year early. The recorded age is the one at the interview,
+    in the year after the frame's, so somebody interviewed before the
+    birthday was born a year later than this says. Requests take their birth
+    years from ``birth_years`` instead (see :func:`prepare_cohort_person`).
     """
     if type(history) is not ClosedCohortEarningsHistory:
         raise TypeError("ClosedCohortEarningsHistory required")
@@ -1402,7 +1407,8 @@ def cohort_demographics(
             row.sex,
             f"{frame_year} minus age {row.age} recorded for the "
             f"{frame_year} frame by the mortality step targeting "
-            f"{step.target_year}",
+            f"{step.target_year}; it can be a year early, because the age is "
+            "the one at the interview in the following year",
         )
         for row in step.rows
     }
@@ -1452,20 +1458,66 @@ def _removal_year(
     return None
 
 
+def _supplied_birth_year(
+    birth_years: Mapping[int, int], person_key: int
+) -> int | None:
+    """The caller's birth year as an integer, or nothing if it isn't one."""
+    try:
+        return _integer(birth_years.get(person_key), "a birth year")
+    except TypeError:
+        return None
+
+
+def _known_birth_year(
+    person_id: str,
+    demographic: PersonDemographics,
+    birth_years: Mapping[int, int],
+) -> int:
+    """Take the caller's birth year if the recorded age allows it."""
+    born = _supplied_birth_year(birth_years, demographic.dynamics_person_key)
+    if born is None:
+        raise BenefitBridgeRefusal(
+            person_id,
+            [
+                "BIRTH_YEAR_UNKNOWN: no birth year was supplied, and the "
+                "recorded age leaves two"
+            ],
+        )
+    earlier = demographic.birth_year
+    if born not in (earlier, earlier + 1):
+        raise BenefitBridgeRefusal(
+            person_id,
+            [
+                f"BIRTH_YEAR_CONTRADICTED: the supplied birth year {born} "
+                f"doesn't fit the recorded age, which allows {earlier} or "
+                f"{earlier + 1}"
+            ],
+        )
+    return born
+
+
 def prepare_cohort_person(
     history: ClosedCohortEarningsHistory,
     dynamics_person_key: int,
     *,
     demographics: Mapping[int, PersonDemographics],
+    birth_years: Mapping[int, int],
     entitlement_age: int,
     declaration: ProjectedAmountDeclaration | None,
     wage_index: AnnualSeries,
     contribution_base: AnnualSeries | None = None,
     pre_projection: CallerSuppliedHistory | None = None,
 ) -> PreparedRequest:
-    """Convert one retained person into a request, or refuse with reasons."""
+    """Convert one retained person into a request, or refuse with reasons.
+
+    ``birth_years`` holds known birth years by person key. The recorded age
+    leaves two, the frame's year minus the age and the year after it, so a
+    person without a known one is refused, and so is any third year.
+    """
     if type(history) is not ClosedCohortEarningsHistory:
         raise TypeError("ClosedCohortEarningsHistory required")
+    if not isinstance(birth_years, Mapping):
+        raise TypeError("birth_years must map person keys to birth years")
     key = _integer(dynamics_person_key, "dynamics person key")
     entitlement_age = _integer(entitlement_age, "entitlement age")
     person_id = f"dynamics-person-{key}"
@@ -1477,8 +1529,13 @@ def prepare_cohort_person(
     demographic = demographics.get(key)
     if demographic is None or type(demographic.birth_year) is not int:
         raise BenefitBridgeRefusal(
-            person_id, ["no birth year is available for this person"]
+            person_id,
+            [
+                "no recorded age is available to check this person's birth "
+                "year"
+            ],
         )
+    birth_year = _known_birth_year(person_id, demographic, birth_years)
     reasons: list[str] = []
     gaps: dict[str, tuple[int, ...]] = {}
     if declaration is None:
@@ -1501,10 +1558,10 @@ def prepare_cohort_person(
                 "the declaration does not permit projected amounts to be "
                 "treated as USD creditable earnings"
             )
-    entitlement = demographic.birth_year + entitlement_age
+    entitlement = birth_year + entitlement_age
     try:
         determinations = OrdinaryRetirementDeterminations.from_birth_year(
-            demographic.birth_year, entitlement
+            birth_year, entitlement
         )
     except BenefitBridgeRefusal as refusal:
         raise BenefitBridgeRefusal(
@@ -1589,7 +1646,7 @@ def prepare_cohort_person(
     )
     notes = [
         f"source identity {_source_identity(history, key)}; sex "
-        f"{demographic.sex}; birth year {demographic.derivation}",
+        f"{demographic.sex}; birth year {birth_year} supplied by the caller",
         f"projected amounts transported as USD creditable earnings under "
         f"declaration: {declaration.statement}",
         f"projected binary64 amounts encoded as "
@@ -1653,14 +1710,21 @@ def run_cohort(
     wage_index: AnnualSeries,
     binding: AxiomEngineBinding,
     contribution_base: AnnualSeries | None = None,
+    birth_years: Mapping[int, int],
     pre_projection: Mapping[int, CallerSuppliedHistory] | None = None,
     runner: Runner | None = None,
 ) -> tuple[PersonOutcome, ...]:
     """Run every original cohort member; refusals never stop the others.
 
+    ``birth_years`` holds each person's known birth year by person key; who
+    is missing there is refused (``BIRTH_YEAR_UNKNOWN``) and counted. An
+    outcome shows the supplied year, or none.
+
     A changed or absent bound file raises :class:`BindingMismatch` and stops
     the whole run.
     """
+    if not isinstance(birth_years, Mapping):
+        raise TypeError("birth_years must map person keys to birth years")
     demographics = cohort_demographics(history)
     outcomes = []
     for person in history.histories:
@@ -1669,9 +1733,7 @@ def run_cohort(
         common = {
             "dynamics_person_key": key,
             "source_identity": _source_identity(history, key),
-            "birth_year": (
-                None if demographic is None else demographic.birth_year
-            ),
+            "birth_year": _supplied_birth_year(birth_years, key),
             "sex": None if demographic is None else demographic.sex,
         }
         try:
@@ -1679,6 +1741,7 @@ def run_cohort(
                 history,
                 key,
                 demographics=demographics,
+                birth_years=birth_years,
                 entitlement_age=entitlement_age,
                 declaration=declaration,
                 wage_index=wage_index,

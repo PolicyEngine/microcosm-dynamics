@@ -7,9 +7,10 @@ not an observed pension or survey record.
 
 import hashlib
 import json
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from pathlib import Path
 
+import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -19,15 +20,24 @@ from populace_dynamics.income_resources.pension_cola import (
     FederalAnnuityCategory,
     FederalPensionPlan,
     PensionColaAssumption,
+    PensionColaError,
     assumed_pension_cola_rate,
     cola_adjusted_monthly_annuity,
     federal_pension_cola_rate,
+    last_increase_base,
 )
+
+
+def levels(growth):
+    """Two index levels with exactly this growth between them."""
+    with localcontext(prec=1200):
+        return Decimal(1), 1 + Decimal(str(growth))
+
 
 INVENTED_BASE = {
     "year": 2026,
     "plan": FederalPensionPlan.FERS,
-    "price_index_change": 0.045,
+    "price_index": levels(0.045),
     "age": 62,
     "annuity_category": FederalAnnuityCategory.ORDINARY_RETIREMENT,
 }
@@ -69,7 +79,7 @@ def test_fers_statutory_breakpoints(growth, expected):
     """8462(b)(1): compare raw growth to 3% before one-tenth rounding."""
     assert (
         federal_pension_cola_rate(
-            **{**INVENTED_BASE, "price_index_change": growth}
+            **{**INVENTED_BASE, "price_index": levels(growth)}
         )
         == expected
     )
@@ -135,7 +145,7 @@ def test_rates_bounded_by_rounded_cpi_and_proration(growth, months, plan):
     """8340(b)-(c), 8462(b)-(c): bounded rates and first-increase rule."""
     kwargs = {
         **INVENTED_BASE,
-        "price_index_change": growth,
+        "price_index": levels(growth),
         "plan": plan,
     }
     full = federal_pension_cola_rate(**kwargs)
@@ -149,14 +159,14 @@ def test_rates_bounded_by_rounded_cpi_and_proration(growth, months, plan):
 
 @settings(deadline=None)
 @given(
-    growth=st.floats(min_value=-1, max_value=0, allow_nan=False),
+    growth=st.floats(min_value=-0.999, max_value=0, allow_nan=False),
     plan=st.sampled_from(list(FederalPensionPlan)),
 )
 def test_no_positive_cpi_increase_gives_no_cola(growth, plan):
     """8340(b), 8462(b)(2): no COLA without a price-index increase."""
     assert (
         federal_pension_cola_rate(
-            **{**INVENTED_BASE, "price_index_change": growth, "plan": plan}
+            **{**INVENTED_BASE, "price_index": levels(growth), "plan": plan}
         )
         == 0
     )
@@ -171,7 +181,7 @@ def test_ordinary_fers_before_62_has_no_cola(age, growth):
     """8462(c)(3)(A): ordinary FERS age floor is exact."""
     assert (
         federal_pension_cola_rate(
-            **{**INVENTED_BASE, "age": age, "price_index_change": growth}
+            **{**INVENTED_BASE, "age": age, "price_index": levels(growth)}
         )
         == 0
     )
@@ -192,7 +202,7 @@ def test_ordinary_fers_before_62_has_no_cola(age, growth):
 )
 def test_statutory_exceptions_have_age_independent_rate(age, growth, category):
     """8462(c)(3)(B): these categories bypass the ordinary age floor."""
-    kwargs = {**INVENTED_BASE, "price_index_change": growth}
+    kwargs = {**INVENTED_BASE, "price_index": levels(growth)}
     assert federal_pension_cola_rate(
         **{**kwargs, "age": age, "annuity_category": category}
     ) == federal_pension_cola_rate(**kwargs)
@@ -268,7 +278,7 @@ def test_research_options_are_explicit_bounded_assumptions(growth):
     assert (
         assumed_pension_cola_rate(
             assumption=PensionColaAssumption.PRIVATE_FIXED_NOMINAL,
-            price_index_change=growth,
+            price_index=levels(growth),
         )
         == 0
     )
@@ -276,7 +286,7 @@ def test_research_options_are_explicit_bounded_assumptions(growth):
         assumption=(
             PensionColaAssumption.STATE_LOCAL_CPI_CAPPED_AT_THREE_PERCENT
         ),
-        price_index_change=growth,
+        price_index=levels(growth),
     )
     assert 0 <= rate <= min(growth, 0.03)
 
@@ -300,12 +310,11 @@ def test_unsupported_plan_or_annuity_category_raises(name, option):
         federal_pension_cola_rate(**{**INVENTED_BASE, name: option})
 
 
-@pytest.mark.parametrize("growth", [None, True, "0.01", float("inf")])
-def test_invalid_growth_raises(growth):
-    with pytest.raises(ValueError, match="finite number"):
-        federal_pension_cola_rate(
-            **{**INVENTED_BASE, "price_index_change": growth}
-        )
+@pytest.mark.parametrize("level", [None, True, "0.01", float("inf")])
+def test_invalid_index_level_raises(level):
+    for pair in ((100, level), (level, 100)):
+        with pytest.raises(ValueError, match="finite number"):
+            federal_pension_cola_rate(**{**INVENTED_BASE, "price_index": pair})
 
 
 @pytest.mark.parametrize("months", [-1, 13, None, True, 12.0])
@@ -395,7 +404,7 @@ def test_unsupported_monthly_adjustment_plan_raises():
 def test_unknown_research_assumption_raises():
     with pytest.raises(ValueError, match="unsupported"):
         assumed_pension_cola_rate(
-            assumption="unregistered_default", price_index_change=0.01
+            assumption="unregistered_default", price_index=levels(0.01)
         )
 
 
@@ -403,7 +412,7 @@ def test_invalid_research_growth_raises():
     with pytest.raises(ValueError, match="finite number"):
         assumed_pension_cola_rate(
             assumption=PensionColaAssumption.PRIVATE_FIXED_NOMINAL,
-            price_index_change=float("nan"),
+            price_index=(100, float("nan")),
         )
 
 
@@ -432,3 +441,129 @@ def test_captured_sources_match_manifest():
         assert hashlib.sha256(captured).hexdigest() == source["sha256"]
         assert source["retrieved_at_utc"].endswith("+00:00")
         assert source["url"].startswith("https://")
+
+
+STATE_LOCAL = PensionColaAssumption.STATE_LOCAL_CPI_CAPPED_AT_THREE_PERCENT
+
+
+def federal(plan, base, current):
+    return federal_pension_cola_rate(
+        **{**INVENTED_BASE, "plan": plan, "price_index": (base, current)}
+    )
+
+
+@pytest.mark.parametrize(
+    "base,current,csrs,fers",
+    [
+        (300, 303.6, 0.012, 0.012),
+        (300, 309.3, 0.031, 0.021),
+        (300, 309, 0.03, 0.02),
+        (300, 298, 0, 0),
+        (300, 300.1, 0, 0),
+    ],
+)
+def test_two_index_levels_give_the_increase(base, current, csrs, fers):
+    """INVENTED levels; 300 to 309.3 is over 3 percent, so FERS loses 1."""
+    assert federal(FederalPensionPlan.CSRS, base, current) == csrs
+    assert federal(FederalPensionPlan.FERS, base, current) == fers
+
+
+def test_state_plans_take_the_same_two_levels():
+    def rate(base, current):
+        return assumed_pension_cola_rate(
+            assumption=STATE_LOCAL, price_index=(base, current)
+        )
+
+    assert (rate(300, 303.6), rate(300, 330)) == (0.012, 0.03)
+    assert rate(300, 298) == 0
+
+
+@pytest.mark.parametrize("growth", [1.2, 0.012, 0, None])
+def test_growth_without_levels_is_refused(growth):
+    base = {k: v for k, v in INVENTED_BASE.items() if k != "price_index"}
+    calls = (
+        lambda **price: federal_pension_cola_rate(**base, **price),
+        lambda **price: assumed_pension_cola_rate(
+            assumption=STATE_LOCAL, **price
+        ),
+    )
+    for call in calls:
+        for price in (
+            {"price_index_change": growth},
+            {"price_index_change": growth, "price_index": (300, 303.6)},
+            {},
+        ):
+            with pytest.raises(PensionColaError) as error:
+                call(**price)
+            assert error.value.code == "GROWTH_WITHOUT_LEVELS"
+
+
+@pytest.mark.parametrize(
+    "pair", [1.2, "ab", (300,), (300, 301, 302), {300: 1, 301: 2}, None]
+)
+def test_anything_but_two_levels_is_refused(pair):
+    with pytest.raises(PensionColaError, match="two index levels"):
+        federal_pension_cola_rate(**{**INVENTED_BASE, "price_index": pair})
+
+
+@pytest.mark.parametrize("pair", [(0, 300), (300, 0), (-300, -303)])
+def test_an_index_level_is_positive(pair):
+    with pytest.raises(PensionColaError, match="positive"):
+        federal_pension_cola_rate(**{**INVENTED_BASE, "price_index": pair})
+
+
+def test_the_base_is_the_last_year_that_brought_an_increase():
+    """INVENTED third quarters: an increase, a fall, a rise that falls short."""
+    averages = {2008: 300, 2009: 296, 2010: 299, 2011: 306}
+    assert last_increase_base(averages, 2011) == 300
+    assert federal(FederalPensionPlan.CSRS, 300, averages[2011]) == 0.02
+    assert federal(FederalPensionPlan.CSRS, 299, averages[2011]) == 0.023
+    # 2011 did bring one, so the next year counts from it.
+    assert last_increase_base({**averages, 2012: 310}, 2012) == 306
+    # Growth that rounds to nothing is no increase, however often it comes.
+    assert last_increase_base({1: 300, 2: 300.1, 3: 300.14}, 4) == 300
+    assert last_increase_base({1: 300, 2: 300.1, 3: 300.15}, 4) == 300.15
+
+
+def test_the_base_needs_every_year_since_the_first():
+    with pytest.raises(PensionColaError, match="2010"):
+        last_increase_base({2008: 300, 2009: 296, 2011: 306}, 2011)
+    for year in (2008, 2007):
+        with pytest.raises(PensionColaError, match="before"):
+            last_increase_base({2008: 300}, year)
+    with pytest.raises(PensionColaError):
+        last_increase_base({}, 2011)
+
+
+@settings(deadline=None)
+@given(
+    base=st.integers(100_000, 400_000),
+    change=st.integers(-20_000, 40_000),
+    scale=st.integers(1, 1000),
+    plan=st.sampled_from(list(FederalPensionPlan)),
+)
+def test_scaling_both_levels_changes_nothing(base, change, scale, plan):
+    pair = (base, base + change)
+    scaled = tuple(level * scale for level in pair)
+    assert federal(plan, *pair) == federal(plan, *scaled)
+    assert federal(plan, *pair) == federal(plan, *(v / 1000 for v in pair))
+
+
+def test_two_hundred_drawn_pairs_agree_with_plain_decimals():
+    """Worked again in decimals from 5 U.S.C. 8340(b) and 8462(b)(1)."""
+    draw = np.random.default_rng(20261224)
+    tenth = Decimal("0.001")
+    for _ in range(200):
+        base = Decimal(int(draw.integers(200_000, 330_000))) / 1000
+        current = base + Decimal(int(draw.integers(-8_000, 25_000))) / 1000
+        raw = current / base - 1
+        rounded = max(raw, Decimal(0)).quantize(tenth, ROUND_HALF_UP)
+        if raw <= Decimal("0.02"):
+            fers = rounded
+        elif raw <= Decimal("0.03"):
+            fers = Decimal("0.02")
+        else:
+            fers = rounded - Decimal("0.01")
+        pair = (float(base), float(current))
+        assert federal(FederalPensionPlan.CSRS, *pair) == float(rounded)
+        assert federal(FederalPensionPlan.FERS, *pair) == float(fers)
