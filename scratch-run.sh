@@ -1,0 +1,7 @@
+set -u
+bad=0
+echo '=== builds-r1-06'; k=$(mktemp -d); xargs -d '\n' cp --parents -t $k < kit-builds-r1-06.txt || bad=1
+(cd $k && env PYTHONPATH=$k/src:$k PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/x POPULACE_DYNAMICS_PSID_DIR=/nonexistent/x python -c 'import populace_dynamics; print(populace_dynamics.__file__)' && env PYTHONPATH=$k/src:$k PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/x POPULACE_DYNAMICS_PSID_DIR=/nonexistent/x python -m pytest -q -p no:xdist -p no:cacheprovider -p no:warnings --capture=sys tests/harness/test_career_change_score.py tests/income_resources/test_rank_ageing.py tests/open_population/test_gate_scoring.py tests/test_award_share_score.py) || bad=1
+echo '=== builds-r1-07'; k=$(mktemp -d); xargs -d '\n' cp --parents -t $k < kit-builds-r1-07.txt || bad=1
+(cd $k && env PYTHONPATH=$k/src:$k PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/x POPULACE_DYNAMICS_PSID_DIR=/nonexistent/x python -c 'import populace_dynamics; print(populace_dynamics.__file__)' && env PYTHONPATH=$k/src:$k PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1 POPULACE_DYNAMICS_EPUF_DIR=/nonexistent/x POPULACE_DYNAMICS_PSID_DIR=/nonexistent/x python -m pytest -q -p no:xdist -p no:cacheprovider -p no:warnings --capture=sys tests/income_resources/test_starting_wealth.py tests/open_population/test_entrant_histories.py tests/open_population/test_own_children.py) || bad=1
+exit $bad
