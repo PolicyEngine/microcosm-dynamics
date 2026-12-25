@@ -44,9 +44,10 @@ def test_a_good_table_passes(table):
 
 
 def test_each_column_has_a_type_and_nothing_the_engine_reads_is_there():
-    engine = {"birth_month", "claimed", "claim_age", "nawi", "taxable_max"}
+    # ``claimed`` waits for the claiming step; no step of this run reads it.
+    engine = {"birth_month", "claim_age", "nawi", "taxable_max"}
     assert not engine & set(columns.COLUMNS)
-    assert set(columns.CODES) == {
+    assert set(columns.CODES) | {"source_person_id"} == {
         name for name, kind in columns.COLUMNS.items() if kind == "object"
     }
 
@@ -111,6 +112,7 @@ def test_a_flag_cannot_be_missing(table):
         ("the own amount", put("Jo", claim_factor=np.nan)),
         ("a full benefit", put("Jo", worker_type="two_worker_amounts")),
         ("a full benefit", put("Jo", full_benefit=None, claim_factor=None)),
+        ("a full benefit", put("Jo", cut_by_earnings_test=True)),
         ("an outcome without", put("Jo", partner_died_year=pd.NA)),
         ("an outcome without", put("Jo", survivor_outcome=None)),
         ("the partner's birth_year", put("Ada", partner_birth_year=1950)),
@@ -124,6 +126,25 @@ def test_a_flag_cannot_be_missing(table):
 def test_check_table_names_the_fault(table, rule, fault):
     with pytest.raises(ValueError, match=rule):
         columns.check_table(fault(table))
+
+
+def test_a_worker_whom_the_earnings_test_cut_has_no_full_benefit(table):
+    cut = put(
+        "Jo", cut_by_earnings_test=True, full_benefit=None, claim_factor=None
+    )
+    columns.check_table(cut(table))
+    # Carl's disability benefit wasn't cut, though a survivor's amount may
+    # have been. He keeps his full benefit when it's converted.
+    columns.check_table(put("Carl", cut_by_earnings_test=True)(table))
+    converted = put(
+        "Carl",
+        monthly_retirement=1500.0,
+        monthly_disability=0.0,
+        worker_type="retired_worker",
+        di_entitled=False,
+        di_conversion_year=2024,
+    )
+    columns.check_table(columns.copy_partners(converted(table)))
 
 
 def test_copy_partners_fills_the_linked_and_leaves_the_others(table):

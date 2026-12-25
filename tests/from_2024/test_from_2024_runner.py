@@ -15,6 +15,7 @@ from from_2024_figures import (
     recovery_rates,
     todays_law,
 )
+from test_from_2024_start_invented import benefits, reader_rows
 
 from populace_dynamics.engine.di_entitlement_rates import (
     load_di_entitlement_rates,
@@ -28,7 +29,10 @@ from populace_dynamics.from_2024.families import (
 )
 from populace_dynamics.from_2024.in_payment import pay
 from populace_dynamics.from_2024.runner import Projection, run
-from populace_dynamics.from_2024.start_invented import invented_start
+from populace_dynamics.from_2024.start_invented import (
+    first_table,
+    invented_start,
+)
 from populace_dynamics.from_2024.widowing import (
     mark_deaths,
     marriage_step,
@@ -326,6 +330,149 @@ def test_the_invented_file_with_the_published_figures():
                 ~listed
             ).tolist()
     assert "widowed" in reasons
+
+
+def from_file(*rows: dict, claim: str = "62") -> pd.DataFrame:
+    """The first table from people as the file's reader gives them."""
+    persons = reader_rows(*rows)
+    return first_table(persons, benefits(persons, claim), LAW.fra_months)[0]
+
+
+#: The increases of December 2024, 2025 and 2026.
+ANNOUNCED = InventedTables({2024: 2.5, 2025: 2.8, 2026: 3.6})
+#: Born in 1960, claimed at 62 on 2,000 and earned 40,000 in 2024: of 16,800
+#: a year 7,960 is left.
+WORKER = {"age": 64, "retirement": 7960 / 12, "pay": 40_250.0, "code": 1}
+
+
+def paid(done: Projection, person: int, kind: str) -> list[float]:
+    tables = (t.set_index("person_id") for t in done.tables.values())
+    return [table.loc[person, f"monthly_{kind}"] for table in tables]
+
+
+def test_the_earnings_tests_cut_stays_and_no_full_benefit_comes_of_it():
+    first = from_file(
+        WORKER | {"spouse": 2}, {"age": 69, "code": 1, "spouse": 1}
+    )
+    done = project(first, tables=ANNOUNCED)
+    assert paid(done, 1, "retirement") == pytest.approx(
+        [663.33, 679.92, 698.95, 724.12], abs=0.0051
+    )
+    # By law her widower has 82.5 percent of 2,050, or 1,691.25.
+    widowed = project(first, tables=ANNOUNCED, deaths={2025: [1]})
+    husband = widowed.tables[2025].set_index("person_id").loc[2]
+    assert husband["monthly_survivors"] == 0
+    assert husband["survivor_outcome"] == "no_full_benefit"
+    counts = widowed.left_out.set_index(["line", "year"])["people"]
+    assert counts["survivors, no_full_benefit", 2025] == 1
+
+
+#: 900 a month on his father's record, beside a wife with 350 of her own.
+SON = {"age": 55, "disability": 900.0, "why": (2, 6), "code": 1, "spouse": 2}
+WIFE = {"age": 64, "retirement": 350.0, "code": 1, "spouse": 1}
+
+
+def test_a_disabled_sons_wife_gets_nothing_from_his_fathers_record():
+    done = project(from_file(SON, WIFE), tables=ANNOUNCED, deaths={2025: [1]})
+    son = done.tables[2024].set_index("person_id").loc[1]
+    assert [son["worker_type"], son["family_role"]] == ["none", "adult_child"]
+    assert paid(done, 2, "survivors") == [0, 0, 0, 0]
+    assert paid(done, 2, "retirement")[1] == pytest.approx(358.75)
+    wife = done.tables[2025].set_index("person_id").loc[2]
+    assert wife["survivor_outcome"] == "partner_not_paid"
+
+
+def test_a_married_disabled_son_near_60_stops_the_run():
+    with pytest.raises(ValueError, match="a married adult child.*: 1 row"):
+        project(from_file(SON | {"age": 58}, WIFE), death_step=None)
+
+
+def test_a_claim_at_full_retirement_age_gives_the_widow_all_of_it():
+    """Born in 1957, claimed at 66 and 6 months: 2,000 x 1.025 x 0.715."""
+    first = from_file(
+        {"age": 67, "retirement": 2000.0, "code": 1, "spouse": 2},
+        {"age": 59, "code": 1, "spouse": 1},
+        claim="66_at_fra",
+    )
+    done = project(first, tables=ANNOUNCED, deaths={2025: [1]})
+    assert paid(done, 2, "survivors")[1] == pytest.approx(1465.75)
+
+
+def test_a_converted_benefit_beside_a_cut_one_passes_the_checks():
+    """The test doesn't cut a disability benefit, converted in 2025 or not."""
+    row = {"disability": 1000.0, "survivors": 100.0, "pay": 90_000.0}
+    first = from_file(
+        {"age": 66, "code": 4} | row, {"age": 67, "code": 4} | row
+    )
+    assert first["cut_by_earnings_test"].tolist() == [True, True]
+    done = project(first, tables=ANNOUNCED)
+    last = done.tables[2027]
+    assert last["worker_type"].tolist() == ["retired_worker"] * 2
+    assert last["full_benefit"].notna().all()
+
+
+@pytest.mark.parametrize(
+    ("percent", "left"),
+    [(0.028, None), (0.0999, None), (0, 2000), (2.8, 2056)],
+)
+def test_an_increase_given_as_a_fraction_stops_it(percent, left):
+    tables = InventedTables({**PERCENT, 2024: percent})
+    jo = people("Jo").assign(
+        monthly_retirement=2000.0, full_benefit=2000 / 0.9
+    )
+    if left is None:
+        with pytest.raises(ValueError, match="December 2024.*fraction"):
+            project(jo, tables=tables, death_step=None)
+        return
+    done = project(jo, tables=tables)
+    jo = row(done.tables[2025], "Jo")
+    assert jo["monthly_retirement"] == pytest.approx(left)
+
+
+def test_the_starting_stocks_counts_are_printed_and_kept(capsys):
+    first, dropped, limits = invented_start(80, 3, LAW)
+    done = project(first, links_dropped=dropped, stock_limits=limits)
+    printed = capsys.readouterr().out
+    lines = printed.split("limits, for 2024:\n")[1].strip().splitlines()
+    assert len(lines) == len(limits)
+    kept = done.left_out.set_index("line")
+    for line, (name, count) in zip(lines, limits.items(), strict=True):
+        assert line.startswith(f"- {name}: ")
+        assert kept.loc[name, "year"] == 2024
+        if count.rows is None:
+            assert line.endswith(": can't be counted")
+            assert kept.loc[name, ["people", "weight"]].isna().all()
+        else:
+            assert f": {count.rows:,} people, " in line
+            assert line.endswith(f"weight {count.weight:,.2f}")
+            assert kept.loc[name, "people"] == count.rows
+            assert kept.loc[name, "weight"] == count.weight
+    assert any(count.rows is None for count in limits.values())
+    assert any(count.rows for count in limits.values())
+    # Without them the tables are the same.
+    assert same(done, project(first))
+
+
+def test_made_up_figures_are_named(capsys):
+    chances = {(year, sex): np.zeros(120) for year, sex in EVERY_TABLE}
+    tables = YearlyTables.invented(increase=PERCENT, death_probability=chances)
+    done = project(people("Jo"), tables=tables)
+    printed = capsys.readouterr().out
+    assert "- increase, 2024, 2025, 2026: invented (invented)" in printed
+    assert "- death_rate, 2025 female" in printed
+    assert done.figures["standing"].tolist() == ["invented", "invented"]
+
+    published = YearlyTables.published(
+        SimpleNamespace(wage_base={}, pe_us_revision="none")
+    )
+    done = project(people("Jo"), tables=published)
+    assert "2026: Social Security Administration" in capsys.readouterr().out
+    standing = done.figures.set_index("series")["standing"]
+    assert "announced" in set(standing["increase"])
+    assert "invented" not in set(done.figures["standing"])
+
+    done = project(people("Jo"))
+    assert set(done.figures["source"]) == {"not given"}
 
 
 @pytest.mark.parametrize("last", [2026, 2027])

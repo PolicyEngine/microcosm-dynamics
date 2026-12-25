@@ -322,7 +322,7 @@ def _origins(tables: _Tables) -> pd.DataFrame:
         rows = tables.sources()
     else:
         rows = [
-            (series, "", "not given", "not given")
+            (series, "all years", "not given", "not given")
             for series in ("increase", "death_rate")
         ]
     return pd.DataFrame(
@@ -541,7 +541,7 @@ def run(
         *(f"- {_name(step)}" for step in steps),
         "The yearly figures, of which it reads increases and death rates:",
         *(
-            f"- {name} {when}: {source} ({standing})".replace(" :", ":")
+            f"- {name}, {when}: {source} ({standing})"
             for name, when, source, standing in origins.itertuples(index=False)
         ),
         "What the run leaves out:",

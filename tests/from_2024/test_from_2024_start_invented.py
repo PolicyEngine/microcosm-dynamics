@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
+import yaml
 from from_2024_figures import todays_law
 
+from populace_dynamics import track_b
 from populace_dynamics.frame_start.invented import draw_invented_frame
 from populace_dynamics.from_2024 import start_invented
 from populace_dynamics.from_2024.columns import check_table, copy_partners
@@ -15,6 +19,7 @@ from populace_dynamics.from_2024.start_invented import (
     person_table,
     to_2024_level,
 )
+from populace_dynamics.starting_stock import CLAIM_OUTCOMES, AwardCounts
 from populace_dynamics.starting_stock.assembly import (
     StartingStock,
     assemble_starting_stock,
@@ -37,6 +42,9 @@ def reader_rows(*rows: dict) -> pd.DataFrame:
         "spouse": pd.NA,
         "disabled": False,
         "source_year": 2024,
+        "pay": 100.0,
+        "why": (0, 0),
+        "female": True,
         **dict.fromkeys(YEARLY, 0.0),
     }
     made = pd.DataFrame([usual | row for row in rows])
@@ -48,35 +56,42 @@ def reader_rows(*rows: dict) -> pd.DataFrame:
             "support_clone_index": 0,
             "age": made["age"],
             "age_top_code": "none",
-            "is_female": True,
+            "is_female": made["female"],
             "cps_marital_code": made["code"],
             "spouse_person_id": made["spouse"].astype("Int64"),
-            "employment_income": 100.0,
+            "employment_income": made["pay"],
             "self_employment_income": [-250.0 * (n == 0) for n in made.index],
             **{YEARLY[kind]: 12.0 * made[kind] for kind in YEARLY},
-            "cps_ss_reason_1": 0,
-            "cps_ss_reason_2": 0,
+            "cps_ss_reason_1": [why[0] for why in made["why"]],
+            "cps_ss_reason_2": [why[1] for why in made["why"]],
+            "source_person_id": [f"INV{n}" for n in made.index],
             "is_disabled": made["disabled"],
             "person_weight": 2.0,
         }
     )
 
 
-def benefits(persons: pd.DataFrame) -> StartingStock:
-    """Everybody who is retired is taken to have claimed at 63."""
+def benefits(persons: pd.DataFrame, claim: str = "63") -> StartingStock:
+    """Everybody who is retired is taken to have claimed at 63, or then."""
+    awards = {name: int(name == claim) for name in CLAIM_OUTCOMES}
     return assemble_starting_stock(
         persons,
         payment_year=2024,
         cola_rates=dict.fromkeys(range(1950, 2024), 0.0),
         params=LAW,
-        award_shares=lambda *_: {age: int(age == 63) for age in range(62, 71)},
+        award_counts=AwardCounts(lambda *_: awards),
         age_shares=lambda *_: {},
+        earnings_test_limits=start_invented._EARNINGS_TEST,
         seed=1,
     )
 
 
-def start(persons: pd.DataFrame) -> tuple[pd.DataFrame, int]:
-    table, dropped = first_table(persons, benefits(persons), LAW.fra_months)
+def start(
+    persons: pd.DataFrame, claim: str = "63"
+) -> tuple[pd.DataFrame, int]:
+    stock = benefits(persons, claim)
+    table, dropped, limits = first_table(persons, stock, LAW.fra_months)
+    assert limits == stock.limits
     check_table(copy_partners(table))
     return table.set_index("person_id"), dropped
 
@@ -264,13 +279,16 @@ def test_credits_for_a_late_claim_run_to_70(monkeypatch):
     By year of birth a year's credit is 4.5 to 6.5 percent, 402(w)(6), and
     the law's bundle caps the credits at four years.
     """
-    at_70 = dict.fromkeys(range(62, 70), 1e-9) | {70: 1.0}
-    monkeypatch.setattr(start_invented, "_CLAIM_AGES", at_70)
+    at_70 = dict.fromkeys(CLAIM_OUTCOMES, 1e-9) | {"70": 1.0}
+    monkeypatch.setattr(
+        start_invented, "_CLAIM_AGES", AwardCounts(lambda *_: at_70)
+    )
     assert LAW.max_delayed_months == 48
-    table, _ = invented_start(300, 7, LAW)
+    table = invented_start(300, 7, LAW)[0]
     old = table[
         table["birth_year"].between(1929, 1937)
         & (table["worker_type"] == "retired_worker")
+        & ~table["cut_by_earnings_test"]
     ]
     credit = {1929: 0.045, 1930: 0.045, 1931: 0.05, 1932: 0.05, 1933: 0.055}
     credit |= {1934: 0.055, 1935: 0.06, 1936: 0.06, 1937: 0.065}
@@ -280,16 +298,113 @@ def test_credits_for_a_late_claim_run_to_70(monkeypatch):
 
 
 def test_the_invented_file_gives_a_table():
-    table, dropped = invented_start(300, 7, LAW)
-    persons = person_table(draw_invented_frame(n_households=300, seed=7))
+    table, dropped, limits = invented_start(300, 7, LAW)
+    persons = person_table(
+        draw_invented_frame(n_households=300, seed=7, benefit_reasons=True)
+    )
     assert dropped == 0
     assert set(table["person_id"]) == set(persons["person_id"])
-    for kind, yearly in YEARLY.items():
-        assert table[f"monthly_{kind}"].sum() == pytest.approx(
-            persons[yearly].sum() / 12
-        )
+    # Some amounts change their kind, and nobody's four add up to less.
+    assert table["person_id"].tolist() == persons["person_id"].tolist()
+    assert table["weight"].tolist() == persons["person_weight"].tolist()
+    every = persons[list(YEARLY.values())].sum(axis=1) / 12
+    amounts = table[[f"monthly_{kind}" for kind in YEARLY]].sum(axis=1)
+    assert amounts.tolist() == pytest.approx(every.tolist())
+    # The file has what the stock's repairs are about.
+    for name in (
+        "earnings_test",
+        "could_have_been_withheld",
+        "disability_record_assumed_own",
+        "dependents_dollars_unlinked",
+        "dependents_dollars_above_half",
+        "claimed_beside_a_child",
+    ):
+        assert limits[name].rows, name
+    codes = persons[["cps_ss_reason_1", "cps_ss_reason_2"]]
+    elsewhere = (persons[YEARLY["disability"]] > 0) & codes.eq(6).any(axis=1)
+    assert elsewhere.any()
+    assert not table["di_entitled"][elsewhere].any()
     linked = persons["spouse_person_id"].notna().sum()
     assert linked and table["spouse_person_id"].notna().sum() == linked
     check_table(copy_partners(table))
     pd.testing.assert_frame_equal(invented_start(300, 7, LAW)[0], table)
     assert not invented_start(300, 8, LAW)[0]["age"].equals(table["age"])
+
+
+def test_the_earnings_tests_limits_are_the_published_ones():
+    path = Path(track_b.__file__).parent / "parameters" / "ret_v1.yaml"
+    years = yaml.safe_load(path.read_text(encoding="utf-8"))
+    text = str(years)
+    for year, (lower, higher) in start_invented._EARNINGS_TEST.items():
+        assert f"'value': {lower:.0f}" in text, year
+        assert f"'value': {higher:.0f}" in text, year
+
+
+def test_a_worker_whom_the_earnings_test_may_have_cut():
+    """Born in 1960, claimed at 62 on 2,000 and earned 40,000 in 2024."""
+    table, _ = start(
+        reader_rows({"age": 64, "retirement": 7960 / 12, "pay": 41_000.0}),
+        claim="62",
+    )
+    worker = table.iloc[0]
+    assert worker["cut_by_earnings_test"]
+    assert worker["worker_type"] == "retired_worker"
+    assert worker["claim_state"] == "paid"
+    assert worker["monthly_retirement"] == pytest.approx(663.33, abs=0.005)
+    assert worker[["full_benefit", "claim_factor"]].isna().all()
+    assert worker["first_paid_year"] == 2022
+
+
+def test_who_is_disabled_on_another_record_is_no_disabled_worker():
+    table, _ = start(
+        reader_rows(
+            {"age": 55, "disability": 900.0, "why": (2, 6), "code": 1},
+            {"age": 57, "disability": 1000.0, "why": (2, 3), "code": 4},
+            {"age": 40, "disability": 800.0, "why": (2, 5)},
+            {"age": 70, "disability": 900.0, "why": (2, 6)},
+            {"age": 55, "disability": 900.0, "why": (2, 4), "code": 1},
+        )
+    )
+    assert table["worker_type"].tolist() == ["none"] * 4 + ["disabled_worker"]
+    assert table["di_entitled"].tolist() == [False] * 4 + [True]
+    assert table["di_conversion_year"].isna().all()
+    assert table["claim_state"].tolist() == [
+        "not_yet",
+        "not_yet",
+        "not_yet",
+        "never",
+        "paid",
+    ]
+    assert table["monthly_dependents"].tolist() == [900, 0, 0, 900, 0]
+    assert table["monthly_survivors"].tolist() == [0, 1000, 800, 0, 0]
+    assert table["monthly_retirement"].tolist() == [0] * 5
+    assert table["monthly_disability"].tolist() == [0] * 4 + [900]
+    assert table["family_role"].tolist() == [
+        "adult_child",
+        "adult",
+        "adult_child",
+        "adult_child",
+        "none",
+    ]
+    assert table["full_benefit"].notna().tolist() == [False] * 4 + [True]
+    assert table["claimed"].tolist() == [False] * 5
+    # Nobody reported a disability, but four of the benefits show one.
+    assert table["reports_disability"].tolist() == [True] * 4 + [False]
+
+
+def test_the_stocks_claims_are_carried():
+    persons = reader_rows(
+        {"age": 67, "retirement": 2000.0},
+        {"age": 66, "retirement": 2000.0},
+        {"age": 63, "dependents": 500.0, "why": (4, 0)},
+    )
+    table, _ = start(persons, claim="66_at_fra")
+    # Full retirement ages 66 and 6 months, in January 2024 with a birthday
+    # in July, and 66 and 8, in March 2025. It can't be paid before then.
+    assert table["claim_age_months"].tolist() == [798, 800, pd.NA]
+    assert table["first_paid_year"].tolist() == [2024, 2024, pd.NA]
+    assert table["claim_year"].tolist() == [2023, 2024, pd.NA]
+    assert table["claim_at_fra"].tolist() == [True, True, False]
+    assert table["claimed"].tolist() == [True, True, True]
+    assert table["full_benefit"].tolist()[:2] == [2000, 2000]
+    assert table["source_person_id"].tolist() == ["INV0", "INV1", "INV2"]
