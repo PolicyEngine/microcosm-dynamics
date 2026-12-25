@@ -11,7 +11,9 @@ Units follow the projection code: COLA rates are fractions keyed by
 determination year (``0.028`` is 2.8 percent), as a
 :class:`~populace_dynamics.estimates.parameters.COLASeries` that is also
 a :class:`~populace_dynamics.scenario_benefits.COLARateSource`; CPI-W
-growth is a percentage; AWI is dollars; ``q`` is a one-year death
+growth is a percentage; whoever wants COLAs in percent takes
+:meth:`~populace_dynamics.benefit_parameter_path.BenefitParameterPath.\
+december_percent`; AWI is dollars; ``q`` is a one-year death
 probability at exact age (ages 0-120, :data:`MAX_AGE`); ASFR is births
 per woman at single ages 14-49 (not a probability); TFR is births per
 woman.
@@ -45,6 +47,7 @@ from typing import Any, Protocol, runtime_checkable
 import numpy as np
 import pandas as pd
 
+from populace_dynamics import benefit_parameter_path as law
 from populace_dynamics import scenario_benefits as sb
 from populace_dynamics.engine.di_entitlement_rates import (
     MAX_AGE,
@@ -70,6 +73,7 @@ __all__ = [
     "repo_relative",
     "replace_awi",
     "splice_cola_percent",
+    "with_projected_bases",
 ]
 
 SEXES: tuple[str, ...] = ("female", "male")
@@ -88,6 +92,13 @@ LAST_BIRTHDAY_CONVENTION = (
 #: ``cola_track_a.runner``), kept for the 2026 baselines so that every
 #: baseline shares the pre-1975 series and differs only by vintage.
 AWI_FIRST_REPLACED_YEAR = 1975
+#: What a 2026 baseline's provenance says about the taxable maximum.
+TAXABLE_MAXIMUM_SPLICE = (
+    f"the given list through {law.LAST_PUBLISHED_YEAR}; after that 42 U.S.C. "
+    "430(a) and (b) on this baseline's own AWI and COLA path "
+    "(baselines.base.with_projected_bases), not SSA's announced 192,300 "
+    "for 2027"
+)
 
 
 class BaselineGapError(LookupError):
@@ -203,6 +214,96 @@ def replace_awi(
     )
 
 
+def _check_listed_bases(
+    params: SSAParameters,
+    wages: Mapping[int, float],
+    increases: COLASeries,
+) -> None:
+    """Refuse a listed base of 1995 to 2026 that isn't the law's.
+
+    ``wage_base`` lists changes only, so a year that it doesn't name isn't
+    compared.
+    """
+    first = law._BASE_YEAR + 1
+    listed = {
+        year: amount
+        for year, amount in params.wage_base.items()
+        if first <= year <= law.LAST_PUBLISHED_YEAR
+    }
+    base, differ = law._BASE_AMOUNT, {}
+    for year in range(first, max(listed, default=0) + 1):
+        base = _next_base(base, year, wages, increases)
+        if listed.get(year, base) != base:
+            differ[year] = (listed[year], base)
+    if differ:
+        raise law.ParameterPathRefusal(
+            "published_base_differs",
+            f"listed and lawful taxable maximums by year: {differ}",
+        )
+
+
+def _next_base(
+    prior: int, year: int, wages: Mapping[int, float], increases: COLASeries
+) -> int:
+    """The taxable maximum of ``year`` by law, given the one before."""
+    try:
+        wage, rate = wages[year - 2], increases[year - 1]
+    except LookupError as error:
+        raise law.ParameterPathRefusal(
+            "baseline_too_short",
+            f"the taxable maximum of {year} needs the wage index of "
+            f"{year - 2} and the increase of December {year - 1}; "
+            f"{error} is missing",
+        ) from error
+    return law.contribution_base(prior, law._wage(wage), law._percent(rate))
+
+
+def with_projected_bases(
+    params: SSAParameters,
+    awi: Mapping[int, float],
+    increases: COLASeries,
+    *,
+    revision_suffix: str,
+) -> SSAParameters:
+    """:func:`replace_awi`, and a taxable maximum that follows ``awi``.
+
+    Listed bases through 2026, the last published year, stay.  From 2027
+    to the last year of ``awi`` each year gets
+    :func:`~populace_dynamics.benefit_parameter_path.contribution_base`
+    from the base before it, the wage index two years back and the benefit
+    increase of the December before (42 U.S.C. 430(a) and (b)).  Listed
+    bases after 2026 go, because they follow another wage path.
+
+    ``increases`` is a :class:`~populace_dynamics.estimates.parameters.
+    COLASeries`, so fractions by determination year; a plain mapping is
+    refused, because its unit is unknown.  Raises
+    :class:`~populace_dynamics.benefit_parameter_path.ParameterPathRefusal`
+    if a needed wage index or increase is missing, or if a listed base
+    from 1995 to 2026 isn't the law's.
+    """
+    if not isinstance(increases, COLASeries):
+        raise TypeError("increases must be a COLASeries (fractions)")
+    replaced = replace_awi(params, awi, revision_suffix=revision_suffix)
+    _check_listed_bases(params, awi, increases)
+    last_published = law.LAST_PUBLISHED_YEAR
+    bases = {
+        year: amount
+        for year, amount in sorted(params.wage_base.items())
+        if year <= last_published
+    }
+    if not bases:
+        raise law.ParameterPathRefusal(
+            "published_base_differs",
+            f"the list has no taxable maximum for {last_published}",
+        )
+    base = bases[max(bases)]
+    base = int(base) if base == int(base) else base
+    for year in range(last_published + 1, max(awi) + 1):
+        base = _next_base(base, year, awi, increases)
+        bases[year] = float(base)
+    return dataclasses.replace(replaced, wage_base=bases)
+
+
 @dataclass(frozen=True)
 class BaselineYearAwareMortality:
     """Population death probabilities by single age, sex and year.
@@ -316,6 +417,12 @@ class Baseline(Protocol):
         committed history through 2022 and the realized V.C1 rows through
         the last actual determination year (2025) whatever ``first`` is,
         so its path does not depend on ``first``.
+
+        The rates are unrounded fractions.  Whoever wants a December's
+        increase in percent takes ``december_percent(year)`` of
+        :class:`~populace_dynamics.benefit_parameter_path.
+        BenefitParameterPath`: exact, and rounded to a tenth as the law
+        does (42 U.S.C. 415(i)(1)(D)).
         """
         ...
 
@@ -328,11 +435,13 @@ class Baseline(Protocol):
         ...
 
     def ssa_parameters(self, params: SSAParameters) -> SSAParameters:
-        """``params`` with NAWI replaced by the baseline's AWI.
+        """``params`` with the baseline's AWI and later taxable maximums.
 
         Years from :data:`AWI_FIRST_REPLACED_YEAR` take the baseline's
         AWI (``dataclasses.replace(params, nawi=...)``); earlier years
-        keep ``params``'s series.
+        keep ``params``'s series.  The 2026 baselines also project the
+        taxable maximum after 2026 (:func:`with_projected_bases`); the
+        legacy baseline keeps the list as given, as the finished runs do.
         """
         ...
 

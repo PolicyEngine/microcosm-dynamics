@@ -46,11 +46,12 @@ from populace_dynamics.baselines.base import (
     AWI_FIRST_REPLACED_YEAR,
     LAST_BIRTHDAY_CONVENTION,
     SEXES,
+    TAXABLE_MAXIMUM_SPLICE,
     BaselineYearAwareMortality,
     last_birthday_chance,
     pad_to_max_age,
-    replace_awi,
     splice_cola_percent,
+    with_projected_bases,
 )
 from populace_dynamics.baselines.common2026 import (
     DI_GAP,
@@ -97,7 +98,9 @@ class TR2026Intermediate(Vintage2026Inputs):
 
         ``first`` is validated but does not move the splice (realized
         increases are kept through 2025; :func:`~populace_dynamics.
-        baselines.realized.check_cola_request`).
+        baselines.realized.check_cola_request`).  Whoever wants percents
+        takes ``december_percent`` (:meth:`Baseline.cola_rates
+        <populace_dynamics.baselines.base.Baseline.cola_rates>`).
         """
         first, last = check_cola_request(first, last)
         check_realized_cola_agreement()
@@ -124,9 +127,10 @@ class TR2026Intermediate(Vintage2026Inputs):
         return {entry.year: entry.amount for entry in tr2026.awi(first, last)}
 
     def ssa_parameters(self, params: SSAParameters) -> SSAParameters:
-        return replace_awi(
+        return with_projected_bases(
             params,
             self.awi(AWI_FIRST_REPLACED_YEAR, LAST_YEAR),
+            self.cola_rates(FIRST_SPLICED_COLA_YEAR, LAST_YEAR),
             revision_suffix=(
                 f"tr2026_awi_intermediate_{AWI_FIRST_REPLACED_YEAR}_"
                 f"{LAST_YEAR}"
@@ -218,6 +222,7 @@ class TR2026Intermediate(Vintage2026Inputs):
                     f"through {LAST_ACTUAL_AWI_YEAR}, the last actual year, "
                     f"estimated {LAST_ACTUAL_AWI_YEAR + 1}, projected after"
                 ),
+                "taxable_maximum": TAXABLE_MAXIMUM_SPLICE,
                 "mortality": (
                     f"OACT historical q through {_LAST_HISTORICAL_Q_YEAR}, "
                     f"Alternative II {_LAST_HISTORICAL_Q_YEAR + 1}-{LAST_YEAR}"

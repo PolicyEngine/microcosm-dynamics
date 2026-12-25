@@ -15,6 +15,8 @@ domain is large):
    rounding where both are published (CBO 2026-2099).
 3. **AWI.**  Strictly positive and finite; ``ssa_parameters`` keeps the
    oracle's pre-1975 series and replaces every later year it covers.
+   Besides the AWI only the 2026 baselines' taxable maximums after 2026
+   change.
 4. **COLA splices are continuous.**  The path covers every
    determination year from 1979 consecutively, each year from one named
    source; the 2026 baselines keep realized increases through 2025 (the
@@ -327,9 +329,19 @@ def test_awi_is_positive_and_ssa_parameters_splice_it(baseline):
     for year in range(1975, last + 1):
         assert params.nawi[year] == awi[year]
     assert params.pe_us_revision.startswith("INVENTED+")
-    assert dataclasses.replace(params, nawi=base.nawi, pe_us_revision="X") == (
-        dataclasses.replace(base, pe_us_revision="X")
-    )
+    # Nothing else changes but the 2026 baselines' taxable maximum, and
+    # that only after 2026.
+    through_2026 = {y: b for y, b in params.wage_base.items() if y <= 2026}
+    if isinstance(baseline, TR2008Legacy):
+        assert params.wage_base == base.wage_base
+    else:
+        assert sorted(params.wage_base)[-74:] == list(range(2027, 2101))
+    assert dataclasses.replace(
+        params,
+        nawi=base.nawi,
+        wage_base=through_2026,
+        pe_us_revision="X",
+    ) == dataclasses.replace(base, pe_us_revision="X")
 
 
 def test_realized_awi_runs_through_2024_in_both_2026_baselines():

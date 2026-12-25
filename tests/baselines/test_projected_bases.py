@@ -59,14 +59,14 @@ def _project(params, awi, rates):
 def test_2027_follows_the_wage_index_of_2025():
     baseline = get_baseline("tr2026_intermediate")
     assert baseline.awi(2025, 2025) == {2025: 72_025.07}
-    # 60,600 x 72,025.07 / 22,935.42 = 190,305.6; 300 x 634 = 190,200.
+    # 60,600 x 72,025.07 / 22,935.42 = 190,304.7; 300 x 634 = 190,200.
     assert baseline.ssa_parameters(_params()).wage_base_for(2027) == 190_200
 
 
 def test_2035_follows_the_wage_index_of_2033():
     baseline = get_baseline("tr2026_intermediate")
     assert baseline.awi(2033, 2033) == {2033: 101_085.63}
-    # 60,600 x 101,085.63 / 22,935.42 = 267,090.4; 300 x 890 = 267,000.
+    # 60,600 x 101,085.63 / 22,935.42 = 267,088.6; 300 x 890 = 267,000.
     assert baseline.ssa_parameters(_params()).wage_base_for(2035) == 267_000
 
 
