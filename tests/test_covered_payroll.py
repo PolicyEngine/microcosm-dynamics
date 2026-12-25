@@ -1250,6 +1250,22 @@ def test_a_year_without_any_weight_is_refused_by_name():
         build_annual_payroll([source], {source.year: invented_parameters()})
 
 
+@pytest.mark.parametrize("empty", (2030, 2031))
+def test_each_year_needs_weight_of_its_own(empty):
+    # INVENTED: the same person has weight 1 in one year and 0 in the other.
+    # The weight of one year must not cover for the other.
+    parameters = {year: invented_parameters() for year in (2030, 2031)}
+    people = [
+        replace(
+            person([component(100, "covered_wage")], year=year),
+            weight=Fraction(year != empty),
+        )
+        for year in parameters
+    ]
+    with pytest.raises(NoWeightError, match=str(empty)):
+        build_annual_payroll(people, parameters)
+
+
 @settings(max_examples=20, deadline=None, phases=PHASES)
 @given(
     st.lists(

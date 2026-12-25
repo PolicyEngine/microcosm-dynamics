@@ -812,9 +812,14 @@ def nearest(value):
 
 
 def single_person_tax(paid):
-    """12 percent on half of what 30000 and half of benefits top 25000 by."""
-    income = 3_000_000 + Fraction(paid, 2)
-    return nearest(Fraction(12, 100) * (income - 2_500_000) / 2)
+    """12 percent on what 26 U.S.C. 86(a)(1) includes for a single person.
+
+    That is the smaller of half of the benefits, and half of what 30000 of
+    other income and half of the benefits top 25000 by.
+    """
+    half = Fraction(paid, 2)
+    included = min(half, (3_000_000 + half - 2_500_000) / 2)
+    return nearest(Fraction(12, 100) * included)
 
 
 def on(function, asked=None):
@@ -886,6 +891,22 @@ def test_only_paid_benefits_bring_tax(convention):
     assert result.separate_payable[0].benefit_tax == 86_598
 
 
+@pytest.mark.parametrize("convention", CONVENTIONS)
+def test_the_example_tax_never_tops_half_of_the_benefits(convention):
+    # On 6000 the smaller amount is half of the benefits: 12 percent of 3000,
+    # not of (30000 + 3000 - 25000) / 2 = 4000.
+    assert single_person_tax(600_000) == 36_000
+    assert single_person_tax(0) == 0
+    assert single_person_tax(2_400_000) == 102_000
+    # P = 5640 + 0.06 P, so P = 5640 / 0.94 = 6000.
+    case = taxed([(564_000, 2_400_000, 102_000)])
+    rows = indexed(account(case, convention, on(single_person_tax)))
+    for fund in ("OASI", "OASDI_combined"):
+        row = rows[fund, "payable", 8100]
+        assert (row.cost_paid, row.benefit_tax) == (600_000, 36_000)
+        assert row.closing_reserves == 0
+
+
 def test_a_year_that_is_paid_in_full_asks_no_function():
     def never(*_):
         raise AssertionError("asked without a shortfall")
@@ -917,6 +938,47 @@ def test_opposite_taxes_of_two_funds_do_not_hide_a_missing_function():
     )
     with pytest.raises(accounts.PaidTaxMissingError, match="OASDI_combined"):
         account(case)
+
+
+@pytest.mark.parametrize("taxed_fund", ("OASI", "DI"))
+def test_a_tax_of_one_fund_alone_needs_the_function_in_the_pool(taxed_fund):
+    # The untaxed fund is short in year 1, and the pool spends 50 of the
+    # other's 100. In year 2 the taxed fund alone pays 100 with 5 of tax
+    # left over; the pool holds 55 and runs short.
+    untaxed, with_tax = [(0, 50, 0), (0, 0, 0)], [(0, 0, 0), (0, 100, 5)]
+    if taxed_fund == "DI":
+        case = taxed(untaxed, with_tax, opening=(0, 100))
+    else:
+        case = taxed(with_tax, untaxed, opening=(100, 0))
+    with pytest.raises(
+        accounts.PaidTaxMissingError, match="OASDI_combined.*8101"
+    ):
+        account(case)
+
+
+@pytest.mark.parametrize("convention", CONVENTIONS)
+def test_a_function_is_asked_when_the_scheduled_tax_is_zero(convention):
+    # 5 percent of the payment, less 10 percent of what tops 100: the two
+    # parts cancel on the scheduled 200, but 105 paid brings a tax of 5.
+    def rule(paid):
+        return paid // 20 - max(0, paid - 100) // 10
+
+    assert rule(200) == 0
+    asked = []
+    case = taxed([(100, 200, 0)])
+    rows = indexed(account(case, convention, on(rule, asked)))
+    for fund in ("OASI", "OASDI_combined"):
+        row = rows[fund, "payable", 8100]
+        assert (row.cost_paid, row.benefit_tax) == (105, 5)
+        assert row.closing_reserves == 0
+        assert [cents for name, _, cents in asked if name == fund] == [
+            100,
+            105,
+        ]
+    # Without a function a scheduled tax of 0 counts as no tax. A caller
+    # whose taxes can cancel has to give the function.
+    row = indexed(account(case, convention))["OASI", "payable", 8100]
+    assert (row.cost_paid, row.benefit_tax) == (100, 0)
 
 
 def test_each_account_asks_for_the_tax_on_its_own_payment():
@@ -982,10 +1044,53 @@ def test_a_tax_that_swaps_takes_the_smaller_payment():
     assert (row.cost_paid, row.benefit_tax) == (100, 1)
 
 
-def test_the_function_gets_whole_cents_rounded_down():
-    # 50 of reserves at 1 percent and 100 of income pay 150.5.
+@pytest.mark.parametrize("convention", CONVENTIONS)
+def test_full_payment_has_to_bring_the_scheduled_tax(convention):
+    # One cent of negative tax for each whole 100 paid: -100 on the full
+    # 10000. A scheduled -101 contradicts that. The payments 10000 and 9999
+    # swap, so the check has to come before the smaller one is taken.
     asked = []
-    case = taxed([(100, 200, 0)], opening=(50, 0), rate=Fraction(1, 100))
+    rule = on(lambda paid: -(paid // 100), asked)
+    wrong = taxed([(10_099, 10_000, -101)])
+    with pytest.raises(
+        accounts.PaidTaxInvalidError, match="OASI in 8100 disagrees"
+    ):
+        account(wrong, convention, rule)
+    assert [cents for _, _, cents in asked] == [9_998, 10_000]
+    # A scheduled -100 agrees. The same swap then settles on 9999.
+    right = taxed([(10_099, 10_000, -100)])
+    row = indexed(account(right, convention, rule))["OASI", "payable", 8100]
+    assert (row.cost_paid, row.benefit_tax) == (9_999, -99)
+    assert row.closing_reserves == 1
+
+
+@pytest.mark.parametrize("convention", CONVENTIONS)
+@pytest.mark.parametrize("scheduled", (0, 1))
+@pytest.mark.parametrize("off", (-1, 1))
+@pytest.mark.parametrize("fund", ("OASI", "DI", "OASDI_combined"))
+def test_every_account_compares_both_ways(fund, off, scheduled, convention):
+    # Income and the scheduled tax pay 99 of 100. On 99 the function gives a
+    # cent more, so the next round asks about 100. There the answer is a cent
+    # below or above the scheduled tax. The other accounts get honest answers.
+    def rule(name, year, paid):
+        if name != fund:
+            return scheduled
+        return scheduled + (off if paid == 100 else 1)
+
+    short, nothing = [(99 - scheduled, 100, scheduled)], [(0, 0, 0)]
+    case = taxed(nothing, short) if fund == "DI" else taxed(short, nothing)
+    with pytest.raises(
+        accounts.PaidTaxInvalidError, match=f"{fund} in 8100 disagrees"
+    ):
+        account(case, convention, rule)
+
+
+@pytest.mark.parametrize("rate", (Fraction(3, 200), Fraction(9_999, 500_000)))
+def test_the_function_gets_whole_cents_rounded_down(rate):
+    # 50 of reserves with interest and 100 of income pay 150.75, or 150.9999.
+    # The nearest whole cent would be 151.
+    asked = []
+    case = taxed([(100, 200, 0)], opening=(50, 0), rate=rate)
     account(case, paid_benefit_tax=on(lambda _: 0, asked))
     assert asked[0] == ("OASI", 8100, 150)
 
@@ -1144,3 +1249,30 @@ def test_tax_on_full_benefits_is_income_like_any_other(
     ]
     assert result.depletion_years == plain.depletion_years
     assert all(row.benefit_tax == 0 for row in plain.rows)
+
+
+@pytest.mark.parametrize("convention", CONVENTIONS)
+def test_pooling_can_pay_less_when_the_tax_follows_the_payment(convention):
+    # DI alone pays its 100 out of 90 and 10 of tax. The pool cuts both
+    # funds by the same share, so half of what it pays is untaxed and its
+    # tax is 5 percent: 90 + 4 = 94.
+    case = taxed([(0, 100, 0)], [(90, 100, 10)])
+    share = {"OASI": 0, "DI": 10, "OASDI_combined": 5}
+
+    def rule(fund, year, paid):
+        return paid * share[fund] // 100
+
+    result = account(case, convention, rule)
+    pool = indexed(result)["OASDI_combined", "payable", 8100]
+    assert result.separate_payable[0].cost_paid == 100
+    assert (pool.cost_paid, pool.benefit_tax) == (94, 4)
+
+
+@pytest.mark.parametrize("convention", CONVENTIONS)
+def test_more_income_can_leave_less_when_the_tax_swaps(convention):
+    # A tax of 1 on payments up to 100 and 0 above. Income of 100 keeps the
+    # cent of the swap, income of 101 pays out everything.
+    rule = on(lambda paid: 1 if paid <= 100 else 0)
+    for income, closing in ((100, 1), (101, 0)):
+        rows = indexed(account(taxed([(income, 200, 0)]), convention, rule))
+        assert rows["OASI", "payable", 8100].closing_reserves == closing

@@ -258,7 +258,9 @@ def summarize_funds(
     account year and the caller gives ending targets in integer cents.
     Keep annual measures and depletion years for the entire input range.
     ``paid_benefit_tax`` goes to the accounts, which ask it for the tax on
-    what is paid when a fund or the pooled account falls short.
+    what is paid when a fund or the pooled account falls short. Without it a
+    scheduled tax other than 0 stops such a year. A caller whose taxes can be
+    negative always supplies it, since a sum of 0 can hide them.
     """
     if not isinstance(opening_reserves, Mapping) or not isinstance(
         targets, Mapping

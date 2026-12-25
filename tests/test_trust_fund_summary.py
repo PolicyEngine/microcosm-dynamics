@@ -1052,9 +1052,10 @@ def one_person_short():
 
 @BOTH
 def test_the_summary_hands_on_the_tax_on_paid_benefits(convention):
-    # The person owes 300 + 0.03 P, so P = 18300 / 0.97 = 18865.98.
+    # The person owes 300 + 0.03 P, so P = 18300 / 0.97 = 18865.98. Below
+    # 10000 of benefits, half of them is the smaller amount: 0.06 P.
     def paid_tax(fund, year, paid):
-        return int(30_000 + F(3, 100) * paid + F(1, 2))
+        return int(min(30_000 + F(3, 100) * paid, F(6, 100) * paid) + F(1, 2))
 
     case = one_person_short()
     result = run(case, convention, paid_benefit_tax=paid_tax)

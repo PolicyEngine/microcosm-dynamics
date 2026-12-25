@@ -52,11 +52,18 @@ account_funds(
 ```
 
 The function `(fund, year, cost_paid) -> tax` works in whole cents and is
-asked for `OASI`, `DI` and `OASDI_combined`, only in a year that falls short.
-`summarize_funds` hands it on. It returns the tax on benefits if only
-`cost_paid` of the year's scheduled cost is paid. Whoever writes it knows
-which part of the cost is benefits, and must name a rule for how a shortfall
-falls on people; we know of none in the statute.
+asked for `OASI`, `DI` and `OASDI_combined`, only in a year that falls short,
+and there also when the scheduled tax is 0. `summarize_funds` hands it on. It
+returns the tax on benefits if only `cost_paid` of the year's scheduled cost is
+paid, and the scheduled tax if all of it is paid. Whoever writes it knows which
+part of the cost is benefits, and must name a rule for how a shortfall falls on
+people; we know of none in the statute.
+
+A scheduled tax of exactly 0 needs no function: a fund without tax on its
+benefits has none on smaller benefits either. The engine sees only the sum,
+though. A 0 can also come from amounts that cancel out, such as 10 and -10, and
+then a smaller payment can bring tax that nobody asks for. So a caller whose
+taxes can be negative supplies the function.
 
 The caller supplies exactly `OASI` and `DI` opening reserves, non-negative
 integer cents. Both funds must cover the same nonempty contiguous range;
@@ -91,8 +98,8 @@ Every domain refusal derives from `AccountInputError`, a `ValueError`:
 | --- | --- |
 | `ExactValueError` | Wrong record type; non-integer year, flow, benefit tax or reserve; non-`Fraction` rate |
 | `NegativeFlowError` | Negative noninterest income or scheduled cost; income and tax on benefits together below 0, scheduled or paid |
-| `PaidTaxMissingError` | A year with tax on benefits falls short and `paid_benefit_tax` is `None`; the message names fund and year |
-| `PaidTaxInvalidError` | `paid_benefit_tax` returns something other than a built-in integer, or contradicts the tax on scheduled benefits |
+| `PaidTaxMissingError` | A year whose scheduled tax on benefits isn't 0 falls short and `paid_benefit_tax` is `None`; the message names fund and year. The pooled account needs the function if either fund's tax isn't 0 |
+| `PaidTaxInvalidError` | `paid_benefit_tax` returns something other than a built-in integer, or, asked about the full scheduled cost, something other than the scheduled tax |
 | `PaidTaxUnsettledError` | No stable tax on paid benefits after 100 rounds |
 | `NegativeOpeningReservesError` | Negative opening reserves |
 | `NegativeRateError` | Negative rate |
@@ -143,6 +150,7 @@ I holds the tax on benefits, which depends on P. In a shortfall year the
 engine works out P with the scheduled tax, asks for the tax on P in whole
 cents, and repeats until the tax repeats. If rounding makes it swap between
 two values, the smaller payment holds and the difference stays in the fund.
+Whenever a round asks about P = C, the answer has to be the scheduled tax.
 
 The engine carries no shortfall to a later year. Positive
 later income can fund full payment even after an earlier shortfall. It
@@ -220,10 +228,25 @@ checks a forty-year range.
 | Combined equals separate before either shortfall; combined depletion never precedes the earlier separate depletion; combined closing never exceeds separate closing | `test_combined_against_separate` under both conventions |
 | At zero rates, cumulative combined payment never falls below cumulative separate payment | `test_zero_rate_cumulative_combined_payment_bound` under both conventions |
 | Mid-year shortfall solution satisfies its defining equation exactly | `test_closed_form_substitution` |
+| Asked about full payment, the function has to give the scheduled tax, in each fund and in the pooled account | `test_full_payment_has_to_bring_the_scheduled_tax`; `test_every_account_compares_both_ways` |
+| A given function is asked when the scheduled tax is 0; without one, a tax of either fund stops the pooled account | `test_a_function_is_asked_when_the_scheduled_tax_is_zero`; `test_a_tax_of_one_fund_alone_needs_the_function_in_the_pool` |
 | Only paid benefits bring tax, on each account by its own payment | `test_only_paid_benefits_bring_tax`; `test_each_account_asks_for_the_tax_on_its_own_payment`; `test_paid_tax_invariants_and_independent_solution` |
 | If the tax swaps between two values, the smaller payment holds and the difference stays in the fund | `test_a_tax_that_swaps_takes_the_smaller_payment` |
 | Repeat calls and arbitrary input row orders preserve results | `test_determinism_and_row_order` |
 | A separate end-balance recurrence reproduces every exact field for each account and path | `test_path_invariants_and_independent_recomputation` with `independent_path` |
+
+The rows on more income, on lower cost and on pooled against separate
+accounts hold for income that doesn't depend on payments. Their tests set no
+tax on benefits. A tax that follows the payment can break them. Two examples:
+
+- **Pooling can pay less, at zero rates too.** Each fund costs 100. OASI has no
+  income and no tax. DI has income of 90 and tax of 10 percent of what it pays.
+  Separate accounts pay 100: DI alone gets 90 + 10. The pool cuts both funds by
+  the same share, so its tax is 5 percent, and in whole cents it pays
+  90 + 4 = 94. `test_pooling_can_pay_less_when_the_tax_follows_the_payment`
+- **More income can leave less.** A tax of 1 on payments up to 100 and of 0
+  above swaps at income of 100, and 1 cent stays. Income of 101 is paid out in
+  full. `test_more_income_can_leave_less_when_the_tax_swaps`
 
 The independent calculation derives a scheduled end balance from the
 opening and flows, clamps the payable end balance at zero, then recovers

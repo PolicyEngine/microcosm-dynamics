@@ -6,8 +6,11 @@ models hypothetical pooling; the separate accounts contain no transfers.
 Income tax on benefits follows what each path pays. The note to 42 U.S.C.
 401 credits a fund with the tax due on "payments from such payor fund", so
 benefits that aren't paid bring no tax. After a fund runs short, the caller's
-``paid_benefit_tax`` works out the tax on the smaller payment. The part of
-the tax that the 1993 law gives to Hospital Insurance stays outside.
+``paid_benefit_tax`` works out the tax on the smaller payment. A caller whose
+taxes can be negative always supplies it: a scheduled tax of 0 can be the sum
+of parts that cancel out, and a smaller payment can bring tax all the same.
+The part of the tax that the 1993 law gives to Hospital Insurance stays
+outside.
 """
 
 import math
@@ -24,6 +27,7 @@ Path = Literal["scheduled", "payable"]
 InterestConvention = Literal["opening_balance", "mid_year_flows"]
 #: ``(fund, year, cost_paid) -> tax``, both amounts in whole cents: the tax
 #: on benefits if only ``cost_paid`` of the year's scheduled cost is paid.
+#: For the whole scheduled cost it has to return the scheduled tax.
 #: ``fund`` is ``"OASI"``, ``"DI"`` or ``"OASDI_combined"``.
 PaidBenefitTax = Callable[[str, int, int], int]
 _FUNDS = ("OASI", "DI")
@@ -201,6 +205,13 @@ def _paid_and_tax(fund, year, amounts, taxed, tax_on, capacity):
                 f"paid_benefit_tax must return a built-in int for {fund} "
                 f"in {year}"
             )
+        # Look before two swapping values are settled: the smaller payment
+        # would hide what the function said about the full one.
+        if paid == cost and after != amounts[2]:
+            raise PaidTaxInvalidError(
+                f"paid_benefit_tax for {fund} in {year} disagrees with the "
+                "tax on scheduled benefits"
+            )
         if other + after < 0:
             raise NegativeFlowError(
                 f"tax on paid benefits exceeds income of {fund} in {year}"
@@ -213,11 +224,6 @@ def _paid_and_tax(fund, year, amounts, taxed, tax_on, capacity):
             # and the difference stays in the fund.
             if next_paid < paid:
                 paid, after = next_paid, tax
-            if paid == cost:
-                raise PaidTaxInvalidError(
-                    f"paid_benefit_tax for {fund} in {year} disagrees with "
-                    "the tax on scheduled benefits"
-                )
             return paid, after
         before, tax, paid = tax, after, next_paid
     raise PaidTaxUnsettledError(
@@ -300,7 +306,9 @@ def account_funds(
     The scheduled path takes the tax on scheduled benefits. The payable path
     takes the same while it pays in full. In a year that falls short it asks
     ``paid_benefit_tax`` for the tax on what is paid, once per round and per
-    account, and refuses to go on without it unless there is no such tax.
+    account, also when the scheduled tax is 0. Without the function it
+    refuses to go on, unless the scheduled tax is 0 in every fund of the
+    account. It then counts no tax on what is paid.
     """
     interest_convention = _snapshot_name(interest_convention)
     if interest_convention not in ("opening_balance", "mid_year_flows"):

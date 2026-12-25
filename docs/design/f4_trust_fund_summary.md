@@ -39,13 +39,14 @@ nonempty common contiguous range and nonnegative exact rates. Every
 argument but `paid_benefit_tax` is mandatory. That one goes to the accounts
 unchanged: they ask it for the tax on the benefits that a short fund really
 pays, for each fund and for the pooled account. Without it, a year that
-falls short and has tax on benefits stops with the accounts'
-`PaidTaxMissingError`. Income rates and present values always take the tax
-on scheduled benefits. The module copies both mappings to plain dictionaries
-before taking a tuple of each iterable once, in any record order. It calls
-`account_funds` once with those copies, shares the rate tuple with the
-discount calculation and takes all account amounts from the result.
-The module copies the interest convention to a plain string for the
+falls short and whose scheduled tax isn't 0 stops with the accounts'
+`PaidTaxMissingError`. A caller whose taxes can be negative always supplies
+it, because amounts that cancel out also give 0. Income rates and present
+values always take the tax on scheduled benefits. The module copies both
+mappings to plain dictionaries before taking a tuple of each iterable once, in
+any record order. It calls `account_funds` once with those copies, shares the
+rate tuple with the discount calculation and takes all account amounts from the
+result. The module copies the interest convention to a plain string for the
 accounts, discounts and row labels. Like the accounts, it converts each
 rate's numerator and denominator to built-in integers before arithmetic
 to prevent fixed-width overflow.
@@ -170,10 +171,10 @@ bounds for ranges and directions of change.
    - Higher opening reserves raise the adjusted income rate and adjusted difference. All other period fields except opening reserves stay the same, including the income, cost and denominator present values and all unadjusted measures. Annual income rates, cost rates and balances stay the same. Reserve ratios and depletion years may change.
    - A higher target raises the adjusted cost rate and lowers the adjusted difference. Apart from those two measures, the target and its present value, every output stays the same, including annual rows, separate payable rows and depletion years.
    - A larger denominator in one period year raises its present value for all three funds. None of the four summarized rates increases. Neither difference moves farther from zero, and each keeps its sign, including zero.
-   - `test_later_ratios` raises income in one year. Ratios through that year stay the same. Later ratios on both paths and the separate payable ratio cannot fall where defined. Undefined ratios stay undefined.
+   - `test_later_ratios` raises income in one year. Ratios through that year stay the same. Later ratios on both paths and the separate payable ratio cannot fall where defined, if income doesn't depend on payments. Undefined ratios stay undefined.
 8. Later income, cost and denominator changes leave period measures intact. `test_after_period`
 9. Zero interest gives plain sums and agreement apart from convention labels. At a constant positive interest rate, the unadjusted summarized rates and their difference agree across conventions, but adjusted rates can differ. Varying rates can change unadjusted rates. `test_constant_rates`, `test_convention_witnesses`
-10. Common scaling preserves rates, balances, differences and ratios. Scaling only denominators divides rates, balances and differences by that factor and preserves ratios. `test_scale`
+10. Common scaling preserves rates, balances, differences and ratios, if no tax follows the payment. Scaling only denominators divides rates, balances and differences by that factor and preserves ratios. `test_scale`
 11. With zero income and interest and positive cost, paid cost equals scheduled cost times min(1, payable ratio). `test_reserves_alone`
 12. Where defined, the payable ratio is at least the scheduled ratio and equals it through the first shortfall year. In the year after a shortfall the payable ratio is zero, or `None` at zero cost; if the tax on paid benefits swaps between two values, the few cents that stay in the fund show in it. The separate payable ratio is at least the pooled scheduled ratio where defined. `test_annual_measures_and_paths`, `test_shortfall_and_pooling`
 13. Every defined measure has exact Fraction type. Only zero costs yield undefined ratios. `test_period_reconciliation_and_forward_calculation`, `test_annual_measures_and_paths`
