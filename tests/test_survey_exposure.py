@@ -371,6 +371,23 @@ def test_chances_feed_the_banded_model():
     ]
 
 
+def test_the_top_band_holds_everybody_above_120():
+    """Its label, "85+", has no upper end, and TopBandMortality has none."""
+    rows = [
+        (1, "2007-07-01", "2009-07-01", 1.0),
+        (2, "2007-07-01", "2009-07-01", 1.0),
+        (2, "2009-07-01", None, 1.0),
+    ]
+    old = _interviews(rows).assign(birth_date=_day("1880-04-10"))
+    table = _count(old, [(1, 2008, 2008)])
+    assert table.cells["age"].min() == 127
+    deaths, time = _totals(table)
+    found = chances(table, ((85, 120),))[("85+", "female")]
+    assert found == pytest.approx(1 - np.exp(-deaths / time))
+    # A last band that ends earlier says so in its label, and stays closed.
+    assert _code(lambda: chances(table, ((85, 99),))) == "BAND_WITHOUT_TIME"
+
+
 def test_a_year_or_a_wave_is_not_a_date():
     rows = _interviews([(1, "2007-07-01", "2009-07-01", 1.0)])
     for column in ("date", "next_planned"):

@@ -433,7 +433,8 @@ def chances(
     """The yearly chance of dying by age band and sex.
 
     ``1 - exp(-deaths / person_years)``, as ``engine.refit`` turns a rate
-    into a chance. Bands are inclusive. The keys are those of
+    into a chance. Bands are inclusive, and a last band up to 120 or more
+    holds everybody above it too, as its label says ("85+"). The keys are those of
     ``AgeSexMortalityModel.probability``.
     """
     previous = -1
@@ -448,8 +449,10 @@ def chances(
     for sex in sorted(set(cells["sex"])) or [""]:
         for lower, upper in bands:
             label = AgeSexMortalityModel.band_label(lower, upper)
+            # ``previous`` is the last band's upper end by now.
+            top = math.inf if upper == previous and upper >= 120 else upper
             band = cells[
-                (cells["sex"] == sex) & cells["age"].between(lower, upper)
+                (cells["sex"] == sex) & cells["age"].between(lower, top)
             ]
             time = math.fsum(band["person_years"])
             if time <= 0:
