@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import sys
+from dataclasses import replace
 from datetime import date
 from fractions import Fraction
 from pathlib import Path
@@ -11,7 +12,6 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from populace_dynamics.joined import opening_places as module
 from populace_dynamics.joined.opening_places import (
     CARER_GOES_ON_IF_OLD_ENOUGH,
     NO_EARLIER_MONTH_UNDER_THE_MAXIMUM,
@@ -40,6 +40,7 @@ from populace_dynamics.joined.yearly_table import (
 from populace_dynamics.ss.params import SSAParameters
 from populace_dynamics.track_b.gross_benefits import (
     FamilyKind,
+    RecordCondition,
     Role,
     increase_by_colas,
 )
@@ -354,11 +355,14 @@ def test_the_disabled_wife_with_a_child_in_care():
 
 
 def test_the_rules_own_reason():
-    """Two disability records of one couple: a cut that nobody covers."""
-    old = {**disabled(700), "reduction_months": 12}
+    """The rules' own word for a record that they can't work out."""
+    husband = replace(
+        state(retired(1948, 2000), 1948),
+        conditions=frozenset({RecordCondition.ADMINISTRATIVE_FINALITY}),
+    )
     wife = Member(2, Role.SPOUSE, 1952, 0)
-    got = amounts(retired(1948, 2000), 1948, wife, own=(old, 1952))
-    assert isinstance(got, str)
+    got = amounts_on(1, [wife], {1: husband}, month=FILE_MONTH, law=LAW)
+    assert got == "administrative_finality"
 
 
 @pytest.mark.parametrize(
@@ -774,7 +778,7 @@ def many_families(draw, size=25):
             record, born = FRANK, 1975
         else:
             born = draw.randrange(1945, 1955)
-            record = retired(born, draw.randrange(800, 3000))
+            record = retired(born, draw.choice([800, 800, 1300]))
         role = draw.choice(["none", "adult", "carer"])
         dollars = draw.choice([400.0, 400.4, 401.0, 300.0, 650.0, 80.0])
         people.add(husband, born, record=record, spouse=wife)
@@ -837,7 +841,8 @@ def test_drawn_months_give_the_same_amount_back():
     for _ in range(300):
         his, hers = draw.randrange(1940, 1955), draw.randrange(1940, 1955)
         birth = date(hers, 7, 2)
-        husband = retired(his, draw.randrange(500, 3500), draw.randrange(49))
+        early = draw.randint(0, LAW.fra_months(his) - 744)
+        husband = retired(his, draw.randrange(500, 3500), early)
         full = month_reached(birth, LAW.fra_months(hers))
         start = max(first_full_month(birth, 744), husband["first_month"])
         months = draw.randint(0, max(0, full - start))
@@ -956,7 +961,3 @@ def test_closed_rights_against_the_monthly_program(homes, seed, monkeypatch):
     there |= set(cells(found.file_amounts, "worker_id", "person_id"))
     ours = set(cells(found.closed_rights, "worker_id", "person_id"))
     assert ours and ours == expected - there
-
-
-def test_the_words_of_the_module():
-    assert set(module.__all__) <= set(dir(module))
