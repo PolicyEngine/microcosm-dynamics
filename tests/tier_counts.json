@@ -188,6 +188,7 @@
     "tests/income_resources/test_psid_job_crosswalk_evidence.py": {"unit": 81},
     "tests/income_resources/test_psid_job_crosswalk_metadata.py": {"integration_psid": 129},
     "tests/income_resources/test_psid_job_crosswalk_reader.py": {"unit": 92},
+    "tests/income_resources/test_rank_ageing.py": {"unit": 119},
     "tests/income_resources/test_retirement_resources.py": {"unit": 117},
     "tests/income_resources/test_retirement_rule_artifacts.py": {"artifact": 4},
     "tests/income_resources/test_retirement_rule_composition.py": {"artifact": 3},
