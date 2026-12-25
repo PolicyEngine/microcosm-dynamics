@@ -33,7 +33,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -800,7 +800,10 @@ def closed_run(
         result = run_gate(
             start,
             dataclasses.replace(
-                modules, marital_core=RecordedDeathMaritalStep()
+                modules,
+                marital_core=RecordedDeathMaritalStep(),
+                # Newcomers get no award, and the step wants to say so.
+                disability=partial(modules.disability, outside_log={}),
             ),
             GateRunRequest(last_year, draw_index=seed, start_year=first - 1),
             scheduled_entries=entries,
