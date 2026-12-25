@@ -357,6 +357,20 @@ def test_nobody_outside_a_cell_ties_its_pay(sex, age, weight):
         assert found["reference"] == found["candidate"]
 
 
+@pytest.mark.parametrize(
+    ("sex", "weight"), [("female", 0), ("male", 1)], ids=["zero", "a man"]
+)
+def test_pay_between_two_women_leaves_their_correlation_at_one(sex, weight):
+    women = pairs((40_000, 10), (40_000.000_006, 20), (40_000.000_006, 20))
+    other = [
+        ("other", 2010, 30, sex, 40_000.000_003, weight),
+        ("other", 2011, 31, sex, 15, weight),
+    ]
+    result = score(careers(women), careers([*women, *other]))
+    for measure in ("persistence", "rank_persistence"):
+        assert_cell(cell(result, measure), 1, 1)
+
+
 # --- refusals -------------------------------------------------------------
 
 
