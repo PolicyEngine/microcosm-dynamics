@@ -67,6 +67,13 @@ from populace_dynamics.open_population.events import EventLedger
 
 _STATUS = "marital_status"
 _LINK = "spouse_person_id"
+_WIDOWHOOD = (
+    _STATUS,
+    _LINK,
+    "widowhood_year",
+    "late_spouse_person_id",
+    "widowed_in_projection",
+)
 _ABROAD = (SPOUSE_ABROAD_COLUMN, SPOUSE_ABROAD_YEAR_COLUMN)
 
 
@@ -215,6 +222,75 @@ def apply_spouse_abroad(
 
 
 @dataclass(frozen=True)
+class RecordedDeathMaritalStep:
+    """Widow a married person in the year their spouse's death is recorded.
+
+    Track A infers a death from a linked spouse's absence
+    (``cola_track_a/adapters.py:85–121``), which holds only for its closed
+    roster.  In an open run a spouse can also be scheduled for a later year,
+    be abroad or never have been on the roster.  None of those widows
+    anybody: this step reads the run's own ``DEATH`` events.  Its result has
+    the same columns as Track A's.  It draws no random numbers.
+    """
+
+    ledger: EventLedger | None = None
+
+    def __post_init__(self) -> None:
+        if self.ledger is not None and not isinstance(
+            self.ledger, EventLedger
+        ):
+            raise InvalidRelationalInput("expected an EventLedger")
+
+    def bind(self, ledger: EventLedger) -> RecordedDeathMaritalStep:
+        """Return a new binding even if a previous run supplied a ledger."""
+        if ledger is None:
+            raise UnboundMaritalStep("bind requires an EventLedger")
+        return replace(self, ledger=ledger)
+
+    def __call__(
+        self,
+        frame: pd.DataFrame,
+        context: PeriodContext,
+        rng: np.random.Generator,
+    ) -> MaritalStepResult:
+        """Return the year's marital columns for the people still here."""
+        del rng
+        if self.ledger is None:
+            raise UnboundMaritalStep("bind the step to the run's EventLedger")
+        _check_frame(frame)
+        columns = ["person_id", "year", *_WIDOWHOOD]
+        missing = sorted(set(columns) - set(frame.columns))
+        if missing:
+            raise InvalidRelationalInput(f"widowhood needs columns {missing}")
+        year = _integer(getattr(context, "year", None), "year")
+        died = {
+            event.person_id
+            for event in self.ledger.events_for_year(year)
+            if event.kind is PopulationEventKind.DEATH
+        }
+        state = frame[columns].copy()
+        links = _integers(state[_LINK])
+        widowed = (
+            state[_STATUS].eq("married").to_numpy(dtype=bool, na_value=False)
+            & links.isin(died).to_numpy(dtype=bool)
+            & ~state["person_id"].isin(died).to_numpy(dtype=bool)
+        )
+        if widowed.any():
+            state.loc[widowed, _STATUS] = "widowed"
+            state.loc[widowed, "widowhood_year"] = year
+            state.loc[widowed, "late_spouse_person_id"] = links[widowed]
+            state.loc[widowed, _LINK] = pd.NA
+            state.loc[widowed, "widowed_in_projection"] = True
+        births = pd.DataFrame(
+            {
+                "parent_person_id": pd.Series(dtype="int64"),
+                "birth_year": pd.Series(dtype="int64"),
+            }
+        )
+        return MaritalStepResult(sim_years=state, births=births)
+
+
+@dataclass(frozen=True)
 class ExitAwareMaritalStep:
     """Read this run's live exit ledger in both slots without any draws."""
 
@@ -230,10 +306,16 @@ class ExitAwareMaritalStep:
             raise InvalidRelationalInput("expected an EventLedger")
 
     def bind(self, ledger: EventLedger) -> ExitAwareMaritalStep:
-        """Return a new binding even if a previous run supplied a ledger."""
+        """Bind this step, and an inner step that reads the ledger too.
+
+        Return a new binding even if a previous run supplied a ledger.
+        """
         if ledger is None:
             raise UnboundMaritalStep("bind requires an EventLedger")
-        return replace(self, ledger=ledger)
+        inner = self.inner
+        if callable(getattr(inner, "bind", None)):
+            inner = inner.bind(ledger)
+        return replace(self, inner=inner, ledger=ledger)
 
     def _updated(
         self, frame: pd.DataFrame, context: PeriodContext
