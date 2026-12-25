@@ -102,6 +102,10 @@ def _cells(number: int, line: str) -> dict[str, object]:
         "worker_type": worker,
         "full_benefit": own / factor if own else None,
         "claim_factor": factor if own else None,
+        "cut_by_earnings_test": False,
+        "claimed": paid["retirement"] > 0
+        or (paid["dependents"] > 0 and age >= 62),
+        "claim_at_fra": False,
         "claim_state": "paid" if own else "never" if age >= 70 else "not_yet",
         "di_entitled": paid["disability"] > 0,
         "di_converted": False,

@@ -10,7 +10,6 @@ and single years of age above 79 are all made up.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -25,9 +24,11 @@ from populace_dynamics.frame_start.reader import (
     _build_households,
     _build_persons,
 )
-from populace_dynamics.from_2024.columns import AMOUNTS, as_table
+from populace_dynamics.from_2024.columns import AMOUNTS, CLAIM, as_table
 from populace_dynamics.ss.params import SSAParameters
+from populace_dynamics.starting_stock import AwardCounts
 from populace_dynamics.starting_stock.assembly import (
+    LimitCount,
     StartingStock,
     assemble_starting_stock,
 )
@@ -35,9 +36,14 @@ from populace_dynamics.starting_stock.assembly import (
 __all__ = ["first_table", "invented_start", "person_table", "to_2024_level"]
 
 START = 2024
-#: Credits for a late claim run from full retirement age to 70, 42 U.S.C.
-#: 402(w)(2). That is 60 months for births before 1938.
-_MOST_CREDITS = 60
+#: What somebody may earn in a year without a cut, 42 U.S.C. 403(f)(8): before
+#: the year of full retirement age, and in that year before the birthday. From
+#: ``track_b/parameters/ret_v1.yaml``.
+_EARNINGS_TEST = {
+    2022: (19_560.0, 51_960.0),
+    2023: (21_240.0, 56_520.0),
+    2024: (22_320.0, 59_520.0),
+}
 #: The survey's marital codes. Whoever is separated, or whose spouse is
 #: absent, is still married: 42 U.S.C. 402(b)(1) ends a spouse's benefit at
 #: some divorces, never at a separation.
@@ -53,11 +59,13 @@ _NO_LINK = {
     3: "spouse_absent",
     6: "separated",
 }
-#: Made-up shares: of the claims at each age, and of the single years of age
-#: behind the file's codes 80 and 85.
-_CLAIM_AGES = dict(
-    zip(range(62, 71), (30, 10, 10, 10, 10, 20, 3, 2, 5), strict=True)
-)
+#: Made up: the awards by age at the claim, the same in every year, and the
+#: shares of the single years of age behind the file's codes 80 and 85.
+_AWARDS = {"62": 30, "63": 10, "64": 10}
+_AWARDS |= {"65_before_fra": 5, "65_at_fra": 10, "65_after_fra": 2}
+_AWARDS |= {"66_before_fra": 5, "66_at_fra": 10, "66_after_fra": 3}
+_AWARDS |= {"67": 20, "68": 3, "69": 2, "70": 5}
+_CLAIM_AGES = AwardCounts(lambda sex, year: _AWARDS)
 _TOP_AGES = {
     80: dict.fromkeys(range(80, 85), 1),
     85: dict.fromkeys(range(85, 96), 1),
@@ -119,12 +127,41 @@ def _family_roles(table: pd.DataFrame) -> tuple[np.ndarray, pd.Series]:
     return role, child.where(role == "carer")
 
 
+def _on_another_record(
+    persons: pd.DataFrame, stock: pd.DataFrame
+) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """Disability dollars paid on somebody else's record, and by what right.
+
+    Three series: the survivors' and the dependents' amounts that they are,
+    and the role, missing for everybody else. The stock's type
+    ``disabled_on_another_record`` rests on the file's reasons: 5 is a
+    surviving child, 6 a dependent child and 3 a widow(er). Whoever is a child
+    by one reason and a widow(er) by the other is taken for a child.
+    """
+    theirs = stock["worker_type"] == "disabled_on_another_record"
+    codes = persons[["cps_ss_reason_1", "cps_ss_reason_2"]]
+    orphan, child = (codes.eq(code).any(axis=1) for code in (5, 6))
+    amount = stock["monthly_disability"].where(theirs, 0.0)
+    dependent = child & ~orphan
+    role = pd.Series(
+        np.where(orphan | child, "adult_child", "adult"), index=stock.index
+    )
+    return (
+        amount.where(~dependent, 0.0),
+        amount.where(dependent, 0.0),
+        role.where(theirs),
+    )
+
+
 def first_table(
     persons: pd.DataFrame,
     stock: StartingStock,
     fra_months: Callable[[int], int],
-) -> tuple[pd.DataFrame, int]:
-    """The table of December 2024, and how many links it dropped.
+) -> tuple[pd.DataFrame, int, Mapping[str, LimitCount]]:
+    """The table of December 2024, the links it dropped, and the limits.
+
+    The links are a number, and the limits are the counts of ``stock``. ``run``
+    takes both, as ``links_dropped`` and ``stock_limits``.
 
     ``persons`` comes from the file's reader and ``stock`` from
     ``assemble_starting_stock`` with the same people in the same order. The
@@ -135,7 +172,13 @@ def first_table(
     42 U.S.C. 402(a) and 423(a)(1), but the file can still call it a
     disability benefit. Whoever reached that age by 2024 (``fra_months``
     gives it by year of birth) starts as retired, with the year in
-    ``di_conversion_year``.
+    ``di_conversion_year``. That doesn't hold for whoever is disabled and paid
+    on somebody else's record, 402(d) to (f). Such an amount becomes a
+    survivor's or a dependent's, and the person has no worker's record.
+
+    A retired worker whose benefit the earnings test may have cut has the
+    file's amount and neither a full benefit nor a claim factor. The year of
+    the first payment has everybody's birthday in July.
 
     Partners' records are missing until ``copy_partners`` has run.
     """
@@ -155,14 +198,24 @@ def first_table(
         fra_attainment_year(found["birth_year"].to_numpy(), fra_months),
         index=found.index,
     )
-    converted = (found["monthly_disability"] > 0) & (reached <= START)
-    moved = found["monthly_disability"].where(converted, 0.0)
+    survivors, dependents, right = _on_another_record(persons, found)
+    own_disability = found["monthly_disability"].where(right.isna(), 0.0)
+    converted = (own_disability > 0) & (reached <= START)
+    moved = own_disability.where(converted, 0.0)
     retirement = found["monthly_retirement"] + moved
-    disability = found["monthly_disability"] - moved
+    disability = own_disability - moved
     was_disabled = found["worker_type"] == "disabled_worker"
+    cut = found["limit_earnings_test"]
+    first_paid = found["birth_year"] + (found["claim_age_months"] + 6) // 12
 
     cells = persons[
-        ["person_id", "household_id", "source_year", "support_clone_index"]
+        [
+            "person_id",
+            "household_id",
+            "source_year",
+            "support_clone_index",
+            "source_person_id",
+        ]
     ].assign(
         year=START,
         age=age,
@@ -177,14 +230,18 @@ def first_table(
         no_link_reason=code.map(_NO_LINK).where(married & ~both),
         monthly_retirement=retirement,
         monthly_disability=disability,
-        monthly_survivors=found["monthly_survivors"],
-        monthly_dependents=found["monthly_dependents"],
-        worker_type=found["worker_type"].mask(
-            converted & was_disabled, "retired_worker"
-        ),
+        monthly_survivors=found["monthly_survivors"] + survivors,
+        monthly_dependents=found["monthly_dependents"] + dependents,
+        worker_type=found["worker_type"]
+        .mask(converted & was_disabled, "retired_worker")
+        .mask(right.notna(), "none"),
         full_benefit=found["pia_in_payment_year"],
-        claim_factor=found["claim_factor"],
-        first_paid_year=found["birth_year"] + found["claim_age"],
+        claim_factor=found["claim_factor"].where(
+            found["pia_in_payment_year"].notna()
+        ),
+        cut_by_earnings_test=cut,
+        **{name: found[name] for name in CLAIM},
+        first_paid_year=first_paid.clip(upper=START),
         claim_state=np.select(
             [retirement + disability > 0, age >= 70],
             ["paid", "never"],
@@ -194,36 +251,44 @@ def first_table(
         di_conversion_year=reached.where(converted),
         di_converted=False,
         di_event="opening",
-        reports_disability=persons["is_disabled"],
+        # A disability benefit on another's record shows a disability too,
+        # and no other column does once its amount has moved.
+        reports_disability=persons["is_disabled"].astype(bool) | right.notna(),
         two_benefits_possible=found["limit_two_reasons"],
     )
     role, child = _family_roles(cells)
-    cells = cells.assign(family_role=role, care_child_person_id=child)
-    return as_table(cells), int(dropped.sum()) // 2
+    cells = cells.assign(
+        family_role=right.fillna(pd.Series(role, index=cells.index)),
+        care_child_person_id=child.where(right.isna()),
+    )
+    return as_table(cells), int(dropped.sum()) // 2, stock.limits
 
 
 def invented_start(
     n_households: int, seed: int, params: SSAParameters
-) -> tuple[pd.DataFrame, int]:
+) -> tuple[pd.DataFrame, int, Mapping[str, LimitCount]]:
     """:func:`first_table` for an invented file with this many households.
 
     ``params`` gives the full retirement ages, the cuts for early claims and
-    the yearly credit for late ones, which here runs to 70 for everybody.
+    the yearly credit for late ones, which runs to 70 for everybody.
     The amounts of 2022 and 2023 stay as they are, as if somebody had raised
     them already. The increases before 2024 are zero here: they move only the
     full benefit at 62, which the table doesn't have.
     """
     persons = person_table(
-        draw_invented_frame(n_households=n_households, seed=seed)
+        draw_invented_frame(
+            n_households=n_households, seed=seed, benefit_reasons=True
+        )
     )
     persons = to_2024_level(persons, dict.fromkeys(SOURCE_YEARS, 1.0))
     stock = assemble_starting_stock(
         persons,
         payment_year=START,
         cola_rates=dict.fromkeys(range(START - 100, START), 0.0),
-        params=replace(params, max_delayed_months=_MOST_CREDITS),
-        award_shares=lambda sex, year: _CLAIM_AGES,
+        params=params,
+        award_counts=_CLAIM_AGES,
         age_shares=lambda code, sex: _TOP_AGES[code],
+        earnings_test_limits=_EARNINGS_TEST,
         seed=seed,
     )
     return first_table(persons, stock, params.fra_months)

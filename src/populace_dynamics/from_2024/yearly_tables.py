@@ -405,6 +405,33 @@ class YearlyTables:
             },
         )
 
+    def sources(self) -> list[tuple[str, str, str, str]]:
+        """Each series' name, years, source and standing, for the reader.
+
+        A series has one row for each source and standing that its figures
+        have. One that holds no figure has none.
+        """
+        held = {
+            "wage_index": self.wage_indexes,
+            "taxable_maximum": self.taxable_maximums,
+            "increase": self.increases,
+            "death_rate": {
+                f"{year} {sex}": table
+                for (year, sex), table in self.death_tables.items()
+            },
+        }
+        rows = []
+        for series in SERIES:
+            origins: dict[tuple[str, str], list[str]] = {}
+            for when, figure in sorted(held[series].items()):
+                key = (figure.source, figure.standing)
+                origins.setdefault(key, []).append(str(when))
+            rows += [
+                (series, ", ".join(when), *origin)
+                for origin, when in origins.items()
+            ]
+        return rows
+
     @staticmethod
     def _value(cells: Mapping[int, Figure], year: int, name: str) -> float:
         try:

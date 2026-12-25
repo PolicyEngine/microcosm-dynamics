@@ -19,6 +19,14 @@ those of :data:`MAY_BE_MISSING` a cell can be missing: nothing is known then.
 * ``full_benefit`` is the own full monthly benefit. It is missing if nothing
   is paid on the own record, for two worker amounts and for a retirement
   amount before 62. ``claim_factor`` is the own amount divided by it.
+* ``cut_by_earnings_test`` marks whoever the earnings test may have cut in
+  the file, on the own record or on another. A retired worker marked so has
+  neither a full benefit nor a factor, unless the benefit was a disability
+  benefit before, which the test doesn't cut.
+* ``claimed``, ``claim_year``, ``claim_age_months`` and ``claim_at_fra`` say
+  what the starting stock knows of the own claim, and ``source_person_id``
+  which survey record the person was copied from. No step reads them yet, and
+  they stay as they were in 2024.
 * ``partner_...`` repeats the own record of the linked spouse or, after a
   death in the run, the late spouse's as last seen.
 * ``survivor_outcome`` says what became of a survivor's benefit for people
@@ -36,6 +44,7 @@ from populace_dynamics.engine.di_entitlement import DI_EVENTS
 
 __all__ = [
     "AMOUNTS",
+    "CLAIM",
     "CODES",
     "COLUMNS",
     "MARRIAGE",
@@ -65,6 +74,13 @@ RECORD = {
     "first_paid_year": "Int64",
     "claim_state": "object",
 }
+#: The own claim as the starting stock has it.
+CLAIM = {
+    "claimed": "bool",
+    "claim_year": "Int64",
+    "claim_age_months": "Int64",
+    "claim_at_fra": "bool",
+}
 #: Every column and its type; "object" stands for text of any text type.
 COLUMNS = {
     "person_id": "int64",
@@ -83,6 +99,8 @@ COLUMNS = {
     "family_role": "object",
     "care_child_person_id": "Int64",
     **RECORD,
+    "cut_by_earnings_test": "bool",
+    **CLAIM,
     "partner_birth_year": "Int64",
     **{f"partner_{name}": kind for name, kind in RECORD.items()},
     "di_entitled": "bool",
@@ -96,6 +114,7 @@ COLUMNS = {
     "source_year": "int64",
     "two_benefits_possible": "bool",
     "support_clone_index": "int64",
+    "source_person_id": "object",
 }
 MAY_BE_MISSING = {
     "no_link_reason",
@@ -274,6 +293,10 @@ def _wrong_payments(table: pd.DataFrame) -> dict[str, pd.Series]:
     paid = table["full_benefit"] * table["claim_factor"]
     child = table["care_child_person_id"]
     carer = table["family_role"] == "carer"
+    retired = table["worker_type"] == "retired_worker"
+    # Conversions keep the full benefit of the disability benefit.
+    cut = table["cut_by_earnings_test"] & table["di_conversion_year"].isna()
+    known = (table["worker_type"] == "disabled_worker") | (retired & ~cut)
     homes = table.set_index("person_id")["household_id"]
     childs_home = homes.reindex(child.fillna(-1).astype("int64")).to_numpy()
     return {
@@ -294,7 +317,7 @@ def _wrong_payments(table: pd.DataFrame) -> dict[str, pd.Series]:
         "a full benefit that disagrees with worker_type": table[
             "full_benefit"
         ].notna()
-        != table["worker_type"].isin(["retired_worker", "disabled_worker"]),
+        != known,
         "a carer without a child": carer & child.isna(),
         "care of a child by somebody who isn't a carer": ~carer
         & child.notna(),

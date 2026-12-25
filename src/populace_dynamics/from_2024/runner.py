@@ -20,7 +20,7 @@ After the last year ``check_changes`` compares each year with the one before.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from functools import partial
 from typing import NamedTuple, Protocol
@@ -50,12 +50,16 @@ from populace_dynamics.from_2024.in_payment import DISABLED_WIDOW_FROM
 from populace_dynamics.from_2024.yearly_tables import LAST_AGE, SEXES
 from populace_dynamics.open_population.gates import GateRunRequest, run_gate
 from populace_dynamics.ss.params import SSAParameters
+from populace_dynamics.starting_stock.assembly import LimitCount
 
 __all__ = ["LEFT_OUT", "Projection", "copy_marriage", "run"]
 
 START = 2024
 #: An increase above this is a percentage that nobody divided by 100.
 _LARGEST_INCREASE = 0.2
+#: Announced increases go by tenths of a percent, 42 U.S.C. 415(i)(1)(D). One
+#: below a tenth is a fraction that should have been a percentage.
+_SMALLEST_PERCENT = 0.1
 
 #: What the run leaves out. :func:`run` counts the people of the lines with
 #: (c), and prints the counts with the list.
@@ -69,8 +73,10 @@ LEFT_OUT = """\
 - The chances of death go by age, sex and disability benefits alone.
 - For a death in December the survivor's payment starts a month early, because
   the law pays from the month of the death.
-- No amount is rounded to whole dollars. There is no lump sum at a death and
-  no earnings test: a working widow of 62 is paid in full.
+- No amount is rounded to whole dollars. There is no lump sum at a death. The
+  earnings test isn't worked out: whoever works is paid in full, but amounts
+  in the file that it had cut stay cut, and no full benefit is worked out from
+  them.
 - The family maximum isn't worked out. Where it had cut amounts in the file,
   they stay cut when somebody in the family dies, grows up or stops being
   paid. By law they would rise.
@@ -152,17 +158,29 @@ class Projection(NamedTuple):
     ``tables`` has the table of each year from 2024 on. ``changes`` has, for
     each later year, a row for each amount that isn't last year's, raised.
     ``left_out`` counts what the run leaves out, by line and year: people,
-    their weight, and their weighted dollars a month.
+    their weight, and their weighted dollars a month. It has the limits of the
+    starting stock too, for 2024 and without dollars; one that can't be counted
+    has no people and no weight. ``figures`` says where each yearly series
+    comes from, and whether it is actual, announced, estimated, projected or
+    invented.
     """
 
     tables: dict[int, pd.DataFrame]
     changes: dict[int, pd.DataFrame]
     left_out: pd.DataFrame
+    figures: pd.DataFrame
 
 
 def _increases(tables: _Tables, years: range) -> dict[int, float]:
     """The increases that these years' payments are the first to have."""
-    found = {y - 1: tables.increase(y - 1) / 100 for y in years}
+    percents = {y - 1: tables.increase(y - 1) for y in years}
+    for year, percent in percents.items():
+        if 0 < percent < _SMALLEST_PERCENT:
+            raise ValueError(
+                f"the increase of December {year} is {percent} percent, less "
+                f"than {_SMALLEST_PERCENT}: is it a fraction?"
+            )
+    found = {year: percent / 100 for year, percent in percents.items()}
     for year, increase in found.items():
         if not 0 <= increase <= _LARGEST_INCREASE:
             raise ValueError(
@@ -298,6 +316,52 @@ def _close(
     return table
 
 
+def _origins(tables: _Tables) -> pd.DataFrame:
+    """Where the yearly figures come from, a row for each source."""
+    if hasattr(tables, "sources"):
+        rows = tables.sources()
+    else:
+        rows = [
+            (series, "", "not given", "not given")
+            for series in ("increase", "death_rate")
+        ]
+    return pd.DataFrame(
+        rows, columns=["series", "years", "source", "standing"]
+    )
+
+
+def _limit_lines(limits: Mapping[str, LimitCount]) -> list[str]:
+    """A line for each limit of the starting stock."""
+    return [
+        f"- {name}: "
+        + (
+            "can't be counted"
+            if count.rows is None
+            else f"{count.rows:,} people, weight {count.weight:,.2f}"
+        )
+        for name, count in limits.items()
+    ]
+
+
+def _add_limits(
+    left_out: pd.DataFrame, limits: Mapping[str, LimitCount]
+) -> pd.DataFrame:
+    """The list with a row for each limit of the starting stock, for 2024."""
+    clash = set(limits) & set(left_out["line"])
+    if clash:
+        raise ValueError(f"two counts of the same name: {sorted(clash)}")
+    rows = [
+        (name, START, count.rows, count.weight, None)
+        for name, count in limits.items()
+    ]
+    kinds = {"people": "Int64", "weight": float, "dollars_a_month": float}
+    left_out = left_out.astype(kinds)
+    if not rows:
+        return left_out
+    added = pd.DataFrame(rows, columns=left_out.columns).astype(kinds)
+    return pd.concat([left_out, added], ignore_index=True)
+
+
 def _count(
     tables: dict[int, pd.DataFrame], links_dropped: int
 ) -> pd.DataFrame:
@@ -395,6 +459,7 @@ def run(
     last: int = 2027,
     partner_age_gap: int = 2,
     links_dropped: int = 0,
+    stock_limits: Mapping[str, LimitCount] | None = None,
 ) -> Projection:
     """Run ``first``, the table of December 2024, to the year ``last``.
 
@@ -417,9 +482,11 @@ def run(
     one more person moves the others' chances of death too, whatever the
     number.
 
-    ``links_dropped`` is the number that ``first_table`` returned.
+    ``links_dropped`` is the number that ``first_table`` returned, and
+    ``stock_limits`` the counts of the starting stock's limits.
 
-    The run prints which function did each step, and what it leaves out.
+    The run prints which function did each step, where its yearly figures come
+    from, what it leaves out, and the starting stock's limits.
     """
     years = range(START + 1, last + 1)
     increases = _increases(tables, years)
@@ -466,14 +533,23 @@ def run(
             yearly[year - 1], yearly[year], increases[year - 1], changes[year]
         )
     left_out = _count(yearly, links_dropped)
+    origins = _origins(tables)
+    limits = stock_limits or {}
     steps = (death_step, mark_deaths, marriage_step, pay, new_widow)
     print(
         "The steps:",
         *(f"- {_name(step)}" for step in steps),
+        "The yearly figures, of which it reads increases and death rates:",
+        *(
+            f"- {name} {when}: {source} ({standing})".replace(" :", ":")
+            for name, when, source, standing in origins.itertuples(index=False)
+        ),
         "What the run leaves out:",
         LEFT_OUT,
         "The lines with (c), with weighted dollars a month:",
         left_out.to_string(index=False, float_format="{:,.2f}".format),
+        "The starting stock's limits, for 2024:",
+        *(_limit_lines(limits) or ["- none were given"]),
         sep="\n",
     )
-    return Projection(yearly, changes, left_out)
+    return Projection(yearly, changes, _add_limits(left_out, limits), origins)
