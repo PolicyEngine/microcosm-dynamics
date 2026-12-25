@@ -5,10 +5,13 @@ from __future__ import annotations
 import math
 import pickle
 from dataclasses import FrozenInstanceError, replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.optimize import minimize
+from scipy.special import expit
 
 from populace_dynamics.engine.earnings_domain import (
     EARNINGS_CHAIN_STATE_COLUMNS,
@@ -915,6 +918,59 @@ def test_each_years_unit_of_money_changes_no_bit():
     )
 
 
+# --- Readers that would take a cleared mark for no pay ----------------------
+
+ROOT = Path(__file__).resolve().parents[1]
+#: These two read finished runs.  They count the 0 beside a cleared mark
+#: ``earnings_domain`` as pay, so they can't read a run with this law.
+OLD_READERS = (
+    b"replay_earnings_on_realized_support",
+    b"project_earnings_on_realized_support",
+)
+
+
+def _files(*folders):
+    """Every file under the folders, with what it holds."""
+    return {
+        path: path.read_bytes()
+        for folder in folders
+        for path in sorted(folder.rglob("*"))
+        if path.is_file() and "__pycache__" not in path.parts
+    }
+
+
+def _taking_this_law(files):
+    """The files that name this module and one of the old readers."""
+    return [
+        path
+        for path, text in files.items()
+        if b"older_earnings" in text
+        and any(reader in text for reader in OLD_READERS)
+    ]
+
+
+def test_no_reader_of_finished_runs_takes_this_law(tmp_path):
+    files = _files(ROOT / "src", ROOT / "scripts")
+    law = ROOT / "src" / "populace_dynamics" / "older_earnings.py"
+    assert b"older_earnings" in files[law]
+    for reader in OLD_READERS:  # under a new name, it would go unseen
+        assert any(b"def " + reader in text for text in files.values())
+    assert _taking_this_law(files) == []
+
+    first, second = OLD_READERS
+    for name, text in (
+        ("first.py", b"older_earnings " + first),
+        ("law_only.py", b"older_earnings"),
+        ("reader_only.py", first + second),
+        ("second.py", second + b" older_earnings"),
+    ):
+        (tmp_path / name).write_bytes(text)
+    assert _taking_this_law(_files(tmp_path)) == [
+        tmp_path / "first.py",
+        tmp_path / "second.py",
+    ]
+
+
 # --- An independent comparison ----------------------------------------------
 
 TRUE_CHANCE = {
@@ -979,8 +1035,23 @@ def _known_truth():
     return panel, group, values, weight, worked, log_pay
 
 
-def test_scikit_learn_and_the_truth_agree_with_the_fit():
-    from sklearn.linear_model import LinearRegression, LogisticRegression
+def _minimized_logit(design, worked, weight):
+    """The coefficients at which the weighted log-likelihood is highest."""
+
+    def loss(coefficients):
+        line = design @ coefficients
+        each = np.logaddexp(0.0, line) - worked * line
+        return weight @ each, design.T @ (weight * (expit(line) - worked))
+
+    # It may stop before ``gtol``, where rounding hides any further gain.
+    start = np.zeros(design.shape[1])
+    return minimize(
+        loss, start, jac=True, method="BFGS", options={"gtol": 1e-9}
+    ).x
+
+
+def test_a_minimizer_scikit_learn_and_the_truth_agree_with_the_fit():
+    from sklearn.linear_model import LinearRegression
 
     panel, group, values, weight, worked, log_pay = _known_truth()
     law = fit_older_earnings(
@@ -995,9 +1066,9 @@ def test_scikit_learn_and_the_truth_agree_with_the_fit():
         assert fit.workers == (chosen & worked).sum()
         terms = GROUP_TERMS[name]
         design = np.column_stack([values[term] for term in terms])
-        logit = LogisticRegression(
-            C=np.inf, fit_intercept=False, tol=1e-10, max_iter=10_000
-        ).fit(design[chosen], worked[chosen], sample_weight=weight[chosen])
+        logit = _minimized_logit(
+            design[chosen], worked[chosen], weight[chosen]
+        )
         paid = chosen & worked
         linear = LinearRegression(fit_intercept=False).fit(
             design[paid], log_pay[paid], sample_weight=weight[paid]
@@ -1005,7 +1076,7 @@ def test_scikit_learn_and_the_truth_agree_with_the_fit():
         ours = np.asarray(
             [[f[t] for t in terms] for f in (fit.chance, fit.pay)]
         )
-        np.testing.assert_allclose(ours[0], logit.coef_[0], rtol=0, atol=1e-5)
+        np.testing.assert_allclose(ours[0], logit, rtol=0, atol=1e-5)
         np.testing.assert_allclose(ours[1], linear.coef_, rtol=0, atol=1e-5)
         if name not in TRUE_CHANCE:
             continue
