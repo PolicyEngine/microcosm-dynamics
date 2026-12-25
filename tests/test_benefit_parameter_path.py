@@ -456,6 +456,15 @@ def test_a_bend_point_on_a_half_dollar_is_refused(six):
     assert "9223" in message.replace(",", "")
 
 
+def test_the_bend_points_of_the_last_year_are_checked(six):
+    # Five times the wage index above, so 2100's second point is 46,112.50.
+    wages = {**six[0].wages, 2098: 415_626.20}
+    message = _refused(
+        "bend_points_differ", _path, replace(six[0], wages=wages)
+    )
+    assert "2100" in message
+
+
 def test_an_increase_that_rounds_to_zero_is_refused(six):
     wage = Fraction(75_000)
     for percent in (Fraction(1, 10**9), Fraction("0.05")):
