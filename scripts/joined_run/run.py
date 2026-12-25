@@ -116,6 +116,7 @@ from populace_dynamics.joined.two_laws import (  # noqa: E402
 from populace_dynamics.joined.yearly_table import (  # noqa: E402
     STAGE_1,
     TABLES,
+    empty_rows,
     roster_from_2024,
 )
 from populace_dynamics.ss.params import SSAParameters  # noqa: E402
@@ -296,10 +297,7 @@ def run_money(lives: LivesRun, opening: Opening, reform: Reform) -> MoneyRun:
             found["rules_used"].append(year.rules_used)
     tables = {name: _joined(name, parts) for name, parts in found.items()}
     money = [
-        received(
-            *(tables["payments"], listed_people(book, year), year),
-            unknown_kind=UNKNOWN_KIND,
-        )
+        _money(tables["payments"], book, year, reform.name)
         for year in range(START + 1, last + 1)
     ]
     if book.digest() != digest:
@@ -310,6 +308,19 @@ def run_money(lives: LivesRun, opening: Opening, reform: Reform) -> MoneyRun:
         person_money=pd.concat(money, ignore_index=True),
         book_digest=digest,
     )
+
+
+def _money(
+    payments: pd.DataFrame, book: Book, year: int, law: str
+) -> pd.DataFrame:
+    """The table ``person_money`` of a year."""
+    listed = listed_people(book, year)
+    if len(payments):
+        return received(payments, listed, year, unknown_kind=UNKNOWN_KIND)
+    # Without a payment nothing says which law it was, so ``received`` stops.
+    cells = dict.fromkeys(TABLES["person_money"], 0)
+    cells |= {"law": law, "person_id": listed["person_id"], "year": year}
+    return pd.DataFrame(cells).astype(empty_rows("person_money").dtypes)
 
 
 #: In which order the rows of a run stand, whoever was priced first.
