@@ -557,6 +557,17 @@ def test_the_month_of_the_recovery_is_after_it():
     assert isinstance(records.new(1, "death", end - 1), dict)
 
 
+def test_a_claim_that_waits_into_a_recovery():
+    award, end = month(2028, 3), month(2030, 2)
+    records, _, insured = one(
+        *(AL, AL_PAY),
+        periods=[(award - 5, award, end)],
+        answers={FULLY: False},
+    )
+    assert records.new(1, "claim", JANUARY_2027) == "ended_disability_period"
+    assert insured.asked[-1] == (FULLY, month(2030, 1))
+
+
 def test_an_award_after_a_claim():
     award = month(2029, 3)
     periods = [(award - 5, award, None)]
@@ -938,6 +949,9 @@ def test_a_book_that_cannot_be_read():
     def dollars(book):
         book.people["birth_year"] = book.people["birth_year"].astype(float)
 
+    def endless(book):
+        book.disability_periods["ended"] = "recovery"
+
     def stranger(book):
         book.disability_periods["person_id"] = 9
 
@@ -950,6 +964,7 @@ def test_a_book_that_cannot_be_read():
     refused("BAD_WEIGHT", start, cell("weight", 0.0))
     refused("BAD_WEIGHT", start, cell("weight", np.nan))
     refused("BAD_WORD", start, cell("claim_plan", "soon"))
+    refused("RECOVERY_WITHOUT_A_MONTH", start, endless)
     refused("UNKNOWN_PERSON", start, stranger)
     refused("UNKNOWN_PERSON", start, lambda book: None, fitted=[3])
 
