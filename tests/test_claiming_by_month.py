@@ -441,6 +441,57 @@ def test_a_plan_that_disability_overtook_is_drawn_again(months):
     assert not out["claimed"].any()
 
 
+def planned(born, year, month, n=1, **columns):
+    """People with one open plan, drawn in an earlier year."""
+    return people(born, year, n).assign(
+        claim_age_months=pd.array([month] * n, "Int64"),
+        claim_age=pd.array([month // 12] * n, "Int64"),
+        claim_at_fra=month == 804,
+        **columns,
+    )
+
+
+def test_a_plan_drawn_again_has_the_shares_of_the_months_ahead(months):
+    award = pd.array([2023] * N, "Int64")
+    frame = planned(date(1961, 6, 15), 2025, 750, N, di_award_year=award)
+    out = step(frame, 2025, months)
+    # As in case 1: the months that passed during the award have no share.
+    assert close(out["claimed"].sum(), N, Fraction(717, 6806))
+    assert out["claim_age_months"].nunique() > 50
+
+
+def test_a_plan_still_ahead_outlasts_an_award(months):
+    award = pd.array([2023] * 50, "Int64")
+    frame = planned(date(1961, 6, 15), 2025, 790, 50, di_award_year=award)
+    log = {}
+    out = step(frame, 2025, months, claim_log=log)
+    assert (out["claim_age_months"] == 790).all()
+    assert log[2025]["drawn_again"]["people"] == 0
+
+
+@pytest.mark.parametrize("month", [750, 804, 830])
+def test_somebody_who_converts_needs_no_plan_any_more(month):
+    """Born 15 June 1960, so the FRA of 804 months falls in June 2027."""
+    frame = planned(date(1960, 6, 15), 2027, month).assign(
+        di_award_year=pd.array([2022], "Int64"),
+        di_entitled=False,
+        di_converted=True,
+        di_conversion_year=pd.array([2027], "Int64"),
+    )
+    log = {}
+    # No row and no full retirement age is looked up: nothing is drawn.
+    out = step(frame, 2027, {}, fra_schedule=None, claim_log=log)
+    later = out.assign(year=2028, age=68, di_converted=False)
+    for seen in (out, step(later, 2028, {}, fra_schedule=None)):
+        assert seen["claimed"].tolist() == [True]
+        assert seen["claim_year"].tolist() == [2027]
+        assert seen["claim_age_months"].isna().all()
+        assert seen["claim_age"].isna().all()
+        assert seen["claim_plan"].isna().all()
+        assert not seen["claim_at_fra"].any()
+    assert log[2027]["drawn_again"]["people"] == 0
+
+
 def test_the_step_works_behind_the_entrant_adapter(months):
     frame = people(date(1961, 6, 15), 2025, 3).assign(
         entry_kind=[pd.NA, "immigrant_cohort", pd.NA]

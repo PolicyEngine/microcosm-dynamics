@@ -294,9 +294,11 @@ def claim_by_month(
     benefits and haven't converted from them, from the year of their first
     claim month on; not those whom ``outside_process`` puts outside
     ``"claiming"``. Each gets one plan, in the first year in which they are
-    asked. A plan whose month went by during a disability award is drawn
-    again among the months ahead. Conversions at FRA pass without a draw,
-    for everybody, and drop any plan.
+    asked. A plan rests while a disability award lasts. If its month went
+    by meanwhile, it is drawn again among the months still ahead; a month
+    still ahead stays. Somebody who converts at FRA needs no plan any more:
+    the conversion is the claim, without a draw, for everybody, and drops
+    an open plan.
 
     ``months``, ``last_row`` and ``fra_schedule`` are those of
     :func:`months_ahead`. ``last_row`` has no default: 2020 was the first
