@@ -86,9 +86,23 @@ def child(person, own_benefit=None):
     return g.Beneficiary(person, g.Role.CHILD, own_benefit=own_benefit)
 
 
+def counted(records):
+    """Everybody on the records but the dead and the not entitled."""
+    people = set()
+    for record in records:
+        state = record.state
+        if state.kind is not g.FamilyKind.SURVIVOR and (
+            g.RecordCondition.WORKER_NOT_ENTITLED not in state.conditions
+        ):
+            people.add(record.worker_id)
+        people |= {member.beneficiary_id for member in record.beneficiaries}
+    return people
+
+
 def family(
     weight,
     *records,
+    weights=None,
     withheld=None,
     key=None,
     month=MONTH,
@@ -96,7 +110,10 @@ def family(
     work=None,
     households=None,
 ):
-    """Price the records; own benefits without an entry have 0 withheld."""
+    """Price the records; own benefits without an entry have 0 withheld.
+
+    Everybody counted has ``weight``, unless ``weights`` is given.
+    """
     by_id = {f"record of {r.worker_id}": r for r in records}
 
     def compute():
@@ -126,14 +143,18 @@ def family(
                 if member.own_benefit is not None:
                     amounts[member.beneficiary_id] = F(0)
     amounts.update({k: F(v) for k, v in (withheld or {}).items()})
-    return bt.FamilyDecember(by_id, outcome, amounts)
+    if weights is None:
+        weights = dict.fromkeys(counted(records), weight)
+    return bt.FamilyDecember(by_id, outcome, amounts, weights)
 
 
-def family_a():
+def family_a(**more):
     wen = g.Beneficiary(
         "Wen", g.Role.SPOUSE, own_benefit=own(600), own_benefit_first=True
     )
-    return family(3, retired("Hal", 2000, 3500, wen), retired("Wen", 600, 900))
+    return family(
+        3, retired("Hal", 2000, 3500, wen), retired("Wen", 600, 900), **more
+    )
 
 
 def family_b():
@@ -262,6 +283,87 @@ def test_lines():
             ),
         )
     )
+
+
+def test_husband_and_wife_have_their_own_weights():
+    people = december([family_a(weights={"Hal": 100, "Wen": 80})])
+    lines = {line.second_type: line for line in bt.december_totals(people)}
+    his, hers = lines[None], lines["spouse_of_retired_worker"]
+    assert (his.people, his.own_dollars, his.second_dollars) == (
+        100,
+        200_000,
+        0,
+    )
+    assert (hers.people, hers.own_dollars, hers.second_dollars) == (
+        80,
+        48_000,
+        32_000,
+    )
+
+
+def test_people_of_a_refused_family_have_their_own_weights():
+    pat = retired("Pat", 1000, 1750, child("Kim"))
+    quin = retired("Quin", 1400, 2450, child("Kim"))
+    weights = {"Pat": 5, "Quin": F(7, 2), "Kim": 0}
+    priced = family(1, pat, quin, weights=weights)
+    assert not priced.outcome.supported
+    people = december([priced])
+    assert {p.person_id: p.weight for p in people} == weights
+    with pytest.raises(bt.InvalidInputError, match="Kim"):
+        family(1, pat, quin, weights={"Pat": 5, "Quin": 3})
+
+
+def test_a_refused_role_keeps_its_own_weight(monkeypatch):
+    types = {k: v for k, v in bt._ROLE_TYPES.items() if k != g.Role.CHILD}
+    monkeypatch.setattr(bt, "_ROLE_TYPES", types)
+    people = december(
+        [
+            family(
+                1,
+                disabled("Dee", 1200, 1800, child("Dan")),
+                weights={"Dee": 2, "Dan": 9},
+            )
+        ]
+    )
+    dan = by_person(people)["Dan"]
+    assert (dan.reason, dan.weight) == ("role_without_type", 9)
+
+
+def test_weights_name_exactly_the_people_who_count():
+    # Sam is dead, and Ned isn't entitled: they don't count.
+    widow = g.Beneficiary("Wim", g.Role.WIDOW)
+    sam = dead("Sam", 1000, 1800, widow)
+    dot = g.Beneficiary(
+        "Dot",
+        g.Role.DIVORCED_SPOUSE,
+        child_in_care=False,
+        first_entitlement_child_in_care=False,
+    )
+    ned = not_entitled("Ned", 1000, dot)
+    family(1, sam, weights={"Wim": 1})
+    family(1, ned, weights={"Dot": 1})
+    with pytest.raises(bt.InvalidInputError, match="Wen") as caught:
+        family_a(weights={"Hal": 100})
+    assert "Hal" not in str(caught.value)
+    for records, weights, name in (
+        ([sam], {"Wim": 1, "Sam": 1}, "Sam"),
+        ([ned], {"Dot": 1, "Ned": 1}, "Ned"),
+        ([sam], {}, "Wim"),
+    ):
+        with pytest.raises(bt.InvalidInputError, match=name):
+            family(1, *records, weights=weights)
+    for weights in (
+        {"Wim": -1},
+        {"Wim": "1"},
+        {"Wim": None},
+        {"Wim": float("nan")},
+        [("Wim", 1)],
+    ):
+        with pytest.raises(bt.InvalidInputError):
+            family(1, sam, weights=weights)
+    priced = family_b()
+    with pytest.raises(TypeError, match="weights"):
+        bt.FamilyDecember(priced.records, priced.outcome, priced.own_withheld)
 
 
 def test_everybody_counts():
@@ -463,6 +565,11 @@ def test_types_on_a_living_workers_record(role, more, expected, record):
         (g.Role.WIDOW, "widow_or_widower", 1000),
         (g.Role.SURVIVING_DIVORCED_SPOUSE, "widow_or_widower", 1000),
         (g.Role.DISABLED_WIDOW, "widow_or_widower", 715),
+        (
+            g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE,
+            "widow_or_widower",
+            715,
+        ),
         (g.Role.MOTHER_FATHER, "mother_or_father", 750),
         (g.Role.PARENT, "parent", 825),
         (g.Role.CHILD, "child_of_deceased_worker", 750),
@@ -475,11 +582,14 @@ def test_types_on_a_dead_workers_record(role, expected, dollars):
     assert (person.status, person.second_dollars) == ("paid", dollars)
 
 
-def test_a_role_outside_the_table_is_refused_alone():
+def test_a_role_outside_the_table_is_refused_alone(monkeypatch):
     role = g.Role.DISABLED_SURVIVING_DIVORCED_SPOUSE
+    types = {k: v for k, v in bt._ROLE_TYPES.items() if k is not role}
     member = g.Beneficiary("Sue", role, child_in_care=False)
     priced = family(2, dead("Sam", 1000, 1800, member, child("Cy")))
-    people = by_person(december([priced]))
+    with monkeypatch.context() as patch:
+        patch.setattr(bt, "_ROLE_TYPES", types)
+        people = by_person(december([priced]))
     sue = people["Sue"]
     assert (sue.status, sue.reason) == ("refused", "role_without_type")
     assert (sue.weight, people["Cy"].weight) == (2, 2)
@@ -495,7 +605,7 @@ def test_a_role_outside_the_table_is_refused_alone():
     sue = people["Sue"]
     assert (sue.beneficiary_type, sue.second_type) == (
         "disabled_worker",
-        "not_known",
+        "widow_or_widower",
     )
     assert people["Cy"].beneficiary_type == "child_of_deceased_worker"
     assert {x.reason for x in people.values()} == {"dual_entitlement_sequence"}
@@ -945,7 +1055,7 @@ def test_person_twice():
 
 
 def with_withheld(priced, amounts):
-    return bt.FamilyDecember(priced.records, priced.outcome, amounts)
+    return replace(priced, own_withheld=amounts)
 
 
 def test_withheld_entries():
@@ -969,6 +1079,12 @@ def test_withheld_entries():
 def test_withheld_amounts_are_numbers(amount):
     with pytest.raises(bt.InvalidInputError):
         with_withheld(family_b(), {"Dee": amount})
+
+
+def with_records(priced, records):
+    """Other records under the same outcome, with a weight for everybody."""
+    weights = dict.fromkeys(counted(records.values()), 1)
+    return replace(priced, records=records, weights=weights)
 
 
 def test_an_outcome_of_other_records():
@@ -995,23 +1111,25 @@ def test_an_outcome_of_other_records():
         swap(Hal=replace(hal, beneficiaries=(poorer,)), Wen=retired("W", 600)),
         swap(Hal=retired("Hal", 2000, 3500, spouse, reduction_months=12)),
     ):
-        other = bt.FamilyDecember(records, priced.outcome, priced.own_withheld)
+        other = with_records(priced, records)
         with pytest.raises(bt.InvalidInputError, match="outcome"):
             december([other])
     # A dead worker's PIA shows in no own benefit.
     dead_worker = family_c()
     sam = dead_worker.records["record of Sam"]
     richer = replace(sam, state=dead("Sam", 1100, 1800).state)
-    other = replace(dead_worker, records={"record of Sam": richer})
+    other = with_records(dead_worker, {"record of Sam": richer})
     with pytest.raises(bt.InvalidInputError, match="outcome"):
         december([other])
     kind = disabled("Eve", 1500, 2625)
     eve = family_e()
-    other = bt.FamilyDecember({"record of Eve": kind}, eve.outcome, {"Eve": 0})
+    other = bt.FamilyDecember(
+        {"record of Eve": kind}, eve.outcome, {"Eve": 0}, {"Eve": 1}
+    )
     with pytest.raises(bt.InvalidInputError, match="outcome"):
         december([other])
     # A refusal names the child, whom these records don't hold.
-    refused = bt.FamilyDecember({"r": wen}, family_d().outcome, {})
+    refused = bt.FamilyDecember({"r": wen}, family_d().outcome, {}, {"Wen": 1})
     with pytest.raises(bt.InvalidInputError, match="outcome"):
         december([refused])
 
@@ -1040,6 +1158,7 @@ def test_wrong_types():
             standalone=True,
         ),
     )
+    weights = {"Dee": 1, "Dan": 1}
     for arguments in (
         ([], outcome, {}),
         ({}, outcome, {}),
@@ -1050,7 +1169,7 @@ def test_wrong_types():
         (records, outcome, {1: F(0)}),
     ):
         with pytest.raises(bt.InvalidInputError):
-            bt.FamilyDecember(*arguments)
+            bt.FamilyDecember(*arguments, weights)
     for bad in (
         ("", 1, "parent", "why"),
         ("Una", -1, "parent", "why"),
@@ -1220,15 +1339,15 @@ def drawn_family(rng, number, *, plain):
 
 def test_drawn_families_keep_everybody():
     rng = np.random.default_rng(20301231)
-    families = [drawn_family(rng, i, plain=False) for i in range(200)]
-    expected = {}
-    for priced in families:
-        for record in priced.records.values():
-            living = record.state.kind is not g.FamilyKind.SURVIVOR
-            if living and not record.state.conditions:
-                expected[record.worker_id] = priced.outcome.weight
-            for member in record.beneficiaries:
-                expected[member.beneficiary_id] = priced.outcome.weight
+    families, expected = [], {}
+    for number in range(200):
+        priced = drawn_family(rng, number, plain=False)
+        weights = {
+            person: F(int(rng.integers(0, 5000)), 7)
+            for person in sorted(counted(priced.records.values()))
+        }
+        families.append(replace(priced, weights=weights))
+        expected |= weights
     people = december(families)
     assert len(people) == len(expected)
     assert {p.person_id: p.weight for p in people} == expected
