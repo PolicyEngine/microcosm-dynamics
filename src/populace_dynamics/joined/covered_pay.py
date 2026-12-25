@@ -212,7 +212,9 @@ def _to_the_cent(dollars: np.ndarray) -> np.ndarray:
 # --- Checks -----------------------------------------------------------------
 
 
-def _checked_people(people: pd.DataFrame, *, birth_only: bool = False):
+def _checked_people(
+    people: pd.DataFrame, *, birth_only: bool = False
+) -> pd.DataFrame:
     """The people by id, once their columns hold what they have to.
 
     Other columns can be there: a roster of 2024 will do for a birth date.
@@ -719,17 +721,19 @@ class Careers:
         unknown = {row.year for row in rows if not row.least == row.most}
         first = born + rule.first_age
         last = min(born + rule.last_age, claim_year - 1)
-        if any(not first <= year <= last for year in unknown):
-            return PAY_UNKNOWN
-        if last < first:
-            return tuple(given.values())
-        window = range(first, last + 1)
-        if last > min(int(through), life.died):
+        reached = min(int(through), life.died)
+        if first <= last and reached < last:
             raise JoinedRunError(
                 "PAY_BEFORE_CLAIM_LEFT_OUT",
                 f"the rule asks up to {last}, and pay was asked for up to "
-                f"{min(int(through), life.died)}",
+                f"{reached}",
             )
+        if any(not first <= year <= last for year in unknown):
+            return PAY_UNKNOWN
+        if last < first:
+            # There's no year that the rule could look at.
+            return tuple(given.values())
+        window = range(first, last + 1)
         if not any(year in given and year not in unknown for year in window):
             return PAY_UNKNOWN
         recorded = RecordedCareer(
@@ -951,15 +955,13 @@ def _behind(row, birth_date: date, law: SSAParameters) -> _Behind:
     try:
         eligible = indexing_year(born, disability_year=onset) + 2
         count = benefit_computation_years(born, disability_year=onset)
-        if row.eligibility_year != eligible or eligible < 1983:
-            raise bad(
-                "has another year of eligibility than its dates give, or one "
-                "before 1983"
-            )
     except (ValueError, TypeError) as error:
-        if isinstance(error, JoinedRunError):
-            raise
         raise bad("has dates that the formula doesn't know") from error
+    if row.eligibility_year != eligible or eligible < 1983:
+        raise bad(
+            "has another year of eligibility than its dates give, or one "
+            "before 1983"
+        )
     try:
         points = eligibility_bend_points(eligible, law)
     except InvalidFamilyInput as error:
