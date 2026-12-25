@@ -354,6 +354,10 @@ def test_a_retired_worker_has_claimed_in_the_first_paid_year():
     pay = pay_of(opening, 6)["labor"]
     assert (pay.loc[1971 : first - 1] > 0).all()
     assert (pay.loc[first:] == 0).all()
+    notes = pay_of(opening, 6)["labor_note"]
+    assert set(notes.loc[1971 : first - 1]) == {"made up: a career from 22 on"}
+    ended = {"made up: no pay from the award or the claim on"}
+    assert set(notes.loc[first:2023]) == ended
 
 
 @pytest.mark.parametrize(
@@ -451,6 +455,30 @@ def test_a_claim_at_full_retirement_age_says_so():
     assert found == {True, False}
 
 
+def test_full_retirement_age_goes_by_the_year_of_birth():
+    """It's 66 for somebody born in 1950 and 67 from 1960 on."""
+    found = set()
+    for number in range(100, 140):
+        woman = person(
+            *(number, 9, "female", (1950, 7), "divorced"),
+            worker_type="retired_worker",
+        )
+        age = past.claim_age(drawn_of([woman])[0], SEED)
+        plan = row(
+            merged([woman | {"first_paid_year": 1950 + age}]).roster, number
+        )
+        assert plan["claim_at_fra"] == (age == 66)
+        found.add(age)
+    assert {66, 67} <= found
+
+
+@pytest.mark.parametrize(("born", "pairs"), [(1994, 1), (1995, 0)])
+def test_the_divorced_are_paired_off_from_30_on(born, pairs):
+    opening = merged(changed(4, born=month_index(born, 12)))
+    assert (opening.marriages["ended"] == "divorce").sum() == 2 * pairs
+    assert left_out(opening)[start.NO_FORMER_SPOUSE] == 2 - 2 * pairs
+
+
 def test_birth_dates_ids_and_plan_months():
     opening = merged()
     woman = row(opening.roster, 1)
@@ -508,6 +536,23 @@ def test_another_weight_is_refused():
     drawn = drawn_of(SIX)
     drawn[3] = drawn[3]._replace(weight=1.0)
     assert "weight: 1" in refusal("OTHER_PEOPLE", drawn=drawn)
+
+
+def test_a_claim_that_the_first_table_does_not_pay_is_refused():
+    """Else an unpaid man of 65 would have claimed, by the drawn people."""
+    people = changed(3, born=month_index(1959, 5))
+    drawn = drawn_of(people)
+    drawn[2] = drawn[2]._replace(retired=True)
+    text = refusal("OTHER_PEOPLE", people, drawn=drawn)
+    assert "retirement benefit among the drawn alone: 1" in text
+
+
+@pytest.mark.parametrize("name", ["worker_type", "family_role"])
+@pytest.mark.parametrize("word", ["uncle", None])
+def test_unknown_words_are_refused(name, word):
+    table = table_of(SIX)
+    table.loc[1, name] = word
+    assert f"{name}: 1" in refusal("BAD_WORD", table=table)
 
 
 def test_people_without_a_source_number_are_refused():

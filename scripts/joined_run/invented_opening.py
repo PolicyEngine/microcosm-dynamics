@@ -34,6 +34,7 @@ from joined_run_invented.opening import (
 )
 
 from populace_dynamics.frame_start.invented import draw_invented_frame
+from populace_dynamics.from_2024.columns import CODES
 from populace_dynamics.from_2024.start_invented import invented_start
 from populace_dynamics.joined.run_calendar import (
     JoinedRunError,
@@ -336,7 +337,10 @@ def _count(
 def _same_people(
     first_table: pd.DataFrame, drawn: list[Drawn], source_ids: Mapping
 ) -> None:
-    """Refuse two programs that don't speak of the same people."""
+    """Refuse two programs that don't speak of the same people.
+
+    Also a word that the first table doesn't know.
+    """
     names = [
         "sex",
         "weight",
@@ -362,11 +366,25 @@ def _same_people(
         "only among the drawn": len(theirs.keys() - ours.keys()),
         "without a source_person_id": len(ours.keys() - source_ids.keys()),
     }
+    # It would make somebody claim whom the first table doesn't pay.
+    paid = first_table["monthly_retirement"] > 0
+    paid = set(first_table.loc[paid, "person_id"])
+    differ["a retirement benefit among the drawn alone"] = sum(
+        p.retired and p.number not in paid for p in drawn if p.number in both
+    )
     for place, name in enumerate(names):
         differ[name] = sum(ours[i][place] != theirs[i][place] for i in both)
     found = [f"{what}: {n}" for what, n in differ.items() if n]
     if found:
         raise JoinedRunError("OTHER_PEOPLE", "; ".join(found))
+    # The roster has neither column, so ``check_year`` doesn't see them.
+    unknown = {
+        name: int((~first_table[name].isin(CODES[name])).sum())
+        for name in ("worker_type", "family_role")
+    }
+    found = [f"{name}: {n}" for name, n in unknown.items() if n]
+    if found:
+        raise JoinedRunError("BAD_WORD", "; ".join(found))
 
 
 def _pay_of_2024(rows: Mapping, law: SSAParameters) -> dict[int, float]:
