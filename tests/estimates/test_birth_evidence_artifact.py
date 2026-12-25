@@ -356,6 +356,7 @@ def test_post_review_sources_are_outside_historical_reducer_identity():
         Path("src/populace_dynamics/data/psid_job_crosswalk_evidence.py"),
         Path("src/populace_dynamics/data/psid_job_crosswalk_registry.py"),
         Path("src/populace_dynamics/income_resources/starting_wealth.py"),
+        Path("src/populace_dynamics/income_resources/rank_ageing.py"),
     )
     assert reducer.POST_REVIEW_SHARED_SOURCE_BLOBS == {
         Path(
