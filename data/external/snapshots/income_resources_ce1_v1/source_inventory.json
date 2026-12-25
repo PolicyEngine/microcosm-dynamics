@@ -4785,5 +4785,261 @@
     "sha256": "c4ba5b5c30f88ef6845de468a77af72578d6a08feccf558569e4e8f8121844b0",
     "provenance": "Official United States Code, 1994 edition (GPO govinfo HTML), 10 U.S.C. 2360, research and development laboratories: contracts for services of university students; source credit \"Added Pub. L. 97-86, title VI, section 603(a), Dec. 1, 1981, 95 Stat. 1110\". Dates the contracts POMS RS 01901.340 C.5 names. The 2011 edition, fetched at the same time, prints the same text and credit.",
     "status": "captured"
+  },
+  {
+    "file": "govinfo_statute64_pl81_734_section_104a.txt",
+    "url": "https://www.govinfo.gov/content/pkg/STATUTE-64/pdf/STATUTE-64-Pg477.pdf",
+    "retrieved_at": "2026-12-24T23:24:42Z",
+    "bytes": 3478,
+    "sha256": "fa7d5e0d427fc924871a660b0a83bac2fb8f3775a9cfa37b7025a057ed9ee61e",
+    "provenance": "Public Law 81-734, 28 August 1950, section 104(a): the first text of the clause on a certificate's listed and later employees (210(a)(9)(B)) and of the $50 test (210(a)(11)(A)). Text layer of the official page images; its reading errors are kept. Only the lines of the named provisions are kept, each under a bracketed line that names its page."
+  },
+  {
+    "file": "govinfo_statute72_pl85_840_sections_312_405.txt",
+    "url": "https://www.govinfo.gov/content/pkg/STATUTE-72/pdf/STATUTE-72-Pg1013-2.pdf",
+    "retrieved_at": "2026-12-24T23:24:42Z",
+    "bytes": 6383,
+    "sha256": "1417640416609ba7c73dd8fba8bd69bf30de459454c162255cc4105b1693ad74",
+    "provenance": "Public Law 85-840, 28 August 1958, section 312 (210(a)(8)(B) of the Social Security Act, clauses (i) to (iii)) and section 405(a) (26 U.S.C. 3121(k)(1)(A) to (D), the certificate, its list and its effective date). Text layer of the official page images; its reading errors are kept. Only the lines of the named provisions are kept, each under a bracketed line that names its page."
+  },
+  {
+    "file": "govinfo_statute74_pl86_778_section_105b.txt",
+    "url": "https://www.govinfo.gov/content/pkg/STATUTE-74/pdf/STATUTE-74-Pg924.pdf",
+    "retrieved_at": "2026-12-24T23:01:36Z",
+    "bytes": 5589,
+    "sha256": "4d5ff54e034f47b104056d0718d6e4522b0e25e25c90d87abddabe3b961cd84c",
+    "provenance": "Public Law 86-778, 13 September 1960, section 105(a) and (b) as enacted: the request of an employee whose pay was taxed without a certificate, and paragraph (5) on later work. Text layer of the official page images; its reading errors are kept. Only the lines of the named provisions are kept, each under a bracketed line that names its page."
+  },
+  {
+    "file": "govinfo_statute79_pl89_97_section_316.txt",
+    "url": "https://www.govinfo.gov/content/pkg/STATUTE-79/pdf/STATUTE-79-Pg286.pdf",
+    "retrieved_at": "2026-12-24T23:22:38Z",
+    "bytes": 8094,
+    "sha256": "194e653855e323d503e5508c61726e6943a425507c374fee27c5f3e7a3cfa994",
+    "provenance": "Public Law 89-97, 30 July 1965, section 316: certificates effective up to 20 quarters back, and section 105(b) of Public Law 86-778 as rewritten. Text layer of the official page images; its reading errors are kept. Only the lines of the named provisions are kept, each under a bracketed line that names its page."
+  },
+  {
+    "file": "govinfo_statute90_pl94_563.txt",
+    "url": "https://www.govinfo.gov/content/pkg/STATUTE-90/pdf/STATUTE-90-Pg2655.pdf",
+    "retrieved_at": "2026-12-24T23:24:41Z",
+    "bytes": 14818,
+    "sha256": "959ed146d6840a60cfa3671d888ef39d0bf2fef382e4d82444049261cd3dba27",
+    "provenance": "Public Law 94-563, 19 October 1976, the whole act (90 Stat. 2655-2659): 26 U.S.C. 3121(k)(4) to (8), certificates deemed filed, and section 3. Text layer of the official page images; its reading errors are kept."
+  },
+  {
+    "file": "govinfo_statute91_pl95_216_section_312.txt",
+    "url": "https://www.govinfo.gov/content/pkg/STATUTE-91/pdf/STATUTE-91-Pg1509.pdf",
+    "retrieved_at": "2026-12-24T23:05:13Z",
+    "bytes": 11813,
+    "sha256": "b82f2549fd5549ee823cdc79116263a78dcce861cb2afd74bfcf59ac9d39d520",
+    "provenance": "Public Law 95-216, 20 December 1977, section 312: 26 U.S.C. 3121(k)(4)(C), the date 1 April 1978, the exception for a pending ruling, and the request under section 312(c). Text layer of the official page images; its reading errors are kept. Only the lines of the named provisions are kept, each under a bracketed line that names its page."
+  },
+  {
+    "file": "govinfo_statute90_pl94_455_section_1207.txt",
+    "url": "https://www.govinfo.gov/content/pkg/STATUTE-90/pdf/STATUTE-90-Pg1520.pdf",
+    "retrieved_at": "2026-12-24T23:19:01Z",
+    "bytes": 5415,
+    "sha256": "1d5e6d4b0f3577b238d508315da13ba1c697b87fb118360fa02f549b1da2413d",
+    "provenance": "Public Law 94-455, 4 October 1976, section 1207(e) (a fishing crew's shares) and (f)(4) (its dates as enacted, and subparagraph (B) on shares treated as taxed pay). Text layer of the official page images; its reading errors are kept. Only the lines of the named provisions are kept, each under a bracketed line that names its page."
+  },
+  {
+    "file": "govinfo_statute92_pl95_600_section_701z.txt",
+    "url": "https://www.govinfo.gov/content/pkg/STATUTE-92/pdf/STATUTE-92-Pg2763.pdf",
+    "retrieved_at": "2026-12-24T23:23:48Z",
+    "bytes": 564,
+    "sha256": "ac08e2e5a5be5454bc285bb55c3da1b416b987a1e8899ec5ee748deb171f2cbb",
+    "provenance": "Public Law 95-600, 6 November 1978, section 701(z): the dates of section 1207(f)(4) of Public Law 94-455 moved to 31 December 1954. Text layer of the official page images; its reading errors are kept. Only the lines of the named provisions are kept, each under a bracketed line that names its page."
+  },
+  {
+    "file": "govinfo_cfr1998_26_31_3121k_1.xml",
+    "url": "https://www.govinfo.gov/content/pkg/CFR-1998-title26-vol14/xml/CFR-1998-title26-vol14-sec31-3121k-1.xml",
+    "retrieved_at": "2026-12-24T23:26:26Z",
+    "bytes": 26105,
+    "sha256": "3e0be715b87896eb5414b0b442822766baeef815df5a551d73c5be9b606bb5b6",
+    "provenance": "Official CFR section XML, April 1, 1998 edition of 26 C.F.R. 31.3121(k)-1: certificates filed, their lists, supplements and later employees."
+  },
+  {
+    "file": "govinfo_cfr1998_26_31_3121k_3.xml",
+    "url": "https://www.govinfo.gov/content/pkg/CFR-1998-title26-vol14/xml/CFR-1998-title26-vol14-sec31-3121k-3.xml",
+    "retrieved_at": "2026-12-24T23:41:01Z",
+    "bytes": 21061,
+    "sha256": "ffecc3eb40ee00aa4c7f127f4e5959dfbd2021774082a0ec888f023c980f71e7",
+    "provenance": "Official CFR section XML, April 1, 1998 edition of 26 C.F.R. 31.3121(k)-3: requests under section 403 of the Social Security Amendments of 1954."
+  },
+  {
+    "file": "govinfo_cfr1998_26_31_3121k_4.xml",
+    "url": "https://www.govinfo.gov/content/pkg/CFR-1998-title26-vol14/xml/CFR-1998-title26-vol14-sec31-3121k-4.xml",
+    "retrieved_at": "2026-12-24T23:41:03Z",
+    "bytes": 24695,
+    "sha256": "f627c2b8eaab629dc94d2253b9981ed12302d773420767a52bf3b572ada9948c",
+    "provenance": "Official CFR section XML, April 1, 1998 edition of 26 C.F.R. 31.3121(k)-4 (T.D. 7647, 1979): certificates deemed filed, their lists, and the pay that 3121(k)(4)(C) takes out."
+  },
+  {
+    "file": "govinfo_cfr2025_26_31_3121b10_1.xml",
+    "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol17/xml/CFR-2025-title26-vol17-sec31-3121b10-1.xml",
+    "retrieved_at": "2026-12-24T23:25:59Z",
+    "bytes": 5856,
+    "sha256": "b24d1eb3609df2fb460b427d7182bb4bca4a93e954e302826cac96568d63fadc",
+    "provenance": "Official CFR section XML, April 1, 2025 edition of 26 C.F.R. 31.3121(b)(10)-1: the $50 test for work to 1977, by the quarter of the work, for organizations exempt under 501(a) or 521."
+  },
+  {
+    "file": "govinfo_cfr1998_20_404_1025.xml",
+    "url": "https://www.govinfo.gov/content/pkg/CFR-1998-title20-vol2/xml/CFR-1998-title20-vol2-sec404-1025.xml",
+    "retrieved_at": "2026-12-24T23:41:05Z",
+    "bytes": 2143,
+    "sha256": "a101ee989220b478783af07275b7904bf8c26cdb0fa083ec8cdacf9ec485b69c",
+    "provenance": "Official CFR section XML, April 1, 1998 edition of 20 C.F.R. 404.1025: work for nonprofit organizations."
+  },
+  {
+    "file": "govinfo_cfr1998_20_404_1058.xml",
+    "url": "https://www.govinfo.gov/content/pkg/CFR-1998-title20-vol2/xml/CFR-1998-title20-vol2-sec404-1058.xml",
+    "retrieved_at": "2026-12-24T23:41:10Z",
+    "bytes": 8868,
+    "sha256": "b68b4a0c9f72b12130a259e7505afde1fe54b74099956204fd939f2b367726a2",
+    "provenance": "Official CFR section XML, April 1, 1998 edition of 20 C.F.R. 404.1058: the $100 test for pay from exempt organizations, by the year of payment."
+  },
+  {
+    "file": "uscode_2024_26_521.html",
+    "url": "https://www.govinfo.gov/content/pkg/USCODE-2024-title26/html/USCODE-2024-title26-subtitleA-chap1-subchapF-partIV-sec521.htm",
+    "retrieved_at": "2026-12-24T22:55:52Z",
+    "bytes": 7658,
+    "sha256": "b5f4c60d9266716a591cba6d8c1827a0be1b126e686056b71f813dcd2400398d",
+    "provenance": "Official United States Code, 2024 edition (govinfo HTML), 26 U.S.C. 521, farmers' cooperatives."
+  },
+  {
+    "file": "uscode_2024_26_7852.html",
+    "url": "https://www.govinfo.gov/content/pkg/USCODE-2024-title26/html/USCODE-2024-title26-subtitleF-chap80-subchapB-sec7852.htm",
+    "retrieved_at": "2026-12-24T23:26:10Z",
+    "bytes": 8092,
+    "sha256": "eff0f4e2a8898badc2aa9588ee7171b3eef391a157a26857a29400f042a405c5",
+    "provenance": "Official United States Code, 2024 edition (govinfo HTML), 26 U.S.C. 7852; (b) reads a reference to the 1939 Code as one to the 1954 Code's provision."
+  },
+  {
+    "file": "govinfo_statute108_pl103_387_section_2a.txt",
+    "url": "https://www.govinfo.gov/content/pkg/STATUTE-108/pdf/STATUTE-108-Pg4071.pdf",
+    "retrieved_at": "2026-12-24T23:26:33Z",
+    "bytes": 4803,
+    "sha256": "5eb457ab2ccb55b0cf7dd0463204b7e614161d9bc0fbb0e8202675c527d4e594",
+    "provenance": "Public Law 103-387, 22 October 1994, section 2(a): the yearly limit on cash pay for domestic work in both acts, its effective dates and paragraph (4), the credit for 1994. Text layer of the official page images; its reading errors are kept. Only the lines of the named provisions are kept."
+  },
+  {
+    "file": "govinfo_statute100_pl99_514_sections_1881_1882ab.txt",
+    "url": "https://www.govinfo.gov/content/pkg/STATUTE-100/pdf/STATUTE-100-Pg2085.pdf",
+    "retrieved_at": "2026-12-24T23:29:58Z",
+    "bytes": 5008,
+    "sha256": "342ce217d11e00e66c3543f731a7564399f9e7704d2d8b48a4f8ba71c850c8e7",
+    "provenance": "Public Law 99-514, 22 October 1986, section 1881 (effective date of that subtitle) and section 1882(a) and (b) (1402(g)(5) on church employees, church employee income, and the effective date of (b)). Text layer of the official page images; its reading errors are kept. Only the lines of the named provisions are kept."
+  },
+  {
+    "file": "govinfo_statute100_pl99_272_section_13303c.txt",
+    "url": "https://www.govinfo.gov/content/pkg/STATUTE-100/pdf/STATUTE-100-Pg82.pdf",
+    "retrieved_at": "2026-12-24T23:28:42Z",
+    "bytes": 636,
+    "sha256": "7e723e69c26697c49750336f2a11d02abe076b8290d28ca992a026ecfc1010f6",
+    "provenance": "Public Law 99-272, 7 April 1986, section 13303(c): the exception for service described in paragraph (3)(A), as enacted for the Internal Revenue Code. Text layer of the official page images; its reading errors are kept. Only the lines of the named provisions are kept."
+  },
+  {
+    "file": "govinfo_statute97_pl98_213_section_9.txt",
+    "url": "https://www.govinfo.gov/content/pkg/STATUTE-97/pdf/STATUTE-97-Pg1459.pdf",
+    "retrieved_at": "2026-12-25T04:51:08Z",
+    "bytes": 501,
+    "sha256": "6ac6bd083ceb63bd9e4c3037297486c91bcf27188f944aac893b3603f2e7407b",
+    "provenance": "Public Law 98-213, 8 December 1983, section 9: the day on which the social security laws apply to the Northern Mariana Islands, Covenant section 606(b). Text layer of the official page images; its reading errors are kept. Only the lines of the named provisions are kept."
+  },
+  {
+    "file": "uscode_2024_48_1801_covenant_606_proclamation_5564.txt",
+    "url": "https://www.govinfo.gov/content/pkg/USCODE-2024-title48/html/USCODE-2024-title48-chap17-subchapI-sec1801.htm",
+    "retrieved_at": "2026-12-25T04:51:06Z",
+    "bytes": 1672,
+    "sha256": "232dcbb227084be57a21f9fa6270514a7979759f0a75c9a3638ceb102ee791d8",
+    "provenance": "Official United States Code, 2024 edition (govinfo HTML), notes to 48 U.S.C. 1801: section 606(b) of the Covenant as amended by Public Law 98-213, and the determination of 3 November 1986 that the Trusteeship Agreement is no longer in effect. Text of the named provisions and notes only, without its tags."
+  },
+  {
+    "file": "uscode_2024_8_1101_student_and_exchange_classes.txt",
+    "url": "https://www.govinfo.gov/content/pkg/USCODE-2024-title8/html/USCODE-2024-title8-chap12-subchapI-sec1101.htm",
+    "retrieved_at": "2026-12-24T22:56:07Z",
+    "bytes": 7162,
+    "sha256": "59b55a8fdaa6d182a45c9e97e3a13b5c8be0f22bdb98604facfeeef9be11ee21",
+    "provenance": "Official United States Code, 2024 edition (govinfo HTML), 8 U.S.C. 1101(a)(15)(F), (M) and (Q), with the notes on the acts of 1981, 1990, 1998 and 2002. Text of the named provisions and notes only, without its tags."
+  },
+  {
+    "file": "govinfo_cfr2024_8_214_2_border_commuter_students.txt",
+    "url": "https://www.govinfo.gov/content/pkg/CFR-2024-title8-vol1/xml/CFR-2024-title8-vol1-sec214-2.xml",
+    "retrieved_at": "2026-12-25T04:51:17Z",
+    "bytes": 1585,
+    "sha256": "17d027e4587d48c1be8687c3f0ae095096e4c9bf2d6a5ba6adc116284f06707b",
+    "provenance": "Code of Federal Regulations, title 8, 2024 edition (govinfo XML), 214.2(f)(18) and (m)(19): the definition of a border commuter student in both classes, and the work that the first may do. Text of the named provisions and notes only, without its tags."
+  },
+  {
+    "file": "uscode_2024_26_3231_a_d.txt",
+    "url": "https://www.govinfo.gov/content/pkg/USCODE-2024-title26/html/USCODE-2024-title26-subtitleC-chap22-subchapD-sec3231.htm",
+    "retrieved_at": "2026-12-24T22:55:29Z",
+    "bytes": 7128,
+    "sha256": "19fda8cf823e43c576bdaba0b1f661f6b949679a8b07178811237d96b0fd0d4c",
+    "provenance": "Official United States Code, 2024 edition (govinfo HTML), 26 U.S.C. 3231(a) to (d): employer, employee, employee representative and service under the railroad retirement tax. Text of the named provisions and notes only, without its tags."
+  },
+  {
+    "file": "uscode_2024_42_402_v.txt",
+    "url": "https://www.govinfo.gov/content/pkg/USCODE-2024-title42/html/USCODE-2024-title42-chap7-subchapII-sec402.htm",
+    "retrieved_at": "2026-12-24T23:24:41Z",
+    "bytes": 3235,
+    "sha256": "d4f01839c7fa6c3930be9328c7b2704ecbc729c67bd2374df3ae04c5e08454d7",
+    "provenance": "Official United States Code, 2024 edition (govinfo HTML), 42 U.S.C. 402(v): no benefit is payable on the pay of a person with a religious exemption, with the notes on the acts of 1965 and 1988. Text of the named provisions and notes only, without its tags."
+  },
+  {
+    "file": "uscode_2024_26_3111_note_pl100_647_section_8016b.txt",
+    "url": "https://www.govinfo.gov/content/pkg/USCODE-2024-title26/html/USCODE-2024-title26-subtitleC-chap21-subchapB-sec3111.htm",
+    "retrieved_at": "2026-12-25T04:51:04Z",
+    "bytes": 903,
+    "sha256": "dca829ffd2908335726de64792ef72a9a5baee6e91ee30197a4bff1d7ca8edd1",
+    "provenance": "Official United States Code, 2024 edition (govinfo HTML), note to 26 U.S.C. 3111: the effective date of the corrections in section 8016 of Public Law 100-647. Text of the named provisions and notes only, without its tags."
+  },
+  {
+    "file": "uscode_2024_26_501_a.txt",
+    "url": "https://www.govinfo.gov/content/pkg/USCODE-2024-title26/html/USCODE-2024-title26-subtitleA-chap1-subchapF-partI-sec501.htm",
+    "retrieved_at": "2026-12-24T22:55:43Z",
+    "bytes": 238,
+    "sha256": "5f55f09af30f0485f31bad806b04b237c6a1b35a8b98a01351079f1d0ce459c6",
+    "provenance": "Official United States Code, 2024 edition (govinfo HTML), 26 U.S.C. 501(a): which organizations the section exempts. Text of the named provisions and notes only, without its tags."
+  },
+  {
+    "file": "uscode_2024_5_5351.html",
+    "url": "https://www.govinfo.gov/content/pkg/USCODE-2024-title5/html/USCODE-2024-title5-partIII-subpartD-chap53-subchapV-sec5351.htm",
+    "retrieved_at": "2026-12-24T22:56:04Z",
+    "bytes": 4988,
+    "sha256": "414f45caa64473575b1b569b6bc2c65bcaf4dbafc2a07f2d89645e23ef69545a",
+    "provenance": "Official United States Code, 2024 edition (govinfo HTML), 5 U.S.C. 5351: agency and student-employee."
+  },
+  {
+    "file": "uscode_2024_26_3127.html",
+    "url": "https://www.govinfo.gov/content/pkg/USCODE-2024-title26/html/USCODE-2024-title26-subtitleC-chap21-subchapC-sec3127.htm",
+    "retrieved_at": "2026-12-25T04:51:02Z",
+    "bytes": 10069,
+    "sha256": "939630e3e77dc6d690f23f9c267c0d4439790f310e42826973d0033493bae842",
+    "provenance": "Official United States Code, 2024 edition (govinfo HTML), 26 U.S.C. 3127: the exemption from the taxes on wages if employer and employee are both members of such a sect, for wages paid after 1988."
+  },
+  {
+    "file": "govinfo_cfr2024_20_404_1022.xml",
+    "url": "https://www.govinfo.gov/content/pkg/CFR-2024-title20-vol2/xml/CFR-2024-title20-vol2-sec404-1022.xml",
+    "retrieved_at": "2026-12-25T04:51:12Z",
+    "bytes": 4201,
+    "sha256": "c8448b57546587d36f66056fd445031015643b2c764718e1a66374ace9b9cdf6",
+    "provenance": "Code of Federal Regulations, title 20, 2024 edition (govinfo XML), 404.1022: work in American Samoa, Guam and the Northern Mariana Islands."
+  },
+  {
+    "file": "govinfo_cfr2024_20_404_1036.xml",
+    "url": "https://www.govinfo.gov/content/pkg/CFR-2024-title20-vol2/xml/CFR-2024-title20-vol2-sec404-1036.xml",
+    "retrieved_at": "2026-12-25T04:51:14Z",
+    "bytes": 3947,
+    "sha256": "7796e396a3b14ba2f790fdb57848f614059783e58cd66e3719fe7fe6b3a79005",
+    "provenance": "Code of Federal Regulations, title 20, 2024 edition (govinfo XML), 404.1036: foreign students and exchange visitors by subparagraph."
+  },
+  {
+    "file": "govinfo_cfr2024_20_404_1096.xml",
+    "url": "https://www.govinfo.gov/content/pkg/CFR-2024-title20-vol2/xml/CFR-2024-title20-vol2-sec404-1096.xml",
+    "retrieved_at": "2026-12-25T04:51:10Z",
+    "bytes": 7704,
+    "sha256": "a817c780dcaa12dfb8b73a516ab48c4e460a7b7e3cec73e8bc0a1ff71632780c",
+    "provenance": "Code of Federal Regulations, title 20, 2024 edition (govinfo XML), 404.1096: self-employment income, (d) on residents of the territories."
   }
 ]
