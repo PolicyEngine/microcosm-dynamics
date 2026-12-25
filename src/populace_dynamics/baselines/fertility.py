@@ -178,11 +178,12 @@ class AsfrFertilityStep:
 
     ``asfr`` maps a year to ``{age: births per woman}`` (for example a
     baseline's :meth:`asfr`), and ``rates_by`` says what its ages mean
-    (:data:`RATES_BY`; a baseline's are ``"age_at_birth"``).  ``marital_reader``, when given, runs first
-    on the frame (for example Track A's ``adopt_marital_state``, the
-    merge point the fertility slot otherwise fills).  ``birth_log[year]``
-    records the year's birth records, and ``expected_log[year]`` the
-    expected number of births, when given.
+    (:data:`RATES_BY`; a baseline's are ``"age_at_birth"``).
+    ``marital_reader``, when given, runs on the frame after the marital
+    result is in it and before the draw (Track A's
+    ``adopt_marital_state`` changes nothing any more).
+    ``birth_log[year]`` records the year's birth records, and
+    ``expected_log[year]`` the expected number of births, when given.
     """
 
     asfr: Callable[[int], Mapping[int, float]]
