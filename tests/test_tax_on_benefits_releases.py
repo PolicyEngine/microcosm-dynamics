@@ -218,7 +218,9 @@ def test_an_ignored_inclusion_is_not_ok(monkeypatch):
     assert answer(monkeypatch, "base", no_tax).status == "OK"
 
 
-@pytest.mark.parametrize("taxes", [(585, 585, 1606), (585, 1606, 1606)])
+@pytest.mark.parametrize(
+    "taxes", [(585, 585, 1606), (585, 1606, 1606), (585, 1606, 585)]
+)
 def test_two_equal_states_are_no_ignored_inclusion(monkeypatch, taxes):
     states = dict(zip(STATES, map(state, taxes), strict=True))
     outcome = answer(monkeypatch, "base", engine(20_000, 30_000, states))
