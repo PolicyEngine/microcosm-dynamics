@@ -1267,7 +1267,7 @@ class _Admitting(LiveRosterFertility):
 
 
 def _admitting(last):
-    parts = _components(_table(0.0, decades=(1990, 2000, 2020)))
+    parts = _components(_table(0.0, decades=(1990, 2000)))
     parts.last = last
     return _Admitting(
         parts, BirthDecadeRule("zero_outside_fit", SOURCE), _materializer([])
@@ -1319,6 +1319,12 @@ def test_a_rehearsal_counts_the_girls_whom_nobody_asks(monkeypatch):
     ):
         monkeypatch.setattr(live_fertility, name, silent, raising=False)
     asked = {}
+    grow = _materializer([])
+
+    def childless(*args):
+        """Give newborns no children yet, as the real birth packet does."""
+        frame = grow(*args)
+        return frame.assign(parity=frame["parity"].fillna(0))
 
     def draws(ids, context):
         asked.setdefault(context.year, set()).update(ids.tolist())
@@ -1328,7 +1334,7 @@ def test_a_rehearsal_counts_the_girls_whom_nobody_asks(monkeypatch):
         return LiveRosterFertility(
             _components(_table(0.5, decades=(1980, 1990, 2000))),
             BirthDecadeRule("continue_from", SOURCE, 2000),
-            _materializer([]),
+            childless,
             draws=draws,
         )
 
