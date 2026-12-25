@@ -439,6 +439,113 @@ def test_born_and_gone_in_the_same_year():
     )
 
 
+# Three people through 2026 and 2027, each good and with one cell changed.
+def three(year, **cells_of_12):
+    out = village(year)
+    out = out[out["person_id"].isin([4, 5, 7])]
+    out["person_id"] = out["person_id"].map({4: 11, 5: 12, 7: 13})
+    out["claimed"] = out["person_id"] == 11
+    out = out.reset_index(drop=True)
+    return changed(out, 12, **cells_of_12)
+
+
+def test_pay_is_known_and_not_below_0():
+    for good in (0.0, 0.01, 50_000.0):
+        check(three(2026, earnings=good), 2026)
+    for wrong in (float("nan"), float("inf")):
+        message = refused(
+            "EARNINGS_MISSING", check, three(2026, earnings=wrong), 2026
+        )
+        assert message.endswith("EARNINGS_MISSING in 1 row(s)")
+    for wrong in (-0.01, -500.0, float("-inf")):
+        message = refused(
+            "EARNINGS_NEGATIVE", check, three(2026, earnings=wrong), 2026
+        )
+        assert message.endswith("EARNINGS_NEGATIVE in 1 row(s)")
+
+
+def test_a_run_that_knows_nobodys_pay_leaves_the_group_out():
+    unknown = three(2026).drop(columns="earnings")
+    groups = [group for group in STAGE_1 if group != "pay"]
+    check(unknown, 2026, groups=groups)
+    refused("WRONG_COLUMNS", check, unknown, 2026)
+
+
+SEPARATED = {"marital_status": "married", "no_link_reason": "separated"}
+DIVORCED = {"marital_status": "divorced"}
+
+
+@pytest.mark.parametrize(
+    ("was", "events", "good"),
+    [
+        (SEPARATED, [("divorce", 12, None)], DIVORCED),
+        (SEPARATED, [], SEPARATED),
+        (
+            SEPARATED,
+            [("partner_death", 12, None)],
+            {"marital_status": "widowed"},
+        ),
+        (DIVORCED, [], DIVORCED),
+        ({"marital_status": "widowed"}, [], {"marital_status": "widowed"}),
+    ],
+)
+def test_nobody_goes_back_to_never_married(was, events, good):
+    before = three(2026, **was)
+    check(before, 2026)
+    check(three(2027, **good), 2027)
+    events = happened(*events, year=2027)
+    check_step(before, three(2027, **good), events)
+    after = three(2027, marital_status="never_married")
+    check(after, 2027)
+    refused("MARITAL_BACKWARDS", check_step, before, after, events)
+
+
+@pytest.mark.parametrize("kind", ["birth", "arrival"])
+def test_nobody_comes_twice(kind):
+    before, after = three(2026), three(2027)
+    # Number 12 was there the year before.
+    check_step(before, after, happened(("award", 12, None), year=2027))
+    message = refused(
+        "CAME_TWICE",
+        *(check_step, before, after),
+        happened((kind, 12, None), year=2027),
+    )
+    assert message == "CAME_TWICE: CAME_TWICE in 1 row(s)"
+    # Number 12 is new, and comes by two events.
+    before = before[before["person_id"] != 12]
+    for second, code in (("award", None), (kind, 1), ("arrival", 1)):
+        events = happened((kind, 12, None), (second, 12, None), year=2027)
+        if code is None:
+            check_step(before, after, events)
+        else:
+            refused("CAME_TWICE", check_step, before, after, events)
+
+
+def test_first_links_of_the_already_married_are_counted():
+    alone = {"marital_status": "married", "no_link_reason": "link_missing"}
+    before = changed(three(2026, **alone), 13, **alone)
+    linked = changed(before, 12, spouse_person_id=13, no_link_reason=None)
+    linked = changed(linked, 13, spouse_person_id=12, no_link_reason=None)
+    after = linked.assign(year=2027, age=linked["age"] + 1)
+    check(before, 2026)
+    check(after, 2027)
+    nothing = happened(year=2027)
+    # Each of the two gets a first link.
+    assert check_step(before, after, nothing) == 2
+    # A link that stays isn't a first one, and a wedding explains a link.
+    later = after.assign(year=2028, age=after["age"] + 1)
+    assert check_step(after, later, happened(year=2028)) == 0
+    wed = happened(("divorce", 12, None), ("wedding", 12, 13), year=2027)
+    assert check_step(before, after, wed) == 0
+    # With only one of them there before, only that one counts.
+    came = happened(("arrival", 13, None), ("wedding", 13, 12), year=2027)
+    one = before[before["person_id"] != 13]
+    assert check_step(one, after, came) == 0
+    came = happened(("arrival", 13, None), year=2027)
+    assert check_step(one, after, came) == 1
+    assert check_step(three(2026), three(2027), nothing) == 0
+
+
 def couple(roster, one, other):
     out = changed(
         roster, one, marital_status="married", spouse_person_id=other
@@ -609,6 +716,10 @@ def expected_codes(roster, year):
             codes.add("WRONG_AGE")
         if p["weight"] is None or not 0 < p["weight"] < float("inf"):
             codes.add("BAD_WEIGHT")
+        if p["earnings"] is None or p["earnings"] == float("inf"):
+            codes.add("EARNINGS_MISSING")
+        elif p["earnings"] < 0:
+            codes.add("EARNINGS_NEGATIVE")
         for name, words in WORDS["roster"].items():
             can_be_missing = COLUMNS[name] == "text?"
             if p[name] not in words and not (

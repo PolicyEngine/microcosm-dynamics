@@ -23,7 +23,9 @@ there, and its words to :data:`WORDS`. What a missing cell means:
 ``claim_plan`` is "file" for a benefit already claimed at the start, "drawn"
 for a planned month, past or ahead, "never" for people of 70 or over who were
 unpaid at the start, and "no_month_left". ``claim_year`` is the year of the
-plan's month, also when it lies ahead. ``earnings`` are dollars of ``year``.
+plan's month, also when it lies ahead. ``earnings`` are dollars of ``year``,
+0 or more, and never missing: a run that knows nobody's pay leaves the group
+"pay" out.
 
 **The other tables** are in :data:`TABLES`, and their keys in :data:`KEYS`. In
 ``events`` a "partner_death" is that of a partner without a row, and
@@ -462,6 +464,14 @@ def check_year(
     _refuse({"REPEATED_PERSON": roster["person_id"].duplicated()})
 
     age, weight = roster["age"], roster["weight"]
+    faults = {}
+    if "pay" in groups:
+        pay = roster["earnings"]
+        faults = {
+            # An amount without end is no more known than a missing one.
+            "EARNINGS_MISSING": pay.isna() | (pay == np.inf),
+            "EARNINGS_NEGATIVE": pay < 0,
+        }
     _refuse(
         {
             "WRONG_YEAR": roster["year"] != year,
@@ -469,6 +479,7 @@ def check_year(
             "WRONG_AGE": (age != roster["year"] - roster["birth_year"])
             | ~age.between(0, _OLDEST),
             "BAD_WEIGHT": ~(np.isfinite(weight) & (weight > 0)),
+            **faults,
             **_bad_words(roster, columns, WORDS["roster"]),
         }
     )
@@ -544,8 +555,12 @@ def _pairs(events: pd.DataFrame, kind: str) -> pd.DataFrame:
 
 def check_step(
     before: pd.DataFrame, after: pd.DataFrame, events: pd.DataFrame
-) -> None:
+) -> int:
     """Refuse a year's step in which something changed without an event.
+
+    A new spouse needs a wedding, but a first link for somebody who was
+    married already doesn't. The answer is the number of people who got such
+    a first link without a wedding, so that a run can print it.
 
     ``before`` and ``after`` are the rosters of two years in a row, which
     :func:`check_year` has passed, and ``events`` are those of the later
@@ -592,6 +607,7 @@ def check_step(
     new = new.loc[new.index.isin(old.index)]
     old = old.loc[new.index]
     fixed = [_differ(old[name], new[name]) for name in _FIXED]
+    changes, first_links = _wrong_changes(old, new, events)
     _refuse(
         {
             "PERSON_LOST": ~ever.isin(now) & ~ever.isin(left),
@@ -599,17 +615,20 @@ def check_step(
             "LEFT_AND_STILL_THERE": once.isin(now),
             "LEFT_TWICE": left.duplicated(),
             "LEAVER_NOT_THERE": ~once.isin(ever),
+            "CAME_TWICE": came.isin(before["person_id"]) | came.duplicated(),
             "FIXED_FACT_CHANGED": np.logical_or.reduce(fixed),
-            **_wrong_changes(old, new, events),
+            **changes,
         }
     )
+    return first_links
 
 
 def _wrong_changes(
     old: pd.DataFrame, new: pd.DataFrame, events: pd.DataFrame
-) -> dict[str, object]:
+) -> tuple[dict[str, object], int]:
     """Marriages that changed without an event, and the reverse for a death.
 
+    Beside them stands the number of first links without a wedding.
     ``old`` and ``new`` have the same people in the same order, by their id.
     """
     people, year = new.index, new["year"]
@@ -652,8 +671,14 @@ def _wrong_changes(
         | wed["link"].isna()
         | _known(wed["partner"] == wed["link"])
     )
-    newly_married = is_married & (
-        ~_known(was.isin(["married"])) | _known(link != last_link)
+    has_wed = people.isin(wed.loc[fits, "person_id"])
+    was_married = _known(was.isin(["married"]))
+    newly_married = is_married & (~was_married | _known(link != last_link))
+    first_link = (
+        was_married
+        & is_married
+        & last_link.isna().to_numpy()
+        & link.notna().to_numpy()
     )
     newly_widowed = is_widowed & (
         ~_known(was.isin(["widowed"])) | _known(new["widowhood_year"] == year)
@@ -661,13 +686,15 @@ def _wrong_changes(
     newly_divorced = _known(now.isin(["divorced"])) & ~_known(
         was.isin(["divorced"])
     )
-    return {
+    faults = {
+        "MARITAL_BACKWARDS": _known(now.isin(["never_married"]))
+        & ~_known(was.isin(["never_married"])),
         "WIDOWED_WITHOUT_A_DEATH": newly_widowed & ~bereaved,
         "DEATH_WITHOUT_A_WIDOW": bereaved & ~is_widowed & ~ended & ~again,
         "DIVORCED_WITHOUT_AN_EVENT": newly_divorced & ~ended,
-        "MARRIED_WITHOUT_AN_EVENT": newly_married
-        & ~people.isin(wed.loc[fits, "person_id"]),
+        "MARRIED_WITHOUT_AN_EVENT": newly_married & ~has_wed,
     }
+    return faults, int(np.sum(first_link & ~has_wed))
 
 
 #: What the roster takes from a table of the projection from 2024: its own
