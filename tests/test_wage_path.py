@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import pytest
 
+from populace_dynamics.baselines import TR2026Intermediate
 from populace_dynamics.wage_path import (
     Rescaled,
     WagePathError,
@@ -93,3 +91,10 @@ def test_refusals_name_their_reason():
     for bad in (-1.0, float("nan"), None, "5", True):
         assert _code(lambda bad=bad: _pay(bad)).code == "AMOUNT_INVALID"
     assert _code(lambda: _pay(1.0, year=2035.0)).code == "YEAR_INVALID"
+
+
+def test_the_trustees_index_of_2035_is_the_baseline_of_the_hand_case():
+    trustees = TR2026Intermediate().awi(2034, 2035)
+    assert round(trustees[2035]) == BASELINE[2035]
+    result = _pay(74_127.0, baseline=trustees)
+    assert result.pay == pytest.approx(trustees[2035])
