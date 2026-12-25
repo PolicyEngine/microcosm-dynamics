@@ -30,8 +30,8 @@ from populace_dynamics.baselines import (
     BaselineYearAwareMortality,
     CBO2026LongTerm,
     TR2026Intermediate,
+    common2026,
 )
-from populace_dynamics.baselines import common2026
 from populace_dynamics.baselines.base import SEXES, last_birthday_chance
 from populace_dynamics.engine.di_entitlement_rates import (
     MAX_AGE,
