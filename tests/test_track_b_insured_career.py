@@ -1,9 +1,11 @@
 """From a yearly career to insured status, on invented careers only."""
 
 import random
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
+from itertools import product
 from types import MappingProxyType
 
 import numpy as np
@@ -18,10 +20,12 @@ from populace_dynamics.track_b.insured_career import (
     zero_years,
 )
 from populace_dynamics.track_b.insured_status import (
+    CoverageYear,
     EarningsProvenance,
     InsuredTest,
     InsuredUnsupportedReason,
     Person,
+    insured_status,
 )
 
 OBSERVED = EarningsProvenance.OBSERVED
@@ -177,6 +181,138 @@ def test_unresolved_pay_alone_is_never_zero_quarters():
     assert coverage.unknown == dict.fromkeys(
         (2021, 2029), "coverage_unresolved"
     )
+
+
+# --- Some sure quarters and a possible one: asked twice ------------------
+
+#: 12 quarters, and 15 are needed in June 2022.
+TWELVE = dict.fromkeys(range(2015, 2018), 10000)
+
+
+def _with_2020(wages, unresolved, **options):
+    row = _row(2020, wages, 0, unresolved)
+    career = _career(1985, 2022, TWELVE, replace=[row])
+    return _status(BORN_1985, career, JUNE_2022, **options)
+
+
+@pytest.mark.parametrize(
+    ("wages", "possible", "insured", "counts"),
+    [(4230, (3, 4), True, (15, 16)), (0, (0, 1), False, (12, 13))],
+)
+def test_equal_answers_for_the_fewest_and_the_most_are_certain(
+    wages, possible, insured, counts
+):
+    status = _with_2020(wages, 1410)
+    fully = _decision(status, FULLY)
+    assert fully.insured is insured
+    assert fully.required == 15
+    fewest, most = status.asked_twice[FULLY]
+    assert status.outcomes[FULLY] is fewest
+    for outcome, count in zip((fewest, most), counts, strict=True):
+        decision = outcome.result.fully
+        assert (decision.qc_count_lower, decision.qc_count_upper) == (
+            count,
+            count,
+        )
+    # What the rule got first stays on record.
+    assert status.coverage.possible == {2020: possible}
+    assert status.coverage.unknown == {2020: "coverage_unresolved"}
+    assert status.coverage.years[2020] == CoverageYear(
+        EarningsProvenance.UNKNOWN
+    )
+
+
+def test_different_answers_stay_refused():
+    # 14 quarters aren't enough, and 15 are.
+    status = _with_2020(2820, 1410)
+    assert _reason(status, FULLY) is UNDECIDED
+    assert FULLY not in status.asked_twice
+    assert status.coverage.possible == {2020: (2, 3)}
+    assert status.coverage.unknown == {2020: "coverage_unresolved"}
+
+
+def test_an_answer_on_the_first_question_is_not_asked_again():
+    row = _row(2020, 4230, 0, 1410)
+    career = _career(1985, 2022, PAY_1985, replace=[row])
+    status = _status(BORN_1985, career, JUNE_2022, tests=(FULLY,))
+    assert _quarters(status, FULLY) == (16, 20)
+    assert status.asked_twice == {}
+
+
+def test_other_unknown_years_stay_unknown_when_asked_twice():
+    row = _row(2020, 4230, 0, 1410)
+    career = _career(
+        1985, 2022, TWELVE, replace=[row, _unknown(2019)], drop=(2018,)
+    )
+    status = _status(BORN_1985, career, JUNE_2022, tests=(FULLY,))
+    fewest, most = status.asked_twice[FULLY]
+    for outcome, count in ((fewest, 3), (most, 4)):
+        by_year = outcome.result.qcs_by_year
+        assert by_year[2018] == by_year[2019] == (0, 4)
+        assert by_year[2020] == (count, count)
+        assert outcome.result.unknown_years == (2018, 2019)
+    assert status.coverage.possible == {2020: (3, 4)}
+    # Without 2020's pay, the two gaps decide.
+    career = _career(1985, 2022, TWELVE, replace=[_unknown(2019)])
+    status = _status(BORN_1985, career, JUNE_2022, tests=(FULLY,))
+    assert _reason(status, FULLY) is UNDECIDED
+    assert status.coverage.possible == status.asked_twice == {}
+
+
+def test_a_filled_year_keeps_its_convention_when_asked_twice():
+    row = _row(2020, 4230, 0, 1410, YearOrigin.FILLED, "mean")
+    career = _career(1985, 2022, TWELVE, replace=[row])
+    status = _status(BORN_1985, iter(career), JUNE_2022, tests=(FULLY,))
+    for outcome in status.asked_twice[FULLY]:
+        assert outcome.result.convention_years == {2020: "mean"}
+
+
+def test_possible_quarters_after_2027_and_at_four():
+    rows = [
+        _row(2020, 4230, 0, 99999),
+        _row(2027, 0, 0, 3940),
+        _row(2028, 2040, 0, 2040),
+        _row(2029, 2040, 0, 2039),
+        _row(2030, 2040, 0, 2040),
+        _unknown(2019),
+    ]
+    coverage = coverage_years(
+        BORN_1985,
+        _career(1985, 2030, replace=rows),
+        date(2030, 6, 1),
+        quarter_amounts={2028: 2040, 2029: 2040},
+    )
+    assert coverage.possible == {2020: (3, 4), 2027: (0, 2), 2028: (1, 2)}
+    assert coverage.unknown[2030] == "no_quarter_amount"
+
+
+def test_a_period_that_the_fewest_quarters_cannot_support():
+    """19 or 20 quarters in the ten years to March 2021, and 20 are needed.
+
+    With 19 the rule calls the established period an input error.
+    """
+    person = replace(
+        BORN_1985,
+        disability_onset=date(2021, 3, 10),
+        current_disability_period_established=True,
+        current_disability_period_provenance=OBSERVED,
+    )
+    row = _row(2020, 4230, 0, 1410)
+    pay = dict.fromkeys(range(2012, 2016), 10000)
+    career = _career(1985, 2022, pay, replace=[row])
+    with pytest.raises(ValueError):
+        _status(person, _career(1985, 2022, pay | {2020: 4230}), JUNE_2022)
+    status = _status(person, career, JUNE_2022)
+    assert _reason(status, DISABILITY) is UNDECIDED
+    assert DISABILITY not in status.asked_twice
+    assert status.coverage.unknown == {2020: "coverage_unresolved"}
+
+
+def test_a_refusal_for_another_reason_keeps_its_reason():
+    status = _with_2020(4230, 1410, totalization_credits=("invented",))
+    for test in (FULLY, CURRENTLY, DISABILITY):
+        assert _reason(status, test) is InsuredUnsupportedReason.TOTALIZATION
+    assert status.asked_twice == {}
 
 
 # --- Case 3: yearly pay before 1978 --------------------------------------
@@ -568,7 +704,9 @@ def test_results_are_read_only():
         coverage.years,
         coverage.origins,
         coverage.unknown,
+        coverage.possible,
         status.outcomes,
+        status.asked_twice,
     ):
         assert type(mapping) is MappingProxyType
 
@@ -817,6 +955,52 @@ def test_answers_and_refusals_add_up_to_everybodys_weight(drawn):
         assert counted.supported_rows > 0
         assert counted.unsupported_rows > 0
         assert set(counted.unsupported_by_reason) == {UNDECIDED}
+
+
+def test_each_count_in_between_gives_the_answer_that_both_give():
+    rng = random.Random(3)
+    agreed = {True: 0, False: 0}
+    differed = between = 0
+    for _ in range(150):
+        birth = date(rng.randint(1960, 1995), rng.randint(1, 12), 2)
+        year = rng.randint(max(birth.year + 22, 2012), 2027)
+        month = date(year, rng.randint(1, 12), 1)
+        person = _person(birth)
+        if rng.random() < 0.5:
+            onset = date(rng.randint(year - 2, year), rng.randint(1, 12), 9)
+            onset = min(onset, month)
+            if onset.year < birth.year + 60:
+                person = replace(person, disability_onset=onset)
+        works = rng.random()
+        rows = []
+        for y in range(birth.year, year + 1):
+            pay = 0
+            if y >= max(1978, birth.year + 16) and rng.random() < works:
+                pay = rng.randint(0, 9000)
+            rows.append(_row(y, pay))
+        for y in rng.sample(range(year - 9, year + 1), 2):
+            rows[y - birth.year] = _row(
+                y, rng.randint(0, 6000), 0, rng.randint(1000, 5000)
+            )
+        status = _status(person, rows, month)
+        coverage = status.coverage
+        spans = [range(a, b + 1) for a, b in coverage.possible.values()]
+        for test, outcome in status.outcomes.items():
+            if test not in status.asked_twice:
+                differed += not outcome.supported
+                continue
+            answer = _decision(status, test).insured
+            agreed[answer] += 1
+            for counts in product(*spans):
+                years = dict(coverage.years)
+                for y, count in zip(coverage.possible, counts, strict=True):
+                    years[y] = CoverageYear(OBSERVED, qc_count=count)
+                result = insured_status(person, years, month, test=test)
+                assert getattr(result, test.value).insured is answer
+                between += 1
+    assert min(agreed.values()) >= 15, agreed
+    assert differed >= 15
+    assert between > 3 * sum(agreed.values())
 
 
 # --- An independent count ------------------------------------------------
