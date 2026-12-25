@@ -11,7 +11,7 @@ from populace_dynamics.engine import claiming
 from populace_dynamics.engine.loop import PeriodContext
 from populace_dynamics.engine.steps import ClaimingSchedule
 from populace_dynamics.ss import benefits, statutory_aime
-from populace_dynamics.starting_stock import assembly, pia
+from populace_dynamics.starting_stock import assembly, claim_age, pia
 from populace_dynamics.track_b import arf, ret_ledger, ret_params
 from populace_dynamics.track_b import gross_benefits as gross
 from populace_dynamics.trust_fund_accounts import (
@@ -61,6 +61,9 @@ def _in_payment(people, params, first_claims):
         frame[column] = frame[column].fillna(value)
     frame = frame.assign(
         person_id=range(1, len(frame) + 1),
+        household_id=range(1, len(frame) + 1),
+        employment_income=0.0,
+        self_employment_income=0.0,
         age=2027 - frame["birth_year"],
         age_top_code="none",
         is_female=frame["sex"] == "female",
@@ -71,10 +74,14 @@ def _in_payment(people, params, first_claims):
         cps_ss_reason_2=frame["cps_ss_reason_2"].astype("int64"),
     )
 
-    def award_shares(sex, year):
+    def awards(sex, year):
+        # One award with each outcome of the age: they differ by months.
         return {
-            age: int((sex, year, age) in first_claims) for age in range(62, 71)
+            outcome: int((sex, year, int(outcome[:2])) in first_claims)
+            for outcome in claim_age.CLAIM_OUTCOMES
         }
+
+    limits = SHARED["earnings_test_limits"]
 
     stock = assembly.assemble_starting_stock(
         frame,
@@ -82,8 +89,14 @@ def _in_payment(people, params, first_claims):
         # The amounts are those of December 2026, so nothing is taken off.
         cola_rates=dict.fromkeys(range(2000, 2027), 0),
         params=params,
-        award_shares=award_shares,
+        award_counts=claim_age.AwardCounts(awards),
         age_shares=lambda code, sex: {},
+        earnings_test_limits={
+            2027: (
+                limits["below_the_year_of_full_age"],
+                limits["year_of_full_age"],
+            )
+        },
         seed=0,
     ).persons
     return stock.assign(sex=frame["sex"], name=frame.get("name"))
