@@ -21,6 +21,7 @@ import pytest
 
 from populace_dynamics import scenario_benefits as sb
 from populace_dynamics.baselines import (
+    BASELINE_NAMES,
     INVENTED_SEED,
     build_track_a_inputs,
     get_baseline,
@@ -295,7 +296,7 @@ def test_one_other_chance_of_either_sex_is_refused(sex, age):
 
 
 class OtherAgeFooting:
-    """The baseline with half its exact-age chances in its own model."""
+    """A baseline whose model has half the chances that ``qx`` gives."""
 
     def __init__(self, baseline):
         self.baseline = baseline
@@ -308,35 +309,46 @@ class OtherAgeFooting:
         return self.baseline.value_sources(year)
 
     def population_mortality(self, years):
-        model = self.baseline.population_mortality(years)
         halves = {
-            year: {sex: q / 2 for sex, q in by_sex.items()}
-            for year, by_sex in model.qx_by_year.items()
+            year: {sex: q / 2 for sex, q in self.qx(year).items()}
+            for year in years
         }
-        return dataclasses.replace(model, qx_by_year=halves)
+        return dataclasses.replace(
+            self.baseline.population_mortality(years), qx_by_year=halves
+        )
 
 
 def test_deaths_are_compared_with_the_baselines_own_model():
     """``qx`` is the chance at an exact age, which isn't people's age."""
-    exact = get_baseline(TR2026)
-    baseline = OtherAgeFooting(exact)
+    baseline = OtherAgeFooting(get_baseline(TR2026))
     years = range(2024, 2028)
     model = baseline.population_mortality(years)
+    for year in years[1:]:
+        for sex, chances in model.qx_by_year[year].items():
+            before = model.qx_by_year[year - 1][sex]
+            assert not np.array_equal(chances, before)
     assert set(check_mortality(baseline, model, years)) == set(years)
+    of_qx = dataclasses.replace(
+        model, qx_by_year={year: baseline.qx(year) for year in years}
+    )
     error = refused(
-        lambda: check_mortality(
-            baseline, exact.population_mortality(years), years
-        ),
-        "mortality_differs",
+        lambda: check_mortality(baseline, of_qx, years), "mortality_differs"
     )
     assert error.years == tuple(years)
 
 
-def test_the_run_names_and_passes_its_two_rules(monkeypatch):
-    assert evaluated(TR2026).record["rules"] == {
+@pytest.mark.parametrize("name", BASELINE_NAMES)
+def test_the_record_names_its_rules_under_every_baseline(name):
+    legacy = name == LEGACY["name"]
+    run = evaluated(**LEGACY, policy=FLOOR) if legacy else evaluated(name)
+    assert run.record["rules"] == {
         "claiming": "old_whole_ages",
-        "benefit_rows": "cola_track_a.benefits.reference_benefit_rows",
+        "benefits": "reference_benefit_rows",
     }
+    assert run.record["no_increase"]["next_increase_from"] == "published_base"
+
+
+def test_the_run_passes_its_claiming_rule(monkeypatch):
     project = labelled_run.project_track_a
     named = []
 

@@ -19,9 +19,10 @@ a benefit.  The caller names one
 * ``FLOOR_AT_ZERO`` stops the cut at zero.  The part that wasn't used
   isn't taken from a later increase.
 
-Not modeled: the law measures each increase from the last quarter that
-brought one (415(i)(1)(D)), so a cancelled increase could make the next
-one larger.
+The next increase after a cancelled one is the published one less the
+cut.  The law could make it larger, because it counts from the last
+quarter that brought an increase (415(i)(1)(D)).  The record names what
+the run did: ``next_increase_from`` is ``"published_base"``.
 
 **Two passes.**  The registered benefit code always refuses a reformed
 increase below zero.  So its :func:`~populace_dynamics.cola_track_a.
@@ -86,10 +87,9 @@ _MONTHS = 12
 #: People start in 2008 and 2010, before the claim tables' first quiet row,
 #: so claiming by month can't serve them.
 _CLAIMING = "old_whole_ages"
-_RULES = {
-    "claiming": _CLAIMING,
-    "benefit_rows": "cola_track_a.benefits.reference_benefit_rows",
-}
+_RULES = {"claiming": _CLAIMING, "benefits": "reference_benefit_rows"}
+#: Each published increase, less the cut, counts from the published base.
+_NEXT_INCREASE_FROM = "published_base"
 _LABELS = (
     INVENTED_COHORT_LABEL,
     *TRACK_A_LABELS[1:],
@@ -515,6 +515,7 @@ def _run_inputs(
         "no_increase": {
             "policy": policy,
             "cut": config.annual_reduction,
+            "next_increase_from": _NEXT_INCREASE_FROM,
             "increase_years": {
                 row_id: [dataclasses.asdict(item) for item in years]
                 for row_id, years in increases.items()
