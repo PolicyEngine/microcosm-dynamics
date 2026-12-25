@@ -1492,9 +1492,19 @@ with G's disabled role in any context. RET charges a month declared `WIDOW`,
 because it doesn't know the age at first entitlement. G refuses a disabled
 role with an own benefit, so that person stays a coverage refusal.
 
+**One case can't have a context for these months.** At the survivor FRA,
+RS 00615.340 gives back each month in which the benefit was raised to the
+mother's or father's amount. If that leaves no reduction month, the benefit is
+the full one, and G's disabled role can't hold it: with a period it needs at
+least one month, and without one it takes off 28.5 percent. Invented example,
+cohort 1958: PIA $1,000, maximum $1,750, one child in care since before the
+widow was 60. From 66 and 4 months she is due $1,000. The disabled role would
+give $750, and the aged role gives $1,000 but RET would charge her own work.
+Pass such a person as `DWB` without a G context for these months.
+
 The automatic exemptions follow the explicit disability types. The former
-`own_work_exempt_months` assertion isn't needed (each month the Act exempts
-can be declared as CDB or DWB), so any non-empty value is now
+`own_work_exempt_months` assertion isn't needed (the ledger takes each month
+that the Act exempts as CDB or DWB), so any non-empty value is now
 `InvalidFamilyInput`. In invented $200 monthly ordinary CHILD and WIDOW
 cases, earnings equal R1's lower amount plus $1,200, and own deductions
 total $600; the former assertion would have paid that $600.

@@ -305,6 +305,8 @@ class RETBeneficiary:
     automatically. SSA converts a DWB to an aged widow(er)'s benefit at the
     survivor FRA (RS 00615.310A), but (D) still exempts this person. Declare
     ``DWB`` for them until the old-age FRA: RET charges a ``WIDOW`` month.
+    If no reduction month is left at the survivor FRA, G's disabled role can't
+    hold the record, so give these months no G context.
     """
 
     beneficiary_id: str

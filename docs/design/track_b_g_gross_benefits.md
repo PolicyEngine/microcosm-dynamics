@@ -594,9 +594,10 @@ earnings test uses the old-age FRA for every role, survivors included
 (203(f)(9); RS 02501.021B.3; 20 CFR 404.435(a)(3)). It never charges the own
 earnings of a widow(er) entitled before 60 (203(f)(1)(D)). R2 reads that from
 the declared type, so the caller keeps `DWB` until the old-age FRA, also after
-the survivor FRA. A higher old-age FRA makes that stretch longer. When a G
-context gives the birth year, R2 checks the declared FRA month against the
-schedule.
+the survivor FRA. A higher old-age FRA makes that stretch longer. The
+disabled role can't hold such a person if no reduction month is left at the
+survivor FRA; the R2 note says what to do then. When a G context gives the
+birth year, R2 checks the declared FRA month against the schedule.
 
 `test_track_b_gross_benefits_retirement_age_limits.py` lists every function that
 takes months early. It checks each worker's or spouse's function that also takes
@@ -1043,10 +1044,8 @@ pins an accurate diagnostic, the 1929 control pins the exact payments, and
     exercise this diagnostic invariant using an injected earlier note.
 20. **One person, one cohort.** Supplying the cohort in the beneficiary
     field, the own-benefit field, the person's worker record, or any equal
-    combination gives the same result or input error. (Above 60 months
-    early, a spouse's `Beneficiary` needs the year in its own field or in its
-    own benefit. Above 60 months early or with delayed credits, an
-    `OwnBenefit` or `WorkerRecord` needs the year itself.) Conflicting supplied cohorts raise before every
+    combination gives the same result or input error, except as the end of
+    this rule says. Conflicting supplied cohorts raise before every
     refusal. That cohort bounds own-RIB and spouse reduction months at FRA
     minus 744, and fixes the widow auxiliary period. Validation and
     computation use immutable normalized copies, preserving caller inputs.
@@ -1088,6 +1087,10 @@ pins an accurate diagnostic, the 1929 control pins the exact payments, and
     metadata placements and conflicting years, and
     `test_property_unclaimed_cohort_conflicts_precede_refusals` exercises
     conflict priority across construction styles and record orders.
+    Two inputs need the year in a given place. Above 60 months early, a
+    spouse's `Beneficiary` needs it in its own field or in its own benefit.
+    Above 60 months early or with delayed credits, an `OwnBenefit` or
+    `WorkerRecord` needs the year itself.
 21. **Historical own-RIB scope.** Positive reductions of a positive own
     PIA for known cohorts before 1916 always refuse with
     `own_rib_history_before_1978`; each row and weight remains in its
