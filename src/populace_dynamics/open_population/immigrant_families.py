@@ -17,7 +17,9 @@ reports an earlier entry. engine/entrant_schedule.py wants the age on 31
 December before the arrival. So the age rule has to move ages to 31 December
 before the survey year, and nobody is older on that day than at a later
 interview. (national_start.py uses the same rule type for the 31 December
-after the interviews.) Whoever comes out at -1 was born in the survey year.
+after the interviews.) Whoever entered before the survey year was already born then:
+entry_ages.py limits the draw. Whoever comes out at -1 was born in the
+survey year.
 ``infants`` lists these people, and donor_rows hands them on with that age,
 so that whoever sizes the arrivals can set their part of the total aside.
 
@@ -25,6 +27,10 @@ docs/design/open_population_op0_1.md leaves the entry window and the
 arrival unit open, so ArrivalRule has no defaults. A schedule built for
 production needs both rules frozen. Parity stays missing for whoever has
 no given count, so that live fertility refuses these people.
+
+link_families also refuses a cohort whose weights aren't the donors' times
+one factor for each survey year. Ties go by person, so with swapped weights
+they would join people who stand for another number.
 """
 
 from __future__ import annotations
@@ -47,7 +53,6 @@ from populace_dynamics.engine.entrant_schedule import EntrantSchedule
 from populace_dynamics.open_population.acs_bridge import (
     AttainedAgeRule,
     LinkStatus,
-    attained_ages,
     household_links,
     restrict_links,
 )
@@ -61,6 +66,7 @@ from populace_dynamics.open_population.conventions import (
     PARITY_COLUMN,
     ConventionSource,
 )
+from populace_dynamics.open_population.entry_ages import entry_ages
 from populace_dynamics.open_population.errors import OpenPopulationError
 
 #: The status of a tie that the survey shows and the family rule cuts.
@@ -83,6 +89,7 @@ _CITIZENSHIP_NATIVITY = {
 }
 _LINKS = ("spouse", "partner", "parent", "second_parent")
 _TIES = ("spouse", "partner", "parent")
+_COHORT_WEIGHTS = ("weight", "start_weight")
 _TIE_STATUSES = (
     LinkStatus.LINKED.value,
     OUTSIDE_FAMILY,
@@ -93,6 +100,8 @@ _TIE_STATUSES = (
 #: Person IDs are the survey year times this number, plus the row.
 _IDS_PER_YEAR = 10_000_000
 _INT64_MAX = np.iinfo(np.int64).max
+#: Room for rounding: weights are divided by two sums and then multiplied.
+_ROUNDING = 1e-12
 
 
 class InvalidArrivalRule(OpenPopulationError):
@@ -269,11 +278,13 @@ def immigrant_families(
         raise InvalidArrivalRule("supply an ArrivalRule")
     everybody = acs.persons
     links = household_links(everybody)
-    ages = attained_ages(everybody["age"], age_rule, year=acs.year, seed=seed)
-    if (age_rule.month, age_rule.day) != (12, 31) or age_rule.older_share > 0:
+    if type(age_rule) is AttainedAgeRule and (
+        (age_rule.month, age_rule.day) != (12, 31) or age_rule.older_share > 0
+    ):
         raise InvalidArrivalRule(
             "entry ages are those of 31 December before the survey year"
         )
+    ages = entry_ages(everybody, age_rule, year=acs.year, seed=seed)
     _check_records(everybody, acs.year)
 
     reasons = _reasons(everybody, ages, acs.year - rule.years_back)
@@ -378,6 +389,11 @@ def _survey_years(
     return years
 
 
+def _check_pooling(pooling: object) -> None:
+    if type(pooling) is not Pooling:
+        raise InvalidArrivalRule("supply a Pooling")
+
+
 def donor_rows(
     families: tuple[ImmigrantFamilies, ...], *, pooling: Pooling
 ) -> pd.DataFrame:
@@ -393,8 +409,7 @@ def donor_rows(
     so this survey's values carry the prefix ``acs:``.
     """
     years = _survey_years(families)
-    if type(pooling) is not Pooling:
-        raise InvalidArrivalRule("supply a Pooling")
+    _check_pooling(pooling)
     immigrants, infants = [], []
     for one in years:
         whole = 1.0
@@ -466,8 +481,12 @@ def _donor_positions(
         "donor_penatvty": donors["penatvty"],
         FOREIGN_BORN_COLUMN: donors[FOREIGN_BORN_COLUMN],
     }
-    if not {"person_id", *expected}.issubset(frame.columns):
+    needed = ["person_id", *_COHORT_WEIGHTS, *expected]
+    if not set(needed).issubset(frame.columns):
         raise InvalidLinkedSchedule(f"cohort {year} lacks donor columns")
+    # A missing value has no truth value to compare by.
+    if frame[needed].isna().any(axis=None):
+        raise InvalidLinkedSchedule(f"cohort {year} has a missing donor field")
     positions = pd.Index(donors["person_id"]).get_indexer(
         frame["donor_person_id"]
     )
@@ -482,6 +501,37 @@ def _donor_positions(
             f"the donors of cohort {year} aren't exactly these immigrants"
         )
     return positions
+
+
+def _check_weights(
+    frame: pd.DataFrame, donors: pd.DataFrame, year: int
+) -> None:
+    """Require one factor between the donors' and the cohort's weights.
+
+    ``donors`` come in the cohort's order. The factor may differ between
+    their survey years, because ``EQUAL_YEARS`` divides each by its own sum.
+    """
+    source_years = donors["source_year"].to_numpy()
+    given = donors["weight"].to_numpy(dtype=np.float64)
+    for name in _COHORT_WEIGHTS:
+        try:
+            weights = frame[name].to_numpy(dtype=np.float64)
+        except (TypeError, ValueError) as error:
+            raise InvalidLinkedSchedule(
+                f"cohort {year} has a {name} that is no number"
+            ) from error
+        with np.errstate(over="ignore"):
+            factors = weights / given
+        for source_year in np.unique(source_years):
+            held = factors[source_years == source_year]
+            low, high = held.min(), held.max()
+            if not (
+                0 < low <= high < math.inf and high - low <= _ROUNDING * high
+            ):
+                raise InvalidLinkedSchedule(
+                    f"the {name} of cohort {year} doesn't have one factor "
+                    f"for the donors of {source_year}"
+                )
 
 
 def _births(
@@ -544,6 +594,7 @@ def link_families(
     schedule: EntrantSchedule,
     families: tuple[ImmigrantFamilies, ...],
     *,
+    pooling: Pooling,
     largest_household_id: int,
     parity: Mapping[int, int] | None,
 ) -> EntrantSchedule:
@@ -562,11 +613,13 @@ def link_families(
     that already has one of the new columns is refused, because its values
     would be lost.
 
-    ``provenance["families"]`` lists a record for each survey year. It can't
-    say how the years were pooled: name that in the builder's
-    ``donor_provenance``.
+    Name the ``pooling`` that ``donor_rows`` had. ``provenance["pooling"]``
+    records it as the caller's word. The weights are held to one factor
+    within each survey year, and not compared with it between the years.
+    ``provenance["families"]`` lists a record for each survey year.
     """
     years = _survey_years(families)
+    _check_pooling(pooling)
     if _production(schedule):
         for source, what in (
             (years[0].rule.source, "the arrival rule"),
@@ -592,6 +645,7 @@ def link_families(
     for year in sorted(schedule.frames):
         frame = schedule.frames[year].copy(deep=True)
         positions = _donor_positions(frame, donors, year)
+        _check_weights(frame, donors.iloc[positions], year)
         ids = np.empty(len(donors), dtype=np.int64)
         ids[positions] = frame["person_id"].to_numpy(dtype=np.int64)
         added = {"household_id": pd.Series(household + 1 + rank)}
@@ -620,5 +674,6 @@ def link_families(
         frames[year] = frame
         household += len(numbers)
     provenance = deepcopy(schedule.provenance)
+    provenance["pooling"] = pooling.value
     provenance["families"] = [_record(one) for one in years]
     return EntrantSchedule(frames, deepcopy(schedule.alignment), provenance)
