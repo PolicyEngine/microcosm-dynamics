@@ -90,6 +90,7 @@ from populace_dynamics.ss import benefits, statutory_aime
 
 __all__ = [
     "CLAIMS_AGAIN_WHEN_INSURED",
+    "CLAIMS_MOVED_MONTHS",
     "COUNTED",
     "CREDITS_COUNTED_AT_ONCE",
     "RULES",

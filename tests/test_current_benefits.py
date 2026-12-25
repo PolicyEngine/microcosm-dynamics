@@ -520,6 +520,8 @@ def _insured_from(first, *people, before=NO):
 @pytest.mark.parametrize(
     "first, amount",
     [
+        # One month later: 36 x 5/9 and 23 x 5/12 percent.
+        (745, 704.1),
         # July 2023, at 63 and a half: 36 x 5/9 and 6 x 5/12 percent.
         (762, 775.0),
         # January 2027 is full retirement age, and January 2028 is 68.
