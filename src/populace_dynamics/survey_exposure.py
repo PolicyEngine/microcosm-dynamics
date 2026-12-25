@@ -15,7 +15,9 @@ This module counts days from one interview to the next planned one, a
 3. Dead within a range of years: each day of the range from the interview on
    is equally likely. The share of them in years that reach into the stretch
    counts as a death, at the middle of the range's days inside it. The rest
-   survived the stretch.
+   survived the stretch. One middle for the whole range is a choice: a
+   middle for each year of it gives the same deaths and slightly more time
+   at risk.
 4. Dead in an unknown year, or not seen again without a death on record: the
    stretch is left out and counted. It isn't survival.
 
@@ -83,8 +85,9 @@ class ExposureTable:
         cells: ``deaths`` and ``person_years`` by ``age``, ``sex`` and
             ``year``.
         left_out: ``people``, ``weight`` and ``person_years`` by ``reason``,
-            ``age``, ``sex`` and ``year``. A person counts once, where the
-            stretch that is left out begins.
+            ``age``, ``sex`` and ``year``. ``people`` and ``weight`` stand in
+            the year in which the stretch began, so tables of different
+            years add up. ``person_years`` stand where the time lies.
         years_after_death: Weighted time between a counted death and the end
             of its stretch. With it, time at risk and time left out add up
             to the time between the planned rounds.
@@ -121,6 +124,14 @@ def _dates(frame: pd.DataFrame, column: str, *, gaps: bool) -> np.ndarray:
         else "INTERVIEW_DATES_MISSING"
     )
     values = frame[column]
+    # The day in another time zone can be another day, even another year.
+    if isinstance(values.dtype, pd.DatetimeTZDtype) or any(
+        getattr(value, "tzinfo", None) is not None
+        for value in (values if values.dtype == object else ())
+    ):
+        raise SurveyExposureError(
+            code, f"{column} has a time zone; give the local date"
+        )
     if not pd.api.types.is_datetime64_dtype(values.dtype):
         found = values[values.notna()]
         if not found.map(lambda v: isinstance(v, datetime.date)).all():
@@ -135,6 +146,8 @@ def _dates(frame: pd.DataFrame, column: str, *, gaps: bool) -> np.ndarray:
 
 def _people(frame: pd.DataFrame, name: str) -> np.ndarray:
     ids = frame["person_id"]
+    if ids.empty:
+        return np.empty(0, dtype=np.int64)
     if ids.isna().any() or not pd.api.types.is_integer_dtype(ids.dtype):
         raise SurveyExposureError(
             "VALUE_INVALID", f"person_id of the {name} isn't whole numbers"
@@ -410,11 +423,9 @@ def exposure(
     at_risk["deaths"] = np.where(
         at_risk["dies"] & at_risk["last"], at_risk["piece_weight"], 0.0
     )
-    # A stretch that began before the covered years counts where it enters.
-    out = out.sort_values(["person_id", "start", "begin"])
-    entering = ~out.duplicated(["person_id", "start"])
-    out["people"] = entering.astype(np.int64)
-    out["weight"] = np.where(entering, out["weight"], 0.0)
+    # Once for each stretch, in the year in which it began.
+    out["people"] = out["first"].astype(np.int64)
+    out["weight"] = np.where(out["first"], out["weight"], 0.0)
     left_out = _sum(
         out, ["reason", *_CELL], ["people", "weight", "person_years"]
     )
@@ -434,8 +445,9 @@ def chances(
 
     ``1 - exp(-deaths / person_years)``, as ``engine.refit`` turns a rate
     into a chance. Bands are inclusive, and a last band up to 120 or more
-    holds everybody above it too, as its label says ("85+"). The keys are those of
-    ``AgeSexMortalityModel.probability``.
+    holds everybody above it too, as its label says ("85+"). The keys are
+    those of ``AgeSexMortalityModel.probability``. A sex that is only among
+    the people left out has no time at risk, and is refused.
     """
     previous = -1
     for lower, upper in bands:
@@ -446,7 +458,7 @@ def chances(
         previous = upper
     cells = table.cells
     result = {}
-    for sex in sorted(set(cells["sex"])) or [""]:
+    for sex in sorted({*cells["sex"], *table.left_out["sex"]}) or [""]:
         for lower, upper in bands:
             label = AgeSexMortalityModel.band_label(lower, upper)
             # ``previous`` is the last band's upper end by now.

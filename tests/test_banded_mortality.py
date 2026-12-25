@@ -40,6 +40,18 @@ def test_nothing_changes_up_to_the_last_age(sex):
     )
 
 
+def test_the_last_band_may_end_after_120():
+    bands = ((0, 120), (121, 130))
+    chance = {
+        (AgeSexMortalityModel.band_label(*band), sex): value
+        for band, value in zip(bands, (0.04, 0.21), strict=True)
+        for sex in ("female", "male")
+    }
+    wrapped = TopBandMortality(AgeSexMortalityModel(bands, chance))
+    found = wrapped.probabilities(_frame([120, 125, 135])).tolist()
+    assert found == [0.04, 0.21, 0.21]
+
+
 def test_it_passes_the_bands_and_the_refusals_on():
     wrapped = TopBandMortality(MODEL)
     assert wrapped.bands == MODEL.bands

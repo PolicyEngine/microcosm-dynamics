@@ -2,7 +2,9 @@
 
 Finished fits, floors and gate runs keep that count, because their numbers
 are published. A new fit takes ``survey_exposure`` instead. This scan reads
-names and attributes in the syntax trees of ``src/`` and ``scripts/``.
+names and attributes in the syntax trees of ``src/`` and ``scripts/``. It
+finds files that name one of the three functions. A fit that takes finished
+slices from another file isn't found.
 """
 
 from __future__ import annotations
@@ -22,6 +24,11 @@ OLD_USERS = {
         "scripts/run_gate2_candidate2.py",
         "scripts/run_gate2_candidate3.py",
         "scripts/run_gate2_candidate4.py",
+    },
+    # Hands the slices of build_exposure_slices on to the fit.
+    "mortality_exposure_adapter": {
+        "scripts/registered_m6_candidate2_inputs.py",
+        "scripts/registered_m6_inputs.py",
     },
     "mortality_slices": {
         "src/populace_dynamics/harness/m6_cells.py",

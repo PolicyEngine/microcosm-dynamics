@@ -316,6 +316,40 @@ def test_cutting_the_years_changes_no_total():
     assert whole.years_after_death == pytest.approx(
         sum(part.years_after_death for part in parts)
     )
+    left_out = pd.concat([part.left_out for part in parts])
+    left_out = left_out.sort_values(
+        ["reason", "age", "sex", "year"], ignore_index=True
+    )
+    pd.testing.assert_frame_equal(whole.left_out, left_out)
+
+
+def test_somebody_left_out_counts_once_across_yearly_tables():
+    rows = [(1, "2019-10-01", "2020-10-01", 3.0)]
+    first, second = (_count(rows, years=[y]).left_out for y in (2019, 2020))
+    assert first[["people", "weight"]].sum().tolist() == [1, 3.0]
+    assert second[["people", "weight"]].sum().tolist() == [0, 0.0]
+    time = first["person_years"].sum() + second["person_years"].sum()
+    assert time == pytest.approx(3 * 366 / DAYS_PER_YEAR)
+
+
+def test_a_range_that_begins_before_the_interview_counts_from_it_on():
+    # 92 days of 2019 and 366 of 2020 are possible; the round is on day 366.
+    table = _count([(1, "2019-10-01", "2020-10-01", 1.0)], [(1, 2018, 2020)])
+    assert _totals(table) == (1, pytest.approx(183 / DAYS_PER_YEAR))
+    # With 2021 possible too, its 365 days are survival of the stretch.
+    table = _count([(1, "2019-10-01", "2020-10-01", 1.0)], [(1, 2019, 2021)])
+    assert _totals(table) == (
+        pytest.approx(458 / 823),
+        pytest.approx((458 * 183 + 365 * 366) / 823 / DAYS_PER_YEAR),
+    )
+
+
+def test_an_empty_table_of_deaths_is_nobody_dead():
+    rows = _interviews([(1, "2007-07-01", "2009-07-01", 1.0)])
+    none = pd.DataFrame(columns=["person_id", "first_year", "last_year"])
+    table = _count(rows, none)
+    assert table.left_out["people"].sum() == 1
+    assert set(table.left_out["reason"]) == {NOT_SEEN_AGAIN}
 
 
 # --------------------------------------------------------------------------
@@ -396,6 +430,42 @@ def test_the_top_band_holds_everybody_above_120():
     assert found == pytest.approx(1 - np.exp(-deaths / time))
     # A last band that ends earlier says so in its label, and stays closed.
     assert _code(lambda: chances(table, ((85, 99),))) == "BAND_WITHOUT_TIME"
+
+
+def _one_of_each_sex(second_seen_again):
+    rows = [
+        (1, "2007-07-01", "2009-07-01", 1.0),
+        (2, "2007-07-01", "2009-07-01", 1.0),
+    ]
+    if second_seen_again:
+        rows.append((2, "2009-07-01", None, 1.0))
+    frame = _interviews(rows)
+    frame["sex"] = frame["person_id"].map({1: "female", 2: "male"})
+    return _count(frame, [(1, 2008, 2008)])
+
+
+def test_each_sex_has_its_own_chance():
+    found = chances(_one_of_each_sex(True), ALL)
+    # She died in the middle of 2008, a leap year: 184 + 183 days.
+    want = 1 - np.exp(-DAYS_PER_YEAR / (184 + 183))
+    assert found == {KEY: pytest.approx(want), ("0+", "male"): 0.0}
+
+
+def test_a_sex_without_time_at_risk_is_refused_and_not_dropped():
+    refused = _code(lambda: chances(_one_of_each_sex(False), ALL))
+    assert refused == "BAND_WITHOUT_TIME"
+
+
+def test_a_time_zone_is_refused():
+    rows = _interviews([(1, "2019-12-31", "2020-12-31", 1.0)])
+    zone = datetime.timezone(datetime.timedelta(hours=-5))
+    late = datetime.datetime(2019, 12, 31, 21, tzinfo=zone)
+    for column in (
+        pd.Series([late], dtype=object),
+        pd.Series([pd.Timestamp(late)]),
+    ):
+        frame = rows.assign(date=column)
+        assert _code(lambda f=frame: _count(f)) == "INTERVIEW_DATES_MISSING"
 
 
 def test_a_year_or_a_wave_is_not_a_date():
