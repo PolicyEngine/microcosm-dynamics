@@ -5393,7 +5393,7 @@ def _modules(death=0.1, birth=0.2, probe=None):
         marital_core=no_marital_transitions,
         fertility=AsfrFertilityStep(
             rates_by="age_reached",
-            asfr=lambda year: {age: birth for age in range(18, 45)}
+            asfr=lambda year: {age: birth for age in range(18, 45)},
         ),
         disability=_unchanged,
         earnings=probe or _unchanged,

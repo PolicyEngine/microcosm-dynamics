@@ -56,8 +56,10 @@ from populace_dynamics.open_population.errors import (
 from populace_dynamics.open_population.events import EventLedger
 from populace_dynamics.open_population.gates import GateRunRequest, run_gate
 from populace_dynamics.open_population.newborn import (
+    DECEASED_PARENT_COLUMN,
     NEWBORN_G_FIELDS,
     NEWBORN_G_WORKER_LINKS,
+    UNLINKED_PARTNER_DIED,
     UNLINKED_PARTNER_OUTSIDE_ROSTER,
     UNLINKED_PARTNER_UNKNOWN,
     UNLINKED_REASONS,
@@ -210,8 +212,19 @@ def _assert_parent(result, mother, *, link=None, reason=None):
         assert pd.isna(actual_reason)
 
 
+def _packet_step(frame, context, marital, rng):
+    """The packet alone, for INVENTED marital results that name mothers only.
+
+    NewbornPacketStep first needs the result to cover the whole roster
+    (test_marital_merge.py).
+    """
+    return append_newborn_packet(
+        frame, marital.births, context, marital, rng, sex_ratio=_pin()
+    )
+
+
 def _adapt(frame, context, births=None, state=None):
-    step = BirthEntryAdapter(NewbornPacketStep(_pin()), EventLedger())
+    step = BirthEntryAdapter(_packet_step, EventLedger())
     return step(
         frame, context, _marital(births, state), np.random.default_rng(0)
     )
@@ -224,7 +237,12 @@ def test_registered_unlinked_reasons_and_g_field_contract():
     from populace_dynamics.track_b.gross_benefits import Beneficiary, Role
 
     assert UNLINKED_REASONS == frozenset(
-        {"unpartnered_mother", "partner_outside_roster", "partner_unknown"}
+        {
+            "unpartnered_mother",
+            "partner_outside_roster",
+            "partner_unknown",
+            "partner_died_in_birth_year",
+        }
     )
     assert NEWBORN_G_FIELDS == {
         "person_id": "beneficiary_id",
@@ -328,9 +346,18 @@ def test_every_admissible_invented_share_remains_an_explicit_input(share):
 
 def test_callable_step_reads_marital_births_and_supports_materializer_partial():
     births = _births([22])
-    marital = _marital(births)
+    state = _state().set_index("person_id").reindex(PERSONS).reset_index()
+    state = state.astype({"person_id": "Int64"}).assign(year=YEAR)
+    marital = _marital(births, state)
+    frame = _frame().assign(
+        **{
+            name: state[name]
+            for name in state
+            if name not in ("person_id", "year")
+        }
+    )
     step = NewbornPacketStep(_pin())
-    actual = step(_frame(), _context(), marital, np.random.default_rng(5))
+    actual = step(frame, _context(), marital, np.random.default_rng(5))
     materializer = partial(append_newborn_packet, sex_ratio=_pin())
     assert list(signature(append_newborn_packet).parameters) == [
         "frame",
@@ -342,7 +369,7 @@ def test_callable_step_reads_marital_births_and_supports_materializer_partial():
     ]
     assert [field.name for field in fields(NewbornPacketStep)] == ["sex_ratio"]
     expected = materializer(
-        _frame(), births, _context(), marital, np.random.default_rng(5)
+        frame, births, _context(), marital, np.random.default_rng(5)
     )
     assert_frame_equal(actual, expected)
     assert _children(actual)["parent_person_id"].tolist() == [22]
@@ -627,6 +654,43 @@ def test_only_known_unpartnered_statuses_explain_a_missing_link(
     _assert_parent(result, 11, reason=reason)
 
 
+@pytest.mark.parametrize("dated", [True, False])
+@pytest.mark.parametrize(
+    "widowed,late,reason",
+    [
+        (YEAR, 55, UNLINKED_PARTNER_DIED),
+        (YEAR - 1, 55, UNLINKED_UNPARTNERED),
+        (YEAR, pd.NA, UNLINKED_UNPARTNERED),
+        (pd.NA, 55, UNLINKED_UNPARTNERED),
+    ],
+)
+def test_only_a_known_spouse_who_died_in_the_birth_year_explains_the_gap(
+    dated, widowed, late, reason
+):
+    state = pd.DataFrame(
+        {
+            "person_id": [11],
+            "marital_status": ["widowed"],
+            "widowhood_year": pd.array([widowed], dtype="Int64"),
+            "late_spouse_person_id": pd.array([late], dtype="Int64"),
+        }
+    )
+    if dated:
+        state["year"] = YEAR
+    marital = _marital(_births([11]), state)
+    _assert_parent(
+        read_second_parents(_frame(), [11], marital), 11, reason=reason
+    )
+    (child,) = _children(
+        _append(births=_births([11]), marital=marital)
+    ).itertuples()
+    assert pd.isna(child.second_parent_person_id)
+    if reason == UNLINKED_PARTNER_DIED:
+        assert child.deceased_parent_person_id == 55
+    else:
+        assert pd.isna(child.deceased_parent_person_id)
+
+
 @settings(max_examples=6, deadline=None, derandomize=True)
 @given(
     word=st.text(max_size=12).filter(
@@ -804,6 +868,7 @@ def test_packet_invariants_preserve_mothers_weights_domains_and_parent_exclusivi
         "parent_person_id",
         SECOND_PARENT_COLUMN,
         SECOND_PARENT_UNLINKED_COLUMN,
+        DECEASED_PARENT_COLUMN,
         BIRTH_ORDER_COLUMN,
         PARITY_COLUMN,
         FOREIGN_BORN_COLUMN,
@@ -2598,7 +2663,7 @@ def _gate_modules(seen):
         mortality=mortality,
         aging=advance_age,
         marital_core=marital,
-        fertility=NewbornPacketStep(_pin()),
+        fertility=_packet_step,
         disability=unchanged,
         earnings=unchanged,
         claiming=unchanged,
@@ -2618,6 +2683,7 @@ def test_two_years_keep_integer_carries_and_ledger_weights_exact(dtype):
         initial,
         replace(_gate_modules([]), mortality=lambda frame, *args: frame),
         GateRunRequest(horizon=YEAR + 1, draw_index=0),
+        reserved_real_ids=(),
     )
     assert len(result.events) == 2
     for offset, event in enumerate(result.events):
@@ -2789,6 +2855,7 @@ def test_rewind_after_exit_cannot_reissue_an_ordinal_at_the_gate():
             initial,
             replace(modules, marital_core=rewind),
             GateRunRequest(horizon=YEAR + 1, draw_index=0),
+            reserved_real_ids=(),
         )
     assert [allocator.next_id for allocator in rewound] == [56]
 
@@ -2843,6 +2910,7 @@ def test_matching_unsigned_ids_survive_scheduling_and_birth(dtype, entrant):
         replace(_gate_modules([]), mortality=lambda frame, *args: frame),
         GateRunRequest(horizon=YEAR, draw_index=0),
         scheduled_entries={YEAR: cohort},
+        reserved_real_ids=(),
     )
     closing = result.projection.slices[-1]
     assert [int(person) for person in closing["person_id"]] == [
@@ -2875,7 +2943,10 @@ def test_panel_preserves_unsigned_household_and_unrelated_full_width_column():
     )
     initial["tag"] = pd.Series([2**63 + 1, 2, 3, 4, 5], dtype="uint64")
     result = run_gate(
-        initial, _gate_modules([]), GateRunRequest(horizon=YEAR, draw_index=0)
+        initial,
+        _gate_modules([]),
+        GateRunRequest(horizon=YEAR, draw_index=0),
+        reserved_real_ids=(),
     )
     panel = result.projection.panel
     for column, value in (("household_id", 2**53 + 1), ("tag", 2**63 + 1)):
@@ -2907,6 +2978,7 @@ def test_like_signed_cohorts_before_and_after_a_birth_stay_exact(dtype):
         replace(_gate_modules([]), mortality=lambda frame, *args: frame),
         GateRunRequest(horizon=YEAR + 1, draw_index=0),
         scheduled_entries=entries,
+        reserved_real_ids=(),
     )
     panel = result.projection.panel
     assert not panel.duplicated(["person_id", "year"]).any()
@@ -2961,6 +3033,7 @@ def test_unsigned_scheduled_entrant_and_birth_refuse_promoted_ids(dtype):
             ),
             GateRunRequest(horizon=YEAR, draw_index=0),
             scheduled_entries={YEAR: cohort},
+            reserved_real_ids=(),
         )
     assert [allocator.next_id for allocator in allocators] == [67]
 
@@ -2975,8 +3048,12 @@ def test_gate_accounts_labels_delays_mortality_and_repeats_equal_slices(
     initial["year"] = YEAR - 1
     first_seen, second_seen = [], []
     request = GateRunRequest(horizon=horizon, draw_index=draw)
-    first = run_gate(initial, _gate_modules(first_seen), request)
-    second = run_gate(initial, _gate_modules(second_seen), request)
+    first = run_gate(
+        initial, _gate_modules(first_seen), request, reserved_real_ids=()
+    )
+    second = run_gate(
+        initial, _gate_modules(second_seen), request, reserved_real_ids=()
+    )
     assert first_seen == second_seen
     for actual, expected in zip(
         first.projection.slices, second.projection.slices, strict=True
