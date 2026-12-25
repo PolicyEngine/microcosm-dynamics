@@ -29,6 +29,7 @@ from populace_dynamics.open_population.acs_bridge import (
     AttainedAgeRule,
     InvalidAttainedAges,
     InvalidHousehold,
+    attained_ages,
 )
 from populace_dynamics.open_population.acs_reader import (
     AcsYear,
@@ -58,6 +59,7 @@ from populace_dynamics.open_population.immigrant_families import (
     link_families,
 )
 from populace_dynamics.open_population.inflow_controls import (
+    InvalidInflowDonor,
     TimingBridge,
     inflow_schedule_builder,
 )
@@ -135,6 +137,8 @@ _LEFT = (
     "entry_year_unknown",
     "arrived_earlier",
     "not_born_at_reference_date",
+    "born_in_year_of_arrival",
+    "born_after_arrival",
 )
 _TIES = ("spouse", "partner", "parent")
 _STATUSES = (
@@ -154,7 +158,7 @@ def _arrivals(family=FamilyRule.LINKED, years_back=1, source=_INVENTED):
 
 
 def _ages(younger=0.0, older=0.0, source=_INVENTED):
-    return AttainedAgeRule(7, 1, younger, older, source)
+    return AttainedAgeRule(12, 31, younger, older, source)
 
 
 def _read(path: Path, text: str = _SURVEY, year: int = 2013) -> AcsYear:
@@ -226,6 +230,13 @@ def _groups(families: ImmigrantFamilies) -> set[frozenset[int]]:
     return {frozenset(map(int, ids)) for _, ids in grouped}
 
 
+def _dated() -> dict[str, str]:
+    """Say when the ages hold, once the builder has the argument."""
+    if "entry_age_as_of" in signature(inflow_schedule_builder).parameters:
+        return {"entry_age_as_of": "december_31_before_arrival"}
+    return {}
+
+
 def _no_risk(donor, year):
     return np.zeros(len(donor))
 
@@ -250,6 +261,7 @@ def _build(families, controls, *, production=False, donors=None):
         control_provenance={"source": "invented"},
         donor_provenance={"source": "invented"},
         production=production,
+        **_dated(),
     )
 
 
@@ -296,13 +308,15 @@ def test_linked_families_of_the_worked_survey(survey):
     assert persons["family_id"].tolist() == [A1, A1, A1, B2, B2, C1]
     sums = persons.groupby("family_id")["weight"].sum()
     assert sums.tolist() == [310, 280, 25]
-    assert persons["entry_age"].tolist() == [34, 36, 7, 41, 12, 20]
+    assert persons["entry_age"].tolist() == [32, 35, 6, 40, 11, 19]
     assert _counts(result.left_out, "reason") == {
         "native_recent_entry": (1, 10),
         "native": (2, 280),
         "entry_year_unknown": (1, 5),
         "arrived_earlier": (1, 70),
         "not_born_at_reference_date": (0, 0),
+        "born_in_year_of_arrival": (0, 0),
+        "born_after_arrival": (0, 0),
     }
     assert _weights(result, "spouse") == {
         "linked": 220,
@@ -344,7 +358,7 @@ def test_same_entry_year_splits_a_family(survey):
 def test_everybody_a_year_younger(tmp_path):
     text = _SURVEY.replace("A3  90  7", "A3  90  0")
     result = _families(_read(tmp_path, text), age_rule=_ages(younger=1.0))
-    assert result.persons["entry_age"].tolist() == [33, 35, 40, 11, 19]
+    assert result.persons["entry_age"].tolist() == [31, 34, 39, 10, 18]
     left = _counts(result.left_out, "reason")
     assert left["not_born_at_reference_date"] == (1, 90)
     assert left["native"] == (2, 280)
@@ -386,6 +400,130 @@ def test_two_cohorts_keep_their_ties(survey):
     ]
     assert set(first["citizenship"]) == {"not_a_citizen"}
     assert first["spouse_link"].tolist()[3] == "outside_family"
+
+
+# The age at arrival.
+
+
+def test_entry_age_is_the_age_before_the_year_of_arrival(tmp_path):
+    # A1 was 34 at the end of 2013 and came in 2012: 32 at the end of 2011.
+    persons = _families(_read(tmp_path)).persons.set_index("person_id")
+    assert persons.loc[A1, "entry_age"] == 32
+    assert persons.loc[A2, "entry_age"] == 35
+
+
+def test_age_and_entry_year_give_the_birth_year_back():
+    rng = np.random.default_rng(20131231)
+    for seed in range(100):
+        frame = _drawn_file(rng)
+        ages = attained_ages(frame["age"], _ages(0, 0.5), year=2013, seed=seed)
+        result = _families(
+            _year(frame), _arrivals(years_back=4), _ages(0, 0.5), seed
+        )
+        for table in (result.persons, result.infants):
+            rows = table["person_id"].to_numpy() - _BASE
+            born = table["reported_entry_year"] - 1 - table["entry_age"]
+            assert born.tolist() == (2013 - ages[rows]).tolist()
+
+
+@pytest.mark.parametrize("date", [(7, 1), (12, 30), (1, 1)])
+def test_ages_at_another_date_are_refused(survey, date):
+    rule = AttainedAgeRule(*date, 0.0, 0.0, _INVENTED)
+    with pytest.raises(InvalidArrivalRule, match="31 December"):
+        _families(survey, age_rule=rule)
+
+
+_BORN_HERE_AND_THERE = """
+A1 100 34 F 5 2012 1 00
+A2 120 36 M 5 2013 1 01
+A3  90  0 M 5 2013 5 02
+A4  80  0 F 5 2012 5 02
+A5  70  1 M 5 2012 5 02
+A6  60  1 M 5 2013 5 02
+"""
+
+
+def test_whoever_was_born_in_the_year_of_arrival_is_listed(tmp_path):
+    result = _families(_read(tmp_path, _BORN_HERE_AND_THERE))
+    # A6, born in 2012, came in 2013 at 0; A4, born in 2013, came in 2012.
+    assert result.persons["person_id"].tolist() == [A1, A2, _BASE + 5]
+    assert result.persons["entry_age"].tolist() == [32, 35, 0]
+    left = _counts(result.left_out, "reason")
+    assert left["born_in_year_of_arrival"] == (2, 160)
+    assert left["born_after_arrival"] == (1, 80)
+    infants = result.infants
+    assert infants["person_id"].tolist() == [A3, _BASE + 4]
+    assert infants["weight"].tolist() == [90, 70]
+    assert infants["entry_age"].tolist() == [-1, -1]
+
+
+def test_the_schedule_builder_gets_the_infants_too(tmp_path):
+    """It has to take their share off the control, or refuse them."""
+    families = _families(_read(tmp_path, _BORN_HERE_AND_THERE))
+    donors = donor_rows(families)
+    assert donors["entry_age"].tolist() == [32, 35, 0, -1, -1]
+    assert donors["weight"].tolist() == [100, 120, 60, 90, 70]
+    if not _dated():
+        with pytest.raises(InvalidInflowDonor):
+            _schedule(families)
+        return
+    linked = link_families(
+        _schedule(families, {2014: 0.44}), families, largest_household_id=3
+    )
+    np.testing.assert_allclose(
+        linked.frames[2014]["weight"], [100, 120, 60], rtol=1e-12
+    )
+
+
+def test_linking_expects_everybody_but_the_infants(tmp_path):
+    families = _families(_read(tmp_path, _BORN_HERE_AND_THERE))
+    donors = donor_rows(families)
+    schedule = _schedule(families, donors=donors[donors["entry_age"] >= 0])
+    frame = link_families(schedule, families, largest_household_id=3).frames
+    assert frame[2014]["household_id"].tolist() == [4, 4, 4]
+
+
+# Earlier births.
+
+
+def test_earlier_births_come_by_donor(survey):
+    families = _families(survey)
+    schedule = _schedule(families, {2014: 1.23, 2015: 0.615})
+    counts = {A1: 2, B2: np.int64(0), A2: pd.NA, _BASE + 3: 1}
+    for parity in (counts, pd.Series(counts, dtype=object)):
+        linked = link_families(
+            schedule, families, largest_household_id=3, parity=parity
+        )
+        for frame in linked.frames.values():
+            assert frame["parity"].dtype == pd.Int64Dtype()
+            held = frame.set_index("donor_person_id")["parity"]
+            assert held.dropna().to_dict() == {A1: 2, B2: 0}
+
+
+@pytest.mark.parametrize("count", [-1, 1.0, 1.5, True, "1", 2**63])
+def test_an_impossible_count_of_births_is_refused(survey, count):
+    families = _families(survey)
+    with pytest.raises(InvalidLinkedSchedule):
+        link_families(
+            _schedule(families),
+            families,
+            largest_household_id=3,
+            parity={A1: count},
+        )
+
+
+@pytest.mark.parametrize(
+    "parity", [[1], 1, pd.Series([1, 2], index=[A1, A1]), {"A1": 1}]
+)
+def test_births_that_name_nobody_clearly_are_refused(survey, parity):
+    families = _families(survey)
+    with pytest.raises(InvalidLinkedSchedule):
+        link_families(
+            _schedule(families),
+            families,
+            largest_household_id=3,
+            parity=parity,
+        )
 
 
 # Five faults, a test each.
@@ -463,7 +601,7 @@ def test_donors_name_their_survey(survey):
     _validate_donor(donors)
     assert donors["person_id"].tolist() == [A1, A2, A3, B2, B3, C1]
     assert donors["weight"].tolist() == [100, 120, 90, 150, 130, 25]
-    assert donors["entry_age"].tolist() == [34, 36, 7, 41, 12, 20]
+    assert donors["entry_age"].tolist() == [32, 35, 6, 40, 11, 19]
     assert donors["is_female"].tolist() == [
         *(True, False, False),
         *(True, False, False),
@@ -646,7 +784,7 @@ def test_drawn_files_add_up_and_ignore_row_order(family):
 
         order = rng.permutation(len(frame))
         again = _families(_year(frame.iloc[order]), rule, ages, seed)
-        for name in ("persons", "left_out", "ties"):
+        for name in ("persons", "infants", "left_out", "ties"):
             assert_frame_equal(getattr(again, name), getattr(result, name))
     assert seen == set(_LEFT)
 
@@ -868,7 +1006,7 @@ def test_only_an_immigrant_needs_a_weight(survey):
 def test_an_empty_file_gives_empty_tables(survey):
     result = _families(_year(survey.persons.iloc[:0]))
     assert result.persons.empty
-    assert result.left_out["weight"].tolist() == [0] * 5
+    assert result.left_out["weight"].tolist() == [0] * 7
     assert result.ties["people"].tolist() == [0] * 15
 
 
