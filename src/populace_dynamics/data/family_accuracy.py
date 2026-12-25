@@ -13,11 +13,14 @@ the same order, with these columns in place of ``earnings_acc``:
 * ``code_<part>``: the code of each part in :data:`PARTS`, missing where
   :data:`ACCURACY_FIELDS` has none for that wave and person.
 
-``any_assigned`` takes the first answer that applies, in the order of
-:data:`ANSWERS`. So ``"no"`` means that every field of the total holds a
-code for an amount that wasn't assigned, or for no income of that kind. No
-total lacks a field in any wave, so there is no "no field" answer for a
-total. :func:`parts_without_own_field` lists the parts that lack one here.
+``any_assigned`` sums up the fields in :data:`ACCURACY_FIELDS`. It takes
+the first answer that applies, in the order of :data:`ANSWERS`. So ``"no"``
+means that none of those fields marks an assignment: each holds a code for
+an amount that wasn't assigned, or for no income of that kind. A field that
+rates a broader or a shared amount can say ``"yes"`` for a person whose own
+share is zero, and nothing can be said about a part that no field covers.
+:func:`parts_without_own_field` lists both kinds. No total lacks a field in
+any wave, so there is no "no field" answer for a total.
 
 What the codes mean
 -------------------
@@ -33,11 +36,11 @@ The scheme changes, so compare codes only within a period:
   no value. That is neither an assigned nor a reported amount, so the
   answer is ``"not_calculated"``.
 * **1997 and 1999**: 0 not assigned; 1 assigned. For the reference person
-  the codebook also lists 2 and 3, without a meaning. The reference
-  person's extra job in 2001 has 0 and 1, and 2 and 5 without a meaning.
-  These answer ``"undefined"``, which is the cautious choice: they count
-  neither as assigned nor as reported, and keeping only ``"no"`` leaves
-  them out.
+  the codebook also lists 2 and 3, as wild codes. The reference person's
+  extra job in 2001 has 0 and 1, and the wild codes 2 and 5. A wild code
+  says nothing about the amount, so it answers ``"undefined"``. That is the
+  cautious choice: it counts neither as assigned nor as reported, and
+  keeping only ``"no"`` leaves it out.
 
 A code that the codebook doesn't list for a field, or a blank, raises an
 error. :func:`code_answers` gives the answer for each listed code.
@@ -55,24 +58,35 @@ Which fields cover each total
   totals include farm and business labor, so both fields count for both
   people, even where only one of them has such income. ``family.py`` left
   them out on purpose. These two and the gardening field rate the whole
-  income, not its labor part. PSID moved the reference person's labor
-  income from roomers to rent (V21798, page 43), and the codebook doesn't
-  say whether V21799 still fits what is left in the total. So the table
-  doesn't use V21799 and has no field for that part.
+  income, but the totals add only its labor part (V21733, V21738 and V21783
+  for the reference person, V21803 and V21806 for the spouse). PSID moved
+  the reference person's labor income from roomers to rent (V21798, page 43),
+  and the codebook doesn't say whether V21799 still fits what is left in the
+  total. So the table doesn't use V21799 and has no field for that part.
 * **1994-1996 and 2001-2023, reference person**, and **2015-2023,
   spouse**: every part that the codebook lists has its own field. Farm and
-  business labor are outside these totals.
+  business labor are outside these totals. Market gardening, listed through
+  2013, enters whole, and its field rates that whole amount.
 
 Fields left out on purpose
 --------------------------
 * **Parts of a total that has its own field**, reference person only: wages
-  in 1970-1975 (V1192, V1893, V2494, V3047, V3459, V3859), and nine parts in
-  1997 (ER12197 to ER12213, odd numbers) and in 1999 (ER16494 to ER16510,
-  even numbers). In 1997 the parts have code 9 for the immigrant sample,
-  whose totals PSID did calculate, so they could contradict the total.
+  in 1970-1975 (V1192, V1893, V2494, V3047, V3459, V3859), and nine related
+  amounts in 1997 (ER12197 to ER12213, odd numbers) and in 1999 (ER16494 to
+  ER16510, even numbers). In 1997 they have code 9 for the immigrant sample,
+  whose totals PSID did calculate, so they could contradict the total. The
+  1997 entry for the total (page 584) doesn't settle which amounts it adds:
+  it names roomers, which have no such field, but not the miscellaneous
+  income that ER12211 rates.
 * **The accuracy of the raw answers, from 2001**, such as ER53936 in 2013
   (page 329). Those fields rate what the interview gave. The fields here
   rate the edited amounts that the total adds.
+
+The 1999 entry for ER16464 (page 1052) contradicts itself: it points to
+ER16463, the reference person's total, but describes business labor income.
+This module takes it as the total's field, because it names that variable,
+follows it directly and matches the spouse's pair, ER16465 and ER16466.
+Business labor income is ER16490 (page 1058), which the total leaves out.
 
 What ``family.py`` says wrongly
 -------------------------------
@@ -707,10 +721,12 @@ def parts_without_own_field(wave: int, role: str) -> dict[str, str | None]:
     """The parts of a total with no field of their own in this table.
 
     Maps each part to the field in :data:`PARTS` that covers it, or to
-    ``None`` if no field does. ``{"all": "total"}`` means that one field
-    covers the whole total; the module's text says where PSID rates parts
-    of such a total too. An empty dict means that every part the codebook
-    lists has its own field.
+    ``None`` if no field does. That field can rate more than the part: in
+    1993 ``farm``, ``business`` and ``gardening_labor`` are labor parts, and
+    their fields rate the whole income. ``{"all": "total"}`` means that one
+    field covers the whole total; the module's text says where PSID rates
+    parts of such a total too. An empty dict means that every part the
+    codebook lists has its own field.
     """
     fields = ACCURACY_FIELDS[wave][role]
     if "total" in fields:
@@ -718,8 +734,10 @@ def parts_without_own_field(wave: int, role: str) -> dict[str, str | None]:
     if "other_than_wages" in fields:
         return dict.fromkeys(_OTHER_THAN_WAGES, "other_than_wages")
     if wave == 1993:
-        joint = {"farm": "joint_farm", "business": "joint_business"}
-        return joint | {"roomers": None} if role == "head" else joint
+        shares = {"farm": "joint_farm", "business": "joint_business"}
+        if role == "head":
+            shares |= {"gardening_labor": "gardening", "roomers": None}
+        return shares
     return {}
 
 
@@ -749,26 +767,33 @@ def code_answers(wave: int, role: str, part: str) -> dict[int, str]:
 
 
 def _read_codes(wave: int, data_dir: Path | None) -> pd.DataFrame:
-    """One wave's accuracy fields, as text, in the file's order."""
+    """One wave's family numbers and accuracy fields, as text."""
     sps_path, txt_path = family._family_paths(wave, data_dir)
+    labels = psid.parse_sps_labels(sps_path)
     expected = {
         variable: label
         for fields in ACCURACY_FIELDS[wave].values()
         for variable, label in fields.values()
     }
-    psid.verify_labels(
-        psid.parse_sps_labels(sps_path),
-        expected,
-        context=f"Family wave {wave}",
-    )
+    if wave in family._PRE94:
+        interview, expected_label = family._PRE94[wave]["interview"]
+        family._verified(labels, interview, expected_label, wave)
+    else:
+        interview = family._single(
+            labels,
+            rf"^{wave} (INTERVIEW #|FAMILY INTERVIEW \(ID\) NUMBER)$",
+            wave,
+            "interview number",
+        )
+    psid.verify_labels(labels, expected, context=f"Family wave {wave}")
     layout = psid.parse_sps_layout(sps_path).set_index("name")
     return pd.read_fwf(
         txt_path,
         colspecs=[
             (int(layout.loc[name, "start"]) - 1, int(layout.loc[name, "end"]))
-            for name in expected
+            for name in (interview, *expected)
         ],
-        names=list(expected),
+        names=["interview", *expected],
         header=None,
         dtype=str,
     )
@@ -776,15 +801,21 @@ def _read_codes(wave: int, data_dir: Path | None) -> pd.DataFrame:
 
 def _family_accuracy(wave: int, data_dir: Path | None) -> pd.DataFrame:
     """One wave's codes and answers, a row for each family and person."""
-    raw = _read_codes(wave, data_dir)
-    # Both reads take the same file, so their rows line up. pandas skips a
-    # family whose codes are all blank, and that ends here.
-    interview = family.read_family_labor(wave, data_dir=data_dir)["interview"]
-    if len(raw) != len(interview):
+    if wave not in ACCURACY_FIELDS:
+        first, last = min(ACCURACY_FIELDS), max(ACCURACY_FIELDS)
         raise ValueError(
-            f"Family wave {wave}: {len(raw)} rows of accuracy codes for "
-            f"{len(interview)} families. A family's codes may all be blank."
+            f"Wave {wave} is not in the table, which holds the family "
+            f"waves from {first} to {last}."
         )
+    raw = _read_codes(wave, data_dir)
+    # The number identifies a family, so no message shows it.
+    interview = pd.to_numeric(raw["interview"], errors="coerce")
+    if interview.isna().any():
+        raise ValueError(
+            f"Family wave {wave}: a family number is blank or not a number."
+        )
+    if interview.duplicated().any():
+        raise ValueError(f"Family wave {wave}: a family number repeats.")
     frames = []
     for role, fields in ACCURACY_FIELDS[wave].items():
         frame = pd.DataFrame(
@@ -801,8 +832,8 @@ def _family_accuracy(wave: int, data_dir: Path | None) -> pd.DataFrame:
                 found = raw.loc[codes.isna(), variable].fillna("a blank")
                 raise ValueError(
                     f"Family wave {wave}: variable {variable} holds "
-                    f"{', '.join(sorted(found.unique()))}, but the codebook lists only "
-                    f"{', '.join(map(str, sorted(listed)))}."
+                    f"{', '.join(sorted(found.unique()))}, but the codebook "
+                    f"lists only {', '.join(map(str, sorted(listed)))}."
                 )
             frame[f"code_{part}"] = codes.astype("Int8")
             answers[part] = codes.map(listed)
@@ -818,7 +849,7 @@ def family_accuracy_panel(
     waves: tuple[int, ...] | None = None,
     data_dir: Path | None = None,
 ) -> pd.DataFrame:
-    """The family earnings panel with complete accuracy.
+    """The family earnings panel with the codes of every field in the table.
 
     Rows, their order and every column but ``earnings_acc`` are those of
     :func:`~populace_dynamics.data.family.family_earnings_panel` for the
@@ -827,29 +858,43 @@ def family_accuracy_panel(
     ``code_<part>`` column for each of :data:`PARTS` follow; the module's
     text explains them. The columns are the same for any choice of waves.
 
-    ``panel[panel.any_assigned == "no"]`` keeps the amounts that weren't
-    assigned. ``!= "yes"`` would also keep the undefined and the not
-    calculated ones.
+    ``panel[panel.any_assigned == "no"]`` keeps the amounts for which no
+    field marks an assignment. ``!= "yes"`` would also keep the undefined and
+    the not calculated ones.
 
     That panel drops the rows whose amount PSID didn't calculate, so
     ``"not_calculated"`` shows up only where such a code stands beside an
     amount. It also has no rows for wave 1968, whose people can't be
-    matched, so the 1968 fields are checked but reach no row.
+    matched. With a later wave beside it, the 1968 fields are checked but
+    reach no row. Wave 1968 alone raises an error, as it does there.
 
     Raises :class:`ValueError` if a label has changed, if a field holds a
-    code that the codebook doesn't list, or if a family number repeats
-    within a wave.
+    blank or a code that the codebook doesn't list, if a family number is
+    blank or not a number, or if a family number or a person repeats within
+    a wave. The codes of every family are checked, whether or not a person
+    belongs to it. Only a record whose family number and codes are all blank
+    is skipped. The messages for codes, family numbers and repeated persons
+    name the wave, but no family and no person.
     """
     use_waves = tuple(waves) if waves is not None else family.FAMILY_WAVES
-    panel = family.family_earnings_panel(waves=use_waves, data_dir=data_dir)
-    people = panels.demographic_panel(
-        data_dir=data_dir, max_period=max(use_waves)
-    )[["person_id", "period", "interview"]]
-    people = people.assign(period=people["period"] - 1)
+    # The codes come first. The old reader turns some of them into numbers,
+    # and its error for a letter or a blank names neither wave nor field.
     accuracy = pd.concat(
         [_family_accuracy(wave, data_dir) for wave in sorted(set(use_waves))],
         ignore_index=True,
     )
+    panel = family.family_earnings_panel(waves=use_waves, data_dir=data_dir)
+    people = panels.demographic_panel(
+        data_dir=data_dir, max_period=max(use_waves)
+    )[["person_id", "period", "interview"]]
+    people = people[people["period"].isin(use_waves)]
+    repeats = people.loc[people.duplicated(["person_id", "period"]), "period"]
+    if len(repeats):
+        raise ValueError(
+            f"Individual file, wave {', '.join(map(str, repeats.unique()))}: "
+            "a person repeats."
+        )
+    people = people.assign(period=people["period"] - 1)
     return (
         panel.drop(columns="earnings_acc")
         .merge(
