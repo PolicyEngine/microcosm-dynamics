@@ -17,7 +17,7 @@ A baseline arrives as an object with the interface ``Baseline`` of
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
@@ -76,6 +76,9 @@ _LAST_PUBLISHED = 2026
 _WAGE_YEAR = 2025
 _INCREASE_YEAR = 2026
 _AMOUNTS_YEAR = 2027
+#: A report's increases are asked for from this year on, as
+#: ``build_parameter_path`` does. For some reports it's where they begin.
+_FIRST_ASKED = 2023
 
 _TAX_RATES = (
     Path(__file__).resolve().parents[3]
@@ -134,14 +137,14 @@ class _AnnouncedBaseline:
             return self._report.awi(first, last)
         wages = self._report.awi(min(first, _WAGE_YEAR), last)
         report = {
-            year: Amount(wage, self._report.name, "awi", "report")
+            year: Amount(wage, self._report.name, "wage index", "report")
             for year, wage in wages.items()
         }
         laid = with_announced("wage_index", report, range(first, last + 1))
         return {year: amount.value for year, amount in laid.items()}
 
     def cola_rates(self, first: int, last: int) -> COLASeries:
-        """The report's increases as shares, that of December 2026 announced."""
+        """The report's increases as shares, with 0.036 for 2026."""
         series = self._report.cola_rates(first, last)
         if last < _INCREASE_YEAR:
             return series
@@ -167,7 +170,7 @@ class _AnnouncedBaseline:
         ssa = self._report.ssa_parameters(params)
         last = max(ssa.nawi)
         wages = self.awi(_WAGE_YEAR, last)
-        increases = self.cola_rates(_LAST_PUBLISHED, last)
+        increases = self.cola_rates(_FIRST_ASKED, last)
         maximums = {
             year: amount
             for year, amount in params.wage_base.items()
@@ -193,7 +196,7 @@ class _AnnouncedBaseline:
         sources = dict(self._report.value_sources(year))
         if year >= _WAGE_YEAR:
             report = {
-                y: Amount(wage, sources["awi"], "awi", "report")
+                y: Amount(wage, sources["awi"], self._report.name, "report")
                 for y, wage in self._report.awi(_WAGE_YEAR, year).items()
             }
             laid = with_announced("wage_index", report, [year])
@@ -210,12 +213,12 @@ def announced_baseline(report: Any) -> _AnnouncedBaseline:
     ``vintage``, ``awi``, ``cola_rates``, ``cpiw_growth``, ``ssa_parameters``
     and ``value_sources``, and nothing else.
     """
-    for what, series, year in (
-        ("wage index", report.awi, _WAGE_YEAR),
-        ("increase", report.cola_rates, _INCREASE_YEAR),
+    for what, series, first, year in (
+        ("wage index", report.awi, _WAGE_YEAR, _WAGE_YEAR),
+        ("increase", report.cola_rates, _FIRST_ASKED, _INCREASE_YEAR),
     ):
         try:
-            series(year, year)[year]
+            series(first, year)[year]
         except LookupError as error:
             raise JoinedRunError(
                 "REPORT_LACKS_YEAR", f"{report.name} has no {what} for {year}"
@@ -257,6 +260,8 @@ def _period_rates(period: Mapping[str, Any], payer: str) -> dict:
 
 def _rates_by_year(tax_rates: Mapping[str, Any]) -> dict[int, tuple]:
     """Each year's percents for employees or employers, and self-employed."""
+    if not isinstance(tax_rates, Mapping):
+        raise TypeError("tax_rates must be the table of load_tax_rates")
     for name, expected in _TAX_RATES_FORM.items():
         if tax_rates.get(name) != expected:
             raise JoinedRunError(
@@ -276,7 +281,7 @@ def _rates_by_year(tax_rates: Mapping[str, Any]) -> dict[int, tuple]:
             )
             for row in tax_rates["rows"]
         ]
-    except (LookupError, JoinedRunError) as error:
+    except (LookupError, TypeError, AttributeError, ValueError) as error:
         raise JoinedRunError(
             "RATE_MISSING", "the table lacks its rows or a row its years"
         ) from error
@@ -447,10 +452,12 @@ def _price_index(baseline: Any) -> dict[int, Fraction]:
     for year in range(_FIRST_DECEMBER + 1, _LAST_YEAR + 1):
         try:
             growth = exact_number(baseline.cpiw_growth(year), "price growth")
+            if growth <= -100:
+                raise ValueError("prices can't fall to 0")
         except (LookupError, ValueError) as error:
             raise JoinedRunError(
                 "REPORT_LACKS_YEAR",
-                f"{baseline.name} has no price growth for {year}",
+                f"{baseline.name} has no usable price growth for {year}",
             ) from error
         level *= 1 + growth / 100
         levels[year] = level
@@ -481,10 +488,11 @@ def _check_announced(
         "earnings_test_lower": amounts.exempt_amount_lower,
         "earnings_test_higher": amounts.exempt_amount_higher,
     }
+    notice = {name: int(ANNOUNCED[name, year].value) for name in ours}
     differ = [
-        f"{name} of {year} is {amount:,}, not {ANNOUNCED[name, year].value:,.0f}"
+        f"{name} of {year} is {amount:,}, not {notice[name]:,}"
         for name, amount in ours.items()
-        if amount != ANNOUNCED[name, year].value
+        if amount != notice[name]
     ]
     # An increase only has to be above 0 for the nine amounts.
     increase = exact_number(ANNOUNCED["increase", _INCREASE_YEAR].value)
@@ -498,7 +506,7 @@ def _check_announced(
 
 
 def _decembers(path: BenefitParameterPath) -> dict[int, Fraction]:
-    years: Iterable[int] = range(_FIRST_DECEMBER, _LAST_YEAR + 1)
+    years = range(_FIRST_DECEMBER, _LAST_YEAR + 1)
     percents = {year: path.december_percent(year) for year in years}
     return december_percents(percents, _FIRST_DECEMBER, _LAST_YEAR)
 

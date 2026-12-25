@@ -477,6 +477,27 @@ def test_a_law_with_a_gap_or_a_wrong_type_is_refused(law, field):
             replace(law, **{field: wrong})
 
 
+def test_wage_indexes_that_start_late_are_refused(announced):
+    params = _params()
+    late = {year: w for year, w in params.nawi.items() if year > 1951}
+    detail = _refused(
+        "YEAR_OUTSIDE_LAW",
+        _law,
+        *(announced, True),
+        params=replace(params, nawi=late),
+    )
+    assert "wage_index" in detail and "1951" in detail
+
+
+def test_another_report_takes_the_same_notice(law):
+    report = get_baseline("cbo2026_long_term")
+    other = _law(announced_baseline(report), True)
+    assert other.path.for_year(2027) == law.path.for_year(2027)
+    assert other.increases[2026] == F(18, 5)
+    assert other.wage_index[2025] == law.wage_index[2025]
+    assert other.wage_index[2060] != law.wage_index[2060]
+
+
 @pytest.mark.parametrize(
     "field", ["path", "ssa", "exempt_amounts", "announced_2027"]
 )
@@ -502,7 +523,7 @@ def test_a_report_without_its_years_is_refused(steady):
 
 
 @pytest.mark.parametrize("missing", [1984, 2050, LAST])
-@pytest.mark.parametrize("given", ["absent", float("nan"), None])
+@pytest.mark.parametrize("given", ["absent", float("nan"), None, -100.0])
 def test_a_year_without_price_growth_is_refused(steady, missing, given):
     growth = dict(steady.growth)
     del growth[missing]
@@ -528,6 +549,14 @@ def test_the_reasons_of_the_two_paths_pass_through(steady):
             with pytest.raises(ParameterPathRefusal) as caught:
                 _law(baseline, False)
             assert caught.value.reason == reason
+
+
+def test_a_report_that_ends_early_keeps_the_reason_of_the_path():
+    early = announced_baseline(get_baseline("tr2008_intermediate"))
+    assert early.awi(2025, 2025) == {2025: 72_800.33}
+    with pytest.raises(ParameterPathRefusal) as caught:
+        _law(early, True)
+    assert caught.value.reason == "baseline_too_short"
 
 
 def test_the_reason_of_the_quarters_passes_through(steady):
@@ -560,6 +589,7 @@ def _changed(change):
         lambda d: d.pop("schema_version"),
         lambda d: d.update(unit="share of taxable earnings"),
         lambda d: d.pop("rows"),
+        lambda d: d["rows"].append("2019 and later"),
         lambda d: _open_period(d).update(first_year=2020),
         lambda d: _open_period(d).update(first_year=2018),
         lambda d: _open_period(d).update(last_year=2099),
@@ -579,6 +609,11 @@ def test_wrong_rates_are_refused(law, change):
     document = _changed(change)
     _refused("RATE_MISSING", payroll_parameters, law.path, document)
     _refused("RATE_MISSING", fund_rates, document)
+
+
+def test_rates_that_are_no_table_are_refused(law):
+    with pytest.raises(TypeError, match="tax_rates"):
+        payroll_parameters(law.path, [0.124])
 
 
 def test_an_open_period_may_leave_its_last_year_out(law):
