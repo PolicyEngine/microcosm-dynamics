@@ -13,6 +13,9 @@ knows:
 ``drawn``
     The law drew this year. The person works if ``uniform < chance``, and
     ``pay`` is what they earn if they work. It may be missing at chance 0.
+    The forward law works the other way round: there a high uniform means
+    work, so its table holds one minus the uniform. The law for ages 65 to 69
+    (``older_earnings.py``) already goes by a low one.
 ``fixed``
     Known, not drawn. The person works if ``pay`` is above 0.
 ``unknown``
@@ -28,6 +31,9 @@ Everything here is in the earnings law's own dollars, because the next draw
 reads the frame. A run whose baseline has another average wage divides its
 pay target by the year's rescaling factor, aligns, writes back, and only
 then moves pay to the baseline's wages. Rescaled pay never comes back here.
+The year's rescaling factor is the one of ``wage_path.on_baseline``: in an odd
+year, the baseline's index of that year over the law's index of the year
+before.
 """
 
 from __future__ import annotations
@@ -724,7 +730,11 @@ def _open(start: Callable[[], pd.DataFrame]) -> pd.DataFrame:
 def _draw_year(
     draw: _Draw, frame: pd.DataFrame, year: int, targets: LaborTargets
 ) -> tuple[pd.DataFrame, YearResult]:
-    """Draw one year on a copy, align its table and match it to the frame."""
+    """Draw one year on a copy, align its table and match it to the frame.
+
+    A table that doesn't show the frame's own pay names the wrong workers, so
+    it is refused. Only the unknown are left out.
+    """
     returned = draw(frame.copy(), year)
     if type(returned) is not tuple or len(returned) != 2:
         raise InvalidLaborInput("draw() must return a frame and its table")
@@ -732,7 +742,13 @@ def _draw_year(
     result = align_year(table, year=year, targets=targets)
     if year % 2 and (result.people["standing"] == "drawn").any():
         raise YearWithoutDraw(f"somebody is drawn in {year}")
-    _match(drawn, result)
+    people = _match(drawn, result)
+    if "earnings" not in drawn:
+        raise InvalidLaborInput("the frame needs earnings")
+    known = (people["standing"] != "unknown").to_numpy()
+    held = _floats(drawn["earnings"], "earnings")[known]
+    if (held != _floats(people["pay_before"], "pay_before")[known]).any():
+        raise StateDisagrees(f"{year}: the table lacks the frame's own pay")
     return drawn.copy(), result
 
 
@@ -849,7 +865,9 @@ def run_beside(
 
     ``start()`` gives a fresh frame. ``draw(frame, year)`` applies the year's
     ``apply_earnings`` and returns the new frame and its table. It must depend
-    on nothing but the two, so that both runs draw the same luck. The unaligned
+    on nothing but the two, so that both runs draw the same luck. The table
+    has to show the frame's own pay: in every year of both runs, ``earnings``
+    is ``pay_before`` for everybody who isn't ``unknown``. The unaligned
     run finishes first, without any target. In the aligned run, ``write_back``
     stores even years' amounts for the next draw. An odd year only carries
     pay: a factor goes to its result, and not into the frame.

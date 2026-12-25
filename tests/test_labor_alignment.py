@@ -583,20 +583,27 @@ def test_absent_zero_and_unavailable_cells_stay_apart():
     d = (4, "unknown", 2.0, "unknown", None, None, None)
     e = (5, "works", 4.0, "fixed", None, None, 50.0)
     f = (1, "works", 2.0, "fixed", None, None, 50.0)
-    tables = iter((_table(a, b, c, d, e), _table(f, b, c, d, e)))
+    first, other = _table(a, b, c, d, e), _table(f, b, c, d, e)
+    tables = iter((first, first, first, other))
 
     def draw(frame, year):
-        return frame, next(tables)
+        table = next(tables)
+        return frame.assign(earnings=table.pay.to_numpy(dtype=float)), table
 
+    # The runs may differ after 2027, the first year with a target.
     pair = la.run_beside(
         _start,
         draw,
-        (2027,),
+        (2027, 2028),
         targets=_targets(_pay(100, year=2027)),
         factor_in_state=False,
     )
-    for run in (pair.unaligned, pair.aligned):
-        workers = run.margins[run.margins.margin == "covered_workers"]
+    unaligned, aligned = (
+        run.margins[run.margins.year == 2028]
+        for run in (pair.unaligned, pair.aligned)
+    )
+    for margins in (unaligned, aligned):
+        workers = margins[margins.margin == "covered_workers"]
         assert workers.stratum.tolist() == [
             "here in one run",
             "unknown",
@@ -608,8 +615,8 @@ def test_absent_zero_and_unavailable_cells_stay_apart():
         assert workers.reason.notna().tolist() == [False, True, False, False]
         assert workers.total.isna().tolist() == [False, True, False, False]
         assert workers.total.tolist()[3] == 0
-    assert pair.unaligned.margins.total.tolist()[2] == 4
-    assert pair.aligned.margins.total.tolist()[2] == 6
+    assert unaligned.total.tolist()[2] == 4
+    assert aligned.total.tolist()[2] == 6
     assert pair.displacement["covered_workers"]["n_intervened_rows"] == 1
 
 
@@ -854,6 +861,12 @@ def test_refuses_a_malformed_table_target_or_argument():
         lambda: _beside(factor_in_state=1),
         lambda: _beside(start=lambda: None),
         lambda: _beside(draw=lambda frame, year: frame),
+        lambda: _beside(
+            draw=lambda frame, year: (
+                frame.drop(columns="earnings"),
+                _table(*_FIVE),
+            )
+        ),
         lambda: la.write_back(
             _frame().drop(columns="gen_earn_w2"),
             _align(_FIVE),
@@ -957,6 +970,69 @@ def test_refuses_a_state_that_disagrees():
 
     with _refuses("STATE_DISAGREES"):
         _beside(_targets(), draw=draw)
+
+
+def _drawing(change, year=2026, runs=(1, 2)):
+    """Draw by the law, and change the year's table in the given runs."""
+    seen = []
+
+    def draw(frame, now):
+        drawn, table = _law(frame, now)
+        seen.append(now)
+        if now == year and seen.count(now) in runs:
+            table = change(table)
+        return drawn, table
+
+    return draw
+
+
+def _other_side(table):
+    return table.assign(uniform=1 - table.uniform)
+
+
+def _in_thousands(table):
+    return table.assign(pay=table.pay / 1000)
+
+
+def _less_for_person_1(table):
+    assert table.standing[0] == "fixed" and table.pay[0] == 40_000
+    return table.assign(pay=[25_000.0, *table.pay[1:]])
+
+
+@pytest.mark.parametrize("cells", [(), (_people(6),)])
+@pytest.mark.parametrize(
+    ("change", "year"),
+    [
+        (_other_side, 2026),
+        (_in_thousands, 2026),
+        (_less_for_person_1, 2027),
+    ],
+)
+def test_the_table_has_to_show_the_frames_own_pay(change, year, cells):
+    with _refuses("STATE_DISAGREES"):
+        _beside(_targets(*cells), draw=_drawing(change, year))
+
+
+def test_the_other_side_of_each_uniform_names_the_wrong_workers():
+    right, wrong = _align(_FIVE), _other_side(_table(*_FIVE))
+    assert _workers(right, "works_before") == [1, 3]
+    wrong = la.align_year(wrong, year=2026, targets=_targets())
+    assert _workers(wrong, "works_before") == [1, 2, 4]
+
+
+@pytest.mark.parametrize("run", [1, 2])
+def test_each_run_shows_its_own_pay(run):
+    with _refuses("STATE_DISAGREES"):
+        _beside(_targets(), draw=_drawing(_other_side, runs=(run,)))
+
+
+def test_known_pay_that_the_frame_lacks_is_refused():
+    def draw(frame, year):
+        drawn, table = _law(frame, year)
+        return drawn.assign(earnings=[40_000, np.nan, 60_000, 0, 0]), table
+
+    with _refuses("STATE_DISAGREES"):
+        _beside(_targets(), draw=draw, years=(2026,))
 
 
 def test_refuses_people_outside_the_earnings_law():
