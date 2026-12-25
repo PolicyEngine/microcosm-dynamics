@@ -2,8 +2,9 @@
 
 Finished runs keep them, because their numbers are published. A new user
 takes ``benefit_rules`` or ``track_b/gross_benefits.py``. This scan reads
-names and attributes in the syntax trees of ``src/`` and ``scripts/``, so
-a user that never imports the old names directly is found too.
+names, attributes and whole strings in the syntax trees of ``src/`` and
+``scripts/``, so a user that never imports the old names directly is found
+too. A name put together from pieces while the code runs isn't.
 """
 
 from __future__ import annotations
@@ -42,6 +43,8 @@ OLD_RULE_USERS = {
     "spouse_scenario_paths": {SCENARIO},
     "widow_scenario_paths": {SCENARIO},
 }
+#: As text they serve ``getattr``.
+OLD_NAMES = frozenset(OLD_RULE_USERS)
 HOUSEHOLD = PACKAGE + "household.py"
 HOUSEHOLD_USERS = {
     "scripts/replication_r7_sharing.py",
@@ -52,7 +55,7 @@ HOUSEHOLD_USERS = {
 
 
 def _names(tree: ast.AST) -> set[str]:
-    """Names used, imported or defined, and attributes."""
+    """Names used, imported or defined, attributes, and old names as text."""
     found = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute):
@@ -65,6 +68,8 @@ def _names(tree: ast.AST) -> set[str]:
             node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
         ):
             found.add(node.name)
+        elif isinstance(node, ast.Constant) and node.value in OLD_NAMES:
+            found.add(node.value)
     return found
 
 
@@ -76,6 +81,13 @@ def _package(path: str) -> list[str]:
 def _household_names(tree: ast.AST, path: str) -> set[str]:
     """What a file takes from ``household.py``; the module itself is ``*``."""
     module = "populace_dynamics.household"
+    packages = {"populace_dynamics"} | {
+        alias.asname
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name == "populace_dynamics" and alias.asname
+    }
     taken = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -93,12 +105,13 @@ def _household_names(tree: ast.AST, path: str) -> set[str]:
                 elif f"{source}.{alias.name}" == module:
                     taken.add("*")
         elif isinstance(node, ast.Attribute) and node.attr == "household":
-            if (
-                isinstance(node.value, ast.Name)
-                and node.value.id == "populace_dynamics"
-            ):
+            if isinstance(node.value, ast.Name) and node.value.id in packages:
                 taken.add("*")
-        elif isinstance(node, ast.Constant) and node.value == module:
+        elif isinstance(node, ast.Constant) and node.value in (
+            module,
+            ".household",
+            "household.py",
+        ):
             taken.add("*")
     return taken
 
@@ -166,17 +179,19 @@ def _strangers(source: str, path: str = "scripts/new.py") -> bool:
     return bool(_household_strangers({path: ast.parse(source)}))
 
 
-def test_the_scan_sees_every_way_to_the_old_code():
+def test_the_scan_sees_these_ways_to_the_old_code():
     names = _names(
         ast.parse(
             "from a import _Calculator as c\nx = b.spouse_excess_path\n"
-            "def widow_benefit_path(): pass"
+            "def widow_benefit_path(): pass\n"
+            "getattr(d, 'widow_scenario_paths')"
         )
     )
     assert {
         "_Calculator",
         "spouse_excess_path",
         "widow_benefit_path",
+        "widow_scenario_paths",
     } <= names
     inside = PACKAGE + "sub/new.py"
     assert _strangers("from populace_dynamics import household")
@@ -185,6 +200,10 @@ def test_the_scan_sees_every_way_to_the_old_code():
     assert _strangers("from .. import household", inside)
     assert _strangers("from ..household import couple_benefit", inside)
     assert _strangers("import_module('populace_dynamics.household')")
+    assert _strangers("import_module('.household', 'populace_dynamics')")
+    assert _strangers("load(PACKAGE / 'household.py')")
+    assert _strangers("import populace_dynamics as p\np.household.couple(1)")
+    assert not _strangers("import pandas as p\np.household.couple(1)")
     assert not _strangers(
         "from populace_dynamics.household import survivor_months_early"
     )

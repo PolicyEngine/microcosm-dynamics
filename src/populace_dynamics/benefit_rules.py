@@ -34,6 +34,7 @@ from the next January, except at 70 (20 CFR 404.313(c)(3)).
 from __future__ import annotations
 
 import math
+import operator
 from collections.abc import Hashable
 from enum import Enum
 from fractions import Fraction
@@ -87,6 +88,8 @@ _FIRST_CREDIT_BIRTH_YEAR = 1917
 #: 414(a): never fewer than 6 quarters of coverage, never more than 40.
 _FEWEST_QUARTERS = 6
 _MOST_QUARTERS = 40
+#: 402(q)(1): from 62 to the latest full retirement age, 67.
+_MOST_SPOUSE_MONTHS = 60
 
 
 class BenefitRuleError(ValueError):
@@ -97,13 +100,40 @@ class BenefitRuleError(ValueError):
         self.code = code
 
 
+def _is_integer(value: object) -> bool:
+    """NumPy counts a length of time as an integer, and Python a yes."""
+    return isinstance(value, Integral) and not isinstance(
+        value, bool | np.timedelta64
+    )
+
+
 def _whole(value: object, label: str) -> int:
     """A whole number of months or quarters, 0 or more."""
-    if isinstance(value, bool) or not isinstance(value, Integral) or value < 0:
+    if not _is_integer(value) or value < 0:
         raise BenefitRuleError(
             "MONTHS_NOT_WHOLE", f"{label} must be a whole number, 0 or more"
         )
-    return int(value)
+    return operator.index(value)
+
+
+def _year(value: object, label: str) -> int:
+    """A calendar year as a plain integer; a missing one is refused."""
+    if not _is_integer(value) or not 1 <= value <= 9999:
+        raise BenefitRuleError(
+            "YEAR_INVALID", f"{label} must be a whole year from 1 to 9999"
+        )
+    return operator.index(value)
+
+
+def _retirement_age(birth_year: int, params: SSAParameters) -> int:
+    """Full retirement age in months, for a checked birth year."""
+    try:
+        return params.fra_months(birth_year)
+    except KeyError:
+        raise BenefitRuleError(
+            "BIRTH_YEAR_NOT_COVERED",
+            "the parameters hold no full retirement age for the birth year",
+        ) from None
 
 
 def _flag(value: object, label: str) -> bool:
@@ -117,10 +147,13 @@ def _amount(value: object, label: str) -> Fraction:
     """An exact amount; a float counts as the decimal that it prints."""
     if isinstance(value, float) and math.isfinite(value):
         result = Fraction(repr(float(value)))
-    elif isinstance(value, Integral) and not isinstance(value, bool):
-        result = Fraction(int(value))
+    elif _is_integer(value):
+        result = Fraction(operator.index(value))
     elif isinstance(value, Fraction):
-        result = value
+        # Its two parts can be NumPy's narrow integers, which overflow.
+        result = Fraction(
+            operator.index(value.numerator), operator.index(value.denominator)
+        )
     else:
         raise BenefitRuleError(
             "AMOUNT_INVALID", f"{label} must be a finite number"
@@ -141,17 +174,21 @@ def _own_reduction(months: int, params: SSAParameters) -> Fraction:
 
 def _credit(months: int, birth_year: int, params: SSAParameters) -> Fraction:
     """402(w): a twelfth of the cohort's annual rate for each month."""
-    if months == 0:
+    if months <= 0:
         return Fraction(0)
     if birth_year < _FIRST_CREDIT_BIRTH_YEAR:
         raise BenefitRuleError(
             "CREDITS_BEFORE_1917",
             "the parameters don't hold the credits of births before 1917",
         )
-    annual = _amount(
-        params.delayed_credit_annual_rate(birth_year), "credit rate"
-    )
-    return months * annual / _MONTHS
+    try:
+        annual = params.delayed_credit_annual_rate(birth_year)
+    except KeyError:
+        raise BenefitRuleError(
+            "BIRTH_YEAR_NOT_COVERED",
+            "the parameters hold no delayed credits for the birth year",
+        ) from None
+    return months * _amount(annual, "credit rate") / _MONTHS
 
 
 def birthday_month(birth_year: int, year: int) -> int:
@@ -162,7 +199,8 @@ def birthday_month(birth_year: int, year: int) -> int:
     :data:`CLAIM_AT_BIRTHDAY_MONTH` beside it. It's right for births from
     the 2nd on.
     """
-    return _whole(_MONTHS * (year - birth_year), "months of age")
+    years = _year(year, "year") - _year(birth_year, "birth_year")
+    return _whole(_MONTHS * years, "months of age")
 
 
 def retired_factor(
@@ -182,16 +220,17 @@ def retired_factor(
     :data:`CREDITS_COUNTED_AT_ONCE`, with a count, beside everybody who
     claims after full retirement age and before 70 in that year.
     """
+    birth_year = _year(birth_year, "birth_year")
     claim = _whole(claim_months, "claim_months")
     if claim < _AGE_62:
         raise BenefitRuleError(
             "CLAIM_BEFORE_62", "no old-age benefit starts before 62"
         )
-    fra = params.fra_months(birth_year)
+    fra = _retirement_age(birth_year, params)
     if _flag(at_fra, "at_fra") and claim != fra:
         raise BenefitRuleError(
             "AT_FRA_BUT_ANOTHER_MONTH",
-            f"full retirement age is month {fra}, and the claim is at {claim}",
+            "a claim marked at full retirement age is in another month",
         )
     if claim == fra:
         return Fraction(1)
@@ -215,13 +254,12 @@ def disabled_after_claim_factor(
     award it is 1. An award after a claim with credits is refused: nobody
     past FRA becomes entitled to disability benefits (423(a)(1)).
     """
+    birth_year = _year(birth_year, "birth_year")
     award = _whole(award_months, "award_months")
     if claim_months is None:
         return Fraction(1)
     claim = _whole(claim_months, "claim_months")
-    if claim >= award:
-        return Fraction(1)
-    if award < _AGE_62:
+    if claim < award < _AGE_62:
         raise BenefitRuleError(
             "AWARD_BEFORE_62", "a claim can't come before an award before 62"
         )
@@ -229,7 +267,9 @@ def disabled_after_claim_factor(
         raise BenefitRuleError(
             "CLAIM_BEFORE_62", "no old-age benefit starts before 62"
         )
-    fra = params.fra_months(birth_year)
+    if claim >= award:
+        return Fraction(1)
+    fra = _retirement_age(birth_year, params)
     if claim > fra:
         raise BenefitRuleError(
             "AWARD_AFTER_FRA", "no disability award follows a claim past FRA"
@@ -246,14 +286,14 @@ def unclaimed_death_factor(
     including the month of death", at most to 70. If only the year of
     death is known, pass :func:`birthday_month`.
     """
+    birth_year = _year(birth_year, "birth_year")
     death = _whole(death_months, "death_months")
     if death < _AGE_62:
         raise BenefitRuleError(
             "DEATH_BEFORE_62", "a death before 62 has another PIA"
         )
-    fra = params.fra_months(birth_year)
-    months = max(0, min(death, _AGE_70) - fra)
-    return 1 + _credit(months, birth_year, params)
+    fra = _retirement_age(birth_year, params)
+    return 1 + _credit(min(death, _AGE_70) - fra, birth_year, params)
 
 
 def survivor_span(birth_year: int, params: SSAParameters) -> int:
@@ -263,7 +303,16 @@ def survivor_span(birth_year: int, params: SSAParameters) -> int:
     months for births from 1945 to 1956 and 84 from 1962 on. The largest
     reduction, 28.5 percent at 60, spreads evenly over it.
     """
-    return survivor_retirement_age_months(params, birth_year) - _AGE_60
+    birth_year = _year(birth_year, "birth_year")
+    try:
+        end = survivor_retirement_age_months(params, birth_year)
+    except KeyError:
+        raise BenefitRuleError(
+            "BIRTH_YEAR_NOT_COVERED",
+            "the parameters hold no survivor retirement age for the birth "
+            "year",
+        ) from None
+    return end - _AGE_60
 
 
 def spouse_excess(
@@ -279,9 +328,16 @@ def spouse_excess(
     Half of the worker's PIA less the own PIA, cut for the months before
     the spouse's own FRA, less the delayed credits in the own benefit:
     402(k)(3)(A) takes off the old-age benefit that is really paid.
+    ``months_early`` counts back from FRA, at most the 60 from 67 to 62. A
+    month of age in its place would cut everything, and is refused.
     """
     rates = statutory_rates(params)
     months = _whole(months_early, "months_early")
+    if months > _MOST_SPOUSE_MONTHS:
+        raise BenefitRuleError(
+            "MONTHS_EARLY_TOO_MANY",
+            f"months_early must be at most {_MOST_SPOUSE_MONTHS}",
+        )
     credits = _amount(own_paid, "own_paid") - _amount(
         own_paid_without_credits, "own_paid_without_credits"
     )
@@ -332,8 +388,16 @@ def ask_insured(
 ) -> InsuredAnswer:
     """The answer of ``insured``, refused unless it is an InsuredAnswer.
 
-    A plain True or None would otherwise read as yes or as no.
+    A plain True or None would otherwise read as yes or as no. A person is
+    a whole number or a text that isn't blank.
     """
+    if not _is_integer(person_id) and not (
+        isinstance(person_id, str) and person_id.strip()
+    ):
+        raise BenefitRuleError(
+            "PERSON_ID_INVALID",
+            "a person must be a whole number or a text that isn't blank",
+        )
     if not isinstance(test, InsuredTest):
         raise BenefitRuleError(
             "INSURED_TEST_INVALID", "the test must be an InsuredTest"
@@ -355,9 +419,16 @@ def quarters_needed_at_death(birth_year: int, death_year: int) -> int:
     don't count, and this number holds them. Births before 1913 are
     refused, as men among them come under older rules.
     """
+    birth_year = _year(birth_year, "birth_year")
+    # ``None`` would read as a worker who lived to 62.
+    death_year = _year(death_year, "death_year")
     if birth_year < 1913:
         raise BenefitRuleError(
             "BIRTH_BEFORE_1913", "older rules hold for births before 1913"
+        )
+    if death_year < birth_year:
+        raise BenefitRuleError(
+            "DEATH_BEFORE_BIRTH", "the year of death is before the birth year"
         )
     elapsed = statutory_aime.elapsed_years(birth_year, death_year=death_year)
     return min(_MOST_QUARTERS, max(_FEWEST_QUARTERS, elapsed))
@@ -375,7 +446,7 @@ def fully_insured_at_death(
     ``quarters`` counts the worker's quarters of coverage up to the death;
     ``None`` is unknown. A period of disability can only lower the number
     needed, so with one a worker with enough is insured all the same and
-    one with fewer is unknown.
+    one with fewer is unknown, unless there are fewer than 6.
     """
     disabled = _flag(disability_period, "disability_period")
     needed = quarters_needed_at_death(birth_year, death_year)

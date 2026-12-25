@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
 import random
 from datetime import date
 from fractions import Fraction as F
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from populace_dynamics import benefit_rules as rules
@@ -321,6 +323,144 @@ def test_refusals_by_name():
         0,
         PARAMS,
     )
+
+
+def _every_year(value):
+    """Each function that takes a year, with ``value`` in its place."""
+    needed = rules.quarters_needed_at_death
+    return (
+        lambda: _retired(750, value),
+        lambda: _disabled(744, 756, value),
+        lambda: _disabled(None, 756, value),
+        lambda: _unclaimed(830, value),
+        lambda: rules.survivor_span(value, PARAMS),
+        lambda: rules.birthday_month(value, 2020),
+        lambda: rules.birthday_month(1950, value),
+        lambda: needed(value, 2020),
+        lambda: needed(1950, value),
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        *(None, True, float("nan"), "1960", " ", 1960.0, 1960.5, 0, 10_000),
+        *(np.float64(1960), np.timedelta64(1960, "Y"), pd.NA, np.ma.masked),
+    ],
+)
+def test_years_must_be_whole_and_there(value):
+    # A missing year of death read as a worker who lived to 62, and the
+    # text "1960" and 1960.5 gave a widow's span.
+    for ask in _every_year(value):
+        _refused("YEAR_INVALID", ask)
+
+
+@pytest.mark.parametrize("kind", [np.int16, np.uint16, np.int64])
+def test_numpy_years_count_like_plain_ones(kind):
+    plain, numpy = _every_year(1960), _every_year(kind(1960))
+    for one, other in zip(plain, numpy, strict=True):
+        assert one() == other()
+        assert type(one()) is type(other())
+    # An unsigned year wraps around below zero.
+    _refused("MONTHS_NOT_WHOLE", rules.birthday_month, kind(1960), kind(1950))
+
+
+def test_a_length_of_time_is_no_number():
+    months = np.timedelta64(750, "M")
+    _refused("MONTHS_NOT_WHOLE", _retired, months, 1960)
+    _refused("AMOUNT_INVALID", rules.spouse_excess, months, 1, 1, 1, 0, PARAMS)
+
+
+def test_a_fraction_of_narrow_numbers_stays_exact():
+    small = F(np.int16(30_000), np.int16(7))
+    result = rules.spouse_excess(small, small / 9, 0, 0, np.int8(59), PARAMS)
+    plain = F(30_000, 7)
+    assert result == rules.spouse_excess(plain, plain / 9, 0, 0, 59, PARAMS)
+    assert type(result.numerator) is int
+
+
+def test_births_that_the_parameters_do_not_cover():
+    code = "BIRTH_YEAR_NOT_COVERED"
+    _refused(code, _retired, 750, 1899)
+    _refused(code, _disabled, 744, 756, 1899)
+    _refused(code, _unclaimed, 830, 1899)
+    _refused(code, rules.survivor_span, 1901, PARAMS)
+    assert rules.survivor_span(1902, PARAMS) == 60
+    bare = dataclasses.replace(PARAMS, delayed_credit_by_birth_year=[])
+    for ask in (
+        lambda: rules.retired_factor(
+            830, at_fra=False, birth_year=1960, params=bare
+        ),
+        lambda: rules.unclaimed_death_factor(
+            830, birth_year=1960, params=bare
+        ),
+    ):
+        _refused(code, ask)
+
+
+def test_a_claim_after_70_never_costs_anything():
+    # A retirement age past 70 would make the credits negative.
+    late = dataclasses.replace(PARAMS, fra_months_by_birth_year=[(1900, 852)])
+    assert (
+        rules.retired_factor(860, at_fra=False, birth_year=1960, params=late)
+        == rules.unclaimed_death_factor(860, birth_year=1960, params=late)
+        == 1
+    )
+
+
+@pytest.mark.parametrize("claim, award", [(100, 50), (743, 740), (743, 743)])
+def test_a_claim_before_62_is_refused_after_an_award_too(claim, award):
+    _refused("CLAIM_BEFORE_62", _disabled, claim, award)
+
+
+def test_the_edges_of_62_of_an_award_and_of_the_quarters():
+    _refused("CLAIM_BEFORE_62", _disabled, 743, 744)
+    _refused("AWARD_BEFORE_62", _disabled, 742, 743)
+    # A claim one month after the award leaves no cut.
+    assert _disabled(745, 744) == 1
+    assert _disabled(744, 745) == 1 - F(5, 900)
+    assert rules.birthday_month(1960, 2080) == 1_440
+    assert rules.quarters_needed_at_death(1913, 1980) == 24
+    # With a period of disability, 6 quarters can be enough and 5 can't.
+    unknown = rules.InsuredAnswer.UNKNOWN
+    assert _at_death(6, 2030, disability_period=True) is unknown
+
+
+def test_a_month_of_age_is_no_number_of_months_early():
+    def extra(months):
+        return rules.spouse_excess(2_000, 0, 0, 0, months, PARAMS)
+
+    # 25 percent for 36 months and 10 for the 24 others.
+    assert extra(60) == 650
+    for months in (61, 744):
+        _refused("MONTHS_EARLY_TOO_MANY", extra, months)
+
+
+@pytest.mark.parametrize(
+    "person", [None, True, float("nan"), 1.0, "", " ", "\t", (1, 2), pd.NA]
+)
+def test_the_insured_function_is_asked_about_a_person_only(person):
+    asked = []
+    test = rules.InsuredTest.FULLY
+    _refused(
+        "PERSON_ID_INVALID", rules.ask_insured, asked.append, person, 804, test
+    )
+    assert asked == []
+
+
+def test_a_death_before_the_birth_is_refused():
+    needed = rules.quarters_needed_at_death
+    _refused("DEATH_BEFORE_BIRTH", needed, 1960, 1959)
+    assert needed(1960, 1960) == 6
+    # The year of turning 62 and later ones add nothing.
+    assert needed(1920, 1981) == 30
+    assert needed(1920, 1982) == needed(1920, 1983) == 31
+
+
+def test_messages_hold_no_month_of_the_person():
+    with pytest.raises(rules.BenefitRuleError) as caught:
+        _retired(792, 1957, at_fra=True)
+    assert "792" not in str(caught.value) and "798" not in str(caught.value)
 
 
 # Properties -------------------------------------------------------------------
