@@ -1,0 +1,46 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# Python files
+*.py text diff=python
+*.pyx text diff=python
+*.pxd text diff=python
+
+# Markdown and documentation
+*.md text diff=markdown
+*.rst text
+*.yml text
+*.yaml text
+*.toml text
+
+# Jupyter notebooks
+*.ipynb text eol=lf
+
+# Preserve byte-pinned external HTML response bodies exactly.
+data/external/*.source.html binary
+data/external/census_poverty_thresholds/crosscheck/*.html binary
+
+# Locator-pinned codebook artifacts are canonical UTF-8 JSON with LF bytes.
+data/external/psid_codebook_field_evidence/*.json text eol=lf
+data/external/psid_codebook_inventory_adjudication_v1.json text eol=lf
+data/external/psid_questionnaire_dictionary_inventory_registration_required_v1.json text eol=lf
+data/external/psid_modern_job_context_raw_extraction_specs_v1.json text eol=lf
+
+# Use bd merge for beads JSONL files
+.beads/issues.jsonl merge=beads
+
+# Anchor snapshots: pinned bytes, never normalized
+data/external/snapshots/** binary
+data/external/snapshots/covered_earnings_methodology_capture1/** binary
+
+# Baseline input captures: SHA-256-pinned source bytes, never normalized
+data/external/tr2026/sources/** binary
+data/external/cbo2026/sources/** binary
+data/external/*.source.html.gz binary
+
+# The depletion-cut sources are byte-pinned to their fetch records (SHA-256).
+docs/analysis/pe_us_depletion_cut_20261001/sources/** binary
+
+# The manifest records the SHA-256 of each of R3's HTTP body captures. Some
+# archived 2001 SSA pages end lines with CRLF, so never normalize them.
+tests/data/track_b/arf_recompute_sources/*.html binary
