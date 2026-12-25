@@ -77,3 +77,23 @@ Two helpers may work on branches that stand on each other. The one above merges 
 **AB. The first joined run:** `joined-joined-run.md`. Stands on 788 and everything under it (789, 786, 783), on 777, 778 and 781, and on 742. It gets the strongest helper and starts at once. 742 gets a repair today: merge its newest version at the very end, and run everything once more. If the run stops because of a difference that no reason explains, that's a result: write the smallest case that shows it into the pull request, under "Open", and don't widen a limit to get past it.
 
 **AC. A second look at the chain from end to end.** Starts when AB is pushed, with a helper who built or checked none of it. Take 60 and 400 made-up homes and four seeds, two laws, 2025 to 2027. Follow ten people of different kinds by hand from the start file to the last payment, with the law's own rules. Then plant ten faults across the modules, one at a time, and see whether the run stops or its tests fail. Write what you find into AB's pull request, repair nothing in the other branches, and list each fault with its place.
+
+**AD. Four finished modules that waited for others.** Their branches hold the new files on the main branch, and no pull request exists yet. Texts: `held/NAME.md` (title and description) and `held/NAME-brief.md` (what the builder was asked for). One helper, one after the other: merge what the module stands on, adapt it to the newest names, run its tests and those of its neighbors, then open a draft pull request with the description brought up to date.
+- `build/accounts-feed` stands on 705 and 764.
+- `build/earnings-recorder` stands on 755.
+- `build/ssi-inputs` stands on 768.
+- `build/insured-awards` stands on 754 and 769. 787 answers insured status by a count first: say in the description how the two fit together.
+
+**AE. The same fault in a sister module (issue 782).** Pull request 724 repaired it in `cola_track_a/benefits.py`: a spouse's or widow's amount that only the changed law makes payable was dropped. `fra68_track/benefits.py` has the same two lines. Repair it there in the same way, as a draft pull request of its own on the main branch: the old behaviour stays the default under a name that says what it does, and nothing that older runs computed moves by a byte. Then count, on the project's made-up people only, how many people each of the two comparisons drops and by how much the average moves, and write that into the pull request.
+
+**A sweep of drafts before their first outside reading:** `SWEEP.md`, one helper for each line.
+- **AF.** 783, 784 and 785.
+- **AG.** 786 and 787.
+- **AH.** 789 and 788. Starts when AB has pushed.
+- **AI.** 773, 774 and 778.
+- **AJ.** 777 and 781.
+- **AK.** 737 and 761.
+- **AL.** 762, 746 and 772.
+- **AM.** 770, 775 and 776.
+- **AN.** 767, 780 and 779.
+- **AO.** 771 and 740.
