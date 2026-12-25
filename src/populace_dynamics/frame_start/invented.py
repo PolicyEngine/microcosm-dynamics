@@ -21,7 +21,7 @@ Three functions:
   it to write tables they have edited.
 - :func:`write_invented_frame` does both.
 
-Two options, both off by default:
+Three options, all off by default:
 
 - ``optional_columns`` adds any of the reader's optional person columns
   (``cps_employment_income_last_year``, ``cps_educational_attainment``,
@@ -31,11 +31,19 @@ Two options, both off by default:
   one-sided or dangling ``A_SPOUSE``, a pointer to one's own line, a
   repeated ``A_LINENO``, a couple split across marital units, or two
   unmarried adults sharing one. Clones copy their source's flaw.
+- ``benefit_reasons`` gives the two Social Security reasons the meaning that
+  the starting stock reads: 1 retired, 2 disabled, 3 widowed, 4 spouse,
+  5 surviving child, 6 dependent child, 7 for a child, 8 other. It adds
+  spouses paid beside reason 4, parents paid for a child, disabled people
+  paid beside 3, 4 or 6, and beneficiaries whose pay is above the limit of
+  the earnings test. Clones copy their source's reasons and benefits.
 
 Prior wages and education use separate streams. The education label and
 code describe a single draw. Adding any optional column leaves every
 other column unchanged. The ``link_noise`` option changes the links,
 the marital units and, through the unit count, the ids and the row order.
+The ``benefit_reasons`` option has a stream of its own too, and changes the
+benefits, their reasons and the pay of people who work, and nothing else.
 
 A clone (``puf_tax_detail``, clone index 1 and up) copies its ASEC source's
 people, line numbers, ``source_person_id``, source year and
@@ -277,6 +285,57 @@ def _add_link_flaw(rng, household: dict) -> None:
         household["shared_unit"] = True
 
 
+def _add_benefit_reasons(rng, household: dict) -> None:
+    """Coherent reasons, and the benefits and pay that the stock looks for."""
+    members = household["members"]
+    children = household["n_adults"] < len(members)
+    for k, member in enumerate(members):
+        adult, spouse = (
+            k < household["n_adults"],
+            household["couple"] and k < 2,
+        )
+        never, widowed = member["A_MARITL"] == 7, member["A_MARITL"] == 4
+        first = second = 0
+        if member["social_security_retirement"] > 0:
+            first = 1
+        elif member["social_security_disability"] > 0:
+            first = 2
+            if spouse:
+                second = 4 if rng.random() < 0.5 else 0
+            elif widowed and member["age"] >= 50:
+                second = 3
+            elif never:
+                second = 6 if rng.random() < 0.5 else 0
+        elif member["social_security_survivors"] > 0:
+            first = 3
+        elif member["social_security_dependents"] > 0:
+            first = 6
+        paid = 0
+        if spouse and member["age"] >= 62 and rng.random() < 0.4:
+            paid = 4
+        elif adult and not first and children and rng.random() < 0.15:
+            paid = 7
+        if paid:
+            member["social_security_dependents"] = float(
+                round(rng.uniform(1_000, 12_000))
+            )
+            first, second = (first, paid) if first else (paid, 0)
+        member["RESNSS1"], member["RESNSS2"] = first, second
+        member["SS_VAL"] = int(
+            member["social_security_retirement"]
+            + member["social_security_disability"]
+            + member["social_security_survivors"]
+            + member["social_security_dependents"]
+        )
+        works = member["employment_income_before_lsr"] > 0
+        if first and works and member["age"] >= 62 and rng.random() < 0.3:
+            # Above every year's higher limit, for clones too, whose pay
+            # is redrawn at 0.8 times and more.
+            wage = float(round(rng.uniform(80_000, 120_000)))
+            member["employment_income_before_lsr"] = wage
+            member["WSAL_VAL"] = int(wage)
+
+
 def _clone(rng, source: dict, clone_index: int) -> dict:
     clone = dict(source)
     clone["members"] = [dict(member) for member in source["members"]]
@@ -338,6 +397,7 @@ def draw_invented_frame(
     seed: int,
     optional_columns: Iterable[str] = (),
     link_noise: float = 0.0,
+    benefit_reasons: bool = False,
 ) -> dict[str, np.ndarray]:
     """Draw an invented frame's tables, keyed by group name.
 
@@ -351,13 +411,14 @@ def draw_invented_frame(
     if not 0.0 <= link_noise <= 1.0:
         raise ValueError("link_noise must lie between zero and one")
     optional = _optional(optional_columns)
-    main_seed, noise_seed, wage_seed, education_seed = np.random.SeedSequence(
-        seed
-    ).spawn(4)
+    # A longer list of streams leaves the earlier ones as they were.
+    seeds = np.random.SeedSequence(seed).spawn(5)
+    main_seed, noise_seed, wage_seed, education_seed, reason_seed = seeds
     rng = np.random.default_rng(main_seed)
     noise_rng = np.random.default_rng(noise_seed)
     wage_rng = np.random.default_rng(wage_seed)
     education_rng = np.random.default_rng(education_seed)
+    reason_rng = np.random.default_rng(reason_seed)
 
     households: list[dict] = []
     fresh: list[int] = []
@@ -374,6 +435,8 @@ def draw_invented_frame(
         household = _draw_household(rng)
         if noise_rng.random() < link_noise:
             _add_link_flaw(noise_rng, household)
+        if benefit_reasons:
+            _add_benefit_reasons(reason_rng, household)
         for member in household["members"]:
             serial += 1
             member["source_person_id"] = (
@@ -500,6 +563,7 @@ def write_invented_frame(
     seed: int,
     optional_columns: Iterable[str] = (),
     link_noise: float = 0.0,
+    benefit_reasons: bool = False,
 ) -> None:
     """Draw an invented frame and write it to ``path``.
 
@@ -512,5 +576,6 @@ def write_invented_frame(
             seed=seed,
             optional_columns=optional_columns,
             link_noise=link_noise,
+            benefit_reasons=benefit_reasons,
         ),
     )

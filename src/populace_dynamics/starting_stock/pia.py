@@ -51,6 +51,7 @@ __all__ = [
     "MIN_COLA_RATE",
     "MAX_COLA_RATE",
     "MAX_COLAS",
+    "MAX_DELAYED_MONTHS",
     "cola_factor",
     "benefit_from_pia",
     "infer_pia",
@@ -73,6 +74,9 @@ MIN_COLA_RATE = -0.5
 MAX_COLA_RATE = 1
 #: A century bounds all partial COLA products between 2**-100 and 2**100.
 MAX_COLAS = 100
+#: Credits for a late claim run from full retirement age to 70, 42 USC
+#: 402(w)(2)(A). That is 60 months at most, for a full retirement age of 65.
+MAX_DELAYED_MONTHS = 60
 
 
 def _checked(
@@ -309,8 +313,9 @@ def retired_worker_claim_factor(
 
     Age in months and birth year must be integers. Delegate to
     :func:`populace_dynamics.claiming.benefit_factor` (402(q) before
-    full retirement age, 402(w) after, capped at 70). Pass rational
-    and Decimal rates as exact fractions, leaving ints and floats intact.
+    full retirement age, 402(w) after, capped at 70). Credits run to 70
+    for everybody, whatever ``max_delayed_months`` the bundle has. Pass
+    rational and Decimal rates as exact fractions, leaving ints and floats intact.
 
     A rate this claim doesn't use never changes the result, however large
     its value. Each Decimal rate still becomes an exact fraction, used or
@@ -342,9 +347,7 @@ def retired_worker_claim_factor(
             )
             for year, rate in params.delayed_credit_by_birth_year
         ],
-        max_delayed_months=integer(
-            "max delayed months", params.max_delayed_months
-        ),
+        max_delayed_months=MAX_DELAYED_MONTHS,
     )
     try:
         factor = claiming.benefit_factor(months, birth, normalized)

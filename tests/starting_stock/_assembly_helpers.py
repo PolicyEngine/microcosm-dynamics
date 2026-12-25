@@ -5,6 +5,7 @@ from pathlib import Path
 
 from populace_dynamics.frame_start import read_frame
 from populace_dynamics.frame_start.invented import write_invented_frame
+from populace_dynamics.starting_stock import CLAIM_OUTCOMES, AwardCounts
 from populace_dynamics.starting_stock.assembly import assemble_starting_stock
 
 PAYMENT_YEAR = 2024
@@ -19,10 +20,26 @@ ANNUAL = [f"social_security_{name}" for name in COMPONENTS]
 MONTHLY = [f"monthly_{name}" for name in COMPONENTS]
 
 
-def award_shares(sex, year):
-    """INVENTED award weights, varying by sex and year."""
+#: INVENTED lower and higher exempt amounts by source year.
+EXEMPT = {
+    2022: (20_000, 50_000),
+    2023: (21_000, 55_000),
+    2024: (22_000, 60_000),
+}
+PAY = ["employment_income", "self_employment_income"]
+
+
+def award_row(sex, year):
+    """INVENTED counts of awards, varying by sex and year."""
     offset = int(sex == "female")
-    return {age: 1 + (age + year + offset) % 4 for age in range(62, 71)}
+    return {
+        outcome: 1 + (place + year + offset) % 4
+        for place, outcome in enumerate(CLAIM_OUTCOMES)
+    }
+
+
+#: The first year is INVENTED too, so that some claims lie before it.
+AWARDS = AwardCounts(award_row, first_year=1998)
 
 
 def age_shares(code, sex):
@@ -37,7 +54,13 @@ def frame(seed=41, n_households=10):
     """INVENTED persons. Remove the file before returning the reader's table."""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "invented.h5"
-        write_invented_frame(path, n_households=n_households, seed=seed)
+        write_invented_frame(
+            path,
+            n_households=n_households,
+            seed=seed,
+            # Half of the frames keep reasons without a meaning.
+            benefit_reasons=bool(seed % 2),
+        )
         return read_frame(path).persons
 
 
@@ -61,7 +84,8 @@ def cases(seed, n_households=10):
         "none",
         "none",
     ]
-    people.loc[:5, ["cps_ss_reason_1", "cps_ss_reason_2"]] = [3, 7]
+    people.loc[:5, ["cps_ss_reason_1", "cps_ss_reason_2"]] = [4, 8]
+    people.loc[:5, PAY] = 0.0
     people.loc[:5, "source_year"] = PAYMENT_YEAR - 1
 
     # Replace just the pairs touching these rows and keep links symmetric.
@@ -79,8 +103,9 @@ def assemble(persons, params, **overrides):
         payment_year=PAYMENT_YEAR,
         cola_rates=COLA_RATES,
         params=params,
-        award_shares=award_shares,
+        award_counts=AWARDS,
         age_shares=age_shares,
+        earnings_test_limits=EXEMPT,
         seed=SEED,
     )
     options.update(overrides)

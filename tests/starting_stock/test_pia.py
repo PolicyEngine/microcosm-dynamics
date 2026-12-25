@@ -20,6 +20,8 @@ import pytest
 
 from populace_dynamics import claiming
 from populace_dynamics.starting_stock import (
+    CLAIM_OUTCOMES,
+    AwardCounts,
     benefit_from_pia,
     claim_age_posterior,
     cola_factor,
@@ -127,14 +129,20 @@ def _check_scalar(call, n, kind):
 
 
 _ONE_COLA = dict(cola_rates={1: 1}, eligibility_year=1, payment_year=2)
+#: Full retirement age 67, so ages 62 to 64 have one outcome each.
 _CLAIM = dict(
-    age=62, birth_year=1960, sex="male", award_shares=lambda s, y: {62: 1}
+    age=62,
+    birth_year=1960,
+    sex="male",
+    fra_months=804,
+    award_counts=AwardCounts(lambda s, y: {"62": 1}),
 )
 _KEY = dict(person_id=0, seed=0)
 _INTEGER_FIELDS = {
     "age",
     "birth_year",
     "eligibility_year",
+    "fra_months",
     "payment_year",
     "person_id",
     "seed",
@@ -190,14 +198,15 @@ def test_public_numeric_inputs(function, inputs, invented_ssa_parameters):
         if field == "cola_rates":
             _check_scalar(lambda year: call({year: 1}), 1, "integer")
             _check_scalar(lambda rate: call({1: rate}), 1, "number")
-        elif field in {"award_shares", "age_shares"}:
-            first = 62 if field == "award_shares" else 80
+        elif field == "award_counts":
             _check_scalar(
-                lambda age: call(lambda *_: {age: 1}), first, "integer"
+                lambda n: call(AwardCounts(lambda *_: {"62": n})), 1, "number"
             )
-            _check_scalar(
-                lambda w, age=first: call(lambda *_: {age: w}), 1, "number"
-            )
+            with pytest.raises(TypeError, match="shares_not_counts"):
+                call(lambda *_: {"62": 1})
+        elif field == "age_shares":
+            _check_scalar(lambda age: call(lambda *_: {age: 1}), 80, "integer")
+            _check_scalar(lambda w: call(lambda *_: {80: w}), 1, "number")
         elif field == "statutory_rounding":
             _check_scalar(call, True, "flag")
             with pytest.raises(TypeError):
@@ -230,7 +239,8 @@ def test_schedule_inputs_are_normalized(invented_ssa_parameters):
     )
     _check_scalar(lambda r: factor(early_monthly_rates=(r, 0)), 1, "number")
     _check_scalar(lambda r: factor(early_monthly_rates=(0, r)), 1, "number")
-    _check_scalar(lambda n: factor(max_delayed_months=n), 48, "integer")
+    # Credits run to 70 whatever the bundle says, so it isn't read.
+    assert factor(max_delayed_months=0) == factor(max_delayed_months=None)
     _check_scalar(
         lambda y: factor(delayed_credit_by_birth_year=[(y, 1)]),
         1900,
@@ -249,7 +259,7 @@ def test_nonfinite_decimal_errors(value):
         has_two_reasons(1, value)
     with pytest.raises(TypeError):
         claim_age_posterior(
-            62, 1960, "male", award_shares=lambda *_: {62: value}
+            **_CLAIM | {"award_counts": AwardCounts(lambda *_: {"62": value})}
         )
 
 
@@ -333,10 +343,11 @@ def test_numpy_fraction_draws():
             63,
             1960,
             "male",
-            award_shares=lambda s, y: {62: half, 63: half},
+            fra_months=804,
+            award_counts=AwardCounts(lambda s, y: {"62": half, "63": half}),
             seed=0,
         )
-        == 63
+        == "63"
     )
     assert (
         single_year_age(
@@ -987,15 +998,15 @@ def test_disabled_worker_claim_factor_is_one():
 # --------------------------------------------------------------------------
 # claim_age_posterior
 # --------------------------------------------------------------------------
-#: Invented award shares by (entitlement year, claim age), in percent.
+#: Invented counts of awards by entitlement year and claim age.
 _TABLE = {
-    "female": {(2022, 62): 40.0, (2023, 63): 20.0, (2024, 64): 40.0},
-    "male": {(2022, 62): 10.0, (2023, 63): 30.0, (2024, 64): 60.0},
+    "female": {(2022, "62"): 40.0, (2023, "63"): 20.0, (2024, "64"): 40.0},
+    "male": {(2022, "62"): 10.0, (2023, "63"): 30.0, (2024, "64"): 60.0},
 }
 
 
-class _Shares:
-    """Invented award shares that record how they were called."""
+class _Counts:
+    """Invented award counts that record how they were called."""
 
     def __init__(self, table=None):
         self.table = _TABLE if table is None else table
@@ -1004,65 +1015,87 @@ class _Shares:
     def __call__(self, sex, year):
         self.calls.append((sex, year))
         return {
-            age: self.table[sex].get((year, age), 0.0)
-            for age in claiming.CLAIM_AGES
+            outcome: self.table[sex].get((year, outcome), 0.0)
+            for outcome in CLAIM_OUTCOMES
         }
 
 
+def _counts(table=None):
+    return AwardCounts(_Counts(table))
+
+
 def test_claim_age_posterior_worked_example():
-    shares = _Shares()
+    lookup = _Counts()
     # Aged 64, born 1960: claim ages 62, 63 and 64, entitled in 2022,
     # 2023 and 2024.
-    posterior = claim_age_posterior(64, 1960, "female", award_shares=shares)
-    assert posterior == pytest.approx({62: 0.4, 63: 0.2, 64: 0.4})
-    assert list(posterior) == [62, 63, 64]
-    assert shares.calls == [
+    posterior = claim_age_posterior(
+        64, 1960, "female", fra_months=804, award_counts=AwardCounts(lookup)
+    )
+    assert posterior == pytest.approx({"62": 0.4, "63": 0.2, "64": 0.4})
+    assert list(posterior) == ["62", "63", "64"]
+    assert lookup.calls == [
         ("female", 2022),
         ("female", 2023),
         ("female", 2024),
     ]
-    male = claim_age_posterior(64, 1960, "male", award_shares=_Shares())
-    assert male == pytest.approx({62: 0.1, 63: 0.3, 64: 0.6})
+    male = claim_age_posterior(
+        64, 1960, "male", fra_months=804, award_counts=_counts()
+    )
+    assert male == pytest.approx({"62": 0.1, "63": 0.3, "64": 0.6})
 
 
 def test_claim_age_posterior_stops_at_seventy():
-    def flat(sex, year):
-        return {age: 1.0 for age in claiming.CLAIM_AGES}
-
-    posterior = claim_age_posterior(83, 1940, "male", award_shares=flat)
-    assert list(posterior) == list(range(62, 71))
-    assert posterior[70] == pytest.approx(1 / 9)
+    posterior = claim_age_posterior(
+        83, 1940, "male", fra_months=786, award_counts=_FLAT
+    )
+    # Full retirement age 65 and 6 months: at 66 every claim is after it.
+    assert list(posterior) == [
+        name
+        for name in CLAIM_OUTCOMES
+        if name not in ("66_before_fra", "66_at_fra")
+    ]
+    assert posterior["70"] == pytest.approx(1 / 11)
 
 
 def test_claim_age_posterior_under_62():
     with pytest.raises(ValueError, match="no claim age"):
-        claim_age_posterior(61, 1963, "female", award_shares=_Shares())
+        claim_age_posterior(
+            61, 1963, "female", fra_months=804, award_counts=_counts()
+        )
 
 
 def test_claim_age_posterior_all_zero():
     # Born 1950, aged 70: the table holds no share for 2012 to 2020.
     with pytest.raises(ValueError, match="every weight is zero"):
-        claim_age_posterior(70, 1950, "female", award_shares=_Shares())
+        claim_age_posterior(
+            70, 1950, "female", fra_months=804, award_counts=_counts()
+        )
 
 
 @pytest.mark.parametrize("bad", [-5.0, math.nan, math.inf])
 def test_claim_age_posterior_bad_share(bad):
-    table = {"female": {(2022, 62): 40.0, (2023, 63): bad}}
+    table = {"female": {(2022, "62"): 40.0, (2023, "63"): bad}}
     with pytest.raises(ValueError):
-        claim_age_posterior(64, 1960, "female", award_shares=_Shares(table))
+        claim_age_posterior(
+            64, 1960, "female", fra_months=804, award_counts=_counts(table)
+        )
 
 
 def test_claim_age_posterior_missing_age():
     def partial(sex, year):
-        return {62: 1.0}
+        return {"62": 1.0}
 
     with pytest.raises(KeyError, match="claim age 63"):
-        claim_age_posterior(63, 1960, "male", award_shares=partial)
+        claim_age_posterior(
+            63, 1960, "male", fra_months=804, award_counts=AwardCounts(partial)
+        )
 
 
 def test_claim_age_posterior_non_integer_age():
     with pytest.raises(TypeError, match="integer"):
-        claim_age_posterior(64.5, 1960, "female", award_shares=_Shares())
+        claim_age_posterior(
+            64.5, 1960, "female", fra_months=804, award_counts=_counts()
+        )
 
 
 # --------------------------------------------------------------------------
@@ -1072,23 +1105,35 @@ def test_draw_claim_age_worked_example():
     u = _uniform("populace_dynamics.starting_stock.claim_age.v1", 7, 12345)
     assert 0.0 <= u < 1.0
     # Walk 62 (0.4), 63 (0.6 cumulative), 64 (1.0).
-    expected = 62 if u < 0.4 else 63 if u < 0.6 else 64
+    expected = "62" if u < 0.4 else "63" if u < 0.6 else "64"
     drawn = draw_claim_age(
-        12345, 64, 1960, "female", award_shares=_Shares(), seed=7
+        12345,
+        64,
+        1960,
+        "female",
+        fra_months=804,
+        award_counts=_counts(),
+        seed=7,
     )
     assert drawn == expected
     # The uniform for this key is 0.1836..., so the draw is 62.
     assert u == pytest.approx(0.18360, abs=1e-5)
-    assert drawn == 62
+    assert drawn == "62"
 
 
 def test_draw_claim_age_at_float_boundary():
     first = 0.18360277571728784
-    shares = {62: first, 63: 1 - first}
+    shares = {"62": first, "63": 1 - first}
     drawn = draw_claim_age(
-        12345, 63, 1960, "female", award_shares=lambda s, y: shares, seed=7
+        12345,
+        63,
+        1960,
+        "female",
+        fra_months=804,
+        award_counts=AwardCounts(lambda s, y: shares),
+        seed=7,
     )
-    assert drawn == 62
+    assert drawn == "62"
 
 
 @pytest.mark.parametrize("extra", [0, 1])
@@ -1096,13 +1141,16 @@ def test_draws_resolve_one_hash_word(extra):
     # Equality advances past the first weight. One more unit selects it.
     claim = 0x2F00976D291B6305 + extra
     year = 0xD824060E2F6E6FFD + extra
-    shares = {63: 2**64 - claim, 62: claim}
-    assert (
-        draw_claim_age(
-            12345, 63, 1960, "female", award_shares=lambda s, y: shares, seed=7
-        )
-        == 63 - extra
-    )
+    shares = {"63": 2**64 - claim, "62": claim}
+    assert draw_claim_age(
+        12345,
+        63,
+        1960,
+        "female",
+        fra_months=804,
+        award_counts=AwardCounts(lambda s, y: shares),
+        seed=7,
+    ) == ("62" if extra else "63")
     band = {82: 0, 81: 2**64 - year, 80: year}
     assert (
         single_year_age(
@@ -1121,24 +1169,36 @@ def test_draws_resolve_one_hash_word(extra):
 
 def test_draw_and_posterior_handle_integer_counts_beyond_float_range():
     def counts(sex, year):
-        return {62: 10**400, 63: 3 * 10**400}
+        return {"62": 10**400, "63": 3 * 10**400}
 
-    posterior = claim_age_posterior(63, 1960, "male", award_shares=counts)
-    assert posterior == {62: 0.25, 63: 0.75}
+    posterior = claim_age_posterior(
+        63, 1960, "male", fra_months=804, award_counts=AwardCounts(counts)
+    )
+    assert posterior == {"62": 0.25, "63": 0.75}
     assert all(isinstance(p, float) for p in posterior.values())
     assert (
-        draw_claim_age(12345, 63, 1960, "male", award_shares=counts, seed=7)
-        == 62
+        draw_claim_age(
+            12345,
+            63,
+            1960,
+            "male",
+            fra_months=804,
+            award_counts=AwardCounts(counts),
+            seed=7,
+        )
+        == "62"
     )
 
 
 def test_display_can_lose_a_weight_kept_by_the_draw(monkeypatch):
     def shares(sex, year):
-        return {62: 1, 63: 10**400}
+        return {"62": 1, "63": 10**400}
 
-    assert claim_age_posterior(63, 1960, "male", award_shares=shares) == {
-        62: 0.0,
-        63: 1.0,
+    assert claim_age_posterior(
+        63, 1960, "male", fra_months=804, award_counts=AwardCounts(shares)
+    ) == {
+        "62": 0.0,
+        "63": 1.0,
     }
     # Only the first point of the 64-bit grid can hit this tiny first bin.
     monkeypatch.setattr(
@@ -1146,40 +1206,68 @@ def test_display_can_lose_a_weight_kept_by_the_draw(monkeypatch):
         lambda *args: 0,
     )
     assert (
-        draw_claim_age(0, 63, 1960, "male", award_shares=shares, seed=0) == 62
+        draw_claim_age(
+            0,
+            63,
+            1960,
+            "male",
+            fra_months=804,
+            award_counts=AwardCounts(shares),
+            seed=0,
+        )
+        == "62"
     )
 
 
 def test_draw_claim_age_follows_the_key():
-    a = draw_claim_age(5, 66, 1958, "male", award_shares=_flat, seed=11)
-    b = draw_claim_age(5, 66, 1958, "male", award_shares=_flat, seed=11)
+    a = draw_claim_age(
+        5, 66, 1958, "male", fra_months=800, award_counts=_FLAT, seed=11
+    )
+    b = draw_claim_age(
+        5, 66, 1958, "male", fra_months=800, award_counts=_FLAT, seed=11
+    )
     assert a == b
     seen = {
-        draw_claim_age(pid, 66, 1958, "male", award_shares=_flat, seed=11)
+        draw_claim_age(
+            pid, 66, 1958, "male", fra_months=800, award_counts=_FLAT, seed=11
+        )
         for pid in range(200)
     }
-    assert seen == {62, 63, 64, 65, 66}
+    assert seen == {
+        "62",
+        "63",
+        "64",
+        "65_before_fra",
+        "66_before_fra",
+        "66_at_fra",
+        "66_after_fra",
+    }
 
 
-def _flat(sex, year):
-    return {age: 1.0 for age in claiming.CLAIM_AGES}
+_FLAT = AwardCounts(lambda sex, year: dict.fromkeys(CLAIM_OUTCOMES, 1.0))
 
 
 @pytest.mark.parametrize("bad", [1.5, "7", True, None])
 def test_draw_claim_age_bad_seed(bad):
     with pytest.raises(TypeError):
-        draw_claim_age(1, 66, 1958, "male", award_shares=_flat, seed=bad)
+        draw_claim_age(
+            1, 66, 1958, "male", fra_months=800, award_counts=_FLAT, seed=bad
+        )
 
 
 @pytest.mark.parametrize("bad", [2.0, "12", False])
 def test_draw_claim_age_bad_person_id(bad):
     with pytest.raises(TypeError):
-        draw_claim_age(bad, 66, 1958, "male", award_shares=_flat, seed=1)
+        draw_claim_age(
+            bad, 66, 1958, "male", fra_months=800, award_counts=_FLAT, seed=1
+        )
 
 
 def test_draw_claim_age_passes_posterior_errors_through():
     with pytest.raises(ValueError, match="no claim age"):
-        draw_claim_age(1, 60, 1964, "male", award_shares=_flat, seed=1)
+        draw_claim_age(
+            1, 60, 1964, "male", fra_months=800, award_counts=_FLAT, seed=1
+        )
 
 
 # --------------------------------------------------------------------------
@@ -1252,7 +1340,9 @@ def test_decimal_digit_limit_on_draw_keys_and_award_year():
     with pytest.raises(ValueError, match=message):
         single_year_age(1, 80, "male", age_shares=_band_shares, seed=oversized)
     with pytest.raises(ValueError, match=message):
-        claim_age_posterior(62, oversized, "male", award_shares=_flat)
+        claim_age_posterior(
+            62, oversized, "male", fra_months=804, award_counts=_FLAT
+        )
 
 
 def test_single_year_age_bad_seed():

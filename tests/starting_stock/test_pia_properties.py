@@ -22,6 +22,8 @@ from hypothesis import strategies as st
 
 from populace_dynamics import claiming
 from populace_dynamics.starting_stock import (
+    CLAIM_OUTCOMES,
+    AwardCounts,
     benefit_from_pia,
     claim_age_posterior,
     cola_factor,
@@ -90,31 +92,31 @@ def retired_claim_factors(draw, params):
 
 
 @st.composite
-def award_share_tables(draw):
-    """Invented award shares that vary with sex and entitlement year."""
+def award_count_tables(draw):
+    """Invented award counts that vary with sex and entitlement year."""
     base = draw(
         st.lists(
             st.floats(min_value=0.0, max_value=100.0, allow_nan=False),
-            min_size=9,
-            max_size=9,
+            min_size=13,
+            max_size=13,
         )
     )
     tilt = draw(
         st.lists(
             st.floats(min_value=0.0, max_value=2.0, allow_nan=False),
-            min_size=9,
-            max_size=9,
+            min_size=13,
+            max_size=13,
         )
     )
 
-    def award_shares(sex, year):
+    def lookup(sex, year):
         lean = 1.0 if sex == "female" else 0.5
         return {
-            age: base[i] * (1.0 + lean * tilt[i] * ((year % 7) / 7.0))
-            for i, age in enumerate(claiming.CLAIM_AGES)
+            name: base[i] * (1.0 + lean * tilt[i] * ((year % 7) / 7.0))
+            for i, name in enumerate(CLAIM_OUTCOMES)
         }
 
-    return award_shares
+    return AwardCounts(lookup)
 
 
 people = st.fixed_dictionaries(
@@ -122,6 +124,7 @@ people = st.fixed_dictionaries(
         "age": st.integers(min_value=62, max_value=105),
         "birth_year": st.integers(min_value=1900, max_value=1965),
         "sex": st.sampled_from(["female", "male"]),
+        "fra_months": st.integers(min_value=780, max_value=804),
     }
 )
 seeds = st.integers(min_value=0, max_value=2**63)
@@ -131,12 +134,22 @@ def _in_domain(amount):
     return amount == 0 or MIN_AMOUNT <= amount <= MAX_AMOUNT
 
 
-def _feasible_weights(person, award_shares):
-    top = min(70, person["age"])
-    return [
-        award_shares(person["sex"], person["birth_year"] + c)[c]
-        for c in range(62, top + 1)
-    ]
+def _feasible_weights(person, counts):
+    """The counts by outcome, with months worked out independently."""
+    full, weights = person["fra_months"], {}
+    for name in CLAIM_OUTCOMES:
+        age = int(name[:2])
+        if age > person["age"]:
+            continue
+        if name.endswith("before_fra") and 12 * age >= full:
+            continue
+        if name.endswith("at_fra") and full // 12 != age:
+            continue
+        if name.endswith("after_fra") and full >= 12 * age + 11:
+            continue
+        year = person["birth_year"] + age
+        weights[name] = counts.row(person["sex"], year)[name]
+    return weights
 
 
 # --------------------------------------------------------------------------
@@ -253,18 +266,18 @@ def test_higher_benefit_never_infers_lower_pia(pair, path, claim):
 # 5. The posterior is a distribution
 # --------------------------------------------------------------------------
 @LIGHT
-@given(person=people, award_shares=award_share_tables())
-def test_posterior_is_a_distribution(person, award_shares):
-    if not any(w > 0.0 for w in _feasible_weights(person, award_shares)):
+@given(person=people, counts=award_count_tables())
+def test_posterior_is_a_distribution(person, counts):
+    if not any(w > 0.0 for w in _feasible_weights(person, counts).values()):
         try:
-            claim_age_posterior(**person, award_shares=award_shares)
+            claim_age_posterior(**person, award_counts=counts)
         except ValueError:
             return
         raise AssertionError("an all-zero posterior must raise")
-    posterior = claim_age_posterior(**person, award_shares=award_shares)
+    posterior = claim_age_posterior(**person, award_counts=counts)
     assert all(weight >= 0.0 for weight in posterior.values())
     assert math.isclose(sum(posterior.values()), 1.0, rel_tol=1e-12)
-    assert set(posterior) <= set(range(62, min(70, person["age"]) + 1))
+    assert list(posterior) == list(_feasible_weights(person, counts))
 
 
 # --------------------------------------------------------------------------
@@ -273,7 +286,7 @@ def test_posterior_is_a_distribution(person, award_shares):
 @LIGHT
 @given(
     person=people,
-    award_shares=award_share_tables(),
+    counts=award_count_tables(),
     seed=seeds,
     ids=st.lists(
         st.integers(min_value=0, max_value=10**12),
@@ -285,16 +298,14 @@ def test_posterior_is_a_distribution(person, award_shares):
     order=st.randoms(use_true_random=False),
 )
 def test_draws_are_a_function_of_the_key(
-    person, award_shares, seed, ids, others, order
+    person, counts, seed, ids, others, order
 ):
-    if not any(w > 0.0 for w in _feasible_weights(person, award_shares)):
+    if not any(w > 0.0 for w in _feasible_weights(person, counts).values()):
         return
 
     def batch(members):
         return {
-            pid: draw_claim_age(
-                pid, **person, award_shares=award_shares, seed=seed
-            )
+            pid: draw_claim_age(pid, **person, award_counts=counts, seed=seed)
             for pid in members
         }
 
@@ -319,7 +330,7 @@ def _check_counts(counts, posterior):
     For a bin of variance V = n p (1-p), the chance of count error
     above t = 8 + sqrt(64 + 48 V) is at most
     2 exp(-t**2 / (2 (V + t/3))) = 2 exp(-24). A union bound over
-    at most nine ages gives 18 exp(-24) < 1e-9 per example. Allow
+    at most eleven outcomes gives 22 exp(-24) < 1e-9 per example. Allow
     one extra count for float and 64-bit grid error. Rounding each
     cumulative boundary up to the grid changes p by at most 2**-64,
     and float shares here differ by less than 1e-14. Even a 1e-14
@@ -334,15 +345,16 @@ def _check_counts(counts, posterior):
 
 def _check_claim_counts(counts, posterior, weights):
     assert counts.keys() <= posterior.keys()
-    assert set(counts) <= set(range(62, 62 + len(weights)))
-    assert all(weights[age - 62] > 0 for age in counts)
+    assert all(weights[outcome] > 0 for outcome in counts)
     _check_counts(counts, posterior)
 
 
 def test_frequency_check_rejects_impossible_age():
     with pytest.raises(AssertionError):
         _check_claim_counts(
-            {61: 1, 62: 1999, 63: 2000}, {62: 0.5, 63: 0.5}, [1, 1]
+            {"61": 1, "62": 1999, "63": 2000},
+            {"62": 0.5, "63": 0.5},
+            {"62": 1, "63": 1},
         )
 
 
@@ -350,7 +362,8 @@ def test_both_draws_match_integer_tickets():
     """Locate a ticket among integer counts independently for 10,000 keys."""
     counts = [3, 0, 7, 2, 1]
     ends = list(accumulate(counts))
-    awards = dict(enumerate(counts, 62))
+    ages = ("62", "63", "64", "65_before_fra", "66_before_fra")
+    awards = AwardCounts(lambda s, y: dict(zip(ages, counts, strict=True)))
     band = dict(enumerate(counts, 80))
 
     def offset(draw, seed, pid):
@@ -366,18 +379,19 @@ def test_both_draws_match_integer_tickets():
             66,
             1960,
             "female",
-            award_shares=lambda s, y: awards,
+            fra_months=804,
+            award_counts=awards,
             seed=seed,
         )
         year = single_year_age(
             pid, 80, "female", age_shares=lambda c, s: band, seed=seed
         )
-        assert claim == 62 + offset("claim_age", seed, pid)
+        assert claim == ages[offset("claim_age", seed, pid)]
         assert year == 80 + offset("single_year_age", seed, pid)
 
 
-def _rare_awards(sex, year):
-    return {62: 1 - 0.000009, 63: 0.000009}
+_RARE = {"62": 1 - 0.000009, "63": 0.000009}
+_RARE_AWARDS = AwardCounts(lambda sex, year: _RARE)
 
 
 def test_rare_bin_two_hits_are_within_tolerance():
@@ -385,40 +399,42 @@ def test_rare_bin_two_hits_are_within_tolerance():
         pid
         for pid in range(DRAWS)
         if draw_claim_age(
-            pid, 63, 1960, "female", award_shares=_rare_awards, seed=2302
+            pid,
+            63,
+            1960,
+            "female",
+            fra_months=804,
+            award_counts=_RARE_AWARDS,
+            seed=2302,
         )
-        == 63
+        == "63"
     ]
     assert hits == [688, 2768]
-    _check_counts(
-        {62: DRAWS - len(hits), 63: len(hits)}, _rare_awards("female", 2022)
-    )
+    _check_counts({"62": DRAWS - len(hits), "63": len(hits)}, _RARE)
 
 
 @LIGHTER
-@given(person=people, award_shares=award_share_tables(), seed=seeds)
+@given(person=people, counts=award_count_tables(), seed=seeds)
 @example(
-    person=dict(age=63, birth_year=1960, sex="female"),
-    award_shares=_rare_awards,
+    person=dict(age=63, birth_year=1960, sex="female", fra_months=804),
+    counts=_RARE_AWARDS,
     seed=2302,
 )
-def test_draws_follow_the_posterior(person, award_shares, seed):
+def test_draws_follow_the_posterior(person, counts, seed):
     """Allow 9 + sqrt(64 + 48 n p (1-p)) counts of error in each bin.
 
     As derived in _check_counts, the two-sided Bernstein bound plus
-    a union bound over nine bins gives failure probability < 1e-9
+    a union bound over eleven bins gives failure probability < 1e-9
     per example under independent uniform hash words.
     """
-    if not any(w > 0.0 for w in _feasible_weights(person, award_shares)):
+    if not any(w > 0.0 for w in _feasible_weights(person, counts).values()):
         return
-    posterior = claim_age_posterior(**person, award_shares=award_shares)
-    counts = Counter(
-        draw_claim_age(pid, **person, award_shares=award_shares, seed=seed)
+    posterior = claim_age_posterior(**person, award_counts=counts)
+    drawn = Counter(
+        draw_claim_age(pid, **person, award_counts=counts, seed=seed)
         for pid in range(DRAWS)
     )
-    _check_claim_counts(
-        counts, posterior, _feasible_weights(person, award_shares)
-    )
+    _check_claim_counts(drawn, posterior, _feasible_weights(person, counts))
 
 
 @LIGHTER
@@ -497,7 +513,9 @@ def test_claim_factor_matches_oracle(
     )
     factor = retired_worker_claim_factor(months, birth, params)
     assert type(factor) is float
-    assert factor == claiming.benefit_factor(months, birth, params)
+    # Credits run to 70 whatever the bundle says.
+    to_70 = replace(params, max_delayed_months=60)
+    assert factor == claiming.benefit_factor(months, birth, to_70)
 
 
 # --------------------------------------------------------------------------
