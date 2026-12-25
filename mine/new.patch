@@ -1,0 +1,31 @@
+--- a/src/populace_dynamics/estimates/group_breakdown.py
++++ b/src/populace_dynamics/estimates/group_breakdown.py
+@@ -169,2 +169,3 @@
+     SOURCE_PERSON,
++    RespondentError,
+     count_codes,
+@@ -3647,2 +3648,20 @@
+     )
++
++
++def _refuse_split_respondents(normalized: pd.DataFrame) -> None:
++    """Every copy has to lie in the sampling cluster of its respondent.
++
++    The design-based standard error takes different clusters for
++    independent draws. A cluster is the pair of ``stratum`` and
++    ``cluster``, because each stratum numbers its own.
++    """
++
++    places = normalized[[SOURCE_PERSON, "stratum", "cluster"]]
++    split = places.drop_duplicates()[SOURCE_PERSON].value_counts().gt(1)
++    if split.any():
++        raise RespondentError(
++            "RESPONDENT_IN_TWO_CLUSTERS",
++            f"{int(split.sum())} respondents have copies in another cluster; "
++            "the standard error would take them for independent people",
++        )
+ 
+@@ -3681,2 +3700,3 @@
+         normalized[SOURCE_PERSON] = respondent
++        _refuse_split_respondents(normalized)
+     return normalized, output_labels, post_hoc, statistic_id, recorded_upstream

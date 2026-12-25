@@ -1,0 +1,369 @@
+--- a/src/populace_dynamics/estimates/group_breakdown.py
++++ b/src/populace_dynamics/estimates/group_breakdown.py
+@@ -167,2 +167,8 @@
+ from populace_dynamics.estimates import uniform_cut_tabulation as track_u
++from populace_dynamics.group_breakdowns.respondents import (
++    SOURCE_PERSON,
++    count_codes,
++    linked_units,
++    respondent_codes,
++)
+ from populace_dynamics.harness.panel import split_panel_by_person
+@@ -238,4 +244,30 @@
+     """The scheme, the rows or the provenance cannot yield the breakdown."""
++
++
++def _counted_rows(
++    respondent: np.ndarray | None, masks: Mapping[str, np.ndarray]
++) -> dict[str, dict[str, int]]:
++    """The rows behind each count, only where respondents are counted."""
++
++    if respondent is None:
++        return {}
++    return {
++        "rows": {
++            name: int(np.count_nonzero(mask)) for name, mask in masks.items()
++        }
++    }
++
++
++_RESPONDENT_RULE = (
++    "every count of people behind a rule or a note counts different survey "
++    "respondents (source_person_id); rows counts their copies too, and "
++    "weighted numbers use every row; a respondent and all copies fall on "
++    "one side of a split, together with their families"
++)
+ 
+ 
++def _respondent_conventions(respondent: np.ndarray | None) -> dict[str, str]:
++    return {} if respondent is None else {"respondents": _RESPONDENT_RULE}
++
++
+ # =========================================================================
+@@ -2596,2 +2628,4 @@
+     flags: Mapping[str, Any]
++    #: The rows behind ``unweighted_n`` if that counts survey respondents.
++    rows: int | None = None
+ 
+@@ -2604,2 +2638,3 @@
+             "unweighted_n": self.unweighted_n,
++            **({} if self.rows is None else {"rows": self.rows}),
+             "weighted_n": self.weighted_n,
+@@ -2818,2 +2853,3 @@
+     in_population: np.ndarray,
++    respondent: np.ndarray | None,
+ ) -> tuple[dict[str, Any], dict[str, str]]:
+@@ -2821,9 +2857,18 @@
+ 
++    members = {
++        "n_current_law": in_population,
++        "n_decrease": in_population & decrease,
++        "n_increase": in_population & increase,
++    }
+     n = int(np.count_nonzero(in_population))
+     total = _fsum(weights[in_population])
+-    counts = {
+-        "n_current_law": n,
++    n_current_law, n_decrease, n_increase = (
++        count_codes(respondent, mask) for mask in members.values()
++    )
++    counts = {
++        "n_current_law": n_current_law,
+         "weight_current_law": total,
+-        "n_decrease": int(np.count_nonzero(in_population & decrease)),
+-        "n_increase": int(np.count_nonzero(in_population & increase)),
++        "n_decrease": n_decrease,
++        "n_increase": n_increase,
++        **_counted_rows(respondent, members),
+     }
+@@ -2874,2 +2919,3 @@
+         subset & context.population,
++        context.rows.respondent,
+     )
+@@ -2877,3 +2923,6 @@
+     merged.update(reasons)
+-    return {**cell, **mint, "undefined_reasons": merged}
++    both = {**cell, **mint, "undefined_reasons": merged}
++    if context.rows.respondent is not None:
++        both["rows"] = {**cell["rows"], **mint["rows"]}
++    return both
+ 
+@@ -2939,2 +2988,12 @@
+             per_draw_n = [min(c["n_base"], c["n_reform"]) for c in cells]
++        per_draw_rows = None
++        if context.rows.respondent is not None:
++            per_draw_rows = [
++                (
++                    min(c["rows"]["n_base"], c["rows"]["n_reform"])
++                    if statistic == RATIO_OF_SCENARIO_MEANS
++                    else c["rows"][n_key]
++                )
++                for c in cells
++            ]
+         per_draw_w = [float(c[w_key]) for c in cells]
+@@ -2974,2 +3033,3 @@
+                 flags=flags,
++                rows=None if per_draw_rows is None else min(per_draw_rows),
+             )
+@@ -2979,3 +3039,3 @@
+         "n_rows": int(np.count_nonzero(mask)),
+-        "n_persons": int(len(set(context.rows.person_id[mask].tolist()))),
++        "n_persons": context.rows.count_persons(mask),
+         "unweighted_n_current_law_per_draw": n_current,
+@@ -2996,2 +3056,7 @@
+     }
++    if context.rows.respondent is not None:
++        counts["rows"] = {
++            name: [int(c["rows"][name]) for c in cells]
++            for name in cells[0]["rows"]
++        }
+     return GroupCell(
+@@ -3019,6 +3084,10 @@
+                 "n_rows": int(np.count_nonzero(subset)),
+-                "n_current_law": int(np.count_nonzero(current)),
++                "n_current_law": context.rows.count(current),
+                 "weight_current_law": _fsum(context.rows.weight[current]),
+-                "n_base": int(np.count_nonzero(base)),
++                "n_base": context.rows.count(base),
+                 "weight_base": _fsum(context.rows.weight[base]),
++                **_counted_rows(
++                    context.rows.respondent,
++                    {"n_current_law": current, "n_base": base},
++                ),
+             }
+@@ -3110,3 +3179,6 @@
+     )
+-    split = half_split_masks(unit_values.tolist(), config.floor_seeds)
++    split = half_split_masks(
++        linked_units(unit_values.tolist(), normalized.respondent),
++        config.floor_seeds,
++    )
+     summaries = {s["key"]: s for s in assignment.dimension_summaries}
+@@ -3132,2 +3204,3 @@
+         **_base_conventions(),
++        **_respondent_conventions(normalized.respondent),
+         "change_definition": CHANGE_DEFINITION,
+@@ -3185,3 +3258,5 @@
+         "n_rows": normalized.n,
+-        "n_persons": int(len(set(normalized.person_id.tolist()))),
++        "n_persons": normalized.count_persons(
++            np.ones(normalized.n, dtype=bool)
++        ),
+         "n_family_units": int(len(set(normalized.family_unit_id.tolist()))),
+@@ -3326,2 +3401,10 @@
+ 
++def _static_respondents(normalized: pd.DataFrame) -> np.ndarray | None:
++    """The codes that :func:`_static_prelude` put into the frame, if any."""
++
++    if SOURCE_PERSON not in normalized.columns:
++        return None
++    return normalized[SOURCE_PERSON].to_numpy()
++
++
+ def _static_split(
+@@ -3337,3 +3420,5 @@
+         units = normalized[floor_split_unit].to_numpy()
+-    return half_split_masks(list(units), seeds)
++    return half_split_masks(
++        linked_units(units, _static_respondents(normalized)), seeds
++    )
+ 
+@@ -3424,2 +3509,7 @@
+                 flags=flags,
++                rows=(
++                    counts["rows"]["unweighted_n"]
++                    if "rows" in counts
++                    else None
++                ),
+             )
+@@ -3461,2 +3551,3 @@
+     summaries = {s["key"]: s for s in assignment.dimension_summaries}
++    respondent = _static_respondents(normalized)
+     weights = normalized["weight"].to_numpy()
+@@ -3482,3 +3573,6 @@
+                     "n_rows": int(np.count_nonzero(unclassified)),
+-                    "unweighted_n": int(np.count_nonzero(in_population)),
++                    "unweighted_n": count_codes(respondent, in_population),
++                    **_counted_rows(
++                        respondent, {"unweighted_n": in_population}
++                    ),
+                     "weighted_n": _fsum(weights[in_population]),
+@@ -3497,2 +3591,3 @@
+         **_base_conventions(),
++        **_respondent_conventions(respondent),
+         **extra_conventions,
+@@ -3517,2 +3612,5 @@
+             "the number of rows of the statistics' population in the cell"
++            if respondent is None
++            else "the number of different survey respondents in the "
++            "statistics' population in the cell"
+         ),
+@@ -3522,3 +3620,7 @@
+         "n_rows": int(len(normalized)),
+-        "n_persons": int(normalized["person_id"].nunique()),
++        "n_persons": (
++            int(normalized["person_id"].nunique())
++            if respondent is None
++            else int(np.unique(respondent).size)
++        ),
+         "n_family_units": int(normalized["family_unit_id"].nunique()),
+@@ -3576,2 +3678,5 @@
+     )
++    respondent = respondent_codes(rows)
++    if respondent is not None:
++        normalized[SOURCE_PERSON] = respondent
+     return normalized, output_labels, post_hoc, statistic_id, recorded_upstream
+@@ -3636,2 +3741,3 @@
+     weights = normalized["weight"].to_numpy()
++    respondent = _static_respondents(normalized)
+     poor_base = normalized["poor_baseline"].to_numpy()
+@@ -3651,9 +3757,14 @@
+             raise GroupBreakdownError(str(error)) from error
++        poor = {
++            "n_poor_current_law": mask & poor_base,
++            "n_poor_proposal": mask & poor_reform,
++        }
+         counts = {
+-            "unweighted_n": int(np.count_nonzero(mask)),
++            "unweighted_n": count_codes(respondent, mask),
+             "weighted_n": _fsum(weights[mask]),
+             "numerators": {
+-                "n_poor_current_law": int(np.count_nonzero(mask & poor_base)),
+-                "n_poor_proposal": int(np.count_nonzero(mask & poor_reform)),
++                name: count_codes(respondent, members)
++                for name, members in poor.items()
+             },
++            **_counted_rows(respondent, {"unweighted_n": mask, **poor}),
+         }
+@@ -3774,2 +3885,3 @@
+     weights = normalized["weight"].to_numpy()
++    respondent = _static_respondents(normalized)
+     receiving = normalized[indicator_column].to_numpy()
+@@ -3778,8 +3890,10 @@
+         total = _fsum(weights[mask])
++        members = mask & receiving
+         counts = {
+-            "unweighted_n": int(np.count_nonzero(mask)),
++            "unweighted_n": count_codes(respondent, mask),
+             "weighted_n": total,
+-            "numerators": {
+-                "n_indicator": int(np.count_nonzero(mask & receiving))
+-            },
++            "numerators": {"n_indicator": count_codes(respondent, members)},
++            **_counted_rows(
++                respondent, {"unweighted_n": mask, "n_indicator": members}
++            ),
+         }
+@@ -3886,2 +4000,3 @@
+     )
++    respondent = _static_respondents(normalized)
+     numerators = _exact_numerators(weights)
+@@ -3904,3 +4019,5 @@
+             mask & population,
++            respondent,
+         )
++        counted_rows = values.pop("rows", None)
+         counts = {
+@@ -3913,2 +4030,7 @@
+         }
++        if counted_rows is not None:
++            counts["rows"] = {
++                "unweighted_n": counted_rows.pop("n_current_law"),
++                **counted_rows,
++            }
+         return values, reasons, counts
+--- a/src/populace_dynamics/estimates/cola_age_profile.py
++++ b/src/populace_dynamics/estimates/cola_age_profile.py
+@@ -136,2 +136,9 @@
+ 
++from populace_dynamics.group_breakdowns.respondents import (
++    RESPONDENT_COLUMNS,
++    SOURCE_PERSON,
++    count_codes,
++    linked_units,
++    respondent_codes,
++)
+ from populace_dynamics.harness.panel import split_panel_by_person
+@@ -929,2 +936,5 @@
+     extra_columns: tuple[str, ...]
++    #: A code for each row's survey respondent; None if the rows carry no
++    #: source_person_id, and then every row counts.
++    respondent: np.ndarray | None = None
+ 
+@@ -934,3 +944,13 @@
+ 
++    def count(self, mask: np.ndarray) -> int:
++        """The respondents among the rows of ``mask``."""
++        return count_codes(self.respondent, mask)
+ 
++    def count_persons(self, mask: np.ndarray) -> int:
++        """Different people in ``mask``, a respondent's copies as one."""
++        if self.respondent is not None:
++            return self.count(mask)
++        return int(len(set(self.person_id[mask].tolist())))
++
++
+ def _records(
+@@ -971,2 +991,13 @@
+ 
++def _respondents(records: list[Mapping[str, Any]]) -> np.ndarray | None:
++    marks = {
++        column: [record.get(column) for record in records]
++        for column in RESPONDENT_COLUMNS
++        if any(column in record for record in records)
++    }
++    if not marks:
++        return None
++    return respondent_codes(pd.DataFrame(marks, dtype=object))
++
++
+ def _key(value: Any, index: int, column: str) -> int | str:
+@@ -1052,2 +1083,5 @@
+     n = len(records)
++    respondent = _respondents(records)
++    if respondent is not None:
++        extras = tuple(c for c in extras if c != SOURCE_PERSON)
+     draw = np.empty(n, dtype=np.int64)
+@@ -1174,2 +1208,3 @@
+         extra_columns=extras,
++        respondent=respondent,
+     )
+@@ -1271,2 +1306,12 @@
+         reasons[MEAN_OF_INDIVIDUAL_RATIOS] = "empty_alternative_membership"
++    members = {
++        "n_base": s_base,
++        "n_reform": s_reform,
++        "n_alternative": s_alt,
++    }
++    counted_rows = {}
++    if rows.respondent is not None:
++        counted_rows["rows"] = {
++            name: int(np.count_nonzero(mask)) for name, mask in members.items()
++        }
+     return {
+@@ -1276,5 +1321,4 @@
+         "undefined_reasons": reasons,
+-        "n_base": int(np.count_nonzero(s_base)),
+-        "n_reform": int(np.count_nonzero(s_reform)),
+-        "n_alternative": int(np.count_nonzero(s_alt)),
++        **{name: rows.count(mask) for name, mask in members.items()},
++        **counted_rows,
+         "weight_base": weight_base,
+@@ -1437,3 +1481,3 @@
+     return {
+-        "n_persons": int(len(set(rows.person_id[subset].tolist()))),
++        "n_persons": rows.count_persons(subset),
+         "n_family_units": int(len(set(rows.family_unit_id[subset].tolist()))),
+@@ -1451,3 +1495,6 @@
+     )
+-    unit_frame = pd.DataFrame({unit: unit_values.tolist()})
++    # A respondent and all copies fall on one side, with their families.
++    unit_frame = pd.DataFrame(
++        {unit: linked_units(unit_values.tolist(), rows.respondent)}
++    )
+     per_seed = []
+@@ -1772,3 +1819,3 @@
+         "n_rows": rows.n,
+-        "n_persons": int(len(set(rows.person_id.tolist()))),
++        "n_persons": rows.count_persons(np.ones(rows.n, dtype=bool)),
+         "n_family_units": int(len(set(rows.family_unit_id.tolist()))),
