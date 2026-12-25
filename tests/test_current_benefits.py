@@ -524,6 +524,47 @@ def test_an_award_without_disability_insurance_leaves_the_old_claim():
     assert benefits([none], careers, 2016, insured=insured)[0] == {}
 
 
+def test_a_month_that_isnt_whole_is_refused_and_not_cut_off():
+    her = person(1, 1960, claim_year=2022, months=744.5)
+    _refused("MONTHS_NOT_WHOLE", [her], {1: pay(1, 1960, 1_000)}, 2030)
+
+
+def test_an_unknown_claim_is_no_missing_claim():
+    careers = {1: pay(1, 1960, 1_000)}
+    for unknown in (None, pd.NA, float("nan")):
+        her = person(1, 1960, state={"claimed": unknown})
+        rows, counters = benefits([her], careers, 2030)
+        assert rows == {}
+        assert counters["claim_unknown"] == 1
+        # Before the year of 62 nobody can have claimed.
+        assert benefits([her], careers, 2021)[1]["claim_unknown"] == 0
+
+
+@pytest.mark.parametrize(
+    "months, amount", [(760, 1410.0), (799, 1790.0), (800, 1800.0)]
+)
+def test_months_before_fra_for_births_in_1958(months, amount):
+    # FRA 800: 40 months are 36 x 5/9 and 4 x 5/12 percent, 21.67 in all.
+    her = person(1, 1958, claim_year=1958 + months // 12, months=months)
+    rows, _ = benefits([her], {1: pay(1, 1958, 1_800)}, 2030)
+    assert monthly(rows, 1) == amount
+
+
+def test_a_later_claim_never_pays_less():
+    draw = random.Random(3)
+    for _ in range(8):
+        birth, pia = draw.randrange(1949, 1961), draw.randrange(300, 4_000)
+        people = [
+            person(m, birth, claim_year=birth + m // 12, months=m)
+            for m in range(744, 841)
+        ]
+        careers = {m: pay(m, birth, pia) for m in range(744, 841)}
+        rows, _ = benefits(people, careers, 2032)
+        amounts = [monthly(rows, m) for m in range(744, 841)]
+        assert amounts == sorted(amounts)
+        assert amounts[0] < pia < amounts[-1]
+
+
 def test_the_insured_function_and_the_careers_have_no_default():
     cohort, result = world([person(1, 1960)], 2030, careers={})
     context = _context(cohort, 2030, FLAT, 0.0)

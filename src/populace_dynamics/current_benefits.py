@@ -118,6 +118,16 @@ def _year(value: Any) -> int | None:
     return None if pd.isna(value) else int(value)
 
 
+def _whole_month(value: Any) -> int | None:
+    """A month of age, or ``None``; a part of a month is refused."""
+    month = _year(value)
+    if month is not None and month != value:
+        raise BenefitRuleError(
+            "MONTHS_NOT_WHOLE", "claim_age_months must be a whole number"
+        )
+    return month
+
+
 class CurrentCalculator(_Calculator):
     """The per-person calculator with the law's rules.
 
@@ -240,7 +250,7 @@ class CurrentCalculator(_Calculator):
         birth = self._birth(person_id)
         fra = self.ctx.params.fra_months(birth)
         months, at_fra = (
-            _year(state["claim_age_months"]),
+            _whole_month(state["claim_age_months"]),
             state["claim_at_fra"],
         )
         if months is None and claim_year == _year(state["di_conversion_year"]):
@@ -314,12 +324,20 @@ class CurrentCalculator(_Calculator):
             record = self._di_record(person_id, award, entitlement, converted)
             if record is not None:
                 return record
-        if status in _AT_START_ON_ANOTHER or not bool(state["claimed"]):
+        if status in _AT_START_ON_ANOTHER:
             return None
-        claim_year = _year(state["claim_year"])
-        if claim_year is None and opener is not None:
-            claim_year = opener.entitlement_year
         eligibility = birth + _AGE_62 // _MONTHS
+        claim_year = None
+        if pd.isna(state["claimed"]):
+            # Unknown, unless the person was too young to claim.
+            if eligibility > self._last_year(person_id):
+                return None
+        elif not state["claimed"]:
+            return None
+        else:
+            claim_year = _year(state["claim_year"])
+            if claim_year is None and opener is not None:
+                claim_year = opener.entitlement_year
         if claim_year is None:
             self._count("claim_unknown", person_id)
             return self._retired(person_id, eligibility, None, 1.0)
@@ -359,11 +377,14 @@ class CurrentCalculator(_Calculator):
         )
         return self._retired(person_id, claim_year, pia, factor)
 
+    def _last_year(self, person_id: int) -> int:
+        """The year of death, or the reference year."""
+        death = self.lookups.death_year(person_id)
+        return self.ctx.config.reference_year if death is None else death
+
     def _insured_later(self, person_id: int, month: int) -> bool:
         """Whether a no at the claim may have turned by the last month."""
-        last = self.lookups.death_year(person_id)
-        if last is None:
-            last = self.ctx.config.reference_year
+        last = self._last_year(person_id)
         later = birthday_month(self._birth(person_id), last)
         return later > month and (
             ask_insured(self.insured, person_id, later, InsuredTest.FULLY)
