@@ -187,9 +187,10 @@ It and :func:`household_benefits` report input errors
 (:class:`InvalidFamilyInput`) before any coverage refusal, so
 :func:`evaluate_family` never counts a row that they reject as a coverage gap.
 :func:`check_household_records` holds a worker's or spouse's months early to
-60 unless it gets the parameters. Constructors and entry points share one field-validation
-layer, including nested declarations, enum classes, calendar/cohort years,
-exact integer/Boolean types and all existing cross-field checks. Public
+60 unless it gets the parameters. Constructors and entry points share one
+field-validation layer, including nested declarations, enum classes,
+calendar/cohort years, exact integer/Boolean types and all existing
+cross-field checks. Public
 result, refusal and outcome types are sealed with the package-private
 Track B capability: each layer's computation creates its own types, and
 direct construction, replacement or copying is an input error. Every layer

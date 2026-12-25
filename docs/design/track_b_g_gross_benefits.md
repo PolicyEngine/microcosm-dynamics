@@ -591,8 +591,12 @@ needs a change here first: today a longer period is an input error.
 rejects a period of disability or a disability benefit that falls between today's
 age and the higher one, and it ends the date last insured by today's age. The
 earnings test uses the old-age FRA for every role, survivors included
-(203(f)(9)). When a G context gives the birth year, R2 checks the declared FRA
-month against the schedule.
+(203(f)(9); RS 02501.021B.3; 20 CFR 404.435(a)(3)). It never charges the own
+earnings of a widow(er) entitled before 60 (203(f)(1)(D)). R2 reads that from
+the declared type, so the caller keeps `DWB` until the old-age FRA, also after
+the survivor FRA. A higher old-age FRA makes that stretch longer. When a G
+context gives the birth year, R2 checks the declared FRA month against the
+schedule.
 
 `test_track_b_gross_benefits_retirement_age_limits.py` lists every function that
 takes months early. It checks each worker's or spouse's function that also takes

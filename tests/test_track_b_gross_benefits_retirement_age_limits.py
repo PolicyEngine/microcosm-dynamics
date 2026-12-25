@@ -1,9 +1,10 @@
 """Limits on months early under a higher full retirement age (FRA).
 
 Invented families only. ``law`` gives every cohort from 1955 one FRA.
-``TODAY`` is the schedule in 416(l), and one test gives a later cohort 69. Amounts are worked
-out from 402(q)(1)(A) and (9)(A): 5/9 of 1 percent (worker) or 25/36 of 1
-percent (spouse) for 36 months, then 5/12 of 1 percent for each further one.
+``TODAY`` is the schedule in 416(l), and two tests give cohort 1962 an FRA of
+69. Amounts are worked out from 402(q)(1)(A) and (9)(A): 5/9 of 1 percent
+(worker) or 25/36 of 1 percent (spouse) for 36 months, then 5/12 of 1 percent
+for each further one.
 """
 
 from __future__ import annotations
@@ -392,6 +393,49 @@ def test_the_household_check_limits_the_months(carrier):
             check(months, **values)
 
 
+def test_the_household_check_reads_every_record_and_person():
+    """Each worker, spouse and own benefit, but no widow(er)'s own period."""
+
+    def survivor(**values):
+        state = g.RecordState(
+            g.FamilyKind.SURVIVOR,
+            F(1000),
+            F(1750),
+            eligibility_year=2022,
+            insured_at_death=g.InsuredAtDeath.FULLY,
+            widow_drc_savings_clause=False,
+        )
+        widow = g.Beneficiary(
+            "w",
+            g.Role.WIDOW,
+            reduction_months=80,
+            reduction_period_months=80,
+            birth_year=COHORT,
+            **values,
+        )
+        return _records(state, (widow,))
+
+    def two(first, second):
+        return {
+            key: g.HouseholdRecord(f"nh-{key}", *family)
+            for key, family in (("a", first), ("b", second))
+        }
+
+    for values in ({}, {"params": TODAY}):
+        g.check_household_records(survivor(), **values)
+        own = _worker(61, pia=400)
+        second = two((_state(), ()), (_state(_worker(61)), ()))
+        for records in (survivor(own_benefit=own), second):
+            with pytest.raises(g.InvalidFamilyInput, match="and 60$"):
+                g.check_household_records(records, **values)
+    # Only record b gives the spouse's birth year. Cohort 1940 has 42 months.
+    records = two(
+        (_state(), (_spouse(43, None),)), (_state(), (_spouse(0, 1940),))
+    )
+    with pytest.raises(g.InvalidFamilyInput, match="and 42$"):
+        g.check_household_records(records, params=TODAY)
+
+
 def test_the_household_check_never_refuses_before_the_month_limit():
     """A spouse on two records with 61 months is an input error everywhere."""
 
@@ -686,6 +730,54 @@ def test_ret_runs_a_worker_and_a_spouse_for_a_year_at_an_fra_of_69():
         _ret_year(state, members, LAWS[828], fra=0, **amounts)
     with pytest.raises(g.InvalidFamilyInput, match="FRA declaration"):
         _ret_year(state, members, TODAY, **amounts)
+
+
+def test_ret_exempts_a_widow_entitled_before_60_until_the_old_age_fra():
+    """Declared as DWB, she is never charged for her own work (203(f)(1)(D)).
+
+    Cohort 1958 has a survivor FRA of 66 and 4 months, before 2026, and here
+    an old-age FRA of 69, after it. Twelve months of $715 are $8,580. Half of
+    the wages above the exempt amount is more, so WIDOW months lose it all.
+    """
+
+    def withheld(role, kind):
+        state = g.RecordState(
+            g.FamilyKind.SURVIVOR,
+            F(1000),
+            F(1750),
+            eligibility_year=2010,
+            insured_at_death=g.InsuredAtDeath.FULLY,
+            widow_drc_savings_clause=False,
+        )
+        widow = g.Beneficiary(
+            "w",
+            role,
+            reduction_months=76,
+            reduction_period_months=76,
+            birth_year=1958,
+        )
+        everymonth = range(1, 13)
+        context = r.RETFamilyMonth(state, (widow,), LAWS[828], {"w": "home"})
+        person = r.RETBeneficiary(
+            "w",
+            (kind,) * 12,
+            frozenset(everymonth),
+            (F(715),) * 12,
+            (F(1000),) * 12,
+            earnings=r.WorkEarnings((F(5000),) * 12),
+        )
+        record = r.RecordYear(
+            2026,
+            "nh",
+            kind=r.RecordKind.DECEASED,
+            beneficiaries=(person,),
+            family_months=dict.fromkeys(everymonth, context),
+        )
+        ledger = r.apply_ret_year(record, RET_PARAMS)
+        return sum(row.deduction for row in ledger.months)
+
+    assert withheld(g.Role.DISABLED_WIDOW, T.DWB) == 0
+    assert withheld(g.Role.WIDOW, T.WIDOW) == 8580
 
 
 @pytest.mark.parametrize(

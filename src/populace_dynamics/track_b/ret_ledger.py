@@ -300,10 +300,11 @@ class RETBeneficiary:
     charge two records together (RS 02501.145-.150).
     ``own_work_exempt_months`` must stay empty: Act 203(f)(1)(C) reaches
     only a child under a disability that month or three months before
-    (202(s)(3)), and (D)'s widow(er) entitled before 60 is a disabled
-    widow(er) whose entitlement ends at the termination month (402(e)(1)),
-    so every month the Act exempts is a CDB or DWB month, which the ledger
-    exempts automatically.
+    (202(s)(3)), and (D) reaches a widow(er) entitled before 60, who starts
+    as a disabled widow(er). The ledger exempts CDB and DWB months
+    automatically. SSA converts a DWB to an aged widow(er)'s benefit at the
+    survivor FRA (RS 00615.310A), but (D) still exempts this person. Declare
+    ``DWB`` for them until the old-age FRA: RET charges a ``WIDOW`` month.
     """
 
     beneficiary_id: str
