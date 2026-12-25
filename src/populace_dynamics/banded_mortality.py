@@ -1,0 +1,48 @@
+"""Give everybody above the last age band that band's chance of dying.
+
+``engine.steps.AgeSexMortalityModel`` has inclusive bands, and the last one
+usually ends at 120. Somebody of 121 is in no band, gets a chance of 0 and
+never dies. :class:`TopBandMortality` wraps such a model and hands it ages
+of at most the last band's upper end. Up to that age nothing changes.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from populace_dynamics.engine.steps import AgeSexMortalityModel
+
+__all__ = ["TopBandMortality"]
+
+
+@dataclass(frozen=True)
+class TopBandMortality:
+    """An ``AgeSexMortalityModel`` whose last band has no upper end.
+
+    It has no ``age_footing``, as the model it wraps, so a step that asks
+    for one treats both alike.
+    """
+
+    model: AgeSexMortalityModel
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.model, AgeSexMortalityModel):
+            raise ValueError(
+                "TopBandMortality wraps an AgeSexMortalityModel, not "
+                f"{type(self.model).__name__}"
+            )
+
+    @property
+    def bands(self) -> tuple[tuple[int, int], ...]:
+        """The wrapped model's bands."""
+        return self.model.bands
+
+    def probabilities(self, frame: pd.DataFrame) -> np.ndarray:
+        """The model's chances, with ages above the last band inside it."""
+        if "age" in frame:
+            top = self.model.bands[-1][1]
+            frame = frame.assign(age=frame["age"].clip(upper=top))
+        return self.model.probabilities(frame)
