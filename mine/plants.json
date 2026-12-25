@@ -1,0 +1,8 @@
+[
+ {"name": "the flag is refused only in earlier months",
+  "file": "src/populace_dynamics/benefit_rules.py",
+  "old": "    if _flag(at_fra, \"at_fra\") and claim != fra:\n",
+  "new": "    if _flag(at_fra, \"at_fra\") and claim < fra:\n",
+  "run": ["tests/test_benefit_rules.py"],
+  "expect": ["test_a_claim_marked_at_fra_in_another_month_is_refused[816-1960]"]}
+]
