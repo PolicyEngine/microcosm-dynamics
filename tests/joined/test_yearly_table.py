@@ -102,7 +102,11 @@ def test_the_same_event_can_stand_there_twice():
         ("file_amounts", "reason", ""),
         ("file_amounts", "reason", None),
         ("events", "kind", None),
+        ("file_amounts", "reason", " "),
+        ("file_amounts", "reason", "\t"),
+        ("file_amounts", "kind", ["own"]),
         ("past_pay", "labor_note", ""),
+        ("past_pay", "labor_note", "\u00a0"),
         ("facts", "source_person_id", 7),
     ],
 )
@@ -110,6 +114,52 @@ def test_an_unknown_word(name, column, cell):
     table = rows(name, ROWS[name])
     table[column] = pd.Series([cell], dtype="object")
     assert column in refused("BAD_WORD", check_rows, name, table)
+
+
+def test_what_is_no_table_and_no_name():
+    good, events = village(), happened()
+    for wrong in (None, [], {}):
+        refused("WRONG_COLUMNS", check_rows, "events", wrong)
+        refused("WRONG_COLUMNS", check, wrong)
+        refused("WRONG_COLUMNS", check_step, wrong, good, events)
+        refused("WRONG_COLUMNS", check_step, good, wrong, events)
+        refused("WRONG_COLUMNS", check_step, good, good, wrong)
+        refused("WRONG_COLUMNS", roster_from_2024, wrong, three_people()[1])
+        refused("WRONG_COLUMNS", roster_from_2024, three_people()[0], wrong)
+    refused("UNKNOWN_TABLE", empty_rows, ["events"])
+    for wrong in (None, 1, "core", [["core"]]):
+        refused("UNKNOWN_GROUP", check, good, groups=wrong)
+
+
+@pytest.mark.parametrize(
+    ("name", "column"),
+    [
+        (name, column)
+        for name, columns in TABLES.items()
+        for column, kind in columns.items()
+        if column.endswith(("person_id", "worker_id"))
+        and not kind.startswith("text")
+    ],
+)
+def test_no_id_below_0(name, column):
+    table = rows(name, ROWS[name])
+    table[column] = pd.array([0], TABLES[name][column])
+    check_rows(name, table)
+    table[column] = pd.array([-41], TABLES[name][column])
+    message = refused("NOT_A_PERSON", check_rows, name, table)
+    assert message == f"NOT_A_PERSON: NOT_A_PERSON ({column}) in 1 row(s)"
+
+
+def test_no_id_below_0_in_a_roster():
+    renamed = village().replace(
+        {"person_id": {5: -5}, "parent_person_id": {5: -5}}
+    )
+    message = refused("NOT_A_PERSON", check, renamed)
+    assert "(person_id) in 1" in message
+    assert "(parent_person_id) in 1" in message
+    for name in ("spouse_person_id", "late_spouse_person_id"):
+        wrong = changed(village(), 4, **{name: -1})
+        assert name in refused("NOT_A_PERSON", check, wrong)
 
 
 def test_wrong_columns():
@@ -291,6 +341,7 @@ NONE = pd.NA
         ("DRAWN_PLAN_WITHOUT_MONTH", 4, {"claim_age_months": NONE}),
         ("BAD_WORD", 8, {"claim_plan": "waits"}),
         ("BAD_WORD", 8, {"marital_status": None}),
+        ("BAD_WORD", 8, {"source_person_id": " "}),
     ],
 )
 def test_one_change_in_2024(code, person, cells):
@@ -442,6 +493,25 @@ def test_a_partner_without_a_row_dies():
     check_step(
         village(), after, happened(BIRTH, DEATH, ("partner_death", 3, None))
     )
+
+
+def test_whoever_was_divorced_this_year_needs_a_wedding_to_be_married():
+    # Number 3 was married without a link before.
+    divorce = [BIRTH, DEATH, ("divorce", 3, None)]
+    refused(
+        "MARRIED_WITHOUT_AN_EVENT",
+        *(check_step, village(), village_2025()),
+        happened(*divorce),
+    )
+    linked = couple(changed(village_2025(), 3, no_link_reason=None), 3, 8)
+    # Number 8's wedding names nobody, so it doesn't explain number 3's.
+    refused(
+        "MARRIED_WITHOUT_AN_EVENT",
+        *(check_step, village(), linked),
+        happened(*divorce, ("wedding", 8, None)),
+    )
+    good = happened(*divorce, ("wedding", 8, 3))
+    assert check_step(village(), linked, good) == 0
 
 
 def test_the_years_of_a_step():
@@ -725,6 +795,23 @@ def test_shuffled_rows_give_the_same_people():
         pd.testing.assert_frame_equal(again, expected)
 
 
+def test_the_callers_tables_stay_as_they_are():
+    table, facts = three_people()
+    copies = table.copy(), facts.copy()
+    roster = roster_from_2024(table, facts)
+    roster.loc[:, "weight"] = 1.0
+    roster.loc[:, "source_person_id"] = "z"
+    before, after = village(), village_2025()
+    events = happened(BIRTH, DEATH)
+    more = before.copy(), after.copy(), events.copy()
+    check(before)
+    check_step(before, after, events)
+    for now, then in zip(
+        (table, facts, before, after, events), copies + more, strict=True
+    ):
+        pd.testing.assert_frame_equal(now, then)
+
+
 def test_what_a_roster_from_2024_needs():
     table, facts = three_people()
     message = refused("FACTS_MISSING", roster_from_2024, table, facts[1:])
@@ -768,7 +855,8 @@ def expected_codes(roster, year):
                 p[name] is None and can_be_missing
             ):
                 codes.add("BAD_WORD")
-        if p["source_person_id"] == "":
+        source = p["source_person_id"]
+        if source is not None and not source.strip():
             codes.add("BAD_WORD")
     if codes:
         return codes
@@ -886,7 +974,7 @@ def another_cell(draw, roster, name):
     if kind == "float64":
         return draw.choice([0.0, -1.0, 7.5, float("nan"), float("inf")])
     if kind.startswith("text"):
-        words = WORDS["roster"].get(name, ("a", ""))
+        words = WORDS["roster"].get(name, ("a", "", " "))
         return draw.choice([*words, "nonsense", None])
     numbers = [0, 1, 13, 31, 744, 2024, 2025, 2026, *roster["person_id"]]
     return draw.choice(numbers + [pd.NA] * 3 * (kind == "Int64"))
