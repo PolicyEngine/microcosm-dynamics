@@ -52,6 +52,7 @@ from populace_dynamics.track_b.gross_benefits import (
 from populace_dynamics.track_b.quarter_amounts import (
     QuarterAmountUnavailable,
 )
+from populace_dynamics.track_b.ret_params import SourcePin
 from tests.test_benefit_parameter_path import _params
 
 LAST = 2100
@@ -444,6 +445,30 @@ def test_the_captured_parameters_give_the_same_law(announced, law):
         assert getattr(other, name) == getattr(law, name)
     # Social Security's wage index of 1951.
     assert other.wage_index[1951] == F("2799.16")
+
+
+def test_the_limits_name_the_notice_beside_the_reports_sources(announced):
+    notice = SourcePin(
+        "https://www.govinfo.gov/content/pkg/FR-2026-10-26/html/"
+        "2026-21796.htm",
+        "2026-12-24T17:26:41Z",
+        "89b04bc216c7b616187ae611e614b43870116abcf3fb06536c0229c484bcef7c",
+    )
+    page = Path(module.__file__).resolve().parents[3] / "data" / "external"
+    page = page / "fr_2026_21796" / "provenance.md"
+    text = page.read_text(encoding="utf-8")
+    assert all(
+        part in text
+        for part in (notice.url, notice.retrieved_at, notice.sha256)
+    )
+    wages, increases = tr2026_source_pins()
+    held = _law(
+        *(announced, True),
+        wage_index_pins=(*wages, notice),
+        increase_pins=(*increases, notice),
+    )
+    limit = held.exempt_amounts.for_year(2027).lower_exempt_amount
+    assert {notice, *wages, *increases} <= set(limit.sources)
 
 
 def test_a_changed_law_is_a_second_one(law):
