@@ -724,6 +724,55 @@ def test_the_smaller_place_opens_when_the_file_amount_ends():
     assert paid.spans(2)[0] == ("2024-12", "2027-02", {"file": 900})
 
 
+def test_a_childs_file_amount_comes_once_with_the_parents():
+    people = {
+        1: who((1985, 5)),
+        2: who((2014, 12), 1),
+        3: who((2014, 12)),
+        4: who((2005, 12), 1),
+    }
+    book = book_of(people)
+    amounts = [
+        *(dependent(one, 100 * one, "child") for one in (2, 3)),
+        # An own amount and an adult child's come with the person.
+        dependent(4, 400, "adult_child"),
+        own_dollars(2, 50),
+    ]
+    start = opening(amounts=amounts)
+    apart = {
+        one: pay(book, None, start, last=(2024, 12), people=[one])
+        .amounts[["person_id", "due_dimes"]]
+        .values.tolist()
+        for one in people
+    }
+    assert apart == {
+        1: [[2, 2_000]],
+        2: [[2, 500]],
+        3: [[3, 3_000]],
+        4: [[4, 4_000]],
+    }
+    whole = pay(book, None, start, last=(2024, 12)).amounts
+    assert whole["due_dimes"].sum() == 9_500
+
+
+@pytest.mark.parametrize("worker", [1, None])
+def test_a_wifes_file_amount_ends_with_his_disability_benefit(worker):
+    book = book_of(
+        {1: who((1980, 6)), 2: who((1982, 6))},
+        [(1, 2, (2010, 1))],
+        [(1, (2022, 3), (2027, 4))],
+    )
+    disabled = {"kind": "disability", "eligible": 2021, "aime": 2_100}
+    start = opening(
+        [record(1, 1_600, (2022, 3), disabled=(2022, 3), **disabled)],
+        [dependent(2, 300, "carer", worker=worker)],
+    )
+    paid = pay(book, None, start, last=(2028, 1))
+    assert paid.spans(2) == [("2024-12", "2027-06", {"file": 300})]
+    rule = "file_amount_ends_with_the_worker"
+    assert paid.touched(rule) == {2: (2027, 7)}
+
+
 def test_a_closed_right_opens_with_the_workers_death():
     people = {
         1: who((1950, 3), plan="file", dies=(2026, 6)),
@@ -897,6 +946,15 @@ def test_a_disabled_wife_who_was_not_insured():
     book = book_of(people, [(1, 2, (1990, 1))])
     paid = pay(book, Full(book, full={1: 2_000}), last=(2027, 1))
     assert paid.spans(2) == [("2026-09", "2027-01", {1: 675})]
+
+
+def test_a_disabled_former_wife_who_was_not_insured():
+    people = {1: who((1962, 3), plan=804), 2: who((1963, 3), plan=780)}
+    links = [(1, 2, (1995, 1), (2010, 1), "divorce")]
+    book = book_of(people, links, [(2, (2025, 1), None)])
+    paid = pay(book, Full(book, full={1: 2_000}), last=(2026, 1))
+    # She's 62 from then on, and his claim would come in 2029.
+    assert first_refusal(paid) == {"divorced_worker_unpaid": ((2025, 3), {2})}
 
 
 @pytest.mark.parametrize("father", [None, 1])

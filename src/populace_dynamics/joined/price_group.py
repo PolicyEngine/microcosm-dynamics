@@ -1972,20 +1972,24 @@ class _Group:
                 )
                 yield offer(role, Fraction(715, 1000), credited)
 
-    def _uninsured_offers(self, person: Person, now: int) -> list[Place]:
-        """What another's record could give somebody under full retirement age
-        who is disabled and wasn't insured for an own benefit.
+    def _disabled_uninsured(self, person: Person, now: int) -> bool:
+        """Under full retirement age, disabled, and not insured for it.
 
         No claim plan counts during a disability. ``cover.py`` names these
-        people too, with an own amount of 0.
+        people like other disabled ones, with an own amount of 0.
         """
         void = self.void.get(person.id, ())
-        if now >= self.dates[person.id].full_age or not any(
+        return now < self.dates[person.id].full_age and any(
             p.award in void
             and p.award <= now
             and (p.end is None or now < p.end)
             for p in person.periods
-        ):
+        )
+
+    def _uninsured_offers(self, person: Person, now: int) -> list[Place]:
+        """What another's record could give somebody without an own benefit
+        during a disability."""
+        if not self._disabled_uninsured(person, now):
             return []
         offers = self._offers(person, now)
         return [place for place, amount in offers if amount != 0]
@@ -2049,7 +2053,11 @@ class _Group:
     def _unpaid_former(self, person: Person, now: int) -> list[int]:
         """402(b)(4)(A) and (c)(4)(A): former spouses who are 62, divorced
         for two years, and haven't claimed."""
-        paid = self._claimed(person, now) or self._kind(person.id)
+        paid = (
+            self._claimed(person, now)
+            or self._kind(person.id)
+            or self._disabled_uninsured(person, now)
+        )
         if (
             now < self.dates[person.id].at_62
             or not paid
