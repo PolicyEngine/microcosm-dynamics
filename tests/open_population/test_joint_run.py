@@ -9,7 +9,7 @@ that the run itself returns.
 from __future__ import annotations
 
 import math
-from dataclasses import replace
+from dataclasses import fields, replace
 from functools import partial
 from types import SimpleNamespace
 
@@ -740,6 +740,55 @@ def test_a_link_adds_families_and_the_whole_schedule_comes_back():
     for person in set(closing.index) & {2, 3}:
         assert closing.loc[person, "household_id"] == 9000 + FIRST
     pd.testing.assert_frame_equal(run.years, plain.years)
+
+
+def test_a_plan_that_carries_nothing_brings_the_same_arrivals():
+    bare = replace(_plan([100]), carried_columns=())
+    run = _run(_roster([875]), bare, _law([200]))
+    assert run.schedule.total_weight() == pytest.approx(125, rel=1e-9)
+    assert "parity" not in run.schedule.frames[FIRST]
+    carried, _ = _case([875], 100, 200)
+    pd.testing.assert_frame_equal(run.years, carried.years)
+
+
+def test_a_plan_says_whether_arrivals_have_families():
+    plan = _plan([100])
+    given = {f.name: getattr(plan, f.name) for f in fields(plan)}
+    assert given.pop("link") is None
+    with pytest.raises(TypeError, match="link"):
+        ArrivalPlan(**given)
+    run = _run(_roster([875]), plan, _law([200]))
+    assert run.schedule.provenance["families"] == "none"
+    assert "household_id" not in run.schedule.frames[FIRST]
+
+
+def _rewritten(value):
+    def link(schedule):
+        for frame in schedule.frames.values():
+            frame["parity"] = pd.array([value] * len(frame), dtype="Int64")
+        return schedule
+
+    return link
+
+
+def _dropped(schedule):
+    frames = {k: v.drop(columns="parity") for k, v in schedule.frames.items()}
+    return replace(schedule, frames=frames)
+
+
+def test_a_link_keeps_the_columns_that_the_plan_carries():
+    donors = _donors().assign(parity=[2, 2])
+    same = _plan([100], donors=donors, link=_rewritten(2))
+    run = _run(_roster([875]), same, _law([200]))
+    assert run.schedule.frames[FIRST]["parity"].tolist() == [2, 2]
+    for link in (_rewritten(pd.NA), _rewritten(3), _dropped):
+        with pytest.raises(EntrantColumnRefused) as caught:
+            _run(
+                _roster([875]),
+                _plan([100], donors=donors, link=link),
+                _law([200]),
+            )
+        assert caught.value.code == "ENTRANT_COLUMN_REFUSED"
 
 
 def _heavier(schedule):

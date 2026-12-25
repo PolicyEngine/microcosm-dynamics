@@ -131,10 +131,14 @@ class ArrivalPlan:
     ``controls`` hold resident inflow in thousands. ``death_chance(donors,
     year)`` gives each donor row the chance at ``entry_age`` that the run's
     own mortality step applies; nothing here can check that. Donor columns
-    named in ``carried_columns``, such as ``parity``, go onto arrivals.
+    named in ``carried_columns``, such as ``parity``, go onto arrivals. An
+    empty tuple carries nothing.
+
     ``link`` takes the schedule with these columns and returns one that also
     has households, spouses and parents. It may add columns and provenance,
-    but not change what the schedule wrote.
+    but not change a column that it got. ``None`` means arrivals without
+    households and relatives. The schedule's ``provenance["families"]`` then
+    is ``"none"``.
     """
 
     donors: pd.DataFrame
@@ -144,7 +148,7 @@ class ArrivalPlan:
     carried_columns: tuple[str, ...]
     control_provenance: Mapping[str, Any]
     donor_provenance: Mapping[str, Any]
-    link: Callable[[EntrantSchedule], EntrantSchedule] | None = None
+    link: Callable[[EntrantSchedule], EntrantSchedule] | None
 
     def __post_init__(self) -> None:
         for value, kind in (
@@ -202,7 +206,7 @@ def _linked(
     link: Callable[[EntrantSchedule], EntrantSchedule],
     schedule: EntrantSchedule,
 ) -> EntrantSchedule:
-    """Link a private copy and require everything written to stay."""
+    """Link a private copy and require every column to stay as it was."""
     linked = link(deepcopy(schedule))
     if type(linked) is not EntrantSchedule:
         raise TypeError("link must return an EntrantSchedule")
@@ -210,7 +214,7 @@ def _linked(
         linked.frames.keys() == schedule.frames.keys()
     )
     for year, frame in schedule.frames.items() if same else ():
-        written = [name for name in _OWNED_COLUMNS if name in frame]
+        written = list(frame)
         other = linked.frames[year]
         same = same and (
             set(written) <= set(other)
@@ -218,7 +222,7 @@ def _linked(
         )
     if not same:
         raise EntrantColumnRefused(
-            "link changed people, weights or totals that the schedule wrote"
+            "link changed a column, a person or a total of the schedule"
         )
     return linked
 
@@ -264,7 +268,8 @@ class _Arrivals:
             {
                 name: _carried(plan.donors, name)
                 for name in plan.carried_columns
-            }
+            },
+            index=range(len(plan.donors)),
         )
         rows = pd.Index(plan.donors["person_id"])
 
@@ -276,7 +281,9 @@ class _Arrivals:
                 ]
                 for name in carried:
                     cohort[name] = matched[name].array.copy()
-            if plan.link is not None:
+            if plan.link is None:
+                schedule.provenance["families"] = "none"
+            else:
                 schedule = _linked(plan.link, schedule)
             current.schedule = schedule
             return schedule
