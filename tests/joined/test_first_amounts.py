@@ -10,7 +10,7 @@ import math
 import random
 from datetime import date
 from fractions import Fraction
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -651,6 +651,16 @@ def test_the_year_2009(row):
     ]
 
 
+def test_the_year_of_15_of_somebody_born_on_the_first_of_january():
+    # The day before the birthday is in 1964, so 1979 is the year of 15.
+    born, absent = date(1965, 1, 1), dict.fromkeys(range(1965, 1979))
+    records, _, _ = one(born, AL_PAY, change=absent, answers={FULLY: True})
+    assert isinstance(records.new(1, "claim", JANUARY_2027), dict)
+    absent |= {1979: None}
+    records, _, _ = one(born, AL_PAY, change=absent, answers={FULLY: True})
+    assert records.new(1, "claim", JANUARY_2027) == "pay_unknown"
+
+
 def test_years_before_15_are_a_true_0():
     absent = dict.fromkeys(range(1965, 1980))
     records, _, _ = one(AL, AL_PAY, change=absent, answers={FULLY: True})
@@ -799,6 +809,41 @@ def test_years_that_nobody_counts():
     assert history.asked == []
     assert records.counts()["people"].sum() == 0
     assert records.refused().empty
+
+
+OPEN_2027 = CareerYear(2027, YearOrigin.PROJECTED, 0, 0, 90_000)
+
+
+@pytest.mark.parametrize(
+    "last",
+    [None, CareerYear(2027, YearOrigin.UNKNOWN), OPEN_2027],
+    ids=["absent", "UNKNOWN", "open"],
+)
+def test_a_january_after_a_year_that_nobody_knows(last):
+    change = {2027: last}
+    records, _, _ = one(EVE, EVE_PAY, change=change)
+    row = records.new(1, "claim", JANUARY_2027)
+    assert records.january(row, 2027) == "pay_unknown"
+    # Amounts that stay need no pay, and unknown pay isn't counted as pay.
+    first = month(2024, 1)
+    for stays in (file_row(), file_row(first_disability_month=first)):
+        assert records.january(stays, 2027) == stays
+        without, _, _ = one(EVE, "too_few_years")
+        assert without.january(stays, 2027) == stays
+        assert without.refused().empty
+    assert records.counts()["people"].sum() == 0
+
+
+def test_a_fitted_amount_from_before_1983():
+    records, _, _ = one(date(1920, 1, 2), {2027: 9_000}, fitted=[1])
+    row = file_row(eligibility_year=1982)
+    assert records.january(row, 2027) == "eligible_before_1983"
+
+
+def test_increases_that_nobody_can_change():
+    records, _, _ = one(EVE, EVE_PAY, increases=MappingProxyType(INCREASES))
+    row = records.new(1, "claim", JANUARY_2027)
+    assert amount(records.january(row, 2027)) == (4_100, 19_384)
 
 
 def test_a_dollar_counts_after_all_increases():
