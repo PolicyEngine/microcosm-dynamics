@@ -180,7 +180,7 @@ def _birthday_month(birth_date: object, months: object) -> int:
     birth_date, months = _birth(birth_date), plain_int(months, "age in months")
     if months < 0:
         raise JoinedRunError(
-            "NOT_A_WHOLE_NUMBER", "an age in months must be 0 or more"
+            "AGE_BELOW_ZERO", "an age in months must be 0 or more"
         )
     return month_index(birth_date.year, birth_date.month) + months
 
