@@ -7,9 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from populace_dynamics.engine import claiming
 from populace_dynamics.engine.loop import PeriodContext
-from populace_dynamics.engine.steps import ClaimingSchedule
 from populace_dynamics.ss import benefits, statutory_aime
 from populace_dynamics.starting_stock import assembly, claim_age, pia
 from populace_dynamics.track_b import arf, ret_ledger, ret_params
@@ -104,12 +102,13 @@ def _in_payment(people, params, first_claims):
 
 def _new_claims(stock, shares):
     """How many people of the stock the claiming step lets claim in 2027."""
-    pmf = {(sex, 2027): shares for sex in ("female", "male")}
-    after = claiming.apply_claiming(
-        stock.assign(age=stock["single_year_age"], year=2027),
+    step = feed.claiming_step(dict.fromkeys(("female", "male"), shares), 2027)
+    # Everybody in payment here who may be asked was born on a 15th. The
+    # month can't matter: they're all past 62 before the year begins.
+    after = step(
+        stock.assign(year=2027, birth_month=1, birth_day=15),
         PeriodContext(period_index=1, year=2027, draw_index=0, metadata={}),
         np.random.default_rng(0),
-        schedule=ClaimingSchedule(pmf),
     )
     return int((after["claimed"] & (after["claim_year"] == 2027)).sum())
 
