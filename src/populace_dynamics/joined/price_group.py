@@ -184,6 +184,10 @@ _MAY_1978 = month_index(1978, 5)
 _FIRST_ELIGIBILITY_YEAR = 1983
 
 _WIDOWS = (Role.WIDOW, Role.SURVIVING_DIVORCED_SPOUSE)
+_DISABLED_WIDOWS = (
+    Role.DISABLED_WIDOW,
+    Role.DISABLED_SURVIVING_DIVORCED_SPOUSE,
+)
 _MARRIED = (Role.SPOUSE, Role.SPOUSE_CHILD_IN_CARE)
 _SPOUSES = (*_MARRIED, Role.DIVORCED_SPOUSE)
 _OWN_ROLE = {
@@ -808,7 +812,12 @@ def _checked_record(
         raise JoinedRunError(
             "WRONG_RECORD", "a new record needs the columns of records"
         )
-    table = _table("records", [tuple(row[name] for name in names)])
+    try:
+        table = _table("records", [tuple(row[name] for name in names)])
+    except (TypeError, ValueError) as error:
+        raise JoinedRunError(
+            "WRONG_RECORD", "a new record has a cell of another type"
+        ) from error
     check_rows("records", table)
     [cells] = _cells(table, names)
     row = dict(zip(names, cells, strict=True))
@@ -1794,10 +1803,8 @@ class _Group:
     # What the rules here can't pay
 
     def _disability_began(self, person: Person) -> int | None:
-        """When the last disability began that gave a benefit."""
-        void = self.void.get(person.id, ())
-        starts = [p.start for p in person.periods if p.award not in void]
-        return starts[-1] if starts else None
+        """When the last disability began, insured for a benefit or not."""
+        return person.periods[-1].start if person.periods else None
 
     def _disabled_in_time(self, person: Person, worker: Person) -> bool:
         """402(e)(4) and (f)(4): within 84 months after the worker's death.
@@ -1905,6 +1912,25 @@ class _Group:
                     else Role.DISABLED_SURVIVING_DIVORCED_SPOUSE
                 )
                 yield offer(role, Fraction(715, 1000), credited)
+
+    def _uninsured_offers(self, person: Person, now: int) -> list[Place]:
+        """What a widow or widower from 50 to 59 could get, 402(e) and (f),
+        who is disabled and wasn't insured for an own benefit."""
+        void = self.void.get(person.id, ())
+        if not any(
+            p.award in void
+            and p.award <= now
+            and (p.end is None or now < p.end)
+            for p in person.periods
+        ):
+            return []
+        offers = list(self._offers(person, now))
+        amounts = [inf if a is None else a for _, a in offers]
+        return [
+            place
+            for (place, _), amount in zip(offers, amounts, strict=True)
+            if place.role in _DISABLED_WIDOWS and amount == max(amounts)
+        ]
 
     def _more_offers(self, person: Person, now: int) -> dict[int, Place]:
         """By worker, what is above a disabled person's own amount."""
@@ -2119,6 +2145,12 @@ class _Group:
                             *(DISABLED_ON_ANOTHER_RECORD, one),
                             *((worker,), place),
                         )
+            for place in self._uninsured_offers(person, now):
+                if self._is_new(place.worker, one, now):
+                    yield _Finding(
+                        *(DISABLED_ON_ANOTHER_RECORD, one),
+                        *((place.worker,), place),
+                    )
             for worker in self._unpaid_former(person, now):
                 if self._is_new(worker, one, now) and self._half_is_more(
                     person, worker, now
