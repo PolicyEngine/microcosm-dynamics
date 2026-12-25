@@ -1455,3 +1455,45 @@ def test_drawn_dollars_equal_the_record_totals():
     assert dollars == g.weighted_record_total(outcomes)
     assert dollars > 0
     assert {line.status for line in lines} <= {"paid", "nothing_paid"}
+
+
+@pytest.mark.parametrize(
+    "weight, people, dollars",
+    [
+        (F(np.int16(40)), 40, 72000),
+        (F(np.int32(5001231), np.int32(10000)), F("500.1231"), None),
+        (F(40), 40, 72000),
+    ],
+)
+def test_a_fraction_of_narrow_integers_counts_whole(weight, people, dollars):
+    """40 times 1,800 is more than 16 bits hold."""
+    lines = bt.december_totals(december([family(weight, retired("Al", 1800))]))
+    assert sum(line.people for line in lines) == people
+    paid = sum(line.own_dollars for line in lines)
+    assert paid == (people * 1800 if dollars is None else dollars)
+    assert all(type(line.people.numerator) is int for line in lines)
+
+
+@pytest.mark.parametrize("blank", ["", " ", "\t", "\n  "])
+def test_a_blank_source_is_none(blank):
+    table = published()
+    with pytest.raises(bt.InvalidInputError, match="blank"):
+        replace(table, source=blank)
+    known = {kind: blank for kind in table.two_benefits}
+    assert known
+    with pytest.raises(bt.InvalidInputError, match="blank"):
+        replace(table, two_benefits=known)
+
+
+def test_a_wrong_type_or_status_isnt_printed():
+    person = december([family(1, retired("Al Secret", 1800))])[0]
+    for wrong in (person, ["parent"], "Al Secret", None):
+        with pytest.raises(bt.InvalidInputError) as caught:
+            bt.RefusedPerson("Una", 1, wrong, "insured_status")
+        assert "Secret" not in str(caught.value)
+        with pytest.raises(bt.InvalidInputError) as caught:
+            replace(person, beneficiary_type=wrong)
+        assert "Secret" not in str(caught.value)
+        with pytest.raises(bt.InvalidInputError) as caught:
+            replace(person, status=wrong)
+        assert "Secret" not in str(caught.value)

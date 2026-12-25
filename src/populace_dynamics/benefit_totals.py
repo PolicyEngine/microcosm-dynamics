@@ -42,6 +42,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from fractions import Fraction
+from operator import index
 from types import MappingProxyType
 from typing import NamedTuple
 
@@ -223,12 +224,19 @@ def _number(value: object, label: str) -> Fraction:
         raise InvalidInputError(f"{label} must be finite") from error
     if number < 0:
         raise InvalidInputError(f"{label} must not be negative")
-    return number
+    # A fraction keeps NumPy's narrow integers, and their products overflow.
+    return Fraction(index(number.numerator), index(number.denominator))
 
 
 def _text(value: object, label: str) -> None:
-    if type(value) is not str or not value:
-        raise InvalidInputError(f"{label} must be a text that isn't empty")
+    if type(value) is not str or not value.strip():
+        raise InvalidInputError(f"{label} must be a text that isn't blank")
+
+
+def _is_one_of(value: object, known: Iterable[str]) -> bool:
+    """Whether ``value`` is a text from ``known``. Messages leave it out:
+    whoever hands over a person's row by mistake shouldn't see it printed."""
+    return type(value) is str and value in known
 
 
 def _year(value: object) -> None:
@@ -276,17 +284,18 @@ def _check_counted(line: PersonDecember | TotalLine, anybody: bool) -> None:
     ``anybody`` is false for a line whose people all have a weight of 0.
     """
     _year(line.year)
-    if line.status not in STATUSES:
-        raise InvalidInputError(f"unknown status {line.status!r}")
+    if not _is_one_of(line.status, STATUSES):
+        raise InvalidInputError("the status is unknown")
     refused = line.status == REFUSED
     types = {*BENEFIT_TYPES, NOT_KNOWN} if refused else {*BENEFIT_TYPES}
-    if line.beneficiary_type not in types:
+    if not _is_one_of(line.beneficiary_type, types):
         raise InvalidInputError(
-            f"{line.beneficiary_type!r} is no type for {line.status} people"
+            f"the beneficiary type is no type for {line.status} people"
         )
     worker = line.beneficiary_type in _WORKER_TYPES
     if line.second_type is not None and (
-        not worker or line.second_type not in types - {*_WORKER_TYPES}
+        not worker
+        or not _is_one_of(line.second_type, types - {*_WORKER_TYPES})
     ):
         raise InvalidInputError(
             "a second type stands in a worker's row and is no worker's type"
@@ -374,8 +383,8 @@ class RefusedPerson:
     def __post_init__(self):
         _text(self.person_id, "person_id")
         object.__setattr__(self, "weight", _number(self.weight, "weight"))
-        if self.beneficiary_type not in (*BENEFIT_TYPES, NOT_KNOWN):
-            raise InvalidInputError(f"unknown type {self.beneficiary_type!r}")
+        if not _is_one_of(self.beneficiary_type, (*BENEFIT_TYPES, NOT_KNOWN)):
+            raise InvalidInputError("the beneficiary type is unknown")
         _text(self.reason, "reason")
 
 
