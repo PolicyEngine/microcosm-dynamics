@@ -52,6 +52,56 @@ ROWS = {
     ),
     "places": (1, 2, "spouse", 0, None, None, None),
     "closed_rights": (1, 2, "child"),
+    "people": (
+        *(9, 2025, 3, 2, True, "female", 500.0, "maternal_birth", 5, None),
+        *(2025, "never_married", None, None, None, None, None),
+        *(None, None, None),
+    ),
+    "disability_periods": (7, 24_225, 24_230, None, "", "file"),
+    "homes": (5, 2025, 3),
+    "amounts": (
+        *("baseline", 24_311, None, 4, "unknown", "retired_worker"),
+        *(None, "file", "record_unknown"),
+    ),
+    "record_months": ("baseline", 1, 24_311, "retirement", 0, None),
+    "rules_used": ("baseline", "larger_amount_alone", 4, 24_311),
+    "payments": (
+        *("baseline", 24_311, None, 4, "unknown", "disabled_worker"),
+        *(None, "file", "record_unknown"),
+        *(2026, None, "not_built", None, 500.0, True),
+    ),
+    "person_money": ("baseline", 4, 2026, None, 0, None, 1_200, 1),
+    "pay_years": (
+        *(5, 2026, None, None, None, None, "unknown", "unknown", "unknown"),
+        *("outside_earnings_law", "outside_earnings_law", None),
+    ),
+}
+# For each table that came later a second good row. It agrees with the first
+# one in the key and nowhere else.
+SAME_KEY = {
+    "people": (
+        *(9, 1960, 4, 3, False, "male", 750.0, "immigrant", None, 6),
+        *(2024, "married", "separated", 2020, 24_301, 24_302, 24_303),
+        *("drawn", 756, False),
+    ),
+    "disability_periods": (7, 24_230, 24_230, 24_327, "recovery", "drawn"),
+    "homes": (5, 2025, 4),
+    "amounts": (
+        *("baseline", 24_311, None, 4, "unknown", "adult_child"),
+        *(4_000, "file", None),
+    ),
+    "record_months": ("baseline", 1, 24_311, "survivor", 2, "stepchild"),
+    "rules_used": ("baseline", "larger_amount_alone", 4, 24_312),
+    "payments": (
+        *("baseline", 24_311, None, 4, "unknown", "carer", 4_000, "file"),
+        *(None, 2027, 0, "asked", 40_000, 750.0, False),
+    ),
+    "person_money": ("baseline", 4, 2026, 9_600, None, 7_200, None, 0),
+    "pay_years": (
+        *(5, 2026, 40_000.0, 0.0, 40_000.0, 1.0),
+        *("projected", "filled", "reported"),
+        *(None, "all_pay_is_covered_wages", "earnings_test_unresolved"),
+    ),
 }
 
 
@@ -61,8 +111,9 @@ def rows(name, *cells):
 
 
 def test_the_groups_and_tables():
-    assert STAGE_1 == tuple(ROSTER)
-    assert sum(len(columns) for columns in ROSTER.values()) == 34
+    assert (*STAGE_1, "pay_memory") == tuple(ROSTER)
+    assert len(STAGE_1) == 6
+    assert sum(len(ROSTER[group]) for group in STAGE_1) == 34
     assert ROWS.keys() == TABLES.keys() == KEYS.keys()
     for name, words in WORDS.items():
         columns = (
@@ -89,6 +140,59 @@ def test_a_table_with_and_without_rows(name):
 def test_no_key_twice(name):
     twice = rows(name, ROWS[name], ROWS[name])
     refused("REPEATED_KEY", check_rows, name, twice)
+
+
+@pytest.mark.parametrize("name", SAME_KEY)
+def test_the_key_and_nothing_but_the_key(name):
+    one, other = ROWS[name], SAME_KEY[name]
+    check_rows(name, rows(name, other))
+    refused("REPEATED_KEY", check_rows, name, rows(name, one, other))
+    key = {
+        column
+        for column, a, b in zip(TABLES[name], one, other, strict=True)
+        if a == b
+    }
+    assert set(KEYS[name]) == key | {
+        column for column in ("worker_id",) if name in ("amounts", "payments")
+    }
+    for column in key:
+        table = rows(name, one, one)
+        cells = table[column].tolist()
+        words = WORDS.get(name, {}).get(column)
+        if words:
+            cells[1] = next(word for word in words if word != cells[0])
+        else:
+            cells[1] += "s" if isinstance(cells[1], str) else 1
+        table[column] = pd.Series(cells, dtype=table[column].dtype)
+        check_rows(name, table)
+
+
+@pytest.mark.parametrize("name", SAME_KEY)
+def test_every_column_of_a_later_table_is_asked_for(name):
+    good = rows(name, SAME_KEY[name])
+    for column, kind in TABLES[name].items():
+        for wrong in (
+            good.drop(columns=column),
+            good.assign(**{column: pd.Series([1], dtype="int32")}),
+        ):
+            message = refused("WRONG_COLUMNS", check_rows, name, wrong)
+            assert column in message
+        if kind == "text":
+            nobody = good.assign(**{column: pd.Series([None], dtype="object")})
+            assert column in refused("BAD_WORD", check_rows, name, nobody)
+
+
+def test_each_role_and_rule_has_its_word():
+    roles = (
+        *("retired_worker", "disabled_worker", "worker", "adult", "carer"),
+        *("child", "adult_child", "spouse", "spouse_child_in_care"),
+        *("divorced_spouse", "widow", "surviving_divorced_spouse"),
+        *("mother_father", "parent", "disabled_widow"),
+        "disabled_surviving_divorced_spouse",
+    )
+    for name in ("amounts", "payments"):
+        assert sorted(WORDS[name]["role"]) == sorted(roles)
+    assert len(WORDS["rules_used"]["rule"]) == 8
 
 
 def test_the_same_event_can_stand_there_twice():
@@ -123,8 +227,8 @@ def test_wrong_columns():
     ):
         assert named in refused("WRONG_COLUMNS", check_rows, "events", wrong)
     check_rows("events", good[good.columns[::-1]])
-    refused("UNKNOWN_TABLE", check_rows, "people", good)
-    refused("UNKNOWN_TABLE", empty_rows, "people")
+    refused("UNKNOWN_TABLE", check_rows, "nobody", good)
+    refused("UNKNOWN_TABLE", empty_rows, "nobody")
 
 
 # The village. Everybody was born on the 2nd.
@@ -145,7 +249,7 @@ VILLAGE = pd.DataFrame(
         *("claim_plan", "claim_age_months"),
     ],
 )
-COLUMNS = {c: k for group in ROSTER.values() for c, k in group.items()}
+COLUMNS = {c: k for group in STAGE_1 for c, k in ROSTER[group].items()}
 # The years of the plans' months.
 CLAIM_YEARS = {1: 2016, 2: 2010, 3: 2021, 4: 2025, 7: 2025}
 
@@ -261,6 +365,27 @@ def test_every_group_can_be_left_out_but_the_ones_that_others_need():
     refused("UNKNOWN_GROUP", check, core, groups=("core", "health"))
     refused("GROUP_MISSING", check, core, groups=("marriage",))
     refused("GROUP_MISSING", check, core, groups=("core", "claims"))
+
+
+def test_the_memory_of_pay_is_a_group_of_its_own():
+    groups = (*STAGE_1, "pay_memory")
+    # Number 5 is inside the earnings law; pay of 2022 may be unknown.
+    known = village()["person_id"] == 5
+    roster = village().assign(earnings_domain=known)
+    for name in ("gen_earn_w2", "u_w", "realized_earn_2014"):
+        roster[name] = known.map({True: 0.5, False: float("nan")})
+    for name in ("gen_earn_w4", "realized_earn_2012"):
+        roster[name] = float("nan")
+    check(roster, groups=groups)
+    refused("WRONG_COLUMNS", check, roster)
+    for name in ROSTER["pay_memory"]:
+        for wrong in (
+            roster.drop(columns=name),
+            roster.astype({name: "object"}),
+        ):
+            assert name in refused(
+                "WRONG_COLUMNS", check, wrong, groups=groups
+            )
 
 
 NONE = pd.NA
