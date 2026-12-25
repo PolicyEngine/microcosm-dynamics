@@ -1123,7 +1123,6 @@ class _Group:
         kids = {k for one in inside for k in lives.children.get(one, ())}
         self.scope = sorted(inside | kids)
         self.people = {one: lives.people[one] for one in self.scope}
-        self.kids = sorted(kids)
         for person in self.people.values():
             if person.departure is not None and person.departure <= terms.last:
                 raise JoinedRunError(

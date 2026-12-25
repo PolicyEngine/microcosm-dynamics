@@ -1286,7 +1286,7 @@ def drawn_groups(seed, homes=20):
         plan = "file" if old else draw.randint(744, 780)
         people[he] = who((born, draw.randint(1, 12)), plan=plan, dies=dies)
         young = draw.randint(1950, 1955) if old else draw.randint(1963, 1984)
-        plan = "never" if young < 1955 else draw.randint(780, 800)
+        plan = "never" if old else draw.randint(780, 800)
         people[she] = who((young, draw.randint(1, 12)), plan=plan)
         people[other] = who((1964, draw.randint(1, 12)), plan=750)
         end = (dies, "death") if dies else ()
