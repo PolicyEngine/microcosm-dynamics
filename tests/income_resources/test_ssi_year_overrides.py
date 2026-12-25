@@ -90,7 +90,12 @@ def test_an_empty_dictionary_after_the_last_published_year_is_refused(empty):
 def test_who_gives_nothing_at_all_gets_the_programs_own_amounts():
     given = invented_case()
     case = Case(
-        given.case_id, given.population, 2027, given.household, given.timing
+        given.case_id,
+        given.population,
+        2027,
+        given.household,
+        given.timing,
+        enabled_assumptions=given.enabled_assumptions,
     )
     assert case.parameter_overrides == {}
     # The choice stays with the case when it's changed, copied or stored.

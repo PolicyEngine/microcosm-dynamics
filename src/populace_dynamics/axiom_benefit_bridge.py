@@ -1384,8 +1384,8 @@ def cohort_demographics(
     ``age = year - birth_year``, so each birth year is that year minus age.
 
     That can be a year early. The recorded age is the one at the interview,
-    in the year after the frame's, so somebody interviewed before the
-    birthday was born a year later than this says. Requests take their birth
+    in the year after the frame's. The estimate is one year early when the
+    interview falls on or after the birthday. Requests take their birth
     years from ``birth_years`` instead (see :func:`prepare_cohort_person`).
     """
     if type(history) is not ClosedCohortEarningsHistory:
@@ -1407,8 +1407,9 @@ def cohort_demographics(
             row.sex,
             f"{frame_year} minus age {row.age} recorded for the "
             f"{frame_year} frame by the mortality step targeting "
-            f"{step.target_year}; it can be a year early, because the age is "
-            "the one at the interview in the following year",
+            f"{step.target_year}; the age is the one at the interview in the "
+            "following year, so this is one year early when the interview "
+            "falls on or after the birthday",
         )
         for row in step.rows
     }
@@ -1470,17 +1471,27 @@ def _supplied_birth_year(
 
 def _known_birth_year(
     person_id: str,
+    person_key: int,
     demographic: PersonDemographics,
     birth_years: Mapping[int, int],
 ) -> int:
-    """Take the caller's birth year if the recorded age allows it."""
-    born = _supplied_birth_year(birth_years, demographic.dynamics_person_key)
+    """Take this person's own birth year if their recorded age allows it."""
+    born = _supplied_birth_year(birth_years, person_key)
     if born is None:
         raise BenefitBridgeRefusal(
             person_id,
             [
                 "BIRTH_YEAR_UNKNOWN: no birth year was supplied, and the "
                 "recorded age leaves two"
+            ],
+        )
+    if demographic.dynamics_person_key != person_key:
+        raise BenefitBridgeRefusal(
+            person_id,
+            [
+                "RECORD_OF_ANOTHER_PERSON: the demographic record under key "
+                f"{person_key} belongs to person "
+                f"{demographic.dynamics_person_key}"
             ],
         )
     earlier = demographic.birth_year
@@ -1512,7 +1523,9 @@ def prepare_cohort_person(
 
     ``birth_years`` holds known birth years by person key. The recorded age
     leaves two, the frame's year minus the age and the year after it, so a
-    person without a known one is refused, and so is any third year.
+    person without a known one is refused, and so is any third year. A
+    demographic record that names another person than its key is refused
+    (``RECORD_OF_ANOTHER_PERSON``): its age and sex aren't this person's.
     """
     if type(history) is not ClosedCohortEarningsHistory:
         raise TypeError("ClosedCohortEarningsHistory required")
@@ -1535,7 +1548,7 @@ def prepare_cohort_person(
                 "year"
             ],
         )
-    birth_year = _known_birth_year(person_id, demographic, birth_years)
+    birth_year = _known_birth_year(person_id, key, demographic, birth_years)
     reasons: list[str] = []
     gaps: dict[str, tuple[int, ...]] = {}
     if declaration is None:

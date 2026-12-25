@@ -33,6 +33,7 @@ from .records import (
     Household,
     MaritalUnit,
     Person,
+    ProgramAmounts,
     Refusal,
     RetirementAccount,
     SSIResult,
@@ -85,7 +86,9 @@ def _check_amounts_year(overrides: Mapping[str, Any], year: int) -> None:
     """Refuse amounts of another year, or of a later year without their own.
 
     A plain mapping stays allowed through the last published year, where the
-    pinned engine has the law's own amounts to compare with.
+    pinned engine has the law's own amounts to compare with. After it, an
+    empty one is refused too: it can't say whether amounts are missing. A
+    case that leaves its overrides out asks for the program's own amounts.
     """
     if isinstance(overrides, YearOverrides):
         if overrides.year != year:
@@ -94,11 +97,13 @@ def _check_amounts_year(overrides: Mapping[str, Any], year: int) -> None:
                 f"Amounts for {overrides.year} given to a case of {year}",
                 "parameter_overrides",
             )
-    elif overrides and year > last_published_year():
+    elif (
+        type(overrides) is not ProgramAmounts and year > last_published_year()
+    ):
         _refuse(
             "AMOUNTS_WITHOUT_YEAR",
             f"No amounts are published for {year}; build them with "
-            "year_overrides so that they keep their year",
+            "year_overrides so that they keep their year, or leave them out",
             "parameter_overrides",
         )
 
