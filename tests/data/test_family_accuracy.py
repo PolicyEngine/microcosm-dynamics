@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
-from itertools import combinations, permutations
+import subprocess
+from itertools import combinations
 from pathlib import Path
 
 import pandas as pd
@@ -18,6 +20,8 @@ WAVES = family.FAMILY_WAVES
 ROLES = ("head", "spouse")
 KEPT_COLUMNS = ["person_id", "period", "earnings", "role", "age", "weight"]
 NOT_CALCULATED = 9_999_999
+# Which answer a total takes when its fields give several.
+ORDER = ("yes", "undefined", "not_calculated", "no")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REAL_FAMILY = Path("~/PolicyEngine/psid-data").expanduser() / "family"
@@ -27,10 +31,17 @@ REAL_FAMILY = Path("~/PolicyEngine/psid-data").expanduser() / "family"
 # file listed by the failing test has good reason to use the old column, add
 # its line here.
 #
-# The search finds these names where they are written out as whole words, also
-# behind an escape of one letter, such as \b in a string. It doesn't see a
-# name behind a longer escape or with something added, such as the ending that
-# a pandas merge gives a repeated column. It doesn't see a column taken by its
+# The search opens every file under src and scripts, and files that end in .py
+# anywhere else. In a Git checkout it takes the files that Git lists, so a new
+# file counts once it's added. One that is listed but not on disk, as in a
+# sparse checkout, is skipped here and read by the run on GitHub. In a copy
+# without Git the search walks the folders, also hidden ones, and skips caches,
+# environments and other checkouts.
+#
+# It finds these names where they are written out as whole words, also behind
+# an escape of one letter, such as \b in a string. It doesn't see a name
+# behind a longer escape or with something added, such as the ending that a
+# pandas merge gives a repeated column. It doesn't see a column taken by its
 # place or a part of its name, a name put together from pieces, or an old
 # panel that is handed on whole either, and it doesn't look at further uses in
 # a file on this list.
@@ -38,6 +49,13 @@ OLD_NAMES = re.compile(
     rb"(?:\b|(?<=\\[A-Za-z]))"
     rb"(earnings_acc|head_acc|spouse_acc|_ACC_COMPONENTS|WAVES_WITHOUT_ACC)\b"
 )
+NOT_SEARCHED = {
+    ".cache",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "__pycache__",
+}
 MAY_USE_OLD_NAMES = {
     "docs/design/track_b_b0_2_evidence/invented_panel.py",
     "scripts/build_imputation_sensitivity.py",
@@ -186,16 +204,42 @@ def _write_people(root, waves, families, changes=None):
     _write(root / "ind2023er", "IND2023ER", columns)
 
 
+def _same_rows_as_old(new, root, waves=None):
+    """Check all but the new columns against the old panel, and return it."""
+    old = family.family_earnings_panel(waves=waves, data_dir=root)
+    pd.testing.assert_frame_equal(
+        new[KEPT_COLUMNS], old.drop(columns="earnings_acc"), check_exact=True
+    )
+    return old
+
+
 def _panel(root, wave, cases, amounts=None):
     """The new panel for one wave, by (family, person), both from 0."""
     _write_family(root, wave, cases, amounts)
     _write_people(root, (wave,), len(cases))
     panel = family_accuracy.family_accuracy_panel(waves=(wave,), data_dir=root)
+    _same_rows_as_old(panel, root, (wave,))
     keys = [
         (int(i) // 1000 - 1, role)
         for i, role in zip(panel.person_id, panel.role, strict=True)
     ]
     return panel.set_index(pd.MultiIndex.from_tuples(keys))
+
+
+def _error(root, *waves):
+    """The message for damaged files. No other error may come with it."""
+    with pytest.raises(ValueError) as error:
+        family_accuracy.family_accuracy_panel(waves=waves, data_dir=root)
+    assert error.value.__cause__ is error.value.__context__ is None
+    return str(error.value)
+
+
+def _overwrite(file, line, place, content):
+    """Put these bytes at a place of a line of a data file."""
+    lines = file.read_bytes().split(b"\n")
+    old = lines[line]
+    lines[line] = old[:place] + content + old[place + len(content) :]
+    file.write_bytes(b"\n".join(lines))
 
 
 def _single_code_cases(wave):
@@ -210,15 +254,14 @@ def _single_code_cases(wave):
 
 
 def _expected(wave, role, case):
-    """The answer and codes for a family with at most one nonzero code."""
-    answer = "no"
+    """The answer and codes for a family with these nonzero codes."""
+    answers = []
     codes = dict.fromkeys((f"code_{p}" for p in family_accuracy.PARTS), None)
     for part, (variable, _) in FIELDS[wave][role].items():
         code = case.get(variable, 0)
         codes[f"code_{part}"] = code
-        if code:
-            answer = family_accuracy.code_answers(wave, role, part)[code]
-    return {"any_assigned": answer} | codes
+        answers.append(family_accuracy.code_answers(wave, role, part)[code])
+    return {"any_assigned": min(answers, key=ORDER.index)} | codes
 
 
 def _found(row):
@@ -486,12 +529,9 @@ def test_one_code_alone_decides_the_answer(every_code_dir):
 
 
 def test_rows_and_amounts_are_those_of_the_old_panel(every_code_dir):
-    old = family.family_earnings_panel(data_dir=every_code_dir)
     new = family_accuracy.family_accuracy_panel(data_dir=every_code_dir)
     assert len(new) > 5_000
-    pd.testing.assert_frame_equal(
-        new[KEPT_COLUMNS], old.drop(columns="earnings_acc"), check_exact=True
-    )
+    _same_rows_as_old(new, every_code_dir)
     codes = [f"code_{part}" for part in family_accuracy.PARTS]
     assert list(new.columns) == [*KEPT_COLUMNS, "any_assigned", *codes]
     assert new.any_assigned.isin(family_accuracy.ANSWERS).all()
@@ -501,7 +541,7 @@ def test_rows_and_amounts_are_those_of_the_old_panel(every_code_dir):
 def test_dropped_rows_and_wave_order_match_the_old_panel(tmp_path):
     """People that the old panel leaves out stay out, in any wave order."""
     waves = (2001, 1977, 1994)
-    amounts = {0: (NOT_CALCULATED, 7), 3: (0, NOT_CALCULATED)}
+    amounts = {0: (NOT_CALCULATED, 7), 3: (0, NOT_CALCULATED), 4: (7, "")}
     for wave in waves:
         _write_family(tmp_path, wave, [{}] * 6, amounts)
     changes = {
@@ -513,16 +553,11 @@ def test_dropped_rows_and_wave_order_match_the_old_panel(tmp_path):
     }
     _write_people(tmp_path, waves, 6, changes)
     for use in (waves, waves[::-1], waves[:1], (1994, 1994)):
-        old = family.family_earnings_panel(waves=use, data_dir=tmp_path)
         new = family_accuracy.family_accuracy_panel(
             waves=use, data_dir=tmp_path
         )
+        old = _same_rows_as_old(new, tmp_path, use)
         assert 0 < len(old) < 12 * len(use)
-        pd.testing.assert_frame_equal(
-            new[KEPT_COLUMNS],
-            old.drop(columns="earnings_acc"),
-            check_exact=True,
-        )
         assert (new.any_assigned == "no").all()
 
 
@@ -573,38 +608,25 @@ def test_codes_follow_a_person_who_changes_families(tmp_path):
     assert heads.earnings.loc[1001].tolist() == [20_001, 20_002]
 
 
-@pytest.mark.parametrize("wave", [w for w in WAVES if len(_labels(w)) > 2])
+@pytest.mark.parametrize("wave", WAVES)
 def test_a_second_code_changes_nothing_else(tmp_path, wave):
-    """A family has a code in one field and gets one in another.
+    """A family has a code in two fields, for every pair of nonzero codes.
 
-    Every pair of listed codes, each of them once as the first and once as
-    the second. The first code must stay, and only the second code's own
-    column and the answer can change.
+    Both codes must stay, the answer must follow from them, and everything
+    else must be as in the old panel.
     """
-    order = ("yes", "undefined", "not_calculated", "no")
     single = _single_code_cases(wave)[1:]
-    pairs = [a | b for a, b in combinations(single, 2) if a.keys() != b.keys()]
-    cases = single + pairs
-    rows = {
-        (*sorted(cases[place].items()), role): _found(row)
-        for (place, role), row in _panel(tmp_path, wave, cases).iterrows()
-    }
+    cases = [a | b for a, b in combinations(single, 2) if a.keys() != b.keys()]
+    if wave == 1968:  # The panel has no people for that wave.
+        _write_family(tmp_path, wave, cases)
+        rows = family_accuracy._family_accuracy(wave, tmp_path)
+        rows = rows.set_index([rows.interview - 1, "role"])
+    else:
+        rows = _panel(tmp_path, wave, cases)
     assert len(rows) == 2 * len(cases)
-    for first, second in permutations(single, 2):
-        if first.keys() == second.keys():
-            continue
-        for role in ROLES:
-            expected = dict(rows[(*first.items(), role)])
-            for part, (variable, _) in FIELDS[wave][role].items():
-                if variable not in second:
-                    continue
-                code = second[variable]
-                listed = family_accuracy.code_answers(wave, role, part)
-                answers = (expected["any_assigned"], listed[code])
-                expected["any_assigned"] = min(answers, key=order.index)
-                expected[f"code_{part}"] = code
-            both = sorted((first | second).items())
-            assert rows[(*both, role)] == expected, (role, first, second)
+    for (place, role), row in rows.iterrows():
+        expected = _expected(wave, role, cases[place])
+        assert _found(row) == expected, (role, cases[place])
 
 
 def test_joint_fields_of_1993_count_for_both_people(tmp_path):
@@ -680,10 +702,8 @@ def test_a_code_the_codebook_does_not_list_fails(
     for use in waves:
         _write_family(tmp_path, use, [{}, {variable: code}])
     _write_people(tmp_path, waves, 2)
-    with pytest.raises(ValueError) as error:
-        family_accuracy.family_accuracy_panel(waves=waves, data_dir=tmp_path)
-    assert str(error.value) == (
-        f"Family wave {wave}: variable {variable} holds {code}, but the "
+    assert _error(tmp_path, *waves) == (
+        f"Family wave {wave}: variable {variable} holds '{code}', but the "
         f"codebook lists only {listed}."
     )
 
@@ -693,11 +713,11 @@ def test_bad_codes_fail_in_families_without_people(tmp_path):
     cases = [{}, {"ER6975": "X"}, {"ER6975": 7}]
     _write_family(tmp_path, 1995, cases)
     _write_people(tmp_path, (1995,), 1)
-    with pytest.raises(ValueError, match="variable ER6975 holds 7, X, but"):
-        family_accuracy.family_accuracy_panel(waves=(1995,), data_dir=tmp_path)
+    message = _error(tmp_path, 1995)
+    assert "variable ER6975 holds '7', 'X', but" in message
 
 
-@pytest.mark.parametrize("content", ["X", " ", None])
+@pytest.mark.parametrize("content", ["X", "\a", " ", None])
 @pytest.mark.parametrize(
     ("wave", "variable", "listed"),
     [(1976, "V4380", "0, 1, 2"), (2023, "ER85521", "0, 1, 2, 3, 4, 5")],
@@ -705,7 +725,7 @@ def test_bad_codes_fail_in_families_without_people(tmp_path):
 def test_an_unreadable_code_fails_before_the_old_reader(
     tmp_path, wave, variable, listed, content
 ):
-    """A letter, a blank, and a record that ends before the field.
+    """A letter, a control character, a blank, and a record that ends early.
 
     The old reader turns the first field into a number too. It doesn't read
     the second one.
@@ -719,12 +739,10 @@ def test_an_unreadable_code_fails_before_the_old_reader(
         data = tmp_path / "family" / str(wave) / f"FAM{wave}.txt"
         first, second = data.read_text().splitlines()
         data.write_text(f"{first[:-1]}\n{second}\n")
-    with pytest.raises(ValueError) as error:
-        family_accuracy.family_accuracy_panel(waves=(wave,), data_dir=tmp_path)
-    assert str(error.value) == (
-        f"Family wave {wave}: variable {variable} holds "
-        f"{'X' if content == 'X' else 'a blank'}, but the codebook lists "
-        f"only {listed}."
+    shown = {"X": "'X'", "\a": r"'\x07'"}.get(content, "a blank")
+    assert _error(tmp_path, wave) == (
+        f"Family wave {wave}: variable {variable} holds {shown}, but the "
+        f"codebook lists only {listed}."
     )
 
 
@@ -732,23 +750,20 @@ def test_a_family_with_only_blank_codes_fails(tmp_path):
     blank = dict.fromkeys(_labels(1969), " ")
     _write_family(tmp_path, 1969, [{}, blank, {}])
     _write_people(tmp_path, (1969,), 3)
-    with pytest.raises(ValueError, match="1969: variable V515 holds a blank"):
-        family_accuracy.family_accuracy_panel(waves=(1969,), data_dir=tmp_path)
+    assert "1969: variable V515 holds a blank" in _error(tmp_path, 1969)
 
 
 def test_waves_that_give_no_panel_fail(tmp_path):
     _write_family(tmp_path, 1968, [{}])
     _write_people(tmp_path, (1968, 1969), 1)
-    # The people of 1968 can't be matched, and there was no wave in 1998.
-    for wave, message in ((1968, "max_period=1968"), (1998, "Wave 1998 is")):
-        for reader in (
-            family.family_earnings_panel,
-            family_accuracy.family_accuracy_panel,
-        ):
-            with pytest.raises(ValueError, match=message):
-                reader(waves=(wave,), data_dir=tmp_path)
-    with pytest.raises(ValueError, match="1998 is not in the table"):
-        family_accuracy.family_accuracy_panel(waves=(1998,), data_dir=tmp_path)
+    for waves, message in (
+        ((), "Ask for a wave from 1969 on"),
+        ((1968,), "Ask for a wave from 1969 on"),
+        ((1998,), "Wave 1998 is not in the table"),
+    ):
+        with pytest.raises(ValueError):
+            family.family_earnings_panel(waves=waves, data_dir=tmp_path)
+        assert message in _error(tmp_path, *waves)
 
 
 def test_a_person_repeated_in_another_wave_does_no_harm(tmp_path):
@@ -780,6 +795,19 @@ def test_a_changed_label_fails_for_every_field(tmp_path):
                 family_accuracy._family_accuracy(wave, tmp_path)
 
 
+def test_a_changed_label_of_a_number_or_an_amount_fails(tmp_path):
+    """Before a record is read, and also if only the year is another."""
+    for wave in WAVES:
+        _write_family(tmp_path, wave, [{}])
+        setup = tmp_path / "family" / str(wave) / f"FAM{wave}.sps"
+        text = setup.read_text()
+        for label in re.findall('"(.+)"', text)[:3]:
+            _, rest = label.split(" ", 1)
+            setup.write_text(text.replace(f'"{label}"', f'"1950 {rest}"'))
+            with pytest.raises(ValueError, match=f"^Wave {wave}: (var|pat)"):
+                family_accuracy._family_accuracy(wave, tmp_path)
+
+
 def test_a_changed_label_fails_in_the_panel(tmp_path):
     """Here in a field that the old table doesn't have."""
     _write_family(tmp_path, 2001, [{}])
@@ -791,26 +819,181 @@ def test_a_changed_label_fails_in_the_panel(tmp_path):
         family_accuracy.family_accuracy_panel(waves=(2001,), data_dir=tmp_path)
 
 
+@pytest.mark.parametrize("person", ["HEAD", "WIFE"])
+def test_an_amount_of_another_year_fails(tmp_path, person):
+    _write_family(tmp_path, 1994, [{}])
+    _write_people(tmp_path, (1994,), 1)
+    setup = tmp_path / "family" / "1994" / "FAM1994.sps"
+    label = f'"LABOR INCOME OF {person}-1993"'
+    assert label in setup.read_text()
+    changed = label.replace("1993", "1992")
+    setup.write_text(setup.read_text().replace(label, changed))
+    message = f"'{changed[1:-1]}' carries reference year 1992"
+    assert message in _error(tmp_path, 1994)
+
+
+NOT_TEXT = "the data file isn't all ASCII."
+NOT_A_FAMILY = "a family number is blank or not a whole number."
+NOT_WHOLE = "holds an amount that isn't a whole number."
+NO_NUMBERS = (
+    "Individual file, waves through 1994: it holds no record, or something "
+    "that isn't a number."
+)
+
+
 @pytest.mark.parametrize(
-    ("number", "problem"),
+    ("wave", "place", "content", "problem"),
     [
-        ("   1", "repeats"),
-        ("    ", "is blank or not a number"),
-        ("  7X", "is blank or not a number"),
+        (1976, 20, b"\xff", NOT_TEXT),
+        (2023, 20, b"\x80", NOT_TEXT),
+        (1994, 0, b" 002", "a family number repeats."),
+        (1994, 0, b"    ", NOT_A_FAMILY),
+        (1994, 0, b"  7X", NOT_A_FAMILY),
+        (1994, 0, b" 2.5", NOT_A_FAMILY),
+        (1994, 0, b" inf", NOT_A_FAMILY),
+        (1994, 0, b"  -2", NOT_A_FAMILY),
+        (1969, 4, b"      NA", f"variable V514 {NOT_WHOLE}"),
+        (1976, 4, b"     7X3", f"variable V5031 {NOT_WHOLE}"),
+        (1976, 12, b"     7X3", f"variable V4379 {NOT_WHOLE}"),
+        (1994, 4, b"     nan", f"variable AMOUNT1 {NOT_WHOLE}"),
+        (1994, 12, b"    NULL", f"variable AMOUNT2 {NOT_WHOLE}"),
+        (1994, 12, b"       -", f"variable AMOUNT2 {NOT_WHOLE}"),
+        (2023, 4, b"     inf", f"variable AMOUNT1 {NOT_WHOLE}"),
+        (2023, 12, b"     7.5", f"variable AMOUNT2 {NOT_WHOLE}"),
     ],
 )
-def test_a_bad_family_number_fails(tmp_path, number, problem):
-    """The message is given in full, so it doesn't show the number."""
-    _write_family(tmp_path, 1994, [{}, {}])
-    _write_people(tmp_path, (1994,), 2)
-    data = tmp_path / "family" / "1994" / "FAM1994.txt"
-    second, first = data.read_text().splitlines()
-    data.write_text(f"{number}{second[4:]}\n{first}\n")
-    with pytest.raises(ValueError) as error:
-        family_accuracy.family_accuracy_panel(waves=(1994,), data_dir=tmp_path)
-    assert str(error.value) == (
-        f"Family wave 1994: a family number {problem}."
+def test_a_damaged_family_file_fails(tmp_path, wave, place, content, problem):
+    """In the first record and in the last one.
+
+    The message is given in full, so it shows no number and no amount.
+    """
+    _write_people(tmp_path, (wave,), 3)
+    data = tmp_path / "family" / str(wave) / f"FAM{wave}.txt"
+    for line in (0, 2):
+        _write_family(tmp_path, wave, [{}, {}, {}])
+        _overwrite(data, line, place, content)
+        assert _error(tmp_path, wave) == f"Family wave {wave}: {problem}"
+
+
+@pytest.mark.parametrize("content", ["", "\n", "    \n"])
+def test_a_file_without_records_fails(tmp_path, content):
+    for wave in (1976, 1994):
+        _write_family(tmp_path, wave, [{}])
+    _write_people(tmp_path, (1976, 1994), 1)
+    (tmp_path / "ind2023er" / "IND2023ER.txt").write_text(content)
+    assert _error(tmp_path, 1976, 1994) == NO_NUMBERS
+    (tmp_path / "family" / "1994" / "FAM1994.txt").write_text(content)
+    message = "Family wave 1994: the data file holds no record."
+    assert _error(tmp_path, 1976, 1994) == message
+
+
+@pytest.mark.parametrize("wave", [1969, 1976, 2023])
+def test_an_amount_without_a_family_number_fails(tmp_path, wave):
+    """An empty line does no harm, but a record can't get lost."""
+    _write_family(tmp_path, wave, [{}])
+    _write_people(tmp_path, (wave,), 1)
+    data = tmp_path / "family" / str(wave) / f"FAM{wave}.txt"
+    size = len(data.read_text())
+    with data.open("a") as file:
+        file.write(" " * (size - 1) + "\n")
+    panel = family_accuracy.family_accuracy_panel(
+        waves=(wave,), data_dir=tmp_path
     )
+    assert panel.earnings.tolist() == [20_000, 10_000]
+    _overwrite(data, 1, 9, b"321")
+    message = f"Family wave {wave}: {NOT_A_FAMILY}"
+    assert _error(tmp_path, wave) == message
+
+
+@pytest.mark.parametrize(
+    ("place", "content"),
+    [
+        (0, b" 7X3"),  # The number of 1968, the person, then for 1976 the
+        (0, b"    "),  # age, sequence, relationship, weight and family.
+        (4, b"7X3"),
+        (7, b" 7X3"),
+        (7, b"\xff"),
+        (11, b" 7X3"),
+        (15, b" 7X3"),
+        (19, b" 7X3"),
+        (23, b" 7X3"),
+        (43, b" 7X3"),  # The family of 1994.
+    ],
+)
+def test_a_damaged_individual_file_fails(tmp_path, place, content):
+    """In the first person's record and in the last one's.
+
+    Damage in 1976 counts even if only 1994 is asked for. The message is
+    given in full, so it names no person.
+    """
+    waves = (1976, 1994)
+    for wave in waves:
+        _write_family(tmp_path, wave, [{}, {}])
+    data = tmp_path / "ind2023er" / "IND2023ER.txt"
+    for line in (0, 3):
+        _write_people(tmp_path, waves, 2)
+        _overwrite(data, line, place, content)
+        assert _error(tmp_path, *waves) == NO_NUMBERS
+        assert _error(tmp_path, 1994) == NO_NUMBERS
+
+
+@pytest.mark.parametrize("content", [b" 1.5", b" inf", b"    ", b"  NA"])
+def test_a_person_without_a_whole_family_number_fails(tmp_path, content):
+    waves = (1976, 1994)
+    for wave in waves:
+        _write_family(tmp_path, wave, [{}, {}])
+    data = tmp_path / "ind2023er" / "IND2023ER.txt"
+    for line in (0, 3):
+        for wave, place in zip(waves, (23, 43), strict=True):
+            _write_people(tmp_path, waves, 2)
+            _overwrite(data, line, place, content)
+            message = f"Individual file, wave {wave}: {NOT_A_FAMILY}"
+            assert _error(tmp_path, *waves) == message
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "AGE OF INDIVIDUAL 76",
+        "SEQUENCE NUMBER 76",
+        "RELATIONSHIP TO HEAD 76",
+        "INDIVIDUAL WEIGHT 76",
+        "1976 INTERVIEW NUMBER",
+    ],
+)
+def test_a_lost_label_does_not_drop_a_wave(tmp_path, label):
+    """The old panel leaves that wave out without an error."""
+    waves = (1976, 1994)
+    for wave in waves:
+        _write_family(tmp_path, wave, [{}])
+    _write_people(tmp_path, waves, 1)
+    setup = tmp_path / "ind2023er" / "IND2023ER.sps"
+    text = setup.read_text()
+    setup.write_text(text.replace(f'"{label}"', '"OTHER"'))
+    old = family.family_earnings_panel(waves=waves, data_dir=tmp_path)
+    assert set(old.period) == {1993}
+    message = "wave 1976: nobody is found. Has a label changed?"
+    assert _error(tmp_path, *waves) == f"Individual file, {message}"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("VARIABLE LABELS", "LABELS", "No VARIABLE LABELS block"),
+        ("DATA LIST", "LIST", "No DATA LIST block"),
+        ("NUMBER 76", "NUMBER 94", "ambiguous within wave.*SEQ1976 and SEQ1"),
+    ],
+)
+def test_a_wrong_setup_of_the_individual_file_is_named(
+    tmp_path, old, new, message
+):
+    """The old reader's own words come through."""
+    for wave in (1976, 1994):
+        _write_family(tmp_path, wave, [{}])
+    _write_people(tmp_path, (1976, 1994), 1)
+    setup = tmp_path / "ind2023er" / "IND2023ER.sps"
+    setup.write_text(setup.read_text().replace(old, new))
+    assert re.search(message, _error(tmp_path, 1976, 1994))
 
 
 def test_a_person_repeated_in_a_wave_asked_for_fails(tmp_path):
@@ -824,11 +1007,8 @@ def test_a_person_repeated_in_a_wave_asked_for_fails(tmp_path):
     lines = data.read_text().splitlines()
     lines[2] = lines[0][:7] + lines[2][7:]
     data.write_text("\n".join(lines) + "\n")
-    with pytest.raises(ValueError) as error:
-        family_accuracy.family_accuracy_panel(waves=waves, data_dir=tmp_path)
-    assert str(error.value) == (
-        "Individual file, wave 1994: a person repeats."
-    )
+    message = "Individual file, wave 1994: a person repeats."
+    assert _error(tmp_path, *waves) == message
 
 
 def test_table_is_the_one_checked_against_the_setup_files():
@@ -865,26 +1045,40 @@ def test_real_setup_files_carry_the_labels():
 # Who names the old column
 
 
+def _files(root):
+    """The files that Git lists, or those in the folders if there's no Git."""
+    if (root / ".git").exists():
+        command = ["git", "-C", str(root), "ls-files", "-z"]
+        listed = subprocess.run(command, check=True, capture_output=True)
+        names = os.fsdecode(listed.stdout).split("\0")[:-1]
+        yield from map(root.joinpath, names)
+        return
+    for folder, inside, files in os.walk(root):
+        top = Path(folder)
+        if top != root and {".git", "pyvenv.cfg"} & {*inside, *files}:
+            inside.clear()  # Another checkout, or an environment.
+            continue
+        inside[:] = [name for name in inside if name not in NOT_SEARCHED]
+        yield from map(top.joinpath, files)
+
+
 def _files_with_old_names(root):
-    """Python files anywhere, and any file under src and scripts."""
+    """The files that name the old column, of those that the search opens."""
     found = set()
-    for top in root.glob("[!.]*"):
-        every = top.name in {"src", "scripts"}
-        for path in (top, *top.rglob("*" if every else "*.py")):
-            name = path.relative_to(root)
-            if (
-                path.is_file()
-                and (every or path.suffix == ".py")
-                and "__pycache__" not in name.parts
-                and OLD_NAMES.search(path.read_bytes())
-            ):
-                found.add(name.as_posix())
+    for path in _files(root):
+        name = path.relative_to(root)
+        if (
+            (path.suffix == ".py" or name.parts[0] in {"src", "scripts"})
+            and path.is_file()  # A sparse checkout lacks some files.
+            and OLD_NAMES.search(path.read_bytes())
+        ):
+            found.add(name.as_posix())
     return found
 
 
-def test_no_other_file_names_the_old_accuracy_column():
-    found = _files_with_old_names(REPO_ROOT)
-    assert "src/populace_dynamics/data/family.py" in found
+def _refuse_new_uses(root):
+    """Fail if a file outside the list names the old column."""
+    found = _files_with_old_names(root)
     new = sorted(found - MAY_USE_OLD_NAMES)
     if new:
         pytest.fail(
@@ -893,16 +1087,47 @@ def test_no_other_file_names_the_old_accuracy_column():
             + "\n".join(new),
             pytrace=False,
         )
+    return found
+
+
+def test_no_other_file_names_the_old_accuracy_column():
+    found = _refuse_new_uses(REPO_ROOT)
+    assert "src/populace_dynamics/data/family.py" in found
+
+
+def test_a_new_use_of_the_old_names_is_refused(tmp_path):
+    listed = "src/populace_dynamics/data/family.py"
+    (tmp_path / listed).parent.mkdir(parents=True)
+    (tmp_path / listed).write_text("x = panel.head_acc")
+    assert _refuse_new_uses(tmp_path) == {listed}
+    (tmp_path / "new.py").write_text("x = panel.head_acc")
+    with pytest.raises(pytest.fail.Exception, match=r"panel:\nnew\.py$"):
+        _refuse_new_uses(tmp_path)
+
+
+def test_the_search_reads_every_file_that_git_lists(tmp_path):
+    """Hidden ones too, whatever their folder is called."""
+    hidden = {".tool/.run.py", ".ruff_cache/a.py", ".env/b.py", "src/.c"}
+    for name in {*hidden, "notes.md", ".env/pyvenv.cfg", "not_on_disk.py"}:
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("head_acc")
+    for command in (["init", "-q"], ["add", "-A", "-f"]):
+        subprocess.run(["git", "-C", str(tmp_path), *command], check=True)
+    (tmp_path / "not_on_disk.py").unlink()
+    (tmp_path / "not_listed.py").write_text("head_acc")
+    assert _files_with_old_names(tmp_path) == hidden
 
 
 def test_the_search_for_the_old_names_finds_them(tmp_path):
+    """In a folder without Git."""
     names = ("earnings_acc", "head_acc", "spouse_acc")
     names += ("_ACC_COMPONENTS", "WAVES_WITHOUT_ACC")
     texts = {
         "uses": "x = family.{}\n",
         "pattern": r"x = panel.filter(regex=r'\b{}\b')",
         "lines": r"x = 'earnings\n{}'.split()",
-        "other": "x = my{}_count\n",
+        "before": "x = my{}\n",
+        "after": "x = {}_count\n",
     }
     for name in names:
         folder = tmp_path / "scripts" / name
@@ -917,7 +1142,14 @@ def test_the_search_for_the_old_names_finds_them(tmp_path):
         "docs/design/notes.md": "head_acc",
         "tests/test_new.py": "x = panel.earnings_acc",
         "top.py": "x = panel.earnings_acc",
-        ".venv/a.py": "head_acc",
+        ".top.py": "x = panel.earnings_acc",
+        ".github/run.py": "x = panel.earnings_acc",
+        ".github/run.yml": "head_acc",
+        ".ruff_cache/a.py": "head_acc",
+        ".venv/pyvenv.cfg": "",
+        ".venv/lib/a.py": "head_acc",
+        ".worktrees/one/.git": "",
+        ".worktrees/one/src/a.py": "head_acc",
     }.items():
         (tmp_path / place).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / place).write_text(text)
@@ -927,6 +1159,8 @@ def test_the_search_for_the_old_names_finds_them(tmp_path):
         "docs/design/evidence/uses.py",
         "tests/test_new.py",
         "top.py",
+        ".top.py",
+        ".github/run.py",
         *(
             f"scripts/{name}/{stem}.py"
             for name in names

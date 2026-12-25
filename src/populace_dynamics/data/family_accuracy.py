@@ -124,6 +124,7 @@ those of each wave's family codebook):
 
 from __future__ import annotations
 
+from contextlib import suppress
 from pathlib import Path
 
 import pandas as pd
@@ -766,37 +767,66 @@ def code_answers(wave: int, role: str, part: str) -> dict[int, str]:
     return answers
 
 
-def _read_codes(wave: int, data_dir: Path | None) -> pd.DataFrame:
-    """One wave's family numbers and accuracy fields, as text."""
+def _read_fields(wave: int, data_dir: Path | None) -> pd.DataFrame:
+    """One wave's family numbers, amounts and accuracy fields, as text.
+
+    These are all the fields that the old reader reads and the added ones.
+    So a record that it would read is checked here first.
+    """
     sps_path, txt_path = family._family_paths(wave, data_dir)
     labels = psid.parse_sps_labels(sps_path)
+    if wave in family._PRE94:
+        entry = family._PRE94[wave]
+        interview, head, spouse = (
+            family._verified(labels, *entry[name], wave)
+            for name in ("interview", "head", "wife")
+        )
+    else:
+        number = rf"^{wave} (INTERVIEW #|FAMILY INTERVIEW \(ID\) NUMBER)$"
+        interview = family._single(labels, number, wave, "interview number")
+        head = family._single(labels, family._HEAD_LABOR, wave, "head labor")
+        spouse = family._single(
+            labels, family._SPOUSE_LABOR, wave, "spouse labor"
+        )
     expected = {
         variable: label
         for fields in ACCURACY_FIELDS[wave].values()
         for variable, label in fields.values()
     }
-    if wave in family._PRE94:
-        interview, expected_label = family._PRE94[wave]["interview"]
-        family._verified(labels, interview, expected_label, wave)
-    else:
-        interview = family._single(
-            labels,
-            rf"^{wave} (INTERVIEW #|FAMILY INTERVIEW \(ID\) NUMBER)$",
-            wave,
-            "interview number",
-        )
     psid.verify_labels(labels, expected, context=f"Family wave {wave}")
     layout = psid.parse_sps_layout(sps_path).set_index("name")
-    return pd.read_fwf(
-        txt_path,
-        colspecs=[
-            (int(layout.loc[name, "start"]) - 1, int(layout.loc[name, "end"]))
-            for name in (interview, *expected)
-        ],
-        names=["interview", *expected],
-        header=None,
-        dtype=str,
-    )
+    names = [interview, head, spouse, *expected]
+    raw = None
+    with suppress(UnicodeDecodeError):
+        raw = pd.read_fwf(
+            txt_path,
+            colspecs=[
+                (int(layout.loc[n, "start"]) - 1, int(layout.loc[n, "end"]))
+                for n in names
+            ],
+            names=names,
+            header=None,
+            dtype=str,
+            encoding="ascii",
+            keep_default_na=False,
+        )
+    # The errors are raised down here, so that none carries a record with it.
+    if raw is None:
+        raise ValueError(f"Family wave {wave}: the data file isn't all ASCII.")
+    if raw.empty:
+        raise ValueError(f"Family wave {wave}: the data file holds no record.")
+    if not raw[interview].str.fullmatch(r"\d+").all():
+        raise ValueError(
+            f"Family wave {wave}: a family number is blank or not a whole "
+            "number."
+        )
+    for amount in (head, spouse):
+        if not raw[amount].str.fullmatch(r"(-?\d+)?").all():
+            raise ValueError(
+                f"Family wave {wave}: variable {amount} holds an amount "
+                "that isn't a whole number."
+            )
+    return raw.rename(columns={interview: "interview"})
 
 
 def _family_accuracy(wave: int, data_dir: Path | None) -> pd.DataFrame:
@@ -807,13 +837,8 @@ def _family_accuracy(wave: int, data_dir: Path | None) -> pd.DataFrame:
             f"Wave {wave} is not in the table, which holds the family "
             f"waves from {first} to {last}."
         )
-    raw = _read_codes(wave, data_dir)
-    # The number identifies a family, so no message shows it.
-    interview = pd.to_numeric(raw["interview"], errors="coerce")
-    if interview.isna().any():
-        raise ValueError(
-            f"Family wave {wave}: a family number is blank or not a number."
-        )
+    raw = _read_fields(wave, data_dir)
+    interview = raw["interview"].astype("int64")
     if interview.duplicated().any():
         raise ValueError(f"Family wave {wave}: a family number repeats.")
     frames = []
@@ -829,10 +854,13 @@ def _family_accuracy(wave: int, data_dir: Path | None) -> pd.DataFrame:
             listed = code_answers(wave, role, part)
             codes = raw[variable].map({str(code): code for code in listed})
             if codes.isna().any():
-                found = raw.loc[codes.isna(), variable].fillna("a blank")
+                found = {
+                    ascii(code) if code else "a blank"
+                    for code in raw.loc[codes.isna(), variable]
+                }
                 raise ValueError(
                     f"Family wave {wave}: variable {variable} holds "
-                    f"{', '.join(sorted(found.unique()))}, but the codebook "
+                    f"{', '.join(sorted(found))}, but the codebook "
                     f"lists only {', '.join(map(str, sorted(listed)))}."
                 )
             frame[f"code_{part}"] = codes.astype("Int8")
@@ -868,32 +896,55 @@ def family_accuracy_panel(
     matched. With a later wave beside it, the 1968 fields are checked but
     reach no row. Wave 1968 alone raises an error, as it does there.
 
-    Raises :class:`ValueError` if a label has changed, if a field holds a
-    blank or a code that the codebook doesn't list, if a family number is
-    blank or not a number, or if a family number or a person repeats within
-    a wave. The codes of every family are checked, whether or not a person
-    belongs to it. Only a record whose family number and codes are all blank
-    is skipped. The messages for codes, family numbers and repeated persons
-    name the wave, but no family and no person.
+    Raises :class:`ValueError` if a label in a family file has changed, if
+    nobody is found for a wave asked for, or if a field read here is damaged,
+    also in a family without people. Every wave of the individual file up to
+    the last one asked for is read, so a letter in any of them counts.
+    No message shows a value from a record, except an unlisted code.
+
+    Some damage passes. A family record that is blank in every field read is
+    skipped, and a blank amount leaves out its row, as in that panel. In the
+    individual file, a blank or a word such as ``NA`` can pass as a missing
+    number. So can records that are lost, joined or cut off, and wrong numbers.
     """
     use_waves = tuple(waves) if waves is not None else family.FAMILY_WAVES
-    # The codes come first. The old reader turns some of them into numbers,
-    # and its error for a letter or a blank names neither wave nor field.
+    last = max(use_waves, default=0)
+    if last < 1969:
+        raise ValueError(
+            "Ask for a wave from 1969 on; the people of 1968 can't be matched."
+        )
+    # The old readers' errors can show a value and don't name the wave, so
+    # both files are checked before that panel is built.
     accuracy = pd.concat(
         [_family_accuracy(wave, data_dir) for wave in sorted(set(use_waves))],
         ignore_index=True,
     )
-    panel = family.family_earnings_panel(waves=use_waves, data_dir=data_dir)
-    people = panels.demographic_panel(
-        data_dir=data_dir, max_period=max(use_waves)
-    )[["person_id", "period", "interview"]]
-    people = people[people["period"].isin(use_waves)]
-    repeats = people.loc[people.duplicated(["person_id", "period"]), "period"]
-    if len(repeats):
+    people = None
+    with suppress(UnicodeDecodeError):  # Reads the setup file only.
+        panels.demographic_panel(data_dir=data_dir, nrows=0, max_period=last)
+    with suppress(TypeError, ValueError):
+        people = panels.demographic_panel(data_dir=data_dir, max_period=last)
+    numeric = pd.api.types.is_numeric_dtype
+    if people is None or not all(map(numeric, people.dtypes)):
         raise ValueError(
-            f"Individual file, wave {', '.join(map(str, repeats.unique()))}: "
-            "a person repeats."
+            f"Individual file, waves through {last}: it holds no record, or "
+            "something that isn't a number."
         )
+    people = people.loc[
+        people["period"].isin(use_waves), ["person_id", "period", "interview"]
+    ]
+    for wave in sorted({*use_waves} - {1968}):
+        present = people[people["period"] == wave]
+        if present.empty:
+            problem = "nobody is found. Has a label changed?"
+        elif (present["interview"] % 1 != 0).any():
+            problem = "a family number is blank or not a whole number."
+        elif present["person_id"].duplicated().any():
+            problem = "a person repeats."
+        else:
+            continue
+        raise ValueError(f"Individual file, wave {wave}: {problem}")
+    panel = family.family_earnings_panel(waves=use_waves, data_dir=data_dir)
     people = people.assign(period=people["period"] - 1)
     return (
         panel.drop(columns="earnings_acc")
