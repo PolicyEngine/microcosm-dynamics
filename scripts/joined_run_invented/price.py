@@ -372,11 +372,40 @@ def care_child(
     return max(shared, key=lambda p: p.born).id if shared else None
 
 
+class Length(NamedTuple):
+    """Months of one marriage, and of all so far to the same person."""
+
+    alone: int
+    together: int
+
+
+def married_for(person: Person, link: Marriage, now: int) -> Length:
+    """How long a marriage has lasted by this month, or by its end.
+
+    Only ``alone`` counts for the ten years of 416(d) here. Two marriages to
+    the same person may count as one, but nobody has read yet when. So
+    ``cover`` names somebody for whom only ``together`` is long enough.
+    """
+
+    def months(one: Marriage) -> int:
+        return (now if one.end is None else min(now, one.end)) - one.start
+
+    so_far = (
+        one
+        for one in person.marriages
+        if one.spouse == link.spouse and one.start <= link.start
+    )
+    return Length(months(link), sum(map(months, so_far)))
+
+
 def adult_role(
     person: Person, worker: Person, link: Marriage, child: object, now: int
 ) -> Role | None:
     """The first benefit of 42 U.S.C. 402(b), (c), (e), (f), (g) that fits."""
-    long_enough = link.ended != "divorce" or link.end - link.start >= TEN_YEARS
+    long_enough = (
+        link.ended != "divorce"
+        or married_for(person, link, now).alone >= TEN_YEARS
+    )
     if link.in_force(now):
         if child is not None:
             return Role.SPOUSE_CHILD_IN_CARE

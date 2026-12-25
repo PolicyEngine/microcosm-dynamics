@@ -3955,6 +3955,121 @@ def test_the_amount_with_a_child_is_the_one_from_the_whole_record(
     assert compared >= 1
 
 
+def twice_to_the_same(monkeypatch, *spans, his=None, more=None, links=()):
+    """Both are born in January 1963. She claims at 62, in January 2025."""
+    man = (1963, 1), "male", None, None, None, 744
+    people = {
+        1: man[:3] + tuple((his or {}).get(n, man[n]) for n in (3, 4, 5)),
+        2: ((1963, 1), "female", None, None, None, 744),
+    }
+    ended = [(1, 2, *each, "divorce") for each in spans]
+    return small_book(
+        monkeypatch,
+        people | (more or {}),
+        [*ended, *links],
+        {1: (1985, 2024, 1.0, 0.0)},
+        full={1: 1593.9},
+    )
+
+
+SIX_YEARS = (1990, 1), (1996, 1)
+SIX_MORE = (1997, 1), (2003, 1)
+
+
+@pytest.mark.parametrize(
+    ("spans", "his", "paid", "found"),
+    [
+        # Six and six years, with the claim, an unpaid worker and a death.
+        ((SIX_YEARS, SIX_MORE), {}, None, 8),
+        ((SIX_YEARS, SIX_MORE), {5: 840}, None, 8),
+        ((SIX_YEARS, SIX_MORE), {3: (2024, 6), 5: None}, None, 8),
+        # The gap can be long, because nobody here has read how long it may be.
+        ((SIX_YEARS, ((2006, 1), (2012, 1))), {}, None, 8),
+        # 120 months together, and 119.
+        ((SIX_YEARS, ((1997, 1), (2001, 1))), {}, None, 8),
+        ((SIX_YEARS, ((1997, 1), (2000, 12))), {}, None, None),
+        # One of the two is long enough by itself.
+        ((((1984, 1), (1994, 1)), SIX_MORE), {}, 517, None),
+        ((SIX_YEARS, ((1997, 1), (2007, 1))), {}, 517, None),
+        # One marriage over the whole time.
+        ((((1990, 1), (2003, 1)),), {}, 517, None),
+    ],
+)
+def test_two_marriages_that_reach_ten_years_only_together(
+    monkeypatch, spans, his, paid, found
+):
+    """Reason 8, 416(d)(1) and (2) and 20 CFR 404.331(a).
+
+    Half of his 1,593.90, less 35 percent for 60 months, is 517.90. Whether
+    the years before a second wedding count for her, the program doesn't know.
+    So it names her and pays nothing on his record.
+    """
+    book, now = twice_to_the_same(monkeypatch, *spans, his=his), WHOLE[0]
+    priced = pay(book, first=now, last=now)
+    hers = months_of(priced, 2).get("2025-01", {})
+    assert hers == ({1: paid} if paid else {})
+    rows = [(1, found, 2, "2025-01")] if found else []
+    assert named(book, now, now + 5) == rows
+
+
+#: Somebody else whom she marries.
+OTHER = {3: ((1963, 1), "male", None, None, None, None)}
+IN_2024 = {3: (2024, 6), 5: None}
+
+
+@pytest.mark.parametrize(
+    ("his", "links", "months", "found"),
+    [
+        # While she's married, a living worker's record gives nothing.
+        ({}, [(3, 2, (2010, 1), None, "")], (0, 5), None),
+        ({}, [(3, 2, (2010, 1), (2025, 4), "divorce")], (0, 5), 3),
+        # A wedding after 60 ends that too, but not what a dead one's gives.
+        ({}, [(3, 2, (2023, 2), None, "")], (0, 5), None),
+        (IN_2024, [(3, 2, (2023, 2), None, "")], (0, 5), 0),
+        (IN_2024, [(3, 2, (2022, 2), None, "")], (0, 5), None),
+        # They're together again, or were when he died.
+        ({}, [(1, 2, (2010, 1), None, "")], (0, 5), None),
+        (IN_2024, [(1, 2, (2010, 1), (2024, 6), "death")], (0, 5), None),
+        # Together again after her claim, she keeps the earlier reduction.
+        ({}, [(1, 2, (2025, 3), None, "")], (14, 16), 14),
+    ],
+)
+def test_when_ten_years_only_together_matter(
+    monkeypatch, his, links, months, found
+):
+    more = OTHER if links[0][0] == 3 else {}
+    spans = SIX_YEARS, SIX_MORE
+    book = twice_to_the_same(monkeypatch, *spans, his=his, more=more)
+    links = [(1, 2, *each, "divorce") for each in spans] + links
+    book = small_book(
+        monkeypatch,
+        families._PEOPLE,
+        links,
+        {1: (1985, 2024, 1.0, 0.0)},
+        full={1: 1593.9},
+    )
+    first, last = (WHOLE[0] + n for n in months)
+    rows = named(book, first, last)
+    when = [row[3] for row in rows if row[1] == 8]
+    assert when == (
+        [month_text(WHOLE[0] + found)] if found is not None else []
+    )
+
+
+def test_a_disabled_survivor_of_two_short_marriages(monkeypatch):
+    """At 50, 402(e)(1)(B)(ii), and not a month before."""
+    spans = SIX_YEARS, SIX_MORE
+    twice_to_the_same(monkeypatch, *spans, his=IN_2024)
+    for born, found in (((1975, 1), ["2025-01"]), ((1975, 2), ["2025-02"])):
+        people = dict(families._PEOPLE)
+        people[2] = born, "female", None, None, (2024, 3), None
+        links = [(1, 2, *each, "divorce") for each in spans]
+        full = {1: 1593.9}
+        book = small_book(monkeypatch, people, links, full=full)
+        rows = named(book, *span((2025, 1), (2025, 6)))
+        assert [row[3] for row in rows if row[1] == 8] == found
+
+
 # Amounts by hand ------------------------------------------------------------
 
 #: The SHA-256 of the file with the 57 questions.
@@ -4069,8 +4184,8 @@ def test_readme_names_the_departures_and_the_refused_books():
     # What not_covered doesn't ask, so that it can name somebody needlessly.
     for words in ("402(e)(4)", "416(b), (c) and (k)", "on an application"):
         assert words in hidden, words
-    assert "for seven kinds of families" in text
-    assert len(cover.REASONS) == 7
+    assert "for eight kinds of families" in text
+    assert len(cover.REASONS) == 8
     for section in ("(g)(1)(E)", "402(h)", "402(d)(1)(H)"):
         assert section in hidden, section
     assert "A family is everybody who is linked" in text
