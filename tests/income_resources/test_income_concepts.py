@@ -297,6 +297,15 @@ def test_each_year_stands_alone():
     assert result["status"].tolist() == ["resolved", "unresolved"]
 
 
+def test_a_couple_is_one_in_each_of_two_years():
+    people = pd.concat([couple().assign(year=2011), couple()])
+    result = add_up_income(
+        people, "mint8_household", co_resident_assets="received"
+    )
+    # A spouse taken for a co-resident would add 1,500 received instead.
+    assert result["income"].tolist() == [13800] * 4
+
+
 def test_a_family_can_move_house_between_two_years():
     people = frame(
         person(1, year=2011, household=1, earnings=5),

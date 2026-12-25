@@ -275,6 +275,13 @@ def test_causes_of_income_and_size_are_joined(table):
     assert result["reason"].tolist() == ["unknown:age;unknown:earnings"] * 2
 
 
+def test_each_year_is_judged_by_its_own_income(table):
+    people = frame(person(1, year=2011), person(1, year=2012, earnings=90000))
+    result = judge(people, table)
+    assert result["income"].tolist() == [0, 90000]
+    assert result["status"].tolist() == ["poor", "not_poor"]
+
+
 def test_a_family_seen_in_two_years_is_sized_in_each(table):
     people = pd.concat([family(2, year=2011), family(3, year=2012)])
     result = judge(people, table)
