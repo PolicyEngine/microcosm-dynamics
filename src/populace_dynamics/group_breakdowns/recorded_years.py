@@ -201,8 +201,8 @@ def averages_on_record(
     hasn't claimed. It is read for ``own_pay_alone`` only.
 
     The columns: :data:`MEASURES`, each with its reason,
-    ``years_own_pay_alone``, ``n_ages_covered``, the shares of the rule's years that are known,
-    filled and projected, and the career's labels.
+    ``years_own_pay_alone``, ``n_ages_covered``, the shares of the rule's
+    years that are known, filled and projected, and the career's labels.
     """
     _check(careers, rule)
     try:
@@ -263,10 +263,15 @@ def averages_on_record(
         ]
         if not rows:
             return None
-        near = frame[frame["person_id"].isin(spouses | {person_id})]
+        rows += [
+            (near, year, amount)
+            for near in spouses | {person_id}
+            if isinstance(careers.get(near), Career)
+            for year, amount in careers[near].years.items()
+        ]
         result = average(
             True,
-            pd.concat([near, pd.DataFrame(rows, columns=frame.columns)]),
+            pd.DataFrame(rows, columns=frame.columns),
             people.iloc[[place]],
             hers,
         ).iloc[0]
