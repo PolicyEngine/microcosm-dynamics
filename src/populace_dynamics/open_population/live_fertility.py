@@ -27,10 +27,19 @@ rules above. ParitySeed.seed leaves omitted people missing.
 Order and horizon
 -----------------
 The step writes the year's marital result into the roster before anything
-else (open_population/marital_merge.py). Nothing here gives a girl born in
-the run children of her own yet. So the step refuses the run, by
-LATER_GENERATION_UNDEFINED, in the year of a girl's birth if she turns 15
-within it, and in any year with a marked woman of 15 to 49 on the roster.
+else (open_population/marital_merge.py).
+
+A girl born in the run joins at 15, the first age of the fertility table,
+with the parity of 0 from her birth packet. In the year in which she turns
+15 the step clears her fertility marker, and no other, and asks her like
+everybody else. BirthEntryAdapter's entry_kind says who was born in a run.
+A table takes her if her birth decade is in the fit, or if the decade rule
+is continue_from and the decade is later than the fit. If it can't take
+her, the step refuses the run by LATER_GENERATION_UNDEFINED in the year of
+her birth, unless the run ends before she is 15. It refuses the same way
+any other marked woman of 15 to 49 on the roster, because no rule says how
+she would join. Every year in which such a girl is 15 or older rests on
+this rule (docs/design/open_population.md, section 3.6).
 
 Materializer contract
 ---------------------
@@ -71,7 +80,7 @@ mother and birth year, age zero and maternal weight, household and start
 weight where present, and the event order if supplied. Newborn parity must
 be missing or integer zero (docs/design/open_population.md:80,447–448).
 Fertility markers must be Python or NumPy booleans or missing. Only True
-excludes a person, and at 15 to 49 it stops the run for a woman. OP2(a)
+excludes a person. A woman of 15 to 49 who keeps it stops the run. OP2(a)
 sets the intended newborn flags.
 
 Compare shorter horizons only with the same opening roster and full schedule
@@ -93,6 +102,10 @@ import numpy as np
 import pandas as pd
 
 from populace_dynamics.engine.accounting import PopulationEventKind
+from populace_dynamics.engine.entrant_schedule import (
+    ENTRY_KIND_BIRTH,
+    ENTRY_KIND_COLUMN,
+)
 from populace_dynamics.engine.loop import (
     SCHEDULED_ENTRIES_KEY,
     MaritalStepResult,
@@ -157,7 +170,7 @@ class FertilityDrawInvalid(OpenPopulationError):
 
 
 class LaterGenerationUndefined(OpenPopulationError):
-    """Refuse a run in which a girl born in it would reach fertile age."""
+    """Refuse a marked woman of fertile age whom no rule lets in."""
 
     code = "LATER_GENERATION_UNDEFINED"
 
@@ -623,20 +636,16 @@ class _AtRisk:
     ages: np.ndarray
     parity: np.ndarray
     decades: np.ndarray
-    marked_birth_years: tuple[int, ...]
+    refused_birth_years: tuple[int, ...]
 
 
-def _marked_birth_years(
-    frame: pd.DataFrame, marked: np.ndarray, year: int
-) -> tuple[int, ...]:
-    """Birth years of the marked women who are of fertile age this year."""
-    if not marked.any() or "birth_year" not in frame:
-        return ()
-    years = pd.to_numeric(
-        frame["birth_year"].loc[marked].dropna(), errors="coerce"
-    )
-    of_age = (year - years).between(FERTILITY_AGE_LO, FERTILITY_AGE_HI)
-    return tuple(int(value) for value in years[of_age.fillna(False)])
+def _fertile_ages(frame: pd.DataFrame, year: int) -> np.ndarray:
+    """Each person's age reached this year, or -1 if it isn't fertile."""
+    if "birth_year" not in frame:
+        return np.full(len(frame), -1)
+    age = year - pd.to_numeric(frame["birth_year"], errors="coerce")
+    fertile = age.between(FERTILITY_AGE_LO, FERTILITY_AGE_HI).fillna(False)
+    return age.where(fertile, -1).to_numpy(dtype=np.int64)
 
 
 def _last_year(context: PeriodContext) -> int | None:
@@ -648,30 +657,22 @@ def _last_year(context: PeriodContext) -> int | None:
 
 
 def _later_generation(
-    birth_year: int, context: PeriodContext
+    birth_year: int, context: PeriodContext, why: str
 ) -> LaterGenerationUndefined:
     last = _last_year(context)
     return LaterGenerationUndefined(
         f"a girl born in {birth_year} turns {FERTILITY_AGE_LO} in "
         f"{birth_year + FERTILITY_AGE_LO}, the run's last year is "
-        f"{'unknown' if last is None else last}, and no rule gives her "
-        "children"
+        f"{'unknown' if last is None else last}, and {why}"
     )
 
 
-def _check_later_generation(
-    result: pd.DataFrame, incumbents: list[object], context: PeriodContext
-) -> None:
-    """Stop in the year of the birth, not fifteen years of run later."""
+def _girl_born(result: pd.DataFrame, incumbents: list[object]) -> bool:
     if "sex" not in result or len(result) == len(incumbents):
-        return
+        return False
     children = ~result["person_id"].isin(incumbents)
     girls = result["sex"].eq("female").fillna(False) & children
-    if not girls.any():
-        return
-    last = _last_year(context)
-    if last is None or int(context.year) + FERTILITY_AGE_LO <= last:
-        raise _later_generation(int(context.year), context)
+    return bool(girls.any())
 
 
 def _callback_context(context: PeriodContext) -> PeriodContext:
@@ -750,6 +751,47 @@ class LiveRosterFertility:
         self.decade_rule.source.require_frozen(
             ExtrapolationUndeclared, "the birth-decade rule"
         )
+
+    def _takes(self, birth_year: int) -> bool:
+        """Whether the table has chances for a girl of ``birth_year``."""
+        decade = int(birth_year) // 10 * 10
+        return decade in self._decades or (
+            self.decade_rule.kind == "continue_from"
+            and decade > max(self._decades)
+        )
+
+    def _table_refuses(self, birth_year: int) -> str:
+        return (
+            f"the fit lacks her birth decade {birth_year // 10 * 10} under "
+            f"{self.decade_rule.kind}, from {self.decade_rule.source.record}"
+        )
+
+    def _check_later_generation(
+        self,
+        result: pd.DataFrame,
+        incumbents: list[object],
+        context: PeriodContext,
+    ) -> None:
+        """Stop in the year of the birth, not fifteen years of run later."""
+        year = int(context.year)
+        if self._takes(year) or not _girl_born(result, incumbents):
+            return
+        last = _last_year(context)
+        if last is None or year + FERTILITY_AGE_LO <= last:
+            raise _later_generation(year, context, self._table_refuses(year))
+
+    def _admitted(
+        self, frame: pd.DataFrame, marked: np.ndarray, ages: np.ndarray
+    ) -> np.ndarray:
+        """The marked girls of 15 who were born in a run and join now."""
+        joining = marked & (ages == FERTILITY_AGE_LO)
+        if not joining.any() or ENTRY_KIND_COLUMN not in frame:
+            return np.zeros(len(frame), dtype=bool)
+        born = frame[ENTRY_KIND_COLUMN].eq(ENTRY_KIND_BIRTH).fillna(False)
+        joining &= born.to_numpy(dtype=bool)
+        for row in np.flatnonzero(joining):
+            joining[row] = self._takes(int(frame["birth_year"].iat[row]))
+        return joining
 
     def _decade_indices(self, decades: np.ndarray) -> np.ndarray:
         indices = np.asarray(
@@ -948,7 +990,10 @@ class LiveRosterFertility:
             )
 
     def _at_risk(self, frame: pd.DataFrame, year: int) -> _AtRisk:
-        """The women the table is about: 15 to 49 this year, not marked."""
+        """The women the table is about: 15 to 49 this year, not marked.
+
+        A girl born in the run loses her marker here when she turns 15.
+        """
         ids = _validate_roster(frame)
         updated = frame.copy()
         _prepare_empty(updated)
@@ -964,7 +1009,18 @@ class LiveRosterFertility:
                 (False if pd.isna(v) else v for v in frame[_MARKER]),
                 dtype=bool,
             )
-        born = _marked_birth_years(frame, candidate & marked, year)
+        ages = np.full(len(frame), -1)
+        if (candidate & marked).any():
+            ages = _fertile_ages(frame, year)
+        joining = self._admitted(frame, candidate & marked, ages)
+        if joining.any():
+            updated.iloc[
+                np.flatnonzero(joining), updated.columns.get_loc(_MARKER)
+            ] = False
+            marked &= ~joining
+        refused = tuple(
+            int(year - age) for age in ages[candidate & marked] if age >= 0
+        )
         positions = np.flatnonzero(candidate & ~marked)
         if positions.size:
             if "birth_year" not in frame:
@@ -1001,7 +1057,7 @@ class LiveRosterFertility:
             )
             decades = birth_years // 10 * 10
             ages = year - birth_years
-        return _AtRisk(ids, updated, positions, ages, parity, decades, born)
+        return _AtRisk(ids, updated, positions, ages, parity, decades, refused)
 
     def generate_events(
         self, frame: pd.DataFrame, context: PeriodContext
@@ -1012,8 +1068,16 @@ class LiveRosterFertility:
         children. Returning only the first frame would discard the births.
         """
         risk = self._at_risk(frame, int(context.year))
-        if risk.marked_birth_years:
-            raise _later_generation(min(risk.marked_birth_years), context)
+        if risk.refused_birth_years:
+            first = min(risk.refused_birth_years)
+            why = (
+                "she keeps her fertility marker: no rule lets her in, "
+                "because she wasn't born in the run or is past "
+                f"{FERTILITY_AGE_LO}"
+                if self._takes(first)
+                else self._table_refuses(first)
+            )
+            raise _later_generation(first, context, why)
         ids, updated, positions = risk.ids, risk.updated, risk.positions
         parity = risk.parity
         mothers = np.empty(0, dtype=np.int64)
@@ -1091,5 +1155,5 @@ class LiveRosterFertility:
             raise AccountingIdentityError(
                 f"materializer failed for person_id {reference}: {error}"
             ) from error
-        _check_later_generation(result, incumbents["person_id"], context)
+        self._check_later_generation(result, incumbents["person_id"], context)
         return result
