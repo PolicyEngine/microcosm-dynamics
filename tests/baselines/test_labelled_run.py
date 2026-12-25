@@ -280,6 +280,20 @@ def test_deaths_come_from_the_baseline_named():
     assert error.years == (2026,)
 
 
+@pytest.mark.parametrize("sex", ["male", "female"])
+@pytest.mark.parametrize("age", [0, 120])
+def test_one_other_chance_of_either_sex_is_refused(sex, age):
+    baseline = get_baseline(TR2026)
+    model = baseline.population_mortality(range(2026, 2027))
+    changed = {s: q.copy() for s, q in model.qx_by_year[2026].items()}
+    changed[sex][age] /= 2
+    other = dataclasses.replace(model, qx_by_year={2026: changed})
+    error = refused(
+        lambda: check_mortality(baseline, other, [2026]), "mortality_differs"
+    )
+    assert error.years == (2026,)
+
+
 class OtherAgeFooting:
     """The baseline with half its exact-age chances in its own model."""
 
