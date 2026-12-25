@@ -241,6 +241,29 @@ def test_the_base_never_falls():
     assert contribution_base(184_500, wage, Fraction(2)) == 184_500
 
 
+def test_an_increase_in_percent_is_exact_and_rounded_to_a_tenth(six):
+    # 42 U.S.C. 415(i)(1)(D): 2.35 percent becomes 2.4, a half going up.
+    drawn = {2030: 2.35, 2031: 2.349, 2032: 2.45, 2033: 0.0, 2100: 1.26}
+    path = _path(replace(six[0], percent={**six[0].percent, **drawn}))
+    rounded = {2030: "2.4", 2031: "2.3", 2032: "2.5", 2033: "0", 2100: "1.3"}
+    for year, percent in rounded.items():
+        given = path.december_percent(year)
+        assert type(given) is Fraction
+        assert given == Fraction(percent)
+
+
+def test_the_actual_increases_in_percent_come_back(trustees):
+    # The history holds 1980's 14.3 percent as 0.14300000000000002.
+    assert trustees.december_percent(1980) == Fraction("14.3")
+    for year, percent in _actual()[1].items():
+        assert trustees.december_percent(year) == Fraction(repr(percent))
+
+
+@pytest.mark.parametrize("year", [1978, 2101])
+def test_an_increase_outside_the_series_is_refused(trustees, year):
+    _refused("outside_path", trustees.december_percent, year)
+
+
 # Properties on invented baselines.
 
 

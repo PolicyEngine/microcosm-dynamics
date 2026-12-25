@@ -182,6 +182,22 @@ class BenefitParameterPath:
             exempt_amount_higher=int(exempt.higher_exempt_amount.value),
         )
 
+    def december_percent(self, year: int) -> Fraction:
+        """Return the benefit increase of December ``year`` in percent.
+
+        It's exact and rounded to the nearest tenth, with a half going up
+        (42 U.S.C. 415(i)(1)(D)). ``increases`` holds the same series as
+        unrounded fractions of one, from December 1979 on.
+        """
+        year = index(year)
+        first = _ACTUAL_INCREASES[0]
+        if not first <= year <= LAST_YEAR:
+            raise ParameterPathRefusal(
+                "outside_path",
+                f"December {year} isn't in {first} to {LAST_YEAR}",
+            )
+        return Fraction(_nearest(_percent(self.increases[year]) * 10), 10)
+
 
 def _wage(amount: float) -> Fraction:
     """Read a wage index as the decimal that it prints as."""
