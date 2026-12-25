@@ -8,7 +8,9 @@ from dataclasses import (
     fields,
     replace,
 )
+from decimal import Decimal
 from fractions import Fraction as F
+from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -17,6 +19,7 @@ import pytest
 from populace_dynamics import trust_fund_accounts as accounts
 from populace_dynamics import trust_fund_feed as feed
 from populace_dynamics import trust_fund_summary as summary
+from populace_dynamics import yearly_program_table as table_module
 from populace_dynamics.covered_payroll import (
     PROBABILITY_DENOMINATOR,
     STATUSES,
@@ -29,6 +32,8 @@ from populace_dynamics.covered_payroll import (
     StatusProbabilities,
     build_annual_payroll,
 )
+from populace_dynamics.tax_on_benefits import FundAllocation
+from populace_dynamics.track_b.gross_benefits import YearMonth
 
 FUNDS = ("OASI", "DI")
 CONVENTIONS = ("opening_balance", "mid_year_flows")
@@ -131,6 +136,42 @@ def outside_year(fund, year, amounts=(0, 0, 0, 0), source="INVENTED"):
     return feed.OutsideAmounts(fund, year, *amounts, source)
 
 
+def full_tax(case, to, fund, year):
+    """Work out one run's scheduled tax from the table's raw fields."""
+    (row,) = (row for row in case["table"] if row.year == year)
+    parts = {"OASI": round(row.tax_oasi), "DI": round(row.tax_di)}
+    parts[to] += round(row.tax_fund_unresolved)
+    parts["OASDI_combined"] = sum(parts.values())
+    return parts[fund]
+
+
+def full_cost(case, fund, year):
+    """Work out one account's scheduled cost from the raw fields."""
+    (row,) = (row for row in case["table"] if row.year == year)
+    return sum(
+        round(
+            getattr(row, f"paid_{item.fund.lower()}")
+            + item.administrative_cost
+            + item.railroad_exchange
+            + item.other_cost
+        )
+        for item in case["outside"]
+        if item.year == year and fund in (item.fund, "OASDI_combined")
+    )
+
+
+def tax_in_proportion(case):
+    """INVENTED: tax falls like the payment, in whole cents."""
+
+    def tax(to, fund, year, paid):
+        whole, cost = full_tax(case, to, fund, year), full_cost(
+            case, fund, year
+        )
+        return round(F(whole * paid, cost))
+
+    return tax
+
+
 def cents(*dollars):
     return tuple(100 * amount for amount in dollars)
 
@@ -181,6 +222,12 @@ def person(name, weight, *earnings):
     )
 
 
+def tax_only_in_full(to, fund, year, paid):
+    """INVENTED: a benefit cut leaves DI no tax; its full cost has -70."""
+    assert (to, fund, year) == ("OASI", "DI", 2030)
+    return -7_000 if paid == 5_420_000 else 0
+
+
 def one_year():
     """Build the INVENTED year 2030, whose totals the tests give in dollars."""
     payroll = build_annual_payroll(
@@ -229,7 +276,17 @@ def one_year():
         "interest_convention": "opening_balance",
         "last_year": 2030,
         "targets": dict(zip(FUNDS, cents(40_000, 10_150), strict=True)),
+        "paid_benefit_tax": tax_only_in_full,
     }
+
+
+def half_the_tax(to, fund, year, paid):
+    """INVENTED: units paid by both funds owe -40 in full, else -20."""
+    assert year == 2031
+    if to == "DI" and fund == "OASI":
+        return 0
+    full = {"OASI": 200_000, "OASDI_combined": 210_000}[fund]
+    return -4_000 if paid == full else -2_000
 
 
 def two_years(unresolved=-40, refused_rows=0):
@@ -267,6 +324,7 @@ def two_years(unresolved=-40, refused_rows=0):
         "interest_convention": "opening_balance",
         "last_year": 2030,
         "targets": {"OASI": 0, "DI": 0},
+        "paid_benefit_tax": half_the_tax if unresolved else None,
     }
 
 
@@ -308,7 +366,7 @@ def drawn(rng, *, whole=False):
             low = (0, -9_999, 0, 0)
             drawn_cents = rng.integers(low, 9_999).tolist()
             outside.append(outside_year(fund, year, drawn_cents))
-    return {
+    case = {
         "table": table,
         "payroll": payroll,
         "outside": outside,
@@ -325,6 +383,7 @@ def drawn(rng, *, whole=False):
             zip(FUNDS, rng.integers(0, 200_000, 2).tolist(), strict=True)
         ),
     }
+    return case | {"paid_benefit_tax": tax_in_proportion(case)}
 
 
 def draws(count, **options):
@@ -343,6 +402,7 @@ def test_one_year_feed():
     # 60,000 * 10 + 100,000 * 5: the maximum leaves 10,000 of net earnings.
     assert year.taxable_payroll == 110_000_000
     assert (year.income_oasi, year.income_di) == cents(118_200, 19_896)
+    assert (year.tax_oasi, year.tax_di) == cents(1_538, -70)
     assert year.tax_fund_unresolved == 215_400
     assert year.tax_hi == 213_500
     assert year.earnings_unresolved == 12_000_000
@@ -442,7 +502,14 @@ def test_one_year_table():
         assert combined["income_rate"] == 0.1275
         assert combined["cost_rate"] == 0.102
         assert combined["reserve_ratio"] == pytest.approx(42_000 / 112_200)
-    assert table["shortfall"]["OASI", "payable", "DI"] == 704.0
+    # By hand: 32,000 * 1.05 + 19,966, and no tax, leaves 634 of 54,200.
+    assert table["shortfall"]["OASI", "payable", "DI"] == 634.0
+    taxes = table["benefit_tax"]
+    assert taxes["OASI", "payable", "DI"] == 0.0
+    assert taxes["OASI", "scheduled", "DI"] == -70.0
+    assert taxes["OASI", "scheduled", "OASI"] == 3_692.0
+    assert taxes["DI", "scheduled", "DI"] == 2_084.0
+    assert taxes["DI", "payable", "OASDI_combined"] == 3_622.0
     depleted = table["depletion_year"].dropna()
     assert depleted.to_dict() == {("OASI", "payable", "DI"): 2030}
     rates = table[["income_rate", "cost_rate"]]
@@ -468,10 +535,17 @@ def test_rounding_happens_once():
     }
     years = years_of(case)
     incomes = {
-        to: [flow.noninterest_income for flow in feed.annual_flows(years, to)]
+        to: [
+            (flow.noninterest_income, flow.benefit_tax)
+            for flow in feed.annual_flows(years, to)
+        ]
         for to in FUNDS
     }
-    assert incomes == {"OASI": [1_003, 500], "DI": [1_001, 502]}
+    # The income of 1,000 2/3 rounds once, to 1,001, and the tax to 0.
+    assert incomes == {
+        "OASI": [(1_001, 2), (500, 0)],
+        "DI": [(1_001, 0), (500, 2)],
+    }
 
 
 @pytest.mark.parametrize(
@@ -498,7 +572,12 @@ def test_each_part_rounds_half_to_even(cents_over, whole):
     oasi, di = feed.annual_flows([year], "DI")
     assert oasi.noninterest_income == 100 + whole
     assert oasi.scheduled_cost == 200 + whole
-    assert di.noninterest_income == 100 + whole
+    assert (di.noninterest_income, di.benefit_tax) == (100, whole)
+    # A fund's own tax rounds the same way, and its total stays.
+    year = replace(year, income_oasi=F(100), tax_oasi=cents_over)
+    oasi, _ = feed.annual_flows([year], "DI")
+    assert oasi.benefit_tax == whole
+    assert oasi.noninterest_income + oasi.benefit_tax == 100
 
 
 def test_cost_and_payroll_round_to_even():
@@ -519,18 +598,24 @@ def test_cost_and_payroll_round_to_even():
 
 
 def test_rounding_never_turns_a_total_negative():
+    # Sixths of a cent: income without tax, own tax and unresolved tax.
     year, _ = years_of(two_years())
-    for income in range(25):
-        for tax in range(income + 1):
-            changed = replace(
-                year,
-                income_oasi=F(income, 6),
-                income_di=F(income, 6),
-                tax_fund_unresolved=F(-tax, 6),
-            )
-            for to in FUNDS:
-                for flow in feed.annual_flows([changed], to):
-                    assert flow.noninterest_income >= 0
+    for base in range(19):
+        for own in range(-base, 4):
+            for unresolved in range(-base - own, 4):
+                income = F(base + own, 6)
+                changed = replace(
+                    year,
+                    income_oasi=income,
+                    income_di=income,
+                    tax_oasi=F(own, 6),
+                    tax_di=F(own, 6),
+                    tax_fund_unresolved=F(unresolved, 6),
+                )
+                for to in FUNDS:
+                    for flow in feed.annual_flows([changed], to):
+                        assert flow.noninterest_income >= 0
+                        assert flow.noninterest_income + flow.benefit_tax >= 0
 
 
 def test_two_years_by_hand():
@@ -550,10 +635,12 @@ def test_two_years_by_hand():
             zip((*FUNDS, "OASDI_combined"), cents(-100, 10, -90), strict=True)
         ),
     }
-    for assigned, short in ((result.to_oasi, 140), (result.to_di, 100)):
+    # OASI has 1,000 + 900 for 2,000, less 20 of tax in the first run; both
+    # funds together have 1,050 + 1,000 - 20 for 2,100.
+    for assigned, short in ((result.to_oasi, 120), (result.to_di, 100)):
         payable = rows_of(assigned, "payable")
         assert payable["OASI", 2031].shortfall == 100 * short
-        assert payable["OASDI_combined", 2031].shortfall == 9_000
+        assert payable["OASDI_combined", 2031].shortfall == 7_000
         combined = assigned.summary.period[-1]
         assert combined.last_year == 2030
         assert combined.adjusted_difference == F(105, 1000)
@@ -729,6 +816,7 @@ def test_run_matches_the_called_modules():
                     "interest_convention",
                 )
             }
+            shared["paid_benefit_tax"] = partial(case["paid_benefit_tax"], to)
             assert assigned.accounts == accounts.account_funds(flows, **shared)
             assert assigned.summary == summary.summarize_funds(
                 flows,
@@ -794,6 +882,123 @@ def test_a_year_without_cost_has_no_reserve_ratio():
     assert table["reserve_ratio"].dtype == float
     assert table["depletion_year"].isna().all()
     assert table["depletion_year"].dtype == "Int64"
+
+
+# Tax on what a short fund pays.
+
+
+def test_a_short_taxed_year_needs_the_function():
+    case = two_years()
+    with pytest.raises(accounts.PaidTaxMissingError, match="OASI.*2031"):
+        run(case, paid_benefit_tax=None)
+    # With enough reserves nobody asks for it.
+    rich = case | {"opening_reserves": {"OASI": 200_000, "DI": 5_000}}
+    result = run(rich, paid_benefit_tax=None)
+    assert set(result.to_oasi.accounts.depletion_years.values()) == {None}
+
+
+def test_the_function_learns_which_run_asks():
+    case = two_years()
+    asked = set()
+
+    def tax(to, fund, year, paid):
+        asked.add((to, fund, year))
+        return half_the_tax(to, fund, year, paid)
+
+    run(case, paid_benefit_tax=tax)
+    assert asked == {
+        (to, fund, 2031) for to in FUNDS for fund in ("OASI", "OASDI_combined")
+    }
+
+
+def test_a_function_that_misses_the_scheduled_tax_is_refused():
+    def tax(to, fund, year, paid):
+        return 9_999_999
+
+    with pytest.raises(accounts.PaidTaxInvalidError, match="scheduled"):
+        run(two_years(), paid_benefit_tax=tax)
+
+
+def test_short_years_keep_the_tax_on_what_is_paid():
+    short = 0
+    for _, case in draws(40):
+        for to, assigned in runs_of(run(case)).items():
+            for (fund, year), row in rows_of(assigned, "payable").items():
+                if not row.shortfall:
+                    assert row.benefit_tax == full_tax(case, to, fund, year)
+                    continue
+                short += 1
+                tax = case["paid_benefit_tax"](
+                    to, fund, year, int(row.cost_paid)
+                )
+                assert abs(row.benefit_tax - tax) <= 1
+                assert 0 <= row.closing_reserves <= 2
+    assert short > 40
+
+
+def test_a_real_table_runs_through():
+    """The table's own rows, not the stand-in, reach the accounts."""
+    months = [YearMonth(2029, 12), *(YearMonth(2030, m) for m in range(1, 12))]
+    parameters = {
+        2030: PayrollParameters(
+            10_000_000,
+            F(62, 1000),
+            F(62, 1000),
+            F(124, 1000),
+            F(153, 1000),
+            40_000,
+            10_000,
+        )
+    }
+    people = [person("a", 10, ("covered_wage", 60_000))]
+    units = [("u", 1_200_000, 0), ("v", 0, 600_000), ("w", 6_000, 6_000)]
+    table = table_module.build_yearly_program_table(
+        [2030],
+        family_months=[
+            table_module.FamilyMonth(
+                name,
+                month,
+                F(10),
+                (table_module.Payment(name, name, kind, paid, F(10)),),
+                None,
+            )
+            for name, kind, paid in (
+                ("r", "retirement", 100_000),
+                ("d", "disability", 50_000),
+            )
+            for month in months
+        ],
+        people=people,
+        refused_people=[],
+        payroll_parameters=parameters,
+        unit_taxes=[
+            table_module.UnitTax(
+                name,
+                2030,
+                F(10),
+                oasi,
+                di,
+                FundAllocation(Decimal(30), Decimal(5), Decimal(35)),
+                None,
+            )
+            for name, oasi, di in units
+        ],
+    )
+    payroll = build_annual_payroll(people, parameters)
+    result = run(
+        one_year(),
+        table=table,
+        payroll=payroll,
+        opening_reserves=dict(
+            zip(FUNDS, cents(100_000, 100_000), strict=True)
+        ),
+        paid_benefit_tax=None,
+    )
+    (year,) = result.years
+    # 74,400 of contributions, 1.8 points of 600,000 for DI, and 300 of tax.
+    assert (year.income_oasi, year.income_di) == cents(63_962, 11_266)
+    assert (year.cost_oasi, year.cost_di) == cents(120_700, 60_200)
+    assert year.tax_hi == 15_000
 
 
 # Refusals.
@@ -936,6 +1141,20 @@ REFUSALS = [
         changed("table", 1, tax_oasi=F(-90_001)),
     ),
     (feed.NegativeTotalError, "2031", changed("table", 1, tax_di=F(-10_001))),
+    (
+        # The tax alone can't lift a fund's other income above 0.
+        feed.NegativeTotalError,
+        "2031: DI's income without tax",
+        lambda case: (
+            changed(
+                "table",
+                1,
+                contributions_oasi=F(110_000),
+                contributions_di=F(-10_000),
+                tax_di=F(20_000),
+            )(case),
+        ),
+    ),
     (
         feed.NegativeTotalError,
         "2031",

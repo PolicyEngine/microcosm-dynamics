@@ -7,14 +7,19 @@ of units that both funds pay has no fund: Pub. L. 98-21, section
 divides one unit's tax. So every run gives all of it to OASI, then to DI.
 The two runs bracket the answer only if no such unit's tax is negative, which
 the yearly sum can't show.
+
+The tax on benefits goes into the accounts by itself, because a fund that
+runs short gets tax only on what it pays. The caller's ``paid_benefit_tax``
+works that tax out. The tax for Hospital Insurance stays outside.
 """
 
 from __future__ import annotations
 
 import operator
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import partial
 from numbers import Real
 from typing import Any, Literal
 
@@ -24,6 +29,14 @@ from populace_dynamics import trust_fund_accounts as accounts
 from populace_dynamics import trust_fund_summary as summary
 from populace_dynamics.covered_payroll import AnnualPayroll
 
+#: ``(unresolved_to, fund, year, cost_paid) -> tax``. The last three and the
+#: tax are those of ``trust_fund_accounts.PaidBenefitTax``, in whole cents.
+#: ``unresolved_to`` says which fund has the unresolved tax in this run: the
+#: two runs start from different taxes, so one answer can't serve both. For
+#: the whole cost the function gives the ``benefit_tax`` that ``annual_flows``
+#: gives for that run. For the pooled account ("OASDI_combined") it has to
+#: give the same tax in both runs.
+PaidTaxInRun = Callable[[str, str, int, int], int]
 _FUNDS = ("OASI", "DI")
 _TABLE_AMOUNTS = (
     "paid_oasi",
@@ -106,8 +119,9 @@ class OutsideAmounts:
 class FeedYear:
     """One year's exact cents before rounding, with what stays unanswered.
 
-    Both incomes leave out ``tax_fund_unresolved``. ``tax_hi`` belongs to
-    Hospital Insurance and enters neither account. ``sources`` gives OASI's
+    Both incomes hold their fund's own tax on benefits, which ``tax_oasi``
+    and ``tax_di`` show again, and leave out ``tax_fund_unresolved``.
+    ``tax_hi`` belongs to Hospital Insurance and enters neither account. ``sources`` gives OASI's
     source, then DI's.
     """
 
@@ -116,6 +130,8 @@ class FeedYear:
     income_di: Fraction
     cost_oasi: Fraction
     cost_di: Fraction
+    tax_oasi: Fraction
+    tax_di: Fraction
     tax_fund_unresolved: Fraction
     tax_hi: Fraction
     taxable_payroll: Fraction
@@ -316,11 +332,8 @@ def _fund_totals(
 ) -> tuple[Fraction, Fraction]:
     """Return one fund's income without the unresolved tax, and its cost."""
     own = fund.lower()
-    income = (
-        amounts[f"contributions_{own}"]
-        + amounts[f"tax_{own}"]
-        + extra.other_income
-    )
+    without_tax = amounts[f"contributions_{own}"] + extra.other_income
+    income = without_tax + amounts[f"tax_{own}"]
     cost = (
         amounts[f"paid_{own}"]
         + extra.administrative_cost
@@ -330,6 +343,7 @@ def _fund_totals(
     # Python's round is monotone and symmetric around 0, so two parts whose
     # exact sum isn't negative can't round to a negative sum.
     for label, total in (
+        ("income without tax on benefits", without_tax),
         ("income", income),
         (
             "income with the unresolved tax",
@@ -380,6 +394,8 @@ def feed_years(
                 income_di=income_di,
                 cost_oasi=cost_oasi,
                 cost_di=cost_di,
+                tax_oasi=amounts["tax_oasi"],
+                tax_di=amounts["tax_di"],
                 tax_fund_unresolved=unresolved,
                 tax_hi=amounts["tax_hi"],
                 taxable_payroll=taxable_payroll,
@@ -402,8 +418,11 @@ def annual_flows(
 ) -> tuple[accounts.AnnualFlow, ...]:
     """Round each year's flows to whole cents and assign the unresolved tax.
 
-    Each fund's income, its cost and the unresolved tax are rounded once,
-    ties to even, so both assignments have the same combined income.
+    Each fund's income, its cost, its own tax and the unresolved tax are
+    rounded once, ties to even, so both assignments have the same combined
+    income. The accounts take the tax by itself. ``noninterest_income`` is
+    the rounded income less the rounded tax, so that no cent is lost, and a
+    total that isn't negative can't become so.
     """
     if unresolved_to not in _FUNDS:
         raise FundNameError(
@@ -412,14 +431,19 @@ def annual_flows(
     flows = []
     for year in years:
         unresolved = round(year.tax_fund_unresolved)
-        for fund, income, cost in (
-            ("OASI", year.income_oasi, year.cost_oasi),
-            ("DI", year.income_di, year.cost_di),
+        for fund, income, cost, own_tax in (
+            ("OASI", year.income_oasi, year.cost_oasi, year.tax_oasi),
+            ("DI", year.income_di, year.cost_di, year.tax_di),
         ):
+            tax = round(own_tax)
             assigned = unresolved if fund == unresolved_to else 0
             flows.append(
                 accounts.AnnualFlow(
-                    fund, year.year, round(income) + assigned, round(cost)
+                    fund=fund,
+                    year=year.year,
+                    noninterest_income=round(income) - tax,
+                    scheduled_cost=round(cost),
+                    benefit_tax=tax + assigned,
                 )
             )
     return tuple(flows)
@@ -435,14 +459,20 @@ def run_accounts(
     interest_convention: accounts.InterestConvention,
     last_year: int,
     targets: Mapping[str, int],
+    paid_benefit_tax: PaidTaxInRun | None,
 ) -> AccountsRun:
     """Run the accounts and their summary for both homes of the tax.
 
     The first three arguments are those of ``feed_years``. The others pass
-    through to ``account_funds`` and ``summarize_funds``, whose errors pass
-    back. Reserves and targets are integer cents; the targets are for the
+    through to ``summarize_funds`` and its accounts, whose errors pass back. Reserves and targets are integer cents; the targets are for the
     end of ``last_year``. A rate is a yearly share: 5 percent is
     ``Fraction(1, 20)``.
+
+    ``paid_benefit_tax`` gives the tax on benefits if only part of a year's
+    cost is paid. It knows which run asks. With ``None`` the accounts refuse a
+    short year whose scheduled tax, in whole cents, isn't 0. A tax of 0 can
+    be the sum of parts that cancel out, also of a fund's own tax and the
+    unresolved tax, so a caller whose taxes can be negative supplies it.
     """
     rates = tuple(interest_rates)
     years = feed_years(table, payroll, outside)
@@ -462,10 +492,8 @@ def run_accounts(
     )
 
     def assign(fund: Literal["OASI", "DI"]) -> AssignedRun:
-        flows = annual_flows(years, fund)
-        # The summary runs first: it checks what both modules need.
         measures = summary.summarize_funds(
-            flows,
+            annual_flows(years, fund),
             opening_reserves=opening_reserves,
             interest_rates=rates,
             interest_convention=interest_convention,
@@ -473,14 +501,13 @@ def run_accounts(
             denominator_kind="taxable_payroll",
             last_year=last_year,
             targets=targets,
+            paid_benefit_tax=(
+                None
+                if paid_benefit_tax is None
+                else partial(paid_benefit_tax, fund)
+            ),
         )
-        result = accounts.account_funds(
-            flows,
-            opening_reserves=opening_reserves,
-            interest_rates=rates,
-            interest_convention=interest_convention,
-        )
-        return AssignedRun(result, measures)
+        return AssignedRun(measures.account_result, measures)
 
     return AccountsRun(years, assign("OASI"), assign("DI"))
 
