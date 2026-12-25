@@ -17,6 +17,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from populace_dynamics.cola_track_a.adapters import (
+    adopt_marital_state,
+    widowhood_marital_step,
+)
 from populace_dynamics.engine.accounting import PopulationEventKind
 from populace_dynamics.engine.loop import PeriodContext, PeriodModules
 from populace_dynamics.engine.steps import advance_age, apply_mortality
@@ -57,6 +61,7 @@ from populace_dynamics.open_population.joint_run import (
     JointExitUnitUnsupported,
     JointRunNotSettled,
     JointTimingMismatch,
+    NetMigrationOpen,
     run_joint,
 )
 from populace_dynamics.open_population.live_fertility import (
@@ -67,6 +72,7 @@ from populace_dynamics.open_population.newborn import (
     SexRatioPin,
     append_newborn_packet,
 )
+from populace_dynamics.open_population.relational import ExitAwareMaritalStep
 
 START = 2025
 FIRST = START + 1
@@ -203,7 +209,9 @@ class _Rates:
         ]
 
 
-def _plan(inflow, *, donors=None, share=1.0, exposure=None, rates=None):
+def _plan(
+    inflow, *, donors=None, share=1.0, exposure=None, rates=None, link=None
+):
     rows = [c if isinstance(c, dict) else {"in": c} for c in inflow]
     exposure = {"in": 0.0} if exposure is None else exposure
     return ArrivalPlan(
@@ -216,6 +224,7 @@ def _plan(inflow, *, donors=None, share=1.0, exposure=None, rates=None):
         carried_columns=("parity",),
         control_provenance={"table": "invented"},
         donor_provenance={"pool": "invented"},
+        link=link,
     )
 
 
@@ -256,13 +265,19 @@ def _fertility(chance):
 
 
 def _run(roster, plan, law, *, years=1, rates=None, draw=0, **kwargs):
+    given = {
+        "production": False,
+        "reserved_real_ids": (),
+        "net_migration_open": "accepted_for_a_test",
+    } | kwargs
+    make_modules = given.pop("make_modules", lambda: _modules(rates))
     return run_joint(
         roster,
-        kwargs.pop("make_modules", lambda: _modules(rates)),
+        make_modules,
         GateRunRequest(START + years, draw_index=draw),
         arrivals=plan,
         exit_law=law,
-        **kwargs,
+        **given,
     )
 
 
@@ -568,6 +583,71 @@ def test_other_refusals_pass_through():
         _run(_roster([]), _plan([100]), _law([0]))
 
 
+def test_net_migration_must_be_settled_or_accepted():
+    """Inflow less outflow is -100, and the run's net migration is -75."""
+    run, law = _case([875], 100, 200)
+    row = run.years.iloc[0]
+    net = row["arriving_weight_needed"] - row["expected_departures"]
+    assert net - (100 - 200) == pytest.approx(100 * 0.2 / 0.8, rel=1e-6)
+
+    def never():
+        raise AssertionError("a pass began")
+
+    refused = {"make_modules": never}
+    for word in (None, "accepted", True):
+        with pytest.raises(NetMigrationOpen) as caught:
+            _case([875], 100, 200, net_migration_open=word, **refused)
+        assert caught.value.code == "NET_MIGRATION_OPEN"
+    mixed = {"on_arrival": 1.0, "year_end": 0.999}
+    with pytest.raises(NetMigrationOpen, match="year_end"):
+        _case(
+            [825],
+            {"on_arrival": 50, "year_end": 100},
+            200,
+            exposure=mixed,
+            net_migration_open=None,
+            **refused,
+        )
+
+
+def test_net_migration_is_closed_without_an_overlap():
+    given = {"net_migration_open": None}
+    # Everybody is counted on arrival, or nobody leaves in the entry year.
+    _case([875], 100, 200, exposure={"in": 1.0}, **given)
+    _case([875], 100, 200, share=0.0, **given)
+    _run(_roster([875]), _plan([100]), None, **given)
+    _run(_roster([875]), None, _law([200]), **given)
+
+
+def test_a_production_run_needs_frozen_sources():
+    given = {"production": True, "net_migration_open": None}
+    closed = _plan([100], exposure={"in": 1.0})
+    with pytest.raises(TimingBridgeUnresolved):
+        _run(_roster([875]), closed, None, **given)
+    with pytest.raises(ControlSourceUnavailable):
+        _run(_roster([875]), None, _law([200]), **given)
+    # What a test accepts, a production run doesn't.
+    with pytest.raises(NetMigrationOpen):
+        _case([875], 100, 200, production=True)
+    with pytest.raises(TypeError, match="production"):
+        _case([875], 100, 200, production=1)
+
+
+@pytest.mark.parametrize("name", ["production", "reserved_real_ids"])
+def test_the_caller_must_say(name):
+    given = {"production": False, "reserved_real_ids": ()}
+    del given[name]
+    with pytest.raises(TypeError, match=name):
+        run_joint(
+            _roster([875]),
+            _modules,
+            GateRunRequest(FIRST),
+            arrivals=None,
+            exit_law=None,
+            **given,
+        )
+
+
 # ---- what a run returns ---------------------------------------------------
 
 
@@ -631,6 +711,167 @@ def test_carried_columns_reach_arrivals_and_frames_run_again():
     pd.testing.assert_frame_equal(
         again.projection.panel, run.population.projection.panel
     )
+
+
+def _couples(schedule):
+    """Put both donors of each cohort into one household as a couple."""
+    for year, frame in schedule.frames.items():
+        frame["household_id"] = pd.array([9000 + year] * 2, dtype="Int64")
+        frame["spouse_person_id"] = pd.array(
+            frame["person_id"].tolist()[::-1], dtype="Int64"
+        )
+    provenance = schedule.provenance | {"families": {"rule": "invented"}}
+    return replace(schedule, provenance=provenance)
+
+
+def test_a_link_adds_families_and_the_whole_schedule_comes_back():
+    plain, _ = _case([875], 100, 200)
+    run = _run(
+        _roster([875]), _plan([100], link=_couples), _law([200]), years=1
+    )
+    assert run.schedule.provenance["families"] == {"rule": "invented"}
+    assert run.schedule.provenance["timing_bridge"]["production"] is False
+    assert run.schedule.alignment == plain.schedule.alignment
+    cohort = run.schedule.frames[FIRST]
+    assert cohort["person_id"].tolist() == [2, 3]
+    assert cohort["spouse_person_id"].tolist() == [3, 2]
+    assert cohort["parity"].tolist() == [0, 1]
+    closing = run.population.projection.slices[-1].set_index("person_id")
+    for person in set(closing.index) & {2, 3}:
+        assert closing.loc[person, "household_id"] == 9000 + FIRST
+    pd.testing.assert_frame_equal(run.years, plain.years)
+
+
+def _heavier(schedule):
+    schedule.frames[FIRST]["weight"] *= 2
+    return schedule
+
+
+def _reordered(schedule):
+    frames = {k: v.iloc[::-1] for k, v in schedule.frames.items()}
+    return replace(schedule, frames=frames)
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        _heavier,
+        _reordered,
+        lambda schedule: replace(schedule, frames={}),
+        lambda schedule: replace(schedule, alignment={}),
+        lambda schedule: replace(
+            schedule,
+            frames={
+                year: frame.drop(columns="entry_age")
+                for year, frame in schedule.frames.items()
+            },
+        ),
+    ],
+)
+def test_a_link_may_only_add(link):
+    with pytest.raises(EntrantColumnRefused):
+        _run(_roster([875]), _plan([100], link=link), _law([200]))
+
+
+def test_a_link_returns_a_schedule():
+    with pytest.raises(TypeError, match="EntrantSchedule"):
+        _run(
+            _roster([875]),
+            _plan([100], link=lambda schedule: schedule.frames),
+            _law([200]),
+        )
+    with pytest.raises(TypeError, match="link"):
+        _plan([100], link="families")
+
+
+def test_only_the_last_pass_finishes_its_years():
+    """An earlier pass ends in the year that it settles."""
+    passes = []
+
+    def make_modules():
+        finished = []
+        passes.append(finished)
+
+        def household(frame, context, *args):
+            finished.append(context.year)
+            return frame
+
+        return replace(_modules(), household_composition=household)
+
+    _run(
+        _roster([875]),
+        _plan([100, 100]),
+        _law([200, 200]),
+        years=2,
+        make_modules=make_modules,
+    )
+    assert passes == [[], [FIRST], [FIRST, FIRST + 1]]
+
+
+def test_a_survivor_is_widowed_once_beside_live_births():
+    """The husband dies in the first year; his wife has a child each year."""
+    empty = pd.array([pd.NA] * 2, dtype="Int64")
+    roster = _roster([500, 500], ages=[30, 30]).assign(
+        marital_status="married",
+        spouse_person_id=pd.array([2, 1], dtype="Int64"),
+        widowhood_year=empty,
+        late_spouse_person_id=empty,
+        widowed_in_projection=False,
+    )
+    widowed = []
+
+    def single(schedule):
+        for frame in schedule.frames.values():
+            frame["marital_status"] = "single"
+            for name in ("spouse", "late_spouse"):
+                frame[f"{name}_person_id"] = pd.array([pd.NA] * 2, "Int64")
+            frame["widowhood_year"] = pd.array([pd.NA] * 2, "Int64")
+            frame["widowed_in_projection"] = False
+        return schedule
+
+    def mortality(frame, context, rng):
+        return frame.loc[frame["person_id"] != 1].copy()
+
+    def make_modules():
+        births = _fertility(1.0)
+
+        def marital(frame, context, rng):
+            result = widowhood_marital_step(
+                frame, context, rng, roster_ids=frozenset({1, 2})
+            )
+            before = frame.set_index("person_id")["marital_status"]
+            after = result.sim_years.set_index("person_id")["marital_status"]
+            new = after.eq("widowed") & before.ne("widowed")
+            widowed.extend((context.year, int(i)) for i in after.index[new])
+            return result
+
+        def fertility(frame, context, state, rng):
+            # The birth step doesn't write the marital result itself.
+            frame = adopt_marital_state(frame, context, state, rng)
+            return births(frame, context, state, rng)
+
+        widowed.clear()
+        return replace(
+            _modules(mortality=mortality, fertility=fertility),
+            marital_core=ExitAwareMaritalStep(marital),
+        )
+
+    run = _run(
+        roster,
+        _plan([10, 10], link=single),
+        _law([0, 0]),
+        years=2,
+        make_modules=make_modules,
+    )
+    assert widowed == [(FIRST, 2)]
+    assert list(_events(run, PopulationEventKind.DEATH, FIRST)) == [1]
+    closing = run.population.projection.slices[-1].set_index("person_id")
+    wife = closing.loc[2]
+    assert wife["marital_status"] == "widowed"
+    assert wife["widowhood_year"] == FIRST
+    assert wife["late_spouse_person_id"] == 1
+    assert (closing["parent_person_id"] == 2).sum() == 2
+    assert run.years["births_people"].min() >= 1
 
 
 def test_registry_streams_give_the_same_run():

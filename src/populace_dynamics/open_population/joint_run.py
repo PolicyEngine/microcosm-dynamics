@@ -20,12 +20,16 @@ exactly, and the years with arrivals, plus one, are passes enough.
 
 The law counts every leaver towards the outflow, even arrivals whom a control
 counts only at year-end. Whether the published outflow does so is undecided.
-Totals are met in expectation; drawn totals differ from them by luck.
+Then net migration exceeds inflow less outflow by ``C * e / (1 - e)`` for
+each ``C`` counted at year-end, so ``run_joint`` refuses that pairing unless a
+test accepts it. Totals are met in expectation; drawn totals differ from them
+by luck. Passes before the last are no finished runs.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -81,8 +85,14 @@ class JointExitUnitUnsupported(OpenPopulationError):
     code = "JOINT_EXIT_UNIT_UNSUPPORTED"
 
 
+class NetMigrationOpen(OpenPopulationError):
+    """Refuse totals that count people who arrive and leave only once."""
+
+    code = "NET_MIGRATION_OPEN"
+
+
 class EntrantColumnRefused(OpenPopulationError):
-    """Refuse a donor column that can't be copied onto arrivals."""
+    """Refuse a column that can't be copied or linked onto arrivals."""
 
     code = "ENTRANT_COLUMN_REFUSED"
 
@@ -122,6 +132,9 @@ class ArrivalPlan:
     year)`` gives each donor row the chance at ``entry_age`` that the run's
     own mortality step applies; nothing here can check that. Donor columns
     named in ``carried_columns``, such as ``parity``, go onto arrivals.
+    ``link`` takes the schedule with these columns and returns one that also
+    has households, spouses and parents. It may add columns and provenance,
+    but not change what the schedule wrote.
     """
 
     donors: pd.DataFrame
@@ -131,6 +144,7 @@ class ArrivalPlan:
     carried_columns: tuple[str, ...]
     control_provenance: Mapping[str, Any]
     donor_provenance: Mapping[str, Any]
+    link: Callable[[EntrantSchedule], EntrantSchedule] | None = None
 
     def __post_init__(self) -> None:
         for value, kind in (
@@ -140,6 +154,8 @@ class ArrivalPlan:
         ):
             if not isinstance(value, kind):
                 raise TypeError(f"an arrival plan needs {kind.__name__}")
+        if self.link is not None and not callable(self.link):
+            raise TypeError("link must be a function or None")
         if isinstance(self.carried_columns, str):
             raise TypeError("carried_columns must be a tuple of names")
         columns = tuple(self.carried_columns)
@@ -161,7 +177,8 @@ class ArrivalPlan:
 class JointRun:
     """Hold the settled run, its yearly account and its schedule.
 
-    ``schedule`` is ``None`` without arrivals. Its ``frames`` can serve as a
+    ``schedule`` is ``None`` without arrivals. It's the whole linked
+    schedule, with the record of the totals. Its ``frames`` can serve as a
     later run's ``scheduled_entries``. In ``years``, the columns of a flow
     that is switched off hold missing values, never 0.
     """
@@ -181,12 +198,38 @@ class _Pass:
     departures: dict[int, float] = field(default_factory=dict)
 
 
+def _linked(
+    link: Callable[[EntrantSchedule], EntrantSchedule],
+    schedule: EntrantSchedule,
+) -> EntrantSchedule:
+    """Link a private copy and require everything written to stay."""
+    linked = link(deepcopy(schedule))
+    if type(linked) is not EntrantSchedule:
+        raise TypeError("link must return an EntrantSchedule")
+    same = linked.alignment == schedule.alignment and (
+        linked.frames.keys() == schedule.frames.keys()
+    )
+    for year, frame in schedule.frames.items() if same else ():
+        written = [name for name in _OWNED_COLUMNS if name in frame]
+        other = linked.frames[year]
+        same = same and (
+            set(written) <= set(other)
+            and other[written].equals(frame[written])
+        )
+    if not same:
+        raise EntrantColumnRefused(
+            "link changed people, weights or totals that the schedule wrote"
+        )
+    return linked
+
+
 @dataclass
 class _Arrivals:
     """Schedule arrivals under the chances of leaving kept so far."""
 
     plan: ArrivalPlan
     years: tuple[int, ...]
+    production: bool
     #: Each settled year's annual chance of leaving, in donor order.
     kept: dict[int, np.ndarray] = field(default_factory=dict)
 
@@ -215,7 +258,7 @@ class _Arrivals:
             annual_exit_probability=self._annual,
             control_provenance=plan.control_provenance,
             donor_provenance=plan.donor_provenance,
-            production=False,
+            production=self.production,
         )
         carried = pd.DataFrame(
             {
@@ -233,6 +276,8 @@ class _Arrivals:
                 ]
                 for name in carried:
                     cohort[name] = matched[name].array.copy()
+            if plan.link is not None:
+                schedule = _linked(plan.link, schedule)
             current.schedule = schedule
             return schedule
 
@@ -507,8 +552,10 @@ def run_joint(
     *,
     arrivals: ArrivalPlan | None,
     exit_law: AlignedExitLaw | None,
+    production: bool,
+    reserved_real_ids: Iterable[int],
+    net_migration_open: Literal["accepted_for_a_test"] | None = None,
     metadata: Mapping[str, Any] | None = None,
-    reserved_real_ids: Iterable[int] = (),
     rng_streams: Literal["registry", "direct"] = "direct",
 ) -> JointRun:
     """Run births, deaths, arrivals and departures to both migration totals.
@@ -516,7 +563,15 @@ def run_joint(
     ``make_modules()`` must return fresh modules for each pass, because a step
     can keep state. ``None`` for ``arrivals`` or ``exit_law`` switches that
     flow off. The controls must hold every projected year.
+
+    ``production`` requires frozen sources behind both flows. Pass every id of
+    the source file as ``reserved_real_ids``, or ``()`` if nobody was left out.
+    ``net_migration_open="accepted_for_a_test"`` lets arrivals face the entry
+    year's exit although a control counts them only later. A production run
+    can't accept that.
     """
+    if type(production) is not bool:
+        raise TypeError("production must be a bool")
     if arrivals is not None and type(arrivals) is not ArrivalPlan:
         raise TypeError("arrivals must be an ArrivalPlan or None")
     if exit_law is not None and not isinstance(exit_law, AlignedExitLaw):
@@ -540,11 +595,28 @@ def run_joint(
             raise JointExitUnitUnsupported(
                 "a unit's average hides the chance of each arrival in it"
             )
+        late = sorted(
+            name
+            for name in arrivals.controls.components()
+            if arrivals.bridge.arrival_exposure.get(name, 1) < 1
+        )
+        accepted = not production and (
+            net_migration_open == "accepted_for_a_test"
+        )
+        if late and exit_law.timing.entry_year_exit_share > 0 and not accepted:
+            raise NetMigrationOpen(
+                f"{late} count people after arrival, while the outflow also "
+                "counts those who left before; net migration would exceed "
+                "inflow less outflow"
+            )
         passes += sum(arrivals.controls.total(year) > 0 for year in years)
+
+    if production and exit_law is not None:
+        exit_law.require_frozen()
 
     # An iterator would be empty from the second pass on.
     reserved = tuple(reserved_real_ids)
-    plan = None if arrivals is None else _Arrivals(arrivals, years)
+    plan = None if arrivals is None else _Arrivals(arrivals, years, production)
     for number in range(1, passes + 1):
         current = _Pass()
         try:
