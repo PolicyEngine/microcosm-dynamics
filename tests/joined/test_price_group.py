@@ -884,6 +884,21 @@ def test_a_disabled_mother_whose_husband_dies():
     assert paid.of(2, (2040, 8)) == {2: 1_600}
 
 
+def test_a_disabled_wife_who_was_not_insured():
+    """The older program names her from 62 on, whatever her plan."""
+    people = {1: who((1960, 1), plan=784), 2: who((1964, 3), plan=750)}
+    book = book_of(people, [(1, 2, (1990, 1))], [(2, (2025, 6), None)])
+    paid = pay(book, Full(book, full={1: 2_000}), last=(2032, 1))
+    assert first_refusal(paid) == {
+        "disabled_on_another_record": ((2026, 3), {1, 2})
+    }
+    assert paid.of(1, (2026, 2)) == {1: 1_777.70}
+    # Without the disability her plan counts, at 62 years and six months.
+    book = book_of(people, [(1, 2, (1990, 1))])
+    paid = pay(book, Full(book, full={1: 2_000}), last=(2027, 1))
+    assert paid.spans(2) == [("2026-09", "2027-01", {1: 675})]
+
+
 @pytest.mark.parametrize("father", [None, 1])
 def test_a_stepchild(father):
     people = {

@@ -185,10 +185,6 @@ _MAY_1978 = month_index(1978, 5)
 _FIRST_ELIGIBILITY_YEAR = 1983
 
 _WIDOWS = (Role.WIDOW, Role.SURVIVING_DIVORCED_SPOUSE)
-_DISABLED_WIDOWS = (
-    Role.DISABLED_WIDOW,
-    Role.DISABLED_SURVIVING_DIVORCED_SPOUSE,
-)
 _MARRIED = (Role.SPOUSE, Role.SPOUSE_CHILD_IN_CARE)
 _SPOUSES = (*_MARRIED, Role.DIVORCED_SPOUSE)
 _OWN_ROLE = {
@@ -1977,23 +1973,22 @@ class _Group:
                 yield offer(role, Fraction(715, 1000), credited)
 
     def _uninsured_offers(self, person: Person, now: int) -> list[Place]:
-        """What a widow or widower from 50 to 59 could get, 402(e) and (f),
-        who is disabled and wasn't insured for an own benefit."""
+        """What another's record could give somebody under full retirement age
+        who is disabled and wasn't insured for an own benefit.
+
+        No claim plan counts during a disability. ``cover.py`` names these
+        people too, with an own amount of 0.
+        """
         void = self.void.get(person.id, ())
-        if not any(
+        if now >= self.dates[person.id].full_age or not any(
             p.award in void
             and p.award <= now
             and (p.end is None or now < p.end)
             for p in person.periods
         ):
             return []
-        offers = list(self._offers(person, now))
-        amounts = [inf if a is None else a for _, a in offers]
-        return [
-            place
-            for (place, _), amount in zip(offers, amounts, strict=True)
-            if place.role in _DISABLED_WIDOWS and amount == max(amounts)
-        ]
+        offers = self._offers(person, now)
+        return [place for place, amount in offers if amount != 0]
 
     def _more_offers(self, person: Person, now: int) -> dict[int, Place]:
         """By worker, what is above a disabled person's own amount."""
