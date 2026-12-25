@@ -1490,6 +1490,12 @@ The caller answers for what the inputs don't show:
   the person attains 62, the caller leaves credited months in the count.
 - From 62 to full retirement age, at most the 24 months at 60 and 61 can have
   been credited. G doesn't check that.
+- The earnings test can need a disabled role after the survivors' full retirement
+  age. From that month, `reduction_months` leaves out every credited month,
+  those from 62 on included (402(q)(1)(B)(ii)(II); RS 00615.340). Declaring
+  neither field then states that no month at all was credited. A person with no
+  month left can't take the role (`docs/design/track_b_r2_ret_ledger.md`,
+  "Reading taken: own-work age exemptions follow the declared type").
 - G bounds the missing months by the earliest birthday in the cohort. Without a
   birth year, it doesn't bound them.
 

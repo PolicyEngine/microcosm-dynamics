@@ -738,31 +738,39 @@ def test_ret_exempts_a_widow_entitled_before_60_until_the_old_age_fra():
     Cohort 1958 has a survivor FRA of 66 and 4 months, before 2026, and here
     an old-age FRA of 69, after it. Twelve months of $715 are $8,580. Half of
     the wages above the exempt amount is more, so WIDOW months lose it all.
+
+    From the survivor FRA, credited months leave the disabled role: 285 x
+    70/76 = 262.50. With no month left it can't hold her, and she is due
+    $1,000 as DWB without a G context.
     """
 
-    def withheld(role, kind):
-        state = g.RecordState(
-            g.FamilyKind.SURVIVOR,
-            F(1000),
-            F(1750),
-            eligibility_year=2010,
-            insured_at_death=g.InsuredAtDeath.FULLY,
-            widow_drc_savings_clause=False,
-        )
-        widow = g.Beneficiary(
-            "w",
-            role,
-            reduction_months=76,
-            reduction_period_months=76,
-            birth_year=1958,
-        )
-        everymonth = range(1, 13)
-        context = r.RETFamilyMonth(state, (widow,), LAWS[828], {"w": "home"})
+    def withheld(kind, rate, role=None, months=76):
+        family_months = {}
+        if role is not None:
+            state = g.RecordState(
+                g.FamilyKind.SURVIVOR,
+                F(1000),
+                F(1750),
+                eligibility_year=2010,
+                insured_at_death=g.InsuredAtDeath.FULLY,
+                widow_drc_savings_clause=False,
+            )
+            widow = g.Beneficiary(
+                "w",
+                role,
+                reduction_months=months,
+                reduction_period_months=76,
+                birth_year=1958,
+            )
+            context = r.RETFamilyMonth(
+                state, (widow,), LAWS[828], {"w": "home"}
+            )
+            family_months = dict.fromkeys(range(1, 13), context)
         person = r.RETBeneficiary(
             "w",
             (kind,) * 12,
-            frozenset(everymonth),
-            (F(715),) * 12,
+            frozenset(range(1, 13)),
+            (F(rate),) * 12,
             (F(1000),) * 12,
             earnings=r.WorkEarnings((F(5000),) * 12),
         )
@@ -771,13 +779,19 @@ def test_ret_exempts_a_widow_entitled_before_60_until_the_old_age_fra():
             "nh",
             kind=r.RecordKind.DECEASED,
             beneficiaries=(person,),
-            family_months=dict.fromkeys(everymonth, context),
+            family_months=family_months,
         )
         ledger = r.apply_ret_year(record, RET_PARAMS)
         return sum(row.deduction for row in ledger.months)
 
-    assert withheld(g.Role.DISABLED_WIDOW, T.DWB) == 0
-    assert withheld(g.Role.WIDOW, T.WIDOW) == 8580
+    disabled = g.Role.DISABLED_WIDOW
+    assert withheld(T.DWB, 715, disabled) == 0
+    assert withheld(T.DWB, F(7375, 10), disabled, months=70) == 0
+    assert withheld(T.WIDOW, 715, g.Role.WIDOW) == 8580
+    with pytest.raises(g.InvalidFamilyInput, match="at least one"):
+        withheld(T.DWB, 1000, disabled, months=0)
+    assert withheld(T.DWB, 1000) == 0
+    assert withheld(T.WIDOW, 1000, g.Role.WIDOW, months=0) == 12000
 
 
 @pytest.mark.parametrize(

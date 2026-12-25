@@ -2464,7 +2464,11 @@ class Beneficiary:
       the caller doesn't subtract them. With a birth year, more missing months
       than have passed since the cohort could first be 60 (January of cohort
       year + 60) are an input error. The caller certifies the rest, a later
-      birthday included.
+      birthday included. The earnings test can need a disabled role after the
+      survivors' full retirement age (``RETBeneficiary`` in ``ret_ledger.py``).
+      From that month, every credited month leaves ``reduction_months``, those
+      from 62 on included (402(q)(1)(B)(ii)(II); RS 00615.340). A person with
+      none left can't take a disabled role.
     * ``original_benefit_basis``: a widow(er)'s OB when it exceeds the death
       PIA (deceased's delayed credits or windexing, POMS RS 00615.301A.3,
       .302, .710); defaults to the PIA.

@@ -1242,7 +1242,11 @@ ineligible as an NSM. Correct February payment is $1, annual checks are
 $12, charged excess is $0 and uncharged excess is $1. The regressions
 also cover a same-year DWB entry after a gap and the analogous different
 type entered as CDB, followed by an eligible ordinary-child month, using
-invented G rates for the carried monetary cases. The properties retain
+invented G rates for the carried monetary cases. The widow's case tests the
+type comparison only. Under
+["Reading taken: own-work age exemptions follow the declared type"](#reading-taken-own-work-age-exemptions-follow-the-declared-type),
+a widow entitled in January, before 60, stays `DWB` from February too, and her
+annual checks are $12 as well. The properties retain
 the same-legal-type rule,
 DIB's distinct section 223 treatment, pending eligibility through a
 disability-only year and every disability NSM exclusion.
@@ -1491,6 +1495,14 @@ with a survivor FRA of 67. The caller keeps the type `DWB` until the RIB FRA,
 with G's disabled role in any context. RET charges a month declared `WIDOW`,
 because it doesn't know the age at first entitlement. G refuses a disabled
 role with an own benefit, so that person stays a coverage refusal.
+
+From the survivor FRA, the caller takes every credited month out of that role's
+`reduction_months`, not only those at 60 and 61 (402(q)(1)(B)(ii)(II);
+RS 00615.340). Invented example, cohort 1958, whose period is 76 months: PIA
+$1,000, and a child in care raised the benefit in six months at 63. From 66 and
+4 months, 70 months are left. $285 x 70/76 = $262.50, so she is due $737.50, not
+$715. `test_ret_exempts_a_widow_entitled_before_60_until_the_old_age_fra` runs
+these amounts, and a widow with no month left.
 
 **One case can't have a context for these months.** At the survivor FRA,
 RS 00615.340 gives back each month in which the benefit was raised to the
