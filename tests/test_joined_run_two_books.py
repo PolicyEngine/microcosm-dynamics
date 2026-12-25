@@ -674,6 +674,26 @@ def test_a_mother_and_her_child_share_the_family_maximum():
     assert {status for *_, status, _ in found.values()} == {"explained"}
 
 
+def test_a_widow_with_a_child_in_care_gets_at_least_a_mothers_part():
+    """She's 61 and two months, 70 months short of full age. The maximum of
+    3,000 over 2,000 + 1,500 + 1,500 leaves the children 900 each and her
+    1,200, cut to 915. As a mother she'd have 3,000 / 3 = 1,000."""
+    people, options, _ = dies(
+        7,
+        lambda he: [
+            *married(
+                man(he, born=(1980, 3), pay=40_200.0),
+                woman(1, born=(1964, 5), plan=840),
+            ),
+            woman(2, born=(2012, 3), parents=(1, he), home=1),
+            woman(3, born=(2014, 3), parents=(1, he), home=1),
+        ],
+    )
+    done = joined(people, law=FLAT, **options)
+    assert [case(done, one)[1] for one in (1, 2, 3)] == [1_000, 900, 900]
+    require_amounts(done.compared)
+
+
 def test_a_maximum_beside_an_own_benefit_is_counted_and_not_compared():
     people, options, _ = dies(
         4,
@@ -1056,3 +1076,23 @@ def test_a_failed_check_ends_the_program_with_1(monkeypatch, capsys):
     monkeypatch.setattr(run, "MOST_REFUSED", -1)
     assert run.main(["--households", "20", "--seed", "1"]) == 1
     assert "Failed: refused_share" in capsys.readouterr().out
+
+
+def test_open_the_larger_amount_is_chosen_once():
+    """He claims in September 2025, with 1,000 for the others. His wife and
+    their children would have 333 each, so child 4 keeps the file's 400.
+    In May 2026 child 3 turns 16, and his wife's part ends. The new book then
+    pays child 3 the whole 1,000 beside the 400, because it chose in the first
+    month. By the larger amount of each month both children have 500."""
+    people = [
+        *married(
+            man(1, born=(1963, 9), pay=40_200.0, plan=744),
+            woman(2, born=(1980, 3)),
+        ),
+        man(3, born=(2010, 5), parents=(2, 1), home=2),
+        man(4, born=(2009, 3), parents=(2, 1), home=2, dependents=400.0),
+    ]
+    done = joined(people, law=FLAT)
+    assert case(done, 3) == (0, 500, "explained", "claim_after_2024")
+    assert case(done, 3, 2026) == (0, 1_000, "unexplained", "claim_after_2024")
+    assert case(done, 4, 2026) == (400, 400, "agrees", "")

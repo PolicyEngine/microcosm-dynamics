@@ -27,7 +27,7 @@ A month is 12 x year + month - 1.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 from fractions import Fraction
@@ -251,11 +251,14 @@ class _Right:
     record: _Record
     #: Before the family maximum, any cut for age and any own benefit.
     original: float
-    #: The amount from a share of the original one, over the own benefit.
-    amount: object
+    #: The amount over the own benefit, from the share of the original one
+    #: that the family maximum leaves, and from that of a mother or father.
+    amount: Callable[[float, float], float]
     reasons: frozenset[str]
     #: Former spouses are outside the family maximum, 403(a)(3)(C).
     counts: bool = True
+    #: What the original amount would be for a mother or father instead.
+    as_parent: float | None = None
 
 
 @dataclass(frozen=True)
@@ -572,7 +575,7 @@ class _November:
                     _Right(
                         record,
                         original,
-                        lambda share, original=original: share * original,
+                        lambda share, _, original=original: share * original,
                         frozenset(reasons),
                     )
                 )
@@ -607,7 +610,7 @@ class _November:
             reasons.add(CLAIM)
         if self.claims_here(person):
             reasons.add(CLAIM)
-        if care:
+        if care and dead:
             reasons.add(CARE)
 
         if not dead:
@@ -625,7 +628,7 @@ class _November:
                 return _Right(
                     record,
                     full / 2,
-                    lambda share: max(0.0, share * full / 2 - own),
+                    lambda share, _: max(0.0, share * full / 2 - own),
                     frozenset(reasons),
                 )
             if not (long_enough and self.claimed(person)):
@@ -639,7 +642,7 @@ class _November:
             return _Right(
                 record,
                 full / 2,
-                lambda share: spousal_benefit(
+                lambda share, _: spousal_benefit(
                     own_full, share * full, months, law
                 ),
                 frozenset(reasons),
@@ -671,16 +674,20 @@ class _November:
                 reasons.add(WHOLE_YEARS)
         original = full * max(1.0, record.factor) if old else 0.75 * full
 
-        def amount(share: float) -> float:
+        def amount(share: float, parent_share: float) -> float:
+            """With the late worker's child in care the cut for age stops at
+            what a mother or father gets, 402(q)(5)(D)."""
             widow = 0.0
             if old:
                 widow = widow_benefit(
                     own, share * full, months, record.factor, own_law
                 )
-            return max(widow, 0.75 * share * full * care, own) - own
+            parent = 0.75 * parent_share * full * care
+            return max(widow, parent, own) - own
 
         return _Right(
-            record, original, amount, frozenset(reasons), not divorced
+            *(record, original, amount, frozenset(reasons), not divorced),
+            as_parent=0.75 * full if old and care else None,
         )
 
     def _older_months(self, person: _Person, span: int) -> int | None:
@@ -750,11 +757,16 @@ class _November:
                         on.setdefault(right.record.worker, []).append(
                             (one, right)
                         )
-            shares, skipped = {}, set()
+            shares, parents, skipped = {}, {}, set()
             for worker, rows in on.items():
                 total = sum(right.original for _, right in rows)
                 left = self._maximum(rows[0][1].record)
                 shares[worker] = min(1.0, left / total) if total else 1.0
+                for one, right in rows:
+                    if right.as_parent is not None:
+                        # As a parent she would leave the others more.
+                        other = total - right.original + right.as_parent
+                        parents[worker, one] = min(1.0, left / other)
                 if shares[worker] < 1 and len(rows) > 1:
                     if any(own[one][0] > 0 for one, _ in rows):
                         skipped |= {one for one, _ in rows}
@@ -766,11 +778,13 @@ class _November:
                     net = max(0.0, running - own[one][0])
                 amounts = [0.0]
                 for right in found:
-                    share = shares.get(right.record.worker, 1.0)
-                    amount = right.amount(share if right.counts else 1.0)
+                    worker = right.record.worker
+                    share = shares.get(worker, 1.0) if right.counts else 1.0
+                    parent = parents.get((worker, one), share)
+                    amount = right.amount(share, parent)
                     amounts.append(amount)
                     if has_file and net > amount:
-                        leave.add((right.record.worker, one))
+                        leave.add((worker, one))
                 best[one] = max(net, *amounts)
             if leave <= out:
                 break
