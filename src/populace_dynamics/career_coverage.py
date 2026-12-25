@@ -15,26 +15,27 @@ with its reason.
   defaults: the caller names it. Filled years (an odd year that no wave
   asked about, taken from its neighbors) and projected years count toward
   the covered share, as in the finished runs, and the shares are shown
-  apart. Years before somebody came to the country aren't filled with
-  later pay.
+  apart. Years before a known year of entry aren't filled with later pay.
 * :func:`counts` counts people and weight by reason, age and sex.
 * :func:`amount_from` works out an amount from complete careers only.
 
 Outside the rule's ages nothing is filled in. Pay on record there stays in
-the career; a year without a record is listed in ``Career.unknown_outside``
-and never written as zero.
+the career; a year that is marked unknown there is listed in
+``Career.unknown_outside`` and not written as zero.
 """
 
 from __future__ import annotations
 
 import math
-from collections import defaultdict
+import operator
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
 from numbers import Integral, Rational, Real
 
+import numpy as np
 import pandas as pd
 
 from populace_dynamics.cohorts.psid2010 import Psid2010Cohort
@@ -128,21 +129,44 @@ class NoCareerReason(str, Enum):
     KNOWN_NO_PAY = "known_no_pay"
 
 
+# Refusals name the field and the kind of value, not the value itself: it
+# can be a person's number, weight or pay.
+def _is_whole(value: object) -> bool:
+    # NumPy registers a length of time as an integer.
+    return isinstance(value, Integral) and not isinstance(
+        value, bool | np.timedelta64
+    )
+
+
 def _whole(value: object, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, Integral):
-        raise CareerCoverageError("NUMBER_INVALID", f"{name} is {value!r}")
-    return int(value)
+    if not _is_whole(value):
+        raise CareerCoverageError(
+            "NUMBER_INVALID",
+            f"{name} isn't a whole number but of type {type(value).__name__}",
+        )
+    return operator.index(value)
+
+
+def _finite(value: object) -> float | None:
+    """``value`` as a finite float, or ``None`` if it isn't one."""
+    if isinstance(value, bool | np.timedelta64) or not isinstance(value, Real):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _amount(value: object, name: str) -> float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, Real)
-        or not math.isfinite(value)
-        or value < 0
-    ):
-        raise CareerCoverageError("NUMBER_INVALID", f"{name} is {value!r}")
-    return float(value)
+    number = _finite(value)
+    if number is None or number < 0:
+        raise CareerCoverageError(
+            "NUMBER_INVALID",
+            f"{name} isn't a finite number of zero or more "
+            f"(type {type(value).__name__})",
+        )
+    return number
 
 
 @dataclass(frozen=True)
@@ -155,9 +179,14 @@ class Person:
     weight: float
 
     def __post_init__(self) -> None:
-        _whole(self.person_id, "person_id")
-        _whole(self.birth_year, "birth_year")
-        _amount(self.weight, "weight")
+        for name, check in (
+            ("person_id", _whole),
+            ("birth_year", _whole),
+            ("weight", _amount),
+        ):
+            object.__setattr__(self, name, check(getattr(self, name), name))
+        if not isinstance(self.sex, str) or not self.sex.strip():
+            raise CareerCoverageError("SEX_MISSING", "a person has no sex")
 
 
 @dataclass(frozen=True)
@@ -178,7 +207,7 @@ class CareerYear:
                     "NUMBER_INVALID", "an unknown year has no amount"
                 )
         else:
-            _amount(self.amount, "pay")
+            object.__setattr__(self, "amount", _amount(self.amount, "pay"))
 
 
 @dataclass(frozen=True)
@@ -188,7 +217,7 @@ class RecordedCareer:
     ``claim_year`` is the year in which the person claims, or ``None``. The
     covered share counts the years before it. ``entered`` is the year in
     which the person came to the country, :data:`BORN_HERE` or
-    :data:`ENTRY_UNKNOWN`.
+    :data:`ENTRY_UNKNOWN`. ``years`` is copied.
     """
 
     person: Person
@@ -197,10 +226,32 @@ class RecordedCareer:
     entered: int | str
 
     def __post_init__(self) -> None:
+        if not isinstance(self.person, Person):
+            raise CareerCoverageError(
+                "PERSON_REQUIRED", "a recorded career belongs to a Person"
+            )
+        if not isinstance(self.years, Mapping) or not all(
+            isinstance(item, CareerYear) for item in self.years.values()
+        ):
+            raise CareerCoverageError(
+                "ORIGIN_MISSING", "years need a CareerYear for each year"
+            )
+        years = {_whole(y, "a year"): item for y, item in self.years.items()}
+        object.__setattr__(self, "years", years)
+        if self.claim_year is not None:
+            claim = _whole(self.claim_year, "claim_year")
+            object.__setattr__(self, "claim_year", claim)
         if not isinstance(self.entered, str) or (
             self.entered not in (BORN_HERE, ENTRY_UNKNOWN)
         ):
-            _whole(self.entered, "entered")
+            entered = _whole(self.entered, "entered")
+            # A source's code for "not known", such as 0, isn't a year.
+            if entered < self.person.birth_year:
+                raise CareerCoverageError(
+                    "ENTRY_BEFORE_BIRTH",
+                    "somebody came to the country before the year of birth",
+                )
+            object.__setattr__(self, "entered", entered)
 
 
 @dataclass(frozen=True)
@@ -222,18 +273,16 @@ class CoverageRule:
 
         for name in ("first_age", "last_age"):
             age = getattr(self, name)
-            if (
-                isinstance(age, bool)
-                or not isinstance(age, Integral)
-                or not 0 <= age <= 120
-            ):
+            if not _is_whole(age) or not 0 <= age <= 120:
                 refuse(f"{name} is {age!r}, not a whole age from 0 to 120")
+            # A narrow NumPy integer can't be added to a birth year.
+            object.__setattr__(self, name, operator.index(age))
         if self.first_age > self.last_age:
             refuse("first_age is above last_age")
         # Rational only: 0.8 as a float isn't four fifths, and 32 of 40
         # years would depend on its last bit.
         if (
-            isinstance(self.least_share, bool)
+            isinstance(self.least_share, bool | np.timedelta64)
             or not isinstance(self.least_share, Rational)
             or not 0 <= self.least_share <= 1
         ):
@@ -241,6 +290,11 @@ class CoverageRule:
                 f"least_share is {self.least_share!r}, not a Fraction from "
                 "0 to 1"
             )
+        share = Fraction(
+            operator.index(self.least_share.numerator),
+            operator.index(self.least_share.denominator),
+        )
+        object.__setattr__(self, "least_share", share)
         if not isinstance(self.unknown_years, UnknownYears):
             refuse(f"unknown_years is {self.unknown_years!r}")
         if not isinstance(self.source, str) or not self.source.strip():
@@ -302,6 +356,48 @@ class Count:
 # ---------------------------------------------------------------------------
 # From the cohort
 # ---------------------------------------------------------------------------
+def _columns(
+    table: object, names: Iterable[str], code: str, what: str
+) -> pd.DataFrame:
+    if not isinstance(table, pd.DataFrame):
+        raise CareerCoverageError(code, f"{what} isn't a table")
+    missing = sorted(set(names) - set(table.columns))
+    if missing:
+        raise CareerCoverageError(code, f"{what} has no {missing}")
+    return table
+
+
+def _whole_cells(column: pd.Series, code: str, what: str) -> list[int]:
+    """The column's integers, or a refusal with the number of bad cells."""
+    cells = column.tolist()
+    bad = sum(not _is_whole(cell) for cell in cells)
+    if bad:
+        raise CareerCoverageError(
+            code, f"{bad} rows of {what} have no whole {column.name}"
+        )
+    return [operator.index(cell) for cell in cells]
+
+
+def _by_member(
+    given: object, members: set[int], code: str, stranger: str, what: str
+) -> dict[int, object]:
+    """A caller's mapping by person, without anybody who isn't a member."""
+    if not isinstance(given, Mapping):
+        raise CareerCoverageError(code, f"{what} isn't a mapping by person")
+    bad = sum(not _is_whole(person) for person in given)
+    if bad:
+        raise CareerCoverageError(
+            "NUMBER_INVALID", f"{bad} keys of {what} aren't whole numbers"
+        )
+    found = {operator.index(person): value for person, value in given.items()}
+    strangers = len(set(found) - members)
+    if strangers:
+        raise CareerCoverageError(
+            stranger, f"{what} names {strangers} people who aren't members"
+        )
+    return found
+
+
 def careers_with_origin(
     cohort: Psid2010Cohort,
     earnings_panel: pd.DataFrame,
@@ -317,7 +413,7 @@ def careers_with_origin(
     every other year from 15 on is ``unknown``. Nothing is filled before
     22. ``claim_years`` gives the claim year by person; whoever isn't in it
     hasn't claimed. ``entry_years`` gives ``RecordedCareer.entered`` by
-    person, and every member has to be in it.
+    person, and every member has to be in it. Neither may name anybody else.
     """
     careers = getattr(cohort, "careers", None)
     if not isinstance(careers, pd.DataFrame) or (
@@ -326,46 +422,122 @@ def careers_with_origin(
         raise CareerCoverageError(
             "ORIGIN_MISSING", "these careers don't say where pay comes from"
         )
-    missing = {"person_id", "period", "earnings"} - set(earnings_panel)
-    if missing:
+    where = "the cohort's careers"
+    _columns(
+        careers, ("person_id", "year", "earnings"), "COHORT_INVALID", where
+    )
+    persons = _columns(
+        getattr(cohort, "persons", None),
+        ("person_id", "birth_year", "sex", "weight"),
+        "COHORT_INVALID",
+        "the table of members",
+    )
+    _columns(
+        earnings_panel,
+        ("person_id", "period", "earnings"),
+        "PANEL_INVALID",
+        "the earnings panel",
+    )
+
+    ids = _whole_cells(
+        persons["person_id"], "NUMBER_INVALID", "the table of members"
+    )
+    members = set(ids)
+    if len(members) < len(ids):
         raise CareerCoverageError(
-            "PANEL_INVALID", f"the earnings panel has no {sorted(missing)}"
+            "PERSON_TWICE", f"{len(ids) - len(members)} members stand twice"
+        )
+    claims = _by_member(
+        claim_years,
+        members,
+        "CLAIM_YEARS_MISSING",
+        "CLAIM_WITHOUT_PERSON",
+        "claim_years",
+    )
+    entries = _by_member(
+        entry_years,
+        members,
+        "ENTRY_YEAR_MISSING",
+        "ENTRY_WITHOUT_PERSON",
+        "entry_years",
+    )
+    without = len(members - set(entries))
+    if without:
+        raise CareerCoverageError(
+            "ENTRY_YEAR_MISSING",
+            f"{without} members have no year of entry, {BORN_HERE} or "
+            f"{ENTRY_UNKNOWN}",
+        )
+
+    origins = [
+        None if pd.isna(mark) else _COHORT_ORIGINS.get(str(mark))
+        for mark in careers["provenance"].tolist()
+    ]
+    unmarked = origins.count(None)
+    if unmarked:
+        raise CareerCoverageError(
+            "ORIGIN_MISSING", f"{unmarked} years have no mark that we know"
+        )
+    places = list(
+        zip(
+            _whole_cells(careers["person_id"], "NUMBER_INVALID", where),
+            _whole_cells(careers["year"], "NUMBER_INVALID", where),
+            strict=True,
+        )
+    )
+    if len(set(places)) < len(places):
+        raise CareerCoverageError(
+            "YEAR_TWICE",
+            f"{len(places) - len(set(places))} years of a person stand twice",
+        )
+    having = {pid for pid, _ in places}
+    if having - members:
+        raise CareerCoverageError(
+            "CAREER_WITHOUT_PERSON",
+            f"{len(having - members)} careers belong to nobody in the cohort",
+        )
+    if members - having:
+        raise CareerCoverageError(
+            "CAREER_MISSING",
+            f"{len(members - having)} members have no row in the careers",
         )
     rows: dict[int, dict[int, CareerYear]] = defaultdict(dict)
-    for pid, year, earnings, mark in careers[
-        ["person_id", "year", "earnings", "provenance"]
-    ].itertuples(index=False, name=None):
-        origin = None if pd.isna(mark) else _COHORT_ORIGINS.get(str(mark))
-        if origin is None:
-            raise CareerCoverageError(
-                "ORIGIN_MISSING", f"person {pid} has the mark {mark!r}"
-            )
-        if int(year) in rows[int(pid)]:
-            raise CareerCoverageError(
-                "YEAR_TWICE", f"person {pid} has {year} twice"
-            )
-        rows[int(pid)][int(year)] = CareerYear(
-            None if origin is Origin.UNKNOWN else float(earnings), origin
+    for (pid, year), earnings, origin in zip(
+        places, careers["earnings"].tolist(), origins, strict=True
+    ):
+        rows[pid][year] = CareerYear(
+            None if origin is Origin.UNKNOWN else earnings, origin
         )
 
     # As in the career code: several rows of one year add up, and a year
     # whose rows are all empty isn't on record.
-    panel = earnings_panel[
-        earnings_panel["person_id"].isin(set(cohort.persons["person_id"]))
-        & (earnings_panel["period"] <= cohort.start_year)
-    ]
-    recorded = (
-        panel.groupby(["person_id", "period"])["earnings"]
-        .sum(min_count=1)
-        .dropna()
-    )
+    panel = "the earnings panel"
+    parts: dict[tuple[int, int], list[float]] = defaultdict(list)
+    for pid, year, earnings in zip(
+        _whole_cells(earnings_panel["person_id"], "PANEL_INVALID", panel),
+        _whole_cells(earnings_panel["period"], "PANEL_INVALID", panel),
+        earnings_panel["earnings"].tolist(),
+        strict=True,
+    ):
+        if pid in members and year <= cohort.start_year:
+            if pd.isna(earnings):
+                continue
+            parts[pid, year].append(_amount(earnings, "pay in the panel"))
     on_record: dict[int, dict[int, float]] = defaultdict(dict)
-    for (pid, year), earnings in recorded.items():
-        on_record[int(pid)][int(year)] = float(earnings)
+    for (pid, year), found in parts.items():
+        on_record[pid][year] = math.fsum(found)
 
     result = {}
-    for row in cohort.persons.itertuples(index=False):
-        pid, birth = int(row.person_id), int(row.birth_year)
+    unknown = CareerYear(None, Origin.UNKNOWN)
+    for pid, birth, sex, weight in zip(
+        ids,
+        _whole_cells(
+            persons["birth_year"], "NUMBER_INVALID", "the table of members"
+        ),
+        persons["sex"].tolist(),
+        persons["weight"].tolist(),
+        strict=True,
+    ):
         years = rows[pid]
         known = {
             year: item.amount
@@ -374,35 +546,26 @@ def careers_with_origin(
         }
         start = birth + _COHORT_FIRST_AGE
         from_panel = {y: a for y, a in on_record[pid].items() if y >= start}
-        if known != from_panel:
+        # Sums of several rows may differ in the last bit with their order.
+        if set(known) != set(from_panel) or not all(
+            math.isclose(known[year], from_panel[year], rel_tol=1e-12)
+            for year in known
+        ):
             raise CareerCoverageError(
                 "PANEL_MISMATCH",
-                f"the panel isn't the one that person {pid}'s career was "
-                "built from",
+                "the panel isn't the one that a member's career was built "
+                "from",
             )
-        unknown = CareerYear(None, Origin.UNKNOWN)
         for year in range(birth + FIRST_WORK_AGE, cohort.start_year + 1):
             years.setdefault(year, unknown)
         for year, amount in on_record[pid].items():
             if year < start:
                 years[year] = CareerYear(amount, Origin.KNOWN)
-        if pid not in entry_years:
-            raise CareerCoverageError(
-                "ENTRY_YEAR_MISSING",
-                f"person {pid} has no year of entry, {BORN_HERE} or "
-                f"{ENTRY_UNKNOWN}",
-            )
-        claim = claim_years.get(pid)
         result[pid] = RecordedCareer(
-            person=Person(pid, birth, str(row.sex), float(row.weight)),
+            person=Person(pid, birth, sex, weight),
             years=dict(sorted(years.items())),
-            claim_year=None if claim is None else _whole(claim, "claim_year"),
-            entered=entry_years[pid],
-        )
-    strangers = sorted(set(claim_years) - set(result))
-    if strangers:
-        raise CareerCoverageError(
-            "CLAIM_WITHOUT_PERSON", f"claims of {strangers[:5]}"
+            claim_year=claims.get(pid),
+            entered=entries[pid],
         )
     return result
 
@@ -411,22 +574,22 @@ def careers_with_origin(
 # The rule
 # ---------------------------------------------------------------------------
 def _index(wage_index: Mapping[int, float], year: int) -> float:
-    if year not in wage_index:
+    try:
+        there = year in wage_index
+    except TypeError:
+        there = False
+    if not there:
         raise CareerCoverageError(
             "WAGE_INDEX_MISSING", f"the wage index has no {year}"
         )
     value = wage_index[year]
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, Real)
-        or not math.isfinite(value)
-        or value <= 0
-    ):
+    number = _finite(value)
+    if number is None or number <= 0:
         raise CareerCoverageError(
             "WAGE_INDEX_NOT_POSITIVE",
             f"the wage index has {value!r} in {year}",
         )
-    return float(value)
+    return number
 
 
 def complete_career(
@@ -451,8 +614,7 @@ def complete_career(
     if not window:
         raise CareerCoverageError(
             "NO_YEARS_TO_COVER",
-            f"person {career.person.person_id} claims before the rule's "
-            "first age",
+            "somebody claims before the rule's first age is over",
         )
     unknown_year = CareerYear(None, Origin.UNKNOWN)
     inside = {year: career.years.get(year, unknown_year) for year in window}
@@ -467,7 +629,7 @@ def complete_career(
         "share_projected": share(Origin.PROJECTED),
     }
     amounts = {
-        year: float(item.amount)
+        year: item.amount
         for year, item in career.years.items()
         if item.origin is not Origin.UNKNOWN
     }
@@ -476,6 +638,7 @@ def complete_career(
     before_entry = not isinstance(career.entered, str) and any(
         year < career.entered for year in empty
     )
+    own_years = [year for year in window if year in amounts]
     reason = None
     if not amounts:
         reason = NoCareerReason.NO_RECORD
@@ -483,6 +646,11 @@ def complete_career(
         reason = NoCareerReason.COVERAGE_TOO_LOW
     elif own_mean and before_entry:
         reason = NoCareerReason.BEFORE_ENTRY
+    elif own_mean and not own_years:
+        raise CareerCoverageError(
+            "NO_OWN_YEARS",
+            "somebody has no known year at the rule's ages to take a mean of",
+        )
     elif not any(amounts.values()):
         reason = NoCareerReason.KNOWN_NO_PAY
     if reason is not None:
@@ -493,17 +661,7 @@ def complete_career(
         labels = (UNKNOWN_YEARS_AS_ZERO,)
         amounts.update(dict.fromkeys(empty, 0.0))
     elif empty:
-        own = [
-            amounts[year] / _index(wage_index, year)
-            for year in window
-            if year in amounts
-        ]
-        if not own:
-            raise CareerCoverageError(
-                "NO_OWN_YEARS",
-                f"person {career.person.person_id} has no known year at the "
-                "rule's ages to take a mean of",
-            )
+        own = [amounts[year] / _index(wage_index, year) for year in own_years]
         mean = math.fsum(own) / len(own)
         amounts.update(
             {year: mean * _index(wage_index, year) for year in empty}
@@ -531,8 +689,14 @@ def complete_career(
 def counts(
     results: Iterable[Career | NoCareer], *, year: int
 ) -> tuple[Count, ...]:
-    """People and weight by reason, age in ``year`` and sex."""
+    """People and weight by reason, age in ``year`` and sex.
+
+    Each person may stand in ``results`` once, and has to be born by
+    ``year``.
+    """
     year = _whole(year, "year")
+    people: Counter[int] = Counter()
+    unborn = 0
     weights: dict[tuple[str, int, str], list[float]] = defaultdict(list)
     for result in results:
         if isinstance(result, Career):
@@ -544,8 +708,19 @@ def counts(
                 "CAREER_REQUIRED", f"{type(result).__name__} isn't a result"
             )
         person = result.person
+        people[person.person_id] += 1
+        unborn += year < person.birth_year
         key = (reason, year - person.birth_year, person.sex)
         weights[key].append(float(person.weight))
+    twice = sum(found > 1 for found in people.values())
+    if twice:
+        raise CareerCoverageError(
+            "PERSON_TWICE", f"{twice} people have more than one result"
+        )
+    if unborn:
+        raise CareerCoverageError(
+            "YEAR_BEFORE_BIRTH", f"{unborn} people are born after {year}"
+        )
     known = ("career", NoCareerReason.KNOWN_NO_PAY.value)
     return tuple(
         Count(

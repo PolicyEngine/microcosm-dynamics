@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
+import numpy as np
+import pandas as pd
 import pytest
 
 from populace_dynamics.baselines import TR2026Intermediate
@@ -98,3 +102,62 @@ def test_the_trustees_index_of_2035_is_the_baseline_of_the_hand_case():
     assert round(trustees[2035]) == BASELINE[2035]
     result = _pay(74_127.0, baseline=trustees)
     assert result.pay == pytest.approx(trustees[2035])
+
+
+# --------------------------------------------------------------------------
+# What earlier reviews found elsewhere
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "bad",
+    [
+        *(True, "5", None, pd.NA, float("nan"), float("inf"), -1.0),
+        *(Decimal(5), 10**400, np.ma.masked, np.timedelta64(5, "D")),
+    ],
+    ids=lambda value: repr(value)[:20],
+)
+def test_only_finite_numbers_are_pay_maximum_or_index(bad):
+    assert _code(lambda: _pay(bad)).code == "AMOUNT_INVALID"
+    assert _code(lambda: Rescaled(bad, 1.0)).code == "AMOUNT_INVALID"
+    assert _code(lambda: Rescaled(1.0, bad)).code == "FACTOR_INVALID"
+    result = _pay(1.0)
+    assert _code(lambda: up_to_maximum(result, bad)).code == "AMOUNT_INVALID"
+    for name in ("law", "baseline"):
+        refused = _code(lambda n=name: _pay(1.0, **{n: {2035: bad}}))
+        assert refused.code == "WAGE_INDEX_NOT_POSITIVE"
+
+
+@pytest.mark.parametrize(
+    "bad", [True, 2035.0, "2035", None, pd.NA, np.timedelta64(2035, "D")]
+)
+def test_only_whole_numbers_are_years(bad):
+    assert _code(lambda: _pay(1.0, year=bad)).code == "YEAR_INVALID"
+    assert _code(lambda: _pay(1.0, drawn_year=bad)).code == "YEAR_INVALID"
+
+
+def test_a_factor_of_zero_and_an_amount_without_end_are_refused():
+    assert _code(lambda: Rescaled(1.0, 0.0)).code == "FACTOR_INVALID"
+    refused = _code(lambda: _pay(1e308, baseline={2035: 1e9}))
+    assert refused.code == "AMOUNT_INVALID"
+
+
+def test_an_index_that_is_none_is_refused_by_name():
+    for name in ("law", "baseline"):
+        refused = _code(lambda n=name: _pay(1.0, **{n: None}))
+        assert refused.code == "WAGE_INDEX_MISSING"
+
+
+def test_narrow_numpy_numbers_give_the_same_pay():
+    narrow = _pay(
+        np.int16(30_000), np.int16(2035), np.int16(2034), law=pd.Series(LAW)
+    )
+    assert narrow == _pay(30_000.0, drawn_year=2034)
+    assert type(narrow.pay) is float
+    # At the maximum, below it and above it.
+    paid = Rescaled(100.0, 1.0)
+    found = [up_to_maximum(paid, np.int8(m)) for m in (99, 100, 101)]
+    assert found == [99.0, 100.0, 100.0]
+
+
+def test_refusals_print_no_pay():
+    refused = _code(lambda: _pay(-987654.0))
+    assert "987654" not in str(refused)

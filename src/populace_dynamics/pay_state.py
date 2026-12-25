@@ -13,11 +13,14 @@ outside the model has no amount, whatever placeholder the run holds.
 from __future__ import annotations
 
 import math
+import operator
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
 from numbers import Integral, Real
+
+import numpy as np
 
 __all__ = [
     "FIRST_MODEL_AGE",
@@ -50,12 +53,70 @@ class PayState(str, Enum):
     OUTSIDE_MODEL = "outside_model"
 
 
+def _missing(value: object) -> bool:
+    # pd.NA has no truth value, so compare by type name and not by ==.
+    return (
+        value is None
+        or type(value).__name__ in ("NAType", "NaTType")
+        or (isinstance(value, float | np.floating) and math.isnan(value))
+    )
+
+
+# Refusals name the field and the kind of value, not the value itself: it
+# can be a person's pay or weight.
+def _whole(value: object, name: str) -> int:
+    # NumPy registers a length of time as an integer.
+    if (
+        isinstance(value, bool | np.timedelta64)
+        or not isinstance(value, Integral)
+        or value < 0
+    ):
+        raise PayStateError(
+            "ROW_INVALID",
+            f"{name} isn't a whole number of zero or more "
+            f"(type {type(value).__name__})",
+        )
+    return operator.index(value)
+
+
+def _amount(value: object, name: str) -> float:
+    number = None
+    if isinstance(value, Real) and not isinstance(
+        value, bool | np.timedelta64
+    ):
+        try:
+            number = float(value)
+        except OverflowError:
+            pass
+    if number is None or not math.isfinite(number) or number < 0:
+        raise PayStateError(
+            "AMOUNT_INVALID",
+            f"{name} isn't a finite number of zero or more "
+            f"(type {type(value).__name__})",
+        )
+    return number
+
+
 @dataclass(frozen=True)
 class Pay:
     """A state and its amount; ``outside_model`` has none."""
 
     state: PayState
     amount: float | None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.state, PayState):
+            raise PayStateError("PAY_INVALID", "a Pay has no PayState")
+        if self.state is PayState.OUTSIDE_MODEL:
+            agrees = self.amount is None
+        else:
+            amount = _amount(self.amount, "pay")
+            object.__setattr__(self, "amount", amount)
+            agrees = (amount > 0) is (self.state is PayState.KNOWN_AMOUNT)
+        if not agrees:
+            raise PayStateError(
+                "PAY_INVALID", f"{self.state.value} doesn't fit the amount"
+            )
 
 
 @dataclass(frozen=True)
@@ -67,32 +128,6 @@ class PayCount:
     state: PayState
     people: int
     weight: float
-
-
-def _missing(value: object) -> bool:
-    # pd.NA has no truth value, so compare by type name and not by ==.
-    return (
-        value is None
-        or type(value).__name__ in ("NAType", "NaTType")
-        or (isinstance(value, Real) and math.isnan(value))
-    )
-
-
-def _whole(value: object, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, Integral) or value < 0:
-        raise PayStateError("ROW_INVALID", f"{name} is {value!r}")
-    return int(value)
-
-
-def _amount(value: object, name: str) -> float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, Real)
-        or not math.isfinite(value)
-        or value < 0
-    ):
-        raise PayStateError("AMOUNT_INVALID", f"{name} is {value!r}")
-    return float(value)
 
 
 def pay_state(
@@ -109,7 +144,7 @@ def pay_state(
     value = None if _missing(amount) else _amount(amount, "pay")
     if age < FIRST_MODEL_AGE:
         if value:
-            raise PayStateError("PAY_UNDER_15", f"pay of {value} at age {age}")
+            raise PayStateError("PAY_UNDER_15", f"pay at age {age}")
         return Pay(PayState.UNDER_15, 0.0)
     if _missing(in_earnings_model):
         raise PayStateError(
@@ -126,7 +161,7 @@ def pay_state(
         if value:
             raise PayStateError(
                 "PAY_OUTSIDE_MODEL",
-                f"pay of {value} for somebody whom no model describes",
+                "pay for somebody whom no model describes",
             )
         return Pay(PayState.OUTSIDE_MODEL, None)
     if value is None:
@@ -144,13 +179,27 @@ def count_by_age(
     """People and weight by year, age and state, in that order.
 
     Each row is one person in one year: the year, the age, the weight and
-    the result of :func:`pay_state`.
+    the result of :func:`pay_state` for that age. The rows name nobody, so
+    a person who stands twice in a year counts twice.
     """
     weights: dict[tuple[int, int, str], list[float]] = defaultdict(list)
-    for year, age, weight, pay in rows:
+    for row in rows:
+        try:
+            year, age, weight, pay = row
+        except (TypeError, ValueError):
+            raise PayStateError(
+                "ROW_INVALID", "a row needs a year, an age, a weight and a Pay"
+            ) from None
         if not isinstance(pay, Pay):
-            raise PayStateError("ROW_INVALID", f"{pay!r} isn't a Pay")
-        key = (_whole(year, "year"), _whole(age, "age"), pay.state.value)
+            raise PayStateError(
+                "ROW_INVALID", f"{type(pay).__name__} isn't a Pay"
+            )
+        year, age = _whole(year, "year"), _whole(age, "age")
+        if (age < FIRST_MODEL_AGE) is not (pay.state is PayState.UNDER_15):
+            raise PayStateError(
+                "AGE_AND_STATE_DIFFER", f"{pay.state.value} at age {age}"
+            )
+        key = (year, age, pay.state.value)
         weights[key].append(_amount(weight, "weight"))
     return tuple(
         PayCount(

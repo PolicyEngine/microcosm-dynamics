@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import dataclasses
 import random
+from decimal import Decimal
 from fractions import Fraction
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -592,3 +594,356 @@ def test_other_refusals_name_their_reason():
     assert _code(lambda: CareerYear(None, Origin.KNOWN)) == "NUMBER_INVALID"
     assert _code(lambda: CareerYear(1.0, "known")) == "ORIGIN_MISSING"
     assert _code(lambda: counts([years], year=2010)) == "CAREER_REQUIRED"
+
+
+# --------------------------------------------------------------------------
+# What earlier reviews found elsewhere
+# --------------------------------------------------------------------------
+NOT_WHOLE = [
+    *(True, np.True_, 1950.0, "1950", " ", None, float("nan"), pd.NA),
+    np.timedelta64(1950, "D"),
+]
+NOT_AN_AMOUNT = [
+    *(True, "5", None, pd.NA, float("nan"), float("inf"), -1.0),
+    *(Decimal(5), 10**400, np.ma.masked, np.timedelta64(5, "D")),
+]
+
+
+def _refusal(call):
+    with pytest.raises(CareerCoverageError) as caught:
+        call()
+    return caught.value
+
+
+@pytest.mark.parametrize("bad", NOT_WHOLE, ids=repr)
+def test_only_whole_numbers_name_people_and_years(bad):
+    years = {1990: 5.0}
+    for call in (
+        lambda: Person(bad, 1950, "female", 1.0),
+        lambda: Person(1, bad, "female", 1.0),
+        lambda: _recorded(1950, {bad: 5.0}),
+        lambda: _recorded(1950, years, entered=bad),
+        lambda: counts([], year=bad),
+    ):
+        assert _code(call) == "NUMBER_INVALID"
+    if bad is not None:
+        assert _code(lambda: _recorded(1950, years, claim=bad)) == (
+            "NUMBER_INVALID"
+        )
+    for name in ("first_age", "last_age"):
+        refused = _code(
+            lambda n=name: dataclasses.replace(ACCEPTED, **{n: bad})
+        )
+        assert refused == "COVERAGE_RULE_INVALID"
+
+
+@pytest.mark.parametrize("bad", NOT_AN_AMOUNT, ids=lambda v: repr(v)[:20])
+def test_only_finite_numbers_are_amounts(bad):
+    assert _code(lambda: Person(1, 1950, "female", bad)) == "NUMBER_INVALID"
+    assert _code(lambda: CareerYear(bad, Origin.KNOWN)) == "NUMBER_INVALID"
+    career = _recorded(1950, SINCE_1978)
+    index = INDEX | {1990: bad}
+    assert _code(lambda: complete_career(career, ACCEPTED, index)) == (
+        "WAGE_INDEX_NOT_POSITIVE"
+    )
+
+
+def test_a_person_needs_a_sex():
+    for bad in (None, "", " ", "\t", float("nan"), pd.NA, 1):
+        assert _code(lambda b=bad: Person(1, 1950, b, 1.0)) == "SEX_MISSING"
+
+
+def test_narrow_numpy_numbers_give_the_same_career():
+    years = dict.fromkeys(range(1972, 2011), 100.0)
+    rule = dataclasses.replace(
+        ACCEPTED,
+        first_age=np.int8(22),
+        last_age=np.int8(61),
+        least_share=Fraction(np.int8(4), np.int8(5)),
+    )
+    assert rule == ACCEPTED
+    assert type(rule.least_share.numerator) is int
+    narrow = _recorded(
+        np.int16(1950),
+        {np.int16(year): np.float32(pay) for year, pay in years.items()},
+        claim=np.int16(2012),
+        entered=np.int16(1972),
+        pid=np.int64(1),
+        weight=np.float32(1),
+    )
+    plain = _recorded(1950, years, claim=2012, entered=1972)
+    result = complete_career(narrow, rule, INDEX)
+    assert result == complete_career(plain, ACCEPTED, INDEX)
+    assert result.share_known == Fraction(39, 40)
+
+
+def test_years_that_do_not_say_where_pay_comes_from_are_refused():
+    person = Person(1, 1950, "female", 1.0)
+    for years in (None, [1990], {1990: 5.0}, {1990: None}):
+        assert _code(
+            lambda y=years: RecordedCareer(person, y, None, BORN_HERE)
+        ) == ("ORIGIN_MISSING")
+    assert _code(lambda: RecordedCareer(1, {}, None, BORN_HERE)) == (
+        "PERSON_REQUIRED"
+    )
+
+
+def test_a_year_of_entry_before_the_birth_is_refused():
+    # 0 stands for "not known" in many sources; it would read as BORN_HERE.
+    for entered in (0, 1949):
+        assert _code(lambda e=entered: _born_1950(e)) == "ENTRY_BEFORE_BIRTH"
+    assert _born_1950(1950) == _born_1950(BORN_HERE)
+
+
+def test_the_year_of_entry_itself_may_be_filled():
+    years = dict.fromkeys(range(1972, 2012), 100.0) | {1980: None}
+    assert isinstance(_born_1950(1980, years=years), Career)
+    assert _born_1950(1981, years=years).reason is NoCareerReason.BEFORE_ENTRY
+
+
+def test_changing_the_years_afterwards_changes_no_career():
+    years = {year: CareerYear(100.0, Origin.KNOWN) for year in SINCE_1978}
+    person = Person(1, 1950, "female", 1.0)
+    career = RecordedCareer(person, years, None, BORN_HERE)
+    before = complete_career(career, ACCEPTED, INDEX)
+    years.clear()
+    assert complete_career(career, ACCEPTED, INDEX) == before
+    # And a benefit that changes its history doesn't change the career.
+    assert amount_from(lambda history: history.clear() or 1.0, before) == 1.0
+    assert complete_career(career, ACCEPTED, INDEX) == before
+
+
+def test_the_order_of_the_years_changes_nothing():
+    draw = random.Random(8)
+    years = dict.fromkeys(range(1972, 2012), 0.1) | {
+        year: draw.random() * 1e5 for year in range(1978, 2005)
+    }
+    years |= {1990: None, 1985: None}
+    index = list(INDEX.items())
+    first = complete_career(_recorded(1950, years), ACCEPTED, INDEX)
+    for _ in range(20):
+        items = list(years.items())
+        draw.shuffle(items)
+        draw.shuffle(index)
+        career = _recorded(1950, dict(items))
+        assert complete_career(career, ACCEPTED, dict(index)) == first
+
+
+@pytest.mark.parametrize("pay", [0.0, 5.0])
+def test_a_mean_needs_a_known_year_at_the_ages_whatever_the_pay(pay):
+    anything = dataclasses.replace(ACCEPTED, least_share=Fraction(0))
+    outside = _recorded(1950, {1970: pay})
+    assert _code(lambda: complete_career(outside, anything, INDEX)) == (
+        "NO_OWN_YEARS"
+    )
+
+
+def test_an_index_that_is_none_is_refused_by_name():
+    career = _recorded(1950, SINCE_1978)
+    assert _code(lambda: complete_career(career, ACCEPTED, None)) == (
+        "WAGE_INDEX_MISSING"
+    )
+
+
+def test_a_person_counts_once_and_only_once_born():
+    result = _born_1950(BORN_HERE)
+    refused = _refusal(lambda: counts([result, result], year=2010))
+    assert refused.code == "PERSON_TWICE"
+    refused = _refusal(lambda: counts([result], year=1949))
+    assert refused.code == "YEAR_BEFORE_BIRTH"
+    (count,) = counts([result], year=1950)
+    assert count.age == 0
+    assert counts([], year=2010) == ()
+
+
+def test_a_weight_of_zero_still_counts_a_person():
+    career = _recorded(1950, SINCE_1978, weight=0.0)
+    (count,) = counts([complete_career(career, ACCEPTED, INDEX)], year=2010)
+    assert (count.people, count.weight) == (1, 0.0)
+
+
+def test_refusals_print_no_number_weight_or_pay():
+    odd = 987654
+    known = Origin.KNOWN
+    anything = dataclasses.replace(ACCEPTED, least_share=Fraction(0))
+    result = complete_career(
+        _recorded(1950, SINCE_1978, pid=odd), ACCEPTED, INDEX
+    )
+    for call in (
+        lambda: Person(float(odd), 1950, "female", 1.0),
+        lambda: Person(1, 1950, "female", -odd),
+        lambda: CareerYear(-odd, known),
+        lambda: complete_career(
+            _recorded(1950, {1990: 5.0}, claim=1960, pid=odd), ACCEPTED, FLAT
+        ),
+        lambda: complete_career(
+            _recorded(1950, {1970: 5.0}, pid=odd), anything, FLAT
+        ),
+        lambda: counts([result, result], year=2010),
+    ):
+        assert str(odd) not in str(_refusal(call))
+
+
+def _read(cohort, panel, claims=None, entry=None):
+    return careers_with_origin(
+        cohort,
+        panel,
+        claim_years={} if claims is None else claims,
+        entry_years=_born_here(cohort) if entry is None else entry,
+    )
+
+
+def _with(frame, row, column, value):
+    """A copy with one cell changed, and mixed kinds allowed."""
+    changed = frame.astype({column: object})
+    changed.iloc[row, changed.columns.get_loc(column)] = value
+    return changed
+
+
+def test_the_tables_name_the_same_people_once(raw, cohort):
+    panel, persons = raw.observed_earnings, cohort.persons
+    first = int(persons["person_id"].iloc[0])
+    careers = cohort.careers
+    entry = _born_here(cohort)
+    cases = {
+        "PERSON_TWICE": (
+            {"persons": pd.concat([persons, persons.iloc[[0]]])},
+            entry,
+        ),
+        "CAREER_WITHOUT_PERSON": (
+            {"persons": persons.iloc[1:]},
+            {pid: BORN_HERE for pid in entry if pid != first},
+        ),
+        "CAREER_MISSING": (
+            {"careers": careers[careers["person_id"] != first]},
+            entry,
+        ),
+        "ENTRY_WITHOUT_PERSON": ({}, entry | {-5: BORN_HERE}),
+    }
+    for code, (change, entries) in cases.items():
+        changed = dataclasses.replace(cohort, **change)
+        refused = _refusal(
+            lambda c=changed, e=entries: _read(c, panel, entry=e)
+        )
+        assert refused.code == code
+        assert str(first) not in str(refused)
+
+
+@pytest.mark.parametrize("bad", NOT_WHOLE, ids=repr)
+def test_the_tables_take_only_whole_numbers(raw, cohort, bad):
+    panel, persons = raw.observed_earnings, cohort.persons
+    for column in ("person_id", "birth_year"):
+        changed = dataclasses.replace(
+            cohort, persons=_with(persons, 0, column, bad)
+        )
+        entry = _born_here(cohort)
+        assert _code(lambda c=changed, e=entry: _read(c, panel, entry=e)) == (
+            "NUMBER_INVALID"
+        )
+    for column in ("person_id", "year"):
+        changed = dataclasses.replace(
+            cohort, careers=_with(cohort.careers, 0, column, bad)
+        )
+        assert _code(lambda c=changed: _read(c, panel)) == "NUMBER_INVALID"
+    for column in ("person_id", "period"):
+        changed = _with(panel, 0, column, bad)
+        assert _code(lambda c=changed: _read(cohort, c)) == "PANEL_INVALID"
+    assert _code(lambda: _read(cohort, panel, claims={bad: 2000})) == (
+        "NUMBER_INVALID"
+    )
+    entry = _born_here(cohort) | {bad: BORN_HERE}
+    assert _code(lambda: _read(cohort, panel, entry=entry)) == "NUMBER_INVALID"
+
+
+def test_missing_columns_and_tables_are_refused_by_name(raw, cohort):
+    panel = raw.observed_earnings
+    for name, column in (
+        ("persons", "sex"),
+        ("persons", "weight"),
+        ("persons", "person_id"),
+        ("careers", "earnings"),
+        ("careers", "year"),
+    ):
+        table = getattr(cohort, name).drop(columns=column)
+        changed = dataclasses.replace(cohort, **{name: table})
+        entry = _born_here(cohort)
+        assert _code(lambda c=changed, e=entry: _read(c, panel, entry=e)) == (
+            "COHORT_INVALID"
+        )
+    assert _code(lambda: _read(cohort, None)) == "PANEL_INVALID"
+    for claims, entry, code in (
+        (None, _born_here(cohort), "CLAIM_YEARS_MISSING"),
+        ({}, None, "ENTRY_YEAR_MISSING"),
+    ):
+        assert (
+            _code(
+                lambda c=claims, e=entry: careers_with_origin(
+                    cohort, panel, claim_years=c, entry_years=e
+                )
+            )
+            == code
+        )
+
+
+def test_odd_cells_beside_a_member_are_refused(raw, cohort):
+    panel, persons = raw.observed_earnings, cohort.persons
+    for bad in (float("nan"), pd.NA, " "):
+        changed = dataclasses.replace(
+            cohort, persons=_with(persons, 0, "sex", bad)
+        )
+        assert _code(lambda c=changed: _read(c, panel)) == "SEX_MISSING"
+    changed = dataclasses.replace(
+        cohort, persons=_with(persons, 0, "weight", "1")
+    )
+    assert _code(lambda: _read(changed, panel)) == "NUMBER_INVALID"
+    row = cohort.careers["provenance"].tolist().index("observed")
+    pay = str(cohort.careers["earnings"].iloc[row])
+    changed = dataclasses.replace(
+        cohort, careers=_with(cohort.careers, row, "earnings", pay)
+    )
+    assert _code(lambda: _read(changed, panel)) == "NUMBER_INVALID"
+    member = panel["person_id"].isin(persons["person_id"]).tolist().index(True)
+    for bad in (True, "100", float("inf")):
+        changed = _with(panel, member, "earnings", bad)
+        assert _code(lambda c=changed: _read(cohort, c)) == "NUMBER_INVALID"
+
+
+def test_a_negative_row_is_not_hidden_by_another_one(raw, cohort):
+    panel = raw.observed_earnings
+    member = panel["person_id"].isin(cohort.persons["person_id"])
+    row = panel[member & (panel["period"] <= 2010)].iloc[[0]]
+    pay = float(row["earnings"].iloc[0])
+    rows = [panel.drop(row.index)]
+    rows += [row.assign(earnings=part) for part in (pay + 50.0, -50.0)]
+    changed = pd.concat(rows, ignore_index=True)
+    assert _code(lambda: _read(cohort, changed)) == "NUMBER_INVALID"
+
+
+def test_shuffled_tables_with_other_labels_give_the_same(raw):
+    thirds = pd.concat(
+        [
+            raw.observed_earnings.assign(
+                earnings=raw.observed_earnings["earnings"] * part
+            )
+            for part in (0.1, 0.27, 0.63)
+        ]
+    )
+    inputs = dataclasses.replace(
+        raw,
+        observed_earnings=thirds.reset_index(drop=True),
+        provenance={},
+    )
+    cohort = psid2010.build_psid2010_cohort(inputs)
+    first = _read(cohort, inputs.observed_earnings)
+    mixed = dataclasses.replace(
+        cohort,
+        persons=cohort.persons.sample(frac=1, random_state=1),
+        careers=cohort.careers.sample(frac=1, random_state=2),
+    )
+    kept = [mixed.persons.copy(), mixed.careers.copy(), thirds.copy()]
+    # ``thirds`` gives each label three times.
+    assert _read(mixed, thirds.sample(frac=1, random_state=3)) == first
+    for before, after in zip(
+        kept, [mixed.persons, mixed.careers, thirds], strict=True
+    ):
+        pd.testing.assert_frame_equal(before, after)
