@@ -77,3 +77,13 @@ None uses them: no script imports `trust_fund_accounts`, and no open pull reques
 - Units paid by both funds: `accounts-feed` runs everything twice for them. That stays.
 
 **How to work.** The briefs' `README.md` holds, except that this page names existing files that change.
+
+## Added on 25 December: the summary belongs to this group
+
+The sentence above that leaves `trust_fund_summary.py` alone no longer holds.
+
+- `summarize_funds` takes `paid_benefit_tax` and hands it to `account_funds`, for each fund and for the pooled account. Without it, a taxed shortfall stops by name, as now.
+- Test it with this page's first hand case, carried through the summary: the year's cost, the tax and the closing reserve are the same as from `account_funds` alone.
+- `docs/design/f4_trust_fund_accounts.md` describes today's interface: the tax on scheduled benefits is an argument of its own, and the caller gives the tax on what's paid.
+
+Whoever checks this group makes the change if it isn't there yet.
