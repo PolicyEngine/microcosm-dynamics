@@ -275,9 +275,7 @@ def _checked_rows(
     age = year - people["birth_year"].to_numpy()[place]
     labor = table["labor"].to_numpy()
     columns = {"labor": ("labor",)}
-    faults = {
-        "BAD_PAY (under 15)": (labor > 0) & (age >= 0) & (age < _FIRST_PAY_AGE)
-    }
+    child, faults = (age >= 0) & (age < _FIRST_PAY_AGE), {}
     if name == "pay_years":
         columns |= {
             "covered": ("covered_least", "covered_most"),
@@ -296,6 +294,8 @@ def _checked_rows(
             "BAD_PAY (not in whole cents)": whole[0] | whole[1],
             "BAD_PAY (covered, and labor unknown)": np.isnan(labor)
             & ~np.isnan(least),
+            "BAD_PAY (counted, and labor unknown)": np.isnan(labor)
+            & ~np.isnan(table["earnings_test"].to_numpy()),
         }
     no_note = {}
     for account, cells in columns.items():
@@ -306,6 +306,7 @@ def _checked_rows(
             faults[f"BAD_PAY ({cell})"] = (
                 (amount < 0) | np.isinf(amount) | (np.isnan(amount) != unknown)
             )
+            faults[f"BAD_PAY ({cell}, under 15)"] = child & (amount > 0)
         needed = unknown | _known(origin.isin(["filled"]))
         note = table[f"{account}_note"]
         blank = np.array(

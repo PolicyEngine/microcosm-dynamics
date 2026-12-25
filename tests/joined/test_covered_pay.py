@@ -545,6 +545,27 @@ def test_a_wrong_table_of_pay_years(code, change):
     refused(code, payroll_people, wrong, SIX, 2026)
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"covered_least": 500.0, "covered_most": 500.0},
+        {"covered_most": 500.0},
+        {"earnings_test": 500.0},
+    ],
+)
+def test_a_child_has_no_covered_pay(change):
+    wrong = six(WAGES, pay=(paid(CAL, 2026, 0.0),)).pay_years.assign(**change)
+    refused("BAD_PAY", Careers, wrong, SIX)
+    refused("BAD_PAY", payroll_people, wrong, SIX, 2026)
+
+
+def test_nothing_is_counted_of_unknown_pay():
+    good = six(WAGES, pay=(unknown(EVE, 2026),)).pay_years
+    wrong = good.assign(earnings_test=5.0, earnings_test_origin="reported")
+    refused("BAD_PAY", Careers, wrong, SIX)
+    refused("BAD_PAY", payroll_people, wrong, SIX, 2026)
+
+
 def test_covered_pay_beside_a_loss_reaches_payroll():
     rows = six(WAGES, pay=SIX_PAY[:1]).pay_years.assign(labor=0.0)
     answer = payroll_people(rows, SIX, 2026)
