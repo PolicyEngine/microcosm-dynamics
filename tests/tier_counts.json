@@ -515,6 +515,7 @@
     "tests/test_replication_urban2006_minimum_benefit.py": {"artifact": 10},
     "tests/test_replication_urban2010_cola.py": {"artifact": 5},
     "tests/test_replication_urban2010_fra68.py": {"artifact": 13},
+    "tests/test_run_gate_h1_bite.py": {"unit": 568},
     "tests/test_scenario_benefits.py": {"unit": 100},
     "tests/test_scenario_benefits_committed_cola.py": {"artifact": 2},
     "tests/test_section86.py": {"unit": 130},
