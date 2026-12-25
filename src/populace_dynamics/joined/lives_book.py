@@ -16,7 +16,8 @@ of the year are open, but none before these:
 
 * any event: the month in which one of its people, or the mother, was born or
   arrived this year;
-* a wedding: the end of either one's last marriage this year;
+* a wedding: the end of either one's last marriage this year, and the month
+  after that marriage began;
 * a divorce of two who married this year: their wedding; a recovery in the
   year of the award: the award;
 * the death of a partner who has left: the departure this year;
@@ -53,6 +54,7 @@ from populace_dynamics.engine.entrant_schedule import (
 from populace_dynamics.joined.run_calendar import (
     JoinedRunError,
     month_index,
+    person_text,
     plain_int,
     year_month,
 )
@@ -137,7 +139,7 @@ def word(
     parts = ["joined_run", f"{seed}.{draw}" if draw else seed, kind]
     if year is not None:
         parts.append(plain_int(year, "year"))
-    parts += sorted(plain_int(person, "person id") for person in people)
+    parts += sorted(_person(person) for person in people)
     text = "|".join(map(str, parts))
     return int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "big")
 
@@ -157,6 +159,14 @@ def drawn_month(
     the year's own unless they're given. A wedding and a divorce want both
     people, and a birth the mother alone.
     """
+    if kind not in WORDS["events"]["kind"]:
+        raise JoinedRunError("BAD_WORD", "no such kind of event")
+    wanted = 2 if kind in _COUPLE else 1
+    if len(people) != wanted or len({*map(_person, people)}) != wanted:
+        raise JoinedRunError(
+            "OTHER_PERSON_WRONG",
+            f"the month of a {kind} comes from {wanted} different id(s)",
+        )
     january, december = month_index(year, 1), month_index(year, 12)
     first = january if first is None else plain_int(first, "first month")
     last = december if last is None else plain_int(last, "last month")
@@ -166,6 +176,11 @@ def drawn_month(
         )
     number = word(seed, _HASHED.get(kind, kind), *people, year=year, draw=draw)
     return first + number % (last - first + 1)
+
+
+def _person(value: object) -> int:
+    """The id as a plain whole number, 0 or more."""
+    return int(person_text(value))
 
 
 def _checked_draw(draw: object) -> int:
@@ -309,6 +324,8 @@ class _Lives:
     here: set[int]
     marriages: dict[int, tuple[_Marriage, ...]]
     periods: dict[int, tuple[_Period, ...]]
+    #: Whoever is married to somebody without a row, who isn't in the book.
+    absent: set[int]
     #: This year's events, and the last month of each kind and person.
     events: list[tuple] = field(default_factory=list)
     done: dict[tuple[str, int], int] = field(default_factory=dict)
@@ -318,6 +335,7 @@ class _Lives:
     def copy(self) -> _Lives:
         return _Lives(
             *(self.here.copy(), self.marriages.copy(), self.periods.copy()),
+            *(self.absent.copy(),),
             *(self.events.copy(), self.done.copy(), self.latest.copy()),
         )
 
@@ -335,6 +353,17 @@ class _Lives:
 
     def left(self, person: int) -> bool:
         return any((kind, person) in self.done for kind in _LEFT)
+
+    def has_partner(self, person: int) -> bool:
+        """Whether there's a partner, in the book or without a row.
+
+        Nobody knows that yet of somebody who arrived this year.
+        """
+        return (
+            self.spouse(person) is not None
+            or person in self.absent
+            or ("arrival", person) in self.done
+        )
 
     def end_marriage(self, person: int, month: int, ended: str) -> None:
         """End both rows of the last marriage, or move its end."""
@@ -427,12 +456,8 @@ class EventBook:
             raise JoinedRunError("BAD_WORD", "no such source of a month")
         event = _Event(
             kind,
-            plain_int(person_id, "person id"),
-            (
-                None
-                if other_person_id is None
-                else plain_int(other_person_id, "person id")
-            ),
+            _person(person_id),
+            None if other_person_id is None else _person(other_person_id),
             None if month is None else plain_int(month, "month index"),
             source,
         )
@@ -451,6 +476,9 @@ class EventBook:
             )
         names = ("kind", "person_id", "other_person_id", "month", "source")
         wanted = [_Event(*row) for row in _cells(events, names)]
+        for event in wanted:
+            for person in event.people:
+                _person(person)
         lives = self._lives.copy()
         months = [0] * len(wanted)
         for group in _apart(wanted, lives):
@@ -545,16 +573,26 @@ class EventBook:
             )
         spouse = lives.spouse(person)
         last = lives.marriages.get(person, ())[-1:]
-        widowed = bool(last) and last[0].ended == "death"
-        this_year = widowed and last[0].end // 12 == self._last + 1
+        ended = bool(last) and last[0].end is not None
+        this_year = ended and last[0].end // 12 == self._last + 1
         if (
             (kind == "divorce" and spouse != other)
             or (
-                kind == "partner_death" and (spouse in lives.here or this_year)
+                kind == "partner_death"
+                and (
+                    spouse in lives.here
+                    or this_year
+                    or not lives.has_partner(person)
+                )
             )
             or (
                 kind == "wedding"
-                and (spouse, lives.spouse(other)) != (None, None)
+                and (
+                    (spouse, lives.spouse(other)) != (None, None)
+                    # Two whose link was missing get the month of theirs. But
+                    # one alone is still married to somebody else.
+                    or (person in lives.absent) != (other in lives.absent)
+                )
             )
         ):
             raise JoinedRunError(
@@ -579,7 +617,9 @@ class EventBook:
         if kind == "wedding":
             for one in event.people:
                 months.append(done(("partner_death", one)))
-                months += [m.end for m in lives.marriages.get(one, ())[-1:]]
+                for last in lives.marriages.get(one, ())[-1:]:
+                    # No two marriages of one person start in one month.
+                    months += [last.end, last.start + 1]
         elif kind == "divorce":
             months.append(lives.marriages[person][-1].start)
         elif kind == "partner_death":
@@ -601,6 +641,8 @@ class EventBook:
             lives.here.add(person)
         elif kind in _LEFT:
             lives.here.discard(person)
+        elif kind in ("wedding", "partner_death"):
+            lives.absent.difference_update(event.people)
         if kind == "wedding":
             for one, two in ((person, other), (other, person)):
                 new = _Marriage(two, month, None, "", True)
@@ -645,7 +687,8 @@ class EventBook:
         newcomers = self._newcomers(newcomers, roster, year)
         _check_couples(roster, lives)
         for table in (roster, newcomers):
-            _check_disability(table, lives, year)
+            _check_new_marriages(table, lives, year)
+            _check_disability(table, lives, year, self._first)
             _check_births(table, lives)
 
         for table in (roster, newcomers):
@@ -657,7 +700,10 @@ class EventBook:
             self._pay.append(_projected_pay(roster))
         self._events += lives.events
         self._roster, self._last = roster.copy(), year
-        self._lives = _Lives(lives.here, lives.marriages, lives.periods)
+        self._lives = _Lives(
+            *(lives.here, lives.marriages, lives.periods),
+            _absent(roster, lives.marriages),
+        )
 
     def _newcomers(
         self, cells: pd.DataFrame | None, roster: pd.DataFrame, year: int
@@ -871,7 +917,8 @@ def _period(
 def _apart(events: list[_Event], lives: _Lives) -> list[list[int]]:
     """The places of the events, in groups that share nobody.
 
-    A death belongs to the spouse, too.
+    A death belongs to the spouse, too. The groups come in the order of their
+    lowest ids, so the order of the rows doesn't choose among two refusals.
     """
     of_person: dict[int, list[int]] = {}
     asked = []
@@ -892,7 +939,10 @@ def _apart(events: list[_Event], lives: _Lives) -> list[list[int]]:
             new += [p for person in asked[one] for p in of_person[person]]
         if group:
             groups.append(group)
-    return groups
+    return sorted(
+        groups,
+        key=lambda group: min(min(events[place].people) for place in group),
+    )
 
 
 def _next(group: list[int], events: list[_Event], lives: _Lives) -> int:
@@ -931,6 +981,11 @@ def _waits(event: _Event, others: list[_Event], lives: _Lives) -> bool:
         return any(people & set(other.people) for other in others)
     if kind == "partner_death":
         spouse = lives.spouse(person)
+        if not lives.has_partner(person):
+            # The partner is somebody whom this person marries this year.
+            return any(
+                o.kind == "wedding" and person in o.people for o in others
+            )
         return any(
             o.kind == "departure" and o.person == spouse for o in others
         )
@@ -944,7 +999,11 @@ def _waits(event: _Event, others: list[_Event], lives: _Lives) -> bool:
         )
     if kind == "wedding":
         return any(lives.spouse(one) is not None for one in people) or any(
-            (other.kind == "partner_death" and other.person in people)
+            (
+                other.kind == "partner_death"
+                and other.person in people
+                and lives.has_partner(other.person)
+            )
             or (
                 other.kind == "wedding"
                 and _marries_first(other, event, others)
@@ -970,7 +1029,11 @@ def _marries_first(one: _Event, two: _Event, others: list[_Event]) -> bool:
             (o.kind == "divorce" and set(o.people) == set(wedding.people))
             or (o.kind == "death" and {o.person} == spouse)
             for o in others
-        )
+        ) or {"departure", "partner_death"} <= {
+            o.kind
+            for o in others
+            if {o.person} == (spouse if o.kind == "departure" else shared)
+        }
 
     if ends(one) and ends(two):
         if None in (one.month, two.month) or one.month == two.month:
@@ -1000,6 +1063,7 @@ def _opening(
     ):
         check_rows(name, table)
     people = roster["person_id"]
+    _refuse({"NOT_A_PERSON": people < 0})
     _refuse(
         {
             f"UNKNOWN_PERSON ({name})": ~cells.isin(people)
@@ -1083,9 +1147,21 @@ def _opening(
         person: (_period(month, "file"),)
         for person, month in _cells(awards, TABLES["awards"])
     }
-    lives = _Lives(set(people.tolist()), rows, periods)
+    lives = _Lives(set(people.tolist()), rows, periods, _absent(roster, rows))
     _check_couples(roster, lives)
     return lives
+
+
+def _absent(
+    roster: pd.DataFrame, marriages: Mapping[int, tuple[_Marriage, ...]]
+) -> set[int]:
+    """Whoever is married in December, but not in the book."""
+    married = roster[roster["marital_status"].isin(["married"])]
+    return {
+        person
+        for person in married["person_id"].tolist()
+        if all(m.end is not None for m in marriages.get(person, ())[-1:])
+    }
 
 
 def _check_couples(roster: pd.DataFrame, lives: _Lives) -> None:
@@ -1102,7 +1178,40 @@ def _check_couples(roster: pd.DataFrame, lives: _Lives) -> None:
         )
 
 
-def _check_disability(roster: pd.DataFrame, lives: _Lives, year: int) -> None:
+def _check_new_marriages(
+    table: pd.DataFrame, lives: _Lives, year: int
+) -> None:
+    """The first marital status of a newcomer fits this year's marriages.
+
+    :func:`check_step` asks that only of people who were here before. The
+    cells of somebody who left are from before or after the spouse's death.
+    """
+    names = ("marital_status", "spouse_person_id", "widowhood_year")
+    wrong = 0
+    for person, (status, link, widowed) in _by_person(table, *names).items():
+        last = lives.marriages.get(person, ())[-1:]
+        if not lives.came(person) or not last:
+            continue
+        spouse, ended = last[0].spouse, last[0].ended
+        fits = {
+            "": status == "married",
+            "divorce": status == "divorced",
+            "death": status == "widowed" and widowed == year,
+        }[ended]
+        if ended == "death" and lives.left(person):
+            fits = status in ("married", "widowed")
+        wrong += not fits or (link is not None and link != spouse)
+    if wrong:
+        raise JoinedRunError(
+            "MARRIAGES_DISAGREE",
+            f"{wrong} newcomer(s) whose marital status or spouse doesn't fit "
+            "this year's marriages",
+        )
+
+
+def _check_disability(
+    roster: pd.DataFrame, lives: _Lives, year: int, first_year: int
+) -> None:
     """The roster's years of disability have to be the book's."""
     columns = (
         *("di_entitled", "di_conversion_year"),
@@ -1116,7 +1225,7 @@ def _check_disability(roster: pd.DataFrame, lives: _Lives, year: int) -> None:
         ended = [p.end // 12 for p in periods if p.end is not None]
         # The roster can lack the year of an award from before the start, and
         # that of a recovery once a newer award has come.
-        old_award = len(periods) == 1 and ("award", person) not in lives.done
+        old_award = last is not None and last <= first_year
         new_award = lives.disabled(person) and ended[-1:] != [year]
         wrong += (
             (entitled or converted is not None) != lives.disabled(person)

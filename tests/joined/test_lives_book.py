@@ -1476,3 +1476,222 @@ def test_the_projection_from_2024_to_2027(monkeypatch):
     carl = number["Carl"]
     assert rosters[2026].set_index("person_id").loc[carl, "di_converted"]
     assert periods(found, carl) == [(at(2020, 4), at(2020, 9), None, "")]
+
+
+# What earlier reviews of other modules found
+
+
+def test_ids_below_zero_are_nobodys():
+    for call in (
+        partial(drawn_month, 10, "death", 2025, -1),
+        partial(word, 10, "pair", 3, -1),
+        partial(begun().add, "birth", 2025, -9, 5),
+        partial(begun().add, "arrival", 2025, -9),
+        partial(begun, changed(village(), 5, person_id=-5), pay=[]),
+        partial(
+            begun().add_rows,
+            rows("events", (2025, None, "arrival", -9, None, "drawn")),
+        ),
+    ):
+        assert "9" not in refused("NOT_A_PERSON", call)
+
+
+def test_a_month_is_drawn_for_a_known_kind_and_its_people():
+    for kind in ("deth", "Death", " ", "", None):
+        refused("BAD_WORD", drawn_month, 10, kind, 2025, 1)
+    for kind, *people in (
+        *(("wedding", 1), ("divorce", 1, 2, 3), ("wedding", 1, 1)),
+        *(("death",), ("birth", 5, 9), ("award", 1, 2)),
+    ):
+        refused("OTHER_PERSON_WRONG", drawn_month, 10, kind, 2025, *people)
+
+
+def test_a_refusal_goes_by_the_people_not_by_the_order_of_rows():
+    # Two faults that have nothing to do with each other.
+    events = rows(
+        "events",
+        *((2025, None, "death", 77, None, "drawn"),),
+        *((2025, None, "recovery", 5, None, "drawn"),),
+        *((2025, None, "award", 7, None, "drawn"),),
+    )
+    for seed in range(6):
+        mixed = events.sample(frac=1, random_state=seed)
+        refused("RECOVERY_WITHOUT_A_PERIOD", begun().add_rows, mixed)
+
+
+def test_a_partners_death_needs_a_partner():
+    # Never married, widowed and divorced.
+    for person in (5, 4, 8):
+        refused(
+            "MARRIAGES_DISAGREE", begun().add, "partner_death", 2025, person
+        )
+    book = begun()
+    book.add("divorce", 2025, 1, 2)
+    refused("MARRIAGES_DISAGREE", book.add, "partner_death", 2025, 1)
+    # Number 3's wife has no row and dies once.
+    town, book = Town(village()), begun()
+    town.happen("partner_death", 3)
+    town.close(book)
+    refused("MARRIAGES_DISAGREE", book.add, "partner_death", 2026, 3)
+    # Of somebody who arrives, the book doesn't know the past.
+    town.happen("arrival", 20)
+    town.happen("partner_death", 20)
+    town.close(book, random.Random(1))
+
+
+def test_nobody_marries_again_while_a_partner_without_a_row_lives():
+    for people in ((3, 4), (4, 3)):
+        refused("MARRIAGES_DISAGREE", begun().add, "wedding", 2025, *people)
+    book = begun()
+    book.add("arrival", 2025, 20)
+    refused("MARRIAGES_DISAGREE", book.add, "wedding", 2025, 20, 3)
+    town, book = Town(village()), begun()
+    town.happen("partner_death", 3)
+    town.happen("wedding", 3, 4)
+    roster, months = town.close(book, random.Random(2))
+    assert months[1] >= months[0]
+    assert gives_back(book.book(), [village(), roster]) == 16
+
+
+@pytest.mark.parametrize("ids", [(20, 21), (21, 20)])
+def test_a_partner_marries_leaves_and_dies_in_one_year(ids):
+    first, second = ids
+    for seed in range(8):
+        town, book = Town(village()), begun(seed=seed)
+        town.happen("arrival", first, month=at(2025, 1))
+        town.happen("wedding", first, 4, at(2025, 1))
+        town.happen("departure", first)
+        town.happen("partner_death", 4)
+        if seed % 2:
+            town.happen("arrival", second)
+            town.happen("wedding", 4, second)
+        roster, months = town.close(book, random.Random(seed))
+        assert months[:4] == sorted(months[:4])
+        found = ends(book.book(), 4)
+        assert found == [(months[3], "death"), (None, "")][: 1 + seed % 2]
+        assert gives_back(book.book(), [roster]) == len(roster)
+
+
+def test_no_two_marriages_of_one_person_start_in_one_month():
+    november, december = at(2025, 11), at(2025, 12)
+    town, book = Town(village()), begun()
+    town.happen("wedding", 4, 8, november)
+    town.happen("divorce", 8, 4, november)
+    for event in town.events:
+        book.add(event[2], 2025, *event[3:5], month=event[1])
+    refused("WRONG_ORDER", book.add, "wedding", 2025, 4, 8, month=november)
+    assert book.add("wedding", 2025, 4, 8) == december
+    town.happen("wedding", 4, 8)
+    town.year += 1
+    book.close_year(town.frame(town.people.values()))
+    found = book.book().marriages
+    assert of(found, 4)["start_month"].tolist() == [november, december]
+    # After a wedding and its end in December no month is left.
+    book = begun()
+    book.add("wedding", 2025, 4, 8, month=december)
+    book.add("divorce", 2025, 4, 8)
+    refused("WRONG_ORDER", book.add, "wedding", 2025, 4, 8)
+
+
+def test_a_newcomers_marital_status_fits_the_marriages():
+    def year(*events):
+        town, book = Town(village()), begun()
+        for event in (("arrival", 20), ("wedding", 20, 8), *events):
+            town.happen(*event)
+        events = [(*event[:5], "drawn") for event in town.events]
+        book.add_rows(rows("events", *events))
+        town.year += 1
+        gone = town.frame(town.newcomers) if town.newcomers else None
+        return book, town.frame(town.people.values()), gone
+
+    unlinked = {"spouse_person_id": pd.NA, "no_link_reason": None}
+    never = {"marital_status": "never_married", "widowhood_year": pd.NA}
+    # She died, or left, and so did he.
+    for last, wrong in (
+        (("death", 20), never),
+        (("death", 20), {"marital_status": "divorced"}),
+        (("departure", 20), never),
+        (("departure", 20), {"marital_status": "widowed"}),
+    ):
+        book, roster, gone = year(last)
+        cells = changed(gone, 20, **(unlinked | wrong))
+        refused("MARRIAGES_DISAGREE", book.close_year, roster, cells)
+        other = changed(gone, 20, spouse_person_id=4)
+        refused("MARRIAGES_DISAGREE", book.close_year, roster, other)
+        book.close_year(roster, gone)
+    # He died, or the two were divorced, and she's here in December.
+    for last, wrong in (
+        (("death", 8), never),
+        (("death", 8), never | {"marital_status": "divorced"}),
+        (("death", 8), {"widowhood_year": 1990}),
+        (("death", 8), {"widowhood_year": pd.NA}),
+        (("divorce", 8, 20), never),
+        (("divorce", 8, 20), {"marital_status": "widowed"}),
+    ):
+        book, roster, _ = year(last)
+        cells = changed(roster, 20, **wrong)
+        refused("MARRIAGES_DISAGREE", book.close_year, cells)
+        book.close_year(roster)
+
+
+def test_the_year_of_an_award_of_the_run_stays_known():
+    town, book = Town(village()), begun()
+    town.happen("award", 5)
+    town.close(book)
+    town.year += 1
+    good = town.frame(town.people.values())
+    lost = changed(good, 5, di_award_year=pd.NA)
+    refused("EVENT_DISAGREES", book.close_year, lost)
+    # The file can lack the year of an award from before the start.
+    book.close_year(changed(good, 7, di_award_year=pd.NA))
+
+
+def test_the_labels_of_the_rows_dont_matter():
+    def alike(table):
+        return table.set_axis([7] * len(table))
+
+    town, book = Town(village()), EventBook()
+    book.start(
+        alike(village()),
+        groups=STAGE_1,
+        marriages=alike(rows("marriages", *couple_rows(1, 2, WEDDING))),
+        awards=alike(rows("awards", (7, MARCH_2019))),
+        past_pay=alike(rows("past_pay", (5, 2024, 0.0, "reported", None))),
+        seed=10,
+    )
+    town.happen("death", 2)
+    town.happen("birth", 9, 5, birth_month=3)
+    events = alike(
+        rows("events", *((*event[:5], "drawn") for event in town.events))
+    )
+    before = events.copy()
+    assert book.add_rows(events).index.tolist() == [7, 7]
+    pd.testing.assert_frame_equal(events, before)
+    town.year += 1
+    roster = town.frame(town.people.values())
+    book.close_year(alike(roster))
+    other = begun()
+    other.add_rows(before.reset_index(drop=True))
+    other.close_year(roster)
+    assert book.book().digest() == other.book().digest()
+    assert gives_back(book.book(), [alike(roster)]) == 8
+
+
+def test_the_caller_can_change_its_tables_afterwards():
+    tables = {
+        "marriages": rows("marriages", *couple_rows(1, 2, WEDDING)),
+        "awards": rows("awards", (7, MARCH_2019)),
+        "past_pay": rows("past_pay", (5, 2024, 0.0, "reported", None)),
+    }
+    town, book = Town(village()), EventBook()
+    first = village()
+    book.start(first, groups=iter(STAGE_1), seed=10, **tables)
+    town.year += 1
+    second = town.frame(town.people.values())
+    book.close_year(second)
+    digest = book.book().digest()
+    for table in (first, second, *tables.values()):
+        for name in table.columns[table.dtypes != "object"]:
+            table[name] = table[name].iloc[::-1].to_numpy()
+    assert book.book().digest() == digest
+    town.close(book)
