@@ -27,9 +27,43 @@ plan's month, also when it lies ahead. ``earnings`` are dollars of ``year``,
 0 or more, and never missing: a run that knows nobody's pay leaves the group
 "pay" out.
 
+The group "pay_memory" isn't in :data:`STAGE_1`. It holds what the earnings
+law reads:
+
+* ``earnings_domain``: true if the law draws this person's pay. If it's false
+  nobody does, so a 0 in ``earnings`` isn't a known 0, and the five other
+  columns are missing.
+* ``gen_earn_w2``: the last pay that the law drew, in dollars of its year. In
+  the row of an even year that's this year's pay, in that of an odd one last
+  year's. ``gen_earn_w4``: pay of two years before that.
+* ``u_w``: a rank from 0 to 1 for lifelong pay.
+* ``realized_earn_2014``, ``realized_earn_2012``: pay of 2024 and of 2022. The
+  law reads these old names.
+
+``gen_earn_w4`` and ``realized_earn_2012`` are also missing if pay of 2022 is
+unknown.
+
 **The other tables** are in :data:`TABLES`, and their keys in :data:`KEYS`. In
 ``events`` a "partner_death" is that of a partner without a row, and
-``person_id`` is the survivor.
+``person_id`` is the survivor. Of those that later pieces hand on:
+
+* ``people``: ``first_status``, ``first_reason`` and ``first_widowhood_year``
+  are ``marital_status``, ``no_link_reason`` and ``widowhood_year`` of the
+  person's first roster. A missing month: it didn't happen.
+* ``disability_periods``: ``start_month`` is the month in which the disability
+  began, ``award_month`` that of the first benefit, and ``end_month`` that in
+  which the disability ended, not the last paid one.
+* ``amounts``: ``due_dimes`` comes after the family maximum and before the
+  earnings test. A refused row has a ``reason`` and no amount, and a right
+  that pays nothing has 0. ``worker_id``: nobody knows the worker.
+* ``record_months``: ``people`` counts those on the record, 0 included.
+* ``rules_used``: whom a rule touched, and from which month on.
+* ``payments``: ``paid_cents`` are whole dollars, in cents. A missing
+  ``withheld_dimes`` beside "not_built": nobody has asked the earnings test.
+* ``person_money``: whole dollars of a year. A part with a refused month is
+  missing.
+* ``pay_years``: dollars of the year; the two covered amounts in whole cents
+  and before the maximum. Missing: unknown.
 """
 
 from __future__ import annotations
@@ -112,10 +146,29 @@ ROSTER: dict[str, dict[str, str]] = {
         "claim_year": "Int64",
     },
     "pay": {"earnings": "float64"},
+    "pay_memory": {
+        "earnings_domain": "bool",
+        "gen_earn_w2": "float64",
+        "gen_earn_w4": "float64",
+        "u_w": "float64",
+        "realized_earn_2014": "float64",
+        "realized_earn_2012": "float64",
+    },
 }
 #: The groups that the first pieces of the run hand on.
 STAGE_1 = ("core", "marriage", "parents", "disability", "claims", "pay")
 
+_AMOUNTS = {
+    "law": "text",
+    "benefit_month": "int64",
+    "worker_id": "Int64",
+    "person_id": "int64",
+    "record_kind": "text",
+    "role": "text",
+    "due_dimes": "Int64",
+    "source": "text",
+    "reason": "text?",
+}
 #: The other tables' columns, with their types.
 TABLES: dict[str, dict[str, str]] = {
     "events": {
@@ -194,7 +247,98 @@ TABLES: dict[str, dict[str, str]] = {
         "person_id": "int64",
         "relation": "text",
     },
+    "people": {
+        "person_id": "int64",
+        "birth_year": "int64",
+        "birth_month": "int64",
+        "birth_day": "int64",
+        "birth_date_drawn": "bool",
+        "sex": "text",
+        "weight": "float64",
+        "entry_kind": "text",
+        "parent_person_id": "Int64",
+        "second_parent_person_id": "Int64",
+        "first_year": "int64",
+        "first_status": "text",
+        "first_reason": "text?",
+        "first_widowhood_year": "Int64",
+        "arrival_month": "Int64",
+        "departure_month": "Int64",
+        "death_month": "Int64",
+        "claim_plan": "text?",
+        "claim_age_months": "Int64",
+        "claim_at_fra": "boolean",
+    },
+    "disability_periods": {
+        "person_id": "int64",
+        "start_month": "int64",
+        "award_month": "int64",
+        "end_month": "Int64",
+        "ended": "text",
+        "source": "text",
+    },
+    "homes": {
+        "person_id": "int64",
+        "year": "int64",
+        "household_id": "int64",
+    },
+    "amounts": _AMOUNTS,
+    "record_months": {
+        "law": "text",
+        "worker_id": "int64",
+        "benefit_month": "int64",
+        "record_kind": "text",
+        "people": "int64",
+        "reason": "text?",
+    },
+    "rules_used": {
+        "law": "text",
+        "rule": "text",
+        "person_id": "int64",
+        "first_month": "int64",
+    },
+    "payments": {
+        **_AMOUNTS,
+        "paid_year": "int64",
+        "withheld_dimes": "Int64",
+        "earnings_test": "text",
+        "paid_cents": "Int64",
+        "weight": "float64",
+        "lives_here": "bool",
+    },
+    "person_money": {
+        "law": "text",
+        "person_id": "int64",
+        "year": "int64",
+        "retirement": "Int64",
+        "disability": "Int64",
+        "survivors": "Int64",
+        "dependents": "Int64",
+        "refused_months": "int64",
+    },
+    "pay_years": {
+        "person_id": "int64",
+        "year": "int64",
+        "labor": "float64",
+        "covered_least": "float64",
+        "covered_most": "float64",
+        "earnings_test": "float64",
+        "labor_origin": "text",
+        "covered_origin": "text",
+        "earnings_test_origin": "text",
+        "labor_note": "text?",
+        "covered_note": "text?",
+        "earnings_test_note": "text?",
+    },
 }
+_AMOUNT = (
+    "law",
+    "benefit_month",
+    "worker_id",
+    "person_id",
+    "record_kind",
+    "source",
+)
 #: The columns in which no two rows of a table agree.
 KEYS: dict[str, tuple[str, ...]] = {
     "events": (),
@@ -206,22 +350,48 @@ KEYS: dict[str, tuple[str, ...]] = {
     "file_amounts": ("person_id", "kind"),
     "places": ("worker_id", "person_id"),
     "closed_rights": ("worker_id", "person_id"),
+    "people": ("person_id",),
+    "disability_periods": ("person_id", "award_month"),
+    "homes": ("person_id", "year"),
+    "amounts": _AMOUNT,
+    "record_months": ("law", "worker_id", "benefit_month"),
+    "rules_used": ("law", "rule", "person_id"),
+    "payments": _AMOUNT,
+    "person_money": ("law", "person_id", "year"),
+    "pay_years": ("person_id", "year"),
 }
 
+_SEXES = ("female", "male")
+_ENTRIES = ("incumbent", ENTRY_KIND_BIRTH, ENTRY_KIND_IMMIGRANT)
+_STATUSES = ("never_married", "married", "divorced", "widowed")
+_NO_LINK = ("separated", "spouse_absent", "link_missing", "abroad")
 _PLANS = ("file", "drawn", "never", "no_month_left")
+_ORIGINS = ("reported", "projected", "filled", "unknown")
+_FILE_ROLES = ("worker", "adult", "carer", "child", "adult_child")
+_RECORD_KINDS = ("retirement", "disability", "survivor", "unknown")
+_AMOUNT_WORDS = {
+    "record_kind": _RECORD_KINDS,
+    # "child" is a role by the rules and one of a file amount.
+    "role": tuple(
+        dict.fromkeys(
+            (
+                "retired_worker",
+                "disabled_worker",
+                *(role.value for role in Role),
+                *_FILE_ROLES,
+            )
+        )
+    ),
+    "source": ("rules", "file"),
+}
 #: The words of each text column. A text column without words, such as
 #: ``reason``, takes any text that isn't empty.
 WORDS: dict[str, dict[str, tuple[str, ...]]] = {
     "roster": {
-        "sex": ("female", "male"),
-        "entry_kind": ("incumbent", ENTRY_KIND_BIRTH, ENTRY_KIND_IMMIGRANT),
-        "marital_status": ("never_married", "married", "divorced", "widowed"),
-        "no_link_reason": (
-            "separated",
-            "spouse_absent",
-            "link_missing",
-            "abroad",
-        ),
+        "sex": _SEXES,
+        "entry_kind": _ENTRIES,
+        "marital_status": _STATUSES,
+        "no_link_reason": _NO_LINK,
         "di_event": DI_EVENTS,
         "claim_plan": _PLANS,
     },
@@ -240,9 +410,7 @@ WORDS: dict[str, dict[str, tuple[str, ...]]] = {
         "source": ("drawn", "given", "file"),
     },
     "marriages": {"ended": ("", "divorce", "death")},
-    "past_pay": {
-        "labor_origin": ("reported", "projected", "filled", "unknown")
-    },
+    "past_pay": {"labor_origin": _ORIGINS},
     "facts": {"claim_plan": _PLANS},
     "records": {
         "basis": ("file", "career"),
@@ -251,10 +419,44 @@ WORDS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "file_amounts": {
         "kind": ("own", "survivors", "dependents"),
-        "role": ("worker", "adult", "carer", "child", "adult_child"),
+        "role": _FILE_ROLES,
     },
     "places": {"role": tuple(role.value for role in Role)},
     "closed_rights": {"relation": ("spouse", "former_spouse", "child")},
+    "people": {
+        "sex": _SEXES,
+        "entry_kind": _ENTRIES,
+        "first_status": _STATUSES,
+        "first_reason": _NO_LINK,
+        "claim_plan": _PLANS,
+    },
+    "disability_periods": {
+        "ended": ("", "recovery"),
+        "source": ("file", "drawn", "given"),
+    },
+    "amounts": _AMOUNT_WORDS,
+    "record_months": {"record_kind": _RECORD_KINDS},
+    "rules_used": {
+        "rule": (
+            "months_paid_after_recovery",
+            "nothing_beyond_the_file",
+            "widow_claims_at_once",
+            "never_means_no_own_benefit",
+            "own_benefit_first_off_the_file_amount",
+            "ended_benefit_back_onto_the_file_amount",
+            "file_amount_ends_with_the_worker",
+            "larger_amount_alone",
+        ),
+    },
+    "payments": {
+        **_AMOUNT_WORDS,
+        "earnings_test": ("not_built", "asked"),
+    },
+    "pay_years": {
+        "labor_origin": _ORIGINS,
+        "covered_origin": _ORIGINS,
+        "earnings_test_origin": _ORIGINS,
+    },
 }
 _TEXT = ("object", "str", "string")
 #: What stays the same as long as somebody is in the roster.

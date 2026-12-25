@@ -80,7 +80,7 @@ ROWS = {
 # one in the key and nowhere else.
 SAME_KEY = {
     "people": (
-        *(9, 1960, 4, 3, False, "male", 750.0, "immigrant", None, 6),
+        *(9, 1960, 4, 3, False, "male", 750.0, "immigrant_cohort", None, 6),
         *(2024, "married", "separated", 2020, 24_301, 24_302, 24_303),
         *("drawn", 756, False),
     ),
@@ -152,17 +152,17 @@ def test_the_key_and_nothing_but_the_key(name):
         for column, a, b in zip(TABLES[name], one, other, strict=True)
         if a == b
     }
-    assert set(KEYS[name]) == key | {
-        column for column in ("worker_id",) if name in ("amounts", "payments")
-    }
+    assert set(KEYS[name]) == key
     for column in key:
         table = rows(name, one, one)
         cells = table[column].tolist()
         words = WORDS.get(name, {}).get(column)
         if words:
             cells[1] = next(word for word in words if word != cells[0])
+        elif isinstance(cells[1], str):
+            cells[1] += "s"
         else:
-            cells[1] += "s" if isinstance(cells[1], str) else 1
+            cells[1] = 1 if pd.isna(cells[1]) else cells[1] + 1
         table[column] = pd.Series(cells, dtype=table[column].dtype)
         check_rows(name, table)
 
