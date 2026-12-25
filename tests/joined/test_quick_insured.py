@@ -657,6 +657,20 @@ def test_the_way_by_which_an_early_period_began(born, span, others, special):
     assert answer is outcome.result.disability.insured
 
 
+def test_a_second_early_period_after_one_by_the_younger_way():
+    # The first period can leave the 40 quarters, so they may reach further
+    # back than the count does. Only sure 20 of 40 tell the second one's way.
+    second = (month_index(2025, 10), month_index(2027, 4))
+    person, month = somebody(YOUNG, EARLY, second), month_index(2029, 12)
+    for more, answer in (
+        ([], "period_rule_unknown"),  # 12 in the 40 quarters to October 2025
+        ([2024], "period_rule_unknown"),  # 16
+        ([2024, 2025], True),  # 20
+    ):
+        rows = career(YOUNG, 2029, [2018, 2019, 2020, *more, 2028, 2029])
+        assert question(person, rows).insured(7, DISABILITY, month) == answer
+
+
 def test_the_younger_way_serves_again_after_31():
     # 20 CFR 404.130(d): after an early period by the younger way, half of the
     # quarters since 21 insure again. 19 of 37 outside the period, 18 needed.
