@@ -2,8 +2,8 @@
 
 PSID use follows the project's data-access record.
 
-Each test writes its own setup and record text under pytest's temporary
-folder. The two items keep the names and labels of the registration of
+Every setup and record file that these tests use is invented and lies in
+a temporary folder. Some tests need no file. The two items keep the names and labels of the registration of
 H1. Their columns, the interview number's item and every value are
 invented. The records' widths and columns say nothing about the real file.
 """
@@ -397,22 +397,52 @@ def test_very_long_run_of_digits(family):
     )
 
 
+def test_roles_follow_the_labels_when_the_spouse_comes_first(family):
+    layout = [
+        LAYOUT[0],
+        LAYOUT[1],
+        (SP, 9, 10, SP_LABEL),
+        LAYOUT[3],
+        (RP, 13, 14, RP_LABEL),
+        LAYOUT[5],
+    ]
+    # In this layout, _record's first field is the spouse's.
+    frame = family(
+        [_record(1, "12", "16"), _record(2, " 0", " 8")], layout=layout
+    )()
+    assert _role(frame, "reference_person") == [
+        (16, "classified", "16"),
+        (8, "classified", " 8"),
+    ]
+    assert _role(frame, "spouse") == [
+        (12, "classified", "12"),
+        (None, "not_classified", " 0"),
+    ]
+
+
 def test_silent_about_unclassified_fields(family, capfd):
     records = [_record(35678, "QZ", "  "), _record(12, "99", " 0")]
     # Here the reference person's item takes columns 6 to 10.
     wide = [LAYOUT[0], (RP, 6, 10, RP_LABEL), *LAYOUT[3:]]
     reads = (
-        lambda: family(records)(),
-        lambda: family(["   12  999  12    "], layout=wide)(),
+        (
+            lambda: family(records)(),
+            [
+                (None, "not_classified", "QZ"),
+                (None, "not_classified", "99"),
+            ],
+        ),
+        (
+            lambda: family(["   12  999  12    "], layout=wide)(),
+            [(None, "not_classified", "  999")],
+        ),
     )
-    for read in reads:
+    for read, expected in reads:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             frame = read()
         assert capfd.readouterr() == ("", "")
-        assert "not_classified" in set(
-            frame["reference_person_schooling_status"]
-        )
+        assert _role(frame, "reference_person") == expected
         assert frame.attrs == {}
         assert all(frame[name].attrs == {} for name in frame)
 
@@ -475,6 +505,26 @@ def test_label_off_by_one_character(family, variable, change):
     label = change(LABELS[variable])
     read = family([_record(35678)], layout=_relabel(variable, label))
     _stops_before_records(read, "label", variable)
+
+
+@pytest.mark.parametrize("variable", [RP, SP])
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda label: label + " ",
+        lambda label: " " + label,
+        lambda label: label.replace(" ", "  "),
+        lambda label: label.lower(),
+        lambda label: label + "S",
+    ],
+    ids=["space-after", "space-before", "two-spaces", "lower-case", "longer"],
+)
+def test_near_duplicate_label_elsewhere_is_no_match(family, variable, change):
+    """Only an exact copy of the label counts as a second carrier."""
+    records = [_record(907, "12", " 0"), _record(11, "QZ", "17")]
+    expected = family(records)()
+    layout = _relabel("XFILL", change(LABELS[variable]))
+    pd.testing.assert_frame_equal(family(records, layout=layout)(), expected)
 
 
 @pytest.mark.parametrize("variable", [RP, SP])
@@ -703,6 +753,36 @@ def test_interview_numbers(family, numbers, kind, rows):
     assert (error.kind, error.variable, error.rows) == (kind, "XID", rows)
 
 
+def test_interview_number_comes_from_the_columns_of_the_setup_file(family):
+    layout = [
+        ("XLEAD", 1, 1, "INVENTED LEADING DIGIT"),
+        ("XID", 2, 6, ID_LABEL),
+    ]
+    layout += [("XFILL", 7, 8, "INVENTED ITEM BEFORE"), *LAYOUT[2:]]
+    # The first digit isn't the interview number's.
+    records = ["900007  12  16    ", "800011   8  12    "]
+    frame = family(records, layout=layout, start=2, end=6)()
+    assert frame["interview"].tolist() == [7, 11]
+    assert _role(frame, "reference_person") == [
+        (12, "classified", "12"),
+        (8, "classified", " 8"),
+    ]
+
+
+def test_interview_number_above_the_registered_range(family):
+    assert family([_record(6)], valid_range=(1, 6))()[
+        "interview"
+    ].tolist() == [6]
+    with invented.rejects(PsidReadError) as caught:
+        family([_record(6), _record(7)], valid_range=(1, 6))()
+    error = caught.value
+    assert (error.kind, error.variable, error.rows) == (
+        "undocumented code",
+        "XID",
+        1,
+    )
+
+
 @pytest.mark.parametrize("gone", ["setup", "records"])
 def test_absent_file(family, gone):
     read = family([_record(35678)])
@@ -739,7 +819,8 @@ def test_no_value_in_a_library_error(family, monkeypatch, site, inside):
     def fail(*args, **kwargs):
         error = ValueError(record)
         error.saved = record
-        error.add_note("planted note 35678")
+        if hasattr(error, "add_note"):  # Python 3.10 has no notes.
+            error.add_note("planted note 35678")
         raise error
 
     def fail_read(path):
@@ -762,7 +843,9 @@ def test_no_value_in_a_library_error(family, monkeypatch, site, inside):
         else:
             read()
     error = caught.value
-    invented.assert_clean(error, record, "35678", "QZ", b"~\xff", "planted")
+    invented.assert_clean(
+        error, record, "35678", "QZ", b"~\xff", "~\xff", "planted"
+    )
     assert error.kind == (
         "unreadable records" if site == "read" else "internal error"
     )
