@@ -576,6 +576,34 @@ def test_the_limit_holds_exactly(weight, change, columns, factor, limit):
     assert not _precise(weight, 10**8, larger, **settings)
 
 
+@pytest.mark.parametrize(
+    "women, men, factor, share",
+    [
+        ((2, 1, 3), (4, 5, 3), 0.5, 1 / 3),
+        ((4, *(3, 5) * 40), (2, *(3, 1) * 40), 0.05, 2 / 3),
+    ],
+)
+def test_an_error_of_half_the_share_meets_a_limit_of_half(
+    women, men, factor, share
+):
+    """An error of 1/6 in two columns, and of 1/3 in eighty."""
+    people = [
+        _person(women[0], 40, "F", 2011, *women[1:]),
+        _person(men[0], 20, "M", 2011, *men[1:]),
+    ]
+    donors = (_acs(2011, people, factor=factor),)
+    cell = "sex=female"
+    plan = _plan(donors)
+    assert _support(plan, cell, 2011)["share"] == share
+    assert _support(plan, cell, 2011)["variance"] == pytest.approx(
+        share**2 / 4
+    )
+    assert _reason(plan, cell) is None
+    tighter = float(np.nextafter(0.5, 0))
+    stricter = replace(_RULE, maximum_relative_error=tighter)
+    assert _reason(_plan(donors, stricter), cell) == "too_imprecise"
+
+
 def test_an_error_just_above_the_limit_is_refused():
     """Half of the women's weight is 2,240,000,000,000,000, one less."""
     settings = {"factor": 1, "limit": 0.5}
@@ -587,10 +615,12 @@ def test_an_error_just_above_the_limit_is_refused():
 
 
 @pytest.mark.parametrize("pooling", Pooling)
-@pytest.mark.parametrize("women, men", [(0.1, 0.2), (0.7, 0.1), (1.1, 2.3)])
+@pytest.mark.parametrize(
+    "women, men", [(0.3, 0.1), (0.1, 0.2), (0.7, 0.1), (1.1, 2.3)]
+)
 def test_multiples_of_the_same_proportions_have_no_spread(women, men, pooling):
     """Each column is a decimal multiple of the first, written out."""
-    times = (3, 7, 0.1, 1.7)
+    times = (10, 20, 0.1, 1.7)
     replicates = [
         [float(Fraction(str(weight)) * Fraction(str(n))) for n in times]
         for weight in (women, men)
@@ -710,6 +740,21 @@ def test_a_child_who_had_arrived_had_been_born(seeds, share):
     assert draws.loc[draws["cell"].eq("sex=female"), "share"].tolist() == [
         0.25
     ]
+
+
+@pytest.mark.parametrize("seeds", [(0, 1), (1, 0)])
+def test_a_boy_beside_a_woman_stays_under_every_seed(seeds):
+    """Unlimited, seed 0 gives a share of women of 1, and seed 1 20/29."""
+    people = [
+        _person(20, 30, "F", 2012, 20, 20),
+        _person(9, 0, "M", 2012, 9, 9),
+    ]
+    acs = _acs(2013, people)
+    plan = _plan((acs,), ages=_HALF_YOUNGER, seeds=seeds)
+    assert _values(plan, "sex=female", "run") == [20 / 29]
+    assert _values(plan, "sex=female", "seed") == [20 / 29]
+    done = _add(_plan(ages=_HALF_YOUNGER, seeds=seeds), acs)
+    assert _row(done, "sex=female")["reference"] == 20 / 29
 
 
 # Properties on invented files drawn with a fixed seed.
