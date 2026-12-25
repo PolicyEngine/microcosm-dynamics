@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
 from fractions import Fraction as F
+from itertools import permutations
 
 import numpy as np
 import pandas as pd
@@ -28,6 +29,7 @@ from populace_dynamics.estimates.group_breakdown import (
     BENEFIT_TYPE_DIMENSION,
 )
 from populace_dynamics.group_breakdowns.common import benefit_type
+from populace_dynamics.priced_household import PricedHousehold
 from populace_dynamics.track_b import gross_benefits as g
 from tests.track_b_gross_benefit_support import ssa_params
 
@@ -74,10 +76,9 @@ def _outcome(records, month=JUNE):
     )
 
 
-def _types(records, month=JUNE, outcome=None):
-    outcome = _outcome(records, month) if outcome is None else outcome
+def _types(records, month=JUNE, params=PARAMS, **deductions):
     people = household_types(
-        records, outcome, payment_month=month, params=PARAMS
+        PricedHousehold(records, month, params, **deductions)
     )
     named = {person.person_id: person for person in people}
     assert len(named) == len(people)
@@ -125,10 +126,7 @@ def test_dual_spouse_is_spousal():
 
 
 def test_the_result_is_a_tuple_of_frozen_rows():
-    records = _al_and_bea()
-    people = household_types(
-        records, _outcome(records), payment_month=JUNE, params=PARAMS
-    )
+    people = household_types(PricedHousehold(_al_and_bea(), JUNE, PARAMS))
     assert type(people) is tuple
     with pytest.raises(FrozenInstanceError):
         people[0].status = "refused"
@@ -271,49 +269,33 @@ def test_deductions_refuse_everyone():
             ),
         )
     }
-    outcome = g.evaluate_family(
-        "invented",
-        1,
-        lambda: g.household_benefits_after_deductions(
-            records,
-            payment_month=JUNE,
-            params=PARAMS,
-            deductions={},
-            households={},
-            worker_deductions={"Bea": F(100), "Kit": F(100)},
-        ),
-    )
-    family = outcome.benefits.records["al"]
-    assert family.worker_benefit == F(2000)
-    assert {r.auxiliary_payable for r in family.beneficiaries} == {F(400)}
-    people = _types(records, outcome=outcome)
+    people = _types(records, worker_deductions={"Bea": F(100), "Kit": F(100)})
     assert [p.reason for p in people.values()] == ["deductions_applied"] * 3
     assert {p.status for p in people.values()} == {"refused"}
 
 
 def test_a_deduction_from_nothing_refuses_everyone_too():
-    """Sam gets nothing beside Di, so the row shows a reason and no amount."""
+    """Di's maximum is her own benefit, so nothing is left for Sam."""
     records = _di_and_kit(1980)
     sam = g.Beneficiary("Sam", g.Role.SPOUSE_CHILD_IN_CARE, birth_year=1982)
     kit = records["di"].beneficiaries[0]
     records["di"] = g.HouseholdRecord("Di", records["di"].state, (kit, sam))
-    outcome = g.evaluate_family(
-        "invented",
-        1,
-        lambda: g.household_benefits_after_deductions(
-            records,
-            payment_month=JUNE,
-            params=PARAMS,
-            deductions={
-                "Sam": g.BenefitDeduction(g.DeductionReason.NO_CHILD_IN_CARE)
-            },
-            households={},
-        ),
-    )
-    rows = outcome.benefits.records["di"].beneficiaries
-    assert not any(r.deduction or r.reserved_work_deduction for r in rows)
-    people = _types(records, outcome=outcome)
+    no_care = g.BenefitDeduction(g.DeductionReason.NO_CHILD_IN_CARE)
+    people = _types(records, deductions={"Sam": no_care})
     assert [p.reason for p in people.values()] == ["deductions_applied"] * 3
+
+
+@pytest.mark.parametrize("charge", [F(0), 0.0, "0"])
+def test_a_deduction_of_nothing_is_none(charge):
+    """A marker of two benefits or a charge of $0 leaves the types alone."""
+    marker = g.BenefitDeduction(g.DeductionReason.DUAL_ENTITLEMENT, F(400))
+    people = _types(
+        _al_and_bea(),
+        deductions={"Bea": marker},
+        worker_deductions={"Bea": charge},
+    )
+    assert people == _types(_al_and_bea())
+    assert people["Bea"].beneficiary_type == "spouse"
 
 
 def test_deductions_are_named_before_a_late_disability():
@@ -326,19 +308,7 @@ def test_deductions_are_named_before_a_late_disability():
     assert _types(records)["Di"].reason == (
         "disability_past_full_retirement_age"
     )
-    outcome = g.evaluate_family(
-        "invented",
-        1,
-        lambda: g.household_benefits_after_deductions(
-            records,
-            payment_month=JUNE,
-            params=PARAMS,
-            deductions={},
-            households={},
-            worker_deductions={"Bea": F(100)},
-        ),
-    )
-    people = _types(records, outcome=outcome)
+    people = _types(records, worker_deductions={"Bea": F(100)})
     assert list(people) == ["Al", "Bea", "Di", "Kit"]
     assert {p.reason for p in people.values()} == {"deductions_applied"}
 
@@ -483,7 +453,7 @@ def test_a_worker_who_has_not_claimed_is_not_listed():
     assert people["Dee"].auxiliary_amount == F(1000)
     table = type_table(people.values(), {"Dee": 1})
     assert table["person_id"].tolist() == ["Dee"]
-    with pytest.raises(BeneficiaryTypeError, match="exactly the people"):
+    with pytest.raises(BeneficiaryTypeError, match="other people: 1$"):
         type_table(people.values(), {"Dee": 1, "Al": 1})
     refused = _types(_al_unclaimed_and_dee(OFFSET))
     assert list(refused) == ["Dee"]
@@ -604,106 +574,89 @@ def test_codes_are_the_tables_own():
     assert roles == set(MINT8_CODES)
 
 
+# ---- changed records are priced again -------------------------------------
+
+
+def _pat_and_dee(*conditions, worker="Pat"):
+    """Pat's own 1,800, and half of it for a divorced spouse."""
+    state = _retired(1800, 3150, conditions=set(conditions))
+    dee = g.Beneficiary(
+        "Dee",
+        g.Role.DIVORCED_SPOUSE,
+        child_in_care=False,
+        first_entitlement_child_in_care=False,
+    )
+    return {"pat": g.HouseholdRecord(worker, state, (dee,))}
+
+
+def _amounts(people):
+    return {
+        name: (
+            person.beneficiary_type,
+            person.own_amount,
+            person.auxiliary_amount,
+        )
+        for name, person in people.items()
+    }
+
+
+def test_a_paid_worker_is_there_and_an_unclaimed_one_is_not():
+    dee = ("divorced_spouse", 0, 900)
+    claimed = _amounts(_types(_pat_and_dee()))
+    assert claimed == {"Pat": ("retired_worker", 1800, 0), "Dee": dee}
+    unclaimed = _pat_and_dee(g.RecordCondition.WORKER_NOT_ENTITLED)
+    assert _amounts(_types(unclaimed)) == {"Dee": dee}
+
+
+def test_a_benefit_belongs_to_the_worker_on_the_record():
+    people = _amounts(_types(_pat_and_dee(worker="Quin")))
+    assert set(people) == {"Quin", "Dee"}
+    assert people["Quin"] == ("retired_worker", 1800, 0)
+
+
+@pytest.mark.parametrize(
+    ("own", "expected"),
+    [
+        (None, ("spouse", "spousal", 0, 900)),
+        (0, ("spouse", "spousal", 0, 900)),
+        (1000, ("retired_worker", "retired_worker_only", 1000, 0)),
+    ],
+)
+def test_a_declared_own_benefit_is_priced(own, expected):
+    fields = {}
+    if own is not None:
+        fields = {
+            "own_benefit": g.OwnBenefit(OLD_AGE, F(own)),
+            "own_benefit_first": True,
+        }
+    sue = g.Beneficiary("Sue", g.Role.SPOUSE, **fields)
+    records = {"pat": g.HouseholdRecord("Pat", _retired(1800, 3150), (sue,))}
+    sue = _types(records)["Sue"]
+    assert expected == (
+        sue.beneficiary_type,
+        sue.mint8_code,
+        sue.own_amount,
+        sue.auxiliary_amount,
+    )
+
+
 # ---- calls that stop ------------------------------------------------------
 
 
-def test_records_must_be_the_ones_behind_the_result():
+def test_only_priced_households_are_read():
     records = _al_and_bea()
     outcome = _outcome(records)
-    al, bea = records["al"], records["bea"]
-    spouse = al.beneficiaries[0]
-    kit = g.Beneficiary("Bea", g.Role.CHILD)
-    retired = _retired(2000, 3500, 1955)
-    changed = {
-        "ids": {"al": al},
-        "kind": {
-            **records,
-            "al": g.HouseholdRecord("Al", _disabled(2000, 3500), (spouse,)),
-        },
-        "pia": {
-            **records,
-            "al": g.HouseholdRecord("Al", _retired(1999, 3500), (spouse,)),
-        },
-        "maximum": {
-            **records,
-            "al": g.HouseholdRecord("Al", _retired(2000, 3499), (spouse,)),
-        },
-        "role": {**records, "al": g.HouseholdRecord("Al", retired, (kit,))},
-        "people": {**records, "al": g.HouseholdRecord("Al", retired)},
-        "the second record": {
-            **records,
-            "bea": g.HouseholdRecord("Bea", _retired(600, 901, 1956)),
-        },
-        "a record too many": {
-            **records,
-            "di": g.HouseholdRecord("Di", _disabled(700, 1050)),
-        },
-    }
-    for case in changed.values():
-        with pytest.raises(BeneficiaryTypeError) as caught:
-            _types(case, outcome=outcome)
-        assert "Al" not in str(caught.value) and "Bea" not in str(caught.value)
-    with pytest.raises(BeneficiaryTypeError, match="month"):
-        _types(records, g.YearMonth(2024, 7), outcome)
-    with pytest.raises(BeneficiaryTypeError):
-        _types({"al": al.state, "bea": bea}, outcome=outcome)
+    for bad in (None, records, outcome, outcome.benefits):
+        with pytest.raises(BeneficiaryTypeError, match="PricedHousehold"):
+            household_types(bad)
 
 
-def test_an_own_benefit_that_no_record_declares_stops_the_call():
-    """Otherwise Bea's own 1,000 would count as nothing."""
-    own = g.OwnBenefit(OLD_AGE, F(1000), birth_year=1956)
-    bea = g.Beneficiary(
-        "Bea", g.Role.SPOUSE, own_benefit=own, own_benefit_first=True
-    )
-    state = _retired(2000, 3500)
-    outcome = _outcome({"al": g.HouseholdRecord("Al", state, (bea,))})
-    bare = g.Beneficiary("Bea", g.Role.SPOUSE)
-    with pytest.raises(BeneficiaryTypeError, match="own benefit") as caught:
-        _types(
-            {"al": g.HouseholdRecord("Al", state, (bare,))}, outcome=outcome
-        )
-    assert "Bea" not in str(caught.value)
-
-
-def test_one_worker_on_two_records_stops_the_call():
-    """Otherwise Al's own 2,000 would vanish behind Bea's record."""
-    records = _al_and_bea()
-    outcome = _outcome(records)
-    records["bea"] = g.HouseholdRecord("Al", records["bea"].state)
-    with pytest.raises(BeneficiaryTypeError, match="two records") as caught:
-        _types(records, outcome=outcome)
-    assert "Al" not in str(caught.value)
-
-
-def test_one_person_with_two_birth_years_stops_the_call():
-    records = _al_and_bea()
-    outcome = _outcome(records)
-    records["bea"] = g.HouseholdRecord("Bea", _retired(600, 900, 1950))
-    with pytest.raises(BeneficiaryTypeError, match="birth years") as caught:
-        _types(records, outcome=outcome)
-    assert "Bea" not in str(caught.value)
-
-
-def test_only_household_outcomes_are_read():
-    records = _al_and_bea()
-    family = g.evaluate_family(
-        "invented",
-        1,
-        lambda: g.family_benefits(
-            records["bea"].state,
-            (),
-            payment_month=JUNE,
-            params=PARAMS,
-            standalone=True,
-        ),
-    )
-    for bad in (None, "refused", _outcome(records).benefits, family):
-        with pytest.raises(BeneficiaryTypeError):
-            _types(records, outcome=bad or object())
-    altered = _outcome(records)
-    object.__setattr__(altered, "weight", F(2))
-    with pytest.raises(Exception, match="(?i)alter|seal|chang|differ"):
-        _types(records, outcome=altered)
+def test_an_age_that_the_parameters_lack_stops_the_call():
+    later = ssa_params(fra_months_by_birth_year=[(1970, 804)])
+    records = _di_and_kit(1960)
+    records["ed"] = g.HouseholdRecord("Ed", _disabled(900, 1350, 1965))
+    with pytest.raises(BeneficiaryTypeError, match="age: 2$"):
+        _types(records, params=later)
 
 
 def test_table_keeps_everyone_with_their_weight():
@@ -729,16 +682,53 @@ def test_table_keeps_everyone_with_their_weight():
         {**weights, "Al": float("nan")},
         {**weights, "Al": True},
         {**weights, "Al": "1"},
+        [*weights],
     ):
         with pytest.raises(BeneficiaryTypeError) as caught:
             type_table(people, bad)
         for name in (*weights, "Zed"):
             assert name not in str(caught.value)
-    with pytest.raises(BeneficiaryTypeError, match="twice") as caught:
-        type_table([*people, people[0]], weights)
-    assert "Al" not in str(caught.value)
+    with pytest.raises(BeneficiaryTypeError, match="twice: 1$"):
+        type_table([*people, people[0], people[0]], weights)
+    with pytest.raises(BeneficiaryTypeError, match="weight: 3; .*people: 1$"):
+        type_table(people, {"Al": 1, "Zed": 1})
     empty = type_table([], {})
     assert empty.empty and count_types(empty).empty
+
+
+def test_fractional_weights_stay_whole():
+    people = [*_types(_al_and_bea()).values()]
+    people += _types(_di_and_kit(1980)).values()
+    weights = {"Al": F(1, 2), "Bea": F(3, 2), "Di": 0.25, "Kit": F(5, 4)}
+    counts = count_types(type_table(people, weights))
+    found = {
+        code if isinstance(code, str) else reason: weight
+        for code, reason, weight in zip(
+            counts["beneficiary_type"],
+            counts["reason"],
+            counts["weight"],
+            strict=True,
+        )
+    }
+    assert found == {
+        "retired_worker": 0.5,
+        "spouse": 1.5,
+        "disabled_worker": 0.25,
+        "nothing_paid": 1.25,
+    }
+
+
+def test_the_order_of_people_changes_no_sum():
+    weights = {"Ann": 0.01, "Ben": 0.05, "Cat": 0.15}
+    sums = set()
+    for order in permutations(weights):
+        rows = [
+            _types({"own": g.HouseholdRecord(name, _retired(900, 1350))})[name]
+            for name in order
+        ]
+        (weight,) = count_types(type_table(rows, weights))["weight"]
+        sums.add(float(weight))
+    assert sums == {0.21}
 
 
 def test_a_refused_person_has_no_amounts_in_the_table():
@@ -845,7 +835,7 @@ def drawn():
     for _ in range(200):
         records = _household(rng)
         outcome = _outcome(records)
-        households.append((records, outcome, _types(records, outcome=outcome)))
+        households.append((records, outcome, _types(records)))
     return households
 
 

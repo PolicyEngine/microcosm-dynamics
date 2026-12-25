@@ -23,16 +23,15 @@ A birth year gives no birthday. So a disability benefit stands until everybody
 born in that year is past full retirement age, which for some is up to 11
 months too long.
 
-A result names no worker, holds no kind for a benefit that stands only on a
-row, and holds no records if the household was refused. So these can't be
-checked against ``records``: worker IDs, such a benefit's kind, birth years,
-and a refused household's records and month. A refusal may name one person or
-record; that isn't compared either.
+The people and the amounts come from one
+:class:`~populace_dynamics.priced_household.PricedHousehold`, which prices its
+own records. So nobody is typed by amounts that belong to other records.
 """
 
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, fields
 from fractions import Fraction
@@ -42,7 +41,7 @@ from types import MappingProxyType
 import numpy as np
 import pandas as pd
 
-from populace_dynamics.ss.params import SSAParameters
+from populace_dynamics.priced_household import PricedHousehold
 from populace_dynamics.track_b import gross_benefits as g
 
 __all__ = [
@@ -88,7 +87,7 @@ _NO_TYPE = "role_without_type"
 
 
 class BeneficiaryTypeError(ValueError):
-    """Stop a call whose inputs don't belong together. Never names an ID."""
+    """Stop at a wrong input. The message counts people and names nobody."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,69 +145,25 @@ def payment_type(
     return None
 
 
-def _read_records(records: object) -> dict[str, g.HouseholdRecord]:
-    if not isinstance(records, Mapping) or not records:
-        raise BeneficiaryTypeError("records must be a nonempty mapping")
-    held = dict(records)
-    if any(type(r) is not g.HouseholdRecord for r in held.values()):
-        raise BeneficiaryTypeError("each record must be a HouseholdRecord")
-    if len({record.worker_id for record in held.values()}) != len(held):
-        raise BeneficiaryTypeError("a worker has two records")
-    return held
-
-
-def _check_same(
-    records: Mapping[str, g.HouseholdRecord],
-    benefits: g.HouseholdBenefits,
-    payment_month: g.YearMonth,
-) -> None:
-    """Require the records that the result was computed from."""
-    if benefits.payment_month != payment_month:
-        raise BeneficiaryTypeError("the result is for another month")
-    if set(records) != set(benefits.records):
-        raise BeneficiaryTypeError("the result holds other records")
-    for record_id, family in benefits.records.items():
-        record = records[record_id]
-        for name in ("kind", "pia", "family_maximum"):
-            if getattr(record.state, name) != getattr(family, name):
-                raise BeneficiaryTypeError(
-                    f"a record's {name} differs from the result"
-                )
-        declared = sorted(
-            (member.beneficiary_id, member.role.value)
-            for member in record.beneficiaries
-        )
-        paid = sorted(
-            (row.beneficiary_id, row.role.value)
-            for row in family.beneficiaries
-        )
-        if declared != paid:
-            raise BeneficiaryTypeError(
-                "a record's people or roles differ from the result"
-            )
-
-
 def _birth_years(records: Mapping[str, g.HouseholdRecord]) -> dict[str, int]:
-    """Collect each person's SSA cohort year from whichever record has it."""
+    """Collect each person's SSA cohort year from whichever record has it.
+
+    The payment rules refuse a household whose records give two of them.
+    """
     years: dict[str, int] = {}
-
-    def remember(person: str, year: int | None) -> None:
-        if year is not None and years.setdefault(person, year) != year:
-            raise BeneficiaryTypeError("a person has two birth years")
-
     for record in records.values():
-        remember(record.worker_id, record.state.worker_birth_year)
+        found = [(record.worker_id, record.state.worker_birth_year)]
         for member in record.beneficiaries:
-            remember(member.beneficiary_id, member.birth_year)
+            found.append((member.beneficiary_id, member.birth_year))
             if member.own_benefit is not None:
-                remember(member.beneficiary_id, member.own_benefit.birth_year)
+                own_year = member.own_benefit.birth_year
+                found.append((member.beneficiary_id, own_year))
+        years.update((who, year) for who, year in found if year is not None)
     return years
 
 
-def _past_full_retirement_age(
-    birth_year: int | None, month: g.YearMonth, params: SSAParameters
-) -> bool:
-    """Say whether everybody of this cohort has reached full retirement age.
+def _late_disabilities(priced: PricedHousehold) -> set[str]:
+    """Find whose disability benefit is surely past full retirement age.
 
     A disability benefit ends with the month before "the month in which he
     attains retirement age" (42 U.S.C. 423(a)(1)). Birth year Y runs from 2
@@ -216,15 +171,34 @@ def _past_full_retirement_age(
     birthday. So the youngest count from December of year Y, which is month
     ``12 * Y + 11``. Without a birth year nothing says that it ended.
     """
-    if birth_year is None:
-        return False
-    try:
-        age = params.fra_months(birth_year)
-    except KeyError:
+    disabled = set()
+    for record in priced.records.values():
+        if record.state.kind is g.FamilyKind.DISABILITY:
+            disabled.add(record.worker_id)
+        disabled.update(
+            member.beneficiary_id
+            for member in record.beneficiaries
+            if member.own_benefit is not None
+            and member.own_benefit.kind is g.OwnBenefitKind.DISABILITY
+        )
+    month = 12 * priced.payment_month.year + priced.payment_month.month - 1
+    late, unknown = set(), 0
+    for person, born in _birth_years(priced.records).items():
+        if person not in disabled:
+            continue
+        try:
+            age = priced.params.fra_months(born)
+        except KeyError:
+            unknown += 1
+            continue
+        if month >= 12 * born + age + 11:
+            late.add(person)
+    if unknown:
         raise BeneficiaryTypeError(
-            "the parameters give no full retirement age for a birth year"
-        ) from None
-    return 12 * month.year + month.month - 1 >= 12 * birth_year + age + 11
+            "people for whom the parameters give no full retirement age: "
+            f"{unknown}"
+        )
+    return late
 
 
 def _refused(person: str, reason: str, here: bool) -> PersonType:
@@ -263,41 +237,25 @@ def _typed(
     )
 
 
-def household_types(
-    records: Mapping[str, g.HouseholdRecord],
-    outcome: g.FamilyOutcome,
-    *,
-    payment_month: g.YearMonth,
-    params: SSAParameters,
-) -> tuple[PersonType, ...]:
+def household_types(priced: PricedHousehold) -> tuple[PersonType, ...]:
     """Type every beneficiary and every living worker who is entitled.
 
     A worker who hasn't claimed is no beneficiary, so he's listed only if
-    another record names him.
-
-    ``records`` must be the mapping that went into
-    :func:`~populace_dynamics.track_b.gross_benefits.household_benefits` or
-    ``household_month_outcome``, and ``outcome`` what came out, wrapped by
-    ``evaluate_family`` for the first. The result is sorted by ID. In order,
-    these refuse people instead of typing them:
+    another record names him. The result is sorted by ID. In order, these
+    refuse people instead of typing them:
 
     * a refusal of the payment rules, for the whole household;
-    * any deduction, for the whole household, because the result doesn't show
-      a living worker's own deduction;
+    * any deduction, for the whole household, because the rules don't take
+      what is withheld from a living worker's own benefit;
     * a disability benefit past full retirement age. The payment rules then
       want a retirement record, with another family maximum, so everybody on
       the record is refused. If the benefit stands only on a row, that person
       alone is, and only if it would decide their type;
     * a paid role without a type.
     """
-    if type(outcome) is not g.FamilyOutcome:
-        raise BeneficiaryTypeError("outcome must be a FamilyOutcome")
-    g.count_family_outcomes((outcome,))
-    if type(payment_month) is not g.YearMonth:
-        raise BeneficiaryTypeError("payment_month must be a YearMonth")
-    if not isinstance(params, SSAParameters):
-        raise BeneficiaryTypeError("params must be SSAParameters")
-    records = _read_records(records)
+    if type(priced) is not PricedHousehold:
+        raise BeneficiaryTypeError("priced must be a PricedHousehold")
+    records, outcome = priced.records, priced.outcome
     own_record = {
         record.worker_id: record_id
         for record_id, record in records.items()
@@ -318,27 +276,16 @@ def household_types(
 
     if outcome.unsupported is not None:
         return everyone(outcome.unsupported.reason.value)
-    benefits = outcome.benefits
-    if type(benefits) is not g.HouseholdBenefits:
-        raise BeneficiaryTypeError("the outcome must hold a household")
-    _check_same(records, benefits, payment_month)
-    families = dict(benefits.records)
-    if any(
-        row.deduction
-        or row.reserved_work_deduction
-        or row.deduction_reason is not None
-        for family in families.values()
-        for row in family.beneficiaries
+    # A dual-entitlement marker repeats an own benefit and withholds nothing.
+    # The rules take a charge written as a text too, and "0" is no charge.
+    if any(map(Fraction, priced.worker_deductions.values())) or any(
+        event.reason is not g.DeductionReason.DUAL_ENTITLEMENT
+        for event in priced.deductions.values()
     ):
         return everyone(_DEDUCTIONS)
 
-    born = _birth_years(records)
-
-    def late(person: str) -> bool:
-        return _past_full_retirement_age(
-            born.get(person), payment_month, params
-        )
-
+    families = outcome.benefits.records
+    late = _late_disabilities(priced)
     refused: set[str] = set()
     rows, members = {}, {}
     for record_id, record in records.items():
@@ -348,8 +295,9 @@ def household_types(
             (row.beneficiary_id, row)
             for row in families[record_id].beneficiaries
         )
-        if record.state.kind is g.FamilyKind.DISABILITY and late(
-            record.worker_id
+        if (
+            record.state.kind is g.FamilyKind.DISABILITY
+            and record.worker_id in late
         ):
             refused.update((record.worker_id, *named))
 
@@ -364,16 +312,12 @@ def household_types(
             own, kind = family.worker_benefit, _RECORD_KINDS[family.kind]
         else:
             own, declared = row.own_benefit, members[person].own_benefit
-            if own is not None and declared is None:
-                raise BeneficiaryTypeError(
-                    "the result pays an own benefit that no record declares"
-                )
             kind = None if declared is None else declared.kind
             if (
                 own
                 and not auxiliary
                 and kind is g.OwnBenefitKind.DISABILITY
-                and late(person)
+                and person in late
             ):
                 refused.add(person)
         if person in refused:
@@ -405,10 +349,17 @@ def type_table(
     if any(type(person) is not PersonType for person in people):
         raise BeneficiaryTypeError("people must be PersonType rows")
     ids = [person.person_id for person in people]
-    if len(set(ids)) != len(ids):
-        raise BeneficiaryTypeError("a person appears twice")
-    if not isinstance(weights, Mapping) or set(weights) != set(ids):
-        raise BeneficiaryTypeError("weights must name exactly the people")
+    twice = sum(rows > 1 for rows in Counter(ids).values())
+    if twice:
+        raise BeneficiaryTypeError(f"people who appear twice: {twice}")
+    if not isinstance(weights, Mapping):
+        raise BeneficiaryTypeError("weights must be a mapping")
+    missing, others = set(ids) - set(weights), set(weights) - set(ids)
+    if missing or others:
+        raise BeneficiaryTypeError(
+            f"people without a weight: {len(missing)}; "
+            f"weights of other people: {len(others)}"
+        )
     dtypes = {
         "own_amount": np.float64,
         "auxiliary_amount": np.float64,
@@ -430,12 +381,13 @@ def type_table(
 def count_types(table: pd.DataFrame) -> pd.DataFrame:
     """Count people and weight by status, type and reason.
 
-    People without a type keep a row, with the missing value as its key.
+    People without a type keep a row, with the missing value as its key. The
+    order of the rows changes no sum of weights.
     """
     keys = ["status", "beneficiary_type", "reason"]
     # Without dropna=False pandas would leave out everybody without a type.
     return (
         table.groupby(keys, dropna=False)
-        .agg(people=("person_id", "size"), weight=("weight", "sum"))
+        .agg(people=("person_id", "size"), weight=("weight", math.fsum))
         .reset_index()
     )
