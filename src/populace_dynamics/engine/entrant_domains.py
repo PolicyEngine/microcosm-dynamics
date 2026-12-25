@@ -140,6 +140,31 @@ _OUTSIDE_MARKERS: Mapping[str, str] = {
 }
 
 
+def _let_in(
+    frame: pd.DataFrame,
+    process: str,
+    newcomer: np.ndarray,
+    marked: np.ndarray,
+) -> np.ndarray:
+    """Where ``admitted_<process>`` lets a row in; nowhere without it."""
+    column = f"admitted_{process}"
+    admitted = _true_flags(frame, column)
+    if column not in frame:
+        return admitted
+    if (admitted & marked).any():
+        raise ValueError(
+            f"ADMITTED_AND_OUTSIDE: {int((admitted & marked).sum())} rows "
+            f"have {column} true beside {_OUTSIDE_MARKERS[process]} true"
+        )
+    unsaid = newcomer & frame[column].isna().to_numpy()
+    if unsaid.any():
+        raise ValueError(
+            f"ADMISSION_MISSING: {int(unsaid.sum())} newcomers have no "
+            f"{column}; it must say true or false for each of them"
+        )
+    return admitted
+
+
 def _true_flags(frame: pd.DataFrame, column: str) -> np.ndarray:
     """Where ``column`` is true; anything but a boolean or missing raises."""
     if column not in frame:
@@ -169,6 +194,13 @@ def outside_process(frame: pd.DataFrame, process: str) -> np.ndarray:
     writes false onto every row that is already there, immigrants included.
     A frame without these columns has nobody outside.
 
+    The column ``admitted_<process>``, if the frame has it, lets a row in
+    where it is true, although its entry kind or a lost kind would leave it
+    out. It counts for that process only. True beside a true marker is
+    refused (``ADMITTED_AND_OUTSIDE``), and so is a missing value on a
+    newcomer's row (``ADMISSION_MISSING``); on other rows a missing value
+    means nothing. No code fills this column yet.
+
     ``process`` is ``"disability"``, ``"claiming"`` or ``"earnings"``.
     Fertility and marital steps ask arrivals and newborns by rules of their
     own, so those two names raise like any unknown one.
@@ -178,10 +210,11 @@ def outside_process(frame: pd.DataFrame, process: str) -> np.ndarray:
             f"no rule says who is outside the process {process!r}; expected "
             f"one of {sorted(_OUTSIDE_MARKERS)}"
         )
-    outside = _true_flags(frame, _OUTSIDE_MARKERS[process])
+    marked = _true_flags(frame, _OUTSIDE_MARKERS[process])
     synthetic = _true_flags(frame, "synthetic_entry")
     if ENTRY_KIND_COLUMN not in frame:
-        return outside | synthetic
+        let_in = _let_in(frame, process, synthetic, marked)
+        return marked | (synthetic & ~let_in)
     kind = frame[ENTRY_KIND_COLUMN]
     lost = synthetic & kind.isna().to_numpy()
     # The mask refuses an unknown kind; rows that lost theirs are settled.
@@ -190,7 +223,8 @@ def outside_process(frame: pd.DataFrame, process: str) -> np.ndarray:
         frame.loc[~lost],
         entry_kinds=(ENTRY_KIND_IMMIGRANT, ENTRY_KIND_BIRTH),
     )
-    return outside | lost | newcomer
+    newcomer |= lost
+    return marked | (newcomer & ~_let_in(frame, process, newcomer, marked))
 
 
 def materialize_births_with_provenance(

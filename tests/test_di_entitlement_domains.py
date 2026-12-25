@@ -462,6 +462,103 @@ def test_the_id_sets_read_the_rule_unless_kinds_are_named():
     assert edm.excluded_fertility_ids(frame) == {2}
 
 
+# --- a way in ----------------------------------------------------------------
+
+
+def newcomers() -> pd.DataFrame:
+    """A resident, an immigrant, a child of the run and a lost kind."""
+    frame = pd.concat(
+        [
+            people([1], 1960, year=2026),
+            people([2], 1960, year=2026, kind=ENTRY_KIND_IMMIGRANT),
+            people([3], 1960, year=2026, kind=ENTRY_KIND_BIRTH),
+            people([4], 1960, year=2026).assign(synthetic_entry=True),
+        ],
+        ignore_index=True,
+    )
+    return frame
+
+
+def test_admitted_lets_a_newcomer_into_the_named_process_only():
+    frame = newcomers()
+    for process in ("disability", "claiming", "earnings"):
+        for column in (ENTRY_KIND_COLUMN, None):
+            seen = frame if column else frame.drop(columns=ENTRY_KIND_COLUMN)
+            before = edm.outside_process(seen, process)
+            assert before[3]
+            everybody = seen.assign(**{f"admitted_{process}": True})
+            assert not edm.outside_process(everybody, process).any()
+            for other in {"disability", "claiming", "earnings"} - {process}:
+                np.testing.assert_array_equal(
+                    edm.outside_process(everybody, other),
+                    edm.outside_process(seen, other),
+                )
+            nobody = seen.assign(**{f"admitted_{process}": False})
+            np.testing.assert_array_equal(
+                edm.outside_process(nobody, process), before
+            )
+
+
+def test_an_immigrant_admitted_to_claiming_is_asked_for_a_claim_only():
+    frame = people([2], 1960, year=2026, kind=ENTRY_KIND_IMMIGRANT)
+    frame["admitted_claiming"] = pd.array([True], dtype="boolean")
+    assert edm.excluded_claiming_ids(frame) == set()
+    assert edm.excluded_disability_ids(frame) == {2}
+    asked = []
+
+    def claim(rows, context, rng):
+        asked.extend(rows["person_id"])
+        return rows
+
+    edm.EntrantClaimingAdapter(claim)(
+        frame, keyed_context([2], year=2026), np.random.default_rng(0)
+    )
+    assert asked == [2]
+    log = {}
+    assert step(frame, 2026, log=log)["di_event"].tolist() == ["none"]
+    assert log[2026]["people"].sum() == 1
+    frame["admitted_disability"] = True
+    out = step(frame, 2026, log=log)
+    assert out["di_event"].tolist() == ["award"]
+
+
+def test_admitted_beside_a_true_marker_is_refused():
+    for row in range(4):
+        frame = newcomers().assign(admitted_disability=False)
+        frame[MARKER] = False
+        frame.loc[row, ["admitted_disability", MARKER]] = True
+        with pytest.raises(ValueError, match="ADMITTED_AND_OUTSIDE"):
+            edm.outside_process(frame, "disability")
+
+
+@pytest.mark.parametrize("row", [1, 2, 3])
+def test_a_newcomer_without_a_word_on_admission_is_refused(row):
+    frame = newcomers()
+    admitted = pd.array([True] * 4, dtype="boolean")
+    admitted[row] = pd.NA
+    frame["admitted_disability"] = admitted
+    with pytest.raises(ValueError, match="ADMISSION_MISSING"):
+        edm.outside_process(frame, "disability")
+
+
+def test_a_missing_admission_means_nothing_on_other_rows():
+    kinds = [None, ENTRY_KIND_INCUMBENT, ENTRY_KIND_REALIZED_OPENER, None]
+    frame = pd.DataFrame(
+        {
+            ENTRY_KIND_COLUMN: pd.Series(kinds, dtype=object),
+            "synthetic_entry": [False, False, True, False],
+            MARKER: [False, False, False, True],
+            "admitted_disability": pd.array([pd.NA] * 4, dtype="boolean"),
+        }
+    )
+    assert edm.outside_process(frame, "disability").tolist() == [
+        False,
+        False,
+        False,
+        True,
+    ]
+
+
 # --- claiming --------------------------------------------------------------
 
 
