@@ -198,6 +198,18 @@ def test_nine_respondents_with_a_decrease_are_a_small_numerator():
     assert static["rows"]["n_decrease"] == 18
 
 
+def test_unclassified_people_are_counted_as_respondents_too():
+    # 30 of 90 have no sex on record, and everybody has a copy.
+    sexes = ["female"] * 60 + [None] * 30
+    for table in _group_tables(with_copies(people(sexes))):
+        unclassified = table.dimension("sex").unclassified
+        for counts in unclassified.get("per_draw", [unclassified]):
+            names = set(counts["rows"])
+            assert names
+            assert {counts[name] for name in names} == {30}
+            assert {counts["rows"][name] for name in names} == {60}
+
+
 @pytest.mark.parametrize("mark", rp.COPY_MARKS)
 def test_copies_of_nobody_known_are_refused(mark):
     frame = people(SIXTY_EACH).assign(**{mark: 0})
