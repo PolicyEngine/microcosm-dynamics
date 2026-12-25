@@ -2107,7 +2107,7 @@ def a_refused_year_is_no_zero(lives, whole):
 def test_a_refused_year_is_no_zero(lives, whole, monkeypatch):
     a_refused_year_is_no_zero(lives, whole)
 
-    def zero_with_a_star(paid, role):
+    def zero_with_a_star(paid, role, asked):
         dollars = paid.loc[paid["role"] == role, "dollars"].sum()
         return f"{dollars}*" if "refused" in set(paid["role"]) else dollars
 
@@ -4163,6 +4163,41 @@ def test_a_wedding_at_54_after_a_late_disability_counts_at_60(monkeypatch):
     for wedding, found in (((2024, 11), []), ((2030, 1), [7])):
         book = disabled_later(monkeypatch, (2014, 1), (2024, 5), wedding)
         assert [row[1] for row in named(book, *months)] == found
+
+
+def test_one_refused_month_is_not_a_refused_year(monkeypatch):
+    """Both parents claim in December 2025, and the child is on both records.
+
+    That month is refused. From January to November nobody had a benefit, so
+    the year has 0 dollars and one refused month. The next year is refused.
+    """
+    parent = (1963, 12), "male", None, None, None, 744
+    book = small_book(
+        monkeypatch,
+        {
+            1: parent,
+            2: (parent[0], "female", *parent[2:]),
+            3: ((2011, 1), "male", (1, 2), None, None, None),
+        },
+        [(1, 2, (2005, 1), None, "")],
+        full={1: 1593.9, 2: 1593.9},
+    )
+    for first, cells in (
+        ((2025, 1), ["0 (1)", "refused"]),
+        # Of the months asked for in 2025, all are refused.
+        ((2025, 12), ["refused", "refused"]),
+    ):
+        months = month(*first), month(2026, 12)
+        priced = {law: pay(book, law, *months) for law in LAWS}
+        for law in LAWS:
+            refused = priced[law].outcomes["reason"].ne("").sum()
+            assert refused == len(priced[law].outcomes) == 13
+        table = yearly(book, priced, *months)
+        assert table.values.tolist() == [cells, cells]
+    # Without December there is no refused month, and nothing to pay.
+    months = month(2025, 1), month(2025, 11)
+    priced = {law: pay(book, law, *months) for law in LAWS}
+    assert yearly(book, priced, *months).values.tolist() == [["0"], ["0"]]
 
 
 # Amounts by hand ------------------------------------------------------------

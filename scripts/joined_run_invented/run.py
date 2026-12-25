@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import resource
 import sys
+from collections import Counter
 from pathlib import Path
 from time import perf_counter
 
@@ -65,15 +66,16 @@ def three_runs(
     return priced
 
 
-def cell(paid: pd.DataFrame, role: str) -> str:
+def cell(paid: pd.DataFrame, role: str, asked: int) -> str:
     """A role's dollars in a family's year, given all of its rows.
 
     The number of refused months stands beside the sum of the others. If all
-    were refused, no amount is known, and the cell says so.
+    the months ``asked`` for were refused, no amount is known, and the cell
+    says so. A month without a row has no benefit, which is known.
     """
     refused = paid["role"] == "refused"
     months = paid.loc[refused, "month"].nunique()
-    if months and refused.all():
+    if refused.all() and months == asked:
         return "refused"
     dollars = paid.loc[paid["role"] == role, "dollars"].sum(skipna=False)
     return f"{dollars} ({months})" if months else f"{dollars}"
@@ -88,6 +90,7 @@ def yearly_dollars(
     amount has one line, for the role "all".
     """
     lines, years = [], range(first // 12, last // 12 + 1)
+    asked = Counter(now // 12 for now in range(first, last + 1))
     families = family_numbers(lives)
     for one in priced.values():
         people, groups = (
@@ -102,7 +105,7 @@ def yearly_dollars(
             paid = paid[paid["group"].map(families) == family]
             of = {year: paid[paid["month"] // 12 == year] for year in years}
             for role in sorted(set(paid["role"]) - {"refused"}) or ["all"]:
-                cells = [cell(of[year], role) for year in years]
+                cells = [cell(of[year], role, asked[year]) for year in years]
                 lines.append((family, law, role, *cells))
     return pd.DataFrame(lines, columns=["family", "law", "role", *years])
 

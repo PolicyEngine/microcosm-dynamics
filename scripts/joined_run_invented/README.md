@@ -11,7 +11,7 @@ A family is everybody who is linked by marriage or parenthood, also through othe
     python scripts/joined_run_invented/run.py
     pytest tests/test_joined_run_invented.py
 
-It takes no path, reads no data file and writes none. First it asks `not_covered` for eight kinds of families that the program can't pay as the law does. If there are any, it names them and stops. Otherwise it prints dollars by law, family and role for each year, the months that were refused, and its time and memory. The dollars are the benefits for the twelve months of that year. Social Security pays a month's benefit in the month after, so they aren't what a family receives from January to December. A year in which every month was refused shows `refused`, because no amount is known. In a year with some refused months, their number stands in brackets beside the sum of the others.
+It takes no path, reads no data file and writes none. First it asks `not_covered` for eight kinds of families that the program can't pay as the law does. If there are any, it names them and stops. Otherwise it prints dollars by law, family and role for each year, the months that were refused, and its time and memory. The dollars are the benefits for the twelve months of that year. Social Security pays a month's benefit in the month after, so they aren't what a family receives from January to December. A year in which every month asked for was refused shows `refused`, because no amount is known. In a year with some refused months, their number stands in brackets beside the sum of the others, also if that sum is 0.
 
 ## Amounts worked out by hand
 
