@@ -739,7 +739,7 @@ def test_refusals():
     for bad in (-1, None, True, float("nan"), float("inf"), "1", pd.NA):
         refuse("BAD_TOLERANCE", franks(), tolerance=bad)
     refuse("INCREASE_MISSING", franks(), increases={2020: 2})
-    for role in ("none", None, "uncle"):
+    for role in ("none", None, pd.NA, "uncle"):
         people = franks()
         people.firsts[2]["family_role"] = role
         assert refuse("ROLE_MISSING", people) == "ROLE_MISSING: 1 people"

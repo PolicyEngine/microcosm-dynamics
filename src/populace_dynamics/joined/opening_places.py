@@ -448,19 +448,23 @@ def _read(
         }
     )
     amounts = [each for each in amounts if each[2] > 0]
-    carers = {r.person_id: r for r, *_ in amounts if r.family_role == "carer"}
     _refuse(
         {
             "ROLE_MISSING": {
                 row.person_id
                 for row, *_ in amounts
-                if row.family_role not in _WORDS
-            },
-            "CARE_CHILD_MISSING": [
-                i
-                for i, row in carers.items()
-                if _known(row.care_child_person_id) not in people
-            ],
+                if pd.isna(row.family_role) or row.family_role not in _WORDS
+            }
+        }
+    )
+    _refuse(
+        {
+            "CARE_CHILD_MISSING": {
+                row.person_id
+                for row, *_ in amounts
+                if row.family_role == "carer"
+                and _known(row.care_child_person_id) not in people
+            }
         }
     )
     paid = []
