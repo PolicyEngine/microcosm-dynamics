@@ -1,0 +1,843 @@
+{
+ "identity_aliases": [
+  {"identifier": "6199723681", "gate": "B2", "cites": ["docs/design/track_b_attempt_ledger.md:24"]},
+  {
+   "identifier": "4990833378",
+   "gate": "gate_m6",
+   "cites": ["src/populace_dynamics/harness/m6_candidate3_runner.py:75"]
+  },
+  {
+   "identifier": "5015653634",
+   "gate": "gate_m6",
+   "cites": ["src/populace_dynamics/harness/m6_candidate3_runner.py:79-81"]
+  },
+  {
+   "identifier": "5016328696",
+   "gate": "gate_m6",
+   "cites": ["src/populace_dynamics/harness/m6_candidate3_runner.py:79-82"]
+  },
+  {
+   "identifier": "5018346030",
+   "gate": "gate_m6",
+   "cites": ["src/populace_dynamics/harness/m6_candidate3_runner.py:79-83"]
+  },
+  {
+   "identifier": "5021885771",
+   "gate": "gate_m6",
+   "cites": ["src/populace_dynamics/harness/m6_candidate3_runner.py:79-84"]
+  },
+  {
+   "identifier": "5064153427",
+   "gate": "gate_m6",
+   "cites": ["docs/design/track_b_b1_registration_draft.md:59-61"]
+  }
+ ],
+ "gates": [
+  {
+   "gate": "gate_1",
+   "disposition": "import_proposed",
+   "units": [
+    {
+     "unit_key": "psid:1999-2023:family_earnings",
+     "partition": "The persons each seed draws as its holdout; the fit uses the others. The reference battery and the noise floor use everyone in the view, on both sides.",
+     "cites": {
+      "source": ["gates.yaml:50-68", "src/populace_dynamics/data/family.py:820-835"],
+      "years": ["gates.yaml:50-69", "src/populace_dynamics/data/family.py:795-796"],
+      "partition": [
+       "gates.yaml:521-542",
+       "scripts/run_gate1_baseline.py:119-131",
+       "scripts/run_gate1_baseline.py:516-523",
+       "scripts/build_gate1_floor_artifacts.py:64-71"
+      ]
+     }
+    },
+    {
+     "unit_key": "psid:1999-2023:ind2023er:demographics",
+     "partition": "The persons each seed draws as its holdout; the fit uses the others. The reference battery and the noise floor use everyone in the view, on both sides. It gives the ages, the weights, and who was present as head or spouse.",
+     "cites": {
+      "source": [
+       "src/populace_dynamics/data/family.py:793-801",
+       "src/populace_dynamics/data/family.py:813-830",
+       "src/populace_dynamics/data/panels.py:58-72",
+       "scripts/run_gate1_baseline.py:108-115"
+      ],
+      "years": ["gates.yaml:50-69", "src/populace_dynamics/data/family.py:795-796"],
+      "partition": [
+       "gates.yaml:521-542",
+       "scripts/run_gate1_baseline.py:119-131",
+       "scripts/run_gate1_baseline.py:516-523",
+       "scripts/build_gate1_floor_artifacts.py:64-71"
+      ]
+     }
+    }
+   ],
+   "artifacts": {
+    "runs/gate1_qrf_baseline_v1.json": "25a495a1eb1b1f008cc98b5505007a1abcd691c15424bc93e80a54f0cebd8073",
+    "runs/gate1_qrf_latent_perm_v1.json": "69f15f2fa141b52705f380c48a8e66542f7c11e518243e3134df26b8873a559f",
+    "runs/gate1_qrf_latent_perm_v2.json": "060489d21e49b8cdd7ac3bfe15a47f83f51cfe2e7d350212fdd527b16bd6c712",
+    "runs/gate1_qrf_structural_v1.json": "ff0bb8037c07871cb0b49736398d4b3a7e50a590e86acca37ad606b06da01de6",
+    "runs/gate1_rank_kernel_v1.json": "a4dee418a988ebad1c87446b48e7cfd74259d0f18261f72ac5799cfa45d0237f",
+    "runs/gate1_rank_knn_v1.json": "471912aca48fe557274d141eba5ae3275242b73ef8fdd005e7beba961fad4f4e",
+    "runs/gate1_rank_knn_v2.json": "1fd6562ab88691c34372b4e5e9d9bc29967a5df7a24da711a9d847fe6d21f567",
+    "runs/gate1_rank_knn_v3.json": "7f9d8b4b059d6e5c14e717cf55e1a8cc19a0cfb6995c20dddca3c66578a6ab1b",
+    "runs/gate1_rank_knn_v4.json": "1ef31aded1372068f752bdfe35d50348bba611368a52383839742a99ba20b3f5",
+    "runs/gate1_rank_knn_v5.json": "31f4ed77fc569004e740f94fd098600923e0ab246e4afebb56c3fca4a30f802d",
+    "runs/gate1_rank_v1.json": "41a0d054b7f38ff6c0ebadf1a08049cb30bc07e5413fb28dec82c94b6e62deac",
+    "runs/gate1_splice_v1.json": "1da22a5272f0e062d7f9cebe0193430279571cd89ce76f74283d48fda0f46b8a",
+    "runs/gate1_splice_v2.json": "2b3924e2c50be9bd8515b40cbe15a892886f12c2e295c43f70e1b60742d9edb9"
+   }
+  },
+  {
+   "gate": "gate_2",
+   "disposition": "import_proposed",
+   "units": [
+    {
+     "unit_key": "psid:1985-2023:mh85_23",
+     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It gives the marriages, the sexes, the birth years and the last report that ends a history.",
+     "cites": {
+      "source": [
+       "gates.yaml:676",
+       "scripts/build_gate2_floors.py:152",
+       "src/populace_dynamics/data/transitions.py:239-252"
+      ],
+      "years": ["src/populace_dynamics/data/marriage.py:3-4"],
+      "partition": ["gates.yaml:870-885", "scripts/build_gate2_floors.py:207-209"]
+     }
+    },
+    {
+     "unit_key": "psid:1985-2023:cah85_23",
+     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides.",
+     "cites": {
+      "source": ["gates.yaml:676", "scripts/build_gate2_floors.py:154"],
+      "years": ["src/populace_dynamics/data/births.py:3-4"],
+      "partition": ["gates.yaml:870-885", "scripts/build_gate2_floors.py:207-209"]
+     }
+    },
+    {
+     "unit_key": "psid:1969-2023:ind2023er:demographics",
+     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It has two uses. The panel takes each person's latest weight above zero, which also decides who is in it, and the waves a person was present. The mortality fit, on side B, takes each wave's own age and own weight: they are the ages in the mortality fit and the weights beside them, and the latest weight has no part in it.",
+     "cites": {
+      "source": [
+       "scripts/build_gate2_floors.py:155-164",
+       "src/populace_dynamics/data/transitions.py:256-277",
+       "scripts/run_gate2_candidate16.py:410-440",
+       "scripts/run_gate2_candidate1.py:417-422",
+       "scripts/build_mortality_floors.py:168-200",
+       "scripts/build_mortality_floors.py:228-241"
+      ],
+      "years": ["src/populace_dynamics/data/panels.py:261-270"],
+      "partition": ["gates.yaml:870-885", "scripts/build_gate2_floors.py:207-209"]
+     }
+    },
+    {
+     "unit_key": "psid:1968-2023:ind2023er:death_censoring",
+     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It has two uses. In the panel, a death year ends a history. The mortality fit, on side B, takes the sexes and the death years from the death records.",
+     "cites": {
+      "source": [
+       "gates.yaml:686-688",
+       "scripts/build_gate2_floors.py:153",
+       "src/populace_dynamics/data/transitions.py:245-254",
+       "scripts/run_gate2_candidate1.py:417-422",
+       "scripts/build_mortality_floors.py:168-200"
+      ],
+      "years": ["src/populace_dynamics/data/deaths.py:3-9"],
+      "partition": ["gates.yaml:870-885", "scripts/build_gate2_floors.py:207-209"]
+     }
+    }
+   ],
+   "notes": [
+    {
+     "note": "Report-only: the NCHS national fertility rates by age, which are nchs_natality:2016-2024:asfr, and the NCHS national marriage and divorce rates for 2023, whose source the registry doesn't list, which the floors file sets beside the PSID's and which are never gated.",
+     "cites": [
+      "gates.yaml:909-910",
+      "gates.yaml:1294-1311",
+      "gates.yaml:1321-1324",
+      "scripts/fetch_nchs_asfr.py:52-62",
+      "scripts/fetch_nchs_asfr.py:319-320",
+      "scripts/build_gate2_floors.py:78-79",
+      "scripts/build_gate2_floors.py:693-695",
+      "scripts/build_gate2_floors.py:791-794",
+      "scripts/build_gate2_floors.py:1140"
+     ]
+    }
+   ],
+   "artifacts": {
+    "runs/gate2_hazard_v1.json": "e1381021e57d3d54358f39df03a11ec5def2bac81dd6990902512af33f89b9f2",
+    "runs/gate2_hazard_v10.json": "c0788db5642dcbc4c9e55fee2d88f7a1e94ed74218f7b2c01e697451dc72ff50",
+    "runs/gate2_hazard_v11.json": "cddd55d647dc6b92fe75ed554d05bf4796c0afb81ca9aa351e1720bd46e14eb1",
+    "runs/gate2_hazard_v12.json": "1157aaad8537dbae51384556ce89dc377a4787c0e050ec3f1481fc88574ac17f",
+    "runs/gate2_hazard_v13.json": "3dccc6ab7c3ce56e4fd8af7cee4e550f50f23717a85e67bc3b521bb9ec7230f0",
+    "runs/gate2_hazard_v14.json": "f57becc7f87c69ad94ce4b6b0d97d76e1e219eff64501be24674ed4b4b91b07b",
+    "runs/gate2_hazard_v15.json": "f16b14c7e34d0e50d634c58cf4e26285816985c28c8263be4cd43893795b04d3",
+    "runs/gate2_hazard_v16.json": "ab533ecf4f614e85a0cb17e1d916ad4910b20ef9261c16321750b4b715c77c85",
+    "runs/gate2_hazard_v2.json": "8687a4f43d8372329bb74518e1e2b2fbc2b43a67d9f55dd2100655465aa80285",
+    "runs/gate2_hazard_v3.json": "5b5c77390686dd4901e13e72202ba84b338e3071e682b6ca9eefb03e23328f12",
+    "runs/gate2_hazard_v4.json": "d8dd0c526ed080599a5429f70371ebfc9174f7de09bae09edade52167aa9cb91",
+    "runs/gate2_hazard_v5.json": "5f1a5b7a465884653070d88b0351a7894ca70f0b104b820c95da363edcd02f5d",
+    "runs/gate2_hazard_v6.json": "e777c16a44facc7f083ec70df3a08d7ad88e885e575945e1ec1057e04e70d0eb",
+    "runs/gate2_hazard_v7.json": "1d3cb937e36e3f5ecbe39e755d543ac225731206e54fb608cf7b06dbdf14edb3",
+    "runs/gate2_hazard_v8.json": "60a32d6ed26a5b3d1d0e02b68b2ecc841b7d2bc33ba5e96c628e1f2395b53013",
+    "runs/gate2_hazard_v9.json": "7c8d79cb96ca947ac7396c3cee8f4097544d274118967790eaa50c674bb6d761"
+   }
+  },
+  {
+   "gate": "gate_2b",
+   "disposition": "import_proposed",
+   "units": [
+    {
+     "unit_key": "psid:1968-2023:mx23rel",
+     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides.",
+     "cites": {
+      "source": ["gates.yaml:1355", "scripts/run_gate2b_candidate1.py:264"],
+      "years": ["gates.yaml:1356-1357", "src/populace_dynamics/data/relmap.py:3-5"],
+      "partition": ["gates.yaml:1477-1489", "scripts/build_gate2b_floors.py:283-285"]
+     }
+    },
+    {
+     "unit_key": "psid:1969-2023:ind2023er:demographics",
+     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It gives the household panel the age and the weight at each wave, and so who is in it. It gives the marital histories each person's latest weight above zero, and the waves a person was present, which the marital simulation uses for each person of side A.",
+     "cites": {
+      "source": [
+       "scripts/run_gate2b_candidate1.py:265-272",
+       "scripts/run_gate2b_candidate1.py:276-283",
+       "src/populace_dynamics/data/household_composition.py:396-409",
+       "src/populace_dynamics/models/family_transitions/components/initial_states.py:119-142",
+       "src/populace_dynamics/models/family_transitions/components/initial_states.py:163-185"
+      ],
+      "years": ["src/populace_dynamics/data/panels.py:261-270"],
+      "partition": ["gates.yaml:1477-1489", "scripts/build_gate2b_floors.py:283-285"]
+     }
+    },
+    {
+     "unit_key": "psid:1968-2023:ind2023er:sex_and_death",
+     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It gives the sexes in the household panel, and the death years that end the marital histories the simulation starts from.",
+     "cites": {
+      "source": [
+       "scripts/run_gate2b_candidate1.py:266-268",
+       "scripts/run_gate2b_candidate1.py:283",
+       "src/populace_dynamics/data/household_composition.py:400-404",
+       "src/populace_dynamics/data/transitions.py:245-254"
+      ],
+      "years": ["src/populace_dynamics/data/deaths.py:3-9"],
+      "partition": ["gates.yaml:1477-1489", "scripts/build_gate2b_floors.py:283-285"]
+     }
+    },
+    {
+     "unit_key": "psid:1985-2023:mh85_23",
+     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. The simulated households of side A start from its own marital histories.",
+     "cites": {
+      "source": [
+       "scripts/run_gate2b_candidate1.py:274-283",
+       "scripts/run_gate2b_candidate1.py:394-398",
+       "src/populace_dynamics/models/household_composition_sim.py:645-662"
+      ],
+      "years": ["src/populace_dynamics/data/marriage.py:3-4"],
+      "partition": ["gates.yaml:1477-1489", "scripts/build_gate2b_floors.py:283-285"]
+     }
+    },
+    {
+     "unit_key": "psid:1985-2023:cah85_23",
+     "partition": "Side A of each seed's person-disjoint half split; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. From the second candidate on, the men of side A keep their own recorded links to children.",
+     "cites": {
+      "source": [
+       "scripts/run_gate2b_candidate1.py:275",
+       "src/populace_dynamics/models/household_composition_sim_v2.py:319",
+       "src/populace_dynamics/models/household_composition_sim_v2.py:452-468"
+      ],
+      "years": ["src/populace_dynamics/data/births.py:3-4"],
+      "partition": ["gates.yaml:1477-1489", "scripts/build_gate2b_floors.py:283-285"]
+     }
+    }
+   ],
+   "notes": [
+    {
+     "note": "Report-only: the household sizes from census_cps_tables:2023:hh-4, the living arrangements from census_cps_tables:2023:ad-3, and the Census figures on multigenerational households whose product an owner question asks for, which the anchor file sets beside the PSID's and which are never gated.",
+     "cites": [
+      "gates.yaml:1893-1906",
+      "scripts/gate2b_anchor_decomposition.py:3-27",
+      "scripts/gate2b_anchor_decomposition.py:57-59"
+     ]
+    }
+   ],
+   "artifacts": {
+    "runs/gate2b_floors_v1.json": "b7c9a11282ebbc45af94f76fb460d5b6900afb1e06b3c86f4a4494e7a85d9821",
+    "runs/gate2b_forensics1_v1.json": "49cd0660e730c5355b3f87743164a8912c052bc07288a397a7fcb8b07ab5d8c9",
+    "runs/gate2b_forensics2_v1.json": "d3c65238a95b9a4493cfc57a8234f93ede6a202cf2fd96a193158873ee055e7d",
+    "runs/gate2b_forensics3_v1.json": "704d564d23be94dd084dfe411d819bdf04eab3bcf48468c5819d11e190cba6b2",
+    "runs/gate2b_forensics4_v1.json": "862477ecf9f770793d65d24a0c56ab3a96cf8f78a845ae7721e41bd27dca3a8e",
+    "runs/gate2b_forensics5_v1.json": "b3afcab83575b082d258f7cdf0fcb882145491d06ddffebf611192c1dcdaf572",
+    "runs/gate2b_hazard_v1.json": "7b0e99b87ddcb2d8a4267ba12dc169361f48a650eacc4868964acd599dec3358",
+    "runs/gate2b_hazard_v2.json": "b708fd5b8f37be4ae19b8b0e4166a60937c1b1230dcd1454541c36bd9bccda90",
+    "runs/gate2b_hazard_v3.json": "4e69cdd12dd3f5cb152a1fa975a38f26181ec7c2730566c4557bf545f31d79f9",
+    "runs/gate2b_hazard_v4.json": "43b658012bac2bc07b95337f75ca22dd3ba1880e735308d53bf9e2fc85eb1d00",
+    "runs/gate2b_hazard_v5.json": "5a66bd522f56ec0dcbc9e1a17593a17e4d5140448637f9d94986ffe0b6adfbe2",
+    "runs/gate2b_hazard_v6.json": "d74784681019d5573a714237da143d427ed442aecd886da0b659d36f18b09471",
+    "runs/gate2b_hazard_v7.json": "28d3dd82fcacadb654690eae423e4fa53c83d1176c9036e64b8e2fa01c854ac5",
+    "runs/gate2b_hazard_v8.json": "147a3113e0865c078fb1171f6e135cea0c9b4dca6837efecbe574c364a910aec",
+    "runs/gate2b_hazard_v9.json": "0bb2599efc70cbeebff1801b9484245ff031209e07bcda0898b9d2db338a748d"
+   },
+   "unscored": {
+    "runs/gate2b_anchor_v1.json": "c267f192b582803cf58d359b96dc4bbb6b449ca5f1aa27f157594e28b6178fc2",
+    "runs/m4_gate_floors_v1.json": "185d8182d717e109d2ccb907f72fd94b4adf0eca17d24e3d6b79387c9b537a2d"
+   }
+  },
+  {
+   "gate": "gate_2c",
+   "disposition": "import_proposed",
+   "units": [
+    {
+     "unit_key": "psid:1985-2023:mh85_23",
+     "partition": "Side A of each seed's half split of the couple graph's connected components; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. The sexes on the frozen earnings axis come from everyone. The placebo drift deflators take the sexes, and the years of marriages and divorces to keep away from, for everyone whose earnings history qualifies for them.",
+     "cites": {
+      "source": ["gates.yaml:2057", "scripts/run_gate2c_candidate1.py:285"],
+      "years": ["src/populace_dynamics/data/marriage.py:3-4"],
+      "partition": [
+       "gates.yaml:2243-2254",
+       "scripts/build_gate2c_floors.py:209-211",
+       "scripts/run_gate2c_candidate1.py:131-138",
+       "src/populace_dynamics/data/couple_earnings.py:669-695",
+       "src/populace_dynamics/data/couple_earnings.py:783-785",
+       "src/populace_dynamics/models/couple_formation_sim_v1.py:169-173"
+      ]
+     }
+    },
+    {
+     "unit_key": "psid:1969-2023:family_earnings",
+     "partition": "Side A of each seed's half split of the couple graph's connected components; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. Two sets of quantities are also fixed once, across both sides, and serve every seed and draw, and they come from different people. The tercile cuts, the decile edges and the pools of spouse values come from everyone admitted to the earnings axis: the persons whose indexing year falls within the wage series and who have enough years with earnings. The placebo drift deflators come from every history that qualifies for the placebo, admitted to the axis or not: the persons with a known sex, a weight above zero and at least one window that has earnings before and after it and lies far enough from their own marriages and divorces.",
+     "cites": {
+      "source": ["gates.yaml:2057", "scripts/run_gate2c_candidate1.py:296-303"],
+      "years": ["gates.yaml:2059-2062", "src/populace_dynamics/data/family.py:795-796"],
+      "partition": [
+       "gates.yaml:2243-2254",
+       "scripts/build_gate2c_floors.py:209-211",
+       "scripts/run_gate2c_candidate1.py:131-138",
+       "src/populace_dynamics/models/couple_formation_sim_v1.py:152-167",
+       "src/populace_dynamics/data/couple_earnings.py:350-385",
+       "src/populace_dynamics/data/couple_earnings.py:753-764",
+       "src/populace_dynamics/data/couple_earnings.py:669-695",
+       "src/populace_dynamics/data/couple_earnings.py:783-785"
+      ]
+     }
+    },
+    {
+     "unit_key": "psid:1969-2023:ind2023er:demographics",
+     "partition": "Side A of each seed's half split of the couple graph's connected components; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. It gives each person's latest weight above zero, who was present as head or spouse, and the waves a person was present, which the marital simulation uses for each person of side A. It gives the ages behind the birth years, which help decide, across both sides, who is admitted to the earnings axis. The placebo drift deflators use its latest weights for every history that qualifies for them, across both sides.",
+     "cites": {
+      "source": [
+       "scripts/run_gate2c_candidate1.py:288-306",
+       "src/populace_dynamics/data/family.py:813-830",
+       "src/populace_dynamics/data/couple_earnings.py:316-324",
+       "src/populace_dynamics/models/family_transitions/components/initial_states.py:119-142",
+       "src/populace_dynamics/models/family_transitions/components/initial_states.py:163-185"
+      ],
+      "years": ["src/populace_dynamics/data/panels.py:261-270"],
+      "partition": [
+       "gates.yaml:2243-2254",
+       "scripts/build_gate2c_floors.py:209-211",
+       "scripts/run_gate2c_candidate1.py:131-138",
+       "src/populace_dynamics/models/couple_formation_sim_v1.py:152-167",
+       "src/populace_dynamics/data/couple_earnings.py:350-385",
+       "src/populace_dynamics/data/couple_earnings.py:669-695",
+       "src/populace_dynamics/data/couple_earnings.py:783-785"
+      ]
+     }
+    },
+    {
+     "unit_key": "psid:1968-2023:ind2023er:death_censoring",
+     "partition": "Side A of each seed's half split of the couple graph's connected components; the fit uses side B. The tolerances come from more half splits of everyone, on both sides. A death year ends a marital history.",
+     "cites": {
+      "source": [
+       "scripts/run_gate2c_candidate1.py:286",
+       "scripts/run_gate2c_candidate1.py:304-306",
+       "src/populace_dynamics/data/couple_earnings.py:776-779",
+       "src/populace_dynamics/data/transitions.py:245-254"
+      ],
+      "years": ["src/populace_dynamics/data/deaths.py:3-9"],
+      "partition": [
+       "gates.yaml:2243-2254",
+       "scripts/build_gate2c_floors.py:209-211",
+       "src/populace_dynamics/data/couple_earnings.py:1134-1139"
+      ]
+     }
+    }
+   ],
+   "notes": [
+    {
+     "note": "Both runners also load the PSID births file, psid:1985-2023:cah85_23, and fit births on side B from it, but they throw the simulated births away, so no scored cell uses the file. Report-only: two sets of published figures, which the anchor file sets beside the PSID's and which are never gated. One is the correlation of spouses' earnings from the CPS, for 1967-2005. The other is the sorting of spouses by education from the Census and the ACS, for 1960-2005. Both come from research papers, and no unit key covers them.",
+     "cites": [
+      "scripts/run_gate2c_candidate1.py:287",
+      "scripts/run_gate2c_candidate1.py:394-403",
+      "scripts/run_gate2c_candidate2.py:349",
+      "src/populace_dynamics/models/couple_formation_sim_v1.py:643-645",
+      "src/populace_dynamics/models/couple_formation_sim_v2.py:553-555",
+      "src/populace_dynamics/models/family_transitions/registry.py:424-431",
+      "gates.yaml:2275-2276",
+      "gates.yaml:2645-2659",
+      "scripts/gate2c_anchor_decomposition.py:3-15",
+      "scripts/gate2c_anchor_decomposition.py:56-57",
+      "scripts/gate2c_anchor_decomposition.py:249-278"
+     ]
+    }
+   ],
+   "artifacts": {
+    "runs/gate2c_floors_v1.json": "8259126e4504a4f44840cdad264ab0a0fa32cd76ce4897986da97244090c8625",
+    "runs/gate2c_hazard_v1.json": "3b39eb6347285a2d11781ddc9e3cccf5b87b70ef4bdb43b65276c399b727d6b1",
+    "runs/gate2c_hazard_v2.json": "7ef5d76820d847696a9b8f488567afd5e4dc2a1eaf52e7fff41086e18721f1e3"
+   },
+   "unscored": {
+    "runs/gate2c_anchor_v1.json": "982a7680d2e692806a325aefb4305092b7825dd60b39682cb7fee144728b3300",
+    "runs/m4_gate_floors_v1.json": "185d8182d717e109d2ccb907f72fd94b4adf0eca17d24e3d6b79387c9b537a2d"
+   }
+  },
+  {
+   "gate": "gate_m4",
+   "disposition": "registered",
+   "registry_entry": "H004",
+   "partition": "Side A of each seed's person-disjoint half split, and the published disability tables.",
+   "cites": {
+    "source": ["gates.yaml:2945-2950"],
+    "years": ["src/populace_dynamics/data/disability.py:19-23", "gates.yaml:2948"],
+    "partition": ["gates.yaml:3129-3132"]
+   },
+   "artifacts": {
+    "runs/gate_m4_hazard_v1.json": "6493fda8207e743b3b6cbe1c80eb5ab5fb9646aa6f10fad4e77aa8d84c6b889c",
+    "runs/m4_gate_floors_v1.json": "185d8182d717e109d2ccb907f72fd94b4adf0eca17d24e3d6b79387c9b537a2d"
+   },
+   "unscored": {
+    "runs/gate_w1_candidate1_v1.json": "01130c512ddba545e11dcf83364387a6c8df307041ac199ce3703cc4a00d6725",
+    "runs/gate_w1_candidate2_v1.json": "3baf097284b793fa4968d9b0b935ec3d16cf2770b16fb1fc1e3fb591ad490f40",
+    "runs/gate_w1_candidate3_v1.json": "b532f2b75d96e876af2e65400439a2f6c832ea45eecf83c1b4431b026ab7e688",
+    "runs/gate_w1_candidate4_v1.json": "ce4f9c9ab0b78bbb4dfe7dcb2a6b34892a80ea74760e0a00c4d60aa35e2d6e65",
+    "runs/gate_w1_forensics1_v1.json": "ef34d968cdc0bafc1f546326dcc62760b9d82c5919e3186117ab1054c42ac34f",
+    "runs/gate_w1_forensics2_v1.json": "fb6ff368237ab96dbd1ce99384d5f54fb0e8cda214936eaa2aca2ef9d83f2d69",
+    "runs/gate_w1_forensics3_v1.json": "e3e1104997126ad803563154e789f147b1885e4c2b70b09196e047d80d262b1b"
+   }
+  },
+  {
+   "gate": "gate_w1",
+   "disposition": "registered",
+   "registry_entry": "H005",
+   "partition": "Side A of each seed's household-disjoint half split of the certified frame, the whole frame, and the published tables.",
+   "cites": {
+    "source": ["gates.yaml:3735-3736"],
+    "years": ["gates.yaml:3726-3732", "gates.yaml:4313", "gates.yaml:4317", "gates.yaml:4582-4584"],
+    "partition": ["gates.yaml:4765-4767", "gates.yaml:4878-4880"]
+   },
+   "tables": [
+    {
+     "unit_key": "ssa_supplement:2023:6.b5.1",
+     "roles": [
+      {
+       "revisions": ["2026-07-12-w1-gate-lock"],
+       "cells": "The share of awards that are conversions from disability benefits.",
+       "role": "gated",
+       "cites": ["gates.yaml:4363-4365", "gates.yaml:4388-4393", "gates.yaml:4992-4993"]
+      },
+      {
+       "revisions": [
+        "2026-07-12-w1-family-b-di-bands",
+        "2026-07-12-w1-family-a-concept-cells",
+        "2026-07-13-w1-hh-size-and-c2-pair"
+       ],
+       "cells": "The share of awards that are conversions from disability benefits.",
+       "role": "report_only",
+       "cites": ["gates.yaml:5049-5058", "gates.yaml:4427-4438"]
+      },
+      {
+       "revisions": [
+        "2026-07-12-w1-gate-lock",
+        "2026-07-12-w1-family-b-di-bands",
+        "2026-07-12-w1-family-a-concept-cells",
+        "2026-07-13-w1-hh-size-and-c2-pair"
+       ],
+       "cells": "The claim ages, which the claiming module samples from this table.",
+       "role": "report_only",
+       "cites": ["gates.yaml:4360-4363", "gates.yaml:4392-4393", "gates.yaml:4434-4437"]
+      }
+     ]
+    },
+    {
+     "unit_key": "ssa_di_asr:2023:table_19",
+     "roles": [
+      {
+       "revisions": ["2026-07-12-w1-gate-lock"],
+       "cells": "The age bands of disabled workers in payment.",
+       "role": "gated",
+       "cites": ["gates.yaml:4363-4365", "gates.yaml:4394-4397", "gates.yaml:4992-4993"]
+      },
+      {
+       "revisions": [
+        "2026-07-12-w1-family-b-di-bands",
+        "2026-07-12-w1-family-a-concept-cells",
+        "2026-07-13-w1-hh-size-and-c2-pair"
+       ],
+       "cells": "The age bands of disabled workers in payment.",
+       "role": "report_only",
+       "cites": ["gates.yaml:5049-5058", "gates.yaml:4427-4438"]
+      }
+     ]
+    },
+    {
+     "unit_key": "ssa_supplement:2023:6.b4",
+     "roles": [
+      {
+       "revisions": [
+        "2026-07-12-w1-gate-lock",
+        "2026-07-12-w1-family-b-di-bands",
+        "2026-07-12-w1-family-a-concept-cells",
+        "2026-07-13-w1-hh-size-and-c2-pair"
+       ],
+       "cells": "The benefit level.",
+       "role": "report_only",
+       "cites": ["gates.yaml:4568", "gates.yaml:4582-4584", "gates.yaml:4434-4437"]
+      }
+     ]
+    },
+    {
+     "unit_key": "ssa_supplement:2023:6.b3",
+     "roles": [
+      {
+       "revisions": [
+        "2026-07-12-w1-gate-lock",
+        "2026-07-12-w1-family-b-di-bands",
+        "2026-07-12-w1-family-a-concept-cells",
+        "2026-07-13-w1-hh-size-and-c2-pair"
+       ],
+       "cells": "The benefit level.",
+       "role": "report_only",
+       "cites": ["gates.yaml:4568", "gates.yaml:4582-4584", "gates.yaml:4434-4437"]
+      }
+     ]
+    },
+    {
+     "unit_key": "census_cps_tables:2023:hh-4",
+     "roles": [
+      {
+       "revisions": [
+        "2026-07-12-w1-gate-lock",
+        "2026-07-12-w1-family-b-di-bands",
+        "2026-07-12-w1-family-a-concept-cells",
+        "2026-07-13-w1-hh-size-and-c2-pair"
+       ],
+       "cells": "The published shares of household sizes.",
+       "role": "report_only",
+       "cites": ["gates.yaml:4293", "gates.yaml:4311-4315", "gates.yaml:4320-4327", "gates.yaml:4995-4996"]
+      }
+     ]
+    },
+    {
+     "unit_key": "census_cps_tables:2023:ad-3",
+     "roles": [
+      {
+       "revisions": [
+        "2026-07-12-w1-gate-lock",
+        "2026-07-12-w1-family-b-di-bands",
+        "2026-07-12-w1-family-a-concept-cells",
+        "2026-07-13-w1-hh-size-and-c2-pair"
+       ],
+       "cells": "The published share living with a spouse.",
+       "role": "report_only",
+       "cites": ["gates.yaml:4293", "gates.yaml:4316-4319", "gates.yaml:4320-4327", "gates.yaml:4995-4996"]
+      }
+     ]
+    }
+   ],
+   "artifacts": {
+    "runs/gate_w1_candidate1_v1.json": "01130c512ddba545e11dcf83364387a6c8df307041ac199ce3703cc4a00d6725",
+    "runs/gate_w1_candidate2_v1.json": "3baf097284b793fa4968d9b0b935ec3d16cf2770b16fb1fc1e3fb591ad490f40",
+    "runs/gate_w1_candidate3_v1.json": "b532f2b75d96e876af2e65400439a2f6c832ea45eecf83c1b4431b026ab7e688",
+    "runs/gate_w1_candidate4_v1.json": "ce4f9c9ab0b78bbb4dfe7dcb2a6b34892a80ea74760e0a00c4d60aa35e2d6e65",
+    "runs/gate_w1_forensics1_v1.json": "ef34d968cdc0bafc1f546326dcc62760b9d82c5919e3186117ab1054c42ac34f",
+    "runs/gate_w1_forensics2_v1.json": "fb6ff368237ab96dbd1ce99384d5f54fb0e8cda214936eaa2aca2ef9d83f2d69",
+    "runs/gate_w1_forensics3_v1.json": "e3e1104997126ad803563154e789f147b1885e4c2b70b09196e047d80d262b1b"
+   }
+  },
+  {
+   "gate": "gate_m6",
+   "disposition": "registered",
+   "registry_entry": "H001",
+   "partition": "The years after the boundary, scored on side A of each seed's household-disjoint or person-disjoint half split.",
+   "cites": {
+    "source": ["gates.yaml:5374-5376"],
+    "years": ["gates.yaml:5496-5508"],
+    "partition": [
+     "gates.yaml:5533-5535",
+     "docs/design/m6_projection_engine.md:3651-3653",
+     "docs/design/m6_projection_engine.md:4222"
+    ]
+   },
+   "artifacts": {
+    "runs/gate_m6_candidate1_v1.json": "546a9739f8d1c7d21a91a07eb902c8af9bda92cdaa8f7917f312894f6a861b24",
+    "runs/gate_m6_candidate2_v1.json": "f217b0dc3b17b0a2c2926b1e9299ba2144be4b8a69ac880566d19fd4cd6c2917",
+    "runs/gate_m6_candidate3_v1.json": "caf254925f44b27c1bd1131336055e27fbc311daec00b0050b2f9293a74e82cf"
+   }
+  },
+  {
+   "gate": "gate_epuf_fill",
+   "disposition": "registered",
+   "registry_entry": "H003",
+   "partition": "The persons whose salted hash puts them in the file's test part.",
+   "cites": {
+    "source": ["gates.yaml:5911-5918"],
+    "years": ["gates.yaml:5914-5915", "src/populace_dynamics/data/epuf.py:14-15"],
+    "partition": ["gates.yaml:5918", "src/populace_dynamics/harness/epuf_fill_gate.py:15-18"]
+   },
+   "artifacts": {
+    "runs/epuf_fill_gate_floors_train_dryrun_v0.json": "dc7e92c81f6f8a969584aa4e2a7953c8d7db6f2c90f3631c4cdb5f0eec67410e",
+    "runs/epuf_fill_gate_floors_train_dryrun_v2pre.json": "3917bb154ac6fd2d5b079a103397cf8fa9eedb10c267a2ef4a81191ebaa59386",
+    "runs/epuf_fill_gate_floors_v1.json": "0df116655d1586130e8a9a22121086a532f938d722fb0352b6c60714d298b24f",
+    "runs/epuf_fill_gate_floors_v2.json": "24928575c30462e564e3e0cfb9888c9deb0b031ea98d272896c67bf7b419ceee",
+    "runs/epuf_fill_gate_floors_v3.json": "d403a824416f00524fadceefb897f5bdcaa197c12ebee0b1f1fd52304d98e25e",
+    "runs/epuf_fill_gate_test_v1.json": "9fa726be90134546c54148d681209ccf4a33939a7d6e2cfe5c2e384832dace03"
+   },
+   "unscored": {
+    "runs/epuf_fill_candidates_v1.json": "83d17a14f960033c7c0ed0d602ae395ea4b8d66ff5facab85115f493f3b96e2c",
+    "runs/epuf_fill_gate_psid_scale_v1.json": "f0cc39d3fc34bfb11e23d5207c764a3e0f40b721f9eba54790b6f4072a32cb93",
+    "runs/epuf_fill_gate_psid_scale_v2.json": "b35e12fae91aa4c219f719ce64b139962ea3bdba3cd322ff55a8a7b30abcdff1"
+   }
+  },
+  {
+   "gate": "B2",
+   "disposition": "registered",
+   "registry_entry": "H002",
+   "partition": "Everyone in the anchor wave with a valid origin-year row, at the change years.",
+   "cites": {
+    "source": ["src/populace_dynamics/track_b/b2.py:63-66"],
+    "years": ["src/populace_dynamics/track_b/b2.py:55-66"],
+    "partition": ["src/populace_dynamics/track_b/b2.py:402-433"]
+   },
+   "artifacts": {
+    "runs/track_b_b2_floor.json": "65c5fa52d03ce20497c38faa2c9dd78f25845efefef88d9790cbbffe59ca9ccd",
+    "runs/track_b_b2_floor_v1_stopped.json": "500f801e0cad5be0aebaaa0704e8fa21bdc6b2d7ead50f512abe2953c5f93aaf",
+    "runs/track_b_b2_score.json": "df82a102a2b4c40c34f0e36b4333dbe7b90d13bfb3658b60b3f6d3f3e2dd8489"
+   },
+   "unscored": {
+    "runs/track_b_b2_score.attempt.jsonl": "bb77de73413a52252b124c64e49a230202efd8ba9502922f3b8570d555e0dab5"
+   }
+  }
+ ],
+ "owner_questions": {
+  "psid": [
+   {
+    "id": "op-training",
+    "lane": "OP lane",
+    "question": "Which interview waves, releases and persons did the open-population fertility, marital, household and donor fits read?"
+   },
+   {
+    "id": "op-scope",
+    "lane": "OP lane",
+    "question": "Did any open-population fit or check read the PSID without leaving a committed record?"
+   },
+   {
+    "id": "rho.log",
+    "lane": "Selector owners",
+    "question": "For every start of each selector named here, preflights, smoke checks and stopped runs included, do the records named here survive? Do they show a fit, a preflight or an interrupted run that no committed record lists?",
+    "selectors": [
+     "scripts/analyze_m6_remarriage_train_delta.py",
+     "scripts/select_m6_first_marriage_c.py",
+     "scripts/select_m6_qstar_train_only.py",
+     "scripts/select_m6_remarriage_round2.py",
+     "scripts/select_m6_remarriage_round3.py",
+     "scripts/select_m6_rhostar_train_only.py"
+    ],
+    "records": [
+     "The complete standard output, which is the selection ledger.",
+     "The standard error, which is the progress log.",
+     "The launch, restart and exit receipts, with the command, the commit and the process each start used.",
+     "The wrapper and scheduler logs of the machine that ran it."
+    ],
+    "cites": [
+     "scripts/analyze_m6_remarriage_train_delta.py:5-6",
+     "scripts/select_m6_first_marriage_c.py:8",
+     "scripts/select_m6_qstar_train_only.py:6-7",
+     "scripts/select_m6_remarriage_round2.py:7-8",
+     "scripts/select_m6_remarriage_round3.py:8-9",
+     "scripts/select_m6_rhostar_train_only.py:5-8",
+     "scripts/select_m6_rhostar_train_only.py:1939-1940",
+     "scripts/select_m6_rhostar_train_only.py:2065-2066",
+     "docs/design/m6_candidate3_lock_addendum.md:193-194",
+     "docs/design/m6_candidate3_lock_addendum.md:201-203"
+    ]
+   },
+   {
+    "id": "fit.domain-check",
+    "lane": "Gate and replay owners",
+    "question": "Did any scored run load a fitted model that the committed scripts didn't build, and which interview waves had that model read?"
+   },
+   {
+    "id": "weights.transmission",
+    "lane": "PSID and panel owners",
+    "question": "Which interview waves and which outside population totals went into the PSID weights that each scored run used?"
+   },
+   {
+    "id": "external",
+    "lane": "Access and linkage holders",
+    "question": "Has anyone on the project used a restricted PSID file, or a PSID file linked to SSA records?"
+   }
+  ],
+  "ssa_epuf": [
+   {
+    "id": "fill",
+    "lane": "Track B and fill owners",
+    "question": "Did anything besides the recorded fill pipeline read the file's training or development persons?"
+   },
+   {
+    "id": "epuf.original",
+    "lane": "Track B and fill owners",
+    "question": "Which years and persons did the first comparison of modeled earnings with this file read?"
+   },
+   {
+    "id": "anchors.ser",
+    "lane": "Registry and source owners",
+    "question": "Do the administrative records behind the published Smith earnings figures include persons in this file?"
+   }
+  ],
+  "ssa_supplement": [
+   {
+    "id": "frame",
+    "lane": "W1 and frame owners",
+    "question": "Which editions and tables of the Supplement was the certified frame calibrated to?"
+   },
+   {
+    "id": "anchors",
+    "lane": "Registry and source owners",
+    "question": "Which editions of the Supplement fed the published model comparisons that the repository quotes?"
+   },
+   {
+    "id": "tolerance-years",
+    "lane": "W1 and frame owners",
+    "question": "Do the earlier years behind the W1 tolerance rule need unit keys of their own?",
+    "answer": "No: they are earlier rows of the same 2023 tables, which have their keys (ssa_supplement:2023:6.b5.1 and ssa_di_asr:2023:table_19), and the rule only sets each tolerance from them, which also decides whether a cell can gate, while the score itself compares with the latest year alone.",
+    "cites": [
+     "gates.yaml:4350-4359",
+     "scripts/build_gate_w1_floors.py:939-975",
+     "scripts/build_gate_w1_floors.py:996-1005",
+     "scripts/build_gate_w1_floors.py:1077-1094",
+     "scripts/build_ssa_claim_ages.py:3-6"
+    ]
+   }
+  ],
+  "ssa_di_asr": [
+   {
+    "id": "di.anchor.history",
+    "lane": "W1 and frame owners",
+    "question": "The first forensic run recorded gates.yaml as blob cd6411d973c64209a38cc12c7dc33e02d4254d65: can the owner supply the archived contract with that identifier, and evidence of the mapping from disability cells to table cells that the run used?",
+    "cites": [
+     "scripts/gate_w1_forensics1.py:1381",
+     "scripts/gate_w1_forensics1.py:1394-1398",
+     "src/populace_dynamics/contract.py:116-118"
+    ]
+   },
+   {
+    "id": "tolerance-years",
+    "lane": "W1 and frame owners",
+    "question": "Do the earlier years behind the W1 tolerance rule need unit keys of their own?",
+    "answer": "No: they are earlier rows of the same 2023 tables, which have their keys (ssa_supplement:2023:6.b5.1 and ssa_di_asr:2023:table_19), and the rule only sets each tolerance from them, which also decides whether a cell can gate, while the score itself compares with the latest year alone.",
+    "cites": [
+     "gates.yaml:4350-4359",
+     "scripts/build_gate_w1_floors.py:939-975",
+     "scripts/build_gate_w1_floors.py:996-1005",
+     "scripts/build_gate_w1_floors.py:1077-1094",
+     "scripts/build_ssa_claim_ages.py:3-6"
+    ]
+   }
+  ],
+  "census_cps_tables": [
+   {
+    "id": "anchors.cps",
+    "lane": "Registry and source owners",
+    "question": "Which CPS files and years lie behind the published Smith and Mermin figures?"
+   },
+   {
+    "id": "links-ssa",
+    "lane": "Access and linkage holders",
+    "question": "Has anyone on the project used a CPS file linked to SSA records?"
+   },
+   {
+    "id": "weights.old",
+    "lane": "PSID and panel owners",
+    "question": "Which CPS years set the outside totals in the PSID weights?"
+   },
+   {
+    "id": "frame",
+    "lane": "W1 and frame owners",
+    "question": "Which CPS years did the certified frame start from?"
+   },
+   {
+    "id": "census-figures",
+    "lane": "Registry and source owners",
+    "question": "Which Census Bureau product and release supplied the published figures on multigenerational households that the repository quotes, and which record shows it?",
+    "cites": [
+     "scripts/gate2b_anchor_decomposition.py:59",
+     "scripts/gate2b_anchor_decomposition.py:338",
+     "scripts/gate2b_anchor_decomposition.py:402-404"
+    ]
+   }
+  ],
+  "populace_us_frame": [
+   {
+    "id": "frame",
+    "lane": "W1 and frame owners",
+    "question": "Which surveys, years and published tables was the certified frame built from and calibrated to?"
+   },
+   {
+    "id": "frame-uses",
+    "lane": "W1 and frame owners",
+    "question": "Did the transported generators read any release of the frame besides the certified one?"
+   }
+  ],
+  "mermin_smith_anchors": [
+   {
+    "id": "anchors.vintages",
+    "lane": "Registry and source owners",
+    "question": "Which survey and administrative files lie behind the published orderings, and does the project hold out any of them?"
+   }
+  ],
+  "census_acs_pums": [
+   {
+    "id": "op.actual",
+    "lane": "OP lane",
+    "question": "Which ACS years has anyone opened, calibrated to or tested on, and was a held-out year opened before its lock?"
+   },
+   {
+    "id": "frame",
+    "lane": "W1 and frame owners",
+    "question": "Which ACS products and years did the certified frame use?"
+   },
+   {
+    "id": "census-figures",
+    "lane": "Registry and source owners",
+    "question": "Which Census Bureau product and release supplied the published figures on multigenerational households that the repository quotes, and which record shows it?",
+    "cites": [
+     "scripts/gate2b_anchor_decomposition.py:59",
+     "scripts/gate2b_anchor_decomposition.py:338",
+     "scripts/gate2b_anchor_decomposition.py:402-404"
+    ]
+   }
+  ],
+  "census_decennial_counts": [
+   {
+    "id": "further-links",
+    "lane": "Registry and source owners",
+    "question": "Which decennial counts entered the population totals behind the ACS, CPS, PSID or frame weights?"
+   },
+   {
+    "id": "census-figures",
+    "lane": "Registry and source owners",
+    "question": "Which Census Bureau product and release supplied the published figures on multigenerational households that the repository quotes, and which record shows it?",
+    "cites": [
+     "scripts/gate2b_anchor_decomposition.py:59",
+     "scripts/gate2b_anchor_decomposition.py:338",
+     "scripts/gate2b_anchor_decomposition.py:402-404"
+    ]
+   }
+  ],
+  "nchs_natality": [
+   {
+    "id": "births",
+    "lane": "Registry and source owners",
+    "question": "Which years of vital statistics entered the Trustees' historical fertility rates?"
+   }
+  ]
+ }
+}
