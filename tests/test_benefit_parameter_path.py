@@ -242,26 +242,34 @@ def test_the_base_never_falls():
 
 
 def test_an_increase_in_percent_is_exact_and_rounded_to_a_tenth(six):
-    # 42 U.S.C. 415(i)(1)(D): 2.35 percent becomes 2.4, a half going up.
-    drawn = {2030: 2.35, 2031: 2.349, 2032: 2.45, 2033: 0.0, 2100: 1.26}
+    # 20 CFR 404.275(c) makes 3.2 of 3.15 percent, and a half always goes up.
+    drawn = {2030: 3.15, 2031: 3.25, 2032: 2.349, 2033: 0.0, 2100: 1.26}
     path = _path(replace(six[0], percent={**six[0].percent, **drawn}))
-    rounded = {2030: "2.4", 2031: "2.3", 2032: "2.5", 2033: "0", 2100: "1.3"}
+    rounded = {
+        2030: Fraction(16, 5),
+        2031: Fraction(33, 10),
+        2032: Fraction(23, 10),
+        2033: Fraction(0),
+        2100: Fraction(13, 10),
+    }
     for year, percent in rounded.items():
         given = path.december_percent(year)
         assert type(given) is Fraction
-        assert given == Fraction(percent)
+        assert given == percent
 
 
-def test_the_actual_increases_in_percent_come_back(trustees):
-    # The history holds 1980's 14.3 percent as 0.14300000000000002.
-    assert trustees.december_percent(1980) == Fraction("14.3")
+def test_the_actual_december_increases_in_percent_come_back(trustees):
     for year, percent in _actual()[1].items():
-        assert trustees.december_percent(year) == Fraction(repr(percent))
+        if year >= 1983:
+            assert trustees.december_percent(year) == Fraction(repr(percent))
 
 
-@pytest.mark.parametrize("year", [1978, 2101])
-def test_an_increase_outside_the_series_is_refused(trustees, year):
-    _refused("outside_path", trustees.december_percent, year)
+@pytest.mark.parametrize("year", [1979, 1982, 2101])
+def test_a_year_without_a_december_increase_is_refused(trustees, year):
+    # Through 1982 benefits rose in June.
+    assert str(year) in _refused(
+        "outside_path", trustees.december_percent, year
+    )
 
 
 # Properties on invented baselines.

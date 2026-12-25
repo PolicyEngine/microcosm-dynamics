@@ -67,6 +67,8 @@ _BEND_WAGE_INDEX = Fraction("9779.44")
 #: The first and last years of the actual wage indexes and increases.
 _ACTUAL_WAGES = (1975, 2024)
 _ACTUAL_INCREASES = (1979, 2025)
+#: Through 1982 benefits rose in June, and since 1983 in December.
+_FIRST_DECEMBER = 1983
 #: An increase up to this many percent isn't surely 0.1 after rounding.
 _LARGEST_LOST_INCREASE = Fraction("0.05")
 
@@ -185,16 +187,17 @@ class BenefitParameterPath:
     def december_percent(self, year: int) -> Fraction:
         """Return the benefit increase of December ``year`` in percent.
 
-        It's exact and rounded to the nearest tenth, with a half going up
-        (42 U.S.C. 415(i)(1)(D)). ``increases`` holds the same series as
-        unrounded fractions of one, from December 1979 on.
+        It's exact and rounded to a tenth: 20 CFR 404.275(c) rounds "0.05
+        percent and above to the next higher 0.1 percent", so a half goes
+        up. ``increases`` holds the same series as unrounded fractions of
+        one, from 1979 on. Increases before 1983 took effect in June, so
+        those years are refused.
         """
         year = index(year)
-        first = _ACTUAL_INCREASES[0]
-        if not first <= year <= LAST_YEAR:
+        if not _FIRST_DECEMBER <= year <= LAST_YEAR:
             raise ParameterPathRefusal(
                 "outside_path",
-                f"December {year} isn't in {first} to {LAST_YEAR}",
+                f"December {year} isn't in {_FIRST_DECEMBER} to {LAST_YEAR}",
             )
         return Fraction(_nearest(_percent(self.increases[year]) * 10), 10)
 
