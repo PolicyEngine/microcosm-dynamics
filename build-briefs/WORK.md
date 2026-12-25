@@ -32,8 +32,8 @@ Two helpers may work on branches that stand on each other. The one above merges 
 
 **I. Pull request 694** is done. Leave its branch alone.
 
-**J. Pull requests 695, 696 and 706:** quarter amounts, insured careers and parameters to 2100. The outside review approved 695 and asked for changes in the other two. One helper, 706 first. Pages: `REPAIR.md`, `answers/695-696-706-review.md`.
+**J. Pull requests 695, 696 and 706** are taken by the owner. Leave their branches alone.
 
-**K. Pull requests 705 and 764:** the yearly program table, and tax on paid benefits. The outside review asked for changes in both. One helper, 764 first. Pages: `REPAIR.md`, `answers/705-764-review.md`.
+**K. Pull requests 705 and 764** are taken by the owner. Leave their branches alone.
 
-**L. Pull requests 708 and 759:** two mortality tools. The outside review asked for changes in both. One helper. Pages: `REPAIR.md`, `answers/708-759-review.md`.
+**L. Pull requests 708 and 759** are taken by the owner. Leave their branches alone.
