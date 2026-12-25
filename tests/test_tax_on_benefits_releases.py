@@ -9,7 +9,8 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from dataclasses import replace
+from dataclasses import asdict, replace
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -611,11 +612,18 @@ def test_the_record_holds_thirteen_units(machine):
     machine.run("pinned", old)
     machine.statuses = {"niit": "ENGINE_FAILED"}
     machine.run("current", new)
+    began = date.today()
     _compare(old, new)
     record = json.loads(c.RECORD_PATH.read_text())
     assert record["compared"] == [name for name in UNITS if name != "niit"]
     assert record["not_compared"] == ["niit"]
+    assert record["releases"]["old"] == asdict(c.PINNED)
     assert record["releases"]["new"] == GOOD
+    assert began <= date.fromisoformat(record["date"]) <= date.today()
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True
+    )
+    assert record["commit"] == head.stdout.strip()
     assert {row["unit"] for row in record["changed"]} == {*record["compared"]}
     check_record(record)
 
