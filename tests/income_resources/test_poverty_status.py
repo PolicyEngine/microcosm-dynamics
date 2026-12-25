@@ -153,6 +153,7 @@ def test_rate_with_nobody_resolved_is_unknown():
     rates = poverty_rates(status)
     assert rates["year"].tolist() == [2011, 2012]
     assert math.isnan(rates["rate"][0]) and rates["rate"][1] == 1
+    assert poverty_rates(status.iloc[::-1])["year"].tolist() == [2011, 2012]
     with pytest.raises(ValueError):
         poverty_rates(status.assign(status="rich"))
 
