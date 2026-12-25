@@ -1,0 +1,121 @@
+"""SSI amounts keep the year that they are for. Every case is invented."""
+
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from populace_dynamics.income_resources.ssi import parameters as ssi1
+from populace_dynamics.income_resources.ssi import runner as ssi_runner
+from populace_dynamics.income_resources.ssi.contract import ContractRefusal
+from populace_dynamics.income_resources.ssi.year_overrides import (
+    YearOverrides,
+    year_overrides,
+)
+
+from .ssi_invented import invented_case
+
+INVENTORY = Path(ssi_runner.__file__).with_name("inventory.json")
+INDIVIDUAL = "gov.ssa.ssi.amount.individual"
+COUPLE = "gov.ssa.ssi.amount.couple"
+
+
+def amounts(year, individual, couple):
+    """Parameters with these monthly amounts."""
+    return ssi1.ProjectedParameters(
+        year,
+        ssi1.annual_amount(individual * 12),
+        ssi1.annual_amount(couple * 12),
+        ssi1.annual_amount(6_000),
+    )
+
+
+def prepared(period, overrides):
+    case = replace(
+        invented_case(), period=period, parameter_overrides=overrides
+    )
+    return ssi_runner.prepare(case)[0]
+
+
+def test_case_1_a_case_takes_the_amounts_of_its_own_year_only():
+    for year, individual in ((2027, 1_018), (2028, 1_043), (2029, 1_068)):
+        overrides = year_overrides(amounts(year, individual, 1_500))
+        if year == 2028:
+            job = prepared(2028, overrides)
+            assert job["reform"][INDIVIDUAL] == 1_043
+            assert type(job["reform"]) is dict
+            json.dumps(job)
+            assert prepared("2028", overrides)["reform"] == job["reform"]
+            continue
+        with pytest.raises(ContractRefusal) as error:
+            prepared(2028, overrides)
+        assert error.value.condition == "AMOUNTS_OF_ANOTHER_YEAR"
+
+
+def test_case_2_the_amounts_of_2026_are_unchanged():
+    parameters = amounts(2026, 994, 1_491)
+    plain = ssi1.ssi0_overrides(parameters)
+    assert len(plain) == 7
+    assert (plain[INDIVIDUAL], plain[COUPLE]) == (994, 1_491)
+    assert prepared(2026, plain) == prepared(2026, year_overrides(parameters))
+
+
+def test_a_plain_dictionary_after_the_last_published_year_is_refused():
+    plain = ssi1.ssi0_overrides(amounts(2027, 1_018, 1_527))
+    with pytest.raises(ContractRefusal) as error:
+        prepared(2027, plain)
+    assert error.value.condition == "AMOUNTS_WITHOUT_YEAR"
+    # Taking the year off again doesn't help, and no amounts need no year.
+    with pytest.raises(ContractRefusal, match="AMOUNTS_WITHOUT_YEAR"):
+        prepared(
+            2027, {**year_overrides(amounts(2027, 1_018, 1_527)), COUPLE: 1}
+        )
+    assert prepared(2027, {})["reform"] == {}
+
+
+def test_the_mapping_holds_the_seven_values_and_cannot_change():
+    parameters = amounts(2028, 1_043, 1_564)
+    overrides = year_overrides(parameters)
+    assert overrides.year == 2028
+    assert dict(overrides) == ssi1.ssi0_overrides(parameters)
+    assert overrides == ssi1.ssi0_overrides(parameters)
+    with pytest.raises(TypeError):
+        overrides[INDIVIDUAL] = 1
+    with pytest.raises(AttributeError):
+        overrides.year = 2029
+    source = {INDIVIDUAL: 1}
+    copied = YearOverrides(2028, source)
+    source[INDIVIDUAL] = 2
+    assert copied[INDIVIDUAL] == 1
+
+
+@pytest.mark.parametrize("year", ["2028", 2028.0, True, 28, None])
+def test_an_unclear_year_is_refused(year):
+    with pytest.raises(ssi1.ParameterError):
+        YearOverrides(year, {INDIVIDUAL: 1})
+
+
+def test_the_published_amounts_come_back_for_1986_to_2026():
+    """Against the inventory of the pinned engine, not the module's rules."""
+    published = {
+        row["name"]: row["values"]
+        for row in json.loads(INVENTORY.read_text())["parameters"]
+    }
+
+    def in_force(name, year):
+        dates = [d for d in published[name] if d <= f"{year}-01-01"]
+        return published[name][max(dates)]
+
+    for year in range(1986, 2027):
+        individual = in_force(INDIVIDUAL, year)
+        couple = in_force(COUPLE, year)
+        overrides = year_overrides(amounts(year, individual, couple))
+        assert overrides.year == year
+        names = set(overrides)
+        if year < 1989:
+            # The resource limits still rose; the module holds today's.
+            names -= {n for n in names if ".resources.limit." in n}
+        assert {n: overrides[n] for n in names} == {
+            n: in_force(n, year) for n in names
+        }
