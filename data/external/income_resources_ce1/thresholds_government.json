@@ -2,7 +2,7 @@
   {
     "threshold_id": "nonprofit_remuneration_quarter",
     "aggregation_scope": "employer_employee_quarter",
-    "eligible_concept": "Remuneration for one employee's services to one qualifying tax exempt organization in one calendar quarter; coverage still requires a valid actual or deemed waiver where applicable.",
+    "eligible_concept": "Remuneration for one employee's services to one qualifying tax exempt organization in one calendar quarter, by the quarter of the services, whenever it was paid; coverage still requires a valid actual or deemed waiver where applicable.",
     "comparison": "at_least",
     "published_values": {
       "1968": 50,
@@ -34,6 +34,13 @@
         "sha256": "661681512a6ff124d0af432c54a0f6f1b90b66f956534086c841dc6b8e934e32",
         "authority": "42 U.S.C. 410 (LII capture 2026-10-21, text and historical amendment notes)",
         "location": "410(a) and amendment/effective-date notes"
+      },
+      {
+        "authority": "26 CFR 31.3121(b)(10)-1 (2025 edition)",
+        "capture": "govinfo_cfr2025_26_31_3121b10_1.xml",
+        "location": "(a)",
+        "sha256": "b24d1eb3609df2fb460b427d7182bb4bca4a93e954e302826cac96568d63fadc",
+        "quote": "based on the remuneration earned during a calendar quarter rather than on the remuneration paid in a calendar quarter"
       }
     ],
     "indexing": null,
