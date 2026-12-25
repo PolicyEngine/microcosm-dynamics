@@ -4311,6 +4311,31 @@ def test_a_long_first_marriage_to_the_same_worker_is_enough_at_60(monkeypatch):
     assert named(book, now, now) == []
 
 
+def test_a_care_benefit_has_no_reduction_that_could_be_wrong(monkeypatch):
+    """She was disabled when he died in 2018, and could have had more then.
+
+    Since her conversion in August 2023 she has had the benefit for the care
+    of their child. It isn't reduced for age, so nothing is left of the years
+    before, and nobody has to be named. 75 percent of his 1,000.00 of 2018,
+    1,148.50 by January 2025, are 861.30. She isn't insured herself.
+    """
+    people = {
+        1: ((1958, 5), "male", None, (2018, 4), None, None),
+        2: ((1957, 2), "female", None, None, (2007, 10), None),
+        3: ((2010, 4), "male", (1, 2), None, None, None),
+    }
+    links = [(1, 2, (2009, 3), (2013, 9), "divorce")]
+    book = small_book(monkeypatch, people, links, full={1: 1000.0})
+    now = month(2025, 1)
+    assert months_of(pay(book, first=now, last=now), 2) == {
+        "2025-01": {1: 861}
+    }
+    assert named(book, now, now + 5) == []
+    # In 2018 reason 2 did hold.
+    case = case_at(book, now)
+    assert cover.disabled_with_more(case, case.people[2], month(2018, 5))
+
+
 # Amounts by hand ------------------------------------------------------------
 
 #: The SHA-256 of the file with the 57 questions.

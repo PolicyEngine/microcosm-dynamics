@@ -349,12 +349,13 @@ def records_used(
     """By person, the others' records that ``price`` has them on.
 
     Each with whether the worker is alive, because a widow's or widower's
-    benefit is another one than a spouse's.
+    benefit is another one than a spouse's. A mother's or father's benefit is
+    never reduced for age, so it doesn't matter when that one began.
     """
     used = {}
     for now, places, _ in months:
-        for worker, person in places if now >= first else ():
-            if worker != person:
+        for (worker, person), place in places.items() if now >= first else ():
+            if worker != person and place.role is not Role.MOTHER_FATHER:
                 record = worker, case.people[worker].lives(now)
                 used.setdefault(person, set()).add(record)
     return used
