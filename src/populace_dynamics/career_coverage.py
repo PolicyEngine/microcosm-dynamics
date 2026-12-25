@@ -15,7 +15,8 @@ with its reason.
   defaults: the caller names it. Filled years (an odd year that no wave
   asked about, taken from its neighbors) and projected years count toward
   the covered share, as in the finished runs, and the shares are shown
-  apart.
+  apart. Years before somebody came to the country aren't filled with
+  later pay.
 * :func:`counts` counts people and weight by reason, age and sex.
 * :func:`amount_from` works out an amount from complete careers only.
 
@@ -39,6 +40,9 @@ import pandas as pd
 from populace_dynamics.cohorts.psid2010 import Psid2010Cohort
 
 __all__ = [
+    "BORN_HERE",
+    "ENTRY_UNKNOWN",
+    "ENTRY_YEAR_UNKNOWN",
     "FIRST_WORK_AGE",
     "UNKNOWN_YEARS_AS_ZERO",
     "Career",
@@ -61,6 +65,13 @@ __all__ = [
 
 #: The label of a career in which an unknown year stands as zero pay.
 UNKNOWN_YEARS_AS_ZERO = "UNKNOWN_YEARS_AS_ZERO"
+#: The label of a career in which the person's own mean stands in unknown
+#: years, and nobody knows whether they lie before the person came.
+ENTRY_YEAR_UNKNOWN = "ENTRY_YEAR_UNKNOWN"
+#: ``RecordedCareer.entered`` of somebody born in the country, and of
+#: somebody for whom the source gives no entry year.
+BORN_HERE = "BORN_HERE"
+ENTRY_UNKNOWN = "ENTRY_UNKNOWN"
 #: Years before this age aren't listed as unknown: the earnings laws start
 #: at 15. Pay on record before it would still count.
 FIRST_WORK_AGE = 15
@@ -110,6 +121,9 @@ class NoCareerReason(str, Enum):
 
     NO_RECORD = "no_record"
     COVERAGE_TOO_LOW = "coverage_too_low"
+    #: The rule is met, but a year before the person came to the country is
+    #: unknown, and the person's own mean would fill it.
+    BEFORE_ENTRY = "before_entry"
     #: The rule is met and no known year has pay: a true zero.
     KNOWN_NO_PAY = "known_no_pay"
 
@@ -172,12 +186,21 @@ class RecordedCareer:
     """One person's years as recorded. A year that is absent is unknown.
 
     ``claim_year`` is the year in which the person claims, or ``None``. The
-    covered share counts the years before it.
+    covered share counts the years before it. ``entered`` is the year in
+    which the person came to the country, :data:`BORN_HERE` or
+    :data:`ENTRY_UNKNOWN`.
     """
 
     person: Person
     years: Mapping[int, CareerYear]
     claim_year: int | None
+    entered: int | str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.entered, str) or (
+            self.entered not in (BORN_HERE, ENTRY_UNKNOWN)
+        ):
+            _whole(self.entered, "entered")
 
 
 @dataclass(frozen=True)
@@ -284,6 +307,7 @@ def careers_with_origin(
     earnings_panel: pd.DataFrame,
     *,
     claim_years: Mapping[int, int],
+    entry_years: Mapping[int, int | str],
 ) -> dict[int, RecordedCareer]:
     """Every member's recorded years, with amount and origin.
 
@@ -292,7 +316,8 @@ def careers_with_origin(
     careers hold; before 22, a year with pay on record is ``known`` and
     every other year from 15 on is ``unknown``. Nothing is filled before
     22. ``claim_years`` gives the claim year by person; whoever isn't in it
-    hasn't claimed.
+    hasn't claimed. ``entry_years`` gives ``RecordedCareer.entered`` by
+    person, and every member has to be in it.
     """
     careers = getattr(cohort, "careers", None)
     if not isinstance(careers, pd.DataFrame) or (
@@ -361,11 +386,18 @@ def careers_with_origin(
         for year, amount in on_record[pid].items():
             if year < start:
                 years[year] = CareerYear(amount, Origin.KNOWN)
+        if pid not in entry_years:
+            raise CareerCoverageError(
+                "ENTRY_YEAR_MISSING",
+                f"person {pid} has no year of entry, {BORN_HERE} or "
+                f"{ENTRY_UNKNOWN}",
+            )
         claim = claim_years.get(pid)
         result[pid] = RecordedCareer(
             person=Person(pid, birth, str(row.sex), float(row.weight)),
             years=dict(sorted(years.items())),
             claim_year=None if claim is None else _whole(claim, "claim_year"),
+            entered=entry_years[pid],
         )
     strangers = sorted(set(claim_years) - set(result))
     if strangers:
@@ -439,19 +471,25 @@ def complete_career(
         for year, item in career.years.items()
         if item.origin is not Origin.UNKNOWN
     }
+    empty = [year for year in window if year not in amounts]
+    own_mean = rule.unknown_years is UnknownYears.OWN_MEAN
+    before_entry = not isinstance(career.entered, str) and any(
+        year < career.entered for year in empty
+    )
     reason = None
     if not amounts:
         reason = NoCareerReason.NO_RECORD
     elif sum(shares.values()) < rule.least_share:
         reason = NoCareerReason.COVERAGE_TOO_LOW
+    elif own_mean and before_entry:
+        reason = NoCareerReason.BEFORE_ENTRY
     elif not any(amounts.values()):
         reason = NoCareerReason.KNOWN_NO_PAY
     if reason is not None:
         return NoCareer(person=career.person, reason=reason, **shares)
 
     labels: tuple[str, ...] = ()
-    empty = [year for year in window if year not in amounts]
-    if empty and rule.unknown_years is UnknownYears.ZERO:
+    if empty and not own_mean:
         labels = (UNKNOWN_YEARS_AS_ZERO,)
         amounts.update(dict.fromkeys(empty, 0.0))
     elif empty:
@@ -470,6 +508,8 @@ def complete_career(
         amounts.update(
             {year: mean * _index(wage_index, year) for year in empty}
         )
+        if career.entered == ENTRY_UNKNOWN:
+            labels = (ENTRY_YEAR_UNKNOWN,)
     return Career(
         person=career.person,
         years=dict(sorted(amounts.items())),

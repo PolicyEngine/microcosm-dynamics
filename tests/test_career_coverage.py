@@ -10,6 +10,9 @@ import pandas as pd
 import pytest
 
 from populace_dynamics.career_coverage import (
+    BORN_HERE,
+    ENTRY_UNKNOWN,
+    ENTRY_YEAR_UNKNOWN,
     UNKNOWN_YEARS_AS_ZERO,
     Career,
     CareerCoverageError,
@@ -49,7 +52,16 @@ FLAT = dict.fromkeys(range(1951, 2101), 1.0)
 INDEX = {year: 2_800 * 1.04 ** (year - 1951) for year in range(1951, 2101)}
 
 
-def _recorded(birth, years, *, claim=None, pid=1, sex="female", weight=1.0):
+def _recorded(
+    birth,
+    years,
+    *,
+    claim=None,
+    entered=BORN_HERE,
+    pid=1,
+    sex="female",
+    weight=1.0,
+):
     """``years`` maps a year to pay, to (pay, origin) or to None."""
     items = {}
     for year, value in years.items():
@@ -59,7 +71,9 @@ def _recorded(birth, years, *, claim=None, pid=1, sex="female", weight=1.0):
             items[year] = CareerYear(*value)
         else:
             items[year] = CareerYear(value, Origin.KNOWN)
-    return RecordedCareer(Person(pid, birth, sex, weight), items, claim)
+    return RecordedCareer(
+        Person(pid, birth, sex, weight), items, claim, entered
+    )
 
 
 def _code(call):
@@ -225,6 +239,69 @@ def test_the_three_shares_are_shown_apart():
 
 
 # --------------------------------------------------------------------------
+# Years before somebody came to the country
+# --------------------------------------------------------------------------
+#: Average pay in each of the 34 years from 1978 to 2011: ages 28 to 61 of
+#: somebody born in 1950, so 1972 to 1977 are unknown.
+SINCE_1978 = {year: INDEX[year] for year in range(1978, 2012)}
+
+
+def _born_1950(entered, rule=ACCEPTED, years=SINCE_1978):
+    return complete_career(
+        _recorded(1950, years, entered=entered), rule, INDEX
+    )
+
+
+def test_years_before_she_came_are_not_filled_with_later_pay():
+    result = _born_1950(1978)
+    assert isinstance(result, NoCareer)
+    assert result.reason is NoCareerReason.BEFORE_ENTRY
+    assert result.share_known == Fraction(34, 40)
+    assert amount_from(sum, result) == NoAmount((result,))
+    (count,) = counts([result], year=2012)
+    assert (count.reason, count.people) == ("before_entry", 1)
+    assert count.missing
+
+
+def test_a_career_says_that_the_entry_year_is_unknown():
+    here = _born_1950(BORN_HERE)
+    assert here.labels == ()
+    for year in range(1972, 1978):
+        assert here.years[year] == pytest.approx(INDEX[year])
+    unknown = _born_1950(ENTRY_UNKNOWN)
+    assert unknown.labels == (ENTRY_YEAR_UNKNOWN,)
+    assert dataclasses.replace(unknown, labels=()) == here
+    # With nothing to fill there is nothing to say.
+    whole = dict.fromkeys(range(1972, 2012), 100.0)
+    assert _born_1950(ENTRY_UNKNOWN, years=whole).labels == ()
+
+
+@pytest.mark.parametrize("entered", [1978, ENTRY_UNKNOWN, BORN_HERE])
+def test_with_zeros_the_career_stands_whenever_she_came(entered):
+    result = _born_1950(entered, AS_ZERO)
+    assert result.labels == (UNKNOWN_YEARS_AS_ZERO,)
+    assert result.years == SINCE_1978 | dict.fromkeys(range(1972, 1978), 0.0)
+
+
+def test_only_unknown_years_at_the_ages_of_the_rule_count():
+    years = dict.fromkeys(range(1972, 2012), 100.0) | {1971: None, 1980: None}
+    # Came at 20: the unknown year at 21 is outside, the one at 30 after.
+    assert _born_1950(1970, years=years) == _born_1950(BORN_HERE, years=years)
+    # Came at 30: the years before are on record, and 1980 is the first year.
+    assert _born_1950(1980, years=years) == _born_1950(BORN_HERE, years=years)
+    result = _born_1950(1981, years=years)
+    assert result.reason is NoCareerReason.BEFORE_ENTRY
+
+
+def test_the_share_is_asked_before_the_entry_year():
+    since = {year: INDEX[year] for year in range(1985, 2012)}
+    for entered in (1985, ENTRY_UNKNOWN, BORN_HERE):
+        result = _born_1950(entered, years=since)
+        assert result.reason is NoCareerReason.COVERAGE_TOO_LOW
+        assert result.share_known == Fraction(27, 40)
+
+
+# --------------------------------------------------------------------------
 # Properties
 # --------------------------------------------------------------------------
 def _drawn(draw, birth=1950, unknown=0.15):
@@ -307,9 +384,16 @@ def cohort(raw):
     return psid2010.build_psid2010_cohort(raw)
 
 
+def _born_here(cohort):
+    return dict.fromkeys(cohort.persons["person_id"], BORN_HERE)
+
+
 def test_the_cohort_keeps_its_marks_and_gets_early_pay_back(raw, cohort):
     careers = careers_with_origin(
-        cohort, raw.observed_earnings, claim_years={}
+        cohort,
+        raw.observed_earnings,
+        claim_years={},
+        entry_years=_born_here(cohort),
     )
     assert set(careers) == set(cohort.persons["person_id"])
     panel = raw.observed_earnings.dropna(subset=["earnings"])
@@ -353,7 +437,12 @@ def test_pay_before_22_comes_back_from_the_panel(raw):
     again = psid2010.build_psid2010_cohort(
         dataclasses.replace(raw, observed_earnings=panel, provenance={})
     )
-    career = careers_with_origin(again, panel, claim_years={pid: 2009})[pid]
+    career = careers_with_origin(
+        again,
+        panel,
+        claim_years={pid: 2009},
+        entry_years=_born_here(again),
+    )[pid]
     assert career.years[year] == CareerYear(4_321.0, Origin.KNOWN)
     assert career.claim_year == 2009
 
@@ -365,16 +454,42 @@ def test_a_panel_that_goes_on_after_the_cohort_year_is_no_mismatch(
     later = panel[panel["period"] == 2010].assign(period=2012)
     assert len(later)
     longer = pd.concat([panel, later], ignore_index=True)
+    entry = _born_here(cohort)
     assert careers_with_origin(
-        cohort, longer, claim_years={}
-    ) == careers_with_origin(cohort, panel, claim_years={})
+        cohort, longer, claim_years={}, entry_years=entry
+    ) == careers_with_origin(cohort, panel, claim_years={}, entry_years=entry)
+
+
+def test_every_member_needs_an_entry(raw, cohort):
+    first, second, third, *_ = (int(p) for p in cohort.persons["person_id"])
+    entry = _born_here(cohort) | {second: 1978, third: ENTRY_UNKNOWN}
+
+    def read(entry_years):
+        return careers_with_origin(
+            cohort,
+            raw.observed_earnings,
+            claim_years={},
+            entry_years=entry_years,
+        )
+
+    careers = read(entry)
+    entered = [careers[pid].entered for pid in (first, second, third)]
+    assert entered == [BORN_HERE, 1978, ENTRY_UNKNOWN]
+    del entry[second]
+    assert _code(lambda: read(entry)) == "ENTRY_YEAR_MISSING"
+    assert _code(lambda: read({})) == "ENTRY_YEAR_MISSING"
 
 
 def test_careers_without_the_mark_are_refused(raw, cohort):
     panel = raw.observed_earnings
 
     def read(cohort, panel=panel, claims=None):
-        return careers_with_origin(cohort, panel, claim_years=claims or {})
+        return careers_with_origin(
+            cohort,
+            panel,
+            claim_years=claims or {},
+            entry_years=_born_here(cohort),
+        )
 
     bare = dataclasses.replace(
         cohort, careers=cohort.careers.drop(columns="provenance")
@@ -470,6 +585,9 @@ def test_other_refusals_name_their_reason():
     anything = dataclasses.replace(ACCEPTED, least_share=Fraction(0))
     outside = _recorded(1950, {1970: 5.0})
     assert _code(lambda: complete(anything, career=outside)) == "NO_OWN_YEARS"
+    for entered in (None, float("nan"), 1978.0, "here"):
+        refused = _code(lambda e=entered: _recorded(1950, years, entered=e))
+        assert refused == "NUMBER_INVALID"
     assert _code(lambda: CareerYear(0.0, Origin.UNKNOWN)) == "NUMBER_INVALID"
     assert _code(lambda: CareerYear(None, Origin.KNOWN)) == "NUMBER_INVALID"
     assert _code(lambda: CareerYear(1.0, "known")) == "ORIGIN_MISSING"
