@@ -300,10 +300,14 @@ class RETBeneficiary:
     charge two records together (RS 02501.145-.150).
     ``own_work_exempt_months`` must stay empty: Act 203(f)(1)(C) reaches
     only a child under a disability that month or three months before
-    (202(s)(3)), and (D)'s widow(er) entitled before 60 is a disabled
-    widow(er) whose entitlement ends at the termination month (402(e)(1)),
-    so every month the Act exempts is a CDB or DWB month, which the ledger
-    exempts automatically.
+    (202(s)(3)), and (D) reaches a widow(er) entitled before 60, who starts
+    as a disabled widow(er). The ledger exempts CDB and DWB months
+    automatically. SSA converts a DWB to an aged widow(er)'s benefit at the
+    survivor FRA (RS 00615.310A), but (D) still exempts this person. Declare
+    ``DWB`` for them until the old-age FRA: RET charges a ``WIDOW`` month.
+    From the survivor FRA, the disabled role's ``reduction_months`` in a G
+    context leave out every credited month (402(q)(1)(B)(ii)(II)). If none is
+    left, that role can't hold the record, so give these months no G context.
     """
 
     beneficiary_id: str
@@ -399,8 +403,8 @@ class RETBeneficiary:
             )
         if self.own_work_exempt_months:
             raise InvalidFamilyInput(
-                "Act 203(f)(1)(C)-(D) exempt only disability-based months "
-                "(202(s)(3); 402(e)(1)); declare them as CDB or DWB"
+                "The ledger exempts only disability-based months; declare "
+                "the months that Act 203(f)(1)(C)-(D) exempts as CDB or DWB"
             )
         if self.deemed_months is not None:
             deemed = _months(self.deemed_months, "deemed_months")

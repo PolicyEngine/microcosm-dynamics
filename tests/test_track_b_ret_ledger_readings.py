@@ -327,9 +327,9 @@ def test_own_work_exempt_months_are_never_a_lawful_assertion(benefit_type):
     """Source conflict us:oasdi-ret-own-work-age-exemptions.
 
     202(s)(3) limits Act 203(f)(1)(C) to a child under a disability that
-    month or three months before, and 402(e)(1) ends a pre-60 widow(er)'s
-    entitlement at the termination month, so the Act exempts only CDB and
-    DWB months, which the ledger exempts by type.
+    month or three months before. (D) reaches a widow(er) entitled before
+    60, whom the caller declares as DWB until the old-age FRA. The ledger
+    exempts CDB and DWB months by type.
     """
     with pytest.raises(r.InvalidFamilyInput, match="disability-based"):
         beneficiary(benefit_type=benefit_type, own_work_exempt_months={1})
@@ -561,9 +561,9 @@ def test_optional_act_age_exemptions_are_an_explicit_600_dollar_reading(
 ):
     """Ordinary CHILD and WIDOW months are charged; no override exists.
 
-    The former Act-clause assertion would have paid the $600; under
-    202(s)(3) and 402(e)(1) it is not a lawful reading, so it is now an
-    input error and the charged $600 is the only answer.
+    The former Act-clause assertion would have paid the $600. The caller
+    declares the months that the Act exempts as CDB or DWB, so the assertion
+    is now an input error and ordinary months lose the $600.
     """
     person = beneficiary(
         "aux",

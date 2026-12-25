@@ -128,6 +128,8 @@ MONEY_ERRORS = (True, None, F(-1, 10), F(1, 100), float("inf"))
 OPTIONAL_MONEY_ERRORS = (True, F(-1, 10), F(1, 100), float("inf"))
 YEAR_ERRORS = (True, "1940", 0, 10000)
 MONTH_COUNT_ERRORS = (True, "1", -1, 85)
+# With a birth year the constructors take up to 96 months early.
+DATED_REDUCTION_ERRORS = (True, "1", -1, 97)
 CATALOG = {
     g.YearMonth: {
         "year": YEAR_ERRORS,
@@ -136,14 +138,14 @@ CATALOG = {
     g.OwnBenefit: {
         "kind": (g.FamilyKind.RETIREMENT, "old_age"),
         "pia": MONEY_ERRORS,
-        "reduction_months": (True, "1", -1, 61),
+        "reduction_months": DATED_REDUCTION_ERRORS,
         "delayed_credit_months": MONTH_COUNT_ERRORS,
         "birth_year": YEAR_ERRORS,
     },
     g.Beneficiary: {
         "beneficiary_id": ("", 1),
         "role": (g.FamilyKind.SURVIVOR, "widow"),
-        "reduction_months": MONTH_COUNT_ERRORS,
+        "reduction_months": DATED_REDUCTION_ERRORS,
         "reduction_period_months": (True, "60", 59, 61, 86),
         "original_benefit_basis": OPTIONAL_MONEY_ERRORS,
         "own_benefit": ("own", 1),
@@ -164,7 +166,7 @@ CATALOG = {
         "cola_percents": (None, (True,), (F(-1),), (float("inf"),)),
         "aime": (True, "1000", -1, F(1, 2)),
         "first_dib_entitlement": (True, "1983-01"),
-        "worker_reduction_months": (True, "1", -1, 61),
+        "worker_reduction_months": DATED_REDUCTION_ERRORS,
         "worker_delayed_credit_months": MONTH_COUNT_ERRORS,
         "worker_birth_year": YEAR_ERRORS,
         "rib_lim_benefit": OPTIONAL_MONEY_ERRORS,
