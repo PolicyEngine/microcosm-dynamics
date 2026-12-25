@@ -403,8 +403,9 @@ def run_unit(
 ) -> UnitOutcome:
     """Work one unit out on one release.
 
-    Only the adapter's own refusals become a status. Anything else, such
-    as an interpreter with another release, ends the run.
+    Only a section 86 mismatch and an engine without an answer become a
+    status here. Any other error, such as an interpreter with another
+    release, ends the run.
     """
     try:
         with use_release(release):

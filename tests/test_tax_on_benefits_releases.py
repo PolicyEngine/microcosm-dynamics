@@ -37,7 +37,7 @@ UNITS = {worked.name: worked for worked in c.worked_units()}
 
 
 def state(tax, *, credit=0, niit=0, before=None):
-    """One liability state in which both definitions hold."""
+    """One liability state; both definitions hold unless told otherwise."""
     after = tax + niit if before is None else before
     return dict.fromkeys(tob.LIABILITY_VARIABLES, 0) | {
         "income_tax_before_credits": tax,
@@ -705,7 +705,7 @@ def test_an_unfinished_run_makes_no_record(machine):
 
 
 def check_record(record):
-    """Work the record's changes and statuses out again from its amounts."""
+    """Work out again what the record compares, and its changes."""
     sides = {
         side: c.read_outcomes(record["outcomes"][side])
         for side in ("old", "new")
