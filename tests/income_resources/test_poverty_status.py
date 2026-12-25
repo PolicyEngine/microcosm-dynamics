@@ -156,6 +156,8 @@ def test_rate_with_nobody_resolved_is_unknown():
     assert poverty_rates(status.iloc[::-1])["year"].tolist() == [2011, 2012]
     with pytest.raises(ValueError):
         poverty_rates(status.assign(status="rich"))
+    with pytest.raises(ValueError, match="weight"):
+        poverty_rates(status.assign(weight=[1.0, np.nan]))
 
 
 def test_eleven_people_take_the_nine_plus_line(table):
