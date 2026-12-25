@@ -14,7 +14,7 @@ Two helpers may work on branches that stand on each other. The one above merges 
 
 ## Pieces
 
-**F. Pull request 742,** branch `projection-2024-to-2027`: benefits from 2024 to 2027. This one comes first. The second outside review asked for changes: five serious points and four smaller ones. Pages: `REPAIR.md`, `answers/742-review-2.md`.
+**F. Pull request 742** is taken by the owner. Leave its branch alone.
 
 **A. Pull request 756** is taken by the owner. Leave its branch alone.
 
@@ -26,6 +26,6 @@ Two helpers may work on branches that stand on each other. The one above merges 
 
 **E. Pull requests 779 and 780,** branches `build/repair-baselines-2` and `build/repair-births-2`. Merge the newest versions of the pull requests that they stand on first, and check both. Pages: `CHECK.md`, `repair-CHECK.md`, `repair-README.md`, `repair-baselines.md`, `repair-births.md`, `answers/756.md`, `answers/706.md`, `answers/767.md`.
 
-**G. Pull requests 704 and 758,** branches `build/beneficiary-type` and `build/benefit-totals`: types and totals of benefits. The outside review asked for changes. Pages: `REPAIR.md`, `answers/704-758-review.md`.
+**G. Pull requests 704 and 758** are taken by the owner. Leave their branches alone.
 
 **H. Pull requests 728 and 726,** branches `build/claiming-months` and `build/monthly-claiming`: claiming by month. The outside review asked for changes. Pages: `REPAIR.md`, `answers/728-726-review.md`.
