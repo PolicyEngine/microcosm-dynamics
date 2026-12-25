@@ -167,6 +167,7 @@ from populace_dynamics.estimates import cola_age_profile as a7
 from populace_dynamics.estimates import uniform_cut_tabulation as track_u
 from populace_dynamics.group_breakdowns.respondents import (
     SOURCE_PERSON,
+    RespondentError,
     count_codes,
     linked_units,
     respondent_codes,
@@ -3647,6 +3648,24 @@ def _static_result(
     )
 
 
+def _refuse_split_respondents(normalized: pd.DataFrame) -> None:
+    """Every copy has to lie in the sampling cluster of its respondent.
+
+    The design-based standard error takes different clusters for
+    independent draws. A cluster is the pair of ``stratum`` and
+    ``cluster``, because each stratum numbers its own.
+    """
+
+    places = normalized[[SOURCE_PERSON, "stratum", "cluster"]]
+    split = places.drop_duplicates()[SOURCE_PERSON].value_counts().gt(1)
+    if split.any():
+        raise RespondentError(
+            "RESPONDENT_IN_TWO_CLUSTERS",
+            f"{int(split.sum())} respondents have copies in another cluster; "
+            "the standard error would take them for independent people",
+        )
+
+
 def _static_prelude(
     rows: Any,
     assignment: Any,
@@ -3679,6 +3698,7 @@ def _static_prelude(
     respondent = respondent_codes(rows)
     if respondent is not None:
         normalized[SOURCE_PERSON] = respondent
+        _refuse_split_respondents(normalized)
     return normalized, output_labels, post_hoc, statistic_id, recorded_upstream
 
 

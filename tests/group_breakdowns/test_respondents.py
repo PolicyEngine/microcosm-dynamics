@@ -237,6 +237,25 @@ def test_a_missing_source_is_refused_without_an_id(gap):
         assert "INV" not in str(caught.value)
 
 
+#: Two clusters in each of two strata.
+FOUR_CLUSTERS = pd.DataFrame(
+    {"stratum": [1, 1, 2, 2], "cluster": [1, 2, 1, 2]}
+)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("column", ["cluster", "stratum"])
+def test_copies_in_another_sampling_cluster_are_refused(column, kind):
+    frame = with_copies(people(SIXTY_EACH))
+    copies = frame["support_clone_index"] == 1
+    frame.loc[copies, column] = 3 - frame.loc[copies, column]
+    with pytest.raises(rp.RespondentError) as caught:
+        _static(frame, kind, design=FOUR_CLUSTERS)
+    assert caught.value.code == "RESPONDENT_IN_TWO_CLUSTERS"
+    assert "120 respondents" in str(caught.value)
+    assert "INV" not in str(caught.value)
+
+
 def test_row_mappings_are_read_like_a_frame():
     rows = _projection_rows(with_copies(people(SIXTY_EACH)))
     options = {"data_provenance": a7.INVENTED, "config": CONFIG}
@@ -377,7 +396,7 @@ def test_counts_agree_with_sets_of_ids_in_plain_python():
             assert rp.count_respondents(frame, mask) == len(members)
 
 
-# Tables without the three columns -----------------------------------------------
+# Tables that stay as they were --------------------------------------------------
 
 
 def _rounded(value):
@@ -391,6 +410,17 @@ def _rounded(value):
 
 #: Of these tables on the code before respondents were counted.
 OLD_TABLES = "f8ecbe01a0c7e2d6906f58adb15a58455468f09a1f61c87c574cb53719af276e"
+
+#: Of the same tables when everybody has a copy in the own sampling cluster.
+COPIED_TABLES = (
+    "6bd309efbde7d8e478e8e320ef4f0f28224c6ec6e075b2e3e6a1a10717ebce91"
+)
+
+
+def test_tables_with_copies_in_their_own_cluster_come_out_as_before():
+    frame = with_copies(people(SIXTY_EACH, 7))
+    text = json.dumps([_rounded(each) for each in _all_tables(frame)])
+    assert hashlib.sha256(text.encode()).hexdigest() == COPIED_TABLES
 
 
 def test_tables_without_copies_come_out_as_before():
