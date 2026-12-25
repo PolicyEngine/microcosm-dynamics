@@ -25,7 +25,9 @@ those of :data:`MAY_BE_MISSING` a cell can be missing: nothing is known then.
 * ``partner_...`` repeats the own record of the linked spouse or, after a
   death in the run, the late spouse's as last seen.
 * ``survivor_outcome`` says what became of a survivor's benefit for people
-  widowed in the run, whose partner died in ``partner_died_year``.
+  widowed in the run, whose partner died in ``partner_died_year``. If it's
+  "started", ``survivor_started_year`` is the first year of that benefit,
+  whose cut for age goes by it.
 """
 
 from __future__ import annotations
@@ -79,6 +81,7 @@ COLUMNS = {
     "weight": "float64",
     "earnings": "float64",
     **MARRIAGE,
+    "survivor_started_year": "Int64",
     "monthly_retirement": "float64",
     "monthly_disability": "float64",
     "monthly_survivors": "float64",
@@ -266,6 +269,14 @@ def _wrong_links(table: pd.DataFrame) -> dict[str, pd.Series]:
             != table["partner_died_year"].isna()
         ),
     }
+    started = table["survivor_started_year"]
+    faults["a benefit started without its year, or the reverse"] = (
+        table["survivor_outcome"].eq("started").fillna(False).astype(bool)
+        != started.notna()
+    )
+    faults["a benefit started before the death or after this year"] = (
+        started.lt(table["partner_died_year"]) | started.gt(table["year"])
+    ).fillna(False)
     for name in ("birth_year", *RECORD):
         faults[f"another {name} than the partner's {name}"] = _differ(
             own[f"partner_{name}"], theirs[name]

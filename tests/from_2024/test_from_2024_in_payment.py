@@ -24,6 +24,7 @@ NULLABLE = (
     "spouse_person_id",
     "partner_died_year",
     "late_spouse_person_id",
+    "survivor_started_year",
     "care_child_person_id",
     "di_recovery_year",
     "di_conversion_year",
@@ -46,6 +47,7 @@ WRITTEN = {
     "care_child_person_id",
     "care_record",
     "survivor_outcome",
+    "survivor_started_year",
     "partner_full_benefit",
 }
 REASONS = {
@@ -102,6 +104,7 @@ def person(
         "partner_died_year": None,
         "late_spouse_person_id": None,
         "survivor_outcome": None,
+        "survivor_started_year": None,
         "monthly_retirement": ret,
         "monthly_disability": dis,
         "monthly_survivors": surv,
@@ -513,6 +516,7 @@ def test_a_new_widows_benefit_when_her_own_ends(born, age):
         surv=300.0,
         marital_status="widowed",
         partner_died_year=2025,
+        survivor_started_year=2025,
         survivor_outcome="started",
     )
     history = run(
@@ -546,6 +550,7 @@ def test_a_widow_under_60_loses_it_with_her_own_benefit(born):
         surv=300.0,
         marital_status="widowed",
         partner_died_year=2025,
+        survivor_started_year=2025,
         survivor_outcome="started",
     )
     history = run(
@@ -577,6 +582,7 @@ def test_a_conversion_leaves_the_survivors_amount():
         surv=300.0,
         marital_status="widowed",
         partner_died_year=2025,
+        survivor_started_year=2025,
         survivor_outcome="started",
     )
     history = run([widow], converts={1: 2026})
@@ -957,7 +963,7 @@ def test_both_partners_recover_in_one_year():
         (1950, 0.0, (None, "own_is_larger"), 102.0, "kept"),
         (1965, 0.0, (None, "own_is_larger"), 102.0, "kept"),
         (1966, 0.0, (None, "waiting"), 0.0, None),
-        (1950, 40.0, (None, "earlier_is_larger"), 142.80, "kept"),
+        (1950, 40.0, (None, "earlier_is_larger"), 102.0, "kept"),
         (1950, 0.0, (None, "partner_not_paid"), 102.0, "kept"),
         (1950, 0.0, (50.0, "started"), 102.0, "kept"),
         (1950, 0.0, (500.0, "started"), 500.0, "widowed"),

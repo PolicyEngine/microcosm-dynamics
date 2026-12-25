@@ -764,6 +764,7 @@ def test_what_the_run_leaves_out_is_counted_and_printed(capsys):
         ("survivors, no_link", 2025): (0, 0, 0),
         ("survivors, no_link", 2026): (1, 10, 6500),
         ("survivors with a child in care, record unknown", 2026): (0, 0, 0),
+        ("paid as a survivor and as a dependent at once", 2024): (2, 11, 8390),
         ("divorced, on a living former spouse's record", 2026): (1, 1, 100),
         ("children whose home lost a paid worker", 2025): (0, 0, 0),
         ("children whose home lost a paid worker", 2026): (2, 11, 4020),

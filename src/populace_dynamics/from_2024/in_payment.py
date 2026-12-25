@@ -90,8 +90,8 @@ def _own_record(work: _Year, year: int, new_widow: Callable) -> None:
     A survivors' amount that ``new_widow`` started is worked out again
     instead. The cut for age spared the part that the disability benefit
     covered, 402(q)(3)(C), and falls on all of it once that has ended, (D).
-    It stays the cut of the start, which is taken to be the year of the death
-    or, if later, of turning 60. Under 60 the right to the amount was the
+    It stays the cut of the age in ``survivor_started_year``, or of 60 if that
+    is later, 402(q)(6)(A)(iii). Under 60 the right to the amount was the
     disability, 402(e)(1), so the amount ends and the person waits for 60.
     """
     table = work.table
@@ -114,9 +114,10 @@ def _own_record(work: _Year, year: int, new_widow: Callable) -> None:
         if row["age"] < WIDOW_FROM:
             work.put([label], SURVIVORS, 0.0, "own_ended")
             table.loc[label, "survivor_outcome"] = "waiting"
+            table.loc[label, "survivor_started_year"] = pd.NA
             continue
-        at_death = row["partner_died_year"] - row["birth_year"]
-        row["age"] = max(WIDOW_FROM, at_death)
+        at_start = row["survivor_started_year"] - row["birth_year"]
+        row["age"] = max(WIDOW_FROM, at_start)
         work.put([label], SURVIVORS, new_widow(row)[0], "own_ended")
     adult = table["family_role"].eq("adult") & table["age"].ge(WIDOW_FROM)
     gains = recovers & ~started & (adult | table["family_role"].eq("carer"))
@@ -194,13 +195,16 @@ def _partners(work: _Year, year: int) -> pd.Series:
     return ended
 
 
-def _new_widows(work: _Year, ended: pd.Series, new_widow: Callable) -> None:
+def _new_widows(
+    work: _Year, year: int, ended: pd.Series, new_widow: Callable
+) -> None:
     """Ask for the benefit of everybody who can still start one.
 
-    From 60 on, a survivors' amount is at least the earlier one plus the
-    dependents' amount that the death ended. By law a widow(er) gets at least
-    71.5 percent of the full benefit, 402(q), and a spouse at most half,
-    402(b)(2).
+    From 60 on, a survivors' amount is at least the dependents' amount that the
+    death ended: by law a widow(er) gets at least 71.5 percent of the full
+    benefit, 402(q), and a spouse at most half, 402(b)(2). An earlier
+    survivors' amount isn't added to it. Of two amounts on other people's
+    records only the larger is paid, 402(k)(2).
     """
     table = work.table
     asked = table[table["survivor_outcome"].isin(OPEN_OUTCOMES)]
@@ -210,13 +214,13 @@ def _new_widows(work: _Year, ended: pd.Series, new_widow: Callable) -> None:
         columns=["amount", "outcome"],
     )
     ended = ended[asked.index]
-    least = asked[SURVIVORS] + ended
-    kept = asked["age"].ge(WIDOW_FROM) & ended.gt(0)
-    kept &= least.gt(answers["amount"])
+    kept = asked["age"].ge(WIDOW_FROM) & ended.gt(answers["amount"])
     work.put(asked.index, SURVIVORS, answers["amount"], "widowed")
-    work.put(asked.index[kept], SURVIVORS, least, "kept")
+    work.put(asked.index[kept], SURVIVORS, ended, "kept")
     table.loc[asked.index, "survivor_outcome"] = answers["outcome"]
-    adult = kept | answers["outcome"].eq("started")
+    starts = answers["outcome"].eq("started")
+    table.loc[asked.index[starts], "survivor_started_year"] = year
+    adult = kept | starts
     table.loc[asked.index[adult], "family_role"] = "adult"
 
 
@@ -259,7 +263,7 @@ def pay(
     _children(work, year)
     _carers(work)
     ended = _partners(work, year)
-    _new_widows(work, ended, new_widow)
+    _new_widows(work, year, ended, new_widow)
     nothing = table[SURVIVORS].eq(0) & table[DEPENDENTS].eq(0)
     table.loc[nothing, "family_role"] = "none"
 

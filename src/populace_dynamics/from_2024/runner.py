@@ -99,6 +99,9 @@ LEFT_OUT = """\
   without months with a child in care. Here it stays.
 - Whoever was widowed before the run starts nothing at 60, even after losing a
   mother's or father's benefit.
+- By law only the larger of two amounts on other people's records is paid.
+  Whoever the file has paid as a survivor and as a dependent at once keeps
+  both (c), until a death or another event ends one.
 - Divorced people paid on a living former spouse's record keep that amount
   (c): nobody draws that death.
 - The age and sex of a spouse who isn't linked are assumed, and the death is
@@ -341,6 +344,10 @@ def _count(
                 table["partner_died_year"].notna()
                 & (table["care_record"] == "unknown"),
                 survivors,
+            ),
+            "paid as a survivor and as a dependent at once": (
+                (survivors > 0) & (dependents > 0),
+                survivors + dependents,
             ),
             "divorced, on a living former spouse's record": (
                 (table["marital_status"] == "divorced") & (dependents > 0),

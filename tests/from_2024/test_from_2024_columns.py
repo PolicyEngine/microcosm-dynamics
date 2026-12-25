@@ -16,6 +16,7 @@ def table() -> pd.DataFrame:
     people = worked_example()
     jo = people["person_id"] == NUMBERS["Jo"]
     people.loc[jo, ["partner_died_year", "survivor_outcome"]] = 2024, "started"
+    people.loc[jo, "survivor_started_year"] = 2024
     return columns.copy_partners(people)
 
 
@@ -114,6 +115,10 @@ def test_a_flag_cannot_be_missing(table):
         ("a full benefit", put("Jo", worker_type="two_worker_amounts")),
         ("a full benefit", put("Jo", full_benefit=None, claim_factor=None)),
         ("an outcome without", put("Jo", partner_died_year=pd.NA)),
+        ("started without its", put("Jo", survivor_started_year=pd.NA)),
+        ("started without its", put("Leo", survivor_started_year=2024)),
+        ("started before the", put("Jo", survivor_started_year=2023)),
+        ("started before the", put("Jo", survivor_started_year=2025)),
         ("an outcome without", put("Jo", survivor_outcome=None)),
         ("the partner's birth_year", put("Ada", partner_birth_year=1950)),
         ("the partner's worker_type", put("Ada", partner_worker_type="none")),
