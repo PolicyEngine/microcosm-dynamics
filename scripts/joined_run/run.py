@@ -474,7 +474,8 @@ def _people_add_up(lives: LivesRun) -> _Found:
     for year in range(START + 1, max(tables) + 1):
         before, after = tables[year - 1], tables[year]
         dead = people[people["death_month"] // 12 == year]
-        wrong[f"people of {year}"] = abs(len(before) - len(dead) - len(after))
+        left_alive = {*before["person_id"]} - {*dead["person_id"]}
+        wrong[f"people of {year}"] = len(left_alive ^ {*after["person_id"]})
         left = _exact_sum(before["weight"]) - _exact_sum(dead["weight"])
         wrong[f"weight of {year}"] = int(left != _exact_sum(after["weight"]))
     return 2 * (len(tables) - 1), sum(wrong.values()), _listed(wrong)
@@ -507,7 +508,7 @@ def _differences_have_amounts(
     except JoinedRunError as error:
         detail = str(error)
     if lost:
-        detail = f"{lost} people left out or too many; {detail}"
+        detail = f"{lost} people left out or too many. {detail}".strip()
     return len(wanted), lost + unexplained, detail
 
 
