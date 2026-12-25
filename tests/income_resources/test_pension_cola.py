@@ -476,6 +476,9 @@ def test_state_plans_take_the_same_two_levels():
 
     assert (rate(300, 303.6), rate(300, 330)) == (0.012, 0.03)
     assert rate(300, 298) == 0
+    # Only federal increases are rounded: 3.69 over 300 is 1.23 percent.
+    assert rate(300, 303.69) == 0.0123
+    assert federal(FederalPensionPlan.CSRS, 300, 303.69) == 0.012
 
 
 @pytest.mark.parametrize("growth", [1.2, 0.012, 0, None])

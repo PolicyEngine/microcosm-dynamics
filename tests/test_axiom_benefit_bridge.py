@@ -1179,6 +1179,30 @@ def test_a_birth_year_from_an_array_is_a_known_one(
     assert type(second[20].birth_year) is int
 
 
+def test_nobody_gets_the_birth_year_of_another_person(invented_cohort):
+    """INVENTED: person 1's record stands under key 20."""
+    recorded = bridge.cohort_demographics(invented_cohort)
+    swapped = {**recorded, 20: recorded[1]}
+    fits_one = recorded[1].birth_year + 1
+    with pytest.raises(bridge.BenefitBridgeRefusal) as caught:
+        _prepare(
+            invented_cohort,
+            20,
+            demographics=swapped,
+            birth_years={1: fits_one},
+        )
+    assert caught.value.reasons[0].startswith("BIRTH_YEAR_UNKNOWN")
+    # With a birth year of their own, the record is still somebody else's.
+    with pytest.raises(bridge.BenefitBridgeRefusal) as caught:
+        _prepare(
+            invented_cohort,
+            20,
+            demographics=swapped,
+            birth_years={1: fits_one, 20: fits_one},
+        )
+    assert caught.value.reasons[0].startswith("RECORD_OF_ANOTHER_PERSON")
+
+
 def test_a_missing_birth_year_refuses_that_person_only(
     invented_cohort, fake_binding
 ):
@@ -1216,9 +1240,13 @@ def test_the_recorded_age_decides_nothing_once_the_year_is_known(
     assert first == second
 
 
-def test_the_recorded_age_says_that_it_can_be_a_year_early(invented_cohort):
+def test_the_recorded_age_says_when_it_is_a_year_early(invented_cohort):
+    """62 in May 2015 and born in March 1953: 2014 minus 62 is 1952."""
     for demographic in bridge.cohort_demographics(invented_cohort).values():
-        assert "a year early" in demographic.derivation
+        assert (
+            "one year early when the interview falls on or after the birthday"
+            in demographic.derivation
+        )
 
 
 # ---------------------------------------------------------------------------

@@ -5,12 +5,14 @@ import json
 import pickle
 from dataclasses import replace
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 
 from populace_dynamics.income_resources.ssi import parameters as ssi1
 from populace_dynamics.income_resources.ssi import runner as ssi_runner
 from populace_dynamics.income_resources.ssi.contract import ContractRefusal
+from populace_dynamics.income_resources.ssi.records import Case
 from populace_dynamics.income_resources.ssi.year_overrides import (
     YearOverrides,
     year_overrides,
@@ -68,12 +70,52 @@ def test_a_plain_dictionary_after_the_last_published_year_is_refused():
     with pytest.raises(ContractRefusal) as error:
         prepared(2027, plain)
     assert error.value.condition == "AMOUNTS_WITHOUT_YEAR"
-    # Taking the year off again doesn't help, and no amounts need no year.
+    # Taking the year off again doesn't help.
     with pytest.raises(ContractRefusal, match="AMOUNTS_WITHOUT_YEAR"):
         prepared(
             2027, {**year_overrides(amounts(2027, 1_018, 1_527)), COUPLE: 1}
         )
-    assert prepared(2027, {})["reform"] == {}
+
+
+@pytest.mark.parametrize("empty", [{}, MappingProxyType({})])
+def test_an_empty_dictionary_after_the_last_published_year_is_refused(empty):
+    """It says as little about its year as a full one."""
+    for year in (2027, 2028):
+        with pytest.raises(ContractRefusal) as error:
+            prepared(year, empty)
+        assert error.value.condition == "AMOUNTS_WITHOUT_YEAR"
+    assert prepared(2026, empty)["reform"] == {}
+
+
+def test_who_gives_nothing_at_all_gets_the_programs_own_amounts():
+    given = invented_case()
+    case = Case(
+        given.case_id, given.population, 2027, given.household, given.timing
+    )
+    assert case.parameter_overrides == {}
+    # The choice stays with the case when it's changed, copied or stored.
+    for same in (
+        case,
+        replace(case, period=2028),
+        copy.deepcopy(case),
+        pickle.loads(pickle.dumps(case)),
+    ):
+        job = ssi_runner.prepare(same)[0]
+        assert job["reform"] == {} and type(job["reform"]) is dict
+    with pytest.raises(TypeError):
+        case.parameter_overrides[INDIVIDUAL] = 1
+
+
+@pytest.mark.parametrize("period", [2025, 2026])
+@pytest.mark.parametrize("year", [2024, 2025, 2026, 2027])
+def test_a_published_year_takes_its_own_tagged_amounts_only(period, year):
+    overrides = year_overrides(amounts(year, 1_018, 1_527))
+    if year == period:
+        assert prepared(period, overrides)["reform"] == dict(overrides)
+        return
+    with pytest.raises(ContractRefusal) as error:
+        prepared(period, overrides)
+    assert error.value.condition == "AMOUNTS_OF_ANOTHER_YEAR"
 
 
 def test_the_mapping_holds_the_seven_values_and_cannot_change():
