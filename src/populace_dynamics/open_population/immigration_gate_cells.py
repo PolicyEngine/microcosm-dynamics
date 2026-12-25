@@ -10,8 +10,9 @@ later year's shares as the references. It changes no eligibility.
 
 A recent arrival is foreign-born, entered in the survey year or one of the
 ``years_back`` years before it, and is already born on 31 December before the
-survey year. Ages are those of that day, as in immigrant_families.py, which
-gives a run its arrivals. A cell is a value of one trait, or a combination
+survey year. Ages are those of that day, from the same function
+(entry_ages.py) as in immigrant_families.py, which gives a run its arrivals.
+A cell is a value of one trait, or a combination
 of two. Its share is its weight over that of all the year's recent arrivals.
 Each replicate share is over its own column's total, because the replicate
 weights move the total too.
@@ -22,8 +23,12 @@ nothing else, so a cell without age may keep its value. ``later_draws`` has
 the later year's shares under these seeds too.
 
 Everybody else in a file is counted under a named reason, in ``left_out``.
-Sums are correctly rounded (``math.fsum``), so the order of people and of
-donor years changes neither a value nor the hash.
+A weight, a design's factor and the rule's largest error are read as the
+decimals that they print as. Sums, shares and variances are exact fractions
+of these, and are rounded once, for the tables. So the order of people and
+of donor years changes neither a value nor the hash, and columns in the same
+proportions have no spread. A number that would round to infinity, or to 0
+without being 0, is refused, because its table would mislead.
 
 The rule has no defaults, because the design leaves each of its fields open.
 This module opens no file. It compares people who were still in the country
@@ -36,9 +41,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Iterable
 from dataclasses import dataclass, fields, is_dataclass, replace
 from enum import Enum
+from fractions import Fraction
 from itertools import pairwise, product
 from numbers import Integral, Real
 
@@ -48,7 +53,6 @@ import pandas as pd
 from populace_dynamics.open_population.acs_bridge import (
     AttainedAgeRule,
     InvalidAttainedAgeRule,
-    attained_ages,
 )
 from populace_dynamics.open_population.acs_reader import (
     ACS_HOLDOUT_GATES,
@@ -57,9 +61,9 @@ from populace_dynamics.open_population.acs_reader import (
     HoldoutReadRefused,
     ReplicateDesign,
     ScoringLock,
-    replicate_variance,
 )
 from populace_dynamics.open_population.conventions import ConventionSource
+from populace_dynamics.open_population.entry_ages import entry_ages
 from populace_dynamics.open_population.errors import OpenPopulationError
 
 GATE = "gate_imm"
@@ -150,8 +154,8 @@ class ImmigrationCellRule:
     that ends a year before the next. ``pairs`` names the traits to combine.
     A cell is eligible with ``minimum_people`` rows, and a standard error of
     at most ``maximum_relative_error`` times its share, in every donor year.
-    A cell has no spread only at a variance of exactly 0. That's enough,
-    because survey weights are whole numbers and their sums are exact.
+    Both tests of the variance are exact: a cell at the limit is eligible,
+    and a cell has no spread only at a variance of exactly 0.
     ``difference_cells`` are compared by their difference, the others by the
     logarithm of their ratio. ``set_aside`` pairs a cell's name with a reason
     in words, such as one half of a two-way trait. That cell isn't eligible,
@@ -327,13 +331,32 @@ def _checked_persons(acs: AcsYear) -> pd.DataFrame:
     return persons
 
 
-def _total(weights: Iterable[float]) -> float:
+def _decimal(value: float) -> Fraction:
+    """Read a number as the decimal that it prints as."""
+    return Fraction(repr(float(value)))
+
+
+def _decimals(weights: np.ndarray) -> tuple[np.ndarray, int]:
+    """Read each weight as a decimal, over one common denominator.
+
+    The numerators are Python integers, so their sums are exact.
+    """
+    values, place = np.unique(weights, return_inverse=True)
+    exact = [_decimal(value) for value in values]
+    whole = math.lcm(*(value.denominator for value in exact))
+    numbers = np.array([int(value * whole) for value in exact], dtype=object)
+    return numbers[place].reshape(weights.shape), whole
+
+
+def _rounded(value: Fraction) -> float:
+    """Round an exact number for a table, or refuse one out of range."""
     try:
-        return math.fsum(weights)
-    except OverflowError as exc:
-        raise InvalidArrivalRecords(
-            "the weights are too large to add"
-        ) from exc
+        result = float(value)
+    except OverflowError:
+        result = math.inf
+    if math.isinf(result) or (value and not result):
+        raise InvalidArrivalRecords("the weights give a number out of range")
+    return result
 
 
 @dataclass(frozen=True)
@@ -342,17 +365,24 @@ class _Tally:
 
     ``weights`` has a row for each cell, and ``totals`` one number for all
     the arrivals, by weight column: the person weight, then the replicates.
+    Both are exact.
     """
 
     acs: AcsYear
     people: list[int]
-    weights: np.ndarray
-    totals: np.ndarray
+    weights: list[list[Fraction]]
+    totals: list[Fraction]
     left_out: list[tuple[int, str, int, float]]
 
-    def shares(self) -> np.ndarray:
+    def shares(self) -> list[list[Fraction]]:
         """Divide each column by its own total."""
-        return self.weights / self.totals
+        return [
+            [
+                weight / total
+                for weight, total in zip(cell, self.totals, strict=True)
+            ]
+            for cell in self.weights
+        ]
 
 
 def _tally(
@@ -366,7 +396,7 @@ def _tally(
 ) -> _Tally:
     """Count one file's recent arrivals by cell, and everybody else."""
     # The ages of the whole file come first: a draw belongs to a row.
-    age = attained_ages(persons["age"], age_rule, year=acs.year, seed=seed)
+    age = entry_ages(persons, age_rule, year=acs.year, seed=seed)
     native = (persons["nativity"] == "native").to_numpy(dtype=bool)
     unknown = persons["entry_year"].isna().to_numpy(dtype=bool)
     entry = persons["entry_year"].to_numpy(dtype=np.int64, na_value=0)
@@ -375,12 +405,13 @@ def _tally(
     arrival = len(LEFT_OUT_REASONS)
     group = np.select(conditions, list(range(arrival)), arrival)
     person_weight = persons["person_weight"].to_numpy(dtype=np.float64)
+    numbers, whole = _decimals(person_weight)
     left_out = [
         (
             acs.year,
             reason,
             int(np.count_nonzero(group == place)),
-            _total(person_weight[group == place]),
+            _rounded(Fraction(numbers[group == place].sum(), whole)),
         )
         for place, reason in enumerate(LEFT_OUT_REASONS)
     ]
@@ -393,8 +424,9 @@ def _tally(
         )
     if replicates:
         columns = np.hstack([columns, acs.replicate_weights[rows]])
-    totals = np.array([_total(column) for column in columns.T])
-    if (totals <= 0).any():
+    numbers, whole = _decimals(columns)
+    totals = [Fraction(total, whole) for total in numbers.sum(axis=0)]
+    if any(total <= 0 for total in totals):
         raise InvalidArrivalRecords(
             f"a weight column of {acs.year} must sum above 0 over the "
             "recent arrivals"
@@ -414,8 +446,9 @@ def _tally(
             [traits[trait] == value for trait, value in cell.parts]
         )
         people.append(int(np.count_nonzero(inside)))
-        weights.append([_total(column) for column in columns[inside].T])
-    return _Tally(acs, people, np.array(weights), totals, left_out)
+        sums = numbers[inside].sum(axis=0)
+        weights.append([Fraction(weight, whole) for weight in sums])
+    return _Tally(acs, people, weights, totals, left_out)
 
 
 def _pooled(
@@ -424,25 +457,37 @@ def _pooled(
     """Combine the years, each by the weight column chosen for it."""
     picked = list(zip(tallies, chosen, strict=True))
     if rule.pooling is Pooling.EQUAL_YEARS:
-        parts = [tally.shares()[:, column] for tally, column in picked]
-        whole = float(len(picked))
+        tables = [tally.shares() for tally in tallies]
+        whole = len(picked)
     else:
-        parts = [tally.weights[:, column] for tally, column in picked]
-        whole = _total([tally.totals[column] for tally, column in picked])
-    return [_total(cell) / whole for cell in zip(*parts, strict=True)]
+        tables = [tally.weights for tally in tallies]
+        whole = sum(tally.totals[column] for tally, column in picked)
+    return [
+        _rounded(
+            sum(row[column] for row, column in zip(cell, chosen, strict=True))
+            / whole
+        )
+        for cell in zip(*tables, strict=True)
+    ]
+
+
+def _variance(shares: list[Fraction], design: ReplicateDesign) -> Fraction:
+    """Scale the sum of squared differences from the first share."""
+    squares = sum((share - shares[0]) ** 2 for share in shares[1:])
+    return _decimal(design.factor) * squares
 
 
 def _support(
     tally: _Tally, cells: list[_Cell]
-) -> list[tuple[str, int, int, float, float]]:
-    """Give each cell's people, share and variance in one year."""
+) -> list[tuple[str, int, int, Fraction, Fraction]]:
+    """Give each cell's people, and exact share and variance in one year."""
     return [
         (
             cell.name,
             tally.acs.year,
             people,
-            float(shares[0]),
-            replicate_variance(shares[0], shares[1:], tally.acs.design),
+            shares[0],
+            _variance(shares, tally.acs.design),
         )
         for cell, people, shares in zip(
             cells, tally.people, tally.shares(), strict=True
@@ -452,7 +497,11 @@ def _support(
 
 def _support_frame(rows: list[tuple]) -> pd.DataFrame:
     return pd.DataFrame(
-        rows, columns=["cell", "year", "people", "share", "variance"]
+        [
+            (cell, year, people, _rounded(share), _rounded(variance))
+            for cell, year, people, share, variance in rows
+        ],
+        columns=["cell", "year", "people", "share", "variance"],
     )
 
 
@@ -461,7 +510,7 @@ def _left_out_frame(rows: list[tuple]) -> pd.DataFrame:
 
 
 def _why_not(
-    rows: list[tuple[str, int, int, float, float]],
+    rows: list[tuple[str, int, int, Fraction, Fraction]],
     repeats: list[float],
     measure: str,
     rule: ImmigrationCellRule,
@@ -469,9 +518,9 @@ def _why_not(
     """Name the first reason to set a cell aside, or None if it's eligible."""
     if any(people < rule.minimum_people for _, _, people, _, _ in rows):
         return "too_few_people"
+    limit = _decimal(rule.maximum_relative_error)
     if any(
-        math.sqrt(variance) > rule.maximum_relative_error * share
-        for _, _, _, share, variance in rows
+        variance > (limit * share) ** 2 for _, _, _, share, variance in rows
     ):
         return "too_imprecise"
     if any(variance == 0 for *_, variance in rows):
@@ -661,7 +710,11 @@ def _check_recorded(plan: object, recorded_sha256: object) -> None:
         found = _digest(plan)
     except (AttributeError, TypeError, ValueError) as exc:
         raise PlanNotRecorded("this plan's content was replaced") from exc
-    if not recorded_sha256 == found == plan.sha256:
+    # A missing value has no truth value to compare by.
+    if not all(
+        isinstance(digest, str) and digest == found
+        for digest in (recorded_sha256, plan.sha256)
+    ):
         raise PlanNotRecorded(f"the recorded hash is not this plan's, {found}")
 
 
@@ -712,7 +765,7 @@ def add_later_year(
     cells = _cells(plan.rule)
     added = _support_frame(_support(first, cells))
     draws = [
-        (seed, tally.shares()[:, 0])
+        (seed, [_rounded(shares[0]) for shares in tally.shares()])
         for seed, tally in zip(plan.seeds[1:], others, strict=True)
     ]
     return ImmigrationCells(
@@ -731,7 +784,7 @@ def add_later_year(
         ),
         later_draws=pd.DataFrame(
             [
-                (cell.name, seed, float(shares[place]))
+                (cell.name, seed, shares[place])
                 for place, cell in enumerate(cells)
                 for seed, shares in draws
             ],

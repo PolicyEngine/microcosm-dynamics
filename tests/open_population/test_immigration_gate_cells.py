@@ -394,6 +394,21 @@ def test_the_later_year_shows_its_other_draws():
     assert shares["sex=female"] == [0.75, 0.75]
 
 
+def test_each_extra_draw_of_the_later_year_is_its_own():
+    """Both women are 30 at the interview, and weigh 3 and 1."""
+    drawn = [
+        attained_ages([30, 30], _HALF_YOUNGER, year=2013, seed=seed).tolist()
+        for seed in (1, 2, 3)
+    ]
+    assert drawn == [[30, 30], [29, 30], [29, 29]]
+    women = [_person(weight, 30, "F", 2013, 1, 1) for weight in (3, 1)]
+    done = _add(_plan(ages=_HALF_YOUNGER, seeds=(1, 2, 3)), _acs(2013, women))
+    assert _row(done, "age=30+")["reference"] == 1
+    draws = done.later_draws.loc[done.later_draws["cell"].eq("age=30+")]
+    assert draws["seed"].tolist() == [2, 3]
+    assert draws["share"].tolist() == [0.25, 0]
+
+
 def test_the_later_year_draws_its_ages_under_the_first_seed():
     """Powers of 2 as weights show who is 30 in each draw."""
     people = [_person(2**n, 30, "F", 2012, 2**n, 2**n) for n in range(8)]
@@ -530,6 +545,112 @@ def test_a_relative_error_at_the_limit_is_precise_enough():
     assert _reason(_plan(donors, stricter), "sex=female") == "too_imprecise"
 
 
+def _precise(weight, total, changes, *, factor, limit):
+    """Say whether the women are precise enough, given each column's change."""
+    women = _person(weight, 40, "F", 2011, *(weight + d for d in changes))
+    rest = total - weight
+    men = _person(rest, 20, "M", 2011, *(rest - d for d in changes))
+    rule = replace(_RULE, maximum_relative_error=limit)
+    plan = _plan((_acs(2011, [women, men], factor=factor),), rule)
+    return _reason(plan, "sex=female") is None
+
+
+@pytest.mark.parametrize(
+    "weight, change, columns, factor, limit",
+    [
+        (10, 1, 1, 1, 0.1),
+        (50, 5, 80, 0.05, 0.2),
+        (30, 9, 2, 0.5, 0.3),
+        (70, 21, 2, 0.5, 0.3),
+    ],
+)
+def test_the_limit_holds_exactly(weight, change, columns, factor, limit):
+    """By hand: factor x columns x change^2 = (limit x weight)^2."""
+    settings = {"factor": factor, "limit": limit}
+    assert factor * columns * change**2 == pytest.approx((limit * weight) ** 2)
+    assert _precise(weight, 100, [change] * columns, **settings)
+    # One more in one column, in units a million times smaller.
+    larger = [change * 10**6] * columns
+    larger[0] += 1
+    weight *= 10**6
+    assert not _precise(weight, 10**8, larger, **settings)
+
+
+def test_an_error_just_above_the_limit_is_refused():
+    """Half of the women's weight is 2,240,000,000,000,000, one less."""
+    settings = {"factor": 1, "limit": 0.5}
+    weight, total = 448 * 10**13, 8 * 10**15
+    half = weight // 2
+    assert _precise(weight, total, [half], **settings)
+    assert _precise(weight, total, [half - 1], **settings)
+    assert not _precise(weight, total, [half + 1], **settings)
+
+
+@pytest.mark.parametrize("pooling", Pooling)
+@pytest.mark.parametrize("women, men", [(0.1, 0.2), (0.7, 0.1), (1.1, 2.3)])
+def test_multiples_of_the_same_proportions_have_no_spread(women, men, pooling):
+    """Each column is a decimal multiple of the first, written out."""
+    times = (3, 7, 0.1, 1.7)
+    replicates = [
+        [float(Fraction(str(weight)) * Fraction(str(n))) for n in times]
+        for weight in (women, men)
+    ]
+    people = [
+        _person(women, 40, "F", 2011, *replicates[0]),
+        _person(men, 20, "M", 2011, *replicates[1]),
+    ]
+    rule = replace(_RULE, pooling=pooling)
+    plan = _plan((_acs(2011, people),), rule)
+    done = _add(plan, _acs(2012, people))
+    share = Fraction(str(women)) / (Fraction(str(women)) + Fraction(str(men)))
+    for cell, exact in (("sex=female", share), ("sex=male", 1 - share)):
+        assert _reason(plan, cell) == "no_spread"
+        assert _support(plan, cell, 2011)["variance"] == 0
+        assert _values(plan, cell, "run") == [float(exact)]
+        assert _values(plan, cell, "design") == [float(exact)] * 4
+        assert _variance(plan, cell) == 0
+        assert _row(done, cell)["reference"] == float(exact)
+        assert _row(done, cell)["reference_variance"] == 0
+
+
+def test_a_small_spread_in_decimals_is_a_spread():
+    people = [
+        _person(0.1, 40, "F", 2011, 0.3000001, 0.3),
+        _person(0.2, 20, "M", 2011, 0.6, 0.6),
+    ]
+    plan = _plan((_acs(2011, people),))
+    assert _support(plan, "sex=female", 2011)["variance"] > 0
+    assert _reason(plan, "sex=female") is None
+
+
+def test_people_left_out_add_as_decimals():
+    """Read as binary fractions, they add to 0.30000000000000004."""
+    others = [
+        _person(weight, 50, "M", None, 1, 1, **_NATIVE)
+        for weight in (0.1, 0.1, 0.1)
+    ]
+    plan = _plan((_acs(2011, _ARRIVALS[2011] + others),))
+    assert plan.left_out["weight"].tolist() == [0, 0.3, 0, 0, 0]
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        # The women's variance would show as 0, though they do have a spread.
+        [(1e-300, 1e-300, 2e-300), (1, 1, 1), (1, 1, 1)],
+        # Their second replicate share would show as infinity.
+        [(1, 1, 1e300), (1, 1, -1e300), (1, 1, 1e-300)],
+    ],
+)
+def test_a_number_that_no_table_can_show_is_refused(columns):
+    people = [
+        _person(weight, 40, sex, 2011, *replicates)
+        for sex, (weight, *replicates) in zip("FMM", columns, strict=True)
+    ]
+    with pytest.raises(InvalidArrivalRecords, match="out of range"):
+        _plan((_acs(2011, people),))
+
+
 def test_every_donor_year_needs_the_minimum_of_people():
     second = _person(1, 50, "F", 2010, 1, 1)
     both = (
@@ -571,6 +692,24 @@ def test_a_child_not_yet_born_stays_out():
     assert last["reason"] == "not_born_at_reference_date"
     assert (last["people"], last["weight"]) == (1, 30)
     assert _values(plan, "sex=female", "run") == [0.4]
+
+
+@pytest.mark.parametrize("seeds", [(0, 1), (1, 0)])
+@pytest.mark.parametrize("share", [0.5, 1])
+def test_a_child_who_had_arrived_had_been_born(seeds, share):
+    """The child of weight 9 entered in the year before the interview."""
+    child = _person(9, 0, "F", 2011, 9, 9)
+    adult = _person(27, 20, "M", 2011, 27, 27)
+    acs = _acs(2012, [child, adult])
+    ages = replace(_AGES, younger_share=share)
+    plan = _plan((acs,), ages=ages, seeds=seeds)
+    assert plan.left_out["people"].tolist() == [0] * 5
+    assert _values(plan, "sex=female", "run") == [0.25]
+    assert _values(plan, "sex=female", "seed") == [0.25]
+    draws = _add(_plan(ages=ages, seeds=seeds), acs).later_draws
+    assert draws.loc[draws["cell"].eq("sex=female"), "share"].tolist() == [
+        0.25
+    ]
 
 
 # Properties on invented files drawn with a fixed seed.
@@ -638,6 +777,9 @@ def _expected(year, people, rule, ages, seed):
     left_out, arrivals = {}, []
     for row, age in zip(people, attained, strict=True):
         entry = row["entry_year"]
+        if entry is not None and entry < year - row["age"]:
+            # A year younger, they'd have been born after they entered.
+            age = row["age"]
         recent = entry is not None and entry in range(
             year - rule.years_back, year + 1
         )
@@ -863,7 +1005,7 @@ def test_a_run_pools_drawn_people_in_the_same_way():
 def test_a_recorded_hash_still_fits_the_same_plan():
     """Another number here makes every plan recorded before unusable."""
     assert _plan().sha256 == (
-        "91b62e14b47af684851007437cf82987ec4baaa4f2b6f5a23b15c545d1ddcc20"
+        "b68ab737818297905112d4d888704b80f5844313941fe3761556b647fac63936"
     )
 
 
@@ -918,12 +1060,19 @@ def test_only_the_recorded_plan_takes_the_later_year():
     for other, recorded in (
         (plan, "0" * 64),
         (plan, None),
+        (plan, pd.NA),
+        (plan, math.nan),
+        (plan, True),
+        (plan, plan.sha256.encode()),
         (plan, _plan(seeds=(1, 3)).sha256),
         (replace(plan, cells=cells), plan.sha256),
         (replace(plan, cells=odd), plan.sha256),
         (replace(plan, cells=None), plan.sha256),
         (replace(plan, seeds=(2, 1)), plan.sha256),
         (replace(plan, sha256="0" * 64), plan.sha256),
+        (replace(plan, sha256=pd.NA), plan.sha256),
+        (replace(plan, sha256=pd.NA), pd.NA),
+        (replace(plan, sha256=None), None),
         (None, plan.sha256),
     ):
         with pytest.raises(PlanNotRecorded, match="PLAN_NOT_RECORDED"):
