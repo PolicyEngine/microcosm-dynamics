@@ -11,6 +11,12 @@ insured status: a year that nobody knows stays unknown there.
 ``history_for_average`` is for the full benefit, and there the person's own
 mean can stand in an unknown year. **Never count quarters on it.**
 
+An age is reached on the day before the birthday (20 CFR 404.2(c)(4)), so
+whoever was born on 1 January reaches each age in the year before. That needs
+a known day. Where ``birth_date_drawn`` says that the day was drawn, ages
+count from the birth year, and :func:`covered_rows` counts these people as
+``age_from_birth_year``.
+
 :func:`payroll_people` hands a year to payroll, and :func:`fit_careers` scales
 made-up careers so that they give the benefit that the starting file pays.
 
@@ -23,7 +29,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from fractions import Fraction
 from functools import lru_cache
@@ -89,8 +95,10 @@ from populace_dynamics.track_b.recompute import (
 from populace_dynamics.yearly_program_table import RefusedPersonYear
 
 __all__ = [
+    "AGE_FROM_BIRTH_YEAR",
     "ALL_PAY_IS_COVERED_WAGES",
     "FITTED_NOTE",
+    "NO_COVERED_PAY_BEFORE_ARRIVAL",
     "NO_PAY_FROM_70",
     "NO_PAY_IN_YEAR_OF_DEATH",
     "PAY_UNKNOWN",
@@ -108,11 +116,21 @@ __all__ = [
 ALL_PAY_IS_COVERED_WAGES = "all_pay_is_covered_wages"
 NO_PAY_FROM_70 = "no_pay_from_70"
 NO_PAY_IN_YEAR_OF_DEATH = "no_pay_in_year_of_death"
-_RULES = (ALL_PAY_IS_COVERED_WAGES, NO_PAY_FROM_70, NO_PAY_IN_YEAR_OF_DEATH)
+NO_COVERED_PAY_BEFORE_ARRIVAL = "no_covered_pay_before_arrival"
+_RULES = (
+    ALL_PAY_IS_COVERED_WAGES,
+    NO_PAY_FROM_70,
+    NO_PAY_IN_YEAR_OF_DEATH,
+    NO_COVERED_PAY_BEFORE_ARRIVAL,
+)
 
-#: The note of a 0 before the year of the 15th birthday, where the earnings
-#: laws start.
+#: The note of a 0 before the year in which somebody reaches 15, where the
+#: earnings laws start.
 UNDER_15 = "under_15"
+#: The notes of a 0 that a rule set, and that no earlier year handed on.
+_ZERO_BY_RULE = (UNDER_15, *_RULES[1:])
+#: Counts whoever was born on 1 January by a day that was drawn.
+AGE_FROM_BIRTH_YEAR = "age_from_birth_year"
 #: The answer where an average can't be worked out, and a reason of a career
 #: that couldn't be fitted.
 PAY_UNKNOWN = "pay_unknown"
@@ -128,7 +146,8 @@ _LAST_PAY_AGE = 69
 _FIRST_CAREER_YEAR = 1937
 _BIRTH = ("birth_year", "birth_month", "birth_day")
 _MONTHS = ("arrival_month", "death_month", "departure_month")
-_PEOPLE = ("person_id", *_BIRTH, "weight", "entry_kind", *_MONTHS)
+_BORN = ("person_id", *_BIRTH, "birth_date_drawn")
+_PEOPLE = (*_BORN, "weight", "entry_kind", *_MONTHS)
 _ACCOUNTS = ("labor", "covered", "earnings_test")
 _NEVER = np.iinfo(np.int64).max
 
@@ -139,10 +158,13 @@ class PayRule:
 
     * ``all_pay_is_covered_wages``: known pay is one covered wage, and the
       earnings test counts all of it.
-    * ``no_pay_from_70``: from the year of the 70th birthday on, pay that's
-      unknown because no earnings law draws it is 0.
+    * ``no_pay_from_70``: from the year in which somebody reaches 70 on, pay
+      that's unknown because no earnings law draws it is 0.
     * ``no_pay_in_year_of_death``: unknown pay of that year is 0, and so is
       that of a year without a row.
+    * ``no_covered_pay_before_arrival``: before the year of an arrival no pay
+      is covered, known or unknown. The pay itself stays as it is, and what
+      the earnings test counts of it stays unknown.
     """
 
     name: str
@@ -155,11 +177,16 @@ class CoveredPay:
 
     ``counts`` has a row for each year and word that occurs: ``year``,
     ``word``, ``people``, ``weight`` and ``dollars``, the weighted sum. A word
-    is a rule, ``under_15``, or ``unknown: `` and the note. ``dollars`` are
-    covered pay for ``all_pay_is_covered_wages`` and missing for unknown pay.
-    For the other two rules they're what the rule took away: last year's known
-    pay of those whom it meets for the first time. So they need the rows of
-    the year before; a table that starts with the rule's year shows 0.
+    is a rule, ``under_15``, or ``unknown: `` and the note, and no row counts
+    under two of these. ``age_from_birth_year`` can stand beside them.
+
+    ``dollars`` are covered pay for ``all_pay_is_covered_wages``, the known
+    pay that isn't covered for ``no_covered_pay_before_arrival``, and missing
+    for unknown pay and ``age_from_birth_year``. For the other two rules
+    they're what the rule took away: last year's known pay of those whom it
+    meets for the first time, unless it's from before an arrival and so isn't
+    covered. They need the rows of the year before; a table that starts with
+    the rule's year shows 0.
     """
 
     pay_years: pd.DataFrame
@@ -168,10 +195,26 @@ class CoveredPay:
 
 @dataclass(frozen=True)
 class PayrollPeople:
-    """Everybody with a row in a year, by id, in one of the two."""
+    """Everybody with a row in a year, by id, answered or refused.
+
+    ``carry_unknown`` has the ids of those answered of whom nobody knows
+    whether an odd year carries their pay over from the year before. Payroll
+    takes only yes or no there, so ``odd_year_carry_affected`` is true for
+    them, and means "maybe". It's false where it surely is.
+    """
 
     answered: tuple[PayYear, ...]
     refused: tuple[RefusedPersonYear, ...]
+    carry_unknown: tuple[str, ...]
+
+    @property
+    def carry_unknown_weight(self) -> Fraction:
+        """The weight of the people in ``carry_unknown``."""
+        ids = set(self.carry_unknown)
+        return sum(
+            (row.weight for row in self.answered if row.person_id in ids),
+            Fraction(0),
+        )
 
 
 @dataclass(frozen=True, eq=False)
@@ -212,14 +255,24 @@ def _to_the_cent(dollars: np.ndarray) -> np.ndarray:
 # --- Checks -----------------------------------------------------------------
 
 
+def _need_a_table(value: object, what: str) -> None:
+    if not isinstance(value, pd.DataFrame):
+        raise JoinedRunError(
+            "NOT_A_TABLE", f"{what} came as {type(value).__name__}"
+        )
+
+
 def _checked_people(
     people: pd.DataFrame, *, birth_only: bool = False
 ) -> pd.DataFrame:
     """The people by id, once their columns hold what they have to.
 
     Other columns can be there: a roster of 2024 will do for a birth date.
+    Two are added: ``age_from``, the year from which somebody's ages count,
+    and ``day_unknown``, true if that would be a year earlier for a known day.
     """
-    names = _PEOPLE[:4] if birth_only else _PEOPLE
+    _need_a_table(people, "people")
+    names = _BORN if birth_only else _PEOPLE
     types = {name: TABLES["people"][name] for name in names}
     _check_columns(people, types, only=False)
     people = people[list(names)].reset_index(drop=True)
@@ -255,7 +308,12 @@ def _checked_people(
                 ),
             }
         )
-    return people.set_index("person_id")
+    first = (people["birth_month"] == 1) & (people["birth_day"] == 1)
+    drawn = people["birth_date_drawn"]
+    return people.assign(
+        age_from=people["birth_year"] - (first & ~drawn).astype("int64"),
+        day_unknown=first & drawn,
+    ).set_index("person_id")
 
 
 def _years_of(months: pd.Series) -> np.ndarray:
@@ -273,19 +331,29 @@ def _last_years(people: pd.DataFrame) -> np.ndarray:
     )
 
 
+def _before_arrival(
+    year: np.ndarray, people: pd.DataFrame, place: np.ndarray
+) -> np.ndarray:
+    """The rows of years before the one in which the person arrived."""
+    came = (people["arrival_month"] // 12).fillna(-1).to_numpy(dtype=np.int64)
+    return year < came[place]
+
+
 def _checked_rows(
     name: str, table: pd.DataFrame, people: pd.DataFrame
 ) -> tuple[pd.DataFrame, np.ndarray]:
     """The rows by person and year, and each row's place in ``people``."""
+    _need_a_table(table, name)
     check_rows(name, table)
     table = table.sort_values(["person_id", "year"], ignore_index=True)
     place = people.index.get_indexer(table["person_id"])
     _refuse({"PERSON_NOT_LISTED": place < 0})
     year = table["year"].to_numpy()
-    age = year - people["birth_year"].to_numpy()[place]
+    unborn = year < people["birth_year"].to_numpy()[place]
+    age = year - people["age_from"].to_numpy()[place]
     labor = table["labor"].to_numpy()
     columns = {"labor": ("labor",)}
-    child, faults = (age >= 0) & (age < _FIRST_PAY_AGE), {}
+    child, faults = ~unborn & (age < _FIRST_PAY_AGE), {}
     if name == "pay_years":
         columns |= {
             "covered": ("covered_least", "covered_most"),
@@ -299,13 +367,22 @@ def _checked_rows(
             ~np.isnan(cells) & (_to_the_cent(cells) != cells)
             for cells in finite
         ]
+        abroad = _before_arrival(year, people, place)
+        by_rule = _known(
+            table["covered_note"].isin([NO_COVERED_PAY_BEFORE_ARRIVAL])
+        )
         faults |= {
             "BAD_PAY (least above most)": least > most,
             "BAD_PAY (not in whole cents)": whole[0] | whole[1],
             "BAD_PAY (covered, and labor unknown)": np.isnan(labor)
-            & ~np.isnan(least),
+            & ~np.isnan(least)
+            & ~by_rule,
             "BAD_PAY (counted, and labor unknown)": np.isnan(labor)
             & ~np.isnan(table["earnings_test"].to_numpy()),
+            "BAD_PAY (covered before the arrival)": by_rule & (most > 0),
+            "ARRIVAL_DISAGREES (of pay that isn't covered)": by_rule
+            & ~abroad
+            & ~(labor == 0),
         }
     no_note = {}
     for account, cells in columns.items():
@@ -328,8 +405,7 @@ def _checked_rows(
         {
             **faults,
             **no_note,
-            "PAY_OUTSIDE_LIFE": (age < 0)
-            | (year > _last_years(people)[place]),
+            "PAY_OUTSIDE_LIFE": unborn | (year > _last_years(people)[place]),
         }
     )
     return table, place
@@ -337,8 +413,20 @@ def _checked_rows(
 
 def _checked_rules(rules: Iterable[PayRule], invented: bool) -> set[str]:
     """The names of the rules, once each is known, named once and sourced."""
+    if isinstance(rules, PayRule) or not isinstance(rules, Iterable):
+        raise JoinedRunError(
+            "UNKNOWN_RULE",
+            f"a list of rules is needed, not {type(rules).__name__}",
+        )
     rules = tuple(rules)
-    names = [r.name if isinstance(r, PayRule) else None for r in rules]
+    names = [
+        (
+            rule.name
+            if isinstance(rule, PayRule) and isinstance(rule.name, str)
+            else None
+        )
+        for rule in rules
+    ]
     unknown = sum(name not in _RULES for name in names)
     if unknown:
         raise JoinedRunError(
@@ -405,7 +493,9 @@ def covered_rows(
     for each person. ``invented`` says that everybody is made up: without that
     no rule can be used. What holds without a rule: unknown pay under 15 is 0;
     a known 0 is 0 throughout; and other known pay leaves covered pay between
-    0 and all of it, and what the earnings test counts unknown.
+    0 and all of it, and what the earnings test counts unknown. Known pay
+    before an arrival is refused if all pay is to be covered and
+    ``no_covered_pay_before_arrival`` isn't named.
     """
     names = _checked_rules(rules, invented)
     people = _checked_people(people)
@@ -414,7 +504,7 @@ def covered_rows(
         pay = _with_death_rows(pay, people)
     place = people.index.get_indexer(pay["person_id"])
     year = pay["year"].to_numpy()
-    age = year - people["birth_year"].to_numpy()[place]
+    age = year - people["age_from"].to_numpy()[place]
     labor = pay["labor"].to_numpy(copy=True)
     origin = pay["labor_origin"].to_numpy(dtype=object, copy=True)
     note = pay["labor_note"].to_numpy(dtype=object, copy=True)
@@ -433,19 +523,42 @@ def covered_rows(
             touched[name] = rows
 
     unknown, paid = np.isnan(labor), labor > 0
+    abroad = _before_arrival(year, people, place) & (unknown | paid)
+    if NO_COVERED_PAY_BEFORE_ARRIVAL not in names:
+        if ALL_PAY_IS_COVERED_WAGES in names and (abroad & paid).any():
+            raise JoinedRunError(
+                "RULE_MISSING",
+                f"{int((abroad & paid).sum())} row(s) have pay from before an "
+                f"arrival: name {NO_COVERED_PAY_BEFORE_ARRIVAL}",
+            )
+        abroad[:] = False
     most = _to_the_cent(labor)
+    before = _pay_of_the_year_before(pay, np.where(abroad, 0.0, labor))
+    dollars = {
+        UNDER_15: np.zeros(len(pay)),
+        ALL_PAY_IS_COVERED_WAGES: most.copy(),
+        NO_COVERED_PAY_BEFORE_ARRIVAL: np.nan_to_num(most),
+    }
     least, test = most.copy(), most.copy()
     covered_origin, test_origin = origin.copy(), origin.copy()
     covered_note, test_note = note.copy(), note.copy()
+    here = paid & ~abroad
+    test_open = paid & abroad
     if ALL_PAY_IS_COVERED_WAGES in names:
         for origins in (covered_origin, test_origin):
-            origins[paid] = "filled"
+            origins[here] = "filled"
         for notes in (covered_note, test_note):
-            notes[paid] = ALL_PAY_IS_COVERED_WAGES
-        touched[ALL_PAY_IS_COVERED_WAGES] = paid
+            notes[here] = ALL_PAY_IS_COVERED_WAGES
+        touched[ALL_PAY_IS_COVERED_WAGES] = here
     else:
-        least[paid], test[paid] = 0.0, np.nan
-        test_origin[paid], test_note[paid] = "unknown", _TEST_OPEN
+        least[here], test_open = 0.0, paid
+    test[test_open] = np.nan
+    test_origin[test_open], test_note[test_open] = "unknown", _TEST_OPEN
+    if NO_COVERED_PAY_BEFORE_ARRIVAL in names:
+        least[abroad] = most[abroad] = 0.0
+        covered_origin[abroad] = "filled"
+        covered_note[abroad] = NO_COVERED_PAY_BEFORE_ARRIVAL
+        touched[NO_COVERED_PAY_BEFORE_ARRIVAL] = abroad
 
     rows = pd.DataFrame(
         {
@@ -468,14 +581,14 @@ def covered_rows(
     check_rows("pay_years", rows)
 
     weight = people["weight"].to_numpy()[place]
-    dollars = {UNDER_15: np.zeros(len(rows)), ALL_PAY_IS_COVERED_WAGES: least}
-    before = _pay_of_the_year_before(pay)
     for name in (NO_PAY_FROM_70, NO_PAY_IN_YEAR_OF_DEATH):
         if name in touched:
             met = pd.Series(touched[name]).groupby(place).cumsum() == 1
             dollars[name] = np.where(met, before, 0.0)
+    unknown &= ~abroad
     for text in dict.fromkeys(note[unknown]):
         touched[f"unknown: {text}"] = unknown & (note == text)
+    touched[AGE_FROM_BIRTH_YEAR] = people["day_unknown"].to_numpy()[place]
     parts = [
         _counted(name, year, weight, dollars.get(name), touched[name])
         for name in touched
@@ -497,12 +610,14 @@ def covered_rows(
     )
 
 
-def _pay_of_the_year_before(pay: pd.DataFrame) -> np.ndarray:
-    """Each row's known pay a year earlier, and 0 where nobody knows it."""
+def _pay_of_the_year_before(
+    pay: pd.DataFrame, labor: np.ndarray
+) -> np.ndarray:
+    """Each row's ``labor`` a year earlier, and 0 where nobody knows it."""
     person, year = pay["person_id"].to_numpy(), pay["year"].to_numpy()
     out = np.zeros(len(pay))
     follows = (person[1:] == person[:-1]) & (year[1:] == year[:-1] + 1)
-    out[1:][follows] = np.nan_to_num(pay["labor"].to_numpy()[:-1][follows])
+    out[1:][follows] = np.nan_to_num(labor[:-1][follows])
     return out
 
 
@@ -537,18 +652,21 @@ def _counted(
 
 
 class _Life(NamedTuple):
-    """What a career needs to know of a person. ``died`` can still come."""
+    """What a career needs to know of a person.
+
+    ``died`` and ``left`` are years, and they can still come.
+    """
 
     birth_date: date
+    age_from: int
     weight: float
     entered: int | str
     died: int
-    last: int
+    left: int
 
 
 class _Row(NamedTuple):
     year: int
-    labor_origin: str
     covered_origin: str
     least: float
     most: float
@@ -584,11 +702,25 @@ _OPEN_YEAR = RecordedYear(None, Origin.UNKNOWN)
 class Careers:
     """Each person's yearly covered pay, one person at a time.
 
-    ``pay_years`` is a table that :func:`covered_rows` gave, and ``people``
-    has a row for each person in it. :meth:`add` appends a later year.
+    ``pay_years`` is a table that :func:`covered_rows` gave, ``people`` has a
+    row for each person in it, and ``rules`` and ``invented`` are those that
+    the table was made with. With ``no_covered_pay_before_arrival`` each year
+    before an arrival is 0 here, also one without a row. Without it such a
+    year is unknown. If somebody arrived, ``rules`` have to be given, if only
+    as an empty list. :meth:`add` appends a later year.
     """
 
-    def __init__(self, pay_years: pd.DataFrame, people: pd.DataFrame):
+    def __init__(
+        self,
+        pay_years: pd.DataFrame,
+        people: pd.DataFrame,
+        *,
+        rules: Iterable[PayRule] | None = None,
+        invented: bool = False,
+    ):
+        self._rules_given = rules is not None
+        names = _checked_rules(rules if self._rules_given else (), invented)
+        self._nothing_before = NO_COVERED_PAY_BEFORE_ARRIVAL in names
         self._lives: dict[int, _Life] = {}
         self._parts: list[tuple[np.ndarray, list[np.ndarray]]] = []
         self._last_year: int | None = None
@@ -601,7 +733,8 @@ class Careers:
         and has to hold whoever is new. A refusal changes nothing.
         """
         listed = _checked_people(people)
-        rows, _ = _checked_rows("pay_years", pay_years, listed)
+        rows, place = _checked_rows("pay_years", pay_years, listed)
+        self._check_arrivals(rows, listed, place)
         if (
             len(rows)
             and self._last_year is not None
@@ -614,42 +747,70 @@ class Careers:
         lives = self._new_lives(listed)
         self._lives |= lives
         if len(rows):
+            # A copy: pandas can share the caller's cells with ours.
             columns = [
-                rows[name].to_numpy()
+                rows[name].to_numpy(copy=True)
                 for name in (
-                    *("year", "labor_origin", "covered_origin"),
-                    *("covered_least", "covered_most", "covered_note"),
+                    *("year", "covered_origin", "covered_least"),
+                    *("covered_most", "covered_note"),
                 )
             ]
-            self._parts.append((rows["person_id"].to_numpy(), columns))
+            ids = rows["person_id"].to_numpy(copy=True)
+            self._parts.append((ids, columns))
             self._last_year = int(rows["year"].max())
+
+    def _check_arrivals(
+        self, rows: pd.DataFrame, people: pd.DataFrame, place: np.ndarray
+    ) -> None:
+        """Refuse a table that was made with other rules on arrivals."""
+        if not self._rules_given and people["arrival_month"].notna().any():
+            raise JoinedRunError(
+                "RULE_MISSING",
+                "there are arrivals, and nobody said by which rules the "
+                "table was made",
+            )
+        if self._nothing_before:
+            abroad = _before_arrival(rows["year"].to_numpy(), people, place)
+            wrong = abroad & ~(rows["covered_most"] == 0).to_numpy()
+        else:
+            by_rule = rows["covered_note"].isin(
+                [NO_COVERED_PAY_BEFORE_ARRIVAL]
+            )
+            wrong = _known(by_rule) & ~(rows["labor"] == 0).to_numpy()
+        _refuse({"RULES_DISAGREE": wrong})
 
     def _new_lives(self, people: pd.DataFrame) -> dict[int, _Life]:
         """The lives in ``people``, once they agree with those known."""
         entered = people["arrival_month"] // 12
         lives, changed, too_long = {}, 0, 0
-        for number, *born, weight, kind, came, died, last in zip(
+        for number, *born, age_from, weight, kind, came, died, left in zip(
             people.index.tolist(),
             *(people[name].tolist() for name in _BIRTH),
+            people["age_from"].tolist(),
             people["weight"].tolist(),
             people["entry_kind"].tolist(),
             entered.tolist(),
             _years_of(people["death_month"]).tolist(),
-            _last_years(people).tolist(),
+            _years_of(people["departure_month"]).tolist(),
             strict=True,
         ):
             if kind == ENTRY_KIND_BIRTH:
                 came = BORN_HERE
             elif kind != ENTRY_KIND_IMMIGRANT:
                 came = ENTRY_UNKNOWN
-            life = _Life(date(*born), weight, came, died, last)
+            life = _Life(date(*born), age_from, weight, came, died, left)
             lives[number] = life
             old = self._lives.get(number)
             if old is None or old == life:
                 continue
-            changed += old[:3] != life[:3] or old.died not in (_NEVER, died)
+            # A death or a departure can come. Neither can vanish or move.
+            changed += (
+                old[:4] != life[:4]
+                or old.died not in (_NEVER, died)
+                or old.left not in (_NEVER, left)
+            )
             years = [row.year for row in self._recorded(number)]
-            too_long += bool(years) and max(years) > last
+            too_long += bool(years) and max(years) > min(died, left)
         _refuse({"FIXED_FACT_CHANGED": changed, "PAY_OUTSIDE_LIFE": too_long})
         return lives
 
@@ -679,20 +840,23 @@ class Careers:
                 f"{self._last_year}",
             )
         life = self._lives[person_id]
-        born = life.birth_date.year
         found = {row.year: row for row in self._recorded(person_id)}
-        nan = math.nan
+        first = max(life.birth_date.year, _FIRST_CAREER_YEAR)
         return [
-            found.get(year)
-            or (
-                _Row(year, "filled", "filled", 0.0, 0.0, UNDER_15)
-                if year - born < _FIRST_PAY_AGE
-                else _Row(year, "unknown", "unknown", nan, nan, _NO_ROW)
-            )
-            for year in range(
-                max(born, _FIRST_CAREER_YEAR), min(through, life.died) + 1
-            )
+            found.get(year) or self._no_row(life, year)
+            for year in range(first, min(through, life.died) + 1)
         ]
+
+    def _no_row(self, life: _Life, year: int) -> _Row:
+        """A year without a row: a 0 where a rule says so, or unknown."""
+        if year - life.age_from < _FIRST_PAY_AGE:
+            return _Row(year, "filled", 0.0, 0.0, UNDER_15)
+        came = life.entered
+        if self._nothing_before and not isinstance(came, str) and year < came:
+            return _Row(
+                year, "filled", 0.0, 0.0, NO_COVERED_PAY_BEFORE_ARRIVAL
+            )
+        return _Row(year, "unknown", math.nan, math.nan, _NO_ROW)
 
     def career(self, person_id: int, through: int) -> tuple[CareerYear, ...]:
         """One year after the other, for insured status.
@@ -700,7 +864,7 @@ class Careers:
         It goes from birth, or 1937 if that's later, to ``through`` or the
         year of the death. ``wages`` are the pay that's surely covered, and
         ``unresolved_pay`` is what may be covered besides. A year without a
-        row is unknown, and under 15 it's 0.
+        row is unknown; it's 0 under 15, and before an arrival by the rule.
         """
         return tuple(map(_as_career_year, self._rows(person_id, through)))
 
@@ -720,6 +884,10 @@ class Careers:
         "filled", with the note ``own_mean``. A year at another age is never
         filled, and pay whose coverage is open counts as unknown. A text is
         true in an ``if``, so compare types. **Never count quarters on it.**
+
+        With ``no_covered_pay_before_arrival`` the years before an arrival
+        are zeros of the average. The share and the mean leave them out: they
+        say nothing about the pay since then.
         """
         if not isinstance(rule, CoverageRule):
             raise JoinedRunError(
@@ -730,14 +898,18 @@ class Careers:
                 "NOT_THE_OWN_MEAN",
                 "only the person's own mean can stand in an unknown year",
             )
+        if not isinstance(wage_index, Mapping):
+            raise JoinedRunError(
+                "WAGE_INDEX_MISSING", "name the average wage of each year"
+            )
         claim_year = plain_int(claim_year, "claim_year")
         rows = self._rows(person_id, through)
         life = self._lives[int(person_id)]
-        born = life.birth_date.year
+        born = life.age_from
         given = {row.year: _as_career_year(row) for row in rows}
         unknown = {row.year for row in rows if not row.least == row.most}
-        first = born + rule.first_age
-        last = min(born + rule.last_age, claim_year - 1)
+        first = max(born + int(rule.first_age), _FIRST_CAREER_YEAR)
+        last = min(born + int(rule.last_age), claim_year - 1)
         reached = min(int(through), life.died)
         if first <= last and reached < last:
             raise JoinedRunError(
@@ -745,6 +917,8 @@ class Careers:
                 f"the rule asks up to {last}, and pay was asked for up to "
                 f"{reached}",
             )
+        if self._nothing_before and not isinstance(life.entered, str):
+            first = max(first, life.entered)
         if any(not first <= year <= last for year in unknown):
             return PAY_UNKNOWN
         if last < first:
@@ -759,7 +933,7 @@ class Careers:
                 row.year: (
                     _OPEN_YEAR
                     if row.year in unknown
-                    else RecordedYear(row.least, _RECORDED[row.labor_origin])
+                    else RecordedYear(row.least, _RECORDED[row.covered_origin])
                 )
                 for row in rows
             },
@@ -767,7 +941,11 @@ class Careers:
             life.entered,
         )
         try:
-            result = complete_career(recorded, rule, wage_index)
+            result = complete_career(
+                recorded,
+                replace(rule, first_age=first - born, last_age=last - born),
+                wage_index,
+            )
         except CareerCoverageError as error:
             text = str(error).removeprefix(f"{error.code}: ")
             raise JoinedRunError(error.code, text) from error
@@ -807,11 +985,14 @@ def payroll_people(
     """Everybody with a row in ``year``, answered or refused.
 
     Whoever is answered has one covered wage in whole cents, before the yearly
-    maximum, or a known zero; ``person_year`` (``earnings_record.py``) turns
-    that into payroll's input. This part serves payroll alone: what the
-    earnings test counts stands in the table. The table doesn't say whose pay
-    an odd year carries over from the year before, so
-    ``odd_year_carry_affected`` is false for everybody and says nothing.
+    maximum, or a known zero, which is also that of somebody who hasn't
+    arrived yet. ``person_year`` (``earnings_record.py``) turns that into
+    payroll's input. This part serves payroll alone: what the earnings test
+    counts stands in the table.
+
+    The table doesn't say whose pay an odd year carries over from the year
+    before. So nobody knows that of an answer in an odd year, unless a rule
+    set the 0: see ``carry_unknown`` of :class:`PayrollPeople`.
     """
     year = plain_int(year, "year")
     people = _checked_people(people)
@@ -820,7 +1001,7 @@ def payroll_people(
     if not len(rows):
         raise JoinedRunError("YEAR_NOT_THERE", f"nobody has a row in {year}")
     weights = people["weight"].reindex(rows["person_id"])
-    answered, refused = [], []
+    answered, refused, carry_unknown = [], [], []
     for number, labor, least, most, note, weight in zip(
         *(
             rows[name].tolist()
@@ -833,6 +1014,8 @@ def payroll_people(
         strict=True,
     ):
         who = person_text(number), year, exact_weight(weight)
+        # A missing note can be pd.NA, which no comparison takes.
+        note = note if isinstance(note, str) else None
         if math.isnan(least):
             refused.append(RefusedPersonYear(*who, note))
         elif least != most:
@@ -841,16 +1024,20 @@ def payroll_people(
             wage = PayPart(
                 "pay", "wage", _cents(least), "covered_wage", "counts"
             )
-            paid = labor > 0 or least > 0
+            by_rule = note == NO_COVERED_PAY_BEFORE_ARRIVAL
+            paid = least > 0 or (labor > 0 and not by_rule)
+            maybe = year % 2 == 1 and note not in _ZERO_BY_RULE
+            if maybe:
+                carry_unknown.append(who[0])
             answered.append(
                 PayYear(
                     *who,
                     parts=(wage,) if paid else (),
-                    odd_year_carry_affected=False,
+                    odd_year_carry_affected=maybe,
                     known_zero=not paid,
                 )
             )
-    return PayrollPeople(tuple(answered), tuple(refused))
+    return PayrollPeople(tuple(answered), tuple(refused), tuple(carry_unknown))
 
 
 # --- Careers that fit the file -----------------------------------------------
@@ -984,6 +1171,8 @@ def _behind(row, birth_date: date, law: SSAParameters) -> _Behind:
             "has another year of eligibility than its dates give, or one "
             "before 1983"
         )
+    if row.first_month // 12 < eligible:
+        raise bad("starts before the year of eligibility")
     try:
         points = eligibility_bend_points(eligible, law)
     except InvalidFamilyInput as error:
@@ -1033,16 +1222,25 @@ def fit_careers(
     never one that gives more than the file; the years that count for it; and
     the smallest factor, in steps of 1/100,000, with which the pay of these
     years gives that average. All pay counts as covered here. Of ``people``
-    only the birth date is read.
+    only the birth date is read, and whether its day was drawn. So nothing
+    here asks for an arrival: the people of the file are here already.
+    Whether a day was drawn matters for the year of 15 alone. The year of 62
+    has to be that of the record, which is the law's for every birth date.
+
+    One step moves the average by more than a dollar if the pay that counts
+    is above about 1.2 million dollars a year. A step can then pass over the
+    average, and the fit is refused as ``AVERAGE_DISAGREES``.
 
     Pay of 0 stays as it is, and so do years that don't count. A worker keeps
     the old career if a year that counts is unknown (``pay_unknown``), if none
-    has pay (``no_pay_to_scale``), if even the yearly maximum in each year
-    with pay gives too little (``career_too_short``), or if the factor would
-    be above 1,000 (``factor_above_1000``).
+    has pay (``no_pay_to_scale``), if the benefit is too small for any average,
+    so that the factor would be 0 (``average_is_zero``), if even the yearly
+    maximum in each year with pay gives too little (``career_too_short``), or
+    if the factor would be above 1,000 (``factor_above_1000``).
     """
     people = _checked_people(people, birth_only=True)
     pay, _ = _checked_rows("past_pay", past_pay, people)
+    _need_a_table(records, "records")
     check_rows("records", records)
     if type(law) is not SSAParameters:
         raise JoinedRunError("LAW_INCOMPLETE", "law must be SSAParameters")
@@ -1051,6 +1249,7 @@ def fit_careers(
     place = people.index.get_indexer(records["worker_id"])
     _refuse({"PERSON_NOT_LISTED": place < 0})
     births = people.iloc[place][list(_BIRTH)].itertuples(index=False)
+    ages_from = people["age_from"].to_numpy()[place].tolist()
 
     ids, years = pay["person_id"].to_numpy(), pay["year"].to_numpy()
     labor = pay["labor"].to_numpy(copy=True)
@@ -1058,7 +1257,9 @@ def fit_careers(
     note = pay["labor_note"].to_numpy(dtype=object, copy=True)
     indexes: dict[int, _Index] = {}
     fits = []
-    for row, born in zip(records.itertuples(index=False), births, strict=True):
+    for row, born, age_from in zip(
+        records.itertuples(index=False), births, ages_from, strict=True
+    ):
         behind = _behind(row, date(*map(int, born)), law)
         first = np.searchsorted(ids, row.worker_id, side="left")
         last = np.searchsorted(ids, row.worker_id, side="right")
@@ -1073,7 +1274,7 @@ def fit_careers(
             indexes[to] = _index_to(law, to, _LAST_YEAR)
         found = _factor(
             {year: float(labor[n]) for year, n in at.items()},
-            *(int(born.birth_year), behind, indexes[to], law),
+            *(age_from, behind, indexes[to], law),
         )
         if isinstance(found, str):
             fits.append((row.worker_id, np.nan, None, None, found))
@@ -1107,19 +1308,21 @@ def fit_careers(
 
 def _factor(
     pay: Mapping[int, float],
-    birth_year: int,
+    age_from: int,
     behind: _Behind,
     index: _Index,
     law: SSAParameters,
 ) -> tuple[int, dict[int, int]] | str:
     """The factor in steps and the new pay in cents, or the reason for none."""
-    first = max(_FIRST_YEAR, birth_year + _FIRST_PAY_AGE)
+    first = max(_FIRST_YEAR, age_from + _FIRST_PAY_AGE)
     wanted = range(first, behind.through + 1)
     if any(math.isnan(pay.get(year, math.nan)) for year in wanted):
         return PAY_UNKNOWN
     pay = {year: dollars for year, dollars in pay.items() if dollars > 0}
     if not pay:
         return "no_pay_to_scale"
+    if not behind.average:
+        return "average_is_zero"
     past = _Past(pay, behind.basis.computation_years, index)
     if past.average(None) < behind.average:
         return "career_too_short"
@@ -1143,7 +1346,6 @@ def _factor(
     if average != behind.average:
         raise JoinedRunError(
             "AVERAGE_DISAGREES",
-            f"a fitted career gives {average}, and the benefit needs "
-            f"{behind.average}",
+            "a fitted career gives another average than the benefit needs",
         )
     return steps, new

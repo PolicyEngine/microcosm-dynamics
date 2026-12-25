@@ -37,7 +37,8 @@ SOURCE = "made up for the test"
 WAGES = PayRule("all_pay_is_covered_wages", SOURCE)
 FROM_70 = PayRule("no_pay_from_70", SOURCE)
 DEATH = PayRule("no_pay_in_year_of_death", SOURCE)
-RULES = (WAGES, FROM_70, DEATH)
+ARRIVAL = PayRule("no_covered_pay_before_arrival", SOURCE)
+RULES = (WAGES, FROM_70, DEATH, ARRIVAL)
 OUTSIDE = "outside_earnings_law"
 ADA, BEN, CAL, DOT, EVE, FAY = range(1, 7)
 NAMES = {
@@ -45,6 +46,7 @@ NAMES = {
     "birth_year": "int64",
     "birth_month": "int64",
     "birth_day": "int64",
+    "birth_date_drawn": "bool",
     "weight": "float64",
     "entry_kind": "object",
     "arrival_month": "Int64",
@@ -66,6 +68,7 @@ def person(number, born, weight=1.0, *, month=6, day=2, **more):
         "birth_year": born,
         "birth_month": month,
         "birth_day": day,
+        "birth_date_drawn": False,
         "weight": float(weight),
         "entry_kind": "incumbent",
         "arrival_month": None,
@@ -190,6 +193,46 @@ def test_payroll_of_the_six():
         map(person_year, answer.answered), {2026: PARAMETERS}
     )
     assert year.total_contributions == 4_960_000_00
+
+
+def flags(answer):
+    return {
+        row.person_id: row.odd_year_carry_affected for row in answer.answered
+    }
+
+
+def test_nobody_knows_what_an_odd_year_carries_over():
+    """Ada and Fay may have last year's pay; the rules set the others' 0."""
+    pay = (
+        paid(ADA, 2027, 40_000.0),
+        unknown(BEN, 2027),
+        unknown(CAL, 2027),
+        unknown(EVE, 2027),
+        paid(FAY, 2027, 0.0),
+    )
+    answer = payroll_people(six(*RULES, pay=pay).pay_years, SIX, 2027)
+    assert answer.carry_unknown == ("1", "6")
+    assert answer.carry_unknown_weight == 1_400
+    assert flags(answer) == {"1": True, "2": False, "3": False, "6": True}
+    (year,) = build_annual_payroll(
+        map(person_year, answer.answered), {2027: PARAMETERS}
+    )
+    assert year.odd_year_carry_affected is True
+
+
+@pytest.mark.parametrize("kind", ["object", "str", "string"])
+def test_nothing_to_say_in_each_kind_of_text(kind):
+    """A column of the type "string" has pd.NA where a note is missing."""
+    rows = six(*RULES, pay=(paid(FAY, 2027, 0.0),)).pay_years
+    rows = rows.assign(covered_note=pd.array([None], dtype=kind))
+    answer = payroll_people(rows, SIX, 2027)
+    assert (cents_of(answer), answer.carry_unknown) == ({"6": 0}, ("6",))
+
+
+def test_an_even_year_carries_nothing_over():
+    answer = payroll_people(six(*RULES).pay_years, SIX, 2026)
+    assert (answer.carry_unknown, answer.carry_unknown_weight) == ((), 0)
+    assert set(flags(answer).values()) == {False}
 
 
 def counted(result, year):
@@ -354,6 +397,9 @@ def test_no_row_for_a_death_outside_the_table():
     [
         ("UNKNOWN_RULE", (PayRule("half_is_covered", SOURCE),), True),
         ("UNKNOWN_RULE", ("no_pay_from_70",), True),
+        ("UNKNOWN_RULE", WAGES, True),
+        ("UNKNOWN_RULE", None, True),
+        ("UNKNOWN_RULE", (PayRule(pd.NA, SOURCE),), True),
         ("RULE_TWICE", (WAGES, FROM_70, PayRule(WAGES.name, "x")), True),
         ("NO_SOURCE", (PayRule("no_pay_from_70", " "),), True),
         ("RULE_FOR_MADE_UP_PEOPLE", (FROM_70,), False),
@@ -436,12 +482,20 @@ def test_pay_after_a_departure():
     refused("PAY_OUTSIDE_LIFE", covered_rows, pay, people, (), invented=True)
 
 
+def test_something_else_than_a_table():
+    code, ask = "NOT_A_TABLE", {"invented": True}
+    refused(code, covered_rows, None, SIX, RULES, **ask)
+    refused(code, covered_rows, pay_of(*SIX_PAY), [], RULES, **ask)
+    refused(code, payroll_people, {}, SIX, 2026)
+    refused(code, fit_careers, pay_of(), None, BORN_1962, FLAT_LAW)
+
+
 # --- Careers ----------------------------------------------------------------
 
 
 def careers(people, *rows, rules=RULES):
     pay = covered_rows(pay_of(*rows), people, rules, invented=True)
-    return Careers(pay.pay_years, people)
+    return Careers(pay.pay_years, people, rules=rules, invented=True)
 
 
 def test_a_career_has_every_year():
@@ -535,6 +589,84 @@ def test_a_later_year():
         )
     )
     refused("PAY_OUTSIDE_LIFE", result.add, after, dead)
+
+
+@pytest.mark.parametrize("years", [(2025, None), (2025, 2027)])
+def test_a_departure_that_vanishes_or_moves(years):
+    """Whoever left in 2025 has no pay in 2026."""
+    old, new = (
+        people_of(
+            person(1, 1980, departure_month=year and month_index(year, 3)),
+            person(2, 1980),
+        )
+        for year in years
+    )
+    result = careers(old, paid(1, 2025, 5.0), paid(2, 2025, 5.0))
+    pay = pay_of(paid(1, 2026, 5.0), paid(2, 2026, 5.0))
+    rows = covered_rows(pay, new, RULES, invented=True).pay_years
+    refused("FIXED_FACT_CHANGED", result.add, rows, new)
+    # A death abroad changes nothing here, and pay ends with 2025.
+    gone = old.assign(
+        death_month=pd.array([month_index(2026, 3), None], dtype="Int64")
+    )
+    result.add(rows[rows["person_id"] == 2], gone)
+    assert result.career(1, 2026)[-1].note == "no_row"
+
+
+@pytest.mark.parametrize(
+    "now",
+    [
+        {"departure_month": month_index(2024, 3)},
+        {"death_month": month_index(2025, 5)},
+        {"death_month": month_index(2024, 5)},
+    ],
+)
+def test_a_departure_that_comes_earlier_or_hides_behind_a_death(now):
+    """They left in 2025, and the new table says something else."""
+    then = {"departure_month": month_index(2025, 3)}
+    old, new = (
+        people_of(person(1, 1980, **months), person(2, 1980))
+        for months in (then, now)
+    )
+    result = careers(old, paid(2, 2024, 5.0))
+    pay = pay_of(paid(2, 2025, 5.0))
+    rows = covered_rows(pay, new, RULES, invented=True).pay_years
+    refused("FIXED_FACT_CHANGED", result.add, rows, new)
+
+
+def test_a_departure_before_a_death_that_is_known():
+    """A death of 2027 stands there, and then they leave in 2025."""
+    months = {"death_month": month_index(2027, 3)}
+    old = people_of(person(1, 1980, **months), person(2, 1980))
+    months["departure_month"] = month_index(2025, 3)
+    new = people_of(person(1, 1980, **months), person(2, 1980))
+    result = careers(old, paid(1, 2024, 5.0), paid(2, 2024, 5.0))
+    pay = pay_of(paid(1, 2025, 5.0), paid(2, 2025, 5.0))
+    rows = covered_rows(pay, new, RULES, invented=True).pay_years
+    result.add(rows, new)
+    assert result.career(1, 2025)[-1].wages == 5
+
+
+def test_a_departure_before_pay_that_is_here():
+    """Pay of 2025 is here, and now the table says they left in 2024."""
+    old = people_of(person(1, 1980), person(2, 1980))
+    result = careers(old, paid(1, 2025, 5.0))
+    gone = person(1, 1980, departure_month=month_index(2024, 3))
+    new = people_of(gone, person(2, 1980))
+    pay = pay_of(paid(2, 2026, 5.0))
+    rows = covered_rows(pay, new, RULES, invented=True).pay_years
+    refused("PAY_OUTSIDE_LIFE", result.add, rows, new)
+
+
+def test_careers_keep_what_they_were_given():
+    """The caller writes over the table afterwards."""
+    rows = six(*RULES).pay_years
+    result = Careers(rows, SIX)
+    before = result.career(ADA, 2026)
+    for name in ("covered_least", "covered_most"):
+        rows.loc[:, name] = 1.0
+    assert result.career(ADA, 2026) == before
+    assert before[-1].wages == 40_000
 
 
 @pytest.mark.parametrize(
@@ -680,6 +812,30 @@ def test_a_career_of_zeros():
     assert rows[-1].note == "own_mean"
 
 
+def test_the_average_of_somebody_who_died():
+    """They died in 2020, so the rule can't ask for 2021 to 2023."""
+    dead = person(1, 1962, death_month=month_index(2020, 5))
+    pay = [paid(1, year, 0.0) for year in range(1977, 1984)]
+    pay += [paid(1, year, 40_000.0) for year in range(1984, 2021)]
+    people = people_of(dead, person(2, 1980))
+    result = careers(people, *pay, paid(2, 2023, 0.0))
+    rows = average(result, claim_year=2021)
+    assert [row.year for row in rows] == list(range(1962, 2021))
+    assert sum(sorted(row.pay for row in rows)[-35:]) // 420 == 3_333
+    refused("PAY_BEFORE_CLAIM_LEFT_OUT", average, result)
+
+
+def test_the_rule_asks_for_no_year_before_1937():
+    """Born in 1912, they were 22 in 1934, and careers start in 1937."""
+    people = people_of(person(1, 1912))
+    pay = [paid(1, year, 600.0) for year in range(1937, 1974)]
+    pay += [paid(1, year, 0.0) for year in range(1974, 2024)]
+    index = {year: 50_000.0 for year in range(1951, 2024)}
+    rows = average(careers(people, *pay), index=index)
+    assert [row.year for row in rows] == list(range(1937, 2024))
+    assert {row.pay for row in rows} == {600, 0}
+
+
 def test_an_award_before_the_rule_starts():
     years = range(2020, 2027)
     pay = [paid(1, year, 9_000.0 if year > 2023 else 0.0) for year in years]
@@ -700,15 +856,281 @@ def test_open_coverage_counts_as_unknown():
     assert average(careers(people, *pay)) != "pay_unknown"
 
 
-def test_nobody_gets_pay_from_before_the_arrival():
-    more = {"entry_kind": "immigrant_cohort"}
-    arrival = {"arrival_month": month_index(2017, 5)}
-    assert average(career_of(32, **more, **arrival)) == "pay_unknown"
-    arrival = {"arrival_month": month_index(1980, 5)}
-    assert len(average(career_of(32, **more, **arrival))) == 62
-    # The first unknown year, 2016, is that of the arrival itself.
-    arrival = {"arrival_month": month_index(2016, 12)}
-    assert len(average(career_of(32, **more, **arrival))) == 62
+IMMIGRANT = {"entry_kind": "immigrant_cohort"}
+
+
+def arrived(year, *rows, rules=RULES):
+    """Somebody born in 1962 who came in ``year``, with pay to 2023."""
+    here = person(1, 1962, arrival_month=month_index(year, 5), **IMMIGRANT)
+    people = people_of(here, person(2, 1980))
+    return careers(people, *rows, paid(2, 2023, 0.0), rules=rules)
+
+
+def test_years_before_an_arrival_are_zeros_for_the_average():
+    """24 years at 42,000 dollars are 2,400 a month over 420 months."""
+    pay = [paid(1, year, 42_000.0) for year in range(2000, 2024)]
+    rows = average(arrived(2000, *pay))
+    assert sum(row.pay for row in rows) // 420 == 2_400
+    before = [row for row in rows if 1977 <= row.year < 2000]
+    assert {(row.pay, row.note) for row in before} == {
+        (0, "no_covered_pay_before_arrival")
+    }
+    assert rows[14].note == "under_15"
+    # Known pay from abroad changes nothing.
+    abroad = [paid(1, year, 99_999.0) for year in range(1990, 2000)]
+    assert average(arrived(2000, *abroad, *pay)) == rows
+
+
+def test_the_mean_is_that_of_the_years_since_the_arrival():
+    """20 of 24 years are known, and the zeros before them aren't asked."""
+    pay = [paid(1, year, 42_000.0) for year in range(2000, 2020)]
+    rows = average(arrived(2000, *pay))
+    assert {row.pay for row in rows[-4:]} == {42_000}
+    assert {row.note for row in rows[-4:]} == {"own_mean"}
+    # 19 of 24 are below four fifths, whatever stands before 2000.
+    assert average(arrived(2000, *pay[1:])) == "pay_unknown"
+
+
+def test_years_before_an_arrival_make_no_unknown_year_known():
+    """With 33 zeros of 40 years, seven unknown years would become 0."""
+    assert average(arrived(2017)) == "pay_unknown"
+
+
+def test_the_year_of_an_arrival_counts_as_a_whole():
+    """2016 is unknown: seven of eight years are known since the arrival."""
+    pay = [paid(1, year, 42_000.0) for year in range(2017, 2024)]
+    rows = average(arrived(2016, *pay))
+    assert (rows[-8].year, rows[-8].pay) == (2016, 42_000)
+    assert (rows[-9].year, rows[-9].pay) == (2015, 0)
+    assert sum(row.pay for row in rows) // 420 == 800
+
+
+def test_an_arrival_after_the_ages_of_the_rule():
+    rows = average(arrived(2023, paid(1, 2023, 42_000.0)))
+    assert [row.pay for row in rows] == [0] * 61 + [42_000]
+    late = arrived(2024)
+    assert {row.pay for row in average(late)} == {0}
+    ask = {"rule": RULE, "wage_index": FLAT, "claim_year": 2024}
+    code = "PAY_BEFORE_CLAIM_LEFT_OUT"
+    refused(code, late.history_for_average, 1, 2010, **ask)
+
+
+def test_an_arrival_in_a_later_year_of_the_run():
+    """The careers start without them, and 2027 adds them."""
+    result = careers(SIX, *SIX_PAY)
+    here = person(9, 1990, arrival_month=month_index(2027, 5), **IMMIGRANT)
+    people = pd.concat([SIX, people_of(here)], ignore_index=True)
+    pay = pay_of(paid(ADA, 2027, 1.0), paid(9, 2027, 7_000.0))
+    rows = covered_rows(pay, people, RULES, invented=True).pay_years
+    result.add(rows, people)
+    career = {row.year: (row.pay, row.note) for row in result.career(9, 2027)}
+    zero = 0, "no_covered_pay_before_arrival"
+    assert career[2004] == (0, "under_15")
+    assert [career[year] for year in range(2005, 2027)] == [zero] * 22
+    assert career[2027] == (7_000, "all_pay_is_covered_wages")
+
+
+def test_an_arrival_without_its_rule():
+    pay = [paid(1, year, 42_000.0) for year in range(2000, 2024)]
+    three = (WAGES, FROM_70, DEATH)
+    assert average(arrived(2000, *pay, rules=three)) == "pay_unknown"
+    # Nobody said whether the pay of 1999 is covered.
+    abroad = paid(1, 1999, 1.0)
+    refused("RULE_MISSING", arrived, 2000, abroad, *pay, rules=three)
+    row = arrived(2000, abroad, *pay, rules=()).career(1, 1999)[-1]
+    assert (row.wages, row.unresolved_pay) == (0, 1)
+
+
+def test_quarters_after_an_arrival():
+    """3,500 dollars of 2007 are three quarters, and there are no others."""
+    result = arrived(2007, paid(1, 2006, 9_000.0), paid(1, 2007, 3_500.0))
+    status = career_insured_status(
+        *("1", 1, Person(date(1962, 6, 2), Sex.FEMALE)),
+        result.career(1, 2007),
+        date(2007, 12, 1),
+        tests=(InsuredTest.FULLY,),
+    )
+    answer = status.outcomes[InsuredTest.FULLY].result.fully
+    assert len(answer.assigned_quarters) == 3
+    assert answer.insured is False
+
+
+TWO_ARRIVALS = people_of(
+    person(1, 1980, 10, arrival_month=month_index(2026, 1), **IMMIGRANT),
+    person(2, 1985, 20, arrival_month=month_index(2026, 12), **IMMIGRANT),
+)
+AROUND_2026 = (
+    *(paid(1, 2025, 30_000.0), paid(1, 2026, 12_000.0)),
+    *(unknown(2, 2025, "abroad"), unknown(2, 2026, "lost")),
+)
+
+
+def test_rows_before_an_arrival():
+    """Known or unknown, pay before the arrival isn't covered."""
+    pay = pay_of(*AROUND_2026)
+    result = covered_rows(pay, TWO_ARRIVALS, RULES, invented=True)
+    rows = result.pay_years
+    for who, dollars, origin in ((1, 30_000, "projected"), (2, None, None)):
+        row = line(rows, who, 2025)
+        assert (row["covered_least"], row["covered_most"]) == (0, 0)
+        assert row["covered_origin"] == "filled"
+        assert row["covered_note"] == "no_covered_pay_before_arrival"
+        # The pay itself stays, and nobody says what the test counts.
+        assert row["labor_origin"] == (origin or "unknown")
+        assert pd.isna(row["labor"]) if who == 2 else row["labor"] == dollars
+        assert pd.isna(row["earnings_test"])
+    assert line(rows, 1)["covered_least"] == 12_000
+    assert pd.isna(line(rows, 2)["covered_least"])
+    assert counted(result, 2025) == {
+        "no_covered_pay_before_arrival": (2, 30.0, 300_000.0)
+    }
+    assert set(counted(result, 2026)) == {
+        *("all_pay_is_covered_wages", "unknown: lost")
+    }
+
+    before = payroll_people(rows, TWO_ARRIVALS, 2025)
+    assert cents_of(before) == {"1": 0, "2": 0}
+    assert all(row.known_zero for row in before.answered)
+    assert (before.refused, before.carry_unknown) == ((), ())
+    after = payroll_people(rows, TWO_ARRIVALS, 2026)
+    assert cents_of(after) == {"1": 1_200_000}
+    assert [row.reason for row in after.refused] == ["lost"]
+
+
+def test_careers_need_the_rules_of_their_table():
+    pay = pay_of(*AROUND_2026)
+    ask = {"invented": True}
+    rows = covered_rows(pay, TWO_ARRIVALS, RULES, **ask).pay_years
+    refused("RULES_DISAGREE", Careers, rows, TWO_ARRIVALS, rules=())
+    rows = covered_rows(pay, TWO_ARRIVALS, (FROM_70,), **ask).pay_years
+    ask |= {"rules": RULES}
+    refused("RULES_DISAGREE", Careers, rows, TWO_ARRIVALS, **ask)
+    ask["invented"] = False
+    refused("RULE_FOR_MADE_UP_PEOPLE", Careers, rows, TWO_ARRIVALS, **ask)
+    # Nobody said which rules hold, and there are arrivals.
+    refused("RULE_MISSING", Careers, empty_rows("pay_years"), TWO_ARRIVALS)
+    Careers(rows, TWO_ARRIVALS, rules=())
+
+
+def test_pay_from_before_an_arrival_is_taken_away_once():
+    """They reach 70 in the year of the arrival, after pay abroad."""
+    here = person(1, 1956, 2, arrival_month=month_index(2026, 5), **IMMIGRANT)
+    pay = pay_of(paid(1, 2025, 8_000.0), unknown(1, 2026))
+    result = covered_rows(pay, people_of(here), RULES, invented=True)
+    assert counted(result, 2025) == {
+        "no_covered_pay_before_arrival": (1, 2.0, 16_000.0)
+    }
+    assert counted(result, 2026) == {"no_pay_from_70": (1, 2.0, 0.0)}
+
+
+def test_an_arrival_that_moved():
+    """The table took pay of 2025 away, and now they came in 2024."""
+    pay = pay_of(*AROUND_2026)
+    rows = covered_rows(pay, TWO_ARRIVALS, RULES, invented=True).pay_years
+    moved = TWO_ARRIVALS.assign(
+        arrival_month=pd.array([month_index(2024, 1)] * 2, dtype="Int64")
+    )
+    refused("ARRIVAL_DISAGREES", payroll_people, rows, moved, 2025)
+    paid_abroad = rows.assign(covered_most=5.0, covered_least=5.0)
+    refused("BAD_PAY", payroll_people, paid_abroad, TWO_ARRIVALS, 2025)
+
+
+# --- Born on 1 January -------------------------------------------------------
+
+
+def new_year(born, drawn, weight=1.0):
+    row = person(1, born, weight, month=1, day=1, birth_date_drawn=drawn)
+    return people_of(row)
+
+
+@pytest.mark.parametrize(
+    ("born", "year", "drawn", "note"),
+    [
+        # Born on 1 January 1957, they reach 70 on 31 December 2026.
+        (1957, 2026, False, "no_pay_from_70"),
+        (1957, 2026, True, OUTSIDE),
+        (1957, 2025, False, OUTSIDE),
+        (1957, 2027, True, "no_pay_from_70"),
+        # Born on 1 January 2011, they reach 15 on 31 December 2025.
+        (2011, 2025, False, OUTSIDE),
+        (2011, 2025, True, "under_15"),
+        (2011, 2024, False, "under_15"),
+    ],
+)
+def test_an_age_is_reached_the_day_before(born, year, drawn, note):
+    people = new_year(born, drawn, 7)
+    ask = {"invented": True}
+    result = covered_rows(pay_of(unknown(1, year)), people, RULES, **ask)
+    assert line(result.pay_years, 1, year)["labor_note"] == note
+    found = counted(result, year).get("age_from_birth_year")
+    if drawn:
+        assert found[:2] == (1, 7.0) and pd.isna(found[2])
+    else:
+        assert found is None
+
+
+def test_pay_in_the_year_of_reaching_15():
+    pay = pay_of(paid(1, 2025, 5.0))
+    ask = {"invented": True}
+    covered_rows(pay, new_year(2011, False), RULES, **ask)
+    refused("BAD_PAY", covered_rows, pay, new_year(2011, True), RULES, **ask)
+
+
+@pytest.mark.parametrize("drawn", [False, True])
+@pytest.mark.parametrize("gap", [1983, 2023])
+def test_the_ages_of_the_rule_on_1_january(drawn, gap):
+    """Born on 1 January 1962: 22 to 61 are 1983 to 2022, and not 1984 on."""
+    pay = [paid(1, year, 40_000.0) for year in range(1977, 2025)]
+    pay = [row for row in pay if row[1] != gap]
+    pay.append(paid(1, 1976, 0.0))
+    rows = average(careers(new_year(1962, drawn), *pay))
+    if (gap == 1983) is drawn:
+        assert rows == "pay_unknown"
+    else:
+        assert {row.pay for row in rows if row.year == gap} == {40_000}
+
+
+def test_a_life_starts_in_the_year_of_birth():
+    result = careers(new_year(1962, False), paid(1, 2023, 1.0))
+    rows = result.career(1, 2023)
+    assert rows[0].year == 1962
+    assert [r.year for r in rows if r.note == "under_15"][-1] == 1975
+    pay = pay_of(paid(1, 1961, 0.0))
+    ask = {"invented": True}
+    people = new_year(1962, False)
+    refused("PAY_OUTSIDE_LIFE", covered_rows, pay, people, RULES, **ask)
+
+
+def test_nobody_said_whether_a_birth_date_was_drawn():
+    silent = SIX.drop(columns="birth_date_drawn")
+    text = refused(
+        *("WRONG_COLUMNS", covered_rows, pay_of(*SIX_PAY), silent, RULES),
+        invented=True,
+    )
+    assert "birth_date_drawn" in text
+
+
+@pytest.mark.parametrize(
+    ("drawn", "reason"), [(False, "pay_unknown"), (True, None)]
+)
+def test_a_fit_needs_the_year_of_reaching_15(drawn, reason):
+    """The past starts in 1977, and by the law's count 1976 is missing."""
+    people = new_year(1962, drawn)
+    career = level((35, 30_000))
+    row, _ = fit(career, 21_800, people=people, year=2023)
+    assert row.reason == reason
+    # The record's year of 62 is the law's, also for a drawn day.
+    refused("BAD_RECORD", fit, career, 21_800, people=people, year=2024)
+    assert drawn is (row.factor == 2.0)
+
+
+def test_ages_in_narrow_numbers():
+    """np.int8 holds an age, and no year."""
+    ages = map(np.int8, (22, 61))
+    rule = CoverageRule(*ages, Fraction(4, 5), UnknownYears.OWN_MEAN, SOURCE)
+    ask = {"rule": rule, "wage_index": FLAT, "claim_year": 2024}
+    result = career_of(32)
+    assert result.history_for_average(1, 2023, **ask) == average(result)
 
 
 def test_what_the_average_refuses():
@@ -719,8 +1141,9 @@ def test_what_the_average_refuses():
     refused("NOT_THE_OWN_MEAN", ask, 1, 2023, rule=zeros, **more)
     refused("COVERAGE_RULE_MISSING", ask, 1, 2023, rule=None, **more)
     refused("PAY_BEFORE_CLAIM_LEFT_OUT", ask, 1, 2022, rule=RULE, **more)
-    more["wage_index"] = {}
-    refused("WAGE_INDEX_MISSING", ask, 1, 2023, rule=RULE, **more)
+    for index in ({}, None):
+        more["wage_index"] = index
+        refused("WAGE_INDEX_MISSING", ask, 1, 2023, rule=RULE, **more)
     # No known year at the rule's ages: no mean, and no stop.
     any_share = CoverageRule(22, 61, Fraction(0), UnknownYears.OWN_MEAN, "x")
     more["wage_index"] = FLAT
@@ -812,6 +1235,8 @@ def level(*spells):
         (level((35, 30_000)), 21_800, 5_000, 2.0, 0),
         (level((35, 30_000)), 13_801, 2_500, 1.0, 1),
         (level((20, 60_000), (15, 12_000)), 21_800, 5_000, 2.33334, 0),
+        # 12,000.30 x 2.33328 is 28,000.059984, so a cent is rounded up.
+        (level((20, 60_000), (15, 12_000.3)), 21_800, 5_000, 2.33328, 0),
     ],
 )
 def test_a_career_fitted_to_the_file(career, dimes, mean, factor, below):
@@ -848,6 +1273,31 @@ def test_a_career_that_stays(career, reason):
     assert row.average is pd.NA and row.below_dimes is pd.NA
     assert set(pay["labor_note"]) == {"made up"}
     assert pay["labor"].sum() == sum(career.values())
+
+
+@pytest.mark.parametrize(
+    ("dimes", "factor", "reason"),
+    [(8, None, "average_is_zero"), (9, 0.0004, None)],
+)
+def test_no_career_is_scaled_to_nothing(dimes, factor, reason):
+    """A dollar of average is worth 90 cents, and less gives no average."""
+    career = level((35, 30_000))
+    row, pay = fit(career, dimes)
+    assert row.reason == reason
+    if reason:
+        assert pay["labor"].sum() == 35 * 30_000
+    else:
+        assert (row.average, row.factor) == (1, factor)
+        assert pay["labor"].sum() == 35 * 12
+
+
+def test_a_step_that_passes_over_the_average():
+    """A step moves 2,400,000 by 24 dollars a year, so 2 a month."""
+    career = level((35, 2_400_000))
+    row, _ = fit(career, 9_000)
+    assert (row.average, row.factor) == (1_000, 0.005)
+    # 1,050.00 needs an average of 1,469, and no step gives an odd one.
+    refused("AVERAGE_DISAGREES", fit, career, 10_500)
 
 
 @pytest.mark.parametrize("gap", ["absent", "unknown"])
@@ -945,6 +1395,13 @@ def test_a_record_of_the_file_that_starts_later(pay_of_2024):
     refused("BAD_RECORD", fit, level((35, 30_000)), 21_800, **later)
 
 
+def test_a_benefit_before_62():
+    """Born in 1965, they reach 62 in 2027, and the law here ends in 2024."""
+    people = people_of(person(1, 1965))
+    career = level((35, 30_000))
+    refused("BAD_RECORD", fit, career, 21_800, people=people, year=2027)
+
+
 def test_somebody_else_in_the_records():
     pay = pay_of(*whole_past(1, 1962, {}))
     records = table("records", [record(2, 2024, 21_800)])
@@ -971,7 +1428,8 @@ def test_a_law_with_an_amount_that_is_none(series, value):
 
 def test_the_end_of_the_fit_is_asked_again(monkeypatch):
     monkeypatch.setattr(covered_pay, "earnings_aime", lambda *_: 4_999)
-    refused("AVERAGE_DISAGREES", fit, level((35, 30_000)), 21_800)
+    text = refused("AVERAGE_DISAGREES", fit, level((35, 30_000)), 21_800)
+    assert "4999" not in text and "5000" not in text
 
 
 # --- Properties -------------------------------------------------------------
@@ -1037,6 +1495,50 @@ def test_shuffled_rows_change_nothing():
     first, second = Careers(one.pay_years, people), Careers(mixed, people)
     for number in range(100):
         assert first.career(number, 2026) == second.career(number, 2026)
+
+
+def test_drawn_arrivals():
+    """Each row counts under one word or is a known 0, and none gets lost."""
+    people, pay = drawn_people(400, 11)
+    draw = random.Random(12)
+    came = {}
+    for row in people.itertuples():
+        first = max(2018, row.birth_year + 1)
+        last = 2026 if pd.isna(row.death_month) else row.death_month // 12
+        if draw.random() < 0.5 and first < last:
+            came[row.person_id] = draw.randrange(first, last)
+    months = [came.get(number) for number in people["person_id"]]
+    people = people.assign(
+        arrival_month=pd.array(
+            [year and month_index(year, 12) for year in months], dtype="Int64"
+        ),
+        entry_kind=[
+            "immigrant_cohort" if year else "incumbent" for year in months
+        ],
+    )
+    result = covered_rows(pay, people, RULES, invented=True)
+    rows = result.pay_years
+    given = pay.set_index(["person_id", "year"])["labor"]
+    seen = 0
+    for row in rows.itertuples():
+        if row.year < came.get(row.person_id, 0):
+            assert row.covered_least == row.covered_most == 0
+            seen += 1
+        elif given.get((row.person_id, row.year), 0) > 0:
+            assert row.covered_least == round(row.covered_least, 2) > 0
+    assert seen > 300
+    zero = (rows["labor"] == 0) & rows["labor_note"].isna()
+    words = result.counts[result.counts["word"] != "age_from_birth_year"]
+    assert (
+        words.groupby("year")["people"].sum()
+        + zero.groupby(rows["year"]).sum()
+        == rows.groupby("year").size()
+    ).all()
+    for year in range(2020, 2027):
+        answer = payroll_people(rows, people, year)
+        assert len(answer.answered) + len(answer.refused) == sum(
+            rows["year"] == year
+        )
 
 
 def test_contributions_add_up_from_the_pay_alone():
