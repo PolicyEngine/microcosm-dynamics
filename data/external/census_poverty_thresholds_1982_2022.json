@@ -1,0 +1,4005 @@
+{
+  "schema_version": "populace_dynamics.census_poverty_thresholds.v1",
+  "description": "U.S. Census Bureau poverty thresholds for income years 1982-2022 (the captured_years only), as printed in the Census historical threshold workbooks, for Track M (DynaSim exercise 4, the minimum benefit; Python rules, not Axiom), which reads the weighted average for one person aged 65 and over (one_65_plus). Same content and schema as the Track U capture: weighted averages by family size (with the under-65 and 65-and-over rows for one and two persons), the size-1 and size-2 weighted averages over both ages, and the size-by-related-children matrix, in dollars",
+  "years": [
+    1982,
+    2022
+  ],
+  "captured_years": [
+    1982,
+    1986,
+    1988,
+    1989,
+    1990,
+    1991,
+    1992,
+    1994,
+    1995,
+    1996,
+    1997,
+    1998,
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007,
+    2008,
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022
+  ],
+  "years_not_captured": [
+    1983,
+    1984,
+    1985,
+    1987,
+    1993
+  ],
+  "decision_records": {
+    "d194": "thresh03-thresh12 staged 2026-09-24 (exercise 2)",
+    "d279": "thresh13-thresh22 downloaded 2026-09-25 for Track M; capture, hash and pin like the 2003-2012 capture",
+    "d279_earlier_years": "thresh82, thresh86, thresh88, thresh89, thresh91, thresh92 and thresh94-thresh02 staged 2026-09-25 under d279 (any earlier year the build proves it needs: M4's structural count of the threshold years the in-window records need); thresh95 from the Internet Archive's copy of its Census URL",
+    "d279_1990": "thresh90 fetched 2026-09-26 under d279 (any earlier year the build proves it needs: d430's sensitivity's structural count of the threshold years its window needs)"
+  },
+  "sources": {
+    "1982": {
+      "file": "thresh82.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh82.xlsx",
+      "sha256": "88a5fb3aaba6008e430bce327b862fca03ba85340c32c1375b902dfb60093b78",
+      "bytes": 13934,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 1982 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 1983.",
+      "note_survey": "march_cps",
+      "note_survey_year": 1983,
+      "revision_line": "Revised on 4/19/2022 due to rounding issues."
+    },
+    "1986": {
+      "file": "thresh86.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh86.xlsx",
+      "sha256": "49c00638209721b4cf25e4039728255b97874efd54f36ff085860113b2d077b2",
+      "bytes": 12232,
+      "sheet": "thresh86",
+      "title": "Poverty Thresholds for 1986 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 1987.",
+      "note_survey": "march_cps",
+      "note_survey_year": 1987
+    },
+    "1988": {
+      "file": "thresh88.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh88.xlsx",
+      "sha256": "f22fc66ea80677c34bf36d00f9c26aff3038a0f115f90673a1ebd42c7f19fd11",
+      "bytes": 12194,
+      "sheet": "thresh88",
+      "title": "Poverty Thresholds for 1988 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 1989.",
+      "note_survey": "march_cps",
+      "note_survey_year": 1989
+    },
+    "1989": {
+      "file": "thresh89.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh89.xlsx",
+      "sha256": "bed78af3dd2425349f33391163cc76a1218080403eeaa6e7c0de15d359847d73",
+      "bytes": 12222,
+      "sheet": "thresh89",
+      "title": "Poverty Thresholds for 1989 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 1990.",
+      "note_survey": "march_cps",
+      "note_survey_year": 1990
+    },
+    "1990": {
+      "file": "thresh90.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh90.xlsx",
+      "sha256": "6a955422a86d5bea399fd9c23567779cbb279ce00b2d1c678018e802a67bfdf4",
+      "bytes": 12171,
+      "sheet": "thresh90",
+      "title": "Poverty Thresholds for 1990 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 1991.",
+      "note_survey": "march_cps",
+      "note_survey_year": 1991
+    },
+    "1991": {
+      "file": "thresh91.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh91.xlsx",
+      "sha256": "a06989525bc712f609fa40cde808ec1cfb5bf8ce1d8194eeb362f2ec7847249c",
+      "bytes": 12937,
+      "sheet": "thresh91",
+      "title": "Poverty Thresholds for 1991 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 1992.",
+      "note_survey": "march_cps",
+      "note_survey_year": 1992
+    },
+    "1992": {
+      "file": "thresh92.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh92.xlsx",
+      "sha256": "ac5262b83d0f63cff97caa5ad8fb80096f8b16db501f79dd88cca19e9b4fd3d5",
+      "bytes": 12148,
+      "sheet": "thresh92",
+      "title": "Poverty Thresholds for 1992 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 1993.",
+      "note_survey": "march_cps",
+      "note_survey_year": 1993
+    },
+    "1994": {
+      "file": "thresh94.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh94.xlsx",
+      "sha256": "593b5a45109ed58ea35648e0f9c6ba749050741e4e935ab69cce9bbc15d38006",
+      "bytes": 12155,
+      "sheet": "thresh94",
+      "title": "Poverty Thresholds for 1994 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 1995.",
+      "note_survey": "march_cps",
+      "note_survey_year": 1995
+    },
+    "1995": {
+      "file": "thresh95.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh95.xlsx",
+      "sha256": "32bb678f3e0847b71c96c7c3c2b2ca8151a5c82307466df2807e9438ab2138f8",
+      "bytes": 12868,
+      "sheet": "thresh95",
+      "title": "Poverty Thresholds for 1995 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 1996.",
+      "note_survey": "march_cps",
+      "note_survey_year": 1996,
+      "retrieval": {
+        "retrieved_from": "internet_archive",
+        "reason": "the Census server answered this URL, and only this one, with its WAF page 'Request Rejected' (HTTP 200, 247 bytes of HTML) on 2026-09-25",
+        "archive_captures": [
+          {
+            "url": "http://web.archive.org/web/20230226205734id_/https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh95.xlsx",
+            "served": "gzip-encoded; decompressed",
+            "cdx_sha1_base32": "ARBZSSCAOHTKTGHH6INRSDDWBDJVFVAB",
+            "cdx_sha1_of": "the gzip body as served"
+          },
+          {
+            "url": "http://web.archive.org/web/20260820215832id_/https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh95.xlsx",
+            "served": "the file itself",
+            "cdx_sha1_base32": "ZCDVY76QW2OH6NA6RLKWJPMJCNTMZIAQ",
+            "cdx_sha1_of": "the file"
+          }
+        ],
+        "captures_identical": true,
+        "to_do": "retry the Census URL when its WAF allows it and confirm the SHA-256"
+      }
+    },
+    "1996": {
+      "file": "thresh96.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh96.xlsx",
+      "sha256": "28a0cb77b312f861dd55b51d68cf83452d8a17c93f7b111e1b6da9930e27db78",
+      "bytes": 12142,
+      "sheet": "thresh96",
+      "title": "Poverty Thresholds for 1996 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 1997.",
+      "note_survey": "march_cps",
+      "note_survey_year": 1997
+    },
+    "1997": {
+      "file": "thresh97.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh97.xlsx",
+      "sha256": "aa463ec2d30e7d89a8626cd0ea73caeb15e2351b566e20163625dff0d8389754",
+      "bytes": 12233,
+      "sheet": "thresh97",
+      "title": "Poverty Thresholds for 1997 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 1998.",
+      "note_survey": "march_cps",
+      "note_survey_year": 1998
+    },
+    "1998": {
+      "file": "thresh98.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh98.xlsx",
+      "sha256": "c8ab5b79a49a756952a31c684a961f5da7de8dce46ce60c50128c618618964bb",
+      "bytes": 12151,
+      "sheet": "thresh98",
+      "title": "Poverty Thresholds for 1998 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 1999.",
+      "note_survey": "march_cps",
+      "note_survey_year": 1999
+    },
+    "1999": {
+      "file": "thresh99.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh99.xlsx",
+      "sha256": "a513a440417c603a7db00dbec785cb5c23851bb156bc0bfc4fc28e460a2f3a63",
+      "bytes": 12231,
+      "sheet": "thresh99",
+      "title": "Poverty Thresholds for 1999 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2000.",
+      "note_survey": "march_cps",
+      "note_survey_year": 2000
+    },
+    "2000": {
+      "file": "thresh00.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh00.xlsx",
+      "sha256": "46a08f5146c5cfdb6cc6c6fb9e2a50deb78e68acbfa5917fbd5bfaa2d211f3bb",
+      "bytes": 13080,
+      "sheet": "thresh00",
+      "title": "Poverty Thresholds for 2000 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2001.",
+      "note_survey": "march_cps",
+      "note_survey_year": 2001,
+      "revision_line": "Revised on 2/1/2023 due to a formatting error."
+    },
+    "2001": {
+      "file": "thresh01.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh01.xlsx",
+      "sha256": "ac7deb00d0feee4fe0ca8124ecb19ef85d87bf11fdc39ac608d078b5bfe468d2",
+      "bytes": 12122,
+      "sheet": "thresh01",
+      "title": "Poverty Thresholds for 2001 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2002.",
+      "note_survey": "cps_ads",
+      "note_survey_year": 2002
+    },
+    "2002": {
+      "file": "thresh02.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh02.xlsx",
+      "sha256": "40609e1d94d2e1972cfbab6904ebee9e03d94686eaf9af54dafe782d4d7f648d",
+      "bytes": 12221,
+      "sheet": "thresh02",
+      "title": "Poverty Thresholds for 2002 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2003.",
+      "cps_asec_year": 2003
+    },
+    "2003": {
+      "file": "thresh03.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh03.xlsx",
+      "sha256": "f91f2a70062c52b21391e74dc0486bf9adc898c8c923212ecaa7db7a0db24895",
+      "bytes": 12179,
+      "sheet": "thresh03",
+      "title": "Poverty Thresholds for 2003 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2004.",
+      "cps_asec_year": 2004
+    },
+    "2004": {
+      "file": "thresh04.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh04.xlsx",
+      "sha256": "9cae1bcff6c3ff80faedaa11c28068d9a640f10f5a7679e3cfb0430779bbb5b8",
+      "bytes": 12163,
+      "sheet": "thresh04",
+      "title": "Poverty Thresholds for 2004 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2005.",
+      "cps_asec_year": 2005
+    },
+    "2005": {
+      "file": "thresh05.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh05.xlsx",
+      "sha256": "9c626a9757232d500167349c9c47dc254a5f1ac34c6ba3468acd1a624df52888",
+      "bytes": 12183,
+      "sheet": "thresh05",
+      "title": "Poverty Thresholds for 2005 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2006.",
+      "cps_asec_year": 2006
+    },
+    "2006": {
+      "file": "thresh06.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh06.xlsx",
+      "sha256": "7ace9e1c3990348b252698da9026aea082c7a52bcc073c0315721b01b9c09a45",
+      "bytes": 12153,
+      "sheet": "thresh06",
+      "title": "Poverty Thresholds for 2006 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2007.",
+      "cps_asec_year": 2007
+    },
+    "2007": {
+      "file": "thresh07.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh07.xlsx",
+      "sha256": "1209903a9c1071f9a76ee5a50dc9eb83faa93024134a72e73a3cdc6b558a4327",
+      "bytes": 11031,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2007 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2008.",
+      "cps_asec_year": 2008
+    },
+    "2008": {
+      "file": "thresh08.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh08.xlsx",
+      "sha256": "7e7222d431411aa82734d9580cc8f6bce246d1cd330e688a8306748bc46f09ae",
+      "bytes": 12295,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2008 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2009.",
+      "cps_asec_year": 2009
+    },
+    "2009": {
+      "file": "thresh09.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh09.xlsx",
+      "sha256": "7f997506d189bb1899bab1255ae5e991a384ffaf8d72d63ca4497d1912e1175e",
+      "bytes": 13612,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2009 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2010.",
+      "cps_asec_year": 2010
+    },
+    "2010": {
+      "file": "thresh10.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh10.xlsx",
+      "sha256": "75360b3d852669c76f77df20d2292d1abe1d90e1b58a9d3e0611bb37570a45b9",
+      "bytes": 13592,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2010 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2011.",
+      "cps_asec_year": 2011
+    },
+    "2011": {
+      "file": "thresh11.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh11.xlsx",
+      "sha256": "ec2758efc4b6797b171fbe4cda135e5f08396734bdc2d606f0b990219f42bab6",
+      "bytes": 13644,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2011 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2012.",
+      "cps_asec_year": 2012
+    },
+    "2012": {
+      "file": "thresh12.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh12.xlsx",
+      "sha256": "26da2dc48de0a0799905c15aa6634d5b942dd57b801bdaf9564eacf4cc365f36",
+      "bytes": 13692,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2012 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2013.",
+      "cps_asec_year": 2013
+    },
+    "2013": {
+      "file": "thresh13.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh13.xlsx",
+      "sha256": "4114b7a98043842fc6ec9cc688d6918ce1461f84ed5fc96ffe0c8a3076083f2b",
+      "bytes": 11833,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2013 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2014.",
+      "cps_asec_year": 2014
+    },
+    "2014": {
+      "file": "thresh14.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh14.xlsx",
+      "sha256": "c9fad68272d238036bf01e24ea33c1de97f71c6d56b310276f173b5b21153ce8",
+      "bytes": 21121,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2014 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2015.",
+      "cps_asec_year": 2015
+    },
+    "2015": {
+      "file": "thresh15.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh15.xlsx",
+      "sha256": "9658e7c7fa63fe25a396f1abfcc9c90db385edbeb19ffdabf5e6d14eaf650e41",
+      "bytes": 22863,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2015 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2016.",
+      "cps_asec_year": 2016
+    },
+    "2016": {
+      "file": "thresh16.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh16.xlsx",
+      "sha256": "5d16803e3904430564b7df980b7968563634a9e0619b96bcbc079b1dcb854e45",
+      "bytes": 14284,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2016 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2017.",
+      "cps_asec_year": 2017
+    },
+    "2017": {
+      "file": "thresh17.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh17.xlsx",
+      "sha256": "edf7af0544b48cd8de86cfd12d018c5dcc596677cc9f532c070eb18262db3e65",
+      "bytes": 14293,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2017 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2018.",
+      "cps_asec_year": 2018
+    },
+    "2018": {
+      "file": "thresh18.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh18.xlsx",
+      "sha256": "f1abec2ee137a39e04466ec5cf189412228d2c1e5a2d56fd5195bb90ca6ffa55",
+      "bytes": 13626,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2018 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2019.",
+      "cps_asec_year": 2019
+    },
+    "2019": {
+      "file": "thresh19.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh19.xlsx",
+      "sha256": "e9252e05ef17d0787243eeadec1228524170211f57ac3b58efe32ee909e8ff57",
+      "bytes": 14999,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2019 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2020.",
+      "cps_asec_year": 2020
+    },
+    "2020": {
+      "file": "thresh20.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh20.xlsx",
+      "sha256": "5739e473550312b7663479711f41d254b477a7d020d92847cb6164dc506767f8",
+      "bytes": 13751,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2020 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2021.",
+      "cps_asec_year": 2021
+    },
+    "2021": {
+      "file": "thresh21.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh21.xlsx",
+      "sha256": "9399f4564ed22776f286fbceb72bab288f0cf0c1a70181f3805b3321332734e5",
+      "bytes": 13581,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2021 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2022.",
+      "cps_asec_year": 2022
+    },
+    "2022": {
+      "file": "thresh22.xlsx",
+      "url": "https://www2.census.gov/programs-surveys/cps/tables/time-series/historical-poverty-thresholds/thresh22.xlsx",
+      "sha256": "5874eb8ecc525f5d26daab34b81165416c669daf62771e65ef52847bd3cbf89f",
+      "bytes": 13573,
+      "sheet": "Sheet1",
+      "title": "Poverty Thresholds for 2022 by Size of Family and Number of Related Children Under 18 Years",
+      "source_line": "Source: U.S. Census Bureau, 2023.",
+      "cps_asec_year": 2023
+    }
+  },
+  "generated_by": "scripts/capture_track_u_parameters.py --track-m-census-dir",
+  "checks": {
+    "workbook_sha256": "pinned (CENSUS_WORKBOOK_SHA256)",
+    "layout": "title names the year, source and note name the next year's survey (the March CPS 1982-2000, the CPS ADS 2001, the CPS ASEC from 2002), header and thirteen row labels as printed (2001's size rows say persons), whole-dollar cells in the expected columns, nothing else in the table's sheet but 1982's and 2000's revision lines below the note; 2019 alone may carry the empty worksheets Sheet2 and Sheet3",
+    "within_year": "65-and-over below under-65 (sizes 1, 2); size-1 and size-2 all-ages averages between their age rows; weighted averages rise with size from two; each weighted average within its row's matrix cells, or, in 2022, whose workbook prints weighted averages rounded to $10, a multiple of $10 within $5 of them",
+    "cross_year": "every matrix cell moves by one ratio from the previous captured year within $2",
+    "matrix_ratio_by_year_pair": {
+      "1982-1986": 1.13593,
+      "1986-1988": 1.079595,
+      "1988-1989": 1.048183,
+      "1989-1990": 1.054025,
+      "1990-1991": 1.042082,
+      "1991-1992": 1.030105,
+      "1992-1994": 1.056305,
+      "1994-1995": 1.028345,
+      "1995-1996": 1.029529,
+      "1996-1997": 1.022942,
+      "1997-1998": 1.015585,
+      "1998-1999": 1.022077,
+      "1999-2000": 1.033613,
+      "2000-2001": 1.028455,
+      "2001-2002": 1.015808,
+      "2002-2003": 1.022794,
+      "2003-2004": 1.026626,
+      "2004-2005": 1.03388,
+      "2005-2006": 1.03226,
+      "2006-2007": 1.028478,
+      "2007-2008": 1.0384,
+      "2008-2009": 0.996441,
+      "2009-2010": 1.016405,
+      "2010-2011": 1.031562,
+      "2011-2012": 1.020695,
+      "2012-2013": 1.01465,
+      "2013-2014": 1.016222,
+      "2014-2015": 1.001189,
+      "2015-2016": 1.012613,
+      "2016-2017": 1.0213,
+      "2017-2018": 1.024425,
+      "2018-2019": 1.018121,
+      "2019-2020": 1.012336,
+      "2020-2021": 1.046979,
+      "2021-2022": 1.080027
+    },
+    "layout_by_year": {
+      "1982": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "march_cps",
+        "size_row_noun": "people",
+        "revision_line": "Revised on 4/19/2022 due to rounding issues."
+      },
+      "1986": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "march_cps",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "1988": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "march_cps",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "1989": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "march_cps",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "1990": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "march_cps",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "1991": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "march_cps",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "1992": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "march_cps",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "1994": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "march_cps",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "1995": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "march_cps",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "1996": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "march_cps",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "1997": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "march_cps",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "1998": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "march_cps",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "1999": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "march_cps",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2000": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "march_cps",
+        "size_row_noun": "people",
+        "revision_line": "Revised on 2/1/2023 due to a formatting error."
+      },
+      "2001": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_ads",
+        "size_row_noun": "persons",
+        "revision_line": null
+      },
+      "2002": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2003": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2004": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2005": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2006": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2007": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2008": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2009": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2010": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2011": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2012": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2013": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2014": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2015": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2016": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2017": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2018": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2019": {
+        "worksheets": 3,
+        "empty_extra_worksheets": [
+          "Sheet2",
+          "Sheet3"
+        ],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2020": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2021": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 1,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      },
+      "2022": {
+        "worksheets": 1,
+        "empty_extra_worksheets": [],
+        "weighted_average_unit_dollars": 10,
+        "note_survey": "cps_asec",
+        "size_row_noun": "people",
+        "revision_line": null
+      }
+    }
+  },
+  "weighted_average": {
+    "1982": {
+      "one_under_65": 5019,
+      "one_65_plus": 4626,
+      "two_under_65": 6487,
+      "two_65_plus": 5836,
+      "three": 7693,
+      "four": 9862,
+      "five": 11684,
+      "six": 13207,
+      "seven": 15036,
+      "eight": 16719,
+      "nine_plus": 19698
+    },
+    "1986": {
+      "one_under_65": 5701,
+      "one_65_plus": 5255,
+      "two_under_65": 7372,
+      "two_65_plus": 6630,
+      "three": 8737,
+      "four": 11203,
+      "five": 13259,
+      "six": 14986,
+      "seven": 17049,
+      "eight": 18791,
+      "nine_plus": 22497
+    },
+    "1988": {
+      "one_under_65": 6155,
+      "one_65_plus": 5674,
+      "two_under_65": 7958,
+      "two_65_plus": 7157,
+      "three": 9435,
+      "four": 12092,
+      "five": 14304,
+      "six": 16146,
+      "seven": 18232,
+      "eight": 20253,
+      "nine_plus": 24129
+    },
+    "1989": {
+      "one_under_65": 6451,
+      "one_65_plus": 5947,
+      "two_under_65": 8344,
+      "two_65_plus": 7501,
+      "three": 9886,
+      "four": 12674,
+      "five": 14990,
+      "six": 16921,
+      "seven": 19160,
+      "eight": 21323,
+      "nine_plus": 25496
+    },
+    "1990": {
+      "one_under_65": 6800,
+      "one_65_plus": 6268,
+      "two_under_65": 8794,
+      "two_65_plus": 7905,
+      "three": 10419,
+      "four": 13359,
+      "five": 15792,
+      "six": 17839,
+      "seven": 20241,
+      "eight": 22582,
+      "nine_plus": 26848
+    },
+    "1991": {
+      "one_under_65": 7086,
+      "one_65_plus": 6532,
+      "two_under_65": 9165,
+      "two_65_plus": 8241,
+      "three": 10860,
+      "four": 13924,
+      "five": 16456,
+      "six": 18587,
+      "seven": 21058,
+      "eight": 23605,
+      "nine_plus": 27942
+    },
+    "1992": {
+      "one_under_65": 7299,
+      "one_65_plus": 6729,
+      "two_under_65": 9444,
+      "two_65_plus": 8487,
+      "three": 11187,
+      "four": 14335,
+      "five": 16950,
+      "six": 19135,
+      "seven": 21589,
+      "eight": 24056,
+      "nine_plus": 28749
+    },
+    "1994": {
+      "one_under_65": 7710,
+      "one_65_plus": 7108,
+      "two_under_65": 9976,
+      "two_65_plus": 8967,
+      "three": 11821,
+      "four": 15141,
+      "five": 17900,
+      "six": 20235,
+      "seven": 22923,
+      "eight": 25427,
+      "nine_plus": 30300
+    },
+    "1995": {
+      "one_under_65": 7929,
+      "one_65_plus": 7309,
+      "two_under_65": 10259,
+      "two_65_plus": 9219,
+      "three": 12158,
+      "four": 15569,
+      "five": 18408,
+      "six": 20804,
+      "seven": 23552,
+      "eight": 26237,
+      "nine_plus": 31280
+    },
+    "1996": {
+      "one_under_65": 8163,
+      "one_65_plus": 7525,
+      "two_under_65": 10564,
+      "two_65_plus": 9491,
+      "three": 12516,
+      "four": 16036,
+      "five": 18952,
+      "six": 21389,
+      "seven": 24268,
+      "eight": 27091,
+      "nine_plus": 31971
+    },
+    "1997": {
+      "one_under_65": 8350,
+      "one_65_plus": 7698,
+      "two_under_65": 10805,
+      "two_65_plus": 9712,
+      "three": 12802,
+      "four": 16400,
+      "five": 19380,
+      "six": 21886,
+      "seven": 24802,
+      "eight": 27593,
+      "nine_plus": 32566
+    },
+    "1998": {
+      "one_under_65": 8480,
+      "one_65_plus": 7818,
+      "two_under_65": 10972,
+      "two_65_plus": 9862,
+      "three": 13003,
+      "four": 16660,
+      "five": 19680,
+      "six": 22228,
+      "seven": 25257,
+      "eight": 28166,
+      "nine_plus": 33339
+    },
+    "1999": {
+      "one_under_65": 8667,
+      "one_65_plus": 7990,
+      "two_under_65": 11214,
+      "two_65_plus": 10075,
+      "three": 13290,
+      "four": 17029,
+      "five": 20127,
+      "six": 22727,
+      "seven": 25912,
+      "eight": 28967,
+      "nine_plus": 34417
+    },
+    "2000": {
+      "one_under_65": 8959,
+      "one_65_plus": 8259,
+      "two_under_65": 11590,
+      "two_65_plus": 10419,
+      "three": 13738,
+      "four": 17603,
+      "five": 20819,
+      "six": 23528,
+      "seven": 26753,
+      "eight": 29701,
+      "nine_plus": 35060
+    },
+    "2001": {
+      "one_under_65": 9214,
+      "one_65_plus": 8494,
+      "two_under_65": 11920,
+      "two_65_plus": 10715,
+      "three": 14128,
+      "four": 18104,
+      "five": 21405,
+      "six": 24195,
+      "seven": 27517,
+      "eight": 30627,
+      "nine_plus": 36286
+    },
+    "2002": {
+      "one_under_65": 9359,
+      "one_65_plus": 8628,
+      "two_under_65": 12110,
+      "two_65_plus": 10885,
+      "three": 14348,
+      "four": 18392,
+      "five": 21744,
+      "six": 24576,
+      "seven": 28001,
+      "eight": 30907,
+      "nine_plus": 37062
+    },
+    "2003": {
+      "one_under_65": 9573,
+      "one_65_plus": 8825,
+      "two_under_65": 12384,
+      "two_65_plus": 11133,
+      "three": 14680,
+      "four": 18810,
+      "five": 22245,
+      "six": 25122,
+      "seven": 28544,
+      "eight": 31589,
+      "nine_plus": 37656
+    },
+    "2004": {
+      "one_under_65": 9827,
+      "one_65_plus": 9060,
+      "two_under_65": 12714,
+      "two_65_plus": 11430,
+      "three": 15066,
+      "four": 19307,
+      "five": 22830,
+      "six": 25787,
+      "seven": 29233,
+      "eight": 32641,
+      "nine_plus": 39062
+    },
+    "2005": {
+      "one_under_65": 10160,
+      "one_65_plus": 9367,
+      "two_under_65": 13145,
+      "two_65_plus": 11815,
+      "three": 15577,
+      "four": 19971,
+      "five": 23613,
+      "six": 26683,
+      "seven": 30249,
+      "eight": 33610,
+      "nine_plus": 40288
+    },
+    "2006": {
+      "one_under_65": 10488,
+      "one_65_plus": 9669,
+      "two_under_65": 13569,
+      "two_65_plus": 12201,
+      "three": 16079,
+      "four": 20614,
+      "five": 24382,
+      "six": 27560,
+      "seven": 31205,
+      "eight": 34774,
+      "nine_plus": 41499
+    },
+    "2007": {
+      "one_under_65": 10787,
+      "one_65_plus": 9944,
+      "two_under_65": 13954,
+      "two_65_plus": 12550,
+      "three": 16530,
+      "four": 21203,
+      "five": 25080,
+      "six": 28323,
+      "seven": 32233,
+      "eight": 35816,
+      "nine_plus": 42739
+    },
+    "2008": {
+      "one_under_65": 11201,
+      "one_65_plus": 10326,
+      "two_under_65": 14489,
+      "two_65_plus": 13030,
+      "three": 17163,
+      "four": 22025,
+      "five": 26049,
+      "six": 29456,
+      "seven": 33529,
+      "eight": 37220,
+      "nine_plus": 44346
+    },
+    "2009": {
+      "one_under_65": 11161,
+      "one_65_plus": 10289,
+      "two_under_65": 14439,
+      "two_65_plus": 12982,
+      "three": 17098,
+      "four": 21954,
+      "five": 25991,
+      "six": 29405,
+      "seven": 33372,
+      "eight": 37252,
+      "nine_plus": 44366
+    },
+    "2010": {
+      "one_under_65": 11344,
+      "one_65_plus": 10458,
+      "two_under_65": 14676,
+      "two_65_plus": 13194,
+      "three": 17374,
+      "four": 22314,
+      "five": 26439,
+      "six": 29897,
+      "seven": 34009,
+      "eight": 37934,
+      "nine_plus": 45220
+    },
+    "2011": {
+      "one_under_65": 11702,
+      "one_65_plus": 10788,
+      "two_under_65": 15139,
+      "two_65_plus": 13609,
+      "three": 17916,
+      "four": 23021,
+      "five": 27251,
+      "six": 30847,
+      "seven": 35085,
+      "eight": 39064,
+      "nine_plus": 46572
+    },
+    "2012": {
+      "one_under_65": 11945,
+      "one_65_plus": 11011,
+      "two_under_65": 15450,
+      "two_65_plus": 13892,
+      "three": 18284,
+      "four": 23492,
+      "five": 27827,
+      "six": 31471,
+      "seven": 35743,
+      "eight": 39688,
+      "nine_plus": 47297
+    },
+    "2013": {
+      "one_under_65": 12119,
+      "one_65_plus": 11173,
+      "two_under_65": 15679,
+      "two_65_plus": 14095,
+      "three": 18552,
+      "four": 23834,
+      "five": 28265,
+      "six": 31925,
+      "seven": 36384,
+      "eight": 40484,
+      "nine_plus": 48065
+    },
+    "2014": {
+      "one_under_65": 12316,
+      "one_65_plus": 11354,
+      "two_under_65": 15934,
+      "two_65_plus": 14326,
+      "three": 18850,
+      "four": 24230,
+      "five": 28695,
+      "six": 32473,
+      "seven": 36927,
+      "eight": 40968,
+      "nine_plus": 49021
+    },
+    "2015": {
+      "one_under_65": 12331,
+      "one_65_plus": 11367,
+      "two_under_65": 15952,
+      "two_65_plus": 14342,
+      "three": 18871,
+      "four": 24257,
+      "five": 28741,
+      "six": 32542,
+      "seven": 36998,
+      "eight": 41029,
+      "nine_plus": 49177
+    },
+    "2016": {
+      "one_under_65": 12486,
+      "one_65_plus": 11511,
+      "two_under_65": 16151,
+      "two_65_plus": 14522,
+      "three": 19105,
+      "four": 24563,
+      "five": 29111,
+      "six": 32928,
+      "seven": 37458,
+      "eight": 41781,
+      "nine_plus": 49721
+    },
+    "2017": {
+      "one_under_65": 12752,
+      "one_65_plus": 11756,
+      "two_under_65": 16493,
+      "two_65_plus": 14828,
+      "three": 19515,
+      "four": 25094,
+      "five": 29714,
+      "six": 33618,
+      "seven": 38173,
+      "eight": 42684,
+      "nine_plus": 50681
+    },
+    "2018": {
+      "one_under_65": 13064,
+      "one_65_plus": 12043,
+      "two_under_65": 16889,
+      "two_65_plus": 15193,
+      "three": 19985,
+      "four": 25701,
+      "five": 30459,
+      "six": 34533,
+      "seven": 39194,
+      "eight": 43602,
+      "nine_plus": 51393
+    },
+    "2019": {
+      "one_under_65": 13300,
+      "one_65_plus": 12261,
+      "two_under_65": 17196,
+      "two_65_plus": 15468,
+      "three": 20335,
+      "four": 26172,
+      "five": 31021,
+      "six": 35129,
+      "seven": 40016,
+      "eight": 44461,
+      "nine_plus": 52875
+    },
+    "2020": {
+      "one_under_65": 13465,
+      "one_65_plus": 12413,
+      "two_under_65": 17413,
+      "two_65_plus": 15659,
+      "three": 20591,
+      "four": 26496,
+      "five": 31417,
+      "six": 35499,
+      "seven": 40406,
+      "eight": 44755,
+      "nine_plus": 53905
+    },
+    "2021": {
+      "one_under_65": 14097,
+      "one_65_plus": 12996,
+      "two_under_65": 18231,
+      "two_65_plus": 16400,
+      "three": 21559,
+      "four": 27740,
+      "five": 32865,
+      "six": 37161,
+      "seven": 42156,
+      "eight": 47093,
+      "nine_plus": 56325
+    },
+    "2022": {
+      "one_under_65": 15230,
+      "one_65_plus": 14040,
+      "two_under_65": 19690,
+      "two_65_plus": 17710,
+      "three": 23280,
+      "four": 29950,
+      "five": 35510,
+      "six": 40160,
+      "seven": 45690,
+      "eight": 51010,
+      "nine_plus": 60300
+    }
+  },
+  "weighted_average_all_ages": {
+    "1982": {
+      "one": 4901,
+      "two": 6281
+    },
+    "1986": {
+      "one": 5572,
+      "two": 7138
+    },
+    "1988": {
+      "one": 6022,
+      "two": 7704
+    },
+    "1989": {
+      "one": 6313,
+      "two": 8078
+    },
+    "1990": {
+      "one": 6652,
+      "two": 8509
+    },
+    "1991": {
+      "one": 6932,
+      "two": 8865
+    },
+    "1992": {
+      "one": 7146,
+      "two": 9140
+    },
+    "1994": {
+      "one": 7547,
+      "two": 9661
+    },
+    "1995": {
+      "one": 7763,
+      "two": 9933
+    },
+    "1996": {
+      "one": 7995,
+      "two": 10233
+    },
+    "1997": {
+      "one": 8183,
+      "two": 10473
+    },
+    "1998": {
+      "one": 8316,
+      "two": 10634
+    },
+    "1999": {
+      "one": 8501,
+      "two": 10869
+    },
+    "2000": {
+      "one": 8794,
+      "two": 11239
+    },
+    "2001": {
+      "one": 9039,
+      "two": 11569
+    },
+    "2002": {
+      "one": 9183,
+      "two": 11756
+    },
+    "2003": {
+      "one": 9393,
+      "two": 12015
+    },
+    "2004": {
+      "one": 9646,
+      "two": 12335
+    },
+    "2005": {
+      "one": 9973,
+      "two": 12755
+    },
+    "2006": {
+      "one": 10294,
+      "two": 13167
+    },
+    "2007": {
+      "one": 10590,
+      "two": 13540
+    },
+    "2008": {
+      "one": 10991,
+      "two": 14051
+    },
+    "2009": {
+      "one": 10956,
+      "two": 13991
+    },
+    "2010": {
+      "one": 11139,
+      "two": 14218
+    },
+    "2011": {
+      "one": 11484,
+      "two": 14657
+    },
+    "2012": {
+      "one": 11720,
+      "two": 14937
+    },
+    "2013": {
+      "one": 11888,
+      "two": 15142
+    },
+    "2014": {
+      "one": 12071,
+      "two": 15379
+    },
+    "2015": {
+      "one": 12082,
+      "two": 15391
+    },
+    "2016": {
+      "one": 12228,
+      "two": 15569
+    },
+    "2017": {
+      "one": 12488,
+      "two": 15877
+    },
+    "2018": {
+      "one": 12784,
+      "two": 16247
+    },
+    "2019": {
+      "one": 13011,
+      "two": 16521
+    },
+    "2020": {
+      "one": 13171,
+      "two": 16733
+    },
+    "2021": {
+      "one": 13788,
+      "two": 17529
+    },
+    "2022": {
+      "one": 14880,
+      "two": 18900
+    }
+  },
+  "matrix": {
+    "1982": {
+      "one_under_65": {
+        "0": 5019
+      },
+      "one_65_plus": {
+        "0": 4626
+      },
+      "two_under_65": {
+        "0": 6460,
+        "1": 6649
+      },
+      "two_65_plus": {
+        "0": 5831,
+        "1": 6624
+      },
+      "three": {
+        "0": 7546,
+        "1": 7765,
+        "2": 7772
+      },
+      "four": {
+        "0": 9950,
+        "1": 10113,
+        "2": 9783,
+        "3": 9817
+      },
+      "five": {
+        "0": 11999,
+        "1": 12174,
+        "2": 11801,
+        "3": 11512,
+        "4": 11336
+      },
+      "six": {
+        "0": 13801,
+        "1": 13856,
+        "2": 13570,
+        "3": 13297,
+        "4": 12890,
+        "5": 12649
+      },
+      "seven": {
+        "0": 15880,
+        "1": 15979,
+        "2": 15637,
+        "3": 15399,
+        "4": 14955,
+        "5": 14437,
+        "6": 13869
+      },
+      "eight": {
+        "0": 17760,
+        "1": 17917,
+        "2": 17595,
+        "3": 17312,
+        "4": 16911,
+        "5": 16402,
+        "6": 15872,
+        "7": 15738
+      },
+      "nine_plus": {
+        "0": 21364,
+        "1": 21468,
+        "2": 21182,
+        "3": 20943,
+        "4": 20549,
+        "5": 20008,
+        "6": 19518,
+        "7": 19397,
+        "8": 18649
+      }
+    },
+    "1986": {
+      "one_under_65": {
+        "0": 5701
+      },
+      "one_65_plus": {
+        "0": 5255
+      },
+      "two_under_65": {
+        "0": 7338,
+        "1": 7553
+      },
+      "two_65_plus": {
+        "0": 6623,
+        "1": 7524
+      },
+      "three": {
+        "0": 8571,
+        "1": 8820,
+        "2": 8829
+      },
+      "four": {
+        "0": 11302,
+        "1": 11487,
+        "2": 11113,
+        "3": 11151
+      },
+      "five": {
+        "0": 13630,
+        "1": 13828,
+        "2": 13405,
+        "3": 13077,
+        "4": 12877
+      },
+      "six": {
+        "0": 15677,
+        "1": 15739,
+        "2": 15415,
+        "3": 15104,
+        "4": 14642,
+        "5": 14368
+      },
+      "seven": {
+        "0": 18039,
+        "1": 18151,
+        "2": 17763,
+        "3": 17492,
+        "4": 16988,
+        "5": 16400,
+        "6": 15755
+      },
+      "eight": {
+        "0": 20175,
+        "1": 20353,
+        "2": 19986,
+        "3": 19665,
+        "4": 19210,
+        "5": 18632,
+        "6": 18030,
+        "7": 17877
+      },
+      "nine_plus": {
+        "0": 24269,
+        "1": 24386,
+        "2": 24062,
+        "3": 23790,
+        "4": 23343,
+        "5": 22728,
+        "6": 22171,
+        "7": 22033,
+        "8": 21185
+      }
+    },
+    "1988": {
+      "one_under_65": {
+        "0": 6155
+      },
+      "one_65_plus": {
+        "0": 5674
+      },
+      "two_under_65": {
+        "0": 7922,
+        "1": 8154
+      },
+      "two_65_plus": {
+        "0": 7151,
+        "1": 8123
+      },
+      "three": {
+        "0": 9254,
+        "1": 9522,
+        "2": 9531
+      },
+      "four": {
+        "0": 12202,
+        "1": 12402,
+        "2": 11997,
+        "3": 12039
+      },
+      "five": {
+        "0": 14715,
+        "1": 14929,
+        "2": 14472,
+        "3": 14118,
+        "4": 13902
+      },
+      "six": {
+        "0": 16925,
+        "1": 16992,
+        "2": 16642,
+        "3": 16306,
+        "4": 15807,
+        "5": 15511
+      },
+      "seven": {
+        "0": 19474,
+        "1": 19596,
+        "2": 19177,
+        "3": 18884,
+        "4": 18340,
+        "5": 17705,
+        "6": 17008
+      },
+      "eight": {
+        "0": 21780,
+        "1": 21973,
+        "2": 21577,
+        "3": 21231,
+        "4": 20739,
+        "5": 20115,
+        "6": 19465,
+        "7": 19300
+      },
+      "nine_plus": {
+        "0": 26200,
+        "1": 26327,
+        "2": 25977,
+        "3": 25683,
+        "4": 25200,
+        "5": 24536,
+        "6": 23936,
+        "7": 23787,
+        "8": 22871
+      }
+    },
+    "1989": {
+      "one_under_65": {
+        "0": 6451
+      },
+      "one_65_plus": {
+        "0": 5947
+      },
+      "two_under_65": {
+        "0": 8303,
+        "1": 8547
+      },
+      "two_65_plus": {
+        "0": 7495,
+        "1": 8515
+      },
+      "three": {
+        "0": 9699,
+        "1": 9981,
+        "2": 9990
+      },
+      "four": {
+        "0": 12790,
+        "1": 12999,
+        "2": 12575,
+        "3": 12619
+      },
+      "five": {
+        "0": 15424,
+        "1": 15648,
+        "2": 15169,
+        "3": 14798,
+        "4": 14572
+      },
+      "six": {
+        "0": 17740,
+        "1": 17811,
+        "2": 17444,
+        "3": 17092,
+        "4": 16569,
+        "5": 16259
+      },
+      "seven": {
+        "0": 20412,
+        "1": 20540,
+        "2": 20101,
+        "3": 19794,
+        "4": 19224,
+        "5": 18558,
+        "6": 17828
+      },
+      "eight": {
+        "0": 22830,
+        "1": 23031,
+        "2": 22617,
+        "3": 22253,
+        "4": 21738,
+        "5": 21084,
+        "6": 20403,
+        "7": 20230
+      },
+      "nine_plus": {
+        "0": 27463,
+        "1": 27596,
+        "2": 27229,
+        "3": 26921,
+        "4": 26415,
+        "5": 25719,
+        "6": 25089,
+        "7": 24933,
+        "8": 23973
+      }
+    },
+    "1990": {
+      "one_under_65": {
+        "0": 6800
+      },
+      "one_65_plus": {
+        "0": 6268
+      },
+      "two_under_65": {
+        "0": 8752,
+        "1": 9009
+      },
+      "two_65_plus": {
+        "0": 7900,
+        "1": 8975
+      },
+      "three": {
+        "0": 10223,
+        "1": 10520,
+        "2": 10530
+      },
+      "four": {
+        "0": 13481,
+        "1": 13701,
+        "2": 13254,
+        "3": 13301
+      },
+      "five": {
+        "0": 16257,
+        "1": 16494,
+        "2": 15989,
+        "3": 15598,
+        "4": 15359
+      },
+      "six": {
+        "0": 18699,
+        "1": 18773,
+        "2": 18386,
+        "3": 18015,
+        "4": 17464,
+        "5": 17137
+      },
+      "seven": {
+        "0": 21515,
+        "1": 21650,
+        "2": 21187,
+        "3": 20864,
+        "4": 20262,
+        "5": 19561,
+        "6": 18791
+      },
+      "eight": {
+        "0": 24063,
+        "1": 24276,
+        "2": 23839,
+        "3": 23456,
+        "4": 22913,
+        "5": 22223,
+        "6": 21505,
+        "7": 21323
+      },
+      "nine_plus": {
+        "0": 28946,
+        "1": 29087,
+        "2": 28700,
+        "3": 28375,
+        "4": 27842,
+        "5": 27108,
+        "6": 26445,
+        "7": 26280,
+        "8": 25268
+      }
+    },
+    "1991": {
+      "one_under_65": {
+        "0": 7086
+      },
+      "one_65_plus": {
+        "0": 6532
+      },
+      "two_under_65": {
+        "0": 9120,
+        "1": 9388
+      },
+      "two_65_plus": {
+        "0": 8233,
+        "1": 9352
+      },
+      "three": {
+        "0": 10654,
+        "1": 10963,
+        "2": 10973
+      },
+      "four": {
+        "0": 14048,
+        "1": 14278,
+        "2": 13812,
+        "3": 13860
+      },
+      "five": {
+        "0": 16941,
+        "1": 17188,
+        "2": 16662,
+        "3": 16254,
+        "4": 16006
+      },
+      "six": {
+        "0": 19486,
+        "1": 19563,
+        "2": 19160,
+        "3": 18773,
+        "4": 18199,
+        "5": 17859
+      },
+      "seven": {
+        "0": 22421,
+        "1": 22561,
+        "2": 22078,
+        "3": 21742,
+        "4": 21115,
+        "5": 20384,
+        "6": 19582
+      },
+      "eight": {
+        "0": 25076,
+        "1": 25297,
+        "2": 24842,
+        "3": 24443,
+        "4": 23877,
+        "5": 23158,
+        "6": 22410,
+        "7": 22220
+      },
+      "nine_plus": {
+        "0": 30165,
+        "1": 30311,
+        "2": 29908,
+        "3": 29569,
+        "4": 29014,
+        "5": 28249,
+        "6": 27558,
+        "7": 27386,
+        "8": 26331
+      }
+    },
+    "1992": {
+      "one_under_65": {
+        "0": 7299
+      },
+      "one_65_plus": {
+        "0": 6729
+      },
+      "two_under_65": {
+        "0": 9395,
+        "1": 9670
+      },
+      "two_65_plus": {
+        "0": 8480,
+        "1": 9634
+      },
+      "three": {
+        "0": 10974,
+        "1": 11293,
+        "2": 11304
+      },
+      "four": {
+        "0": 14471,
+        "1": 14708,
+        "2": 14228,
+        "3": 14277
+      },
+      "five": {
+        "0": 17451,
+        "1": 17705,
+        "2": 17163,
+        "3": 16743,
+        "4": 16487
+      },
+      "six": {
+        "0": 20072,
+        "1": 20152,
+        "2": 19737,
+        "3": 19339,
+        "4": 18747,
+        "5": 18396
+      },
+      "seven": {
+        "0": 23096,
+        "1": 23240,
+        "2": 22743,
+        "3": 22396,
+        "4": 21751,
+        "5": 20998,
+        "6": 20171
+      },
+      "eight": {
+        "0": 25831,
+        "1": 26059,
+        "2": 25590,
+        "3": 25179,
+        "4": 24596,
+        "5": 23855,
+        "6": 23085,
+        "7": 22889
+      },
+      "nine_plus": {
+        "0": 31073,
+        "1": 31223,
+        "2": 30808,
+        "3": 30459,
+        "4": 29887,
+        "5": 29099,
+        "6": 28387,
+        "7": 28211,
+        "8": 27124
+      }
+    },
+    "1994": {
+      "one_under_65": {
+        "0": 7710
+      },
+      "one_65_plus": {
+        "0": 7108
+      },
+      "two_under_65": {
+        "0": 9924,
+        "1": 10215
+      },
+      "two_65_plus": {
+        "0": 8958,
+        "1": 10176
+      },
+      "three": {
+        "0": 11592,
+        "1": 11929,
+        "2": 11940
+      },
+      "four": {
+        "0": 15286,
+        "1": 15536,
+        "2": 15029,
+        "3": 15081
+      },
+      "five": {
+        "0": 18434,
+        "1": 18702,
+        "2": 18129,
+        "3": 17686,
+        "4": 17416
+      },
+      "six": {
+        "0": 21203,
+        "1": 21287,
+        "2": 20848,
+        "3": 20427,
+        "4": 19802,
+        "5": 19432
+      },
+      "seven": {
+        "0": 24396,
+        "1": 24548,
+        "2": 24023,
+        "3": 23657,
+        "4": 22975,
+        "5": 22180,
+        "6": 21307
+      },
+      "eight": {
+        "0": 27285,
+        "1": 27526,
+        "2": 27031,
+        "3": 26596,
+        "4": 25980,
+        "5": 25198,
+        "6": 24385,
+        "7": 24178
+      },
+      "nine_plus": {
+        "0": 32822,
+        "1": 32981,
+        "2": 32543,
+        "3": 32174,
+        "4": 31570,
+        "5": 30738,
+        "6": 29985,
+        "7": 29799,
+        "8": 28651
+      }
+    },
+    "1995": {
+      "one_under_65": {
+        "0": 7929
+      },
+      "one_65_plus": {
+        "0": 7309
+      },
+      "two_under_65": {
+        "0": 10205,
+        "1": 10504
+      },
+      "two_65_plus": {
+        "0": 9212,
+        "1": 10465
+      },
+      "three": {
+        "0": 11921,
+        "1": 12267,
+        "2": 12278
+      },
+      "four": {
+        "0": 15719,
+        "1": 15976,
+        "2": 15455,
+        "3": 15509
+      },
+      "five": {
+        "0": 18956,
+        "1": 19232,
+        "2": 18643,
+        "3": 18187,
+        "4": 17909
+      },
+      "six": {
+        "0": 21803,
+        "1": 21890,
+        "2": 21439,
+        "3": 21006,
+        "4": 20364,
+        "5": 19983
+      },
+      "seven": {
+        "0": 25088,
+        "1": 25244,
+        "2": 24704,
+        "3": 24328,
+        "4": 23627,
+        "5": 22809,
+        "6": 21911
+      },
+      "eight": {
+        "0": 28058,
+        "1": 28306,
+        "2": 27797,
+        "3": 27350,
+        "4": 26717,
+        "5": 25913,
+        "6": 25076,
+        "7": 24863
+      },
+      "nine_plus": {
+        "0": 33752,
+        "1": 33916,
+        "2": 33465,
+        "3": 33086,
+        "4": 32464,
+        "5": 31609,
+        "6": 30835,
+        "7": 30644,
+        "8": 29463
+      }
+    },
+    "1996": {
+      "one_under_65": {
+        "0": 8163
+      },
+      "one_65_plus": {
+        "0": 7525
+      },
+      "two_under_65": {
+        "0": 10507,
+        "1": 10815
+      },
+      "two_65_plus": {
+        "0": 9484,
+        "1": 10774
+      },
+      "three": {
+        "0": 12273,
+        "1": 12629,
+        "2": 12641
+      },
+      "four": {
+        "0": 16183,
+        "1": 16448,
+        "2": 15911,
+        "3": 15967
+      },
+      "five": {
+        "0": 19516,
+        "1": 19800,
+        "2": 19194,
+        "3": 18725,
+        "4": 18438
+      },
+      "six": {
+        "0": 22447,
+        "1": 22536,
+        "2": 22072,
+        "3": 21627,
+        "4": 20965,
+        "5": 20573
+      },
+      "seven": {
+        "0": 25828,
+        "1": 25990,
+        "2": 25434,
+        "3": 25046,
+        "4": 24324,
+        "5": 23482,
+        "6": 22558
+      },
+      "eight": {
+        "0": 28887,
+        "1": 29142,
+        "2": 28617,
+        "3": 28158,
+        "4": 27506,
+        "5": 26678,
+        "6": 25816,
+        "7": 25597
+      },
+      "nine_plus": {
+        "0": 34749,
+        "1": 34917,
+        "2": 34453,
+        "3": 34063,
+        "4": 33423,
+        "5": 32542,
+        "6": 31746,
+        "7": 31548,
+        "8": 30333
+      }
+    },
+    "1997": {
+      "one_under_65": {
+        "0": 8350
+      },
+      "one_65_plus": {
+        "0": 7698
+      },
+      "two_under_65": {
+        "0": 10748,
+        "1": 11063
+      },
+      "two_65_plus": {
+        "0": 9701,
+        "1": 11021
+      },
+      "three": {
+        "0": 12554,
+        "1": 12919,
+        "2": 12931
+      },
+      "four": {
+        "0": 16555,
+        "1": 16825,
+        "2": 16276,
+        "3": 16333
+      },
+      "five": {
+        "0": 19964,
+        "1": 20255,
+        "2": 19634,
+        "3": 19154,
+        "4": 18861
+      },
+      "six": {
+        "0": 22962,
+        "1": 23053,
+        "2": 22578,
+        "3": 22123,
+        "4": 21446,
+        "5": 21045
+      },
+      "seven": {
+        "0": 26421,
+        "1": 26586,
+        "2": 26017,
+        "3": 25621,
+        "4": 24882,
+        "5": 24021,
+        "6": 23076
+      },
+      "eight": {
+        "0": 29550,
+        "1": 29811,
+        "2": 29274,
+        "3": 28804,
+        "4": 28137,
+        "5": 27290,
+        "6": 26409,
+        "7": 26185
+      },
+      "nine_plus": {
+        "0": 35546,
+        "1": 35719,
+        "2": 35244,
+        "3": 34845,
+        "4": 34190,
+        "5": 33289,
+        "6": 32474,
+        "7": 32272,
+        "8": 31029
+      }
+    },
+    "1998": {
+      "one_under_65": {
+        "0": 8480
+      },
+      "one_65_plus": {
+        "0": 7818
+      },
+      "two_under_65": {
+        "0": 10915,
+        "1": 11235
+      },
+      "two_65_plus": {
+        "0": 9853,
+        "1": 11193
+      },
+      "three": {
+        "0": 12750,
+        "1": 13120,
+        "2": 13133
+      },
+      "four": {
+        "0": 16813,
+        "1": 17088,
+        "2": 16530,
+        "3": 16588
+      },
+      "five": {
+        "0": 20275,
+        "1": 20570,
+        "2": 19940,
+        "3": 19453,
+        "4": 19155
+      },
+      "six": {
+        "0": 23320,
+        "1": 23413,
+        "2": 22930,
+        "3": 22468,
+        "4": 21780,
+        "5": 21373
+      },
+      "seven": {
+        "0": 26833,
+        "1": 27000,
+        "2": 26423,
+        "3": 26020,
+        "4": 25270,
+        "5": 24395,
+        "6": 23435
+      },
+      "eight": {
+        "0": 30010,
+        "1": 30275,
+        "2": 29730,
+        "3": 29253,
+        "4": 28575,
+        "5": 27715,
+        "6": 26820,
+        "7": 26593
+      },
+      "nine_plus": {
+        "0": 36100,
+        "1": 36275,
+        "2": 35793,
+        "3": 35388,
+        "4": 34723,
+        "5": 33808,
+        "6": 32980,
+        "7": 32775,
+        "8": 31513
+      }
+    },
+    "1999": {
+      "one_under_65": {
+        "0": 8667
+      },
+      "one_65_plus": {
+        "0": 7990
+      },
+      "two_under_65": {
+        "0": 11156,
+        "1": 11483
+      },
+      "two_65_plus": {
+        "0": 10070,
+        "1": 11440
+      },
+      "three": {
+        "0": 13032,
+        "1": 13410,
+        "2": 13423
+      },
+      "four": {
+        "0": 17184,
+        "1": 17465,
+        "2": 16895,
+        "3": 16954
+      },
+      "five": {
+        "0": 20723,
+        "1": 21024,
+        "2": 20380,
+        "3": 19882,
+        "4": 19578
+      },
+      "six": {
+        "0": 23835,
+        "1": 23930,
+        "2": 23436,
+        "3": 22964,
+        "4": 22261,
+        "5": 21845
+      },
+      "seven": {
+        "0": 27425,
+        "1": 27596,
+        "2": 27006,
+        "3": 26595,
+        "4": 25828,
+        "5": 24934,
+        "6": 23953
+      },
+      "eight": {
+        "0": 30673,
+        "1": 30944,
+        "2": 30387,
+        "3": 29899,
+        "4": 29206,
+        "5": 28327,
+        "6": 27412,
+        "7": 27180
+      },
+      "nine_plus": {
+        "0": 36897,
+        "1": 37076,
+        "2": 36583,
+        "3": 36169,
+        "4": 35489,
+        "5": 34554,
+        "6": 33708,
+        "7": 33499,
+        "8": 32208
+      }
+    },
+    "2000": {
+      "one_under_65": {
+        "0": 8959
+      },
+      "one_65_plus": {
+        "0": 8259
+      },
+      "two_under_65": {
+        "0": 11531,
+        "1": 11869
+      },
+      "two_65_plus": {
+        "0": 10409,
+        "1": 11824
+      },
+      "three": {
+        "0": 13470,
+        "1": 13861,
+        "2": 13874
+      },
+      "four": {
+        "0": 17761,
+        "1": 18052,
+        "2": 17463,
+        "3": 17524
+      },
+      "five": {
+        "0": 21419,
+        "1": 21731,
+        "2": 21065,
+        "3": 20550,
+        "4": 20236
+      },
+      "six": {
+        "0": 24636,
+        "1": 24734,
+        "2": 24224,
+        "3": 23736,
+        "4": 23009,
+        "5": 22579
+      },
+      "seven": {
+        "0": 28347,
+        "1": 28524,
+        "2": 27914,
+        "3": 27489,
+        "4": 26696,
+        "5": 25772,
+        "6": 24758
+      },
+      "eight": {
+        "0": 31704,
+        "1": 31984,
+        "2": 31408,
+        "3": 30904,
+        "4": 30188,
+        "5": 29279,
+        "6": 28334,
+        "7": 28093
+      },
+      "nine_plus": {
+        "0": 38138,
+        "1": 38322,
+        "2": 37813,
+        "3": 37385,
+        "4": 36682,
+        "5": 35716,
+        "6": 34841,
+        "7": 34625,
+        "8": 33291
+      }
+    },
+    "2001": {
+      "one_under_65": {
+        "0": 9214
+      },
+      "one_65_plus": {
+        "0": 8494
+      },
+      "two_under_65": {
+        "0": 11859,
+        "1": 12207
+      },
+      "two_65_plus": {
+        "0": 10705,
+        "1": 12161
+      },
+      "three": {
+        "0": 13853,
+        "1": 14255,
+        "2": 14269
+      },
+      "four": {
+        "0": 18267,
+        "1": 18566,
+        "2": 17960,
+        "3": 18022
+      },
+      "five": {
+        "0": 22029,
+        "1": 22349,
+        "2": 21665,
+        "3": 21135,
+        "4": 20812
+      },
+      "six": {
+        "0": 25337,
+        "1": 25438,
+        "2": 24914,
+        "3": 24411,
+        "4": 23664,
+        "5": 23221
+      },
+      "seven": {
+        "0": 29154,
+        "1": 29336,
+        "2": 28708,
+        "3": 28271,
+        "4": 27456,
+        "5": 26505,
+        "6": 25462
+      },
+      "eight": {
+        "0": 32606,
+        "1": 32894,
+        "2": 32302,
+        "3": 31783,
+        "4": 31047,
+        "5": 30112,
+        "6": 29140,
+        "7": 28893
+      },
+      "nine_plus": {
+        "0": 39223,
+        "1": 39413,
+        "2": 38889,
+        "3": 38449,
+        "4": 37726,
+        "5": 36732,
+        "6": 35833,
+        "7": 35610,
+        "8": 34238
+      }
+    },
+    "2002": {
+      "one_under_65": {
+        "0": 9359
+      },
+      "one_65_plus": {
+        "0": 8628
+      },
+      "two_under_65": {
+        "0": 12047,
+        "1": 12400
+      },
+      "two_65_plus": {
+        "0": 10874,
+        "1": 12353
+      },
+      "three": {
+        "0": 14072,
+        "1": 14480,
+        "2": 14494
+      },
+      "four": {
+        "0": 18556,
+        "1": 18859,
+        "2": 18244,
+        "3": 18307
+      },
+      "five": {
+        "0": 22377,
+        "1": 22703,
+        "2": 22007,
+        "3": 21469,
+        "4": 21141
+      },
+      "six": {
+        "0": 25738,
+        "1": 25840,
+        "2": 25307,
+        "3": 24797,
+        "4": 24038,
+        "5": 23588
+      },
+      "seven": {
+        "0": 29615,
+        "1": 29799,
+        "2": 29162,
+        "3": 28718,
+        "4": 27890,
+        "5": 26924,
+        "6": 25865
+      },
+      "eight": {
+        "0": 33121,
+        "1": 33414,
+        "2": 32812,
+        "3": 32285,
+        "4": 31538,
+        "5": 30589,
+        "6": 29601,
+        "7": 29350
+      },
+      "nine_plus": {
+        "0": 39843,
+        "1": 40036,
+        "2": 39504,
+        "3": 39057,
+        "4": 38323,
+        "5": 37313,
+        "6": 36399,
+        "7": 36173,
+        "8": 34780
+      }
+    },
+    "2003": {
+      "one_under_65": {
+        "0": 9573
+      },
+      "one_65_plus": {
+        "0": 8825
+      },
+      "two_under_65": {
+        "0": 12321,
+        "1": 12682
+      },
+      "two_65_plus": {
+        "0": 11122,
+        "1": 12634
+      },
+      "three": {
+        "0": 14393,
+        "1": 14810,
+        "2": 14824
+      },
+      "four": {
+        "0": 18979,
+        "1": 19289,
+        "2": 18660,
+        "3": 18725
+      },
+      "five": {
+        "0": 22887,
+        "1": 23220,
+        "2": 22509,
+        "3": 21959,
+        "4": 21623
+      },
+      "six": {
+        "0": 26324,
+        "1": 26429,
+        "2": 25884,
+        "3": 25362,
+        "4": 24586,
+        "5": 24126
+      },
+      "seven": {
+        "0": 30289,
+        "1": 30479,
+        "2": 29827,
+        "3": 29372,
+        "4": 28526,
+        "5": 27538,
+        "6": 26454
+      },
+      "eight": {
+        "0": 33876,
+        "1": 34175,
+        "2": 33560,
+        "3": 33021,
+        "4": 32256,
+        "5": 31286,
+        "6": 30275,
+        "7": 30019
+      },
+      "nine_plus": {
+        "0": 40751,
+        "1": 40948,
+        "2": 40404,
+        "3": 39947,
+        "4": 39196,
+        "5": 38163,
+        "6": 37229,
+        "7": 36998,
+        "8": 35572
+      }
+    },
+    "2004": {
+      "one_under_65": {
+        "0": 9827
+      },
+      "one_65_plus": {
+        "0": 9060
+      },
+      "two_under_65": {
+        "0": 12649,
+        "1": 13020
+      },
+      "two_65_plus": {
+        "0": 11418,
+        "1": 12971
+      },
+      "three": {
+        "0": 14776,
+        "1": 15205,
+        "2": 15219
+      },
+      "four": {
+        "0": 19484,
+        "1": 19803,
+        "2": 19157,
+        "3": 19223
+      },
+      "five": {
+        "0": 23497,
+        "1": 23838,
+        "2": 23108,
+        "3": 22543,
+        "4": 22199
+      },
+      "six": {
+        "0": 27025,
+        "1": 27133,
+        "2": 26573,
+        "3": 26037,
+        "4": 25241,
+        "5": 24768
+      },
+      "seven": {
+        "0": 31096,
+        "1": 31290,
+        "2": 30621,
+        "3": 30154,
+        "4": 29285,
+        "5": 28271,
+        "6": 27159
+      },
+      "eight": {
+        "0": 34778,
+        "1": 35086,
+        "2": 34454,
+        "3": 33901,
+        "4": 33115,
+        "5": 32119,
+        "6": 31082,
+        "7": 30818
+      },
+      "nine_plus": {
+        "0": 41836,
+        "1": 42039,
+        "2": 41480,
+        "3": 41010,
+        "4": 40240,
+        "5": 39179,
+        "6": 38220,
+        "7": 37983,
+        "8": 36520
+      }
+    },
+    "2005": {
+      "one_under_65": {
+        "0": 10160
+      },
+      "one_65_plus": {
+        "0": 9367
+      },
+      "two_under_65": {
+        "0": 13078,
+        "1": 13461
+      },
+      "two_65_plus": {
+        "0": 11805,
+        "1": 13410
+      },
+      "three": {
+        "0": 15277,
+        "1": 15720,
+        "2": 15735
+      },
+      "four": {
+        "0": 20144,
+        "1": 20474,
+        "2": 19806,
+        "3": 19874
+      },
+      "five": {
+        "0": 24293,
+        "1": 24646,
+        "2": 23891,
+        "3": 23307,
+        "4": 22951
+      },
+      "six": {
+        "0": 27941,
+        "1": 28052,
+        "2": 27474,
+        "3": 26920,
+        "4": 26096,
+        "5": 25608
+      },
+      "seven": {
+        "0": 32150,
+        "1": 32350,
+        "2": 31658,
+        "3": 31176,
+        "4": 30277,
+        "5": 29229,
+        "6": 28079
+      },
+      "eight": {
+        "0": 35957,
+        "1": 36274,
+        "2": 35621,
+        "3": 35049,
+        "4": 34237,
+        "5": 33207,
+        "6": 32135,
+        "7": 31862
+      },
+      "nine_plus": {
+        "0": 43254,
+        "1": 43463,
+        "2": 42885,
+        "3": 42400,
+        "4": 41603,
+        "5": 40507,
+        "6": 39515,
+        "7": 39270,
+        "8": 37757
+      }
+    },
+    "2006": {
+      "one_under_65": {
+        "0": 10488
+      },
+      "one_65_plus": {
+        "0": 9669
+      },
+      "two_under_65": {
+        "0": 13500,
+        "1": 13896
+      },
+      "two_65_plus": {
+        "0": 12186,
+        "1": 13843
+      },
+      "three": {
+        "0": 15769,
+        "1": 16227,
+        "2": 16242
+      },
+      "four": {
+        "0": 20794,
+        "1": 21134,
+        "2": 20444,
+        "3": 20516
+      },
+      "five": {
+        "0": 25076,
+        "1": 25441,
+        "2": 24662,
+        "3": 24059,
+        "4": 23691
+      },
+      "six": {
+        "0": 28842,
+        "1": 28957,
+        "2": 28360,
+        "3": 27788,
+        "4": 26938,
+        "5": 26434
+      },
+      "seven": {
+        "0": 33187,
+        "1": 33394,
+        "2": 32680,
+        "3": 32182,
+        "4": 31254,
+        "5": 30172,
+        "6": 28985
+      },
+      "eight": {
+        "0": 37117,
+        "1": 37444,
+        "2": 36770,
+        "3": 36180,
+        "4": 35342,
+        "5": 34278,
+        "6": 33171,
+        "7": 32890
+      },
+      "nine_plus": {
+        "0": 44649,
+        "1": 44865,
+        "2": 44269,
+        "3": 43768,
+        "4": 42945,
+        "5": 41813,
+        "6": 40790,
+        "7": 40536,
+        "8": 38975
+      }
+    },
+    "2007": {
+      "one_under_65": {
+        "0": 10787
+      },
+      "one_65_plus": {
+        "0": 9944
+      },
+      "two_under_65": {
+        "0": 13884,
+        "1": 14291
+      },
+      "two_65_plus": {
+        "0": 12533,
+        "1": 14237
+      },
+      "three": {
+        "0": 16218,
+        "1": 16689,
+        "2": 16705
+      },
+      "four": {
+        "0": 21386,
+        "1": 21736,
+        "2": 21027,
+        "3": 21100
+      },
+      "five": {
+        "0": 25791,
+        "1": 26166,
+        "2": 25364,
+        "3": 24744,
+        "4": 24366
+      },
+      "six": {
+        "0": 29664,
+        "1": 29782,
+        "2": 29168,
+        "3": 28579,
+        "4": 27705,
+        "5": 27187
+      },
+      "seven": {
+        "0": 34132,
+        "1": 34345,
+        "2": 33610,
+        "3": 33098,
+        "4": 32144,
+        "5": 31031,
+        "6": 29810
+      },
+      "eight": {
+        "0": 38174,
+        "1": 38511,
+        "2": 37818,
+        "3": 37210,
+        "4": 36348,
+        "5": 35255,
+        "6": 34116,
+        "7": 33827
+      },
+      "nine_plus": {
+        "0": 45921,
+        "1": 46143,
+        "2": 45529,
+        "3": 45014,
+        "4": 44168,
+        "5": 43004,
+        "6": 41952,
+        "7": 41691,
+        "8": 40085
+      }
+    },
+    "2008": {
+      "one_under_65": {
+        "0": 11201
+      },
+      "one_65_plus": {
+        "0": 10326
+      },
+      "two_under_65": {
+        "0": 14417,
+        "1": 14840
+      },
+      "two_65_plus": {
+        "0": 13014,
+        "1": 14784
+      },
+      "three": {
+        "0": 16841,
+        "1": 17330,
+        "2": 17346
+      },
+      "four": {
+        "0": 22207,
+        "1": 22570,
+        "2": 21834,
+        "3": 21910
+      },
+      "five": {
+        "0": 26781,
+        "1": 27170,
+        "2": 26338,
+        "3": 25694,
+        "4": 25301
+      },
+      "six": {
+        "0": 30803,
+        "1": 30925,
+        "2": 30288,
+        "3": 29677,
+        "4": 28769,
+        "5": 28230
+      },
+      "seven": {
+        "0": 35442,
+        "1": 35664,
+        "2": 34901,
+        "3": 34369,
+        "4": 33379,
+        "5": 32223,
+        "6": 30955
+      },
+      "eight": {
+        "0": 39640,
+        "1": 39990,
+        "2": 39270,
+        "3": 38639,
+        "4": 37744,
+        "5": 36608,
+        "6": 35426,
+        "7": 35125
+      },
+      "nine_plus": {
+        "0": 47684,
+        "1": 47915,
+        "2": 47278,
+        "3": 46743,
+        "4": 45864,
+        "5": 44656,
+        "6": 43563,
+        "7": 43292,
+        "8": 41624
+      }
+    },
+    "2009": {
+      "one_under_65": {
+        "0": 11161
+      },
+      "one_65_plus": {
+        "0": 10289
+      },
+      "two_under_65": {
+        "0": 14366,
+        "1": 14787
+      },
+      "two_65_plus": {
+        "0": 12968,
+        "1": 14731
+      },
+      "three": {
+        "0": 16781,
+        "1": 17268,
+        "2": 17285
+      },
+      "four": {
+        "0": 22128,
+        "1": 22490,
+        "2": 21756,
+        "3": 21832
+      },
+      "five": {
+        "0": 26686,
+        "1": 27074,
+        "2": 26245,
+        "3": 25603,
+        "4": 25211
+      },
+      "six": {
+        "0": 30693,
+        "1": 30815,
+        "2": 30180,
+        "3": 29571,
+        "4": 28666,
+        "5": 28130
+      },
+      "seven": {
+        "0": 35316,
+        "1": 35537,
+        "2": 34777,
+        "3": 34247,
+        "4": 33260,
+        "5": 32108,
+        "6": 30845
+      },
+      "eight": {
+        "0": 39498,
+        "1": 39847,
+        "2": 39130,
+        "3": 38501,
+        "4": 37610,
+        "5": 36478,
+        "6": 35300,
+        "7": 35000
+      },
+      "nine_plus": {
+        "0": 47514,
+        "1": 47744,
+        "2": 47109,
+        "3": 46576,
+        "4": 45701,
+        "5": 44497,
+        "6": 43408,
+        "7": 43138,
+        "8": 41476
+      }
+    },
+    "2010": {
+      "one_under_65": {
+        "0": 11344
+      },
+      "one_65_plus": {
+        "0": 10458
+      },
+      "two_under_65": {
+        "0": 14602,
+        "1": 15030
+      },
+      "two_65_plus": {
+        "0": 13180,
+        "1": 14973
+      },
+      "three": {
+        "0": 17057,
+        "1": 17552,
+        "2": 17568
+      },
+      "four": {
+        "0": 22491,
+        "1": 22859,
+        "2": 22113,
+        "3": 22190
+      },
+      "five": {
+        "0": 27123,
+        "1": 27518,
+        "2": 26675,
+        "3": 26023,
+        "4": 25625
+      },
+      "six": {
+        "0": 31197,
+        "1": 31320,
+        "2": 30675,
+        "3": 30056,
+        "4": 29137,
+        "5": 28591
+      },
+      "seven": {
+        "0": 35896,
+        "1": 36120,
+        "2": 35347,
+        "3": 34809,
+        "4": 33805,
+        "5": 32635,
+        "6": 31351
+      },
+      "eight": {
+        "0": 40146,
+        "1": 40501,
+        "2": 39772,
+        "3": 39133,
+        "4": 38227,
+        "5": 37076,
+        "6": 35879,
+        "7": 35575
+      },
+      "nine_plus": {
+        "0": 48293,
+        "1": 48527,
+        "2": 47882,
+        "3": 47340,
+        "4": 46451,
+        "5": 45227,
+        "6": 44120,
+        "7": 43845,
+        "8": 42156
+      }
+    },
+    "2011": {
+      "one_under_65": {
+        "0": 11702
+      },
+      "one_65_plus": {
+        "0": 10788
+      },
+      "two_under_65": {
+        "0": 15063,
+        "1": 15504
+      },
+      "two_65_plus": {
+        "0": 13596,
+        "1": 15446
+      },
+      "three": {
+        "0": 17595,
+        "1": 18106,
+        "2": 18123
+      },
+      "four": {
+        "0": 23201,
+        "1": 23581,
+        "2": 22811,
+        "3": 22891
+      },
+      "five": {
+        "0": 27979,
+        "1": 28386,
+        "2": 27517,
+        "3": 26844,
+        "4": 26434
+      },
+      "six": {
+        "0": 32181,
+        "1": 32309,
+        "2": 31643,
+        "3": 31005,
+        "4": 30056,
+        "5": 29494
+      },
+      "seven": {
+        "0": 37029,
+        "1": 37260,
+        "2": 36463,
+        "3": 35907,
+        "4": 34872,
+        "5": 33665,
+        "6": 32340
+      },
+      "eight": {
+        "0": 41414,
+        "1": 41779,
+        "2": 41027,
+        "3": 40368,
+        "4": 39433,
+        "5": 38247,
+        "6": 37011,
+        "7": 36697
+      },
+      "nine_plus": {
+        "0": 49818,
+        "1": 50059,
+        "2": 49393,
+        "3": 48835,
+        "4": 47917,
+        "5": 46654,
+        "6": 45512,
+        "7": 45229,
+        "8": 43487
+      }
+    },
+    "2012": {
+      "one_under_65": {
+        "0": 11945
+      },
+      "one_65_plus": {
+        "0": 11011
+      },
+      "two_under_65": {
+        "0": 15374,
+        "1": 15825
+      },
+      "two_65_plus": {
+        "0": 13878,
+        "1": 15765
+      },
+      "three": {
+        "0": 17959,
+        "1": 18480,
+        "2": 18498
+      },
+      "four": {
+        "0": 23681,
+        "1": 24069,
+        "2": 23283,
+        "3": 23364
+      },
+      "five": {
+        "0": 28558,
+        "1": 28974,
+        "2": 28087,
+        "3": 27400,
+        "4": 26981
+      },
+      "six": {
+        "0": 32847,
+        "1": 32978,
+        "2": 32298,
+        "3": 31647,
+        "4": 30678,
+        "5": 30104
+      },
+      "seven": {
+        "0": 37795,
+        "1": 38031,
+        "2": 37217,
+        "3": 36651,
+        "4": 35594,
+        "5": 34362,
+        "6": 33009
+      },
+      "eight": {
+        "0": 42271,
+        "1": 42644,
+        "2": 41876,
+        "3": 41204,
+        "4": 40249,
+        "5": 39038,
+        "6": 37777,
+        "7": 37457
+      },
+      "nine_plus": {
+        "0": 50849,
+        "1": 51095,
+        "2": 50416,
+        "3": 49845,
+        "4": 48908,
+        "5": 47620,
+        "6": 46454,
+        "7": 46165,
+        "8": 44387
+      }
+    },
+    "2013": {
+      "one_under_65": {
+        "0": 12119
+      },
+      "one_65_plus": {
+        "0": 11173
+      },
+      "two_under_65": {
+        "0": 15600,
+        "1": 16057
+      },
+      "two_65_plus": {
+        "0": 14081,
+        "1": 15996
+      },
+      "three": {
+        "0": 18222,
+        "1": 18751,
+        "2": 18769
+      },
+      "four": {
+        "0": 24028,
+        "1": 24421,
+        "2": 23624,
+        "3": 23707
+      },
+      "five": {
+        "0": 28977,
+        "1": 29398,
+        "2": 28498,
+        "3": 27801,
+        "4": 27376
+      },
+      "six": {
+        "0": 33329,
+        "1": 33461,
+        "2": 32771,
+        "3": 32110,
+        "4": 31128,
+        "5": 30545
+      },
+      "seven": {
+        "0": 38349,
+        "1": 38588,
+        "2": 37763,
+        "3": 37187,
+        "4": 36115,
+        "5": 34865,
+        "6": 33493
+      },
+      "eight": {
+        "0": 42890,
+        "1": 43269,
+        "2": 42490,
+        "3": 41807,
+        "4": 40839,
+        "5": 39610,
+        "6": 38331,
+        "7": 38006
+      },
+      "nine_plus": {
+        "0": 51594,
+        "1": 51844,
+        "2": 51154,
+        "3": 50575,
+        "4": 49625,
+        "5": 48317,
+        "6": 47134,
+        "7": 46842,
+        "8": 45037
+      }
+    },
+    "2014": {
+      "one_under_65": {
+        "0": 12316
+      },
+      "one_65_plus": {
+        "0": 11354
+      },
+      "two_under_65": {
+        "0": 15853,
+        "1": 16317
+      },
+      "two_65_plus": {
+        "0": 14309,
+        "1": 16256
+      },
+      "three": {
+        "0": 18518,
+        "1": 19055,
+        "2": 19073
+      },
+      "four": {
+        "0": 24418,
+        "1": 24817,
+        "2": 24008,
+        "3": 24091
+      },
+      "five": {
+        "0": 29447,
+        "1": 29875,
+        "2": 28960,
+        "3": 28252,
+        "4": 27820
+      },
+      "six": {
+        "0": 33869,
+        "1": 34004,
+        "2": 33303,
+        "3": 32631,
+        "4": 31633,
+        "5": 31041
+      },
+      "seven": {
+        "0": 38971,
+        "1": 39214,
+        "2": 38375,
+        "3": 37791,
+        "4": 36701,
+        "5": 35431,
+        "6": 34036
+      },
+      "eight": {
+        "0": 43586,
+        "1": 43970,
+        "2": 43179,
+        "3": 42485,
+        "4": 41501,
+        "5": 40252,
+        "6": 38953,
+        "7": 38622
+      },
+      "nine_plus": {
+        "0": 52430,
+        "1": 52685,
+        "2": 51984,
+        "3": 51396,
+        "4": 50430,
+        "5": 49101,
+        "6": 47899,
+        "7": 47601,
+        "8": 45768
+      }
+    },
+    "2015": {
+      "one_under_65": {
+        "0": 12331
+      },
+      "one_65_plus": {
+        "0": 11367
+      },
+      "two_under_65": {
+        "0": 15871,
+        "1": 16337
+      },
+      "two_65_plus": {
+        "0": 14326,
+        "1": 16275
+      },
+      "three": {
+        "0": 18540,
+        "1": 19078,
+        "2": 19096
+      },
+      "four": {
+        "0": 24447,
+        "1": 24847,
+        "2": 24036,
+        "3": 24120
+      },
+      "five": {
+        "0": 29482,
+        "1": 29911,
+        "2": 28995,
+        "3": 28286,
+        "4": 27853
+      },
+      "six": {
+        "0": 33909,
+        "1": 34044,
+        "2": 33342,
+        "3": 32670,
+        "4": 31670,
+        "5": 31078
+      },
+      "seven": {
+        "0": 39017,
+        "1": 39260,
+        "2": 38421,
+        "3": 37835,
+        "4": 36745,
+        "5": 35473,
+        "6": 34077
+      },
+      "eight": {
+        "0": 43637,
+        "1": 44023,
+        "2": 43230,
+        "3": 42536,
+        "4": 41551,
+        "5": 40300,
+        "6": 38999,
+        "7": 38668
+      },
+      "nine_plus": {
+        "0": 52493,
+        "1": 52747,
+        "2": 52046,
+        "3": 51457,
+        "4": 50490,
+        "5": 49159,
+        "6": 47956,
+        "7": 47658,
+        "8": 45822
+      }
+    },
+    "2016": {
+      "one_under_65": {
+        "0": 12486
+      },
+      "one_65_plus": {
+        "0": 11511
+      },
+      "two_under_65": {
+        "0": 16072,
+        "1": 16543
+      },
+      "two_65_plus": {
+        "0": 14507,
+        "1": 16480
+      },
+      "three": {
+        "0": 18774,
+        "1": 19318,
+        "2": 19337
+      },
+      "four": {
+        "0": 24755,
+        "1": 25160,
+        "2": 24339,
+        "3": 24424
+      },
+      "five": {
+        "0": 29854,
+        "1": 30288,
+        "2": 29360,
+        "3": 28643,
+        "4": 28205
+      },
+      "six": {
+        "0": 34337,
+        "1": 34473,
+        "2": 33763,
+        "3": 33082,
+        "4": 32070,
+        "5": 31470
+      },
+      "seven": {
+        "0": 39509,
+        "1": 39756,
+        "2": 38905,
+        "3": 38313,
+        "4": 37208,
+        "5": 35920,
+        "6": 34507
+      },
+      "eight": {
+        "0": 44188,
+        "1": 44578,
+        "2": 43776,
+        "3": 43072,
+        "4": 42075,
+        "5": 40809,
+        "6": 39491,
+        "7": 39156
+      },
+      "nine_plus": {
+        "0": 53155,
+        "1": 53413,
+        "2": 52702,
+        "3": 52106,
+        "4": 51127,
+        "5": 49779,
+        "6": 48561,
+        "7": 48259,
+        "8": 46400
+      }
+    },
+    "2017": {
+      "one_under_65": {
+        "0": 12752
+      },
+      "one_65_plus": {
+        "0": 11756
+      },
+      "two_under_65": {
+        "0": 16414,
+        "1": 16895
+      },
+      "two_65_plus": {
+        "0": 14816,
+        "1": 16831
+      },
+      "three": {
+        "0": 19173,
+        "1": 19730,
+        "2": 19749
+      },
+      "four": {
+        "0": 25283,
+        "1": 25696,
+        "2": 24858,
+        "3": 24944
+      },
+      "five": {
+        "0": 30490,
+        "1": 30933,
+        "2": 29986,
+        "3": 29253,
+        "4": 28805
+      },
+      "six": {
+        "0": 35069,
+        "1": 35208,
+        "2": 34482,
+        "3": 33787,
+        "4": 32753,
+        "5": 32140
+      },
+      "seven": {
+        "0": 40351,
+        "1": 40603,
+        "2": 39734,
+        "3": 39129,
+        "4": 38001,
+        "5": 36685,
+        "6": 35242
+      },
+      "eight": {
+        "0": 45129,
+        "1": 45528,
+        "2": 44708,
+        "3": 43990,
+        "4": 42971,
+        "5": 41678,
+        "6": 40332,
+        "7": 39990
+      },
+      "nine_plus": {
+        "0": 54287,
+        "1": 54550,
+        "2": 53825,
+        "3": 53216,
+        "4": 52216,
+        "5": 50840,
+        "6": 49595,
+        "7": 49287,
+        "8": 47389
+      }
+    },
+    "2018": {
+      "one_under_65": {
+        "0": 13064
+      },
+      "one_65_plus": {
+        "0": 12043
+      },
+      "two_under_65": {
+        "0": 16815,
+        "1": 17308
+      },
+      "two_65_plus": {
+        "0": 15178,
+        "1": 17242
+      },
+      "three": {
+        "0": 19642,
+        "1": 20212,
+        "2": 20231
+      },
+      "four": {
+        "0": 25900,
+        "1": 26324,
+        "2": 25465,
+        "3": 25554
+      },
+      "five": {
+        "0": 31234,
+        "1": 31689,
+        "2": 30718,
+        "3": 29967,
+        "4": 29509
+      },
+      "six": {
+        "0": 35925,
+        "1": 36068,
+        "2": 35324,
+        "3": 34612,
+        "4": 33553,
+        "5": 32925
+      },
+      "seven": {
+        "0": 41336,
+        "1": 41594,
+        "2": 40705,
+        "3": 40085,
+        "4": 38929,
+        "5": 37581,
+        "6": 36102
+      },
+      "eight": {
+        "0": 46231,
+        "1": 46640,
+        "2": 45800,
+        "3": 45064,
+        "4": 44021,
+        "5": 42696,
+        "6": 41317,
+        "7": 40967
+      },
+      "nine_plus": {
+        "0": 55613,
+        "1": 55883,
+        "2": 55140,
+        "3": 54516,
+        "4": 53491,
+        "5": 52082,
+        "6": 50807,
+        "7": 50491,
+        "8": 48546
+      }
+    },
+    "2019": {
+      "one_under_65": {
+        "0": 13300
+      },
+      "one_65_plus": {
+        "0": 12261
+      },
+      "two_under_65": {
+        "0": 17120,
+        "1": 17622
+      },
+      "two_65_plus": {
+        "0": 15453,
+        "1": 17555
+      },
+      "three": {
+        "0": 19998,
+        "1": 20578,
+        "2": 20598
+      },
+      "four": {
+        "0": 26370,
+        "1": 26801,
+        "2": 25926,
+        "3": 26017
+      },
+      "five": {
+        "0": 31800,
+        "1": 32263,
+        "2": 31275,
+        "3": 30510,
+        "4": 30044
+      },
+      "six": {
+        "0": 36576,
+        "1": 36721,
+        "2": 35965,
+        "3": 35239,
+        "4": 34161,
+        "5": 33522
+      },
+      "seven": {
+        "0": 42085,
+        "1": 42348,
+        "2": 41442,
+        "3": 40811,
+        "4": 39635,
+        "5": 38262,
+        "6": 36757
+      },
+      "eight": {
+        "0": 47069,
+        "1": 47485,
+        "2": 46630,
+        "3": 45881,
+        "4": 44818,
+        "5": 43470,
+        "6": 42066,
+        "7": 41709
+      },
+      "nine_plus": {
+        "0": 56621,
+        "1": 56895,
+        "2": 56139,
+        "3": 55503,
+        "4": 54460,
+        "5": 53025,
+        "6": 51727,
+        "7": 51406,
+        "8": 49426
+      }
+    },
+    "2020": {
+      "one_under_65": {
+        "0": 13465
+      },
+      "one_65_plus": {
+        "0": 12413
+      },
+      "two_under_65": {
+        "0": 17331,
+        "1": 17839
+      },
+      "two_65_plus": {
+        "0": 15644,
+        "1": 17771
+      },
+      "three": {
+        "0": 20244,
+        "1": 20832,
+        "2": 20852
+      },
+      "four": {
+        "0": 26695,
+        "1": 27131,
+        "2": 26246,
+        "3": 26338
+      },
+      "five": {
+        "0": 32193,
+        "1": 32661,
+        "2": 31661,
+        "3": 30887,
+        "4": 30414
+      },
+      "six": {
+        "0": 37027,
+        "1": 37174,
+        "2": 36408,
+        "3": 35674,
+        "4": 34582,
+        "5": 33935
+      },
+      "seven": {
+        "0": 42605,
+        "1": 42871,
+        "2": 41954,
+        "3": 41314,
+        "4": 40124,
+        "5": 38734,
+        "6": 37210
+      },
+      "eight": {
+        "0": 47650,
+        "1": 48071,
+        "2": 47205,
+        "3": 46447,
+        "4": 45371,
+        "5": 44006,
+        "6": 42585,
+        "7": 42224
+      },
+      "nine_plus": {
+        "0": 57319,
+        "1": 57597,
+        "2": 56831,
+        "3": 56188,
+        "4": 55132,
+        "5": 53679,
+        "6": 52366,
+        "7": 52040,
+        "8": 50035
+      }
+    },
+    "2021": {
+      "one_under_65": {
+        "0": 14097
+      },
+      "one_65_plus": {
+        "0": 12996
+      },
+      "two_under_65": {
+        "0": 18145,
+        "1": 18677
+      },
+      "two_65_plus": {
+        "0": 16379,
+        "1": 18606
+      },
+      "three": {
+        "0": 21196,
+        "1": 21811,
+        "2": 21831
+      },
+      "four": {
+        "0": 27949,
+        "1": 28406,
+        "2": 27479,
+        "3": 27575
+      },
+      "five": {
+        "0": 33705,
+        "1": 34195,
+        "2": 33148,
+        "3": 32338,
+        "4": 31843
+      },
+      "six": {
+        "0": 38767,
+        "1": 38921,
+        "2": 38119,
+        "3": 37350,
+        "4": 36207,
+        "5": 35529
+      },
+      "seven": {
+        "0": 44606,
+        "1": 44885,
+        "2": 43925,
+        "3": 43255,
+        "4": 42009,
+        "5": 40554,
+        "6": 38958
+      },
+      "eight": {
+        "0": 49888,
+        "1": 50329,
+        "2": 49423,
+        "3": 48629,
+        "4": 47503,
+        "5": 46073,
+        "6": 44585,
+        "7": 44207
+      },
+      "nine_plus": {
+        "0": 60012,
+        "1": 60303,
+        "2": 59501,
+        "3": 58828,
+        "4": 57722,
+        "5": 56201,
+        "6": 54826,
+        "7": 54485,
+        "8": 52386
+      }
+    },
+    "2022": {
+      "one_under_65": {
+        "0": 15225
+      },
+      "one_65_plus": {
+        "0": 14036
+      },
+      "two_under_65": {
+        "0": 19597,
+        "1": 20172
+      },
+      "two_65_plus": {
+        "0": 17689,
+        "1": 20095
+      },
+      "three": {
+        "0": 22892,
+        "1": 23556,
+        "2": 23578
+      },
+      "four": {
+        "0": 30186,
+        "1": 30679,
+        "2": 29678,
+        "3": 29782
+      },
+      "five": {
+        "0": 36402,
+        "1": 36932,
+        "2": 35801,
+        "3": 34926,
+        "4": 34391
+      },
+      "six": {
+        "0": 41869,
+        "1": 42035,
+        "2": 41169,
+        "3": 40339,
+        "4": 39104,
+        "5": 38373
+      },
+      "seven": {
+        "0": 48176,
+        "1": 48477,
+        "2": 47440,
+        "3": 46717,
+        "4": 45371,
+        "5": 43800,
+        "6": 42076
+      },
+      "eight": {
+        "0": 53881,
+        "1": 54357,
+        "2": 53378,
+        "3": 52521,
+        "4": 51304,
+        "5": 49760,
+        "6": 48153,
+        "7": 47745
+      },
+      "nine_plus": {
+        "0": 64815,
+        "1": 65129,
+        "2": 64263,
+        "3": 63536,
+        "4": 62342,
+        "5": 60699,
+        "6": 59213,
+        "7": 58845,
+        "8": 56578
+      }
+    }
+  }
+}
