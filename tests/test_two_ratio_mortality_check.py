@@ -27,6 +27,7 @@ from populace_dynamics.cola_track_a.mortality import (
 from populace_dynamics.data import tr2008, tr2026
 from populace_dynamics.two_ratio_mortality_check import (
     RealizedMortality,
+    TwoRatioCheck,
     TwoRatioCheckRefused,
     band_table,
     cohort_table,
@@ -169,6 +170,27 @@ def test_split_of_the_committed_tables_for_men_at_65_in_2010():
     )
 
 
+def test_each_sex_starts_from_its_own_chance_of_2004():
+    """At 65 in the 2026 report: 0.011605 for women, 0.017954 for men."""
+    _, check = committed()
+    for sex, code, at_65 in (
+        ("female", "F", 0.011605),
+        ("male", "M", 0.017954),
+    ):
+        assert cell(check, 2010, sex, 65)["n"] == at_65
+        with (SOURCES / f"DeathProbsE_{code}_Hist_TR2026.csv").open(
+            encoding="utf-8"
+        ) as handle:
+            printed = [
+                row for row in csv.reader(handle) if row[:1] == ["2004"]
+            ]
+        assert len(printed) == 1
+        rows = check.cells[
+            (check.cells["year"] == 2010) & (check.cells["sex"] == sex)
+        ]
+        assert rows["n"].tolist() == [float(q) for q in printed[0][1:]]
+
+
 def test_cells_have_one_row_per_year_sex_and_age_in_order():
     _, check = committed()
     cells = check.cells
@@ -258,6 +280,43 @@ def test_life_expectancy_at_65():
     assert table_["difference"].tolist() == pytest.approx([0.5, 0.5])
 
 
+def test_life_expectancy_begins_at_65_and_not_at_66():
+    """0.5 from 66 on is 1.5 years; 65 has a chance of its own."""
+    ratios = {2010: (1.0, 1.0)}
+    check = compare(
+        invented_method(table(0.5, {65: 0.4}), ratios),
+        invented_realized(
+            table(0.5), {2010: table(0.5, {65: 0.2, 64: 0.9})}, ratios
+        ),
+        [2010],
+    )
+    made = life_expectancy_table(check)
+    # 1 - 0.4 / 2 + 0.6 * 1.5 against 1 - 0.2 / 2 + 0.8 * 1.5.
+    assert made["method"].tolist() == pytest.approx([1.7, 1.7])
+    assert made["realized"].tolist() == pytest.approx([2.1, 2.1])
+
+
+def test_the_tables_have_these_bands_and_these_periods():
+    _, check = committed()
+    keys = ["first_year", "last_year", "sex", "first_age", "last_age"]
+    assert band_table(check)[keys].values.tolist() == [
+        [first, last, sex, first_age, last_age]
+        for first, last in ((2009, 2019), (2020, 2023))
+        for sex in SEXES
+        for first_age, last_age in (
+            *((0, 24), (25, 44), (45, 64), (65, 74)),
+            *((75, 84), (85, 99), (100, 119)),
+        )
+    ]
+    keys = ["first_year", "last_year", "sex", "start_age"]
+    assert cohort_table(check)[keys].values.tolist() == [
+        [first, last, sex, start_age]
+        for first, last in ((2009, 2019), (2009, 2023))
+        for sex in SEXES
+        for start_age in (50, 55, 60, 65, 70, 75, 80, 85)
+    ]
+
+
 def test_cohort_grows_older_and_moves_through_the_years():
     method = invented_method(table(0.02), {2010: (0.5, 0.8), 2011: (0.5, 0.6)})
     realized = invented_realized(
@@ -291,6 +350,102 @@ def test_tables_are_sorted_by_their_keys():
     assert len(cohort_table(check)) == 2 * 2 * 8
 
 
+# --- a table that somebody rebuilt ----------------------------------------
+
+
+def two_years():
+    """0.2 at every age, times (0.5, 1.25) in 2012 and (1, 0.75) in 2013."""
+    method = invented_method(
+        table(0.2), {2012: (0.5, 1.25), 2013: (1.0, 0.75)}
+    )
+    realized = invented_realized(
+        table(0.1),
+        {2012: table(0.125), 2013: table(0.25)},
+        {2012: (0.8, 1.0), 2013: (1.0, 1.0)},
+    )
+    return compare(method, realized, [2012, 2013])
+
+
+def three_tables(check):
+    periods = ((2012, 2013),)
+    return (
+        band_table(check, periods),
+        life_expectancy_table(check),
+        cohort_table(check, (64,), periods),
+    )
+
+
+def test_ages_come_from_their_column_and_not_from_the_order_of_the_rows():
+    check = two_years()
+    cells = check.cells
+    want = three_tables(check)
+    # Aged 64 and then 65: 0.9 x 0.85 against 0.875 x 0.75.
+    assert want[2]["method"].tolist() == pytest.approx([0.765] * 2)
+    assert want[2]["realized"].tolist() == pytest.approx([0.65625] * 2)
+    # A quarter dies each year from 65 on.
+    assert want[1]["method"].tolist()[:2] == pytest.approx([3.5] * 2)
+    for order in (cells[::-1], cells.sample(frac=1, random_state=1)):
+        for reset in (order, order.reset_index(drop=True)):
+            made = three_tables(TwoRatioCheck(cells=reset))
+            for got, expected in zip(made, want, strict=True):
+                pd.testing.assert_frame_equal(got, expected)
+
+
+@pytest.mark.parametrize("which", [0, 1, 2])
+def test_a_table_needs_each_age_once_for_both_sexes(which):
+    cells = two_years().cells
+    makers = (
+        lambda check: band_table(check, ((2012, 2013),)),
+        life_expectancy_table,
+        lambda check: cohort_table(check, (64,), ((2012, 2013),)),
+    )
+    make = makers[which]
+    men = (cells["year"] == 2013) & (cells["sex"] == "male")
+    at_64 = men & (cells["age"] == 64)
+
+    def refused(changed, reason, age, sex="male"):
+        refusal(
+            lambda: make(TwoRatioCheck(cells=changed)),
+            reason,
+            year=2013,
+            sex=sex,
+            age=age,
+        )
+
+    refused(cells[~at_64], "ages_incomplete", 64)
+    refused(pd.concat([cells, cells[at_64]]), "age_repeated", 64)
+    older = cells[at_64].assign(age=120)
+    refused(pd.concat([cells, older]), "age_unknown", None)
+    for ages in (cells["age"], cells["age"].astype("Int64")):
+        gap = cells.assign(age=ages.mask(at_64))
+        refused(gap, "ages_incomplete", 64)
+    refused(cells[~men], "year_missing", None)
+    for column in ("p", "q"):
+        gap = cells.assign(**{column: cells[column].mask(at_64)})
+        refused(gap, "value_unusable", 64)
+
+
+def test_an_age_or_a_period_asked_for_twice_is_refused():
+    check = two_years()
+    period = (2012, 2013)
+    refusal(
+        lambda: cohort_table(check, (64, 70, 64), (period,)),
+        "age_repeated",
+        age=64,
+    )
+    for make in (
+        lambda periods: band_table(check, periods),
+        lambda periods: cohort_table(check, (64,), periods),
+    ):
+        refusal(
+            lambda make=make: make((period, (2013, 2013), period)),
+            "period_repeated",
+            year=2012,
+        )
+        # The same first year alone is no repetition.
+        assert len(make((period, (2012, 2012)))) in (4, 28)
+
+
 # --- refusals -------------------------------------------------------------
 
 
@@ -309,12 +464,111 @@ def test_projected_probabilities_are_not_realized():
     )
 
 
+def test_a_period_can_be_a_tuple_a_list_or_a_row_of_an_array():
+    check = two_years()
+    pairs = [(2012, 2013), (2012, 2012)]
+    want = cohort_table(check, (64,), pairs)
+    mixed = [list(pairs[0]), pairs[1]]
+    for periods in (np.array(pairs), mixed):
+        got = cohort_table(check, (64,), periods)
+        pd.testing.assert_frame_equal(got, want)
+    for periods in (np.array([pairs[0]] * 2), [pairs[0], list(pairs[0])]):
+        refusal(
+            lambda periods=periods: band_table(check, periods),
+            "period_repeated",
+            year=2012,
+        )
+
+
+PROJECTED = "tr2026_death_probs_alt2; DeathProbsE_F_Alt2_TR2026.csv; sha256 0"
+
+
+@pytest.mark.parametrize(
+    ("key", "source", "place"),
+    [
+        ("2024 female", PROJECTED, {"year": 2024, "sex": "female"}),
+        ("2024 male", PROJECTED, {"year": 2024, "sex": "male"}),
+        ("2004 male", PROJECTED, {"year": 2004, "sex": "male"}),
+        ("2024 male", "Projected chances", {"year": 2024, "sex": "male"}),
+        ("2024 male", "TR 2026, Alt. 2", {"year": 2024, "sex": "male"}),
+        (
+            "2024 under_65",
+            "tr2026_v_a1_projected; a table",
+            {"year": 2024, "age": 0},
+        ),
+        (
+            "2024 65_and_over",
+            "tr2026_v_a1_projected; a table",
+            {"year": 2024, "age": 65},
+        ),
+    ],
+    ids=[
+        *("women", "men", "men of 2004", "other words", "another spelling"),
+        *("rate under 65", "rate from 65"),
+    ],
+)
+def test_a_source_that_says_projection_is_refused_by_compare(
+    key, source, place
+):
+    method, realized = flat_pair((2010, 2024))
+    named = replace(realized, sources={key: source})
+    refusal(
+        lambda: compare(method, named, [2010, 2024]),
+        "year_not_realized",
+        **place,
+    )
+    # Without a source, or with one that isn't a projection, it passes.
+    compare(method, realized, [2010, 2024])
+    for other in ("invented", "tr2026_v_a1_preliminary; a table"):
+        compare(method, replace(realized, sources={key: other}), [2010, 2024])
+    # A year that isn't compared doesn't matter.
+    if place["year"] == 2024:
+        compare(method, named, [2010])
+
+
+@pytest.mark.parametrize("form", [float, np.float64, np.int16])
+def test_a_year_of_another_number_type_finds_its_source(form):
+    """2024.0 is the year 2024, also where the sources are looked up."""
+    method, realized = flat_pair((2024,))
+    for key in ("2024 male", "2004 male"):
+        named = replace(
+            realized, base_year=form(2004), sources={key: PROJECTED}
+        )
+        refusal(
+            lambda named=named: compare(method, named, [form(2024)]),
+            "year_not_realized",
+            year=int(key[:4]),
+            sex="male",
+        )
+    want = compare(method, realized, [2024]).cells
+    got = compare(method, realized, [form(2024)]).cells
+    pd.testing.assert_frame_equal(got, want)
+
+
+def test_the_reports_own_projected_years_are_refused_by_compare():
+    """What the loader refuses doesn't get in as an object either."""
+    method, realized = flat_pair((2024,))
+    q, sources = {}, {}
+    for sex in SEXES:
+        q[2024, sex] = tr2026.death_probability(2024, sex)
+        origin = tr2026.value_provenance("death_probability", 2024, sex=sex)
+        sources[f"2024 {sex}"] = f"{origin.source}; {origin.source_file}"
+    refusal(
+        lambda: compare(
+            method, replace(realized, q=q, sources=sources), [2024]
+        ),
+        "year_not_realized",
+        year=2024,
+        sex="female",
+    )
+
+
 def test_missing_years_and_sexes_are_refused():
     method, realized = flat_pair((2010, 2011))
     refusal(
-        lambda: realized_from_trustees_2026([1850]),
+        lambda: realized_from_trustees_2026([2101]),
         "year_missing",
-        year=1850,
+        year=2101,
         sex="female",
     )
     refusal(
@@ -411,6 +665,79 @@ def test_unusable_probabilities_are_refused(bad):
     )
 
 
+def without_age_34(form):
+    """0.5 at every age, and at 34 no value over a hidden 0.125."""
+    values = table(0.5, {34: 0.125})
+    if form == "masked":
+        return np.ma.masked_array(values, mask=values == 0.125)
+    values = values.astype(object)
+    values[34] = {"NA": pd.NA, "None": None, "text": "missing"}[form]
+    return values
+
+
+@pytest.mark.parametrize("form", ["masked", "NA", "None", "text"])
+def test_masked_and_missing_probabilities_are_refused(form):
+    method, realized = flat_pair()
+    broken = without_age_34(form)
+    for values in (broken, broken.tolist() if form != "masked" else broken):
+        q = {**realized.q, (2010, "male"): values}
+        base_q = {**realized.base_q, "male": values}
+        for changed, year in (({"q": q}, 2010), ({"base_q": base_q}, 2004)):
+            with pytest.raises(TwoRatioCheckRefused) as caught:
+                compare(method, replace(realized, **changed), [2010])
+            error = caught.value
+            assert (error.reason, error.year, error.sex, error.age) == (
+                *("value_unusable", year, "male", 34),
+            )
+            assert "0.125" not in str(error)
+
+
+def test_a_mask_of_the_method_is_kept_too():
+    method, realized = flat_pair()
+    values = np.ma.append(without_age_34("masked"), [0.5])
+    assert values.mask.sum() == 1
+    masked = replace(
+        method, qx_by_sex={"female": table(0.5, size=121), "male": values}
+    )
+    refusal(
+        lambda: compare(masked, realized, [2010]),
+        "value_unusable",
+        year=2004,
+        sex="male",
+        age=34,
+    )
+
+    class Masking(Tr2008YearAwareMortality):
+        def probabilities_for_year(self, frame, year):
+            p = super().probabilities_for_year(frame, year)
+            return np.ma.masked_array(p, mask=frame["age"] == 34)
+
+    refusal(
+        lambda: compare(
+            invented_method(table(0.5), {2010: (1.0, 1.0)}, cls=Masking),
+            realized,
+            [2010],
+        ),
+        "value_unusable",
+        year=2010,
+        sex="female",
+        age=34,
+    )
+
+
+def test_a_mask_that_hides_nothing_changes_nothing():
+    method, realized = flat_pair()
+    want = compare(method, realized, [2010]).cells
+    for values in (
+        np.ma.masked_array(table(0.5), mask=False),
+        table(0.5).tolist(),
+        table(0.5).astype(object),
+    ):
+        q = {(2010, sex): values for sex in SEXES}
+        got = compare(method, replace(realized, q=q), [2010]).cells
+        pd.testing.assert_frame_equal(got, want)
+
+
 def test_a_zero_probability_of_the_method_is_refused():
     _, realized = flat_pair()
     method = invented_method(table(0.5, {3: 0.0}), {2010: (1.0, 1.0)})
@@ -423,7 +750,11 @@ def test_a_zero_probability_of_the_method_is_refused():
     )
 
 
-@pytest.mark.parametrize("bad", [0.0, -1.0, math.nan, math.inf])
+@pytest.mark.parametrize(
+    "bad",
+    [0.0, -1.0, math.nan, math.inf, None, pd.NA, np.ma.masked, "missing"],
+    ids=str,
+)
 @pytest.mark.parametrize("place, age", [(0, 0), (1, 65)])
 def test_unusable_realized_ratios_are_refused(bad, place, age):
     method, realized = flat_pair()
@@ -436,6 +767,17 @@ def test_unusable_realized_ratios_are_refused(bad, place, age):
         "value_unusable",
         year=2010,
         age=age,
+    )
+
+
+def test_a_masked_realized_ratio_is_refused():
+    method, realized = flat_pair()
+    pair = np.ma.masked_array([1.0, 0.9], mask=[False, True])
+    refusal(
+        lambda: compare(method, replace(realized, ratio={2010: pair}), [2010]),
+        "value_unusable",
+        year=2010,
+        age=65,
     )
 
 
