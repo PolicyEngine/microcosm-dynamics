@@ -1422,7 +1422,8 @@ def test_pass_rates_need_every_gated_cell_and_enough_seeds():
 def _coverage(repeats: int, cells: int, ratio: float, *, naive=False) -> float:
     """Count how often bounds from 20,000 runs hold in every cell at once.
 
-    The design has 80 degrees and a variance of 1. The mean of the run and its
+    The design has 80 degrees and a variance of 1. The naive bounds take it as
+    known and use the normal curve. The mean of the run and its
     seed repeats has ``ratio`` times that, from draws made one by one.
     """
     rng = np.random.default_rng(1225 + repeats)
@@ -1433,9 +1434,11 @@ def _coverage(repeats: int, cells: int, ratio: float, *, naive=False) -> float:
         chance *= math.sqrt(ratio * (repeats + 1))
         error = rng.normal(size=size) + chance.mean(axis=0)
         seed = chance.var(axis=0, ddof=1) / (repeats + 1)
-        design = rng.chisquare(80, size) / 80
+        design = 1.0 if naive else rng.chisquare(80, size) / 80
         degrees = (design + seed) ** 2 / (design**2 / 80 + seed**2 / repeats)
-        critical = t.ppf(1 - 0.05 / (2 * cells), 80 if naive else degrees)
+        critical = t.ppf(
+            1 - 0.05 / (2 * cells), math.inf if naive else degrees
+        )
         inside = np.abs(error) <= critical * np.sqrt(design + seed)
         held += int(inside.all(axis=1).sum())
     return held / 200
@@ -1466,6 +1469,7 @@ def test_the_table_of_coverage_can_be_repeated(repeats, cells, ratio):
 
 
 def test_the_designs_degrees_alone_would_miss_too_often():
+    """One seed repeat, whose variance is a hundred times the design's."""
     assert _coverage(1, 1, 100, naive=True) == pytest.approx(72, abs=1.0)
 
 
@@ -1585,6 +1589,24 @@ def test_movements_that_round_are_zero_in_the_variances(measure):
     line = scored(seeds, design[:3] + [1e9])
     assert line["design_variance"] == 0.0
     assert line["reason"] == "no_design_spread"
+
+
+def test_seeds_that_round_leave_the_verdict_to_the_design():
+    """A's room is 0.1: its seeds stay within it, and its designs don't."""
+    cells = [_cell("A", reference=1e8), _cell("B")]
+    plan = _plan(
+        cells,
+        allowances=_allowances({"A": 0.3, "B": 0.3}),
+        design=ReplicateDesign(2, 0.5, INVENTED),
+    )
+    b = (100.0, _seeds(100.0, 0.01), [100.01, 99.99])
+    for seeds in ([1e8 + 0.09] * 19, _seeds(1e8, 0.09), [1e8] * 19):
+        values = _values(A=(1e8, seeds, [1e8 + 0.11, 1e8 - 0.11]), B=b)
+        score = score_gate(plan, pd.DataFrame(cells), values)
+        line = _line(score, "A")
+        assert line["distance"] == line["simulation_error"] == 0.0
+        assert line["design_variance"] == pytest.approx(0.0121, rel=1e-6)
+        assert score.verdict == "inside"
 
 
 def test_a_zero_stays_a_zero_where_it_counts_as_rounding():

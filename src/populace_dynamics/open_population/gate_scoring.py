@@ -483,9 +483,8 @@ def plan_gate(
     ``allowances`` has ``cell``, ``component``, ``amount`` and ``basis``, in
     logarithms or the reference's unit. ``degrees`` belongs to the design
     variance, with ``math.inf`` for a known one. ``minimum_seeds`` starts at
-    ``FEWEST_SEED_REPEATS``. ``source`` is the record
-    behind all arguments but the design and both kinds of rules, which name
-    their own.
+    ``FEWEST_SEED_REPEATS``. ``source`` is the record behind all arguments but
+    the design and both kinds of rules, which name their own.
     """
     table = _read_cells(cells, unread=_REFERENCE)[list(_PLANNED)]
     names = table["cell"]
@@ -863,8 +862,9 @@ def pass_rates(
     ``distance``, the model's true error; exactly one profile, the true
     model, is 0 in every cell. The shares hold for these variances alone. As in
     a score, a variance of the seeds or of the design that's 0 in every cell is
-    refused, and the critical values follow each trial's estimates. Cells are independent, and all profiles meet
-    the same errors, held at once for all trials and gated cells. The bounds
+    refused, and the critical values follow each trial's estimates. Cells are
+    independent, and all profiles meet the same errors, held at once for all
+    trials and gated cells. The bounds
     ``lower`` and ``upper`` are Wilson's, at 95 percent, and cover only the
     number of trials.
     """
