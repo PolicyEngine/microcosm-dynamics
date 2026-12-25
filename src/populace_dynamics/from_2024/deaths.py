@@ -61,28 +61,37 @@ import warnings
 from collections.abc import MutableMapping
 from dataclasses import replace
 from functools import partial
+from typing import Protocol
 
 import numpy as np
 import pandas as pd
 
 from populace_dynamics.engine.di_entitlement import apply_di_aware_mortality
 from populace_dynamics.engine.di_entitlement_rates import (
+    SEXES,
     SINGLE_YEAR_AGE_BANDS,
     DIEntitlementRates,
 )
 from populace_dynamics.engine.loop import PeriodContext
 from populace_dynamics.from_2024.yearly_tables import (
+    LAST_AGE,
     YearlyTables,
     chance_of_death,
 )
 
-__all__ = ["death_step"]
+__all__ = ["disabled_chances", "death_step"]
 
 #: The last age whose chance the life table of 2000 gives. Its last single
 #: age is 99, and a chance needs the next age's probability too.
 _LAST_AGE_OF_2000 = 98
 #: Expected deaths this small a share of a cell's weight are rounding.
 _ROUNDING = 1e-9
+
+
+class ChancesOfDeath(Protocol):
+    """The part of ``YearlyTables`` that :func:`disabled_chances` asks."""
+
+    def death_rate(self, year: int, age: int, sex: str) -> float: ...
 
 
 def _years_left(context: PeriodContext) -> range:
@@ -116,6 +125,33 @@ def _half_a_year_on(rates: DIEntitlementRates) -> DIEntitlementRates:
     rise = np.divide(later, last, out=np.ones_like(later), where=last > 0)
     base[:, _LAST_AGE_OF_2000 + 1 :] = base[:, [_LAST_AGE_OF_2000]] * rise
     return replace(rates, population_reference_death=base)
+
+
+def disabled_chances(
+    year: int, tables: ChancesOfDeath, rates: DIEntitlementRates
+) -> np.ndarray:
+    """A disabled worker's chance of dying in ``year``, by sex and age.
+
+    It's the chance that :func:`death_step` gives them, for the age reached by
+    31 December of the year before. The rows are women and men, and the
+    columns the ages from 0 to 120. The rates by years since the award are
+    refused, because the table doesn't have the year of an award.
+    """
+    if rates.spec.termination_basis != "attained_age":
+        raise ValueError("the chances need termination_basis='attained_age'")
+    if rates.spec.death_mode == "explicit":
+        return np.clip(rates.death_attained, 0, 1)
+    now = np.array(
+        [
+            [
+                tables.death_rate(year, min(age, LAST_AGE), sex)
+                for age in range(rates.death_attained.shape[1])
+            ]
+            for sex in SEXES
+        ]
+    )
+    base = _half_a_year_on(rates).population_reference_death
+    return np.clip(rates.death_attained * now / base, 0, 1)
 
 
 def _warn_of_missing_deaths(year: int, cells: pd.DataFrame) -> None:

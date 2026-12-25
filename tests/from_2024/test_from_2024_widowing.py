@@ -480,6 +480,7 @@ def test_a_child_in_care_keeps_three_quarters(
 ):
     """No cut for age below a mother's or father's part, 402(q)(5)(D)."""
     cells = {"monthly_disability": own, "care_child_person_id": child}
+    cells["care_record"] = "partner" if child else None
     assert answer(2025, born, 1500.0, factor, **cells) == (
         expected,
         "started",

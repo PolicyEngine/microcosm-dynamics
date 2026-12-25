@@ -251,7 +251,8 @@ def test_own_records(done):
     assert rows.loc[(NUMBERS["Gail"], 2024), child] == NUMBERS["Gwen"]
     for year in (2025, 2026, 2027):
         assert rows.loc[(NUMBERS["Gail"], year), child] == NUMBERS["Gus"]
-    assert pd.isna(rows.loc[(NUMBERS["Fay"], 2026), child])
+    # Finn is 14 in 2026, and Fay is no longer paid for his care.
+    assert rows.loc[(NUMBERS["Fay"], 2026), child] == NUMBERS["Finn"]
 
 
 def test_another_order_of_rows_and_another_seed_change_nothing(done):

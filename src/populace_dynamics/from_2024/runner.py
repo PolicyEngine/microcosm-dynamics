@@ -9,7 +9,8 @@ changes a weight, or if one after the deaths loses anybody:
 3. marriage, which only makes widows and widowers;
 4. births: nobody is born, and the marriage step's columns go into the table;
 5. disability: recoveries, and conversions to retirement benefits in the year
-   of full retirement age. Nobody gets a new award;
+   of full retirement age. Nobody gets a new award. The dead are gone by then,
+   so the chance of recovery is the published one over that of living on;
 6. earnings, which stay the same;
 7. payments: ``pay`` sets the amounts of Y and writes ``changes[Y]``;
 8. each living spouse's record goes onto the partner's row, and
@@ -30,6 +31,7 @@ import pandas as pd
 
 from populace_dynamics.engine.di_entitlement import (
     apply_di_entitlement,
+    fra_attainment_year,
     prepare_opening_di_state,
 )
 from populace_dynamics.engine.di_entitlement_rates import DIEntitlementRates
@@ -46,6 +48,7 @@ from populace_dynamics.from_2024.columns import (
     check_table,
     copy_partners,
 )
+from populace_dynamics.from_2024.deaths import disabled_chances
 from populace_dynamics.from_2024.in_payment import DISABLED_WIDOW_FROM
 from populace_dynamics.from_2024.yearly_tables import LAST_AGE, SEXES
 from populace_dynamics.open_population.gates import GateRunRequest, run_gate
@@ -60,6 +63,8 @@ _LARGEST_INCREASE = 0.2
 #: Announced increases go by tenths of a percent, 42 U.S.C. 415(i)(1)(D). One
 #: below a tenth is a fraction that should have been a percentage.
 _SMALLEST_PERCENT = 0.1
+#: Two chances that add up to 1 can miss it by this much in floating point.
+_CHANCES_ADD_UP = 1e-12
 
 #: What the run leaves out. :func:`run` counts the people of the lines with
 #: (c), and prints the counts with the list.
@@ -70,10 +75,15 @@ LEFT_OUT = """\
   which somebody goes on earning, and the run doesn't.
 - Everybody's birthday is in July, and a person's age in months is 12 times
   the age.
-- The chances of death go by age, sex and disability benefits alone.
+- The chances of death go by age, sex and disability benefits alone, and
+  those of recovery by age and sex. Those of recovery are at the level of 2008
+  and the same in every year.
 - For a death in December the survivor's payment starts a month early, because
-  the law pays from the month of the death.
-- No amount is rounded to whole dollars. There is no lump sum at a death. The
+  the law pays from the month of the death. And the dead person's benefit for
+  November, which is paid in December, isn't in that December's table.
+- Nothing is rounded. By law a full benefit goes down to a multiple of 10
+  cents after each increase, so do the amounts worked out from it, and a
+  payment goes down to a whole dollar. There is no lump sum at a death. The
   earnings test isn't worked out: whoever works is paid in full, but amounts
   in the file that it had cut stay cut, and no full benefit is worked out from
   them.
@@ -92,15 +102,23 @@ LEFT_OUT = """\
   death, with a child in care, too.
 - A new widow or widower takes the survivor's benefit in the first year, from
   60 on, in which it pays more than they have. With a disability benefit of
-  their own that is from 50 on. By law, waiting for it up to full retirement
+  their own that is from 50 on: the waiting period of disabled widows and
+  widowers, five months, is taken to be over. By law, waiting for it up to full retirement
   age can pay more a month.
-- A widow or widower who was under 60 at the death and has a child in care gets
-  the full cut for age at 60, because the row no longer names the child. By
-  law three quarters of the full benefit are the least then.
+- With a child in care a widow or widower gets at least three quarters of the
+  full benefit. The file doesn't name parents: the child is taken for the late
+  partner's if the carer was paid as a dependent, or if the child is and only
+  the couple have benefits of their own at home. Other survivors with a child
+  in care, record unknown, get the full cut for age (c). When the care ends,
+  the three quarters stay. By law the amount falls back until it's worked out
+  again.
 - By law the cut for age is worked out again at 62 and at full retirement age,
   without months with a child in care. Here it stays.
 - Whoever was widowed before the run starts nothing at 60, even after losing a
   mother's or father's benefit.
+- By law only the larger of two amounts on other people's records is paid.
+  Whoever the file has paid as a survivor and as a dependent at once keeps
+  both (c), until a death or another event ends one.
 - Divorced people paid on a living former spouse's record keep that amount
   (c): nobody draws that death.
 - The age and sex of a spouse who isn't linked are assumed, and the death is
@@ -133,8 +151,12 @@ LEFT_OUT = """\
   over, has on somebody else's record. By law a cut for age can apply to it.
   Only a survivor's benefit that started in the run is worked out again.
 - When a disability benefit becomes a retirement benefit, a survivor's benefit
-  beside it stays the same. By the words of 402(q)(3) its cut for age ends
-  then, so the law may pay more.
+  beside it stays the same: the cut for age goes on falling only on the part
+  above the own benefit. That is an assumption, because 402(q)(3) doesn't say
+  what holds then. For a widow born in 1960 who starts at 65, with a full
+  benefit of 2,000 beside 1,000 of her own, it gives 1,928.75 in all. A cut
+  of the whole widow's benefit would give 1,857.50, and the strict words, with
+  no cut at all, 2,000.
 - Nothing ends the survivors' amounts of adult children, or of adults too
   young for an adult's benefit (c). Adults under 62 who are paid as
   dependents, without a child in care, go on being paid until the worker dies
@@ -202,6 +224,73 @@ def _check_chances(tables: _Tables, years: range) -> None:
                     )
 
 
+def _among_survivors(
+    first: pd.DataFrame,
+    tables: _Tables,
+    di_rates: DIEntitlementRates,
+    params: SSAParameters,
+    years: range,
+) -> dict[int, DIEntitlementRates]:
+    """Each year's rates for the disability step, which gives no new award.
+
+    The published chances of recovery count everybody who is entitled at the
+    start of the year, whoever then dies included. The step asks only those
+    who are still alive, so it gets recovery / (1 - death). Two chances that
+    add up to more than 1 are refused. That goes for the ages and sexes in which
+    ``first`` has disabled workers, until the year of full retirement age. For
+    everybody else the chance is 0, because nobody gets a new award.
+    """
+    found = {}
+    disabled = first[first["di_entitled"]]
+    births = disabled["birth_year"].to_numpy()
+    full_age = fra_attainment_year(births, params.fra_months)
+    rows = (disabled["sex"] == SEXES[1]).to_numpy(dtype=np.int64)
+    for year in years:
+        recovery = np.zeros_like(di_rates.recovery_attained)
+        cells = tuple(
+            each[full_age > year] for each in (rows, year - 1 - births)
+        )
+        recovery[cells] = di_rates.recovery_attained[cells]
+        death = disabled_chances(year, tables, di_rates)
+        for sex, age in np.argwhere(
+            (recovery > 0) & (recovery + death > 1 + _CHANCES_ADD_UP)
+        ):
+            raise ValueError(
+                f"{year}, {SEXES[sex]}, {age}: a disabled worker's chances of "
+                f"recovery, {recovery[sex, age]:.6g}, and of death, "
+                f"{death[sex, age]:.6g}, add up to more than 1"
+            )
+        among = np.divide(
+            recovery,
+            1 - death,
+            out=np.zeros_like(recovery),
+            where=recovery > 0,
+        )
+        found[year] = replace(
+            di_rates,
+            incidence=np.zeros_like(di_rates.incidence),
+            recovery_attained=np.minimum(among, 1.0),
+        )
+    return found
+
+
+def _disability(
+    frame: pd.DataFrame,
+    context: PeriodContext,
+    rng: np.random.Generator,
+    *,
+    rates: dict[int, DIEntitlementRates],
+    fra_schedule: Callable[[int], int],
+) -> pd.DataFrame:
+    return apply_di_entitlement(
+        frame,
+        context,
+        rng,
+        rates=rates[context.year],
+        fra_schedule=fra_schedule,
+    )
+
+
 def _check_deaths(
     death_step: Callable, tables: _Tables, di_rates: DIEntitlementRates
 ) -> None:
@@ -220,8 +309,13 @@ def _open(
     rates: DIEntitlementRates,
     params: SSAParameters,
     last: int,
+    tables: _Tables,
+    recovery: dict[int, DIEntitlementRates],
 ) -> pd.DataFrame:
-    """The table of 2024, or a stop if a later year couldn't use it."""
+    """The table of 2024, or a stop if a later year couldn't use it.
+
+    ``recovery`` gets the rates of each year's disability step.
+    """
     table = prepare_opening_di_state(
         first, rates=rates, fra_schedule=params.fra_months
     )
@@ -247,6 +341,8 @@ def _open(
             f"enough by {last} to have a survivor's benefit on top of it: "
             f"{two.sum()} row(s)"
         )
+    years = range(START + 1, last + 1)
+    recovery |= _among_survivors(table, tables, rates, params, years)
     return table
 
 
@@ -397,6 +493,15 @@ def _count(
                     "no_link",
                 )
             },
+            "survivors with a child in care, record unknown": (
+                table["partner_died_year"].notna()
+                & (table["care_record"] == "unknown"),
+                survivors,
+            ),
+            "paid as a survivor and as a dependent at once": (
+                (survivors > 0) & (dependents > 0),
+                survivors + dependents,
+            ),
             "divorced, on a living former spouse's record": (
                 (table["marital_status"] == "divorced") & (dependents > 0),
                 dependents,
@@ -493,11 +598,17 @@ def run(
     _check_chances(tables, years)
     _check_deaths(death_step, tables, di_rates)
     changes: dict[int, pd.DataFrame] = {}
+    recovery: dict[int, DIEntitlementRates] = {}
     done = run_gate(
         first,
         PeriodModules(
             initialize=partial(
-                _open, rates=di_rates, params=params, last=last
+                _open,
+                rates=di_rates,
+                params=params,
+                last=last,
+                tables=tables,
+                recovery=recovery,
             ),
             mortality=partial(
                 _deaths, death_step=death_step, mark_deaths=mark_deaths
@@ -510,10 +621,8 @@ def run(
             ),
             fertility=copy_marriage,
             disability=partial(
-                apply_di_entitlement,
-                rates=replace(
-                    di_rates, incidence=np.zeros_like(di_rates.incidence)
-                ),
+                _disability,
+                rates=recovery,
                 fra_schedule=params.fra_months,
             ),
             earnings=_same_earnings,

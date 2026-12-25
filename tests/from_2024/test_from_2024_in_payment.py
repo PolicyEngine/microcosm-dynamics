@@ -24,6 +24,7 @@ NULLABLE = (
     "spouse_person_id",
     "partner_died_year",
     "late_spouse_person_id",
+    "survivor_started_year",
     "care_child_person_id",
     "di_recovery_year",
     "di_conversion_year",
@@ -44,7 +45,9 @@ WRITTEN = {
     "worker_type",
     "family_role",
     "care_child_person_id",
+    "care_record",
     "survivor_outcome",
+    "survivor_started_year",
     "partner_full_benefit",
 }
 REASONS = {
@@ -101,12 +104,14 @@ def person(
         "partner_died_year": None,
         "late_spouse_person_id": None,
         "survivor_outcome": None,
+        "survivor_started_year": None,
         "monthly_retirement": ret,
         "monthly_disability": dis,
         "monthly_survivors": surv,
         "monthly_dependents": dep,
         "family_role": role or ("adult" if surv + dep else "none"),
         "care_child_person_id": child,
+        "care_record": "partner" if child else None,
         "worker_type": kind if own else "none",
         "full_benefit": full if own else np.nan,
         "claim_factor": factor if own else np.nan,
@@ -270,7 +275,8 @@ def check_states(history: History) -> None:
         assert own.gt(0).eq(table["claim_state"].eq("paid")).all()
         assert others.eq(0).eq(table["family_role"].eq("none")).all()
         has_child = table["care_child_person_id"].notna()
-        assert has_child.eq(table["family_role"].eq("carer")).all()
+        assert has_child[table["family_role"].eq("carer")].all()
+        assert has_child.eq(table["care_record"].notna()).all()
         known = table["full_benefit"].notna()
         product = table["full_benefit"] * table["claim_factor"]
         assert (product - own)[known].abs().lt(1e-6).all()
@@ -510,6 +516,7 @@ def test_a_new_widows_benefit_when_her_own_ends(born, age):
         surv=300.0,
         marital_status="widowed",
         partner_died_year=2025,
+        survivor_started_year=2025,
         survivor_outcome="started",
     )
     history = run(
@@ -543,6 +550,7 @@ def test_a_widow_under_60_loses_it_with_her_own_benefit(born):
         surv=300.0,
         marital_status="widowed",
         partner_died_year=2025,
+        survivor_started_year=2025,
         survivor_outcome="started",
     )
     history = run(
@@ -566,7 +574,7 @@ def test_a_widow_under_60_loses_it_with_her_own_benefit(born):
 
 
 def test_a_conversion_leaves_the_survivors_amount():
-    """As the printed list says. By law the cut for age may end then."""
+    """As the printed list says, which names the two other readings."""
     widow = person(
         1,
         1959,
@@ -574,6 +582,7 @@ def test_a_conversion_leaves_the_survivors_amount():
         surv=300.0,
         marital_status="widowed",
         partner_died_year=2025,
+        survivor_started_year=2025,
         survivor_outcome="started",
     )
     history = run([widow], converts={1: 2026})
@@ -954,7 +963,7 @@ def test_both_partners_recover_in_one_year():
         (1950, 0.0, (None, "own_is_larger"), 102.0, "kept"),
         (1965, 0.0, (None, "own_is_larger"), 102.0, "kept"),
         (1966, 0.0, (None, "waiting"), 0.0, None),
-        (1950, 40.0, (None, "earlier_is_larger"), 142.80, "kept"),
+        (1950, 40.0, (None, "earlier_is_larger"), 102.0, "kept"),
         (1950, 0.0, (None, "partner_not_paid"), 102.0, "kept"),
         (1950, 0.0, (50.0, "started"), 102.0, "kept"),
         (1950, 0.0, (500.0, "started"), 500.0, "widowed"),
@@ -1012,7 +1021,9 @@ def test_a_carer_with_a_widows_benefit_is_an_adult(answer, survivors):
     )
     assert history.paid(1, 2025) == cents(survivors=survivors)
     assert history.cell(1, 2025, "family_role") == "adult"
-    assert pd.isna(history.cell(1, 2025, "care_child_person_id"))
+    # The child stays in care, whatever she is paid for.
+    assert history.cell(1, 2027, "care_child_person_id") == 3
+    assert history.cell(1, 2027, "care_record") == "partner"
 
 
 def test_a_childs_16th_birthday_and_a_death_in_one_year():

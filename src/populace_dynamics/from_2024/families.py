@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from populace_dynamics.from_2024.care import with_care
 from populace_dynamics.from_2024.columns import as_table
 
 __all__ = ["DEATHS", "NUMBERS", "near_full_age", "worked_example"]
@@ -98,7 +99,6 @@ def _cells(number: int, line: str) -> dict[str, object]:
         "no_link_reason": "separated" if status == "separated" else None,
         **{f"monthly_{kind}": amount for kind, amount in paid.items()},
         "family_role": role,
-        "care_child_person_id": NUMBERS.get(given.get("carer_of")),
         "worker_type": worker,
         "full_benefit": own / factor if own else None,
         "claim_factor": factor if own else None,
@@ -127,7 +127,7 @@ def _table(people: str) -> pd.DataFrame:
     for one, other in couples.values():
         one["spouse_person_id"] = other["person_id"]
         other["spouse_person_id"] = one["person_id"]
-    return as_table(pd.DataFrame(rows))
+    return as_table(with_care(as_table(pd.DataFrame(rows))))
 
 
 def worked_example() -> pd.DataFrame:

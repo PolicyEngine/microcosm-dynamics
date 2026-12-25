@@ -16,6 +16,7 @@ def table() -> pd.DataFrame:
     people = worked_example()
     jo = people["person_id"] == NUMBERS["Jo"]
     people.loc[jo, ["partner_died_year", "survivor_outcome"]] = 2024, "started"
+    people.loc[jo, "survivor_started_year"] = 2024
     return columns.copy_partners(people)
 
 
@@ -80,8 +81,8 @@ def test_a_flag_cannot_be_missing(table):
         ("a code in di_event", put("Leo", di_event="x")),
         ("a repeated person_id", put("Leo", person_id=NUMBERS["Jo"])),
         ("an age that isn't", put("Leo", age=15)),
-        ("an age outside", put("Leo", age=-1, birth_year=2025)),
-        ("an age outside", put("Leo", age=121, birth_year=1903)),
+        ("an age below", put("Leo", age=-1, birth_year=2025)),
+        ("somebody older than", put("Leo", age=121, birth_year=1903)),
         ("a link to oneself", link("Ines", NUMBERS["Ines"])),
         ("a link to nobody", link("Ada", 99)),
         ("a one-sided link", link("Ines", NUMBERS["Ivo"])),
@@ -90,7 +91,9 @@ def test_a_flag_cannot_be_missing(table):
         ("a reason on", put("Ada", no_link_reason="link_missing")),
         ("a reason on", put("Jo", no_link_reason="separated")),
         ("a carer without", put("Fay", care_child_person_id=pd.NA)),
-        ("care of a child", put("Jo", care_child_person_id=NUMBERS["Jo"])),
+        ("a child in care without", put("Fay", care_record=None)),
+        ("a child in care without", put("Jo", care_record="partner")),
+        ("a code in care_record", put("Fay", care_record="hers")),
         ("a child in care", put("Fay", care_child_person_id=NUMBERS["Leo"])),
         ("a child in care", put("Fay", care_child_person_id=99)),
         *(
@@ -114,6 +117,10 @@ def test_a_flag_cannot_be_missing(table):
         ("a full benefit", put("Jo", full_benefit=None, claim_factor=None)),
         ("a full benefit", put("Jo", cut_by_earnings_test=True)),
         ("an outcome without", put("Jo", partner_died_year=pd.NA)),
+        ("started without its", put("Jo", survivor_started_year=pd.NA)),
+        ("started without its", put("Leo", survivor_started_year=2024)),
+        ("started before the", put("Jo", survivor_started_year=2023)),
+        ("started before the", put("Jo", survivor_started_year=2025)),
         ("an outcome without", put("Jo", survivor_outcome=None)),
         ("the partner's birth_year", put("Ada", partner_birth_year=1950)),
         ("the partner's worker_type", put("Ada", partner_worker_type="none")),
@@ -177,6 +184,7 @@ def two_years():
     after[[*amounts, "partner_full_benefit"]] *= 1.1
     carl = after["person_id"] == NUMBERS["Carl"]
     after.loc[carl, ["monthly_retirement", "monthly_disability"]] = 1650.0, 0.0
+    after.loc[carl, "di_conversion_year"] = 2025
     hilda = after["person_id"] == NUMBERS["Hilda"]
     after.loc[hilda, "late_spouse_person_id"] = NUMBERS["Hugo"]
     changes = pd.DataFrame(
