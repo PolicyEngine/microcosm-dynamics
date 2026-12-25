@@ -215,7 +215,7 @@ def _by_person(table: pd.DataFrame, *columns: str) -> dict[int, tuple]:
     return {row[0]: row[1:] for row in _cells(table, ("person_id", *columns))}
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Book:
     """What happened to each person, whatever the law.
 
@@ -420,7 +420,11 @@ class EventBook:
         departure last.
         """
         self._need_open(year)
-        self._check_words([kind], [source])
+        words = WORDS["events"]
+        if kind not in words["kind"]:
+            raise JoinedRunError("BAD_WORD", "no such kind of event")
+        if source is not None and source not in words["source"]:
+            raise JoinedRunError("BAD_WORD", "no such source of a month")
         event = _Event(
             kind,
             plain_int(person_id, "person id"),
@@ -468,16 +472,6 @@ class EventBook:
             raise JoinedRunError(
                 "YEAR_ORDER", "an event of another year than the next one"
             )
-
-    @staticmethod
-    def _check_words(kinds: Iterable, sources: Iterable) -> None:
-        words = WORDS["events"]
-        for name, cells, good in (
-            ("kind", kinds, words["kind"]),
-            ("source", sources, (None, *words["source"])),
-        ):
-            if any(cell not in good for cell in cells):
-                raise JoinedRunError("BAD_WORD", f"BAD_WORD ({name})")
 
     def _take(self, lives: _Lives, event: _Event) -> int:
         """Check an event, find its month and write it into ``lives``."""
@@ -1279,7 +1273,7 @@ def gives_back(
             raise JoinedRunError(
                 "YEAR_NOT_CLOSED", "a roster of a year after the book's last"
             )
-        cells = list(_COMPARED) + [n for n in ("earnings",) if n in roster]
+        cells = [n for n in (*_COMPARED, "earnings") if n in roster]
         found = _by_person(roster, *cells)
         found = {p: dict(zip(cells, c, strict=True)) for p, c in found.items()}
         for name in reader.differences(year, found):

@@ -759,6 +759,24 @@ def test_given_months_outside_the_open_ones():
     refused("WRONG_ORDER", book.add, "award", 2025, 7)
 
 
+@pytest.mark.parametrize(
+    ("event", "month"),
+    [
+        (("death", 2025, 1), 7),
+        (("birth", 2025, 9, 5), 3),
+        (("divorce", 2025, 1, 2), 11),
+        (("divorce", 2025, 2, 1), 11),
+    ],
+)
+def test_the_event_book_draws_the_months_of_the_table(event, month):
+    kind, year, person, *other = event
+    other = other[0] if other else None
+    found = begun().add(*event)
+    assert found == at(year, month)
+    table = rows("events", (year, None, kind, person, other, "drawn"))
+    assert begun().add_rows(table)["month"].tolist() == [found]
+
+
 def test_the_source_of_a_month():
     book = begun()
     book.add("birth", 2025, 9, 5)
