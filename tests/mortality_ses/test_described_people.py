@@ -13,8 +13,7 @@ from populace_dynamics.mortality_ses.specification import (
     DIMENSIONS,
     RelativeRiskSpec,
 )
-
-from .test_model_step import (
+from tests.mortality_ses.test_model_step import (
     invented_baseline,
     invented_context,
     invented_frame,

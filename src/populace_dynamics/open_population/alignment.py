@@ -29,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -36,7 +37,12 @@ import numpy as np
 import pandas as pd
 
 from populace_dynamics.harness.m6_reporting import build_alignment_displacement
-from populace_dynamics.open_population.conventions import ConventionSource
+from populace_dynamics.open_population.conventions import (
+    ComponentControls,
+    ControlDirection,
+    ControlUniverse,
+    ConventionSource,
+)
 from populace_dynamics.open_population.errors import (
     ControlSourceUnavailable,
     OpenPopulationError,
@@ -198,6 +204,10 @@ def _encode(values: list) -> bytes:
 class Target:
     """Specify one cell with its tolerance in the same units.
 
+    ``unit`` has no default, and ``"persons"`` is the one accepted word:
+    published controls come in thousands, and a bare number can't say so.
+    :meth:`TargetBundle.from_controls` converts them.
+
     An unavailable cell takes None for the total and requires a reason.
     Only such a cell may omit its tolerance by supplying None.
     """
@@ -208,8 +218,13 @@ class Target:
     total: float | None
     tolerance: float | None
     reason: str | None = None
+    unit: str = field(kw_only=True)
 
     def __post_init__(self) -> None:
+        if type(self.unit) is not str or self.unit != "persons":
+            raise InvalidAlignmentInput(
+                f"a target's unit must be 'persons', not {self.unit!r}"
+            )
         object.__setattr__(self, "margin", _margin(self.margin, select=True))
         object.__setattr__(self, "year", _integer(self.year))
         object.__setattr__(self, "stratum", _text(self.stratum))
@@ -267,6 +282,46 @@ class TargetBundle:
         object.__setattr__(
             self, "digest", hashlib.sha256(_encode(payload)).hexdigest()
         )
+
+    @classmethod
+    def from_controls(
+        cls,
+        controls: ComponentControls,
+        *,
+        margin: str,
+        years: Iterable[int],
+        tolerance: float,
+    ) -> TargetBundle:
+        """Turn resident outflow controls, in thousands, into persons.
+
+        Each component becomes the stratum of that name, one target for each
+        year. ``tolerance`` is in persons too. Controls that count the Social
+        Security area are refused by name, as the exit law refuses them.
+        """
+        if type(controls) is not ComponentControls:
+            raise InvalidAlignmentInput("targets need ComponentControls")
+        if controls.direction is not ControlDirection.OUTFLOW:
+            raise InvalidAlignmentInput("these controls don't count outflow")
+        if _margin(margin, select=True) != "emigration":
+            raise InvalidAlignmentInput(
+                "outflow controls give targets for emigration only"
+            )
+        controls.require_universe(ControlUniverse.RESIDENT_ROSTER)
+        targets = [
+            Target(
+                margin,
+                year,
+                component,
+                1000 * thousands,
+                tolerance,
+                unit="persons",
+            )
+            for year in map(_integer, years)
+            for component, thousands in controls.for_year(year).items()
+        ]
+        if not targets:
+            raise InvalidAlignmentInput("name at least one year")
+        return cls(targets, controls.source)
 
     def require_frozen(self) -> None:
         """Demand pinned provenance for production (design §8, line 480)."""

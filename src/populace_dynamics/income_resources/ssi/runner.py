@@ -37,6 +37,7 @@ from .records import (
     RetirementAccount,
     SSIResult,
 )
+from .year_overrides import YearOverrides, last_published_year
 
 # Contains the existing tier classifier's oracle substring, while keeping
 # this environment separate from the older bridge's interpreter.
@@ -78,6 +79,28 @@ def _finite(values: Any) -> bool:
     if isinstance(values, (tuple, list)):
         return all(_finite(value) for value in values)
     return not isinstance(values, float) or math.isfinite(values)
+
+
+def _check_amounts_year(overrides: Mapping[str, Any], year: int) -> None:
+    """Refuse amounts of another year, or of a later year without their own.
+
+    A plain mapping stays allowed through the last published year, where the
+    pinned engine has the law's own amounts to compare with.
+    """
+    if isinstance(overrides, YearOverrides):
+        if overrides.year != year:
+            _refuse(
+                "AMOUNTS_OF_ANOTHER_YEAR",
+                f"Amounts for {overrides.year} given to a case of {year}",
+                "parameter_overrides",
+            )
+    elif overrides and year > last_published_year():
+        _refuse(
+            "AMOUNTS_WITHOUT_YEAR",
+            f"No amounts are published for {year}; build them with "
+            "year_overrides so that they keep their year",
+            "parameter_overrides",
+        )
 
 
 def prepare(case: Case) -> tuple[dict, tuple[str, ...]]:
@@ -128,6 +151,7 @@ def prepare(case: Case) -> tuple[dict, tuple[str, ...]]:
                 "An exclusion share must be between zero and one",
                 name,
             )
+    _check_amounts_year(case.parameter_overrides, int(case.period))
     household = case.household
     if not isinstance(household, Household):
         _refuse("INPUT_CONTRACT_GAP", "A typed household record is required")
