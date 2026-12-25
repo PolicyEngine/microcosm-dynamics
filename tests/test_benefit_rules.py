@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from datetime import date
 from fractions import Fraction as F
 
 import numpy as np
@@ -11,6 +12,7 @@ import pytest
 from populace_dynamics import benefit_rules as rules
 from populace_dynamics.ss import benefits, statutory_aime
 from populace_dynamics.ss import statutory_delayed_credit as delayed
+from populace_dynamics.track_b import arf
 from populace_dynamics.track_b import gross_benefits as g
 
 from .track_b_gross_benefit_support import ssa_params
@@ -154,10 +156,42 @@ def test_survivor_span_by_birth_year():
 
 
 def test_a_claim_at_fra_is_paid_in_full():
-    # The year of the 66th birthday reads as 12 months early.
-    assert _retired(792, 1960) == F(14, 15)
-    assert _retired(792, 1960, at_fra=True) == 1
+    assert _retired(804, 1960, at_fra=True) == 1
     assert _retired(804, 1960) == 1
+    assert _retired(798, 1957, at_fra=True) == 1
+    # Without the flag, the 66th birthday is 12 months early.
+    assert _retired(792, 1960) == F(14, 15)
+
+
+@pytest.mark.parametrize(
+    "month, birth", [(792, 1960), (816, 1960), (792, 1957)]
+)
+def test_a_claim_marked_at_fra_in_another_month_is_refused(month, birth):
+    _refused("AT_FRA_BUT_ANOTHER_MONTH", _retired, month, birth, at_fra=True)
+
+
+def test_births_on_the_first_count_from_the_month_before():
+    # Born on 1 June 1964, a claim in June 2026: age 0 came in May.
+    start = arf.age_attainment_month(date(1964, 6, 1), 0)
+    month = 12 * (2026 - start.year) + 6 - start.month
+    assert month == 745
+    factor = _retired(month, 1964)
+    assert factor == 1 - 36 * F(5, 900) - 23 * F(5, 1200)
+    assert round(float(factor), 4) == 0.7042
+    assert _retired(744, 1964) == F(7, 10)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "CLAIM_AT_BIRTHDAY_MONTH",
+        "CREDITS_COUNTED_AT_ONCE",
+        "DEATH_AT_BIRTHDAY_MONTH",
+    ],
+)
+def test_the_three_labels(name):
+    assert name in rules.__all__
+    assert getattr(rules, name) == name
 
 
 def test_a_claim_at_63_with_fra_66():
@@ -252,7 +286,7 @@ def test_a_missing_yes_or_no_is_refused(value):
     # NaN would read as a claim at FRA, None as no period of disability.
     _refused("FLAG_INVALID", _retired, 792, 1960, at_fra=value)
     _refused("FLAG_INVALID", _at_death, 36, 2030, disability_period=value)
-    assert _retired(792, 1960, at_fra=np.bool_(True)) == 1
+    assert _retired(804, 1960, at_fra=np.bool_(True)) == 1
 
 
 def test_numpy_months_and_amounts_give_the_same_exact_result():

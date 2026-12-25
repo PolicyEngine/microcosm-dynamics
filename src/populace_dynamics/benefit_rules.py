@@ -7,9 +7,11 @@ caller rounds. The benefit code of the 2010 tests
 counts differently in five places. Its finished runs keep that code, and
 new runs take these functions.
 
-Months of age count from the birthday: 744 is 62 and 840 is 70. A
-birthday on January 1 belongs to the year before (POMS RS 00615.692E), so
-callers pass the preceding birth year.
+Months of age count as in ``claim_months.py``: from the month in which
+somebody attains age 0, the day before the birthday (20 CFR 404.2(c)(4)).
+744 is 62 and 840 is 70. Somebody born on the 1st attains 62 in the month
+before the birthday. A birthday on January 1 belongs to the year before
+(POMS RS 00615.692E), so callers pass the preceding birth year.
 
 The rules, all in 42 U.S.C.:
 
@@ -51,6 +53,7 @@ from populace_dynamics.track_b.insured_status import InsuredTest
 __all__ = [
     "BenefitRuleError",
     "CLAIM_AT_BIRTHDAY_MONTH",
+    "CREDITS_COUNTED_AT_ONCE",
     "DEATH_AT_BIRTHDAY_MONTH",
     "InsuredAnswer",
     "InsuredFunction",
@@ -69,6 +72,10 @@ __all__ = [
 #: Labels for months that only a calendar year stands behind.
 DEATH_AT_BIRTHDAY_MONTH = "DEATH_AT_BIRTHDAY_MONTH"
 CLAIM_AT_BIRTHDAY_MONTH = "CLAIM_AT_BIRTHDAY_MONTH"
+#: Label for a yearly amount that pays the credits of the filing year at
+#: once. The law pays them from January on, or at 70 at once (20 CFR
+#: 404.313(c)(3)).
+CREDITS_COUNTED_AT_ONCE = "CREDITS_COUNTED_AT_ONCE"
 
 _MONTHS = 12
 _AGE_60 = 60 * _MONTHS
@@ -152,7 +159,8 @@ def birthday_month(birth_year: int, year: int) -> int:
 
     For a claim, an award or a death of which only the year is known. The
     caller records :data:`DEATH_AT_BIRTHDAY_MONTH` or
-    :data:`CLAIM_AT_BIRTHDAY_MONTH` beside it.
+    :data:`CLAIM_AT_BIRTHDAY_MONTH` beside it. It's right for births from
+    the 2nd on.
     """
     return _whole(_MONTHS * (year - birth_year), "months of age")
 
@@ -166,8 +174,13 @@ def retired_factor(
 ) -> Fraction:
     """An old-age benefit as a share of the PIA, by the month of the claim.
 
-    ``at_fra`` says that the claim came at full retirement age, whatever
-    the month beside it says. Claims after 70 earn nothing more.
+    ``at_fra`` says that the claim came at full retirement age. The month
+    beside it has to be the person's own, such as 798 for somebody born in
+    1957, not 12 times the whole age. Claims after 70 earn nothing more.
+
+    A caller who prints a yearly amount puts
+    :data:`CREDITS_COUNTED_AT_ONCE`, with a count, beside everybody who
+    claims after full retirement age and before 70 in that year.
     """
     claim = _whole(claim_months, "claim_months")
     if claim < _AGE_62:
@@ -175,7 +188,12 @@ def retired_factor(
             "CLAIM_BEFORE_62", "no old-age benefit starts before 62"
         )
     fra = params.fra_months(birth_year)
-    if _flag(at_fra, "at_fra") or claim == fra:
+    if _flag(at_fra, "at_fra") and claim != fra:
+        raise BenefitRuleError(
+            "AT_FRA_BUT_ANOTHER_MONTH",
+            f"full retirement age is month {fra}, and the claim is at {claim}",
+        )
+    if claim == fra:
         return Fraction(1)
     if claim < fra:
         return 1 - _own_reduction(fra - claim, params)
