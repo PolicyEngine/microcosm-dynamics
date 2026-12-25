@@ -938,6 +938,21 @@ def test_an_answer_that_is_none(answer):
     refused("NOT_AN_ANSWER", records.new, 1, "claim", JANUARY_2027)
 
 
+@pytest.mark.parametrize("career", [None, "", {2026: 48_000}, (48_000,)])
+def test_a_history_that_is_none(career):
+    book = book_of((1, EVE, None, "drawn", 1.0))
+    records = CareerRecords(
+        book,
+        lambda *asked, **named: career,
+        lambda *asked: True,
+        law=FLAT,
+        increases=INCREASES,
+        fitted=(),
+    )
+    refused("NOT_A_CAREER", records.new, 1, "claim", JANUARY_2027)
+    refused("NOT_A_CAREER", records.january, file_row(), 2027)
+
+
 def test_two_rows_for_a_year():
     book = book_of((1, AL, None, "drawn", 1.0))
     history = Pay(book, {1: AL_PAY})

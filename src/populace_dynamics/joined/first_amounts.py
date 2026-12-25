@@ -425,8 +425,14 @@ class CareerRecords:
         self, person_id: int, through: int, claim_year: int
     ) -> dict[int, CareerYear] | str:
         rows = self._history(person_id, through, claim_year=claim_year)
-        if isinstance(rows, str):
+        if isinstance(rows, str) and rows:
             return rows
+        if not isinstance(rows, (tuple, list)) or not all(
+            isinstance(row, CareerYear) for row in rows
+        ):
+            raise JoinedRunError(
+                "NOT_A_CAREER", "a career is CareerYear rows or a text"
+            )
         career = {row.year: row for row in rows}
         if len(career) != len(rows):
             raise JoinedRunError("YEAR_TWICE", "a career has a year twice")
