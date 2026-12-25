@@ -12,6 +12,10 @@ born after the interview is added. Unknown links, missing entry years and
 group quarters stay in the roster and are counted, never filled. An entry
 year before the birth year stays as reported, without a count of its own.
 
+A run names its reserved_real_ids: every person_id of the roster, or () if
+nobody was left out. Otherwise somebody new can get the number of a person
+whom the caller left out. People set aside never had a number.
+
 This module doesn't check whether the rule is frozen. The roster has no
 parity, so live fertility refuses it until something seeds that column.
 """

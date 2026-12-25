@@ -51,6 +51,9 @@ from populace_dynamics.open_population.national_start import (
     link_coverage,
 )
 from populace_dynamics.open_population.relational import ExitAwareMaritalStep
+from populace_dynamics.open_population.schedule import (
+    prepare_scheduled_entries,
+)
 
 _SOURCE = ConventionSource("invented record", ConventionStatus.INVENTED)
 _COLUMNS = {
@@ -283,6 +286,7 @@ def test_a_run_starts_from_the_roster(ten):
         ),
         GateRunRequest(2014),
         emigration_hazard=leave,
+        reserved_real_ids=(),  # Nobody was left out.
     )
     closing = result.projection.slices[-1].set_index("person_id")
     assert closing["weight"].sum() == 137
@@ -291,6 +295,18 @@ def test_a_run_starts_from_the_roster(ten):
     assert closing.loc[5, "spouse_abroad_person_id"] == 6
     assert pd.isna(closing.loc[5, "spouse_person_id"])
     assert closing.loc[7, "age"] == 11
+
+
+def test_a_number_left_out_of_a_run_is_never_given_again(ten):
+    """Whoever runs a part of the roster reserves every number of it."""
+    roster = _start(ten).roster
+    part = roster[roster["person_id"] != 10]
+    metadata = prepare_scheduled_entries(
+        part, reserved_real_ids=roster["person_id"]
+    )
+    allocator = metadata["synthetic_id_allocator"]
+    assert allocator.reserved_real_ids == frozenset(range(1, 11))
+    assert allocator.next_id == 11
 
 
 # Drawn files.
