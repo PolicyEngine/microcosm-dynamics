@@ -32,6 +32,10 @@ class NegativeCoveredWageError(PayrollInputError):
     """The caller assigned covered-wage probability to a loss."""
 
 
+class NoWeightError(PayrollInputError):
+    """All weights of a year are 0, so every share would be undefined."""
+
+
 class ChurchEmployeeLossError(PayrollInputError):
     """The caller supplied a deduction against gross church employee income."""
 
@@ -197,7 +201,10 @@ class PayrollParameters:
 
 @dataclass(frozen=True)
 class PersonYear:
-    """The caller supplies a complete joint law that agrees with marginals."""
+    """The caller supplies a complete joint law that agrees with marginals.
+
+    A person of weight 0 keeps a row and adds nothing to a weighted sum.
+    """
 
     person_id: str
     year: int
@@ -213,8 +220,8 @@ class PersonYear:
         object.__setattr__(self, "person_id", person_id)
         _integer(self.year, "year")
         weight = _rational(self.weight, "weight")
-        if weight <= 0:
-            raise PayrollInputError("weight must be positive")
+        if weight < 0:
+            raise PayrollInputError("weight must not be negative")
         object.__setattr__(self, "weight", weight)
         if type(self.odd_year_carry_affected) is not bool:
             raise PayrollInputError("odd_year_carry_affected must be bool")
@@ -421,6 +428,8 @@ def build_annual_payroll(
     annual = []
     for year, group in sorted(by_year.items()):
         parameters = parameters_by_year[year]
+        if not any(person.weight for person in group):
+            raise NoWeightError(f"all weights in {year} are 0")
         rows = [compute_person_year(person, parameters) for person in group]
         amounts = {
             name: sum(

@@ -2,19 +2,36 @@
 
 Callers must choose an interest convention. The combined payable account
 models hypothetical pooling; the separate accounts contain no transfers.
+
+Income tax on benefits follows what each path pays. The note to 42 U.S.C.
+401 credits a fund with the tax due on "payments from such payor fund", so
+benefits that aren't paid bring no tax. After a fund runs short, the caller's
+``paid_benefit_tax`` works out the tax on the smaller payment. A caller whose
+taxes can be negative always supplies it: a scheduled tax of 0 can be the sum
+of parts that cancel out, and a smaller payment can bring tax all the same.
+The part of the tax that the 1993 law gives to Hospital Insurance stays
+outside.
 """
 
+import math
 import operator
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import partial
 from types import MappingProxyType
 from typing import Literal
 
 Fund = Literal["OASI", "DI", "OASDI_combined", "OASDI_separate"]
 Path = Literal["scheduled", "payable"]
 InterestConvention = Literal["opening_balance", "mid_year_flows"]
+#: ``(fund, year, cost_paid) -> tax``, both amounts in whole cents: the tax
+#: on benefits if only ``cost_paid`` of the year's scheduled cost is paid.
+#: For the whole scheduled cost it has to return the scheduled tax.
+#: ``fund`` is ``"OASI"``, ``"DI"`` or ``"OASDI_combined"``.
+PaidBenefitTax = Callable[[str, int, int], int]
 _FUNDS = ("OASI", "DI")
+_MOST_TAX_ROUNDS = 100
 MONEY_FIELDS = (
     "opening_reserves",
     "noninterest_income",
@@ -23,6 +40,7 @@ MONEY_FIELDS = (
     "cost_paid",
     "shortfall",
     "closing_reserves",
+    "benefit_tax",
 )
 
 
@@ -78,14 +96,32 @@ class InvalidInterestConventionError(AccountInputError):
     """The caller named an unsupported interest convention."""
 
 
+class PaidTaxMissingError(AccountInputError):
+    """A taxed year falls short and the caller gave no paid_benefit_tax."""
+
+
+class PaidTaxInvalidError(AccountInputError):
+    """The caller's paid_benefit_tax returned an unusable tax."""
+
+
+class PaidTaxUnsettledError(AccountInputError):
+    """The tax on what is paid neither settled nor swapped in time."""
+
+
 @dataclass(frozen=True)
 class AnnualFlow:
-    """The caller supplies one fund's integer-cent flows for one year."""
+    """The caller supplies one fund's integer-cent flows for one year.
+
+    ``noninterest_income`` leaves out the income tax on benefits, which is
+    ``benefit_tax``: the tax on the fund's scheduled benefits of the year.
+    It can be negative, but not by more than ``noninterest_income``.
+    """
 
     fund: Literal["OASI", "DI"]
     year: int
     noninterest_income: int
     scheduled_cost: int
+    benefit_tax: int
 
 
 @dataclass(frozen=True)
@@ -98,7 +134,11 @@ class AnnualRate:
 
 @dataclass(frozen=True)
 class AccountRow:
-    """The engine records one year on one account's named path."""
+    """The engine records one year on one account's named path.
+
+    ``noninterest_income`` is all income without interest, and so holds
+    ``benefit_tax``: the tax on benefits that this path really used.
+    """
 
     fund: Fund
     year: int
@@ -110,6 +150,7 @@ class AccountRow:
     cost_paid: Fraction
     shortfall: Fraction
     closing_reserves: Fraction
+    benefit_tax: Fraction
 
 
 @dataclass(frozen=True)
@@ -131,22 +172,87 @@ def _snapshot_name(value: object) -> str | None:
     return str.__str__(value) if isinstance(value, str) else None
 
 
-def _run_path(fund, years, flows, reserve, rates, convention, path):
+def _capacity(opening, income, rate, convention):
+    """The most that a year's cost can be paid, down to reserves of 0."""
+    if convention == "opening_balance":
+        return opening * (1 + rate) + income
+    # Solve P = B + I + r(B + (I - P)/2) when funds run short.
+    return (opening * (1 + rate) + income * (1 + rate / 2)) / (1 + rate / 2)
+
+
+def _paid_and_tax(fund, year, amounts, taxed, tax_on, capacity):
+    """What a payable path pays in a year, and the tax that belongs to it.
+
+    ``capacity`` maps the year's income to the most that can be paid. The
+    tax lowers with the payment, and the payment with the tax, so both are
+    worked out in turn until the tax repeats.
+    """
+    other, cost, tax = amounts
+    paid = capacity(Fraction(other + tax))
+    if paid >= cost:
+        return Fraction(cost), tax
+    if tax_on is None:
+        if taxed:
+            raise PaidTaxMissingError(
+                f"{fund} falls short in {year}: supply paid_benefit_tax"
+            )
+        return paid, tax
+    before = None
+    for _ in range(_MOST_TAX_ROUNDS):
+        after = tax_on(fund, year, math.floor(paid))
+        if type(after) is not int:
+            raise PaidTaxInvalidError(
+                f"paid_benefit_tax must return a built-in int for {fund} "
+                f"in {year}"
+            )
+        # Look before two swapping values are settled: the smaller payment
+        # would hide what the function said about the full one.
+        if paid == cost and after != amounts[2]:
+            raise PaidTaxInvalidError(
+                f"paid_benefit_tax for {fund} in {year} disagrees with the "
+                "tax on scheduled benefits"
+            )
+        if other + after < 0:
+            raise NegativeFlowError(
+                f"tax on paid benefits exceeds income of {fund} in {year}"
+            )
+        next_paid = min(Fraction(cost), capacity(Fraction(other + after)))
+        if after == tax or after == before:
+            # The tax repeats, or swaps between two values: a cent's
+            # rounding can do that when it falls as the payment rises. Then
+            # the smaller payment holds, with the tax that belongs to it,
+            # and the difference stays in the fund.
+            if next_paid < paid:
+                paid, after = next_paid, tax
+            return paid, after
+        before, tax, paid = tax, after, next_paid
+    raise PaidTaxUnsettledError(
+        f"the tax on paid benefits of {fund} in {year} did not settle in "
+        f"{_MOST_TAX_ROUNDS} rounds"
+    )
+
+
+def _run_path(
+    fund, years, flows, reserve, rates, convention, path, taxed, tax_on
+):
     rows = []
     opening = Fraction(reserve)
     for year in years:
-        income, cost = (Fraction(value) for value in flows[year])
         rate = rates[year]
+        other, scheduled_cost, tax = flows[year]
+        cost = Fraction(scheduled_cost)
         if path == "scheduled":
             paid = cost
-        elif convention == "opening_balance":
-            paid = min(cost, opening * (1 + rate) + income)
         else:
-            # Solve P = B + I + r(B + (I - P)/2) when funds run short.
-            capacity = (opening * (1 + rate) + income * (1 + rate / 2)) / (
-                1 + rate / 2
+            paid, tax = _paid_and_tax(
+                fund,
+                year,
+                flows[year],
+                year in taxed,
+                tax_on,
+                partial(_capacity, opening, rate=rate, convention=convention),
             )
-            paid = min(cost, capacity)
+        income = Fraction(other + tax)
         base = opening
         if convention == "mid_year_flows":
             base += (income - paid) / 2
@@ -164,6 +270,7 @@ def _run_path(fund, years, flows, reserve, rates, convention, path):
                 paid,
                 cost - paid,
                 closing,
+                Fraction(tax),
             )
         )
         opening = closing
@@ -188,12 +295,20 @@ def account_funds(
     opening_reserves: Mapping[str, int],
     interest_rates: Iterable[AnnualRate],
     interest_convention: InterestConvention,
+    paid_benefit_tax: PaidBenefitTax | None = None,
 ) -> AccountResult:
     """Compute both paths without projecting flows, rounding, or reading files.
 
     Reject non-integer flows, reserves and years, and non-Fraction rates.
     Return rows by year, scheduled then payable, OASI then DI then combined.
     Report the sum of separate payable accounts in ``separate_payable``.
+
+    The scheduled path takes the tax on scheduled benefits. The payable path
+    takes the same while it pays in full. In a year that falls short it asks
+    ``paid_benefit_tax`` for the tax on what is paid, once per round and per
+    account, also when the scheduled tax is 0. Without the function it
+    refuses to go on, unless the scheduled tax is 0 in every fund of the
+    account. It then counts no tax on what is paid.
     """
     interest_convention = _snapshot_name(interest_convention)
     if interest_convention not in ("opening_balance", "mid_year_flows"):
@@ -215,6 +330,7 @@ def account_funds(
             raise ExactValueError("flows must contain AnnualFlow records")
         fund, year = _snapshot_name(flow.fund), flow.year
         amounts = (flow.noninterest_income, flow.scheduled_cost)
+        tax = flow.benefit_tax
         if fund not in _FUNDS:
             raise InvalidFundError("flow fund must be OASI or DI")
         _integer(year, "flow year")
@@ -222,9 +338,12 @@ def account_funds(
             _integer(value, "flow amount")
             if value < 0:
                 raise NegativeFlowError("flow amount is negative")
+        _integer(tax, "benefit tax")
+        if amounts[0] + tax < 0:
+            raise NegativeFlowError("income with benefit tax is negative")
         if year in by_fund[fund]:
             raise DuplicateYearError("duplicate fund year")
-        by_fund[fund][year] = amounts
+        by_fund[fund][year] = (*amounts, tax)
     if not any(by_fund.values()):
         raise EmptyYearsError("supply a nonempty annual range")
     years = tuple(sorted(by_fund["OASI"]))
@@ -257,9 +376,13 @@ def account_funds(
     combined = {
         year: tuple(
             sum(by_fund[fund][year][column] for fund in _FUNDS)
-            for column in range(2)
+            for column in range(3)
         )
         for year in years
+    }
+    taxed = {
+        fund: {year for year in years if by_fund[fund][year][2]}
+        for fund in _FUNDS
     }
     paths = {}
     for path in ("scheduled", "payable"):
@@ -272,6 +395,8 @@ def account_funds(
                 rates,
                 interest_convention,
                 path,
+                taxed[fund],
+                paid_benefit_tax,
             )
         if path == "scheduled":
             paths["OASDI_combined", path] = tuple(
@@ -289,6 +414,8 @@ def account_funds(
                 rates,
                 interest_convention,
                 path,
+                taxed["OASI"] | taxed["DI"],
+                paid_benefit_tax,
             )
     separate = tuple(
         _sum_rows(left, right, "OASDI_separate")
