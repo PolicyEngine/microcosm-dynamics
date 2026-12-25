@@ -213,6 +213,30 @@ def test_who_can_still_be_a_mother():
     assert known(count(couple)) == {"Z2": 0}
 
 
+def test_a_gap_of_exactly_15_leaves_another_woman_open():
+    assert named(count("Z1 R M40 1 Z2 O F24 1 Z3 C F9 1"), "possible_child")
+    assert known(count("Z1 R M40 1 Z2 O F23 1 Z3 C F9 1"))["Z2"] == 0
+
+
+def test_a_grandmother_recorded_second_isnt_the_mother():
+    """Both parents of the reference person live there, the man first."""
+    counts = count("Z1 R M25 1 Z2 T M50 1 Z3 T F48 1 Z4 C F2 1")
+    assert known(counts) == {"Z3": 1, "Z4": 0}
+
+
+def test_an_unclear_couple_needs_a_second_possible_mother():
+    # Nobody is recorded as married, so the wife's link is unclear.
+    counts = count("Z1 R F40 1 Z2 S F24 1 Z3 C F9 1")
+    assert named(counts, "two_possible_mothers") == {"Z1", "Z2"}
+    counts = count("Z1 R F40 1 Z2 S F23 1 Z3 C F9 1")
+    assert known(counts) == {"Z1": 1, "Z2": 0, "Z3": 0}
+
+
+def test_two_recorded_partners_are_unclear_too():
+    counts = count("Z1 R F35 1 Z2 P F33 1 Z3 P F34 1 Z4 C M5 1")
+    assert named(counts, "two_possible_mothers") == {"Z1", "Z2", "Z3"}
+
+
 def test_two_women_as_the_reference_persons_parents():
     counts = count("Z1 R M20 1 Z2 T F45 1 Z3 T F46 1")
     assert named(counts, "two_possible_mothers") == {"Z2", "Z3"}
