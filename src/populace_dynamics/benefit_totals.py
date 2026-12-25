@@ -37,6 +37,7 @@ lines without amounts, and every compared row gives their share.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -44,7 +45,7 @@ from fractions import Fraction
 from types import MappingProxyType
 from typing import NamedTuple
 
-from populace_dynamics.ss.params import SSAParameters
+from populace_dynamics.priced_household import PricedHousehold
 from populace_dynamics.track_b import gross_benefits as g
 
 __all__ = [
@@ -181,11 +182,14 @@ _ROLE_TYPES = {
 # Errors
 # ----------------------------------------------------------------------
 class BenefitTotalsError(ValueError):
-    """The people, their payments or the table can't be counted."""
+    """The people, their payments or the table can't be counted.
+
+    The messages count people and name nobody.
+    """
 
 
 class InvalidInputError(BenefitTotalsError):
-    """A wrong type, sign, unit or month, or an outcome of other records."""
+    """A wrong type, sign, unit or month, or a row that contradicts itself."""
 
 
 class PersonTwiceError(BenefitTotalsError):
@@ -201,7 +205,7 @@ class DisabilityPastRetirementAgeError(BenefitTotalsError):
 
 
 class PublishedTableError(BenefitTotalsError):
-    """The table is for another year, or doesn't agree with itself."""
+    """The table is for another year, or can't be what it says."""
 
 
 # ----------------------------------------------------------------------
@@ -249,24 +253,28 @@ def _numbers(values: object, label: str, *, none: bool = False) -> Mapping:
     for key, value in values.items():
         _text(key, f"a key of {label}")
         if value is not None or not none:
-            value = _number(value, f"{label} of {key}")
+            value = _number(value, f"an entry of {label}")
         numbers[key] = value
     return MappingProxyType(numbers)
 
 
 def _once(seen: set[str], people: Iterable[str]) -> None:
-    """Add these people to ``seen``; stop at the first who is there."""
-    for person in people:
-        if person in seen:
-            raise PersonTwiceError(
-                f"{person} is there twice; records that share a person "
-                "belong to one family"
-            )
-        seen.add(person)
+    """Add these people to ``seen``; stop if one is there already."""
+    rows = Counter(people)
+    twice = sum(count > 1 or name in seen for name, count in rows.items())
+    if twice:
+        raise PersonTwiceError(
+            f"people who are there twice: {twice}; records that share a "
+            "person belong to one family"
+        )
+    seen.update(rows)
 
 
-def _check_counted(line: PersonDecember | TotalLine) -> None:
-    """What a person's row and a total's line have in common."""
+def _check_counted(line: PersonDecember | TotalLine, anybody: bool) -> None:
+    """What a person's row and a total's line have in common.
+
+    ``anybody`` is false for a line whose people all have a weight of 0.
+    """
     _year(line.year)
     if line.status not in STATUSES:
         raise InvalidInputError(f"unknown status {line.status!r}")
@@ -276,11 +284,13 @@ def _check_counted(line: PersonDecember | TotalLine) -> None:
         raise InvalidInputError(
             f"{line.beneficiary_type!r} is no type for {line.status} people"
         )
+    worker = line.beneficiary_type in _WORKER_TYPES
     if line.second_type is not None and (
-        line.second_type not in types
-        or line.beneficiary_type not in _WORKER_TYPES
+        not worker or line.second_type not in types - {*_WORKER_TYPES}
     ):
-        raise InvalidInputError("only a worker's own benefit has a second one")
+        raise InvalidInputError(
+            "a second type stands in a worker's row and is no worker's type"
+        )
     if refused:
         _text(line.reason, "the reason of refused people")
     elif line.reason is not None:
@@ -291,6 +301,26 @@ def _check_counted(line: PersonDecember | TotalLine) -> None:
             raise InvalidInputError(f"refused people have no {name}")
         if not refused:
             object.__setattr__(line, name, _number(value, name))
+    if refused:
+        return
+    if worker and line.second_dollars and line.second_type is None:
+        raise InvalidInputError(
+            "a worker's money from another record needs its second type"
+        )
+    if not worker and line.own_dollars:
+        raise InvalidInputError("only a worker has money of their own record")
+    paid = anybody and line.status != NOTHING_PAID
+    if paid != bool(line.own_dollars or line.second_dollars):
+        raise InvalidInputError(f"{line.status} people have the wrong dollars")
+    if (
+        anybody
+        and line.status == PAID
+        and (
+            (worker and not line.own_dollars)
+            or (line.second_type is not None and not line.second_dollars)
+        )
+    ):
+        raise InvalidInputError("paid people need money for each type")
 
 
 # ----------------------------------------------------------------------
@@ -298,60 +328,35 @@ def _check_counted(line: PersonDecember | TotalLine) -> None:
 # ----------------------------------------------------------------------
 @dataclass(frozen=True)
 class FamilyDecember:
-    """One family's records, its December, what was withheld and weights.
+    """One family's priced December, what was withheld, and weights.
 
-    ``records`` is the mapping given to ``g.household_benefits`` or
-    ``g.household_benefits_after_deductions``; records that share a person
-    belong to one family. ``outcome`` comes from ``g.evaluate_family``;
-    nothing here reads its weight, which is one number for the family.
+    ``priced`` holds the family's records and the payment rules' answer to
+    them. Records that share a person belong to one family.
     ``own_withheld`` gives, for everybody with an own benefit in an answered
-    family, what the earnings test withholds from it, 0 if nothing: the
-    outcome doesn't show that. A refused family has no entries.
+    family, what the earnings test withholds from it, 0 if nothing. The
+    payment rules don't take that number: their ``worker_deductions`` holds
+    what a worker's earnings take from the rest of the family. A refused
+    family has no entries.
     ``weights`` gives each person's own weight, in refused families too. It
     names exactly the people who count: every beneficiary, and every worker
     who is neither dead nor not entitled.
     """
 
-    records: Mapping[str, g.HouseholdRecord]
-    outcome: g.FamilyOutcome
+    priced: PricedHousehold
     own_withheld: Mapping[str, Fraction]
     weights: Mapping[str, Fraction]
 
     def __post_init__(self):
-        if not isinstance(self.records, Mapping):
-            raise InvalidInputError("records must be a mapping")
-        records = dict(self.records)
-        try:
-            g.check_household_records(records)
-        except g.FamilyConfigurationUnsupported:
-            pass  # The outcome carries the refusal.
-        except g.InvalidFamilyInput as error:
-            raise InvalidInputError(f"records: {error}") from error
-        if type(self.outcome) is not g.FamilyOutcome:
-            raise InvalidInputError("outcome must come from g.evaluate_family")
-        try:
-            answered = self.outcome.supported
-        except g.InvalidFamilyInput as error:
-            raise InvalidInputError(f"outcome: {error}") from error
-        if answered and type(self.outcome.benefits) is not g.HouseholdBenefits:
-            raise InvalidInputError("outcome must hold the whole household")
-        object.__setattr__(self, "records", MappingProxyType(records))
-        object.__setattr__(
-            self, "own_withheld", _numbers(self.own_withheld, "own_withheld")
-        )
-        weights = _numbers(self.weights, "weights")
-        people = set(_claims(records))
-        missing = sorted(people - set(weights))
-        if missing:
+        if type(self.priced) is not PricedHousehold:
+            raise InvalidInputError("priced must be a PricedHousehold")
+        for name in ("own_withheld", "weights"):
+            object.__setattr__(self, name, _numbers(getattr(self, name), name))
+        people, weighted = set(_claims(self.priced.records)), set(self.weights)
+        if people != weighted:
             raise InvalidInputError(
-                f"weights has no entry for {', '.join(missing)}"
+                f"people without a weight: {len(people - weighted)}; weights "
+                f"of people who don't count here: {len(weighted - people)}"
             )
-        others = sorted(set(weights) - people)
-        if others:
-            raise InvalidInputError(
-                f"weights names {', '.join(others)}, who don't count here"
-            )
-        object.__setattr__(self, "weights", weights)
 
 
 @dataclass(frozen=True)
@@ -396,7 +401,7 @@ class PersonDecember:
     def __post_init__(self):
         _text(self.person_id, "person_id")
         object.__setattr__(self, "weight", _number(self.weight, "weight"))
-        _check_counted(self)
+        _check_counted(self, True)
 
 
 @dataclass(frozen=True)
@@ -421,7 +426,7 @@ class TotalLine:
         if type(self.rows) is not int or self.rows < 1:
             raise InvalidInputError("rows must count at least one person")
         object.__setattr__(self, "people", _number(self.people, "people"))
-        _check_counted(self)
+        _check_counted(self, self.people > 0)
 
 
 # ----------------------------------------------------------------------
@@ -498,109 +503,71 @@ def _birth_years(records: Mapping[str, g.HouseholdRecord]) -> dict[str, int]:
 
 
 def _check_disability_ages(
-    records: Mapping[str, g.HouseholdRecord],
-    claims: Mapping[str, _Claims],
-    year: int,
-    params: SSAParameters,
+    priced: PricedHousehold, claims: Mapping[str, _Claims], year: int
 ) -> None:
     """42 U.S.C. 423(a)(1): the benefit ends at full retirement age."""
-    for person, birth_year in _birth_years(records).items():
+    late = unknown = 0
+    for person, birth_year in _birth_years(priced.records).items():
         if person in claims and claims[person].own_type == DISABLED_WORKER:
             try:
-                limit = params.fra_months(birth_year)
-            except KeyError as error:
-                raise InvalidInputError(
-                    f"no full retirement age for {person}, born {birth_year}"
-                ) from error
-            if 12 * (year - birth_year) >= limit:
-                raise DisabilityPastRetirementAgeError(
-                    f"{person}, born {birth_year}, has a disability benefit "
-                    f"in December {year}, after full retirement age"
-                )
-
-
-def _own_due(own: g.OwnBenefit, params: SSAParameters) -> Fraction | None:
-    """The priced own benefit; ``None`` if it can't be priced."""
-    try:
-        return g.own_monthly_benefit(own, params)[1]
-    except (g.InvalidFamilyInput, g.FamilyConfigurationUnsupported):
-        return None
-
-
-def _check_answer(
-    family: FamilyDecember, year: int, params: SSAParameters
-) -> None:
-    """The outcome has to be the answer for these records and this month."""
-
-    def stop(what: str) -> None:
+                limit = priced.params.fra_months(birth_year)
+            except KeyError:
+                unknown += 1
+            else:
+                late += 12 * (year - birth_year) >= limit
+    if unknown:
         raise InvalidInputError(
-            f"the outcome {family.outcome.key!r} isn't these records': {what}"
+            "people for whom the parameters give no full retirement age: "
+            f"{unknown}"
+        )
+    if late:
+        raise DisabilityPastRetirementAgeError(
+            f"people with a disability benefit in December {year}, after full "
+            f"retirement age: {late}"
         )
 
-    benefits = family.outcome.benefits
-    if benefits.payment_month != g.YearMonth(year, 12):
-        raise InvalidInputError(
-            f"the outcome {family.outcome.key!r} is for "
-            f"{benefits.payment_month}, not December {year}"
-        )
-    if set(benefits.records) != set(family.records):
-        stop("it has other records")
-    for record_id, record in family.records.items():
-        state, answer = record.state, benefits.records[record_id]
-        if answer.kind is not state.kind or answer.pia != state.pia:
-            stop(f"{record_id} has another kind or PIA")
-        due = state.pia if _worker_counts(state) else None
-        if due is not None and state.worker is not None:
-            due = _own_due(state.worker, params)
-        if answer.worker_benefit != due:
-            stop(f"{record.worker_id} has another own benefit")
-        rows = {row.beneficiary_id: row for row in answer.beneficiaries}
-        if set(rows) != {m.beneficiary_id for m in record.beneficiaries}:
-            stop(f"{record_id} has other people")
-        for member in record.beneficiaries:
-            person, own = member.beneficiary_id, member.own_benefit
-            if rows[person].role is not member.role:
-                stop(f"{person} has another role")
-            due = None if own is None else _own_due(own, params)
-            if rows[person].own_benefit != due:
-                stop(f"{person} has another own benefit")
+
+def _own_benefits(priced: PricedHousehold) -> dict[str, Fraction]:
+    """What everybody with an own benefit is due from it."""
+    due = {}
+    for record_id, answer in priced.outcome.benefits.records.items():
+        if answer.worker_benefit is not None:
+            due[priced.records[record_id].worker_id] = answer.worker_benefit
+        for row in answer.beneficiaries:
+            if row.own_benefit is not None:
+                due[row.beneficiary_id] = row.own_benefit
+    return due
 
 
 def _answered_people(
-    family: FamilyDecember,
-    claims: Mapping[str, _Claims],
-    year: int,
-    params: SSAParameters,
+    family: FamilyDecember, claims: Mapping[str, _Claims], year: int
 ) -> Iterable[PersonDecember]:
     """The people of a family that has been priced."""
-    _check_answer(family, year, params)
-    rows, own_benefits = {}, {}
-    for answer in family.outcome.benefits.records.values():
-        for row in answer.beneficiaries:
-            rows[row.beneficiary_id] = row
-            if row.own_benefit is not None:
-                own_benefits[row.beneficiary_id] = row.own_benefit
-    for record_id, answer in family.outcome.benefits.records.items():
-        if answer.worker_benefit is not None:
-            worker = family.records[record_id].worker_id
-            own_benefits[worker] = answer.worker_benefit
-    missing = sorted(set(own_benefits) - set(family.own_withheld))
+    own_benefits = _own_benefits(family.priced)
+    withheld_from = family.own_withheld
+    missing = set(own_benefits) - set(withheld_from)
     if missing:
         raise WithheldMissingError(
-            f"own_withheld has no entry for {', '.join(missing)}"
+            f"people without an entry in own_withheld: {len(missing)}"
         )
-    others = sorted(set(family.own_withheld) - set(own_benefits))
+    others = set(withheld_from) - set(own_benefits)
     if others:
         raise InvalidInputError(
-            f"own_withheld names {', '.join(others)}, without an own benefit"
+            f"people in own_withheld without an own benefit: {len(others)}"
         )
+    over = sum(withheld_from[who] > due for who, due in own_benefits.items())
+    if over:
+        raise InvalidInputError(
+            f"people from whom more is withheld than is due: {over}"
+        )
+    rows = {
+        row.beneficiary_id: row
+        for answer in family.priced.outcome.benefits.records.values()
+        for row in answer.beneficiaries
+    }
     for person, claim in claims.items():
         own_due = own_benefits.get(person, Fraction(0))
-        withheld = family.own_withheld.get(person, Fraction(0))
-        if withheld > own_due:
-            raise InvalidInputError(
-                f"more is withheld from {person} than is due"
-            )
+        withheld = withheld_from.get(person, Fraction(0))
         if claim.role_type == NOT_KNOWN:
             yield _refused_person(
                 person, claim, year, family.weights[person], ROLE_WITHOUT_TYPE
@@ -659,37 +626,36 @@ def december_people(
     refused_people: Iterable[RefusedPerson],
     *,
     year: int,
-    params: SSAParameters,
 ) -> tuple[PersonDecember, ...]:
     """Everybody whom the families' records or ``refused_people`` name, once.
 
     That's every beneficiary, every refused person and every worker, unless
     the worker is dead or not entitled. A family whose outcome is a refusal
-    keeps its people, without amounts and with the refusal's reason.
+    keeps its people, without amounts and with the refusal's reason. Every
+    family must be priced for December of ``year``.
     """
     _year(year)
-    if type(params) is not SSAParameters:
-        raise InvalidInputError("params must be SSAParameters")
+    families = _all_of(families, FamilyDecember, "families")
+    december = g.YearMonth(year, 12)
+    others = sum(f.priced.payment_month != december for f in families)
+    if others:
+        raise InvalidInputError(
+            f"families that aren't priced for December {year}: {others}"
+        )
     seen: set[str] = set()
     people: list[PersonDecember] = []
-    for family in _all_of(families, FamilyDecember, "families"):
-        named = _named(family.records)
-        _once(seen, sorted(named))
-        claims = _claims(family.records)
-        _check_disability_ages(family.records, claims, year, params)
-        refusal = family.outcome.unsupported
+    for family in families:
+        priced = family.priced
+        _once(seen, _named(priced.records))
+        claims = _claims(priced.records)
+        _check_disability_ages(priced, claims, year)
+        refusal = priced.outcome.unsupported
         if refusal is None:
-            people.extend(_answered_people(family, claims, year, params))
+            people.extend(_answered_people(family, claims, year))
             continue
         if family.own_withheld:
             raise InvalidInputError(
-                f"{family.outcome.key!r} was refused, so own_withheld must "
-                "be empty"
-            )
-        if refusal.beneficiary_id not in {None, *named}:
-            raise InvalidInputError(
-                f"the outcome {family.outcome.key!r} isn't these records': "
-                f"it names {refusal.beneficiary_id}"
+                "own_withheld must be empty for a refused family"
             )
         people.extend(
             _refused_person(
@@ -701,8 +667,9 @@ def december_people(
             )
             for person, claim in claims.items()
         )
-    for person in _all_of(refused_people, RefusedPerson, "refused_people"):
-        _once(seen, [person.person_id])
+    refused = _all_of(refused_people, RefusedPerson, "refused_people")
+    _once(seen, [person.person_id for person in refused])
+    for person in refused:
         claim = _Claims(role_types={person.beneficiary_type})
         people.append(
             _refused_person(
@@ -717,10 +684,10 @@ def december_totals(
 ) -> tuple[TotalLine, ...]:
     """Weighted sums by year, status, type, second type and reason."""
     people = _all_of(people, PersonDecember, "people")
-    seen: dict[int, set[str]] = {}
+    names: dict[int, list[str]] = {}
     groups: dict[tuple, list[PersonDecember]] = {}
     for person in people:
-        _once(seen.setdefault(person.year, set()), [person.person_id])
+        names.setdefault(person.year, []).append(person.person_id)
         key = (
             person.year,
             person.status,
@@ -729,6 +696,8 @@ def december_totals(
             person.reason,
         )
         groups.setdefault(key, []).append(person)
+    for of_one_year in names.values():
+        _once(set(), of_one_year)
 
     def dollars(group: list[PersonDecember], name: str) -> Fraction | None:
         if group[0].status == REFUSED:
@@ -758,6 +727,7 @@ class PublishedRow:
     """A row as printed, in the table's units; ``average`` is in dollars.
 
     Leave a number that isn't printed ``None``: two of them give the third.
+    Do the same with one that is printed as 0 only because it's rounded.
     """
 
     label: str
@@ -781,6 +751,11 @@ class PublishedRow:
             if value is not None:
                 value = _number(value, f"{name} of {self.label}")
                 object.__setattr__(self, name, value)
+        printed = {self.number, self.monthly, self.average} - {None}
+        if 0 in printed and printed != {0}:
+            raise PublishedTableError(
+                f"{self.label}: either every printed number is 0 or none is"
+            )
 
 
 @dataclass(frozen=True)
@@ -907,7 +882,8 @@ def _references(
             dollars = people * average
     elif people:
         average = dollars / people
-    return {PEOPLE: people, MONTHLY_DOLLARS: dollars, AVERAGE: average}
+    # Nobody has no average, even where the table prints 0.
+    return {PEOPLE: people, MONTHLY_DOLLARS: dollars, AVERAGE: average or None}
 
 
 def _compared(
