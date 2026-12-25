@@ -25,3 +25,7 @@ Two helpers may work on branches that stand on each other. The one above merges 
 **D. Pull requests 781 and 777,** branches `build/opening-places` and `build/invented-opening`: two more pieces of it. Check both, then carry out their answers. 777 holds pull requests 740 and 742: merge their newest versions at the very end, and those of 773 and 774 too. Pages: `CHECK.md`, `joined-CHECK.md`, `joined-opening-places.md`, `joined-invented-opening.md`, `answers/781.md`, `answers/777.md`.
 
 **E. Pull requests 779 and 780,** branches `build/repair-baselines-2` and `build/repair-births-2`. Merge the newest versions of the pull requests that they stand on first, and check both. Pages: `CHECK.md`, `repair-CHECK.md`, `repair-README.md`, `repair-baselines.md`, `repair-births.md`, `answers/756.md`, `answers/706.md`, `answers/767.md`.
+
+**G. Pull requests 704 and 758,** branches `build/beneficiary-type` and `build/benefit-totals`: types and totals of benefits. The outside review asked for changes. Pages: `REPAIR.md`, `answers/704-758-review.md`.
+
+**H. Pull requests 728 and 726,** branches `build/claiming-months` and `build/monthly-claiming`: claiming by month. The outside review asked for changes. Pages: `REPAIR.md`, `answers/728-726-review.md`.
