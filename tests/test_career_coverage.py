@@ -135,6 +135,16 @@ def test_her_own_zeros_count_in_her_mean():
     assert complete_career(career, rule, FLAT).years[2001] == 25.0
 
 
+def test_pay_outside_the_ages_does_not_enter_her_mean():
+    rule = CoverageRule(
+        22, 24, Fraction(2, 3), UnknownYears.OWN_MEAN, "invented"
+    )
+    career = _recorded(
+        1978, {1998: 900.0, 2000: 10.0, 2001: None, 2002: 20.0, 2003: 900.0}
+    )
+    assert complete_career(career, rule, FLAT).years[2001] == 15.0
+
+
 def test_no_spouse_extra_while_her_own_benefit_is_unknown():
     def extra(his, hers):
         return max(0.0, sum(his.values()) / 2 - sum(hers.values()))
@@ -346,6 +356,18 @@ def test_pay_before_22_comes_back_from_the_panel(raw):
     career = careers_with_origin(again, panel, claim_years={pid: 2009})[pid]
     assert career.years[year] == CareerYear(4_321.0, Origin.KNOWN)
     assert career.claim_year == 2009
+
+
+def test_a_panel_that_goes_on_after_the_cohort_year_is_no_mismatch(
+    raw, cohort
+):
+    panel = raw.observed_earnings
+    later = panel[panel["period"] == 2010].assign(period=2012)
+    assert len(later)
+    longer = pd.concat([panel, later], ignore_index=True)
+    assert careers_with_origin(
+        cohort, longer, claim_years={}
+    ) == careers_with_origin(cohort, panel, claim_years={})
 
 
 def test_careers_without_the_mark_are_refused(raw, cohort):
