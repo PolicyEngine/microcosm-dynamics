@@ -4138,6 +4138,11 @@ def test_a_gap_does_not_count_for_a_new_weddings_first_year(monkeypatch):
         if cover.married_briefly(case, case.people[2], now)
     ]
     assert briefly == ["2025-01", "2025-02", "2025-03", "2025-04"]
+    # Nor does it count for the nine months before a death, in reason 4.
+    people[1] = (*people[1][:3], (2025, 1), None, 744)
+    links[1] = (1, 2, (2024, 5), (2025, 1), "death")
+    book = small_book(monkeypatch, people, links, full={1: 1593.9})
+    assert named(book, WHOLE[0], WHOLE[0] + 5) == [(1, 4, 2, "2025-01")]
 
 
 @pytest.mark.parametrize(
