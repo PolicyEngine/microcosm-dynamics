@@ -2,6 +2,7 @@
 
 import traceback
 from dataclasses import replace
+from fractions import Fraction
 from unittest.mock import patch
 
 import numpy as np
@@ -10,17 +11,26 @@ import pytest
 from hypothesis import Phase, given, settings
 from hypothesis import strategies as st
 
-from populace_dynamics.starting_stock import benefit_from_pia
+from populace_dynamics.starting_stock import (
+    AwardCounts,
+    benefit_from_pia,
+)
 from populace_dynamics.starting_stock.assembly import (
     LIMIT_NAMES,
     LimitCount,
     StockAssemblyError,
 )
+from populace_dynamics.track_b.gross_benefits import (
+    delayed_credit_window_months,
+    worker_reduction_fraction,
+)
 
 from ._assembly_helpers import (
     ANNUAL,
     COLA_RATES,
+    EXEMPT,
     MONTHLY,
+    PAY,
     PAYMENT_YEAR,
     assemble,
     cases,
@@ -34,6 +44,14 @@ LIGHT = settings(
 )
 SEEDS = st.integers(0, 2**32 - 1)
 SIZES = st.integers(7, 30)
+KINDS = [
+    "retired_worker",
+    "disabled_worker",
+    "disabled_on_another_record",
+    "two_worker_amounts",
+    "retirement_before_62",
+    "none",
+]
 PIAS = ["pia_at_eligibility", "pia_in_payment_year"]
 
 
@@ -72,19 +90,60 @@ def test_exact_inverse(invented_ssa_parameters, seed, size):
             assert recovered == pytest.approx(benefit, rel=1e-14)
 
 
+def _kinds(people, rows, params):
+    """Each row's type, worked out from the file's cells alone."""
+    retirement, disability = people[ANNUAL[0]] > 0, people[ANNUAL[1]] > 0
+    codes = people[["cps_ss_reason_1", "cps_ss_reason_2"]]
+    age = rows.single_year_age
+    full = rows.birth_year.map(params.fra_months)
+    # With birthdays in July, December is 5 months past the birthday.
+    before = 12 * age + 5 < full
+    widowed = codes.eq(3).any(axis=1) & (age >= 50) & before
+    elsewhere = codes.isin([5, 6]).any(axis=1) | widowed
+    return pd.Series(
+        np.select(
+            [
+                retirement & disability,
+                retirement & (age < 62),
+                retirement,
+                disability & elsewhere,
+                disability,
+            ],
+            [KINDS[3], KINDS[4], KINDS[0], KINDS[2], KINDS[1]],
+            KINDS[5],
+        )
+    )
+
+
+def _above(people, rows):
+    """Pay above the limit of the row's own year and age."""
+    pay = people.employment_income + people.self_employment_income
+    age = rows.single_year_age
+    lower = people.source_year.map(lambda year: EXEMPT[year][0])
+    higher = people.source_year.map(lambda year: EXEMPT[year][1])
+    return (pay > lower.where(age < 67, higher)) & (age <= 67)
+
+
 @LIGHT
 @given(seed=SEEDS, size=SIZES)
 def test_pia_placement(invented_ssa_parameters, seed, size):
     people = cases(seed, size)
     rows = assemble(people, invented_ssa_parameters).persons
-    retirement = people[ANNUAL[0]] > 0
-    disability = people[ANNUAL[1]] > 0
-    retired = retirement & ~disability & (rows.single_year_age >= 62)
-    workers = retired | (disability & ~retirement)
-    for name in ("pia_in_payment_year", "claim_factor"):
-        assert rows[name].notna().equals(workers)
-    for name in ("pia_at_eligibility", "claim_age", "eligibility_year"):
+    kinds = _kinds(people, rows, invented_ssa_parameters)
+    retired, disabled = kinds == KINDS[0], kinds == KINDS[1]
+    kept = retired & ~rows.limit_earnings_test
+    assert rows.claim_factor.notna().equals(retired | disabled)
+    assert rows.pia_in_payment_year.notna().equals(kept | disabled)
+    assert rows.pia_at_eligibility.notna().equals(kept)
+    claims = ["claim_age", "claim_age_months", "claim_year"]
+    for name in (*claims, "eligibility_year"):
         assert rows[name].notna().equals(retired)
+    assert (
+        rows.claim_year[retired]
+        == rows.birth_year[retired] + rows.claim_age_months[retired] // 12
+    ).all()
+    assert not rows.claimed.isna().any()
+    assert not rows.claim_at_fra[~retired].any()
     assert not (rows[PIAS] < 0).any().any()
     assert (rows.loc[retired, "claim_age"] >= 62).all()
     assert (rows.loc[retired, "claim_age"] <= 70).all()
@@ -100,11 +159,12 @@ def test_pia_placement(invented_ssa_parameters, seed, size):
 @given(seed=SEEDS, size=SIZES)
 def test_draws_follow_person(invented_ssa_parameters, seed, size):
     people = cases(seed, size)
-    fields = ["single_year_age", "claim_age", *PIAS]
+    fields = ["single_year_age", "claim_age_months"]
+    alike = [*fields, "claimed", *PIAS]
 
     def draws(table):
         rows = assemble(table, invented_ssa_parameters, seed=seed).persons
-        return rows.set_index("person_id")[fields].sort_index()
+        return rows.set_index("person_id")[alike].sort_index()
 
     original = draws(people)
     shuffled = people.sample(frac=1, random_state=seed).reset_index(drop=True)
@@ -141,10 +201,17 @@ def test_links(invented_ssa_parameters, seed, size):
     pd.testing.assert_series_equal(
         rows.spouse_person_id, people.spouse_person_id
     )
-    workers = set(rows.loc[rows.pia_in_payment_year.notna(), "person_id"])
-    for row in rows.itertuples():
+    kinds = _kinds(people, rows, invented_ssa_parameters)
+    workers = set(rows.loc[kinds.isin(KINDS[:2]), "person_id"])
+    codes = people[["cps_ss_reason_1", "cps_ss_reason_2"]]
+    spouses = codes.eq(4).any(axis=1)
+    for row, is_spouse in zip(rows.itertuples(), spouses, strict=True):
         linked = row.linked_worker_person_id
-        if row.monthly_dependents > 0 and row.spouse_person_id in workers:
+        if (
+            row.monthly_dependents > 0
+            and is_spouse
+            and row.spouse_person_id in workers
+        ):
             assert linked == row.spouse_person_id
             assert linked != row.person_id
             assert linked in workers
@@ -167,38 +234,57 @@ def test_counts(invented_ssa_parameters, seed, size, payment_year):
     retirement, disability, survivor, dependent = [
         people[name] > 0 for name in ANNUAL
     ]
-    types = {
-        "retired_worker": retirement & ~disability & (people.age >= 62),
-        "disabled_worker": disability & ~retirement,
-        "two_worker_amounts": retirement & disability,
-        "retirement_before_62": retirement & ~disability & (people.age < 62),
-        "none": ~retirement & ~disability,
-    }
-    for name, mask in types.items():
-        assert (rows.worker_type == name).equals(mask)
-    assert sum(int(mask.sum()) for mask in types.values()) == len(rows)
-    has_pia = types["retired_worker"] | types["disabled_worker"]
-    two = (people.cps_ss_reason_1 != 0) & (people.cps_ss_reason_2 != 0)
+    kinds = _kinds(people, rows, invented_ssa_parameters)
+    assert (rows.worker_type == kinds).all()
+    types = {name: kinds == name for name in KINDS}
+    retired, disabled = types[KINDS[0]], types[KINDS[1]]
+    worker = retired | disabled
+    codes = people[["cps_ss_reason_1", "cps_ss_reason_2"]]
+    two = (codes != 0).all(axis=1)
     four = retirement & disability & survivor & dependent
     top = people.age_top_code != "none"
+    age, above = rows.single_year_age, _above(people, rows)
+    receiving = retirement | disability | survivor | dependent
+    spouses = dependent & codes.eq(4).any(axis=1)
+    linked = (
+        spouses
+        & people.spouse_person_id.isin(people.person_id[worker])
+        & (people.spouse_person_id != people.person_id)
+    )
+    own = above & (retirement | survivor | dependent)
+    cut = own | (
+        linked & people.spouse_person_id.isin(people.person_id[own & retired])
+    )
+    pias = rows.set_index("person_id").pia_in_payment_year
+    halves = people.spouse_person_id.map(pias).astype("float64") / 2
     assert rows.limit_two_reasons.equals(two)
     assert rows.limit_all_four_components.equals(four)
     assert rows.limit_needs_linked_pia.equals(survivor | dependent)
     assert rows.limit_top_coded_age.equals(top)
-    receiving = retirement | disability | survivor | dependent
-    matched = people.spouse_person_id.isin(people.person_id[has_pia])
+    assert rows.limit_earnings_test.equals(cut.astype(bool))
+    young_homes = set(people.household_id[age < 16])
     counted = {
-        "dual_entitlement_proxy": has_pia & two,
+        "dual_entitlement_proxy": worker & two,
         "synthetic_split": four,
         "linked_pia_needed": survivor | dependent,
-        "top_coded_age": has_pia & top,
-        "disability_onset_not_observed": types["disabled_worker"],
+        "top_coded_age": worker & top,
+        "disability_onset_not_observed": disabled,
         "two_worker_amounts": types["two_worker_amounts"],
         "retirement_before_62": types["retirement_before_62"],
         "income_year_differs": receiving
         & (people.source_year != payment_year),
-        "dependent_without_linked_worker": dependent & ~matched,
+        "dependents_dollars_unlinked": dependent & ~linked,
+        "dependents_dollars_above_half": linked
+        & (rows.monthly_dependents > halves + 1e-6),
         "survivor_without_worker": survivor,
+        "earnings_test": cut,
+        "could_have_been_withheld": above & (age >= 62) & ~receiving,
+        "disability_record_assumed_own": disabled,
+        "disability_after_early_claim": disabled & (age >= 62),
+        "claim_row_before_1998": retired & (rows.birth_year < 1936),
+        "claimed_beside_a_child": spouses
+        & (age >= 62)
+        & people.household_id.isin(young_homes),
     }
     unknown = (
         "part_year_receipt",
@@ -207,7 +293,8 @@ def test_counts(invented_ssa_parameters, seed, size, payment_year):
         "claim_month",
         "disability_conversion",
     )
-    assert tuple(stock.limits) == LIMIT_NAMES == (*counted, *unknown)
+    assert tuple(stock.limits) == LIMIT_NAMES
+    assert set(LIMIT_NAMES) == {*counted, *unknown}
     for name, mask in counted.items():
         weights = people.loc[mask, "person_weight"]
         assert stock.limits[name].rows == len(weights)
@@ -298,7 +385,7 @@ def test_no_cell_values(invented_ssa_parameters, seed, marker):
         )
     worker_error = "worker PIA failed for 1 row"
     check(people, worker_error, cola_rates={})
-    check(people, worker_error, award_shares=fail)
+    check(people, worker_error, award_counts=AwardCounts(fail))
     check(people, "single_year_age failed for 1 row", age_shares=fail)
     check(
         people,
@@ -325,3 +412,36 @@ def test_untouched(invented_ssa_parameters, seed, size):
     with pytest.raises(StockAssemblyError):
         assemble(people, invented_ssa_parameters)
     pd.testing.assert_frame_equal(people, before, check_exact=True)
+
+
+def test_against_the_benefit_calculator_in_months():
+    """INVENTED retirees: factor and PIA against ``track_b``'s fractions."""
+    from tests.starting_stock.test_hand_cases import LAW
+
+    people = frame(5, 900)
+    people = people.assign(
+        **{name: 0.0 for name in (*ANNUAL[1:], *PAY)},
+        age=people.age.clip(lower=62),
+    )
+    people[ANNUAL[0]] = 12.0 * (500 + 7 * np.arange(len(people)) % 2500)
+    people = people.iloc[:200].reset_index(drop=True)
+    rows = assemble(people, LAW).persons
+    assert (rows.worker_type == "retired_worker").all()
+    assert rows.claim_age_months.nunique() > 9
+    for row in rows.itertuples():
+        full = LAW.fra_months(row.birth_year)
+        months = int(row.claim_age_months)
+        if months < full:
+            cut = worker_reduction_fraction(full - months, LAW)
+            factor = 1 - cut
+        else:
+            window = delayed_credit_window_months(row.birth_year, LAW)
+            assert months - full <= window
+            rate = Fraction(
+                str(LAW.delayed_credit_annual_rate(row.birth_year))
+            )
+            factor = 1 + (months - full) * rate / 12
+        assert row.claim_factor == pytest.approx(float(factor), rel=1e-12)
+        assert row.pia_in_payment_year == pytest.approx(
+            row.monthly_retirement / float(factor), rel=1e-12
+        )

@@ -1932,3 +1932,32 @@ def test_kish_at_every_scale(scale):
         assert math.isclose(
             kish_effective_n(weights), float(expected), rel_tol=1e-14
         )
+
+
+def test_benefit_reasons_change_only_benefits_and_pay():
+    options = dict(n_households=400, seed=11)
+    plain = invented.draw_invented_frame(**options)
+    drawn = invented.draw_invented_frame(**options, benefit_reasons=True)
+    for name in plain:
+        if name != "person":
+            np.testing.assert_array_equal(plain[name], drawn[name])
+    changed = {
+        name
+        for name in plain["person"].dtype.names
+        if (plain["person"][name] != drawn["person"][name]).any()
+    }
+    assert changed == {
+        "RESNSS1",
+        "RESNSS2",
+        "SS_VAL",
+        "WSAL_VAL",
+        "employment_income_before_lsr",
+        "social_security_dependents",
+    }
+    people = drawn["person"]
+    reasons = set(zip(people["RESNSS1"], people["RESNSS2"], strict=True))
+    assert reasons >= {(1, 0), (1, 4), (2, 4), (2, 6), (3, 0), (4, 0), (7, 0)}
+    # Nobody has a reason without an amount, or the reverse.
+    np.testing.assert_array_equal(people["RESNSS1"] > 0, people["SS_VAL"] > 0)
+    high = people["employment_income_before_lsr"] > 60_000
+    assert (high & (people["social_security_retirement"] > 0)).any()

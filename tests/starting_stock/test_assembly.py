@@ -8,7 +8,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from populace_dynamics.starting_stock import benefit_from_pia, rounding_bound
+from populace_dynamics.starting_stock import (
+    CLAIM_OUTCOMES,
+    AwardCounts,
+    benefit_from_pia,
+    claim_month,
+    rounding_bound,
+)
 from populace_dynamics.starting_stock.assembly import (
     LimitCount,
     StockAssemblyError,
@@ -22,13 +28,14 @@ from populace_dynamics.starting_stock.claim_age import (
 
 from ._assembly_helpers import (
     ANNUAL,
+    AWARDS,
     COLA_RATES,
     MONTHLY,
     PAYMENT_YEAR,
     SEED,
     age_shares,
     assemble,
-    award_shares,
+    award_row,
     cases,
     frame,
 )
@@ -36,6 +43,7 @@ from ._assembly_helpers import (
 WORKER_TYPES = {
     "retired_worker",
     "disabled_worker",
+    "disabled_on_another_record",
     "two_worker_amounts",
     "retirement_before_62",
     "none",
@@ -43,10 +51,9 @@ WORKER_TYPES = {
 
 
 def _claim_at(claim_age):
-    """INVENTED award shares that put every claim at one age."""
-    return lambda sex, year: {
-        age: int(age == claim_age) for age in range(62, 71)
-    }
+    """INVENTED award counts that put every claim at one age."""
+    row = {name: int(name == str(claim_age)) for name in CLAIM_OUTCOMES}
+    return AwardCounts(lambda sex, year: row)
 
 
 @pytest.fixture
@@ -62,7 +69,7 @@ def test_retired_worker(people, invented_ssa_parameters):
     stock = assemble(
         people,
         invented_ssa_parameters,
-        award_shares=_claim_at(64),
+        award_counts=_claim_at(64),
         cola_rates={year: 0.02 for year in range(2019, 2024)},
     )
     worker = stock.persons.iloc[0]
@@ -148,7 +155,7 @@ def test_dependent_without_worker_pia(people, invented_ssa_parameters):
     assert row.spouse_person_id == people.person_id.iloc[4]
     assert row.monthly_dependents > 0
     assert pd.isna(row.linked_worker_person_id)
-    assert stock.limits["dependent_without_linked_worker"] == LimitCount(
+    assert stock.limits["dependents_dollars_unlinked"] == LimitCount(
         1, row.person_weight
     )
 
@@ -217,6 +224,10 @@ def test_schema_and_provenance(people, invented_ssa_parameters, empty):
         **dict.fromkeys(MONTHLY, "float64"),
         "single_year_age": "int64",
         "birth_year": "int64",
+        "claimed": "bool",
+        "claim_at_fra": "bool",
+        "claim_year": "Int64",
+        "claim_age_months": "Int64",
         "claim_age": "Int64",
         "claim_factor": "float64",
         "eligibility_year": "Int64",
@@ -226,6 +237,7 @@ def test_schema_and_provenance(people, invented_ssa_parameters, empty):
         "limit_all_four_components": "bool",
         "limit_top_coded_age": "bool",
         "limit_needs_linked_pia": "bool",
+        "limit_earnings_test": "bool",
         "spouse_person_id": "Int64",
         "linked_worker_person_id": "Int64",
         "person_weight": "float64",
@@ -245,7 +257,7 @@ def test_schema_and_provenance(people, invented_ssa_parameters, empty):
 
 def test_draws_and_caches_by_pair(people, invented_ssa_parameters):
     ages = Mock(wraps=age_shares)
-    awards = Mock(wraps=award_shares)
+    awards = Mock(wraps=award_row)
     people["age"] = 80.0
     people["age_top_code"] = "80_84"
     people["is_female"] = [True, False] * 3
@@ -254,7 +266,7 @@ def test_draws_and_caches_by_pair(people, invented_ssa_parameters):
         people,
         invented_ssa_parameters,
         age_shares=ages,
-        award_shares=awards,
+        award_counts=AwardCounts(awards, first_year=1998),
         seed=np.int64(SEED),
         payment_year=np.int64(PAYMENT_YEAR),
     ).persons
@@ -266,15 +278,21 @@ def test_draws_and_caches_by_pair(people, invented_ssa_parameters):
         )
         assert row.single_year_age == age
         assert row.birth_year == PAYMENT_YEAR - age
-        assert row.claim_age == draw_claim_age(
+        full = invented_ssa_parameters.fra_months(row.birth_year)
+        outcome = draw_claim_age(
             row.person_id,
             age,
             row.birth_year,
             sex,
-            award_shares=award_shares,
+            fra_months=full,
+            award_counts=AWARDS,
             seed=SEED,
         )
-        expected.update((sex, row.birth_year + c) for c in range(62, 71))
+        assert row.claim_age_months == claim_month(outcome, full)
+        assert row.claim_age == row.claim_age_months // 12
+        expected.update(
+            (sex, max(1998, row.birth_year + c)) for c in range(62, 71)
+        )
     assert ages.call_count == 2
     assert {call.args for call in ages.call_args_list} == {
         (80, "female"),
@@ -305,6 +323,7 @@ def _check_error(people, params, message, **options):
     "column",
     [
         "person_id",
+        "household_id",
         "age",
         "age_top_code",
         "is_female",
@@ -352,8 +371,21 @@ def test_inferred_pia_out_of_domain(people, invented_ssa_parameters):
         people,
         invented_ssa_parameters,
         "worker PIA failed for 1 row",
-        award_shares=_claim_at(64),
+        award_counts=_claim_at(64),
     )
+
+
+@pytest.mark.parametrize(
+    "column", ["employment_income", "self_employment_income"]
+)
+def test_pay(people, invented_ssa_parameters, column):
+    _check_error(
+        people.drop(columns=column),
+        invented_ssa_parameters,
+        "earnings_columns_missing for 6 rows",
+    )
+    people.loc[1, column] = np.nan
+    _check_error(people, invented_ssa_parameters, f"{column} failed for 1 row")
 
 
 def test_missing_cola(people, invented_ssa_parameters):
@@ -379,7 +411,7 @@ def test_award_lookup_failure(people, invented_ssa_parameters):
         people,
         invented_ssa_parameters,
         "worker PIA failed for 2 rows",
-        award_shares=awards,
+        award_counts=AwardCounts(awards),
     )
     assert awards.call_count == 1
 
@@ -420,7 +452,7 @@ def test_numpy_failure(people, invented_ssa_parameters):
         people,
         invented_ssa_parameters,
         "worker PIA failed for 1 row",
-        award_shares=fail,
+        award_counts=AwardCounts(fail),
     )
 
 
@@ -556,7 +588,7 @@ def test_ends_of_amount_domain(
         row = assemble(
             table,
             invented_ssa_parameters,
-            award_shares=_claim_at(claim_age),
+            award_counts=_claim_at(claim_age),
             cola_rates=cola_rates,
         ).persons.iloc[0]
         assert row.claim_age == claim_age
@@ -590,7 +622,7 @@ def test_negative_colas(people, invented_ssa_parameters):
     row = assemble(
         table,
         invented_ssa_parameters,
-        award_shares=_claim_at(62),
+        award_counts=_claim_at(62),
         cola_rates=cola_rates,
     ).persons.iloc[0]
     # Claiming 42 months early takes 30 * 0.6% and 12 * 0.4% off.
@@ -713,7 +745,7 @@ def test_payment_year_outside_int64(
     "seed, age, claim_age",
     [
         (2**63, 83, 63),
-        (-(2**63) - 1, 82, 70),
+        (-(2**63) - 1, 82, 69),
         (np.uint64(2**63), 83, 63),
     ],
 )
@@ -752,10 +784,10 @@ def test_ids_outside_int64(people, invented_ssa_parameters, column, value):
     _check_error(people, invented_ssa_parameters, f"{column} failed for 1 row")
 
 
-def test_claim_age_outside_int64(people, invented_ssa_parameters, monkeypatch):
+def test_unknown_outcome(people, invented_ssa_parameters, monkeypatch):
     monkeypatch.setattr(
         "populace_dynamics.starting_stock.assembly.draw_claim_age",
-        lambda *args, **kwargs: 2**63,
+        lambda *args, **kwargs: "71",
     )
     _check_error(
         people, invented_ssa_parameters, "worker PIA failed for 1 row"

@@ -81,6 +81,7 @@ from populace_dynamics.starting_stock._numbers import Number, integer
 from populace_dynamics.starting_stock.claim_age import (
     CLAIM_AGE_KEY_PREFIX,
     EARLIEST_CLAIM_AGE,
+    LATEST_CLAIM_AGE,
     SINGLE_YEAR_AGE_KEY_PREFIX,
     AgeShares,
     AwardCounts,
@@ -287,8 +288,7 @@ def _int64(value: int) -> int:
     return value
 
 
-def _worker_type(retirement, disability, age, reasons, full_age):
-    """The row's own record. ``full_age()`` is asked only if it matters."""
+def _worker_type(retirement, disability, age, reasons, past_full_age):
     if retirement > 0:
         if disability > 0:
             return "two_worker_amounts"
@@ -300,19 +300,21 @@ def _worker_type(retirement, disability, age, reasons, full_age):
     if reasons & _DISABLED_CHILD or (
         _WIDOWED in reasons
         and age >= _DISABLED_WIDOW_FROM
-        and age < full_age()
+        and not past_full_age
     ):
         return "disabled_on_another_record"
     return "disabled_worker"
 
 
-def _full_age(months: int) -> int:
-    """The age at the end of the year in which full retirement age comes.
+def _past_full_age(age, birth_year, params) -> bool:
+    """Whether full retirement age comes by the end of the payment year.
 
     Everybody's birthday is in July, as in the disability step's
-    ``fra_attainment_year``.
+    ``fra_attainment_year``. The schedule is asked from 62 to 70 only.
     """
-    return (months + 6) // 12
+    if not EARLIEST_CLAIM_AGE <= age <= LATEST_CLAIM_AGE:
+        return age > LATEST_CLAIM_AGE
+    return age >= (params.fra_months(birth_year) + 6) // 12
 
 
 def _above_limit(earnings, exempt, age) -> bool:
@@ -452,17 +454,16 @@ def _person_rows(
 
             step = "worker PIA"
             reasons = {row.cps_ss_reason_1, row.cps_ss_reason_2}
-
-            def full_age(birth_year=birth_year):
-                return _full_age(rules.params.fra_months(birth_year))
-
-            kind = _worker_type(monthly[0], monthly[1], age, reasons, full_age)
+            past = monthly[1] > 0 and _past_full_age(
+                age, birth_year, rules.params
+            )
+            kind = _worker_type(monthly[0], monthly[1], age, reasons, past)
             worker = rules.worker_pias(
                 kind, monthly, person_id, age, birth_year, sex
             )
             claimed = (
                 monthly[0] > 0
-                or (kind == "disabled_worker" and age >= full_age())
+                or (kind == "disabled_worker" and past)
                 or (
                     not monthly[1] > 0
                     and monthly[3] > 0
@@ -529,7 +530,7 @@ def _link_workers(stock: pd.DataFrame) -> None:
         & spouse.isin(workers)
     )
     stock["linked_worker_person_id"] = linked
-    stock["limit_earnings_test"] |= linked.isin(flagged)
+    stock["limit_earnings_test"] |= linked.isin(flagged).astype(bool)
     cut = retired & stock.limit_earnings_test
     stock.loc[cut, ["pia_at_eligibility", "pia_in_payment_year"]] = math.nan
 
