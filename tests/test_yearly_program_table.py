@@ -33,6 +33,7 @@ from populace_dynamics.yearly_program_table import (
     OwnRecordMissingError,
     Payment,
     ProgramTableError,
+    ProgramYear,
     RefusedPersonYear,
     UnitTax,
     YearsError,
@@ -70,8 +71,8 @@ def _dollars(value):
     return None if value is None else value / 100
 
 
-def _pay(person, worker, kind, dollars):
-    return Payment(person, worker, kind, dollars * 100)
+def _pay(person, worker, kind, dollars, weight=1):
+    return Payment(person, worker, kind, dollars * 100, weight)
 
 
 def _families():
@@ -83,8 +84,8 @@ def _families():
                 month,
                 F(2),
                 (
-                    _pay("R", "R", "retirement", 1500),
-                    _pay("S", "R", "retirement", 700),
+                    _pay("R", "R", "retirement", 1500, 2),
+                    _pay("S", "R", "retirement", 700, 2),
                 ),
                 None,
             ),
@@ -93,8 +94,8 @@ def _families():
                 month,
                 F(3),
                 (
-                    _pay("D", "D", "disability", 1200),
-                    _pay("K", "D", "disability", 300),
+                    _pay("D", "D", "disability", 1200, 3),
+                    _pay("K", "D", "disability", 300, 3),
                 ),
                 None,
             ),
@@ -209,6 +210,73 @@ def test_payments_by_fund_with_their_refused_share():
     assert covered.reasons == (("savings_clause_403a5", 12, F(60)),)
 
 
+def test_members_of_a_family_have_weights_of_their_own():
+    couple = [
+        FamilyMonth(
+            "couple",
+            month,
+            F(100),
+            (
+                (
+                    Payment("H", "H", "retirement", 1000_00, 100),
+                    Payment("W", "H", "retirement", 500_00, F(80)),
+                )
+                if month == NOW
+                else ()
+            ),
+            None,
+        )
+        for month in MONTHS
+    ]
+    (row,) = _build(family_months=couple)
+    assert row.paid_oasi == row.paid_retirement == 140_000_00
+    assert row.payment_coverage.weight == 1200
+    with pytest.raises(TypeError):
+        Payment("H", "H", "retirement", 1000_00)
+
+
+def test_somebody_of_weight_0_counts_as_a_row_and_changes_no_amount():
+    month = FamilyMonth(
+        "none", NOW, F(0), (_pay("N", "N", "disability", 900, 0),), None
+    )
+    refused = RefusedPersonYear("P0", 2030, F(0), "no_record")
+    unit = replace(_units()[0], unit_id="U0", weight=F(0))
+    (before,) = _build()
+    (after,) = _build(
+        family_months=[*_families(), month],
+        refused_people=[RefusedPersonYear("P4", 2030, F(1), "no_record")]
+        + [refused],
+        unit_taxes=[*_units(), unit],
+    )
+    for name in (*PAID, *CONTRIBUTIONS, *EARNINGS, *TAX):
+        assert getattr(after, name) == getattr(before, name)
+    for block in ("payment_coverage", "payroll_coverage", "tax_coverage"):
+        old, new = getattr(before, block), getattr(after, block)
+        assert (new.rows, new.weight) == (old.rows + 1, old.weight)
+        assert new.refused_share == old.refused_share
+
+
+def test_a_member_of_weight_0_takes_nothing_from_the_family():
+    row = replace(
+        _families()[0],
+        payments=(
+            _pay("R", "R", "retirement", 1500, 2),
+            _pay("S", "R", "retirement", 700, 0),
+        ),
+    )
+    (table,) = _build(family_months=[row, *_families()[1:]])
+    assert _dollars(table.paid_oasi) == 57_300 - 2 * 700
+
+
+def test_tax_stands_in_full_beside_refused_benefits():
+    """Refused family-months take nothing off the units' tax."""
+    refused = [row for row in _families() if row.refusal]
+    (row,) = _build(family_months=refused)
+    assert row.paid_oasi is None
+    assert (_dollars(row.tax_oasi), _dollars(row.tax_di)) == (1_538, -70)
+    assert "paid in full" in ProgramYear.__doc__
+
+
 def test_contributions_by_fund():
     (row,) = _build()
     assert [_dollars(getattr(row, name)) for name in CONTRIBUTIONS] == [
@@ -305,6 +373,7 @@ def _month(records, withheld=0, **changes):
         "own_withheld": {k: F(withheld if k == "hal" else 0) for k in records},
         "benefit_month": NOW,
         "outcome": _outcome(records),
+        "weights": {"Hal": F(2), "Wen": F(2)},
         **changes,
     }
     return family_month("HW", **inputs)
@@ -337,6 +406,17 @@ def test_an_own_benefit_must_match_its_record():
     """With the workers' IDs swapped, Wen's record pays another amount."""
     with pytest.raises(OwnRecordMissingError):
         _month(_hal_and_wen(), worker_ids={"hal": "Wen", "wen": "Hal"})
+
+
+def test_each_member_keeps_a_weight_through_the_payment_rules():
+    row = _month(_hal_and_wen(), weights={"Hal": 100, "Wen": F(80), "X": 5})
+    assert row.weight == 2
+    held = {(p.person_id, p.worker_id): p.weight for p in row.payments}
+    assert held == {
+        ("Hal", "Hal"): 100,
+        ("Wen", "Hal"): 80,
+        ("Wen", "Wen"): 80,
+    }
 
 
 def test_a_refused_outcome_keeps_its_reason_and_weight():
@@ -441,12 +521,16 @@ def test_fractions_of_weights_and_cents_stay_exact():
 @pytest.mark.parametrize(
     "build",
     [
-        lambda: Payment("", "W", "retirement", 1),
-        lambda: Payment("P", "  ", "retirement", 1),
-        lambda: Payment("P", "W", "retired", 1),
-        lambda: Payment("P", "W", "retirement", -1),
-        lambda: Payment("P", "W", "retirement", 1.0),
-        lambda: Payment("P", "W", "retirement", True),
+        lambda: Payment("", "W", "retirement", 1, 1),
+        lambda: Payment("P", "  ", "retirement", 1, 1),
+        lambda: Payment("P", "W", "retired", 1, 1),
+        lambda: Payment("P", "W", "retirement", -1, 1),
+        lambda: Payment("P", "W", "retirement", 1.0, 1),
+        lambda: Payment("P", "W", "retirement", True, 1),
+        lambda: Payment("P", "W", "retirement", 1, -1),
+        lambda: Payment("P", "W", "retirement", 1, 1.0),
+        lambda: Payment("P", "W", "retirement", 1, None),
+        lambda: Payment("P", "W", "retirement", 1, True),
         lambda: FamilyMonth("F", "2030-01", F(1), (), None),
         lambda: FamilyMonth("F", NOW, F(-1), (), None),
         lambda: FamilyMonth("F", NOW, 1.5, (), None),
@@ -482,6 +566,9 @@ def test_fractions_of_weights_and_cents_stay_exact():
         lambda: _month(_hal_and_wen(), worker_ids={"hal": "Hal"}),
         lambda: _month(_hal_and_wen(), own_withheld={}),
         lambda: _month(_hal_and_wen(), outcome="paid"),
+        lambda: _month(_hal_and_wen(), weights={"Hal": 1}),
+        lambda: _month(_hal_and_wen(), weights={"Hal": 1, "Wen": -1}),
+        lambda: _month(_hal_and_wen(), weights=1),
         lambda: _month(
             _hal_and_wen(), worker_ids={"hal": "Wen", "wen": "Wen"}
         ),
@@ -601,6 +688,7 @@ def _draw(rng):
     for f in range(int(rng.integers(2, 6))):
         kind = str(rng.choice(["retirement", "disability", "survivor"]))
         size, mass = int(rng.integers(0, 4)), weight()
+        own = [weight() for _ in range(size)]
         start = 0 if f == 0 else int(rng.integers(0, 20))
         for month in months[start:]:
             why = str(rng.choice(["one", "two"])) if refused() else None
@@ -618,6 +706,7 @@ def _draw(rng):
                                 f"F{f}P0",
                                 kind,
                                 100 * int(rng.integers(0, 3000)),
+                                own[i],
                             )
                             for i in range(size)
                         )
@@ -693,7 +782,7 @@ def _plain(inputs, year):
         if (month.year + (month.month == 12)) != year:
             continue
         for payment in row.payments:
-            amount = row.weight * payment.cents
+            amount = payment.weight * payment.cents
             if payment.record_kind == "disability":
                 totals["paid_di"] += amount
             else:

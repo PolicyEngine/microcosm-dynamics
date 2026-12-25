@@ -124,18 +124,24 @@ def _keep_weight(row: object) -> None:
 
 @dataclass(frozen=True)
 class Payment:
-    """Hold one person's cents for a month on a worker's record."""
+    """Hold one person's cents for a month on a worker's record.
+
+    ``weight`` is the person's own, because members of one family can carry
+    different weights. It turns the cents into an amount.
+    """
 
     person_id: str
     worker_id: str
     record_kind: str
     cents: int
+    weight: Fraction
 
     def __post_init__(self) -> None:
         _text(self.person_id, "person_id")
         _text(self.worker_id, "worker_id")
         paying_fund(self.record_kind)
         _whole(self.cents, "cents")
+        _keep_weight(self)
 
 
 @dataclass(frozen=True)
@@ -143,7 +149,8 @@ class FamilyMonth:
     """Hold a family's payments for a month, or the reason for none.
 
     No payments and no refusal say that the family is known to be paid
-    nothing.
+    nothing. ``weight`` counts months and refusals; amounts take the weights
+    of the payments.
     """
 
     family_id: str
@@ -243,7 +250,11 @@ class Coverage:
 
 @dataclass(frozen=True)
 class ProgramYear:
-    """Hold one year's weighted cents; ``None`` where only refusals exist."""
+    """Hold one year's weighted cents; ``None`` where only refusals exist.
+
+    ``tax_oasi`` and ``tax_di`` are the tax on the benefits in this table,
+    paid in full.
+    """
 
     year: int
     paid_retirement: Fraction | None
@@ -300,6 +311,7 @@ def family_month(
     outcome: g.FamilyOutcome,
     worker_ids: Mapping[str, str],
     own_withheld: Mapping[str, Fraction],
+    weights: Mapping[str, Fraction],
 ) -> FamilyMonth:
     """Read the payment rules' outcome for one household and month.
 
@@ -308,6 +320,9 @@ def family_month(
     withholds from each worker's own benefit, with an explicit 0 for none:
     ``worker_benefit`` still includes them. Each payment is rounded down to a
     whole dollar (42 U.S.C. 415(g)), before the Medicare premium.
+
+    ``weights`` holds the weight of everybody who is paid, by person ID. The
+    outcome's own weight goes to the family's month.
 
     A row's ``own_benefit`` is never added, because that person's own record
     pays it. So that record must be among the household's.
@@ -324,6 +339,8 @@ def family_month(
         or set(worker_ids) != set(own_withheld)
     ):
         raise InvalidRowError("the two mappings must share the record keys")
+    if not isinstance(weights, Mapping):
+        raise InvalidRowError("weights must be a mapping by person ID")
     for worker in worker_ids.values():
         _text(worker, "worker_id")
     if len(set(worker_ids.values())) != len(worker_ids):
@@ -351,22 +368,28 @@ def family_month(
         for key, record in records.items()
     }
     payments = []
+
+    def pay(person: str, worker: str, kind: str, dollars: int) -> None:
+        if person not in weights:
+            raise InvalidRowError("somebody who is paid has no weight")
+        payments.append(
+            Payment(person, worker, kind, 100 * dollars, weights[person])
+        )
+
     for key, record in sorted(records.items()):
         worker, kind = worker_ids[key], record.kind.value
         if withheld[key] > (record.worker_benefit or 0):
             raise InvalidRowError("more is withheld than the worker is due")
         if record.worker_benefit is not None:
             dollars = g.whole_dollars(record.worker_benefit - withheld[key])
-            payments.append(Payment(worker, worker, kind, 100 * dollars))
+            pay(worker, worker, kind, dollars)
         for row in record.beneficiaries:
             person = row.beneficiary_id
             if row.own_benefit and paid_own.get(person) != row.own_benefit:
                 raise OwnRecordMissingError(
                     "no given record pays a person's own benefit"
                 )
-            payments.append(
-                Payment(person, worker, kind, 100 * row.whole_dollar_auxiliary)
-            )
+            pay(person, worker, kind, row.whole_dollar_auxiliary)
     return FamilyMonth(
         family_id, benefit_month, outcome.weight, tuple(payments), None
     )
@@ -479,7 +502,7 @@ def _payments(
     by_kind = dict.fromkeys(_FUNDS, Fraction())
     for row in rows:
         for payment in row.payments:
-            by_kind[payment.record_kind] += row.weight * payment.cents
+            by_kind[payment.record_kind] += payment.weight * payment.cents
     by_fund = dict.fromkeys(("OASI", "DI"), Fraction())
     for kind, amount in by_kind.items():
         by_fund[paying_fund(kind)] += amount
