@@ -812,7 +812,12 @@ def _checked_record(
         raise JoinedRunError(
             "WRONG_RECORD", "a new record needs the columns of records"
         )
-    table = _table("records", [tuple(row[name] for name in names)])
+    try:
+        table = _table("records", [tuple(row[name] for name in names)])
+    except (TypeError, ValueError) as error:
+        raise JoinedRunError(
+            "WRONG_RECORD", "a new record has a cell of another type"
+        ) from error
     check_rows("records", table)
     [cells] = _cells(table, names)
     row = dict(zip(names, cells, strict=True))

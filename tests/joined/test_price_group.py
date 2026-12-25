@@ -1,9 +1,11 @@
 """Tests of one group's months. Everybody and every amount is made up."""
 
+import random
 import sys
 from datetime import date
 from fractions import Fraction
 from pathlib import Path
+from types import MappingProxyType, SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -15,6 +17,7 @@ from populace_dynamics.joined.price_group import (
     Lives,
     Opening,
     StandInRecords,
+    answer,
     price_group,
     record_groups,
 )
@@ -26,6 +29,17 @@ from populace_dynamics.joined.run_calendar import (
 )
 from populace_dynamics.joined.yearly_table import empty_rows
 from populace_dynamics.ss.params import SSAParameters
+from populace_dynamics.track_b.gross_benefits import (
+    Beneficiary,
+    FamilyKind,
+    HouseholdRecord,
+    Role,
+    SavingsClauseGuard,
+    WorkerRecord,
+    YearMonth,
+    household_month_outcome,
+    record_state,
+)
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -1064,6 +1078,302 @@ def test_january_can_raise_or_refuse_a_record():
     # Everybody who lived in December is asked about, and nobody twice.
     asked = [a for a in ask.asked if a[1] == "january"]
     assert asked == [(1, "january", 2025), (1, "january", 2026)]
+
+
+# What stops a run ------------------------------------------------------------
+
+
+def widow_and_new_husband():
+    people = {1: who((1955, 1), plan="file"), 2: who((1955, 1))}
+    book = book_of(people, [(1, 2, (2025, 6))])
+    return book, opening(amounts=[survivor(1, 900)])
+
+
+def a_small_run(**changes):
+    book = book_of({1: who((1963, 1), plan=744), 2: who((1963, 1))})
+    given = {"book": book, "start": None, "last": (2026, 1)} | changes
+    return pay(given.pop("book"), **given)
+
+
+def leaves():
+    return book_of({1: who((1980, 1), leaves=(2025, 6))})
+
+
+def a_claim_before_2025():
+    return book_of({1: who((1960, 1), plan=744)})
+
+
+@pytest.mark.parametrize(
+    ("changes", "code"),
+    [
+        ({"increases": {2024: Fraction(0)}}, "INCREASE_MISSING"),
+        ({"last": (2024, 11)}, "OUTSIDE_THE_BOOK"),
+        ({"last": (2101, 1)}, "OUTSIDE_THE_BOOK"),
+        ({"after": -1}, "NOT_A_WHOLE_NUMBER"),
+        ({"people": [1, 9]}, "UNKNOWN_PERSON"),
+        ({"book": leaves()}, "DEPARTURE_NOT_BUILT"),
+        (
+            dict(zip(("book", "start"), widow_and_new_husband(), strict=True)),
+            "WEDDING_WITH_A_FILE_AMOUNT",
+        ),
+    ],
+)
+def test_what_stops_a_run(changes, code):
+    with pytest.raises(JoinedRunError) as refusal:
+        a_small_run(**changes)
+    assert refusal.value.code == code
+
+
+def test_what_stops_nothing():
+    """A departure after the last month, or an own amount at a wedding."""
+    pay(leaves(), last=(2025, 5))
+    book, _ = widow_and_new_husband()
+    start = opening(amounts=[own_dollars(1, 900)])
+    assert pay(book, None, start, last=(2025, 12)).of(1, (2025, 12)) == {
+        "file": 900
+    }
+
+
+def test_half_a_group():
+    with pytest.raises(JoinedRunError, match="HALF_A_GROUP"):
+        pay(two_former_wives(), people=[1, 2, 3], last=(2025, 1))
+    pay(two_former_wives(), people=[1, 2, 3, 4], last=(2025, 1))
+
+
+def test_a_place_without_a_record():
+    with pytest.raises(JoinedRunError, match="PLACE_WITHOUT_A_RECORD"):
+        opening(places=[(1, 2, "child", 0, None, None, None)])
+
+
+def test_an_own_right_that_no_table_has():
+    book = a_claim_before_2025()
+    with pytest.raises(JoinedRunError, match="RIGHT_BEYOND_THE_OPENING"):
+        pay(book, Full(book, full={1: 1_000}), last=(2025, 1))
+    # Nobody is on the record of somebody who wasn't insured.
+    assert len(pay(book, last=(2025, 1)).amounts) == 0
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"worker_id": 2},
+        {"kind": "survivor"},
+        {"insured": "no"},
+        {"first_month": START},
+        {"eligibility_dimes": 1.5},
+        {"another": 1},
+    ],
+)
+def test_a_wrong_new_record(wrong):
+    class Wrong(Full):
+        def new(self, person_id, event, month):
+            found = super().new(person_id, event, month)
+            return found if isinstance(found, str) else found | wrong
+
+    book = book_of({1: who((1963, 1), plan=744)})
+    with pytest.raises(JoinedRunError, match="WRONG_RECORD|BAD_WORD"):
+        pay(book, Wrong(book, full={1: 1_000}), last=(2025, 2))
+
+
+# Properties ------------------------------------------------------------------
+
+
+def drawn_groups(seed, homes=20):
+    """Made-up families, some of them paid in December 2024."""
+    draw = random.Random(seed)
+    ids = draw.sample(range(1, 1_000), 6 * homes)
+    people, marriages, periods, full = {}, [], [], {}
+    records, amounts, places, closed = [], [], [], []
+    for home in range(homes):
+        he, she, other, *kids = ids[6 * home : 6 * home + 6]
+        old = home % 2 == 0
+        dies = draw.choice([None, (draw.randint(2025, 2027), 7)])
+        born = draw.randint(1948, 1954) if old else draw.randint(1963, 1984)
+        plan = "file" if old else draw.randint(744, 780)
+        people[he] = who((born, draw.randint(1, 12)), plan=plan, dies=dies)
+        young = draw.randint(1950, 1955) if old else draw.randint(1963, 1984)
+        plan = "never" if young < 1955 else draw.randint(780, 800)
+        people[she] = who((young, draw.randint(1, 12)), plan=plan)
+        people[other] = who((1964, draw.randint(1, 12)), plan=750)
+        end = (dies, "death") if dies else ()
+        marriages.append((he, she, (2010, 3), *end))
+        if draw.random() < 0.5:
+            marriages.append((he, other, (1985, 3), (1998, 3), "divorce"))
+        for kid in kids[: draw.randint(0, 3)]:
+            parents = draw.choice([(he, she), (he, she), (she,), (he, None)])
+            people[kid] = who((draw.randint(2006, 2020), 5), *parents)
+            if old and he in parents:
+                closed.append((he, kid, "child"))
+        full |= {
+            he: draw.choice([900, 1_600.80, 2_000]),
+            other: draw.choice([500, "pay_unknown"]),
+        }
+        if old:
+            dollars = draw.choice([700, 1_300, 2_100])
+            eligible = born + 62
+            records.append(record(he, dollars, (2017, 1), eligible=eligible))
+            role = draw.choice(["place", "file", "closed"])
+            if role == "place":
+                places.append((he, she, "spouse", 12, None, None, None))
+            elif role == "file":
+                amounts.append(dependent(she, 300, worker=he))
+            else:
+                closed.append((he, she, "spouse"))
+            if draw.random() < 0.4:
+                amounts.append(survivor(she, 800))
+        elif draw.random() < 0.4:
+            end = draw.choice([None, (2026, 5)])
+            periods.append((he, (2025, draw.randint(1, 6)), end))
+    book = book_of(people, marriages, periods)
+    return book, Full(book, full=full), (records, amounts, places, closed)
+
+
+def same(one, other):
+    for name in ("amounts", "record_months", "rules_used"):
+        pd.testing.assert_frame_equal(getattr(one, name), getattr(other, name))
+
+
+def shuffled(table, seed):
+    return table.sample(frac=1, random_state=seed).reset_index(drop=True)
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_neither_the_order_of_rows_nor_another_group_counts(seed):
+    """Twenty families with each seed, priced together, apart, shuffled."""
+    book, ask, tables = drawn_groups(seed)
+    start, last = opening(*tables), (2027, 6)
+    increases = rises(y2025=2.8, y2026=2.2)
+    whole = pay(book, ask, start, last=last, increases=increases)
+    names = ("people", "marriages", "disability_periods")
+    mixed = {name: shuffled(getattr(book, name), seed) for name in names}
+    again = Book(**(vars(book) | mixed))
+    mixed_start = Opening(
+        **{
+            name: shuffled(getattr(start, name), seed)
+            for name in ("records", "file_amounts", "places", "closed_rights")
+        }
+    )
+    ids = shuffled(book.people, seed)["person_id"].tolist()
+    same(
+        whole,
+        pay(
+            *(again, Full(again, full=ask.full), mixed_start),
+            **{"last": last, "increases": increases, "people": ids},
+        ),
+    )
+    groups = record_groups(book).groupby("group_id")["person_id"]
+    apart = [
+        pay(
+            *(book, ask, start),
+            **{"last": last, "increases": increases, "people": list(ids)},
+        )
+        for _, ids in groups
+    ]
+    assert len(apart) >= 20 and len(whole.amounts) > 500
+    for name in ("amounts", "record_months", "rules_used"):
+        rows = [getattr(one, name) for one in apart]
+        rows = [table for table in rows if len(table)]
+        parts = pd.concat(rows, ignore_index=True)
+        mine = getattr(whole, name)
+        keys = list(mine.columns)
+        pd.testing.assert_frame_equal(
+            parts.sort_values(keys, ignore_index=True),
+            mine.sort_values(keys, ignore_index=True),
+            check_dtype=False,
+        )
+
+
+# Small things ----------------------------------------------------------------
+
+
+def test_a_reason_wins_over_a_paid_outcome():
+    state = record_state(
+        WorkerRecord(
+            FamilyKind.RETIREMENT,
+            2020,
+            Fraction(1_000),
+            worker_birth_year=1958,
+        ),
+        LAW,
+    )
+    month = YearMonth(2025, 1)
+    child = Beneficiary("2", Role.CHILD, birth_year=2015)
+    outcome = household_month_outcome(
+        {"1": HouseholdRecord("1", state, [child])},
+        payment_month=month,
+        params=LAW,
+        guards={"1": SavingsClauseGuard(month, earlier_months_unknown=False)},
+    )
+    assert answer(outcome, None) == {(1, 1): 1_000, (1, 2): 500}
+    assert answer(outcome, "stepchild") == "stepchild"
+
+
+def test_read_only_mappings_will_do():
+    book = book_of({1: who((1963, 1), plan=744)})
+    ask = Full(book, full={1: 1_000})
+    found = pay(
+        book, ask, last=(2026, 1), increases=MappingProxyType(rises(y2025=2))
+    )
+    same(found, pay(book, ask, last=(2026, 1), increases=rises(y2025=2)))
+
+
+def test_the_opening_joins_two_pieces():
+    one = opening([record(1, 900, (2016, 3))], [own_dollars(3, 5)])
+    two = opening([record(1, 900, (2016, 3))], [survivor(3, 7)])
+    joined = Opening.of(
+        SimpleNamespace(records=one.records, file_amounts=one.file_amounts),
+        two,
+    )
+    assert joined.file_amounts["kind"].tolist() == ["own", "survivors"]
+    assert len(joined.records) == 1
+
+
+def paid_years(one, first, last, labor=40_200.0):
+    origin = "unknown" if labor is None else "projected"
+    return [(one, y, labor, origin, None) for y in range(first, last + 1)]
+
+
+def test_the_stand_in_reads_the_years_of_pay():
+    people = {
+        1: who((1965, 1), plan=744, dies=(2030, 1)),
+        2: who((1965, 1), plan=744),
+        3: who((1965, 1), plan=744),
+        4: who((1950, 1), plan="never", dies=(2026, 1)),
+        5: who((1980, 1)),
+        6: who((1965, 1), plan=804),
+    }
+    rows = [
+        *paid_years(1, 1987, 2028),
+        *paid_years(2, 1987, 1990),
+        *paid_years(3, 1987, 2020),
+        *paid_years(3, 2021, 2021, None),
+        *paid_years(4, 1972, 2010),
+        *paid_years(5, 2002, 2020),
+        *paid_years(6, 1987, 2024),
+    ]
+    periods = [(5, (2024, 3), (2026, 4)), (6, (2029, 3), None)]
+    book = book_of(people, (), periods, pay=rows)
+    ask = StandInRecords(Lives.of(book), LAW)
+    claimed = month((2027, 1))
+    row = ask.new(1, "claim", claimed)
+    # 35 years at 3,350 a month: 0.9 x 1,600 + 0.32 x 1,750.
+    assert (row["eligibility_dimes"], row["aime"]) == (20_000, 3_350)
+    assert (row["eligibility_year"], row["reduction_months"]) == (2027, 60)
+    assert (row["kind"], row["insured"]) == ("retirement", "fully")
+    assert ask.january(row, 2027) == row
+    assert ask.new(2, "claim", claimed) == "not_insured"
+    assert ask.new(3, "claim", claimed) == "pay_unknown"
+    assert ask.new(4, "death", month((2026, 1))) == "never_claimed_by_70"
+    ended = "ended_disability_period"
+    assert ask.new(5, "award", month((2026, 9))) == ended
+    assert ask.new(5, "death", month((2026, 4))) == ended
+    row = ask.new(5, "award", month((2024, 3)))
+    assert (row["eligibility_year"], row["kind"]) == (2024, "disability")
+    assert row["first_disability_month"] == month((2024, 3))
+    assert ask.new(1, "award", month((2028, 1))) == "award_after_early_claim"
+    # An unclaimed death at 65 brings credits from full age on alone.
+    row = ask.new(6, "death", month((2033, 1)))
+    assert (row["eligibility_year"], row["credit_months"]) == (2027, 12)
 
 
 # Against the older program ----------------------------------------------------
