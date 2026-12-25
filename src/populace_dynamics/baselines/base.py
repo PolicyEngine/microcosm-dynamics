@@ -118,6 +118,17 @@ def repo_relative(path: Path) -> str:
     return str(Path(path).resolve().relative_to(_ROOT))
 
 
+def _plain(values: object) -> np.ndarray:
+    """``values`` as floats; a masked entry refuses.
+
+    NumPy hands out what stands behind a mask, so a masked chance would
+    count as a known one.
+    """
+    if np.ma.getmaskarray(values).any():
+        raise ValueError("a chance is masked")
+    return np.array(values, dtype=np.float64)
+
+
 def pad_to_max_age(q: np.ndarray) -> np.ndarray:
     """``q`` for ages 0-119 extended to 0-120 by repeating age 119.
 
@@ -125,7 +136,7 @@ def pad_to_max_age(q: np.ndarray) -> np.ndarray:
     DI rates and mortality cells run to :data:`MAX_AGE` = 120.  The
     legacy model pads the same way (``cola_track_a.mortality``).
     """
-    values = np.asarray(q, dtype=np.float64)
+    values = _plain(q)
     if values.ndim != 1 or values.size < 1 or values.size > MAX_AGE + 1:
         raise ValueError(f"q must be a vector of at most {MAX_AGE + 1} ages")
     padded = np.full(MAX_AGE + 1, values[-1])
@@ -144,11 +155,15 @@ def last_birthday_chance(q: np.ndarray) -> np.ndarray:
 
         1 - (1 - q(x)) * (1 - q(x + 1) / 2) / (1 - q(x) / 2)
 
+    The code uses the same number in a form that keeps very small chances:
+    ``(q(x) + (1 - q(x)) * q(x + 1)) / (2 - q(x))``.  A constant chance
+    stays what it is.
+
     Age 120, the last one, keeps its chance.  **Age 0 keeps it too:** no
     newborn dies in the birth year in the projection, and the published
     ``q(0)`` a year later makes up for that.
     """
-    values = np.asarray(q, dtype=np.float64)
+    values = _plain(q)
     if values.shape != (MAX_AGE + 1,):
         raise ValueError(f"q must cover ages 0-{MAX_AGE}")
     if (
@@ -158,9 +173,7 @@ def last_birthday_chance(q: np.ndarray) -> np.ndarray:
         raise ValueError("q must lie in [0, 1]")
     out = values.copy()
     here, following = values[1:-1], values[2:]
-    out[1:-1] = 1.0 - (1.0 - here) * (1.0 - following / 2.0) / (
-        1.0 - here / 2.0
-    )
+    out[1:-1] = (here + (1.0 - here) * following) / (2.0 - here)
     return out
 
 
@@ -335,7 +348,7 @@ class BaselineYearAwareMortality:
                 raise ValueError(f"q for {year} must cover {SEXES}")
             arrays = {}
             for sex in SEXES:
-                array = np.array(by_sex[sex], dtype=np.float64)
+                array = _plain(by_sex[sex])
                 if array.shape != (MAX_AGE + 1,):
                     raise ValueError(
                         f"{year} {sex} q must cover ages 0-{MAX_AGE}"
@@ -373,7 +386,12 @@ class BaselineYearAwareMortality:
                 f"no {self.baseline} mortality for {year}; load the model "
                 "for every projection year"
             ) from error
-        age = frame["age"].to_numpy(dtype=np.int64)
+        given = frame["age"].to_numpy(dtype=np.float64, na_value=np.nan)
+        if not (np.isfinite(given) & (given == np.floor(given))).all():
+            raise ValueError(
+                "mortality ages must be whole numbers, and none missing"
+            )
+        age = given.astype(np.int64)
         if (age < 0).any():
             raise ValueError("mortality ages must be non-negative")
         index = np.minimum(age, MAX_AGE)
