@@ -331,7 +331,7 @@ TABLES: dict[str, dict[str, str]] = {
         "earnings_test_note": "text?",
     },
 }
-_AMOUNT = (
+_AMOUNT_KEY = (
     "law",
     "benefit_month",
     "worker_id",
@@ -353,10 +353,10 @@ KEYS: dict[str, tuple[str, ...]] = {
     "people": ("person_id",),
     "disability_periods": ("person_id", "award_month"),
     "homes": ("person_id", "year"),
-    "amounts": _AMOUNT,
+    "amounts": _AMOUNT_KEY,
     "record_months": ("law", "worker_id", "benefit_month"),
     "rules_used": ("law", "rule", "person_id"),
-    "payments": _AMOUNT,
+    "payments": _AMOUNT_KEY,
     "person_money": ("law", "person_id", "year"),
     "pay_years": ("person_id", "year"),
 }

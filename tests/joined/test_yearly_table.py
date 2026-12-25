@@ -182,6 +182,32 @@ def test_every_column_of_a_later_table_is_asked_for(name):
             assert column in refused("BAD_WORD", check_rows, name, nobody)
 
 
+def test_which_text_can_be_missing_and_which_is_free():
+    text = {
+        (name, column): kind
+        for name in SAME_KEY
+        for column, kind in TABLES[name].items()
+        if kind.startswith("text")
+    }
+    reasons = {
+        *(("amounts", "reason"), ("record_months", "reason")),
+        *(("payments", "reason"), ("pay_years", "labor_note")),
+        *(("pay_years", "covered_note"), ("pay_years", "earnings_test_note")),
+    }
+    assert {cell for cell, kind in text.items() if kind == "text?"} == {
+        *reasons,
+        *(("people", "first_reason"), ("people", "claim_plan")),
+    }
+    with_words = {(name, column) for name in WORDS for column in WORDS[name]}
+    assert text.keys() - with_words == reasons | {
+        (name, "law")
+        for name in (
+            *("amounts", "record_months", "rules_used", "payments"),
+            "person_money",
+        )
+    }
+
+
 def test_each_role_and_rule_has_its_word():
     roles = (
         *("retired_worker", "disabled_worker", "worker", "adult", "carer"),
