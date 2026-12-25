@@ -957,6 +957,16 @@ def test_archived_threshold_table_matches_every_published_year(registry):
     assert blocked["resolution"]["capture"] == name
 
 
+def test_the_quarterly_domestic_limit_of_1994_is_for_the_credit(registry):
+    """Public Law 103-387 section 2(a)(4) credits pay under $1,000 as the law
+    without its amendments did, so the $50 quarter has a value for 1994 and
+    none for 1995."""
+    assert registry.threshold("domestic_cash_quarterly", 1994) == 50
+    assert registry.threshold("domestic_cash_annual", 1994) == 1000
+    with pytest.raises(ThresholdUnavailableError):
+        registry.threshold("domestic_cash_quarterly", 1995)
+
+
 @settings(deadline=None)
 @given(st.integers(1968, 1993))
 def test_archived_pre1994_footnote_agrees_with_quarterly_statute(
@@ -1515,8 +1525,16 @@ def test_open_readings_are_named_once_and_described_in_prose():
     # income (86), and splits the minor newspaper direct-seller case by
     # 410(a)(14) arrangement (review r7 M-7; 88), and opens a 521
     # cooperative's small remuneration in the 1978 and 1984 rows (review r7
-    # M-8(e); 92).
-    assert described == 92
+    # M-8(e); 92). The Acts and the Treasury rules settle an unlisted hire
+    # of a certificate's retroactive period in the two pre-1984 nonprofit
+    # rows (88) and a 521 cooperative's quarterly $50 before 1978 (86), and
+    # leave open the taxes paid for some later hires only (88).
+    # Public Law 103-387 section 2(a)(4) settles a farm home's domestic pay
+    # of 1994 (86), section 606(b) of the Covenant the four CNMI cases (78)
+    # and 26 U.S.C. 501(a) a 401(a) trust's small remuneration in two rows
+    # (74). The sect row of 1986 to 1989 and the fishing row to 1988 keep
+    # their two readings, now each in one case.
+    assert described == 74
 
 
 READING_TEXT = {
@@ -2088,8 +2106,12 @@ def test_every_trigger_fact_is_read_by_a_case_or_named_with_its_reason():
         )
         # Review r7 M-8: the open cases of the three nonprofit rows now
         # read the amount, and the rental row's non-individual case reads
-        # material participation (369 -> 365).
-        == 365
+        # material participation (369 -> 365). To 1977 no nonprofit case
+        # states an amount, since the $50 test reaches a 521 cooperative
+        # as it does any other exempt organization (366). The cases of the
+        # fishing row to 1988, the sect row of 1986 to 1989 and the CNMI
+        # case read facts that no case read before (359).
+        == 359
     )
 
 
@@ -2109,7 +2131,7 @@ UNREAD_REASON_ANCHORS = {
     (
         "fishing_crew_share_service_1968",
         "fishing_additional_cash_conditions",
-    ): ("the row is open with no",),
+    ): ("catch_share_1996_clarification", "catch_share_former_test"),
     ("fishing_crew_share_service_1989", "services_performed_date"): (
         "The row is on the payment-date",
     ),
@@ -2481,7 +2503,9 @@ def test_condition_parameters_on_case_rows_name_their_cases():
     # more (communist 1968, casual 1978 and domestic 1994), and the
     # condition-word ties three more; the review r6 fix ties casual 1968's
     # payment-date threshold, and its widened word guard five more rows.
-    assert len(tied) == 106
+    # The sect row of 1986 to 1989 and the fishing row to 1988 are closed
+    # now, so they tie theirs (109).
+    assert len(tied) == 109
     assert all(row["open_reason"] is None for row in tied)
     # H-C: the 2018 tribal row's scope parameter names the case that reads
     # federal recognition.
@@ -3146,7 +3170,7 @@ REQUIRED_CONDITIONS = [
         "f1_j1_admission_purpose_service",
         {
             "nonresident_alien_status": ("nonresident alien",),
-            "visa_status": ("F-1 or J-1 nonimmigrant",),
+            "visa_status": ("8 U.S.C. 1101(a)(15)(F)(i) as the student",),
             "statutory_student_service": ("to carry out the purpose",),
         },
         "lii_42_410.html",
@@ -3799,7 +3823,8 @@ def test_real_deferral_targets_cover_the_deferring_years(registry):
                     range(first, last + 1)
                 )
     assert refused == recorded
-    assert len(recorded) == 3
+    # The fishing row to 1988 refuses no longer.
+    assert len(recorded) == 2
 
 
 def service_date_condition_holds(condition, service_day):
@@ -4195,12 +4220,14 @@ NONPROFIT_IN_EFFECT = (
     "its employees under 3121(k)(1)(E)"
 )
 NONPROFIT_DEEMED = (
-    "certificate deemed filed under the 1976 amendments' constructive-filing "
-    "provisions (no refund before 9/9/76), in effect for the service: the "
-    "service falls on or after the first day of the first quarter for which "
-    "the taxes were paid (RS 01901.540 C.2); taxes paid while the employer "
-    "was waiting for an IRS ruling on its 501(c)(3) status do not count "
-    "toward the constructive filing (RS 01901.540 D.8)"
+    "certificate deemed filed under 3121(k)(4) or (5) (the 1976 "
+    "amendments' constructive filing) in effect for the service: the "
+    "service falls on or after the first day of the quarter in which the "
+    "period of tax payments began or, under 3121(k)(5), of the first "
+    "quarter whose taxes were refunded or credited (or on or after July 1, "
+    "1973, if that is later), and before any termination took effect; and "
+    "3121(k)(4)(C) does not make the certificate inapplicable to service "
+    "of an employee whom it reaches"
 )
 NONPROFIT_NOT_IN_EFFECT = (
     "no actual or deemed certificate in effect for this service: none filed "
@@ -4210,16 +4237,38 @@ NONPROFIT_NOT_IN_EFFECT = (
     "before the service; or the only certificate covers another "
     "3121(k)(1)(E) group"
 )
-# Review r7 M-9: the window is each quarter, after the organization
-# stopped paying, for which it paid no taxes (POMS RS 01901.540 D.8
-# forgives "the tax liability ... through 6/30/77").
-NONPROFIT_K4C_GAP = (
-    "certificate deemed filed under 3121(k)(4) (the 1976 amendments' "
-    "constructive filing), where the organization stopped paying the taxes "
-    "before October 19, 1976, and the service falls before July 1, 1977, "
-    "on or after the first day of the deemed certificate's applicable "
-    "period, in a calendar quarter, after the organization stopped paying "
-    "the taxes, for which it paid no taxes"
+NONPROFIT_K4C = (
+    "certificate deemed filed under 3121(k)(4) that reaches the employee "
+    "and that 3121(k)(4)(C) makes inapplicable to the service: the "
+    "remuneration was paid before July 1, 1977; the taxes on it remained "
+    "unpaid on December 20, 1977, or were paid after October 19, 1976, and "
+    "before December 20, 1977; and either the period for which the "
+    "organization paid the taxes ended before October 1, 1976, and the "
+    "remuneration was paid after that period, or the employee was hired "
+    "after the calendar quarter in which that period began and the "
+    "organization paid the taxes in that period for no employee hired "
+    "after that quarter. Or the organization obtained a refund or credit "
+    "of the taxes on the remuneration after September 8, 1976"
+)
+NONPROFIT_K4C_PARTLY = (
+    "certificate deemed filed under 3121(k)(4) that reaches the employee "
+    "as one hired after the calendar quarter in which the period of tax "
+    "payments began: the remuneration was paid before July 1, 1977, and "
+    "not after a period that ended before October 1, 1976; the taxes on it "
+    "remained unpaid on December 20, 1977, or were paid after October 19, "
+    "1976, and before December 20, 1977; and the organization paid the "
+    "taxes in that period for some employees hired after that quarter, or "
+    "for this one for other quarters"
+)
+NONPROFIT_K4C_EITHER = (
+    "the condition of deemed_waiver_k4c_period or that of "
+    "deemed_waiver_later_hires_partly_paid: certificate deemed filed under "
+    "3121(k)(4) that reaches the employee, remuneration paid before July "
+    "1, 1977, and taxes on it unpaid on December 20, 1977, paid after "
+    "October 19, 1976, and before December 20, 1977, or refunded after "
+    "September 8, 1976, where the remuneration was paid after a period of "
+    "tax payments that ended before October 1, 1976, or the employee was "
+    "hired after the calendar quarter in which that period began"
 )
 NONPROFIT_312C_REQUEST = (
     "the employee filed a request under Pub. L. 95-216 section 312(c) on or "
@@ -4227,36 +4276,50 @@ NONPROFIT_312C_REQUEST = (
     "installment arrangement under 3121(k)(8))"
 )
 NONPROFIT_COVERED_EMPLOYEE = (
-    "listed on the Form SS-15a filed with the certificate; listed on a "
+    "the certificate reaches the employee for the service: listed on the "
+    "Form SS-15a filed with the certificate; listed on a supplemental list "
+    "filed on or before the last day of the month following the calendar "
+    "quarter in which the certificate was filed; listed on a later "
     "supplemental list filed before the end of the twenty-fourth month "
-    "following the calendar quarter in which the certificate was filed, for "
-    "service on or after the first day of the calendar quarter in which that "
-    "list was filed; hired after the certificate was filed; or, after the "
-    "calendar quarter in which the certificate was filed for a 3121(k)(1)(E) "
-    "group, became a member of that group"
+    "following that quarter, for service on or after the first day of the "
+    "calendar quarter in which that list was filed; hired or rehired after "
+    "the calendar quarter in which the certificate was filed, for service "
+    "from that day; after that quarter, became a member of the "
+    "3121(k)(1)(E) group for which the certificate was filed; or treated "
+    "as listed, or as hired later, on a request under section 403(b) of "
+    "the Social Security Amendments of 1954 or under Pub. L. 86-778 "
+    "section 105(b)(5)"
 )
-NONPROFIT_NOT_LISTED = (
-    "not listed for the service: not on the Form SS-15a filed with the "
-    "certificate, and not on a supplemental list filed in or before the "
-    "service's calendar quarter"
+NONPROFIT_UNREACHED = (
+    "the certificate does not reach the employee for the service: hired, "
+    "or for a 3121(k)(1)(E) group a member of it, by the end of the "
+    "calendar quarter in which the certificate was filed, whatever the "
+    "certificate's effective date, and for this service not rehired or "
+    "newly in the group after that quarter; not on the Form SS-15a filed "
+    "with the certificate nor on a supplemental list filed on or before "
+    "the last day of the month following that quarter; not on a later "
+    "supplemental list filed in or before the service's calendar quarter "
+    "and before the end of the twenty-fourth month following the filing "
+    "quarter; and not treated on a request as listed or as hired later"
 )
-NONPROFIT_RETRO_HIRE = (
-    "hired after the certificate's effective date and on or before its filing "
-    "date (a certificate effective before it was filed, RS 01901.540 C.3.b), "
-    "and not listed for the service: not on the Form SS-15a filed with the "
-    "certificate, and not on a supplemental list filed in or before the "
-    "service's calendar quarter and before the end of the twenty-fourth month "
-    "following the calendar quarter in which the certificate was filed"
+NONPROFIT_DEEMED_LISTED = (
+    "the deemed certificate reaches the employee for the service: the "
+    "organization paid the taxes on some of the employee's remuneration in "
+    "the period of tax payments, refunded or not; hired or rehired after "
+    "the calendar quarter in which the certificate is deemed filed (the "
+    "quarter in which that period began or, under 3121(k)(5), April to "
+    "June 1978), for service from that day; or on a supplemental list, or "
+    "newly in the certificate's group, on the terms that hold for a filed "
+    "certificate"
 )
-NONPROFIT_EXISTING_UNLISTED = (
-    "hired on or before both the certificate's filing date and its effective "
-    "date; had become a member of the employees or 3121(k)(1)(E) group the "
-    "certificate covers by the end of the calendar quarter in which the "
-    "certificate was filed; and not listed for the service: not on the Form "
-    "SS-15a filed with the certificate, and not on a supplemental list filed "
-    "in or before the service's calendar quarter and before the end of the "
-    "twenty-fourth month following the calendar quarter in which the "
-    "certificate was filed"
+NONPROFIT_DEEMED_UNREACHED = (
+    "the deemed certificate does not reach the employee for the service: "
+    "hired by the end of the calendar quarter in which the certificate is "
+    "deemed filed (the quarter in which the period of tax payments began "
+    "or, under 3121(k)(5), April to June 1978) and for this service not "
+    "rehired after it; no taxes paid on the employee's remuneration in "
+    "that period; and not on a supplemental list, nor newly in the "
+    "certificate's group, on the terms that hold for a filed certificate"
 )
 NONPROFIT_WAIVER_WORKERS = {
     # INVENTED workers of a 501(c)(3) employer: (waiver facts, concurrence,
@@ -4266,7 +4329,7 @@ NONPROFIT_WAIVER_WORKERS = {
     # quarter 1974Q1) and a nurse's earlier service (RS 01901.540 C.2).
     "service_before_deemed_certificate": (
         (NONPROFIT_NOT_IN_EFFECT,),
-        NONPROFIT_EXISTING_UNLISTED,
+        NONPROFIT_UNREACHED,
         {},
         {year: ("noncovered", "no_effective_waiver") for year in (1975, 1980)},
     ),
@@ -4290,9 +4353,9 @@ NONPROFIT_WAIVER_WORKERS = {
             for year in (1975, 1980)
         },
     ),
-    # Includes a worker hired between the filing and the effective date,
-    # for service from the effective date (NPO503, NPO505).
-    "hired_after_filing": (
+    # A certificate filed 1974-02-05 and a clerk hired 1974-04-02: the
+    # first day after the filing quarter (26 CFR 31.3121(k)-1(c)(3)(ii)).
+    "hired_after_the_filing_quarter": (
         (NONPROFIT_IN_EFFECT,),
         NONPROFIT_COVERED_EMPLOYEE,
         {},
@@ -4311,7 +4374,7 @@ NONPROFIT_WAIVER_WORKERS = {
     # filing quarter.
     "supplemental_list_service_before_its_quarter": (
         (NONPROFIT_IN_EFFECT,),
-        NONPROFIT_EXISTING_UNLISTED,
+        NONPROFIT_UNREACHED,
         {},
         {
             year: ("noncovered", "waiver_nonconcurring_existing_employee")
@@ -4346,48 +4409,89 @@ NONPROFIT_WAIVER_WORKERS = {
             for year in (1975, 1980)
         },
     ),
-    # M-2 repro: hired 1972-03-01 under a certificate filed 1975-08-01 and
-    # made effective 1971-01-01; never signed (C.4 against NPO505/NPO506).
-    "unlisted_hire_in_retroactive_period": (
+    # Hired 1974-02-20 under the same certificate, effective 1974-04-01
+    # (former 410(a)(8)(B)(ii)).
+    "hired_after_filing_within_the_quarter": (
         (NONPROFIT_IN_EFFECT,),
-        NONPROFIT_RETRO_HIRE,
-        {},
-        {
-            year: ("refuses", "waiver_retroactive_period_hire_unlisted")
-            for year in (1975, 1980)
-        },
-    ),
-    "unlisted_existing_employee": (
-        (NONPROFIT_IN_EFFECT,),
-        NONPROFIT_EXISTING_UNLISTED,
+        NONPROFIT_UNREACHED,
         {},
         {
             year: ("noncovered", "waiver_nonconcurring_existing_employee")
             for year in (1975, 1980)
         },
     ),
-    "deemed_waiver_employee": (
-        (NONPROFIT_DEEMED,),
-        NONPROFIT_EXISTING_UNLISTED,
+    # Hired 1972-03-01 under a certificate filed 1975-08-01 and made
+    # effective 1971-01-01; never signed. NPO505 and NPO506 agree with the
+    # Act, and RS 01901.540 C.4 doesn't.
+    "unlisted_hire_in_retroactive_period": (
+        (NONPROFIT_IN_EFFECT,),
+        NONPROFIT_UNREACHED,
         {},
         {
-            year: ("covered_above_threshold", "deemed_waiver_all_employees")
+            year: ("noncovered", "waiver_nonconcurring_existing_employee")
             for year in (1975, 1980)
         },
     ),
-    # r5 H-4 repro: a clinic pays FICA 1974Q1-1975Q2, stops in 1975Q3 and
-    # gets no refund; its 1976Q2 service, with no request. The 312(c) note
-    # and D.8 settle it as noncovered (review r6 M-2).
+    "unlisted_existing_employee": (
+        (NONPROFIT_IN_EFFECT,),
+        NONPROFIT_UNREACHED,
+        {},
+        {
+            year: ("noncovered", "waiver_nonconcurring_existing_employee")
+            for year in (1975, 1980)
+        },
+    ),
+    # A charity pays the taxes from 1970-01-01. It paid them for a clerk
+    # and never for a janitor who was there in 1960.
+    "deemed_waiver_employee_with_taxes_paid": (
+        (NONPROFIT_DEEMED,),
+        NONPROFIT_DEEMED_LISTED,
+        {},
+        {
+            year: ("covered_above_threshold", "deemed_waiver_reached_employee")
+            for year in (1975, 1980)
+        },
+    ),
+    "deemed_waiver_employee_never_paid_for": (
+        (NONPROFIT_DEEMED,),
+        NONPROFIT_DEEMED_UNREACHED,
+        {},
+        {
+            year: ("noncovered", "deemed_waiver_unreached_employee")
+            for year in (1975, 1980)
+        },
+    ),
+    # A clinic pays FICA 1974Q1-1975Q2, stops in 1975Q3 and gets no
+    # refund; its 1976Q2 service, with no request.
     "deemed_certificate_k4c_gap": (
-        (NONPROFIT_DEEMED, NONPROFIT_K4C_GAP),
-        NONPROFIT_EXISTING_UNLISTED,
+        (NONPROFIT_K4C, NONPROFIT_K4C_EITHER),
+        NONPROFIT_DEEMED_LISTED,
         {},
         {1975: ("noncovered", "deemed_waiver_k4c_period")},
     ),
     # The same service where the employee filed a timely 312(c) request.
     "deemed_certificate_k4c_gap_with_request": (
-        (NONPROFIT_DEEMED, NONPROFIT_K4C_GAP),
-        NONPROFIT_EXISTING_UNLISTED,
+        (NONPROFIT_K4C, NONPROFIT_K4C_EITHER),
+        NONPROFIT_DEEMED_LISTED,
+        {"historical_fica_treatment": NONPROFIT_312C_REQUEST},
+        {
+            1975: (
+                "covered_above_threshold",
+                "deemed_waiver_section_312c_request",
+            )
+        },
+    ),
+    # The clinic pays from 1974-01-01 for one cook hired in May 1974 and
+    # not for another.
+    "deemed_certificate_some_later_hires_paid_for": (
+        (NONPROFIT_K4C_PARTLY, NONPROFIT_K4C_EITHER),
+        NONPROFIT_DEEMED_LISTED,
+        {},
+        {1975: ("refuses", "deemed_waiver_later_hires_partly_paid")},
+    ),
+    "deemed_certificate_some_later_hires_paid_for_with_request": (
+        (NONPROFIT_K4C_PARTLY, NONPROFIT_K4C_EITHER),
+        NONPROFIT_DEEMED_LISTED,
         {"historical_fica_treatment": NONPROFIT_312C_REQUEST},
         {
             1975: (
@@ -4398,7 +4502,7 @@ NONPROFIT_WAIVER_WORKERS = {
     ),
     "no_certificate": (
         (NONPROFIT_NOT_IN_EFFECT,),
-        NONPROFIT_EXISTING_UNLISTED,
+        NONPROFIT_UNREACHED,
         {},
         {year: ("noncovered", "no_effective_waiver") for year in (1975, 1980)},
     ),
@@ -4419,7 +4523,8 @@ NONPROFIT_WAIVER_WORKERS = {
 CIVIC_LEAGUE = {
     "nonprofit_1968_1977": (
         "employer is an organization exempt from income tax under 501(a), "
-        "other than one described in 401(a) or in 501(c)(3)"
+        "other than one described in 401(a) or in 501(c)(3), or a "
+        "farmers' cooperative exempt under section 521"
     ),
     "nonprofit_1978_1983": (
         "employer is an organization exempt from income tax under 501(a) "
@@ -4442,20 +4547,20 @@ NONPROFIT_WORKER_YEARS = sorted(
 def test_nonprofit_waiver_covers_only_listed_or_later_employees(
     registry, year, worker
 ):
-    """Review r3 H1, r4 H-A and M-2, r5 H-2 to H-4, by fact pattern.
+    """Former 410(a)(8)(B), by fact pattern.
 
-    NPO503 covers "the employees who signed the SS-15a, as well as those
-    hired afterwards"; NPO505 and NPO506 exclude an existing employee who
-    did not sign; the 1958 (k)(1) note covers a supplemental-list employee
-    only from the first day of that list's filing quarter, and the 1958
-    (a)(8)(B) note covers an employee who joins the certificate's
-    3121(k)(1)(E) group after its filing quarter. RS 01901.540 D.7 deems a
-    constructive waiver to cover all employees, effective (C.2) "with the
-    first day of the quarter for which payments were made", and the Pub. L.
-    95-216 section 312(c) note takes some of that service before July 1,
-    1977 back out under 3121(k)(4)(C), whose text no capture holds. Former
-    410(a)(8)(B) excludes the service unless a certificate "is (or is
-    deemed to be) in effect" for it.
+    72 Stat. 1035 reaches an employee on the list, one "who became an
+    employee of such organization after the calendar quarter in which the
+    certificate ... was filed", and one who joined the certificate's
+    3121(k)(1)(E) group after that quarter. 3121(k)(1)(C) (72 Stat. 1045)
+    covers an employee on a supplemental list filed after the first month
+    following that quarter only from the first day of the list's own
+    quarter. Public Law 94-563 deems a certificate filed with a list of the
+    employees for whom the taxes were paid, and Public Law 95-216 section
+    312 takes some service before July 1, 1977 back out under 3121(k)(4)(C).
+    Former 410(a)(8)(B) excludes the service unless a certificate "is (or
+    is deemed to be) in effect" for it. RS 01901.540 C.4 and D.7 read
+    otherwise on two points, and the Act decides.
     """
     (rule,) = registry.lookup("nonprofit_service", year)
     waiver, concurrence, other, outcomes = NONPROFIT_WAIVER_WORKERS[worker]
@@ -4469,13 +4574,19 @@ def test_nonprofit_waiver_covers_only_listed_or_later_employees(
     met = cases_met(rule, facts)
     actual = {
         "effective_waiver_concurring_employee",
-        "waiver_retroactive_period_hire_unlisted",
         "waiver_nonconcurring_existing_employee",
         "no_effective_waiver",
     }
     # The actual-certificate cases are disjoint, so no rank decides
-    # between sources there.
+    # between sources there. Nor does one between a deemed certificate's.
     assert len(met & actual) <= 1
+    deemed = {
+        "deemed_waiver_reached_employee",
+        "deemed_waiver_unreached_employee",
+        "deemed_waiver_k4c_period",
+        "deemed_waiver_later_hires_partly_paid",
+    }
+    assert len(met & deemed) <= 1
     assert resolved_consequence(rule, facts) == expected
     if expected != "refuses":
         assert rule.resolve(met).get("case_id", "residual") == decides
@@ -4494,8 +4605,9 @@ def test_nonprofit_waiver_covers_only_listed_or_later_employees(
     decided = rule.resolve(cases_met(rule, other_employer))
     assert decided.get("case_id") == "exempt_organization_small_remuneration"
     cases = {case["case_id"]: case for case in rule.cases}
-    deemed = cases["deemed_waiver_all_employees"]["when"]
-    assert "nonprofit_employee_concurrence" not in deemed
+    for case_id in ("reached", "unreached"):
+        when = cases[f"deemed_waiver_{case_id}_employee"]["when"]
+        assert "nonprofit_employee_concurrence" in when
     quotes = {c.quote for c in rule.citations if c.quote}
     for passage in (
         "signed the Form SS-15a",
@@ -4509,6 +4621,14 @@ def test_nonprofit_waiver_covers_only_listed_or_later_employees(
         "the first day of the calendar quarter in which the supplemental "
         "list is filed",
         "became a member of such group",
+        "of each employee with respect to whom the taxes described in such "
+        "subparagraph were paid",
+        "is not effective with respect to the services of an employee who is "
+        "in its employ in the calendar quarter in which the certificate is "
+        "filed and who does not sign",
+        "if the supplemental list is filed on or before the last day of the "
+        "month following the calendar quarter in which the certificate is "
+        "filed",
     ):
         assert any(passage in quote for quote in quotes), passage
     if year < 1978:
@@ -4871,9 +4991,10 @@ CLERGY_NONRESIDENT_ALIEN = {
     "clergy_1982_2026": (
         "nonresident alien individual for the taxable year (a noncitizen who "
         "is a resident of the Commonwealth of Puerto Rico, the Virgin "
-        "Islands, Guam, or American Samoa is not one), and, for a taxable "
-        "year beginning on or after 1983-04-20, no agreement under section "
-        "433 covers the earnings"
+        "Islands, Guam, or American Samoa, or, for a taxable year beginning "
+        "on or after 1987-01-01, of the Commonwealth of the Northern Mariana "
+        "Islands, is not one), and, for a taxable year beginning on or after "
+        "1983-04-20, no agreement under section 433 covers the earnings"
     ),
 }
 CLERGY_MINISTRY = (
@@ -5456,8 +5577,10 @@ JUST_MISS_STATED_LIMITS = {
 # Review r6 M-1: conditions of multi-condition cases that no worker just
 # misses. Each such condition can be dropped without failing a test, so
 # the number is the PR's stated limit; it may fall, never rise.
-# Review r7: the round's just-miss workers bring it from 178 to 169.
-UNSEEN_CONDITION_LIMIT = 169
+# Review r7: the round's just-miss workers bring it from 178 to 169. The
+# workers of a deemed certificate's cases bring it to 164.
+# With the workers of the CNMI, sect and fishing cases it is 159.
+UNSEEN_CONDITION_LIMIT = 159
 
 
 @pytest.mark.parametrize(
@@ -5511,8 +5634,8 @@ def test_every_case_and_residual_decides_a_swept_worker():
         if gap := want - decided.get(row["rule_id"], set()):
             missing[row["rule_id"]] = sorted(gap)
     assert missing == {}
-    assert len(rows) == 119
-    assert sum(len(row["cases"]) for row in rows) == 364
+    assert len(rows) == 120
+    assert sum(len(row["cases"]) for row in rows) == 373
     deferred = [
         w for w in INVENTED_SWEEP_WORKERS if w["expected"] == "deferred"
     ]
@@ -6217,16 +6340,22 @@ FED_ANNUITANT_SYSTEM = (
 FED_ANNUITANT_SERVICE = (
     "would be excluded under 410(a)(5)-(6) as in effect in January 1983"
 )
-FED_HOSPITAL_STUDENT_EMPLOYEE_SERVICE = (
-    "performed as an employee included under 5 U.S.C. 5351(2) (certain "
-    "interns, student nurses and other student employees of Federal "
-    "hospitals), other than as a medical or dental intern or a medical or "
-    "dental resident in training"
-)
 FED_HOSPITAL_STUDENT_EMPLOYEE = (
-    "employee under 5 U.S.C. 5351(2) (interns, student nurses and other "
-    "student employees of Federal hospitals) other than a medical or dental "
-    "intern or resident in training"
+    "employee included under 5 U.S.C. 5351(2) (a student nurse, dietitian, "
+    "physical therapist or occupational therapist assigned or attached to a "
+    "hospital, clinic, or medical or dental laboratory that a federal agency "
+    "operates, or another student-employee there primarily for training whom "
+    "the head of the agency designated with approval) other than a medical "
+    "or dental intern or resident in training"
+)
+FED_HOSPITAL_STUDENT_EMPLOYEE_SERVICE = (
+    "performed as an employee included under 5 U.S.C. 5351(2) (a student "
+    "nurse, dietitian, physical therapist or occupational therapist assigned "
+    "or attached to a hospital, clinic, or medical or dental laboratory that "
+    "a federal agency operates, or another student-employee there primarily "
+    "for training whom the head of the agency designated with approval), "
+    "other than as a medical or dental intern or a medical or dental "
+    "resident in training"
 )
 FED_PENAL_INMATE_SERVICE = (
     "performed in a penal institution of the United States by an inmate "
@@ -6865,6 +6994,7 @@ def test_case_thresholds_are_available_for_their_years(registry):
     assert sorted(entries) == [
         ("casual_service_1968", "remuneration_paid_after_1977"),
         ("casual_service_1978", "remuneration_paid_before_1978"),
+        ("domestic_service_1994", "benefit_credit_transition_1994"),
         (
             "election_work_1968",
             "agreement_with_statutory_threshold_paid_after_1977",
@@ -6873,8 +7003,11 @@ def test_case_thresholds_are_available_for_their_years(registry):
     for (rule_id, case_id), entry in entries.items():
         rule = next(r for r in registry.rules if r.rule_id == rule_id)
         (case,) = [c for c in rule.cases if c["case_id"] == case_id]
-        assert "remuneration_paid_date" in case["when"]
         first, last = entry["income_years"]
+        # The domestic row holds one year, so its case names no date.
+        assert "remuneration_paid_date" in case["when"] or (
+            first == last == rule.effective_start.year
+        )
         for year in range(first, last + 1):
             assert registry.threshold(entry["threshold_id"], year) > 0
 
