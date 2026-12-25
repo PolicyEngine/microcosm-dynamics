@@ -217,6 +217,13 @@ def test_an_ignored_inclusion_is_not_ok(monkeypatch):
     assert answer(monkeypatch, "base", no_tax).status == "OK"
 
 
+@pytest.mark.parametrize("taxes", [(585, 585, 1606), (585, 1606, 1606)])
+def test_two_equal_states_are_no_ignored_inclusion(monkeypatch, taxes):
+    states = dict(zip(STATES, map(state, taxes), strict=True))
+    outcome = answer(monkeypatch, "base", engine(20_000, 30_000, states))
+    assert outcome.status == "OK"
+
+
 def test_drift_comes_before_an_ignored_inclusion(monkeypatch):
     states = dict.fromkeys(STATES, state(585, before=600))
     outcome = answer(monkeypatch, "base", engine(20_000, 30_000, states))
