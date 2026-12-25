@@ -183,6 +183,63 @@ def test_unresolved_pay_alone_is_never_zero_quarters():
     )
 
 
+# --- Pay just below the price of a quarter -------------------------------
+
+
+def _after_eight_quarters(row, **options):
+    """Born in April 1990, asked in December 2022: ten quarters needed.
+
+    2018 and 2019 give eight, and ``row`` is that of 2020, when a quarter
+    costs $1,410.
+    """
+    career = _career(1990, 2022, {2018: 10000, 2019: 10000}, replace=[row])
+    person = _person(date(1990, 4, 1))
+    return _status(person, career, date(2022, 12, 1), **options)
+
+
+def test_two_quarters_after_eight_are_enough():
+    fully = _decision(_after_eight_quarters(_row(2020, 2820)), FULLY)
+    assert fully.insured
+    assert fully.required == 10
+    assert (fully.qc_count_lower, fully.qc_count_upper) == (10, 10)
+
+
+@pytest.mark.parametrize("kind", [Decimal, Fraction])
+def test_exact_pay_is_not_rounded(kind):
+    # As a float, this is 2,820.
+    below = kind("2819.9999999999999")
+    for row in (_row(2020, below), _row(2020, 0, below)):
+        fully = _decision(_after_eight_quarters(row), FULLY)
+        assert not fully.insured
+        assert (fully.qc_count_lower, fully.qc_count_upper) == (9, 9)
+    # As a float, this is 1,410.
+    row = _row(2020, 0, 0, kind("1409.9999999999999"))
+    assert row.unresolved_pay == Fraction("1409.9999999999999")
+    assert _after_eight_quarters(row).coverage.possible == {}
+
+
+def test_a_decimal_weight_is_not_rounded():
+    weight = Decimal("2819.9999999999999")
+    career = _career(1985, 2022, PAY_1985)
+    status = career_insured_status("a", weight, BORN_1985, career, JUNE_2022)
+    assert status.outcomes[FULLY].weight == Fraction("2819.9999999999999")
+
+
+@pytest.mark.parametrize(
+    "amounts",
+    [
+        *((2819, 0, 1), (0, 2819, 1), (1409, 1410, 1), (2818, 1, 1)),
+        (2819.99, 0, 0.01),
+    ],
+)
+def test_an_unresolved_dollar_or_cent_can_complete_a_quarter(amounts):
+    status = _after_eight_quarters(_row(2020, *amounts))
+    assert status.coverage.possible == {2020: (1, 2)}
+    assert status.coverage.unknown == {2020: "coverage_unresolved"}
+    assert _reason(status, FULLY) is UNDECIDED
+    assert FULLY not in status.asked_twice
+
+
 # --- Some sure quarters and a possible one: asked twice ------------------
 
 #: 12 quarters, and 15 are needed in June 2022.
@@ -729,6 +786,26 @@ def test_bad_amounts(place, amount):
         CareerYear(2000, REPORTED, *amounts)
 
 
+@pytest.mark.parametrize(
+    ("amount", "message"),
+    [
+        # As a float, this is zero.
+        ("-1e-400", "cannot be negative"),
+        ("-0.01", "cannot be negative"),
+        ("NaN", "must be finite"),
+        ("-sNaN", "must be finite"),
+        ("Infinity", "must be finite"),
+        ("-Infinity", "must be finite"),
+    ],
+)
+@pytest.mark.parametrize("place", range(3))
+def test_bad_decimal_amounts(place, amount, message):
+    amounts = [0, 0, 0]
+    amounts[place] = Decimal(amount)
+    with pytest.raises(ValueError, match=message):
+        CareerYear(2000, REPORTED, *amounts)
+
+
 def test_the_pay_of_an_unknown_year_is_unknown():
     assert _row(2000, 700, 500).pay == 1200
     assert _row(2000).pay == 0
@@ -818,6 +895,25 @@ def test_pay_after_death_or_coverage_end(row):
 )
 def test_bad_quarter_amounts(amounts):
     with pytest.raises(ValueError):
+        coverage_years(
+            BORN_1985,
+            _career(1985, 2022),
+            JUNE_2022,
+            quarter_amounts=amounts,
+        )
+
+
+@pytest.mark.parametrize(
+    ("year", "amounts"),
+    [
+        (2028, {2028: 2041}),
+        (2028, {2028: 2045}),
+        (2028, {2028: 2045, 2029: 2050}),
+        (2030, {2028: 2040, 2029: 2040, 2030: 2049}),
+    ],
+)
+def test_a_later_amount_is_a_multiple_of_ten(year, amounts):
+    with pytest.raises(ValueError, match=f"{year}.*multiple of ten"):
         coverage_years(
             BORN_1985,
             _career(1985, 2022),

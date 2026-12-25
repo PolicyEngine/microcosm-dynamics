@@ -35,7 +35,7 @@ from decimal import Decimal
 from enum import Enum
 from fractions import Fraction
 from math import isfinite
-from numbers import Integral, Real
+from numbers import Integral, Rational, Real
 from types import MappingProxyType
 from typing import Any
 
@@ -71,6 +71,8 @@ _FIRST_RULE_YEAR = 1937
 _FIRST_CREDITED_YEAR = 1951
 _FIRST_AMOUNT_YEAR = min(QC_AMOUNTS)
 _LAST_PUBLISHED_YEAR = max(QC_AMOUNTS)
+#: 413(d)(2) rounds each year's amount to a multiple of ten dollars.
+_AMOUNT_STEP = 10
 #: 413(a)(2) and 411(b): a year's self-employment income that fills all four
 #: quarters before 1978.
 _FULL_YEAR_SELF_EMPLOYMENT = 400
@@ -86,21 +88,22 @@ class YearOrigin(Enum):
 
 
 def _exact(value: Any, label: str) -> Fraction:
-    """A nonnegative number as a fraction of built-in integers."""
-    if isinstance(value, Fraction):
-        number = Fraction(int(value.numerator), int(value.denominator))
-    elif isinstance(value, (bool, np.bool_)) or not isinstance(
+    """A nonnegative number as a fraction of built-in integers.
+
+    Only a float goes through the decimal that it prints as. Every other
+    number is exact already, and a float would round it.
+    """
+    if isinstance(value, (bool, np.bool_)) or not isinstance(
         value, (Real, Decimal)
     ):
         raise ValueError(f"{label} must be a number, not {value!r}")
+    if isinstance(value, Rational):
+        number = Fraction(int(value.numerator), int(value.denominator))
     else:
-        try:
-            as_float = float(value)
-        except OverflowError:
-            as_float = float("inf")
-        if not isfinite(as_float):
+        exact = isinstance(value, Decimal)
+        if (exact and value.is_nan()) or not isfinite(value):
             raise ValueError(f"{label} must be finite, not {value!r}")
-        number = Fraction(repr(as_float))
+        number = Fraction(value if exact else repr(float(value)))
     if number < 0:
         raise ValueError(f"{label} cannot be negative: {value!r}")
     return number
@@ -252,6 +255,11 @@ def _checked_amounts(quarter_amounts: Mapping[int, int] | None) -> dict:
                 f"the amount for {year}, {amount}, is below the earlier "
                 f"{floor}; 42 U.S.C. 413(d)(2) lets none fall"
             )
+        elif amount % _AMOUNT_STEP:
+            raise ValueError(
+                f"the amount for {year}, {amount}, isn't a multiple of ten "
+                "dollars, to which 42 U.S.C. 413(d)(2) rounds"
+            )
         else:
             amounts[year] = floor = amount
     return amounts
@@ -334,7 +342,8 @@ def coverage_years(
 
     The rule wants every year from birth, or 1937 if later, to the earliest
     of ``month``, death and ``coverage_end_month``. ``quarter_amounts`` maps
-    years to whole dollars; without one, pay after 2027 stays unknown.
+    years to whole dollars, after 2027 to multiples of ten that never fall;
+    without one, pay after 2027 stays unknown.
     """
     _first_of_month(month, "month")
     amounts = _checked_amounts(quarter_amounts)
