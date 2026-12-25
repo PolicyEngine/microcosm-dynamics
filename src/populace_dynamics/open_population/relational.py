@@ -262,7 +262,7 @@ def require_known_spouses(
         links = _married_links(cohort)
         strangers = links.index[[link not in known for link in links]]
         if len(strangers):
-            people = sorted(cohort.loc[strangers, "person_id"])
+            people = sorted(int(i) for i in cohort.loc[strangers, "person_id"])
             raise ArrivalSpouseUnknown(
                 f"the schedule marries {people[:10]}, who arrive in {year}, "
                 "to somebody who isn't in the run and has neither a recorded "

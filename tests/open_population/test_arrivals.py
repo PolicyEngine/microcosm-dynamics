@@ -268,6 +268,8 @@ def _arrives_alone(sexes, step="exit aware", *, spouse=None, **kwargs):
     """A resident's spouse arrives in 2027, with a weight of 2.5."""
     resident, newcomer = sexes
     entry = _people([(newcomer, spouse or resident)], 2026)
+    # A plain NumPy number, as a schedule may have it, reads the same.
+    entry["person_id"] = entry["person_id"].astype("int64")
     run = _run(
         _people([(resident, newcomer), (3, pd.NA)]),
         2029,
@@ -337,7 +339,7 @@ def test_a_newcomers_spouse_who_was_never_there_stops_the_run(sexes, step):
     # Number 99 is taken in the source file, but nobody in the run has it.
     with pytest.raises(
         OpenPopulationError,
-        match=rf"ARRIVAL_SPOUSE_UNKNOWN.*{sexes[1]}\b.*2027",
+        match=rf"ARRIVAL_SPOUSE_UNKNOWN.* \[{sexes[1]}\], who arrive in 2027",
     ):
         _arrives_alone(sexes, step, spouse=99, reserved_real_ids=(99,))
 
