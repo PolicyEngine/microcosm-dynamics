@@ -710,10 +710,13 @@ def test_nobody_is_paid_for_the_cut_alone():
 
 
 def test_a_row_of_workers_counts_its_own_people():
-    counts = evaluated(TR2026, rows=("R0", "R5")).record["people"]
+    run = evaluated(TR2026, rows=("R0", "R5"))
+    counts = run.record["people"]
     assert counts["R0"]["0"]["in_row"] == counts["R0"]["0"]["with_benefit"]
-    workers = counts["R5"]["0"]
-    assert (workers["with_benefit"], workers["in_row"]) == (114, 101)
+    paid = [set(parts) for parts in run.rows["R5"]["benefit_components"]]
+    workers = [p for p in paid if p & {"retired_worker", "disabled_worker"}]
+    assert counts["R5"]["0"]["with_benefit"] == len(paid)
+    assert counts["R5"]["0"]["in_row"] == len(workers) < len(paid)
 
 
 def test_a_cut_of_zero_reports_no_reduced_increase():
@@ -925,20 +928,42 @@ def test_a_person_paid_twice_is_refused(monkeypatch):
     assert "1 paid more than once" in people_refused(run_built)
 
 
-@pytest.mark.parametrize("twice", ["opening_ids", "alive_ids"])
-def test_a_person_listed_twice_is_refused(twice):
-    """Two faults that leave the totals alone don't hide each other."""
-    people = {"opening_ids": [1, 2, 3], "alive_ids": [2, 3]}
-    log = {2012: pd.DataFrame({"person_id": [1]})}
+@pytest.mark.parametrize(
+    ("change", "fault"),
+    [
+        ({}, None),
+        ({"opening": [1, 2, 3, 3]}, "1 at the start more than once"),
+        ({"alive": [2, 3, 3]}, "1 alive more than once"),
+        ({"died": [1, 1]}, "1 died more than once"),
+        ({"paid": [2, 2]}, "1 paid more than once"),
+        ({"died": [1, 2]}, "1 both dead and alive"),
+        ({"alive": [2]}, "1 at the start and neither dead nor alive"),
+        ({"opening": [1, 2]}, "1 dead or alive and not at the start"),
+        ({"paid": [1, 2]}, "1 paid without being alive"),
+    ],
+)
+def test_each_break_in_the_identities_stops_the_run(change, fault):
+    """Four people lists with one fault each, so no check hides another."""
+    lists = {"opening": [1, 2, 3], "died": [1], "alive": [2, 3], "paid": [2]}
+    lists |= change
 
-    def check(lists):
-        labelled_run._check_people(
-            [{"person_id": 2}], row_id="R0", death_log=log, **lists
+    def check():
+        return labelled_run._check_people(
+            [{"person_id": person_id} for person_id in lists["paid"]],
+            row_id="R0",
+            opening_ids=lists["opening"],
+            alive_ids=lists["alive"],
+            death_log={
+                2012 + n: pd.DataFrame({"person_id": [person_id]})
+                for n, person_id in enumerate(lists["died"])
+            },
         )
 
-    check(people)
-    people[twice] = [*people[twice][:-1], people[twice][0]]
-    refused(lambda: check(people), "people_do_not_add_up")
+    if fault is None:
+        assert check()["without_benefit"] == 1
+    else:
+        error = refused(check, "people_do_not_add_up")
+        assert str(error).endswith(f"; {fault}")
 
 
 # --- the 2008 baseline stays as it is --------------------------------------
