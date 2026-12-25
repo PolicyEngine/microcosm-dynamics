@@ -90,6 +90,20 @@ _ZERO_IS_A_BALANCE = frozenset(
         *(("head", "2_combo_amount", wave) for wave in _WAVES),
     }
 )
+#: Questions whose code 0 the codebook also gives for people of whom nobody
+#: knows whether they work or, for the pensions, had any income. So "not
+#: asked" can hide a plan there. By adult, concept and wave.
+_ZERO_CAN_BE_UNKNOWN = frozenset(
+    {
+        *(
+            (adult, concept, wave)
+            for adult in _ADULTS
+            for concept in ("coverage", "tax_deferred")
+            for wave in (2013, 2015, 2017)
+        ),
+        ("wife", "retirement_pensions_receipt", 2013),
+    }
+)
 
 _WEALTH_STATES = (
     "complete",
@@ -111,6 +125,7 @@ _ACCOUNT_STATES = (
     "outcome_unknown",
     "none",
     "not_asked",
+    "not_asked_or_unknown",
     "plan_unknown",
     *_ABSENT_STATES,
 )
@@ -128,11 +143,19 @@ _PENSION_STATES = (
     "ended",
     "none",
     "not_asked",
+    "not_asked_or_unknown",
     "unknown",
     *_ABSENT_STATES,
 )
 _PRESENT = ("yes", "no", "unknown")
-_HAS_PENSION_INCOME = ("yes", "no", "not_asked", "unknown", *_ABSENT_STATES)
+_HAS_PENSION_INCOME = (
+    "yes",
+    "no",
+    "not_asked",
+    "not_asked_or_unknown",
+    "unknown",
+    *_ABSENT_STATES,
+)
 
 
 class StartingWealthError(ValueError):
@@ -150,6 +173,14 @@ class StartingState:
     ``households`` has a row per family, ``people`` two and ``plans`` ten,
     sorted by interview, head first, slots as listed. Money is in whole
     dollars and null where unknown.
+
+    ``net_worth_with_accounts`` adds the accounts of the head and the wife.
+    The survey never asks about other members' accounts. A top-coded balance
+    counts with its code's lowest amount, so the sum is then a lower bound.
+    In 2013 to 2017 ``accounts_perhaps_unknown`` counts plans that nobody was
+    asked about because nobody knew whether the person worked, or because
+    they didn't. The survey fills gaps in wealth itself. ``complete``
+    therefore means that no part is null, not that every part was reported.
     """
 
     wave: int
@@ -330,6 +361,13 @@ def _wealth_columns(
 # --- plans -------------------------------------------------------------------
 
 
+def _unasked(adult: str, concept: str, wave: int) -> str:
+    """What code 0 of an opening question says."""
+    if (adult, concept, wave) in _ZERO_CAN_BE_UNKNOWN:
+        return "not_asked_or_unknown"
+    return "not_asked"
+
+
 class _Adult:
     """One adult's answers, and the state of each plan by the rules."""
 
@@ -352,7 +390,7 @@ class _Adult:
         """Rule 1 for an opening question, before what "yes" adds."""
         return np.select(
             [self._is(concept, "no"), self._is(concept, "not_applicable")],
-            ["none", "not_asked"],
+            ["none", _unasked(self.adult, concept, self.wave)],
             "plan_unknown",
         ).astype(object)
 
@@ -491,9 +529,10 @@ class _Adult:
 
 def _carried(account: np.ndarray) -> np.ndarray:
     """The pension state where the opening question decided."""
-    return np.where(
-        np.isin(account, ("none", "not_asked")), account, "unknown"
-    ).astype(object)
+    decided = ("none", "not_asked", "not_asked_or_unknown")
+    return np.where(np.isin(account, decided), account, "unknown").astype(
+        object
+    )
 
 
 def _adult_tables(
@@ -529,13 +568,14 @@ def _adult_tables(
     ).astype(object)
     away = present != "yes"
 
-    receipt = states["retirement_pensions_receipt"]
+    concept = "retirement_pensions_receipt"
+    receipt = states[concept]
     income = np.select(
         [
             np.isin(receipt, ("yes", "no")),
             receipt == "not_applicable",
         ],
-        [receipt, "not_asked"],
+        [receipt, _unasked(adult, concept, wave)],
         "unknown",
     ).astype(object)
     income[away] = outside[away]
@@ -651,13 +691,17 @@ def starting_state(wealth: pd.DataFrame, items: pd.DataFrame) -> StartingState:
     plans = _sorted([table for _, table in adults])
     by_family = plans.groupby("interview")
     households["accounts_known"] = by_family["balance"].sum()
-    households["accounts_unknown"] = (
-        plans["account_state"]
-        .isin(_UNKNOWN_ACCOUNTS)
-        .groupby(plans["interview"])
-        .sum()
-        .astype("Int64")
-    )
+    for name, states in (
+        ("accounts_unknown", _UNKNOWN_ACCOUNTS),
+        ("accounts_perhaps_unknown", ("not_asked_or_unknown",)),
+    ):
+        households[name] = (
+            plans["account_state"]
+            .isin(states)
+            .groupby(plans["interview"])
+            .sum()
+            .astype("Int64")
+        )
     households["net_worth_with_accounts"] = (
         households["net_worth"] + households["accounts_known"]
     ).where(households["accounts_unknown"] == 0)

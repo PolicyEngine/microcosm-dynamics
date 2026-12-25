@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import FrozenInstanceError
 from functools import cache
 
@@ -535,6 +536,70 @@ def test_whether_there_was_pension_income_last_year():
         assert person(state, "head") == ("yes", answer)
     state = one(wife_retirement_pensions_receipt=0)
     assert person(state, "wife") == ("yes", "not_asked")
+    # Other tables have a column of this name in dollars.
+    assert "pension_income" not in state.people
+
+
+@pytest.mark.parametrize("adult", ["head", "wife"])
+@pytest.mark.parametrize("wave", WAVES)
+def test_until_2017_not_asked_can_hide_a_job(wave, adult):
+    codes = {f"{adult}_coverage": 0, f"{adult}_tax_deferred": 0}
+    state = one(wave, wealth=CASE_1_WEALTH, **codes)
+    unsure = wave <= 2017
+    word = "not_asked_or_unknown" if unsure else "not_asked"
+    assert plan(state, adult, "job") == (word, pd.NA, word)
+    assert plan(state, adult, "job_second") == (word, pd.NA, "none")
+    row = household(state)
+    assert row["accounts_perhaps_unknown"] == (2 if unsure else 0)
+    assert row["accounts_unknown"] == 0
+    # The word marks the sum and doesn't take it away.
+    assert row["net_worth_with_accounts"] == row["net_worth"]
+    counts = state.counts.set_index(["table", "column", "state"])["rows"]
+    assert counts["plans", "account_state", word] == 2
+    assert counts["plans", "pension_state", word] == 1
+
+
+@pytest.mark.parametrize("wave", WAVES)
+def test_a_wife_who_was_not_asked_about_pensions(wave):
+    state = one(wave, wife_retirement_pensions_receipt=0)
+    word = "not_asked_or_unknown" if wave == 2013 else "not_asked"
+    assert person(state, "wife") == ("yes", word)
+    counts = state.counts.set_index(["table", "column", "state"])["rows"]
+    assert counts["people", "has_pension_income", word] == 1
+    assert household(state)["accounts_perhaps_unknown"] == 0
+
+
+def test_the_list_of_unsure_questions_matches_the_codebook():
+    checked = unsure = 0
+    slots = {
+        "coverage": "job",
+        "tax_deferred": "job_second",
+        "previous_coverage": "previous_1",
+    }
+    for wave in WAVES:
+        for adult in ("head", "wife"):
+            for concept in (*slots, "retirement_pensions_receipt"):
+                key = f"{adult}_{concept}"
+                zero = [c for c in items_of(wave)[key].codes if c.low == 0]
+                if not zero:
+                    continue
+                clauses = zero[0].text.removeprefix("Inap.:").split(";")
+                says_unknown = any(
+                    re.match(r"(DK|NA)\b.* whether ", clause.strip())
+                    for clause in clauses
+                )
+                state = one(wave, **{key: 0})
+                if concept in slots:
+                    got = plan(state, adult, slots[concept])[0]
+                else:
+                    got = person(state, adult)[1]
+                assert got == (
+                    "not_asked_or_unknown" if says_unknown else "not_asked"
+                ), (wave, key)
+                checked += 1
+                unsure += says_unknown
+    # A head is always asked about pensions.
+    assert (checked, unsure) == (6 * 7, 13)
 
 
 def test_the_code_zero_list_matches_the_codebook():
