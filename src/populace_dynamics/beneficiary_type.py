@@ -8,10 +8,11 @@ tables (``docs/design/mortality_groups_financing.md``, section 3.1).
 A benefit on somebody else's record decides the type whenever it pays
 anything, even beside a larger benefit of one's own. MINT8's guide, quoted at
 ``BENEFIT_TYPE_DIMENSION`` in ``estimates/group_breakdown.py``, counts people
-with "a lower worker benefit" in its widow(er) and spousal rows. Mothers and
-fathers stand with widow(er)s. That is a reading of 42 U.S.C. 402(g)(1),
-which pays "the surviving spouse and every surviving divorced parent".
-Children and parents have no MINT8 row.
+with "a lower worker benefit" in its widow(er) and spousal rows. Disabled surviving
+divorced spouses stand with widow(er)s, because 42 U.S.C. 402(e)(1) pays "the
+widow and every surviving divorced wife" under one rule. Mothers and fathers
+do too. That is a reading of 402(g)(1), which pays "the surviving spouse and
+every surviving divorced parent". Children and parents have no MINT8 row.
 
 Types follow gross benefits. Somebody whose whole benefit the earnings test
 withholds is typed as if paid. An excess below $1 sets the type, although 42
@@ -54,8 +55,8 @@ __all__ = [
     "type_table",
 ]
 
-#: Each type's code in MINT8's benefit-type rows. A role that isn't here,
-#: such as a disabled surviving divorced spouse, is refused when it's paid.
+#: Each type's code in MINT8's benefit-type rows. A role that isn't here is
+#: refused when it's paid.
 MINT8_CODES: Mapping[str, str] = MappingProxyType(
     {
         "retired_worker": "retired_worker_only",
@@ -66,6 +67,7 @@ MINT8_CODES: Mapping[str, str] = MappingProxyType(
         "widow": "widower",
         "surviving_divorced_spouse": "widower",
         "disabled_widow": "widower",
+        "disabled_surviving_divorced_spouse": "widower",
         "mother_father": "widower",
         "child": "unclassified:child",
         "parent": "unclassified:parent",
@@ -95,7 +97,8 @@ class PersonType:
 
     ``status`` is ``typed``, ``unpaid`` or ``refused``. Amounts are exact
     dollars a month, and missing for a refused person. ``own_record_here``
-    says whether the person's own record is among the household's.
+    says whether the household holds a record on which the person is entitled
+    as the worker.
     """
 
     person_id: str
@@ -267,7 +270,10 @@ def household_types(
     payment_month: g.YearMonth,
     params: SSAParameters,
 ) -> tuple[PersonType, ...]:
-    """Type every beneficiary and every living worker of one household.
+    """Type every beneficiary and every living worker who is entitled.
+
+    A worker who hasn't claimed is no beneficiary, so he's listed only if
+    another record names him.
 
     ``records`` must be the mapping that went into
     :func:`~populace_dynamics.track_b.gross_benefits.household_benefits` or
@@ -296,6 +302,8 @@ def household_types(
         record.worker_id: record_id
         for record_id, record in records.items()
         if record.state.kind is not g.FamilyKind.SURVIVOR
+        and g.RecordCondition.WORKER_NOT_ENTITLED
+        not in record.state.conditions
     }
     people = sorted(
         set(own_record).union(

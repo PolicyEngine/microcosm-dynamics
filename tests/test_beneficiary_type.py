@@ -861,7 +861,10 @@ def test_drawn_households_cover_every_role_and_status(drawn):
     assert {p.status for p in people} == {"typed", "unpaid", "refused"}
     typed = {p.beneficiary_type for p in people} - {None}
     assert typed == set(MINT8_CODES)
-    assert len({p.reason for p in people if p.status == "refused"}) >= 3
+    assert {p.reason for p in people if p.status == "refused"} == {
+        "combined_family_maximum",
+        "disability_past_full_retirement_age",
+    }
 
 
 def test_everybody_appears_once_and_counts_add_up(drawn):
