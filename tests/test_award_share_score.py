@@ -594,16 +594,22 @@ def test_a_share_may_be_0_or_1(tmp_path):
         shares = dict.fromkeys(score.CLAIM_GROUPS, 0) | {"age67_69": one}
         result = _score_hand_made(tmp_path, shares)
         assert result.counts == {score.SCORED: 4}
+    for no_number in (True, np.True_, "1"):
+        shares["age67_69"] = no_number
+        assert (
+            _reason(_score_hand_made, tmp_path, shares) == score.BAD_FORECAST
+        )
 
 
 def test_a_schedule_with_one_group_alone_is_scored(tmp_path):
     """Its three ages can add up to a hair above 1 in floats."""
-    ages = {67: 0.6, 68: 0.3, 69: 0.4}
     rng = np.random.default_rng(1)
-    while sum(value / sum(ages.values()) for value in ages.values()) <= 1:
-        ages = dict(zip(ages, rng.random(3).tolist(), strict=True))
-    pmf = dict.fromkeys(range(62, 71), 0.0) | ages
-    schedule = ClaimingSchedule({(sex, 2022): pmf for sex in SEXES})
+    total = 0
+    while total <= 1:
+        pmf = dict.fromkeys(range(62, 71), 0.0)
+        pmf |= dict(zip((67, 68, 69), rng.random(3).tolist(), strict=True))
+        schedule = ClaimingSchedule({(sex, 2022): pmf for sex in SEXES})
+        total = sum(schedule.distribution("male", 2022)[1].tolist()[5:8])
     forecast = score.schedule_forecast(schedule, years=(2023,))
     result = score.score_forecast(forecast, _new(tmp_path), years=(2023,))
     assert result.counts == {score.SCORED: 2}
@@ -615,7 +621,7 @@ def test_forecast_in_percent_is_refused_with_its_share(tmp_path):
     with pytest.raises(score.AwardShareScoreError) as caught:
         _score_hand_made(tmp_path, percent)
     assert caught.value.reason == score.BAD_FORECAST
-    assert "male 2023 has 37.5 for age62" in str(caught.value)
+    assert "male 2023 has 75/2 for age62" in str(caught.value)
 
 
 @pytest.mark.parametrize("year", [2023, 2024])

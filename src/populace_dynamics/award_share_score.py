@@ -28,9 +28,10 @@ fails on it.  ``NOT_HELD_OUT``: the repository already held the rows when
 this module was written.  ``NO_RISK_DENOMINATOR``: the shares count people
 who claimed, and say nothing about insured people who haven't.
 
-A forecast is shares of one whole.  If a row to be scored doesn't add up to
-1 within a billionth, as with shares in percent, ``BAD_FORECAST`` stops the
-score and gives the sum.
+A forecast is shares of one whole.  ``BAD_FORECAST`` stops the score if a
+share in a row to be scored isn't a number from 0 to 1, as with shares in
+percent, or if the row doesn't add up to 1 within a billionth.  A share below
+0 can hide in a right sum, and would misplace more awards than there are.
 """
 
 from __future__ import annotations
@@ -42,13 +43,16 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
+from numbers import Real
 from pathlib import Path
+
+import pandas as pd
 
 from populace_dynamics.claiming import (
     CLAIM_AGES,
     ClaimAgeReference,
-    load_claim_age_reference,
 )
+from populace_dynamics.claiming import _load as _read_reference
 from populace_dynamics.engine.steps import ClaimingSchedule
 
 __all__ = [
@@ -285,8 +289,9 @@ def _schedule_shares(
             BAD_SCHEDULE, f"{sex} {year} has the ages {ages.tolist()}"
         )
     mass = dict(zip(CLAIM_AGES, probability.tolist(), strict=True))
+    # Rounding can lift a sum of floats a hair above 1.
     return {
-        group: sum(mass[age] for age in group_ages)
+        group: min(1.0, sum(mass[age] for age in group_ages))
         for group, (_, group_ages, _) in _GROUPS.items()
     }
 
@@ -361,6 +366,10 @@ def trend_forecast(
     return ClaimForecast(LINEAR_TREND, max(fit_years), shares, refused)
 
 
+def _is_missing(share: object) -> bool:
+    return share is None or share is pd.NA or share != share
+
+
 def _score_row(
     forecast: ClaimForecast, outcome: ClaimAgeReference, sex: str, year: int
 ) -> ScoreRow:
@@ -374,12 +383,24 @@ def _score_row(
     missing = [
         group
         for group in CLAIM_GROUPS
-        if group not in given or not math.isfinite(given[group])
+        if group not in given or _is_missing(given[group])
     ]
     if missing:
         raise AwardShareScoreError(
             SHARE_MISSING, f"the forecast for {sex} {year} lacks {missing}"
         )
+    for group in CLAIM_GROUPS:
+        share = given[group]
+        if (
+            isinstance(share, bool)
+            or not isinstance(share, Real)
+            or not 0 <= share <= 1
+        ):
+            raise AwardShareScoreError(
+                BAD_FORECAST,
+                f"the forecast for {sex} {year} has {share} for {group}, "
+                "not a share from 0 to 1",
+            )
     total = sum(given[group] for group in CLAIM_GROUPS)
     if abs(total - 1) > _FLOAT_ROUNDING:
         raise AwardShareScoreError(
@@ -441,10 +462,14 @@ def score_forecast(
 
 
 def published_outcome(path: Path | str = OUTCOME_PATH) -> ClaimAgeReference:
-    """The 2026 edition, if the file is the one committed for this score."""
+    """The 2026 edition, if the file is the one committed for this score.
+
+    Each call reads the file again.  ``load_claim_age_reference`` hands every
+    caller the same rows, so a change to them would reach this score too.
+    """
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     if digest != _OUTCOME_SHA256:
         raise AwardShareScoreError(
             FILE_CHANGED, f"{Path(path).name} has SHA-256 {digest}"
         )
-    return load_claim_age_reference(path)
+    return _read_reference(Path(path))
