@@ -34,10 +34,13 @@ would have seen numbers that the test is about. Two things replace it:
   rule on PSID counts (section 4.3) binds each of these designs.
 
 The milestone tables, their days and their order stay as approved, and so
-do section 5.3's limits. S0.2 stays as planned. SM3 still needs Max's
-ruling (section 10, question 7). Sections 4.3, 5.4 and 8 change only where
-a rule depended on S0.1; section 4.3 now states the limits for hiding
-small PSID cells itself.
+do section 5.3's limits. S0.1 stays the milestone at which we review the
+sources. Each design that depends on it brings its own record in time for
+the dependencies and rulings listed here, and SM3's assessment of power
+comes before the ruling in question 7. S0.2 stays as planned. SM3 still
+needs Max's ruling (section 10, question 7). Sections 4.3, 5.4 and 8 change
+only where a rule depended on S0.1; section 4.3 now states the limits for
+hiding small PSID cells itself.
 
 - **Status.** Approved. This document sets milestones, gates and prices
   for one lane of the DYNASIM-parity plan. Max authorized the lane on
@@ -102,7 +105,7 @@ Five rules bind every milestone:
   never rescues a failed gate.
 - **Data discipline.** Builds and tests use invented data. Real PSID
   statistics are computed only inside an authorized, registered step, and
-  no small-cell PSID count goes on GitHub (section 5.4).
+  no small-cell PSID count goes on GitHub (section 4.3).
 - **Shared code stays untouched.** No milestone edits
   `src/populace_dynamics/track_b/`, `engine/loop.py`, `engine/steps.py`,
   `engine/rng.py`, `gates.yaml` or a committed `runs/*.json`. Track B's
@@ -546,14 +549,17 @@ fixes it before any registration.
   separately authorized, registered step first.
 - ED1 fits on public CPS microdata, not the PSID, so it needs no real-PSID
   step.
-- Every published PSID cell carries its unweighted count. A cell is below
-  the suppression threshold if its row rests on fewer than 100 people in
-  the unweighted sample, or its share on 1 to 9 people. Both limits are
-  SSA's disclosure minimum (`docs/design/mortality_group_sources.md`,
-  section 6), which the post hoc group design already flags. A gate's
-  record may set a stricter threshold, never a looser one. A cell below
-  the threshold is suppressed in every file that reaches GitHub, together
-  with any cell from which it could be recovered by subtraction.
+- Every published PSID cell carries its unweighted count. If any row for a
+  characteristic rests on fewer than 100 people in the unweighted sample,
+  every row for that characteristic is suppressed. In a column that shows
+  a share of people, the share and its count are suppressed if the
+  unweighted number behind the share is 1 to 9. A share of zero may stand
+  if its rows may. Both limits are SSA's disclosure minimum
+  (`docs/design/mortality_group_sources.md`, section 6), which the post hoc
+  group design already flags. Further cells are suppressed wherever
+  subtraction could give back a suppressed one, also across two tables or
+  two releases. These rules hold for every file that reaches GitHub. A
+  gate's record may set stricter limits, never looser ones.
 
 ## 5. Admission criteria and registration discipline
 

@@ -14,16 +14,20 @@ The last column of each table says how we checked title, authors, number and dat
 
 SSA is the Social Security Administration, CBO the Congressional Budget Office.
 
-| No. | Source | Date | Address | Covers | Leaves out | Use | Check |
+| No. | Source | Date | Address | Covers | Leaves out | Planned use | Check |
 |---|---|---|---|---|---|---|---|
-| 1 | Bosley T. *Mortality by Career-Average Earnings Level*. SSA, Office of the Chief Actuary, Actuarial Study 129 | December 2024; figure 6 corrected June 2025 | https://www.ssa.gov/oact/NOTES/pdf_studies/study129.pdf | Retired-worker beneficiaries by sex, age and level of career earnings, 1995 to 2022 | See section 6 | Fitted; death rates as a cross-check | S |
-| 2 | Bosley T, Morris M, Glenn K. Same title. Actuarial Study 124 | April 2018 | https://www.ssa.gov/OACT/NOTES/pdf_studies/study124.pdf | The same at ages 62 and over, every fifth year, 1995 to 2015. Source 1 adds death rates | See section 6 | Shown beside the fit | S |
+| 1 | Bosley T. *Mortality by Career-Average Earnings Level*. SSA, Office of the Chief Actuary, Actuarial Study 129 | December 2024; figure 6 corrected June 2025 | https://www.ssa.gov/oact/NOTES/pdf_studies/study129.pdf | Retired-worker beneficiaries by sex, age and level of career earnings, 1995 to 2022 | See section 6 | To fit; death rates as a cross-check | S |
+| 2 | Bosley T, Morris M, Glenn K. Same title. Actuarial Study 124 | April 2018 | https://www.ssa.gov/OACT/NOTES/pdf_studies/study124.pdf | The same at ages 62 and over, every fifth year, 1995 to 2015. Source 1 adds death rates | See section 6 | To show beside the fit | S |
 | 3 | Cristia JP. *The Empirical Relationship Between Lifetime Earnings and Mortality*. CBO, Working Paper 2007-11 | August 2007 | https://www.cbo.gov/sites/default/files/110th-congress-2007-2008/workingpaper/2007-11_0.pdf | Odds of dying by earnings, race and ethnicity, education, marital status; survey panels of 1984, 1993, 1996 and 2001 matched to SSA records (S) | Not checked | Sensitivity | C (Government Publishing Office) |
-| 4 | Manchester J, Topoleski J. *Growing Disparities in Life Expectancy*. CBO, Economic and Budget Issue Brief | 17 April 2008 | https://www.cbo.gov/publication/41681 | Life expectancy by sex, race, education and income | Not checked | Context | C (Cornell University) |
-| 5 | Simpson M, with Manchester J and Kim G. *Implications of Differential Mortality for Analyses of Social Security Policy Options*. CBO, presentation | 7 November 2014 | https://www.cbo.gov/publication/49659 | Left unopened on purpose | – | Not used so far | S (never opened) |
+| 4 | Manchester J, Topoleski J. CBO, Economic and Budget Issue Brief, publication 41681 (title: see below) | 17 April 2008 | https://www.cbo.gov/publication/41681 | Life expectancy by sex, race, education and income | Not checked | Context | C (Cornell University) |
+| 5 | Simpson M, with Manchester J and Kim G. CBO, presentation, publication 49659 (title: see below) | 7 November 2014 | https://www.cbo.gov/publication/49659 | Left unopened on purpose | – | Not used so far | S (never opened) |
 | 6 | Bosley T. *Mortality by Career-Average Earnings Level*. SSA, Office of the Chief Actuary, presentation | 14 January 2025 | https://www.ssa.gov/OACT/presentations/tbosley_20250114.pdf | Slides on source 1 | As source 1 | Identifies the January 2025 update | S |
 
-A later version of source 3: Cristia JP, "Rising mortality and life expectancy differentials by lifetime earnings in the United States", *Journal of Health Economics* 28(5):984–995, September 2009 (C).
+A later version of source 3: Cristia JP, *Journal of Health Economics* 28(5):984–995, September 2009 (title: see below) (C).
+
+**Three titles are left out on purpose:** those of sources 4 and 5 and of source 3's later version. A title can tell what a study found, and whoever designs a test from this page has to stay free of that. The numbers identify each publication.
+
+**Marital status.** This page gives little on it: source 3, whose ages and follow-up years nobody has checked, and the note on 2023 in section 7. Three leads, all unchecked: NCHS's report on deaths of adults aged 25 and over by marital status, for 2010 to 2017; the yearly death reports before 2023; and the public file of the National Longitudinal Mortality Study, which holds demographic facts and income together.
 
 ## 2. Education
 
@@ -31,7 +35,7 @@ Each source is "Deaths: Final Data for" its year, in *National Vital Statistics 
 
 - **Covers:** deaths registered in the United States in one year. The tables by education cover ages 25 to 64, by sex.
 - **Leaves out:** before 2018, except in 2016, some states (section 7).
-- **Use:** 2018 to 2022 fitted; 2010 to 2017 a sensitivity.
+- **Planned use:** fit on 2018 to 2022; use 2010 to 2017 for sensitivity checks.
 
 | No. | Year | Authors | NVSR, date | Address | Check |
 |---|---|---|---|---|---|
@@ -55,7 +59,8 @@ Each source is "United States Life Tables" for its year, also in NVSR, with the 
 
 - **Covers:** the chance of dying within a year at each single age, by group and sex. The last row is 100 and over.
 - **Leaves out:** education and earnings. Section 6 says which people have no table.
-- **Use:** fitted.
+- **Planned use:** to fit.
+- **Ages 100 to 120:** the last published row covers 100 and over together. It gives no chance for a single age from 100 to 120, so the design has to say how it handles those ages.
 
 | No. | Year | Authors | NVSR, date | Address | Check |
 |---|---|---|---|---|---|
@@ -81,7 +86,7 @@ For 2010 and 2011 the server also holds a second set of tables 10 to 18 (Hispani
 
 All four come from NCHS. NHIS is the National Health Interview Survey. Paths start with `https://ftp.cdc.gov/pub/Health_Statistics/NCHS/`.
 
-| No. | Source | Date | Address | Covers | Leaves out | Use | Check |
+| No. | Source | Date | Address | Covers | Leaves out | Planned use | Check |
 |---|---|---|---|---|---|---|---|
 | 35 | Public-use linked mortality files, NHIS interviews 2009 to 2018 | April 2022 | `datalinkage/linked_mortality/` | Deaths through 31 December 2019, by quarter | People under 18. For some records the time or cause of death is synthetic (S) | Some college against a degree; education at older ages; groups without a life table | P |
 | 36 | *The Linkage of National Center for Health Statistics Survey Data to the National Death Index – 2019 Linked Mortality File (LMF): Linkage Methodology and Analytic Considerations* | June 2022; data released 8 July 2021 | https://www.cdc.gov/nchs/data/datalinkage/2019NDI-Linkage-Methods-and-Analytic-Considerations-508.pdf | How survey records were matched to deaths | Not checked | How to combine years | S |
@@ -94,7 +99,7 @@ Newer linked files, with deaths through 2022, are for restricted use (S).
 
 Sources 39 to 44 come from the Census Bureau's American Community Survey (ACS); PUMS is its public use microdata sample. Paths start with `https://www2.census.gov/programs-surveys/acs/`.
 
-| No. | Source | Date | Address | Covers | Use | Check |
+| No. | Source | Date | Address | Covers | Planned use | Check |
 |---|---|---|---|---|---|---|
 | 39 | One-year PUMS person files, 2010 to 2024 | 2024's in December 2025 | `data/pums/` | People in households and group quarters, about one percent of the population a year. No deaths | The people to average over | S |
 | 40 | The same for 2020, with experimental weights | 30 November 2021 | `experimental/2020/data/pums/1-Year/` | As 39. The Bureau advises against comparing it with other years | As 39 | S |
