@@ -32,7 +32,11 @@ from populace_dynamics.baselines import (
     TR2026Intermediate,
     common2026,
 )
-from populace_dynamics.baselines.base import SEXES, last_birthday_chance
+from populace_dynamics.baselines.base import (
+    SEXES,
+    last_birthday_chance,
+    pad_to_max_age,
+)
 from populace_dynamics.engine.di_entitlement_rates import (
     MAX_AGE,
     NCHS_2000_PATH,
@@ -70,6 +74,7 @@ def _chance(baseline, year: int, sex: str, age: int) -> float:
         (0.10, 0.12, 52 / 475),
         (0.051842, 0.057335, 0.054515),
         (0.5, 1.0, 2 / 3),
+        (0.40, 0.20, 0.325),
     ],
 )
 def test_the_chance_at_the_last_birthday_by_hand(first, second, right):
@@ -101,6 +106,60 @@ def test_the_first_and_the_last_age_keep_their_chance():
 def test_every_converted_chance_is_a_chance(q):
     converted = last_birthday_chance(np.asarray(q))
     assert ((converted >= 0.0) & (converted <= 1.0)).all()
+
+
+def test_a_constant_chance_stays_even_if_it_is_tiny():
+    for chance in (1e-17, 1e-9, 0.3, 1.0):
+        converted = last_birthday_chance(np.full(MAX_AGE + 1, chance))
+        assert converted == pytest.approx(chance, rel=1e-15, abs=0.0)
+
+
+def test_the_form_in_use_equals_the_quotient_of_person_years():
+    """2,000 INVENTED tables, by L(x) = l(x) - d(x) / 2 with l(x) = 1."""
+    drawn = np.random.default_rng(20261225).random((2_000, MAX_AGE + 1))
+    drawn[::2] **= 6  # half of them mostly small, as real chances are
+    for q in drawn:
+        here, following = q[1:-1], q[2:]
+        lived = 1.0 - here / 2.0
+        next_lived = (1.0 - here) * (1.0 - following / 2.0)
+        assert last_birthday_chance(q)[1:-1] == pytest.approx(
+            1.0 - next_lived / lived, rel=0.0, abs=1e-15
+        )
+
+
+@pytest.mark.parametrize("hidden", [0.0, 0.7])
+def test_a_masked_chance_is_refused_whatever_stands_behind_it(hidden):
+    q = np.ma.array(_vector({40: 0.20, 41: hidden}))
+    q[41] = np.ma.masked
+    assert q.data[41] == hidden
+    with pytest.raises(ValueError, match="masked"):
+        last_birthday_chance(q)
+    with pytest.raises(ValueError, match="masked"):
+        pad_to_max_age(q)
+    with pytest.raises(ValueError, match="masked"):
+        BaselineYearAwareMortality(
+            baseline="INVENTED",
+            qx_by_year={2030: {"female": q.data, "male": q}},
+            age_footing="last_birthday",
+        )
+
+
+@pytest.mark.parametrize("age", [np.nan, None, pd.NA, 64.5, np.inf])
+@pytest.mark.parametrize("factory", BASELINES)
+def test_a_missing_or_broken_age_gets_no_chance(factory, age):
+    model = factory().population_mortality(range(2030, 2031))
+    frame = pd.DataFrame({"age": [64, age], "sex": ["male", "male"]})
+    with pytest.raises(ValueError, match="whole numbers, and none missing"):
+        model.probabilities_for_year(frame, 2030)
+
+
+def test_whole_ages_count_the_same_in_every_type():
+    model = TR2026Intermediate().population_mortality(range(2030, 2031))
+    right = model.qx_by_year[2030]["male"][[64, 120]]
+    for kind in ("int64", "int8", "Int64", "float64", "object"):
+        ages = pd.Series([64, 121], dtype=kind)
+        frame = pd.DataFrame({"age": ages, "sex": ["male", "male"]})
+        assert np.array_equal(model.probabilities_for_year(frame, 2030), right)
 
 
 @pytest.mark.parametrize(
@@ -211,11 +270,12 @@ def test_boys_of_one_to_eight_keep_a_falling_chance(factory):
 
 
 @pytest.mark.parametrize("sex", SEXES)
-def test_deaths_from_65_on_equal_the_people_who_turn_65(sex):
+def test_deaths_of_the_old_equal_the_people_of_65_at_the_years_end(sex):
     """Equal births every year and one year's table for ever.
 
-    The published L(x) is then the number of people of x, and each year
-    L(65) new ones join those of 65 and over, so as many have to die.
+    The published L(x) is then the number of people of x at the end of
+    each year.  So as many of those who start a year at 65 or older have
+    to die in it as there are people of 65 at its end.
     """
     baseline = TR2026Intermediate()
     model = baseline.population_mortality(range(2030, 2031))
@@ -294,6 +354,16 @@ def test_the_base_of_2000_is_converted_to_98_and_says_so(factory):
         )
     assert rates.provenance["population_reference_age"] == "last_birthday"
     assert "population_reference_age" not in loaded.provenance
+
+
+@pytest.mark.parametrize("factory", BASELINES)
+def test_a_baseline_hands_on_the_choices_for_disabled_workers(factory):
+    spec = DIEntitlementSpec(death_mode="explicit")
+    ours = factory().di_rates(spec)
+    theirs = load_di_entitlement_rates(spec)
+    assert ours.spec == theirs.spec == spec != DIEntitlementSpec()
+    assert factory().di_rates().spec == DIEntitlementSpec()
+    assert np.array_equal(ours.death_attained, theirs.death_attained)
 
 
 def test_the_loader_still_gives_the_exact_age_chance_of_2000():
