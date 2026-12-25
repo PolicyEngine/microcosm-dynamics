@@ -1,0 +1,685 @@
+"""Who is outside the disability model, and the checks around it.
+
+Every rate, person, weight and retirement age here is INVENTED.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from functools import partial
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from populace_dynamics.engine import di_entitlement as di
+from populace_dynamics.engine import entrant_domains as edm
+from populace_dynamics.engine.claiming import apply_claiming
+from populace_dynamics.engine.di_entitlement_rates import (
+    SINGLE_YEAR_AGE_BANDS,
+    DIEntitlementRates,
+    DIEntitlementSpec,
+)
+from populace_dynamics.engine.entrant_schedule import (
+    ENTRY_KIND_BIRTH,
+    ENTRY_KIND_COLUMN,
+    ENTRY_KIND_IMMIGRANT,
+    ENTRY_KIND_INCUMBENT,
+    ENTRY_KIND_REALIZED_OPENER,
+)
+from populace_dynamics.engine.loop import (
+    SCHEDULED_ENTRIES_KEY,
+    MaritalStepResult,
+    PeriodModules,
+    ProjectionEngine,
+)
+from populace_dynamics.engine.steps import ClaimingSchedule, advance_age
+from tests.test_m6_engine_di_entitlement import (
+    _cohort,
+    flat_mortality,
+    invented_fra,
+    invented_rates,
+    keyed_context,
+)
+
+EXPLICIT = DIEntitlementSpec(
+    death_mode="explicit", non_di_mortality="population_total"
+)
+MARKER = "out_of_domain_disability"
+
+
+def people(
+    ids, birth_year, *, year, kind=None, sex="female", weight=1.0, **columns
+) -> pd.DataFrame:
+    """INVENTED people with a DI state and, for newcomers, an entry kind."""
+    ids = list(ids)
+    frame = pd.DataFrame(
+        {
+            "person_id": ids,
+            "year": year,
+            "sex": sex,
+            "birth_year": birth_year,
+            "weight": weight,
+            "di_entitled": False,
+        }
+    )
+    frame["age"] = year - frame["birth_year"]
+    for name, value in columns.items():
+        frame[name] = value
+    frame = di.prepare_opening_di_state(
+        frame, rates=invented_rates(), fra_schedule=invented_fra
+    )
+    frame["di_event"] = "none"
+    frame[ENTRY_KIND_COLUMN] = pd.Series([kind] * len(frame), dtype=object)
+    frame["synthetic_entry"] = kind is not None
+    return frame
+
+
+def step(frame, year, *, incidence=1.0, log=None, keyed=True, seed=0, **rates):
+    context = keyed_context(frame["person_id"], year=year)
+    if not keyed:
+        context = type(context)(1, year, 0, {})
+    extra = {} if log is None else {"outside_log": log}
+    return di.apply_di_entitlement(
+        frame,
+        context,
+        np.random.default_rng(seed),
+        rates=invented_rates(incidence=incidence, **rates),
+        fra_schedule=invented_fra,
+        **extra,
+    )
+
+
+def run(opening, end_year, rates, entries=None, *, mortality=0.0, claim=False):
+    """The real loop; returns its slices, the outside log and the deaths."""
+    outside, deaths = {}, {}
+
+    def claiming(frame, context, rng):
+        if not claim:
+            return frame.copy()
+        schedule = ClaimingSchedule(
+            pmf={(s, 2030): {62: 1.0} for s in ("female", "male")}
+        )
+        return edm.EntrantClaimingAdapter(
+            partial(apply_claiming, schedule=schedule)
+        )(frame, context, rng)
+
+    def same(frame, *_):
+        return frame.copy()
+
+    modules = PeriodModules(
+        mortality=partial(
+            di.apply_di_aware_mortality,
+            population_model=flat_mortality(mortality),
+            rates=rates,
+            death_log=deaths,
+            weight_column="weight",
+        ),
+        aging=advance_age,
+        marital_core=lambda frame, context, rng: MaritalStepResult(
+            state=frame[["person_id"]].copy(), births=pd.DataFrame()
+        ),
+        fertility=same,
+        disability=partial(
+            di.apply_di_entitlement,
+            rates=rates,
+            fra_schedule=invented_fra,
+            outside_log=outside,
+        ),
+        earnings=same,
+        claiming=claiming,
+        household_composition=same,
+    )
+    result = ProjectionEngine(modules).project(
+        opening,
+        end_year=end_year,
+        draw_index=0,
+        metadata={SCHEDULED_ENTRIES_KEY: entries or {}},
+    )
+    return result.slices, outside, deaths
+
+
+def rows(log) -> list[tuple]:
+    return [
+        (r.start_age, r.sex, r.people, r.weight)
+        for r in log.itertuples(index=False)
+    ]
+
+
+# --- hand cases: nobody outside gets an award -----------------------------
+
+
+def test_case_1_immigrants_of_40_get_no_award_and_are_logged():
+    frame = people(
+        range(1000), 1985, year=2026, kind=ENTRY_KIND_IMMIGRANT, weight=3.0
+    )
+    log = {}
+    out = step(frame, 2026, incidence=0.015, log=log)
+    assert not out["di_entitled"].any()
+    assert set(out["di_event"]) == {"none"}
+    assert rows(log[2026]) == [(40, "female", 1000, 3000.0)]
+
+
+def test_case_2_a_cohort_reaches_full_retirement_age_without_a_stop():
+    resident = people([1], 1990, year=2024)
+    arrivals = people(
+        range(100, 1600), 1966, year=2024, kind=ENTRY_KIND_IMMIGRANT
+    )
+    slices, log, _ = run(
+        resident,
+        2034,
+        invented_rates(incidence=0.01, spec=EXPLICIT),
+        {2025: arrivals},
+        mortality=0.01,
+        claim=True,
+    )
+    for frame in slices[1:]:
+        year = int(frame["year"].iloc[0])
+        alive = int((frame[ENTRY_KIND_COLUMN] == ENTRY_KIND_IMMIGRANT).sum())
+        entrants = frame[frame[ENTRY_KIND_COLUMN] == ENTRY_KIND_IMMIGRANT]
+        assert not entrants["di_entitled"].any()
+        assert not entrants["claimed"].any()
+        # Born in 1966 they reach 67 in 2033, and leave the exposed ages.
+        assert log[year]["people"].sum() == (alive if year < 2033 else 0)
+
+
+def test_case_3_a_girl_born_in_the_run_is_logged_at_18():
+    girl = people([1], 2025, year=2044, kind=ENTRY_KIND_BIRTH)
+    log = {}
+    out = step(girl, 2044, log=log)
+    assert out["di_event"].tolist() == ["none"]
+    assert rows(log[2044]) == [(18, "female", 1, 1.0)]
+
+
+def test_case_4_a_false_marker_admits_nobody():
+    frame = people([1], 1985, year=2026, kind=ENTRY_KIND_IMMIGRANT)
+    frame[MARKER] = pd.array([False], dtype="boolean")
+    log = {}
+    assert step(frame, 2026, log=log)["di_event"].tolist() == ["none"]
+    assert log[2026]["people"].sum() == 1
+
+
+def test_a_true_marker_or_a_lost_entry_kind_is_outside_too():
+    marked = people([1], 1985, year=2026)
+    marked[MARKER] = True
+    lost = people([2], 1985, year=2026)
+    lost["synthetic_entry"] = True
+    for frame in (marked, lost):
+        log = {}
+        assert step(frame, 2026, log=log)["di_event"].tolist() == ["none"]
+        assert log[2026]["people"].sum() == 1
+
+
+def test_an_entrant_on_disability_keeps_recovering_and_converting():
+    frame = people(
+        [1, 2],
+        [1985, 1959],
+        year=2025,
+        kind=ENTRY_KIND_IMMIGRANT,
+        di_entitled=True,
+    ).assign(year=2026, age=[41, 67])
+    log = {}
+    out = step(frame, 2026, recovery=1.0, log=log)
+    assert out["di_event"].tolist() == ["recovery", "conversion"]
+    assert log[2026].empty
+
+
+# --- the log -----------------------------------------------------------------
+
+
+def test_somebody_outside_without_a_log_stops_the_step():
+    frame = people([1], 1985, year=2026, kind=ENTRY_KIND_IMMIGRANT)
+    with pytest.raises(di.DIDomainError) as error:
+        step(frame, 2026)
+    assert error.value.code == "OUTSIDE_LOG_MISSING"
+    # A child has no award to miss, so no log is asked for.
+    child = people([1], 2015, year=2026, kind=ENTRY_KIND_BIRTH)
+    assert step(child, 2026)["di_event"].tolist() == ["none"]
+
+
+def test_a_second_call_in_one_year_adds_rows():
+    log = {}
+    for sex in ("female", "male"):
+        frame = people(
+            [1, 2], 1985, year=2026, kind=ENTRY_KIND_IMMIGRANT, sex=sex
+        )
+        step(frame, 2026, log=log)
+    assert rows(log[2026]) == [(40, "female", 2, 2.0), (40, "male", 2, 2.0)]
+
+
+def test_an_empty_year_is_in_the_log():
+    log = {}
+    step(people([1], 1985, year=2026), 2026, log=log)
+    step(people([1], 1985, year=2027).iloc[:0], 2027, log=log)
+    assert [len(log[year]) for year in (2026, 2027)] == [0, 0]
+    assert list(log[2026]) == list(di.OUTSIDE_LOG_COLUMNS)
+
+
+def test_a_log_needs_weights():
+    frame = people([1], 1985, year=2026, kind=ENTRY_KIND_IMMIGRANT)
+    with pytest.raises(ValueError, match="weight"):
+        step(frame.drop(columns="weight"), 2026, log={})
+
+
+def test_the_log_equals_a_count_made_from_the_frames():
+    """Counted from the slices, without the module's own rule."""
+    opening = _cohort(200)
+    opening = opening.assign(year=2025, birth_year=opening["birth_year"] + 15)
+    opening = di.prepare_opening_di_state(
+        opening.assign(age=2025 - opening["birth_year"]),
+        rates=invented_rates(),
+        fra_schedule=invented_fra,
+    )
+    entries = {}
+    draw = np.random.default_rng(7)
+    for year in range(2026, 2031):
+        first = 1000 * (year - 2025)
+        born = draw.integers(year - 70, year - 1, 60)
+        entries[year] = pd.concat(
+            [
+                people(
+                    range(first, first + 60),
+                    born,
+                    year=year - 1,
+                    kind=ENTRY_KIND_IMMIGRANT,
+                    weight=2.5,
+                ),
+                people(
+                    range(first + 60, first + 80),
+                    draw.integers(year - 30, year - 1, 20),
+                    year=year - 1,
+                    kind=ENTRY_KIND_BIRTH,
+                    sex="male",
+                ),
+            ]
+        )
+    slices, log, _ = run(
+        opening,
+        2030,
+        invented_rates(incidence=0.05, recovery=0.05, spec=EXPLICIT),
+        entries,
+        mortality=0.03,
+    )
+    for frame in slices[1:]:
+        year = int(frame["year"].iloc[0])
+        birth = frame["birth_year"]
+        # Everybody is taken to be born in July: 66 before 1955, then 67.
+        retirement = birth + np.where(birth < 1955, 66, 67)
+        counted = frame[
+            frame[ENTRY_KIND_COLUMN].notna()
+            & (frame["age"] - 1 >= 18)
+            & (year < retirement)
+        ]
+        assert len(counted) > 0
+        assert log[year]["people"].sum() == len(counted)
+        assert log[year]["weight"].sum() == pytest.approx(
+            counted["weight"].sum()
+        )
+        by_age = counted.groupby(["sex", counted["age"] - 1]).size()
+        logged = log[year].set_index(["sex", "start_age"])["people"]
+        assert logged.sort_index().to_dict() == by_age.to_dict()
+
+
+# --- properties ----------------------------------------------------------
+
+
+#: Hashes of the closed roster's outcome, taken from the step before anybody
+#: could be outside (commit 367a0ef). Integers, words and one binary fraction
+#: written in full, so they don't depend on the platform.
+CLOSED = {
+    True: ("bc3cac39731fcef64805894bb4f549ae355d360d742b08acc787d1c936f128b7"),
+    False: (
+        "a6875604e6875c925ed350be8b5387706cf3e07448128c2671a46831c7756d5f"
+    ),
+}
+
+
+@pytest.mark.parametrize("keyed", [True, False])
+def test_a_closed_roster_is_unchanged(keyed):
+    frame = di.prepare_opening_di_state(
+        _cohort(), rates=invented_rates(), fra_schedule=invented_fra
+    ).sample(frac=1, random_state=1)
+    frame = frame.assign(year=2011, age=frame["age"] + 1)
+    out = step(frame, 2011, incidence=0.1, recovery=0.2, keyed=keyed)
+    text = out.to_csv(lineterminator="\n").encode()
+    assert hashlib.sha256(text).hexdigest() == CLOSED[keyed]
+
+
+def mixed(n=300) -> pd.DataFrame:
+    draw = np.random.default_rng(3)
+    born = draw.integers(1950, 2010, n)
+    residents = people(range(n), born, year=2025)
+    residents["di_entitled"] = (draw.random(n) < 0.2) & (born > 1960)
+    newcomers = pd.concat(
+        [
+            people(range(n, n + 80), draw.integers(1950, 2020, 80), year=2025)
+            .assign(synthetic_entry=True)
+            .assign(**{ENTRY_KIND_COLUMN: kind})
+            .assign(person_id=lambda f, k=k: f["person_id"] + 80 * k)
+            for k, kind in enumerate((ENTRY_KIND_IMMIGRANT, ENTRY_KIND_BIRTH))
+        ]
+    )
+    out = pd.concat([residents, newcomers], ignore_index=True)
+    return out.assign(year=2026, age=2026 - out["birth_year"])
+
+
+@pytest.mark.parametrize("keyed", [True, False])
+def test_newcomers_change_no_resident(keyed):
+    frame = mixed()
+    residents = frame[~frame["synthetic_entry"]]
+    rates = {"incidence": 0.3, "recovery": 0.4, "keyed": keyed}
+    alone = step(residents, 2026, **rates)
+    together = step(frame, 2026, log={}, **rates)
+    pd.testing.assert_frame_equal(alone, together.iloc[: len(residents)])
+    assert {"award", "recovery", "conversion"} <= set(alone["di_event"])
+
+
+def test_the_exposed_and_those_outside_are_the_old_exposed():
+    frame = mixed()
+    log = {}
+    now = step(frame, 2026, log=log)
+    old = step(
+        frame.drop(columns=[ENTRY_KIND_COLUMN, "synthetic_entry"]), 2026
+    )
+
+    def by_age(out):
+        awarded = out[out["di_event"] == "award"]
+        return awarded.groupby(["sex", awarded["age"] - 1]).size()
+
+    outside = log[2026].set_index(["sex", "start_age"])["people"]
+    total = by_age(now).add(outside, fill_value=0).astype(int)
+    assert total.sort_index().to_dict() == by_age(old).to_dict()
+
+
+# --- who is outside --------------------------------------------------------
+
+
+def test_outside_process_reads_kind_marker_and_lost_kind():
+    kinds = [
+        None,
+        ENTRY_KIND_INCUMBENT,
+        ENTRY_KIND_REALIZED_OPENER,
+        ENTRY_KIND_IMMIGRANT,
+        ENTRY_KIND_BIRTH,
+        None,
+        None,
+    ]
+    frame = pd.DataFrame(
+        {
+            ENTRY_KIND_COLUMN: pd.Series(kinds, dtype=object),
+            "synthetic_entry": [False, False, True, True, True, True, False],
+        }
+    )
+    for process in ("disability", "claiming", "earnings"):
+        marker = pd.array([pd.NA] * 6 + [True], dtype="boolean")
+        marked = frame.assign(**{f"out_of_domain_{process}": marker})
+        expected = [False, False, False, True, True, True, True]
+        assert edm.outside_process(marked, process).tolist() == expected
+        order = np.random.default_rng(1).permutation(len(frame))
+        shuffled = edm.outside_process(marked.iloc[order], process)
+        assert shuffled.tolist() == np.array(expected)[order].tolist()
+    # Another process's marker says nothing about this one.
+    other = frame.assign(out_of_domain_claiming=True)
+    assert edm.outside_process(other, "disability").sum() == 3
+
+
+def test_a_frame_without_the_columns_has_nobody_outside():
+    frame = pd.DataFrame({"person_id": [1, 2]})
+    assert edm.outside_process(frame, "disability").tolist() == [False] * 2
+    assert edm.outside_process(frame.iloc[:0], "claiming").shape == (0,)
+
+
+@pytest.mark.parametrize("process", ["fertility", "marital", "death", None])
+def test_other_processes_are_refused(process):
+    with pytest.raises(ValueError, match="process"):
+        edm.outside_process(pd.DataFrame({"person_id": [1]}), process)
+
+
+@pytest.mark.parametrize("value", ["False", 1, 0, 1.0, "yes"])
+def test_an_unclear_marker_is_refused(value):
+    frame = people([1], 1985, year=2026)
+    frame[MARKER] = pd.Series([value], dtype=object)
+    with pytest.raises(ValueError, match=MARKER):
+        edm.outside_process(frame, "disability")
+
+
+def test_the_id_sets_read_the_rule_unless_kinds_are_named():
+    frame = pd.concat(
+        [
+            people([1], 1985, year=2026),
+            people([2], 1985, year=2026, kind=ENTRY_KIND_IMMIGRANT),
+            people([3], 2025, year=2026, kind=ENTRY_KIND_BIRTH),
+        ],
+        ignore_index=True,
+    )
+    for ids in (edm.excluded_disability_ids, edm.excluded_claiming_ids):
+        assert ids(frame) == {2, 3}
+        assert ids(frame, entry_kinds=(ENTRY_KIND_BIRTH,)) == {3}
+    assert edm.excluded_fertility_ids(frame) == {2}
+
+
+# --- claiming --------------------------------------------------------------
+
+
+def test_case_8_an_immigrant_on_disability_converts_and_stays_claimed():
+    resident = people([1], 1990, year=2027)
+    arrival = people(
+        [9], 1963, year=2027, kind=ENTRY_KIND_IMMIGRANT, di_entitled=True
+    )
+    slices, _, _ = run(
+        resident,
+        2032,
+        invented_rates(spec=EXPLICIT),
+        {2028: arrival},
+        claim=True,
+    )
+    seen = {}
+    for frame in slices[1:]:
+        row = frame[frame["person_id"] == 9].iloc[0]
+        assert pd.isna(row["claim_age"])
+        year = None if pd.isna(row["claim_year"]) else int(row["claim_year"])
+        seen[int(row["year"])] = (bool(row["claimed"]), year)
+    assert seen == {
+        2028: (False, None),
+        2029: (False, None),
+        2030: (True, 2030),
+        2031: (True, 2030),
+        2032: (True, 2030),
+    }
+
+
+def test_the_adapter_holds_out_children_born_in_the_run():
+    frame = pd.concat(
+        [
+            people([1], 1960, year=2026),
+            people([2], 1960, year=2026, kind=ENTRY_KIND_BIRTH),
+        ],
+        ignore_index=True,
+    )
+    seen = []
+
+    def claim(incumbents, context, rng):
+        seen.extend(incumbents["person_id"])
+        return incumbents.assign(
+            claim_age=62, claimed=True, claim_year=2026, flag=True, count=4
+        )
+
+    out = edm.EntrantClaimingAdapter(claim)(
+        frame, keyed_context([1, 2], year=2026), np.random.default_rng(0)
+    )
+    assert seen == [1]
+    held = out[out["person_id"] == 2].iloc[0]
+    assert not held["claimed"] and not held["flag"]
+    assert pd.isna(held["count"]) and pd.isna(held["claim_age"])
+    assert out["flag"].dtype == bool
+    assert out["count"].dtype == "Int64"
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        {"claim_year": 2029, "claimed": True},
+        {"claim_year": 2029, "claimed": False},
+        {"claim_age": 62},
+        {"di_conversion_year": 2031},
+        {"di_conversion_year": pd.NA, "di_converted": True},
+    ],
+)
+def test_a_claim_that_the_conversion_does_not_explain_is_refused(columns):
+    frame = people(
+        [9], 1963, year=2030, kind=ENTRY_KIND_IMMIGRANT, di_entitled=False
+    ).assign(di_conversion_year=pd.array([2030], dtype="Int64"))
+    frame = frame.assign(**columns)
+    with pytest.raises(ValueError, match="excluded entrants have"):
+        edm.EntrantClaimingAdapter(lambda *a: a[0])(
+            frame, keyed_context([9], year=2030), np.random.default_rng(0)
+        )
+
+
+# --- weights and ages in the mortality step --------------------------------
+
+
+class InventedModel:
+    """Women of 80 in two groups, the light one at risk 2.5, the other at 1.
+
+    As in ``DifferentialMortality``, the groups' chances keep the cell's
+    deaths at 0.05 per person, counted in the model's own weights.
+    """
+
+    bands = SINGLE_YEAR_AGE_BANDS
+
+    def __init__(self, weight_column):
+        self.weight_column = weight_column
+
+    def __call__(self, frame, context):
+        weight = (
+            np.ones(len(frame))
+            if self.weight_column is None
+            else frame[self.weight_column].to_numpy()
+        )
+        risk = np.where(frame["weight"] == 500.0, 2.5, 1.0)
+        return 0.05 * risk * weight.sum() / (weight * risk).sum()
+
+
+def women_of_80():
+    frame = people([1, 2], 1945, year=2025, weight=[500.0, 2500.0])
+    return pd.concat([frame], ignore_index=True)
+
+
+def die(frame, model, *, weight_column="weight", rates=None, cells=None):
+    return di.apply_di_aware_mortality(
+        frame,
+        keyed_context(frame["person_id"], year=2026),
+        np.random.default_rng(0),
+        population_model=model,
+        rates=rates or invented_rates(),
+        weight_column=weight_column,
+        cell_log=cells,
+    )
+
+
+def test_case_5_the_model_and_the_step_count_with_one_weight():
+    frame = women_of_80()
+    with pytest.raises(di.DIDomainError) as error:
+        die(frame, InventedModel(None))
+    assert error.value.code == "MORTALITY_WEIGHTS_DIFFER"
+    with pytest.raises(di.DIDomainError):
+        die(frame, InventedModel("weight"), weight_column=None)
+    cells = {}
+    die(frame, InventedModel("weight"), cells=cells)
+    deaths = cells[2026]["expected_deaths_population_model"]
+    assert deaths.tolist() == [pytest.approx(150.0)]
+    # The hand number of the mismatch: heads in the model, weight here.
+    chances = InventedModel(None)(frame, None)
+    assert (chances * frame["weight"]).sum() == pytest.approx(107.142857)
+
+
+def test_weights_are_compared_only_where_the_step_nets_by_cell():
+    total = invented_rates(
+        spec=DIEntitlementSpec(non_di_mortality="population_total")
+    )
+    die(women_of_80(), InventedModel(None), rates=total)
+    die(women_of_80(), flat_mortality(0.0))
+
+
+def _footed(rates, footing) -> DIEntitlementRates:
+    from dataclasses import replace
+
+    return replace(rates, provenance={"population_reference_age": footing})
+
+
+def test_case_7_the_ages_of_the_model_and_the_rates_must_agree():
+    model = InventedModel("weight")
+    model.age_footing = "last_birthday"
+    with pytest.raises(di.DIDomainError) as error:
+        die(women_of_80(), model)
+    assert error.value.code == "AGE_FOOTINGS_DIFFER"
+    die(women_of_80(), model, rates=_footed(invented_rates(), "last_birthday"))
+    # The baseline's word counts where the model has none of its own.
+    wrapped = InventedModel("weight")
+    wrapped.baseline = model
+    with pytest.raises(di.DIDomainError):
+        die(women_of_80(), wrapped)
+    wrapped.age_footing = "exact"
+    die(women_of_80(), wrapped)
+    with pytest.raises(di.DIDomainError):
+        die(
+            women_of_80(),
+            InventedModel("weight"),
+            rates=_footed(invented_rates(), "last_birthday"),
+        )
+    # Explicit death rates take no multiplier, so no base age is read.
+    die(
+        women_of_80(),
+        model,
+        rates=invented_rates(spec=DIEntitlementSpec(death_mode="explicit")),
+    )
+
+
+# --- the stock table ---------------------------------------------------------
+
+
+def leaver():
+    before = people(
+        [1, 2], 1985, year=2025, weight=100.0, di_entitled=[True, False]
+    )
+    after = before.iloc[1:].assign(year=2026, age=41)
+    return [before, after]
+
+
+def test_case_6_an_emigrant_is_no_death():
+    flows = di.di_stock_flow(
+        leaver(),
+        weight_column="weight",
+        death_log=None,
+        emigrants={2026: [1]},
+    ).iloc[0]
+    assert (flows["deaths"], flows["deaths_weighted"]) == (0, 0.0)
+    assert (flows["emigrations"], flows["emigrations_weighted"]) == (1, 100.0)
+    assert (flows["stock_start"], flows["stock_end"]) == (1, 0)
+    # An empty death log agrees: nobody died.
+    di.di_stock_flow(leaver(), death_log={}, emigrants={2026: {1}})
+
+
+def test_the_emigration_columns_exist_only_when_asked_for():
+    plain = di.di_stock_flow(leaver(), death_log=None)
+    assert plain["deaths"].tolist() == [1]
+    assert not [name for name in plain if name.startswith("emigrations")]
+    asked = di.di_stock_flow(leaver(), death_log=None, emigrants={})
+    assert asked["emigrations"].tolist() == [0]
+    assert asked["deaths"].tolist() == [1]
+
+
+def test_nobody_dies_and_emigrates_in_one_year_or_leaves_and_stays():
+    dead = pd.DataFrame({"person_id": [1], "di_entitled": [True]})
+    with pytest.raises(ValueError, match="death log and among the emigrants"):
+        di.di_stock_flow(
+            leaver(), death_log={2026: dead}, emigrants={2026: [1]}
+        )
+    with pytest.raises(ValueError, match="still in the frame"):
+        di.di_stock_flow(leaver(), death_log=None, emigrants={2026: [2]})
+
+
+def test_the_stock_table_asks_for_the_death_log_by_name():
+    with pytest.raises(TypeError, match="death_log"):
+        di.di_stock_flow(leaver())
