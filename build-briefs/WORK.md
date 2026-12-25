@@ -1,0 +1,48 @@
+# Work list
+
+You lead a small group of helper agents. Places in the cloud are few, so one session does what several did before. You don't build or check anything yourself.
+
+## How
+
+1. Read `README.md` beside this page. Then start one helper for each piece below, up to **five at a time**, in the order of the list. Each gets its own clone or Git worktree, its own folder for temporary files, and at most two processes for tests.
+2. Give a helper the text of its piece word for word, and these lines: "Read README.md, and the pages that your piece names, from the branch build-briefs-2026-12-24. You've built none of this, so trust neither the code nor its tests. Leave every branch alone that your piece doesn't name. Push after each step, because this account may stop at any time. Nobody can answer questions: if the law or a choice is open, name it under "Open" in the pull request and decide nothing. The whole test files that touch the change are green at the end, with Black and Ruff at 79 characters, and the description stays under 300 words."
+3. **When a helper ends, fetch this page again.** The owner adds pieces to it. Start the next one that nobody has taken yet. A piece is taken if a helper of yours has it, if somebody has claimed it, or if it says so here.
+   **Claim before you start a helper:** a second session with this page may run at the same time. For piece B, for example: `K=$(git commit-tree -m "claim B $(date -u +%s%N) $RANDOM" $(git rev-parse FETCH_HEAD^{tree})); git push origin "$K:refs/heads/claim/B"`. If the push goes through, the piece is yours. If git rejects it because the branch exists, the other session has it: take the next one. Never force it, and leave the claims standing at the end.
+4. Before you count a piece as done: its branch is pushed, its description says what's true now, and the helper named the tests it ran. If something's missing, send the helper back once.
+5. **Stop when no piece is left and no helper works.** Don't wait for GitHub's checks, and don't answer notices about them.
+
+Two helpers may work on branches that stand on each other. The one above merges the newest version of the one below at the very end, and runs its tests once more.
+
+## Pieces
+
+**F. Pull request 742** is taken by the owner. Leave its branch alone.
+
+**A. Pull request 756** is taken by the owner. Leave its branch alone.
+
+**B. Pull request 740,** branch `yearly-loop-made-up-families`: made-up families paid month by month under two laws. Check its repair, then carry out the answers. The session that repaired it has finished. Pages: `CHECK.md`, `REPAIR.md`, `answers/740.md`.
+
+**C. Pull requests 773, 774 and 778,** branches `build/run-calendar`, `build/yearly-table` and `build/opening-records`: pieces of the joined yearly run. Check all three. The answers of 773 and 774 are carried out already, so check that too. Those of 778 are yours after the check. Pages: `CHECK.md`, `joined-CHECK.md`, `joined-run-calendar.md`, `joined-yearly-table.md`, `joined-opening-records.md`, `answers/773.md`, `answers/774.md`, `answers/778.md`.
+
+**D. Pull requests 781 and 777,** branches `build/opening-places` and `build/invented-opening`: two more pieces of it. Check both, then carry out their answers. 777 holds pull requests 740 and 742: merge their newest versions at the very end, and those of 773 and 774 too. Pages: `CHECK.md`, `joined-CHECK.md`, `joined-opening-places.md`, `joined-invented-opening.md`, `answers/781.md`, `answers/777.md`.
+
+**E. Pull requests 779 and 780,** branches `build/repair-baselines-2` and `build/repair-births-2`. Merge the newest versions of the pull requests that they stand on first, and check both. Pages: `CHECK.md`, `repair-CHECK.md`, `repair-README.md`, `repair-baselines.md`, `repair-births.md`, `answers/756.md`, `answers/706.md`, `answers/767.md`.
+
+**G. Pull requests 704 and 758** are taken by the owner. Leave their branches alone.
+
+**H. Pull requests 728 and 726,** branches `build/claiming-months` and `build/monthly-claiming`: claiming by month. The outside review asked for changes. Pages: `REPAIR.md`, `answers/728-726-review.md`.
+
+**I. Pull request 694** is done. Leave its branch alone.
+
+**J. Pull requests 695, 696 and 706** are taken by the owner. Leave their branches alone.
+
+**K. Pull requests 705 and 764** are taken by the owner. Leave their branches alone.
+
+**L. Pull requests 708 and 759** are taken by the owner. Leave their branches alone.
+
+**M. Pull requests 745, 747, 748 and 749:** four measures and scores. The outside review asked for changes in all four. One helper, 749 first. Pages: `REPAIR.md`, `answers/745-747-748-749-review.md`.
+
+**N. Pull requests 757 and 760** are taken by the owner. Leave their branches alone.
+
+**O. Pull requests 727, 729 and 763:** starting facts about people. The outside review asked for changes in 727 and 763 and made three points on 729. One helper. Pages: `REPAIR.md`, `answers/727-729-763-review.md`.
+
+**P. Pull requests 699 and 750:** families of recent immigrants, and the gate on their first years. The outside review asked for changes in both. One helper. Pages: `REPAIR.md`, `answers/699-750-review.md`.
