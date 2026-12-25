@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import ast
+import copy
 import inspect
 import math
+import pickle
 from dataclasses import FrozenInstanceError, replace
 
 import numpy as np
@@ -22,6 +24,7 @@ from populace_dynamics.open_population import birth_gate_cells as module
 from populace_dynamics.open_population.birth_gate_cells import (
     AGE_GROUPS,
     AgeAtBirthRule,
+    BirthCells,
     BirthNotTraceable,
     InvalidBirthCall,
     InvalidBirthReference,
@@ -245,6 +248,34 @@ def test_two_years_by_hand(year_younger, expected):
             )
 
 
+def test_births_split_by_a_quarter():
+    """The woman of 20 gives 1 of her 4 births to 19, and 1 of 4 years."""
+    run = _run(
+        _start([20, 22, 18], [4, 6, 3]),
+        {YEAR: [(1, "male"), (3, "female")]},
+    )
+    cells = _cells(set_aside=[g for g in GROUPS if g not in GROUPS[:2]])
+    scored = _score(run, cells, _rule(0.25))
+    births = _detail(scored)["births"]
+    assert births[["15-19", "20-24"]].tolist() == [1 + 3, 3]
+    values = _values(scored)
+    assert values[_rate("15-19")] == 4 / 4
+    assert values[_rate("20-24")] == 3 / 9
+    assert values["share_of_boys|2031"] == 4 / 7
+
+
+def test_a_departure_changes_who_remains():
+    """She counts nowhere, and the rate of those who remain is higher."""
+    start = _start([22, 23], [1, 1])
+    births = {YEAR: [(1, "male")]}
+    cells = _cells(set_aside=[g for g in GROUPS if g != "20-24"])
+    stays = _score(_run(start, births), cells, _rule(0))
+    leaves = _score(_run(start, births, deaths={YEAR: [2]}), cells, _rule(0))
+    assert _values(stays)[_rate("20-24")] == 1 / 2
+    assert _values(leaves)[_rate("20-24")] == 1
+    assert _detail(leaves).loc["20-24", "woman_years"] == 1
+
+
 def test_share_of_boys_is_weighted():
     values = _values(_score(_two_years(), _cells((YEAR, YEAR + 1))))
     assert values["share_of_boys|2031"] == pytest.approx(1 / 3, rel=1e-12)
@@ -314,6 +345,21 @@ def test_only_births_move_at_the_ends(setting, youngest, oldest):
     assert detail.loc["50 and over", "woman_years"] == 1
 
 
+def test_each_end_moves_its_own_births():
+    # Half of the 2 births at 15 were at 14, and half of the 6 at 50 at 50.
+    run = _run(
+        _start([15, 16, 47, 50], [2, 4, 3, 6]),
+        {YEAR: [(1, "male"), (4, "female")]},
+    )
+    cells = _cells(set_aside=BETWEEN)
+    aside = _values(_score(run, cells))
+    moved = _values(
+        _score(run, cells, _rule(0.5, NEAREST_GROUP, NEAREST_GROUP))
+    )
+    assert (aside[_rate("15-19")], aside[_rate("45-49")]) == (1 / 5, 3 / 6)
+    assert (moved[_rate("15-19")], moved[_rate("45-49")]) == (2 / 5, 6 / 6)
+
+
 def test_each_end_follows_its_own_setting():
     run = _run(
         _start([15, 16, 47, 50], [2, 4, 3, 2]),
@@ -361,6 +407,33 @@ def test_chances_by_age_on_the_day_come_back():
         assert reached[_rate(group)] == pytest.approx(
             chance - 0.005, rel=1e-12
         )
+
+
+def test_one_half_is_not_exact_for_moved_births():
+    """200 women of each age from 45 to 50 on 31 December, chances as above.
+
+    By age at the birth, 380 births are at 45 to 49 and 200 / 2 * 0.41 = 41
+    at 50, so 0.421 per woman of 45 to 49 with those moved. One half puts
+    81 / 2 = 40.5 at 50. The births at 49 make up for that, unless the ones
+    at 50 count too.
+    """
+    ages = np.repeat(np.arange(45, 51), 200)
+    start = _start(ages, np.ones(len(ages)))
+    births = [
+        (int(person), "male")
+        for age in range(45, 51)
+        for person in start.loc[start["age"] == age - 1, "person_id"][
+            : 2 * age - 19
+        ]
+    ]
+    run = _run(start, {YEAR: births})
+    cells = _cells(set_aside=GROUPS[:-1])
+    aside, moved = (
+        _values(_score(run, cells, _rule(from_50=setting)))[_rate("45-49")]
+        for setting in (SET_ASIDE, NEAREST_GROUP)
+    )
+    assert aside == pytest.approx(0.380, rel=1e-12)
+    assert moved == pytest.approx(0.4205, rel=1e-12)
 
 
 def test_zero_rate_stays():
@@ -533,6 +606,53 @@ def test_cells_have_names_units_and_reasons():
         cells.units = {}
 
 
+def test_the_units_can_only_be_read():
+    cells = _cells(set_aside=[g for g in GROUPS if g != "20-24"])
+    before = _values(_score(_two_years(), cells, _rule(0)))[_rate("20-24")]
+    with pytest.raises(TypeError):
+        cells.units[_rate("20-24")] = "per_1000_women"
+    after = _values(_score(_two_years(), cells, _rule(0)))[_rate("20-24")]
+    assert before == after == 1 / 5
+
+
+def test_the_cells_keep_their_own_copies():
+    table, units = _cells().cells, dict(_cells().units)
+    cells = BirthCells(cells=table, units=units)
+    table["reference"] = 0.0
+    units[_rate("20-24")] = "per_1000_women"
+    assert_frame_equal(cells.cells, _cells().cells)
+    assert cells.units == _cells().units
+
+
+def test_an_edited_table_does_not_reach_the_cells():
+    run = _run(_start([22], [1]), {})
+    cells = _cells(set_aside=GROUPS)
+    kept = cells.cells
+    table = cells.cells
+    table["eligible"] = False
+    table.loc[:, "cell"] = _rate("20-24")
+    table.loc[:, "reference"] = 0.0
+    assert_frame_equal(cells.cells, kept)
+    with pytest.raises(RateUndefined, match=r"share_of_boys\|2031"):
+        _score(run, cells)
+
+
+@pytest.mark.parametrize(
+    "again", [copy.deepcopy, lambda cells: pickle.loads(pickle.dumps(cells))]
+)
+def test_the_cells_can_go_to_another_process(again):
+    cells = _cells(unit="per_1000_women", set_aside=("45-49",))
+    there = again(cells)
+    assert type(there) is type(cells)
+    assert_frame_equal(there.cells, cells.cells)
+    assert there.units == cells.units
+    with pytest.raises(TypeError):
+        there.units[_rate("20-24")] = "per_woman"
+    assert_frame_equal(
+        _score(_two_years(), there).values, _score(_two_years(), cells).values
+    )
+
+
 @pytest.mark.parametrize(("ratio", "share"), [(1050, 21 / 41), (800, 4 / 9)])
 def test_sex_ratio_becomes_a_share(ratio, share):
     cells = _cells(boys=ratio, boys_unit="boys_per_1000_girls")
@@ -578,10 +698,14 @@ def _edit(row, **changes):
         lambda p: p.iloc[:0],
         lambda p: pd.concat([p, p.iloc[[0]]]),
         lambda p: p.drop(columns="unit"),
+        lambda p: None,
         _edit("15-19", group="10-14"),
         _edit("15-19", year=2031.5),
         _edit("15-19", unit="per_100_women"),
         _edit("15-19", unit=None),
+        _edit("15-19", unit=pd.NA),
+        _edit("15-19", group=pd.NA),
+        _edit("15-19", year=pd.NA),
         _edit("15-19", unit="share_of_births"),
         _edit("15-19", unit="per_1000_women"),
         _edit("15-19", unit="per_1000_women", set_aside="invented reason"),
@@ -604,6 +728,21 @@ def _edit(row, **changes):
 def test_bad_references_are_refused(edit):
     with pytest.raises(InvalidBirthReference, match="REFERENCE"):
         birth_cells(edit(_published()), sex_ratio_years=())
+
+
+def _twice(frame, column):
+    """Return the frame with one column repeated at its end."""
+    return pd.concat([frame, frame[[column]]], axis=1)
+
+
+@pytest.mark.parametrize(
+    "column", ["year", "group", "value", "unit", "set_aside"]
+)
+def test_a_published_column_there_twice_is_refused(column):
+    with pytest.raises(InvalidBirthReference, match=f"twice.*{column}"):
+        birth_cells(_twice(_published(), column), sex_ratio_years=())
+    noted = _twice(_published().assign(note="-"), "note")
+    assert len(birth_cells(noted, sex_ratio_years=()).cells) == 8
 
 
 @pytest.mark.parametrize(
@@ -650,6 +789,18 @@ def test_boys_need_setting_aside_in_a_year_behind_the_pin():
     ]
 
 
+def test_each_year_behind_the_pin_is_checked():
+    """Boys are aside in the second of two years, but not in the first."""
+    published = pd.concat(
+        [_published((YEAR,)), _published((YEAR + 1,), set_aside=("boys",))]
+    )
+    for years in ((YEAR, YEAR + 1), (YEAR + 1, YEAR), (YEAR,)):
+        with pytest.raises(SexRatioAlreadyUsed, match="2031"):
+            birth_cells(published, sex_ratio_years=years)
+    cells = birth_cells(published, sex_ratio_years=(YEAR + 1,)).cells
+    assert cells.loc[7, "eligible"] and not cells.loc[15, "eligible"]
+
+
 def test_only_a_gate_run_is_read():
     production = replace(_two_years(), kind="production")
     with pytest.raises(NotAGateRun, match="production"):
@@ -688,6 +839,7 @@ ONE_BIRTH_CELLS = {"set_aside": [g for g in GROUPS if g != "20-24"]}
         lambda f: f.drop(columns="parent_person_id"),
         _set(1, "sex", "male"),
         _set(1, "weight", 2.5),
+        _set(1, "weight", 2.00001),
         _set(4, "parent_person_id", None),
         _set(4, "parent_person_id", pd.NA),
         _set(4, "parent_person_id", math.nan),
@@ -705,6 +857,95 @@ def test_a_birth_without_an_exact_mother_is_refused(edit):
     ] == pytest.approx(2 / 5)
     with pytest.raises(BirthNotTraceable, match="BIRTH_NOT_TRACEABLE"):
         _score(_with_slice(run, edit(_slice(run))), _cells(**ONE_BIRTH_CELLS))
+
+
+@pytest.mark.parametrize("age", [0, 22])
+@pytest.mark.parametrize("parent", [3, 4])
+def test_a_child_of_the_year_is_nobodys_mother(parent, age):
+    """Girls 3 and 4 are born this year, and each weighs what 1 and 2 do.
+
+    A wrong age in the slice doesn't make a mother of girl 3 or 4 either.
+    """
+    run = _run(
+        _start([22, 23], [1, 1]), {YEAR: [(1, "female"), (2, "female")]}
+    )
+    cells = _cells(set_aside=(*GROUPS, "boys"))
+    assert _values(_score(run, cells, _rule(0)))[_rate("20-24")] == 1
+    frame = _set(3, "parent_person_id", parent)(_slice(run))
+    frame = _set(parent, "age", age)(frame)
+    with pytest.raises(BirthNotTraceable, match="same year"):
+        _score(_with_slice(run, frame), cells, _rule(0))
+
+
+@pytest.mark.parametrize(("age", "refused"), [(0, True), (1, False)])
+def test_a_girl_who_arrives_as_a_baby_is_nobodys_mother(age, refused):
+    """At 0 on 31 December she was born this year too, though not here."""
+    run = _run(
+        _start([22], [1]),
+        {YEAR: [(1, "male")]},
+        arrivals={YEAR: _start([age], [1], first_id=50)},
+    )
+    frame = _slice(run)
+    (child,) = frame.loc[frame["parent_person_id"].notna(), "person_id"]
+    changed = _with_slice(run, _set(child, "parent_person_id", 50)(frame))
+    cells = _cells(set_aside=GROUPS)
+    if refused:
+        with pytest.raises(BirthNotTraceable, match="same year"):
+            _score(changed, cells, _rule(0))
+    else:
+        scored = _score(changed, cells, _rule(0))
+        assert _detail(scored).loc["under 15", "births"] == 1
+
+
+def test_a_child_of_an_earlier_year_is_no_newborn():
+    """Only this year's births count: the girl of 2031 is one in 2032."""
+    run = _run(
+        _start([22], [1]),
+        {YEAR: [(1, "female")], YEAR + 1: [(1, "male")]},
+        horizon=YEAR + 1,
+    )
+    cells = _cells((YEAR + 1,), set_aside=GROUPS)
+    frame = _set(3, "parent_person_id", 2)(_slice(run, YEAR + 1))
+    scored = _score(_with_slice(run, frame, YEAR + 1), cells, _rule(0))
+    assert _detail(scored, YEAR + 1).loc["under 15", "births"] == 1
+
+
+@pytest.mark.parametrize(
+    "storage",
+    ["float16", "float32", "Float32", "float64", "Float64", "Int64", "object"],
+)
+def test_small_links_pass_in_any_storage(storage):
+    run = _one_birth()
+    frame = _slice(run)
+    frame["parent_person_id"] = frame["parent_person_id"].astype(storage)
+    values = _values(
+        _score(_with_slice(run, frame), _cells(**ONE_BIRTH_CELLS), _rule(0))
+    )
+    assert values[_rate("20-24")] == 2 / 5
+
+
+@pytest.mark.parametrize(
+    ("storage", "limit"),
+    [("float16", 2**11), ("float32", 2**24), ("Float32", 2**24)],
+)
+def test_a_link_stops_where_its_storage_rounds(storage, limit):
+    """At the limit itself, the number after it may have been rounded."""
+    run = _one_birth()
+    for mother, exact in ((limit - 1, True), (limit, False)):
+        frame = _slice(run)
+        frame["person_id"] = frame["person_id"].replace({1: mother})
+        links = frame["parent_person_id"].replace(1, mother).astype(storage)
+        assert links.iat[-1] == mother
+        frame["parent_person_id"] = links
+        changed = _with_slice(run, frame)
+        if exact:
+            values = _values(
+                _score(changed, _cells(**ONE_BIRTH_CELLS), _rule(0))
+            )
+            assert values[_rate("20-24")] == 2 / 5
+        else:
+            with pytest.raises(BirthNotTraceable, match="exact"):
+                _score(changed, _cells(**ONE_BIRTH_CELLS))
 
 
 @pytest.mark.parametrize("large", [2**53, 2**53 + 1, 2**62 + 1])
@@ -746,12 +987,50 @@ def test_a_large_float_link_below_the_limit_passes():
         _set(2, "age", "40"),
         lambda f: f.drop(columns="age"),
         lambda f: f.assign(**{FLAG: "no"}),
+        lambda f: f.assign(**{FLAG: 0}),
+        lambda f: f.assign(**{FLAG: 1}),
+        lambda f: f.assign(**{FLAG: 1.0}),
+        lambda f: _set(1, FLAG, 1)(f.assign(**{FLAG: False})),
+        _set(1, "person_id", True),
+        _set(3, "person_id", 3.0),
+        _set(3, "person_id", None),
+        _set(3, "person_id", 2),
+        _set(2, "weight", None),
+        _set(2, "weight", pd.NA),
+        _set(2, "weight", math.nan),
+        _set(2, "weight", -1.0),
+        _set(2, "weight", "2"),
+        _set(2, "weight", True),
     ],
 )
 def test_unreadable_rows_are_refused(edit):
     run = _one_birth()
     with pytest.raises(InvalidRunRows, match="2031"):
         _score(_with_slice(run, edit(_slice(run))), _cells(**ONE_BIRTH_CELLS))
+
+
+@pytest.mark.parametrize(
+    "column",
+    ["person_id", "sex", "age", "weight", "parent_person_id", FLAG],
+)
+def test_a_column_there_twice_in_a_slice_is_refused(column):
+    run = _one_birth()
+    frame = _twice(_slice(run).assign(**{FLAG: False}), column)
+    with pytest.raises(InvalidRunRows, match=f"2031.*twice.*{column}"):
+        _score(_with_slice(run, frame), _cells(**ONE_BIRTH_CELLS))
+
+
+def test_settings_may_be_numpy_numbers():
+    published = _published()
+    published["year"] = published["year"].astype("uint64")
+    cells = birth_cells(published, sex_ratio_years=np.array([2019], "uint16"))
+    scored = _score(
+        _two_years(), cells, _rule(np.float32(0.25)), repeat=np.uint64(3)
+    )
+    plain = _score(_two_years(), _cells(), _rule(0.25), repeat=3)
+    assert_frame_equal(scored.values, plain.values)
+    with pytest.raises(SexRatioAlreadyUsed):
+        _cells(sex_ratio_years=[np.uint64(YEAR)])
 
 
 def test_whole_ages_pass_in_any_storage():
@@ -780,7 +1059,9 @@ def test_an_eligible_cell_without_a_base_is_refused():
         {"year_younger": math.nan},
         {"year_younger": True},
         {"year_younger": "0.5"},
+        {"year_younger": pd.NA},
         {"under_15": "set_aside"},
+        {"under_15": pd.NA},
         {"from_50": None},
         {"source": "invented birth convention"},
     ],
@@ -811,8 +1092,10 @@ def test_the_rule_has_no_defaults_and_is_frozen():
         {"repeat": 0.5},
         {"repeat": True},
         {"repeat": None},
+        {"repeat": pd.NA},
         {"source": "bootstrap"},
         {"source": None},
+        {"source": pd.NA},
         {"rule": None},
         {"cells": pd.DataFrame()},
     ],
@@ -824,7 +1107,9 @@ def test_a_bad_call_is_refused(change):
         births_in_run(_two_years(), call.pop("cells"), **call)
 
 
-@pytest.mark.parametrize("years", [2019, "2019", [2019.5], [None]])
+@pytest.mark.parametrize(
+    "years", [2019, "2019", [2019.5], [None], [pd.NA], pd.NA, [True]]
+)
 def test_unreadable_sex_ratio_years_are_refused(years):
     with pytest.raises(InvalidBirthCall):
         _cells(sex_ratio_years=years)

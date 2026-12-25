@@ -16,7 +16,8 @@ died or left are none.
 
 Official rates count births from age 45 on at 45 to 49 and those under 15
 apart (``scripts/fetch_nchs_asfr.py``). The rule says where births at the two
-ends go. Women of those ages never enter a group.
+ends go. Women of those ages never enter a group. One half is close but not
+exact for a group that takes in births from outside.
 
 ``birth_cells`` can be frozen before any run. ``births_in_run`` reads one
 run against it. Nothing here scores a result, and no published value is
@@ -27,8 +28,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -62,6 +64,7 @@ RUN_SOURCES = ("run", "design", "seed")
 _AGE_ROWS = (UNDER_15, *AGE_GROUPS, FROM_50)
 #: The first age of every row after ``UNDER_15``.
 _FIRST_AGES = (15, 20, 25, 30, 35, 40, 45, 50)
+_LINK = "parent_person_id"
 _OUT_OF_DOMAIN = OUT_OF_DOMAIN_COLUMNS["fertility"]
 _RATE = "birth_rate"
 _SHARE = "share_of_boys"
@@ -86,7 +89,7 @@ class BirthNotTraceable(OpenPopulationError):
 
 
 class InvalidRunRows(OpenPopulationError):
-    """Refuse a slice whose sexes, ages or flags can't be read."""
+    """Refuse a slice whose rows or columns can't be read."""
 
     code = "BIRTH_GATE_INVALID_RUN_ROWS"
 
@@ -153,12 +156,29 @@ class AgeAtBirthRule:
         object.__setattr__(self, "year_younger", share)
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, init=False)
 class BirthCells:
-    """Hold the cells to score and the unit of each cell's reference."""
+    """Hold the cells to score and the unit of each cell's reference.
 
-    cells: pd.DataFrame
+    Both stay as they were checked. ``cells`` is a new copy each time, and
+    ``units`` can only be read.
+    """
+
     units: Mapping[str, str]
+    _cells: pd.DataFrame = field(repr=False)
+
+    def __init__(self, cells: pd.DataFrame, units: Mapping[str, str]) -> None:
+        object.__setattr__(self, "units", MappingProxyType(dict(units)))
+        object.__setattr__(self, "_cells", cells.copy())
+
+    @property
+    def cells(self) -> pd.DataFrame:
+        """Return a copy of the table of cells."""
+        return self._cells.copy()
+
+    def __reduce__(self) -> tuple[object, ...]:
+        """Let another process have the cells: a read-only view can't go."""
+        return type(self), (self._cells, dict(self.units))
 
 
 @dataclass(frozen=True, eq=False)
@@ -175,12 +195,24 @@ class RunCells:
 
 
 def _whole(value: object) -> int | None:
-    """Return a whole number exactly, or None for anything else."""
+    """Return a whole number exactly, or None for anything else.
+
+    A floating type holds every whole number only below a limit, 2**24 in
+    float32 and 2**53 in float64. From there on it may have been rounded.
+    """
     if isinstance(value, np.generic) and value.dtype.kind in "iu":
         return int(value)
-    if isinstance(value, float):
-        return int(value) if value.is_integer() else None
+    if isinstance(value, (float, np.floating)):
+        limit = 2 ** (np.finfo(type(value)).nmant + 1)
+        exact = value.is_integer() and abs(value) < limit
+        return int(value) if exact else None
     return value if type(value) is int else None
+
+
+def _twice(frame: pd.DataFrame, columns: Iterable[str]) -> list[str]:
+    """List those of ``columns`` that the frame has more than once."""
+    repeated = set(frame.columns[frame.columns.duplicated()])
+    return [name for name in columns if name in repeated]
 
 
 def _missing(value: object) -> bool:
@@ -257,6 +289,8 @@ def _published_rows(
         published.columns
     ):
         raise InvalidBirthReference(f"published values need {columns}")
+    if twice := _twice(published, columns):
+        raise InvalidBirthReference(f"published values have twice {twice}")
     expected = {*AGE_GROUPS, BOYS}
     rows, count = {}, 0
     for raw_year, group, value, unit, reason in zip(
@@ -331,7 +365,8 @@ def births_in_run(
     if kind != "gate":
         raise NotAGateRun(f"births need an unaligned gate run, not {kind!r}")
 
-    names = cells.cells["cell"].tolist()
+    table = cells.cells
+    names = table["cell"].tolist()
     years = sorted({int(name.split("|")[1]) for name in names})
     for year in years:
         if not result.start_year < year <= result.horizon:
@@ -353,7 +388,7 @@ def births_in_run(
     }
 
     values = []
-    for name, eligible in zip(names, cells.cells["eligible"], strict=True):
+    for name, eligible in zip(names, table["eligible"], strict=True):
         _, year, *group = name.split("|")
         births, base = _parts(tallies[int(year)], group, rule)
         if base > 0:
@@ -411,7 +446,7 @@ def _tally(
 ) -> pd.DataFrame:
     """Sum one year's births and woman-years by age at the birth."""
     female, ages, weights, flagged = _people(frame, year)
-    mothers, boys = _trace(frame, events, female, weights, year)
+    mothers, boys = _trace(frame, events, female, ages, weights, year)
     born = weights[mothers]
     births = _by_age(ages[mothers], born, younger)
     women = _by_age(ages[female], weights[female], younger)
@@ -448,9 +483,23 @@ def _people(
     frame: pd.DataFrame, year: int
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
     """Read each row's sex, age, weight and flag, or refuse the slice."""
-    lost = {"person_id", "sex", "age", "weight"} - set(frame.columns)
+    needed = ("person_id", "sex", "age", "weight")
+    lost = set(needed) - set(frame.columns)
     if lost:
         raise InvalidRunRows(f"the slice of {year} has no {sorted(lost)}")
+    if twice := _twice(frame, (*needed, _LINK, _OUT_OF_DOMAIN)):
+        raise InvalidRunRows(f"the slice of {year} has twice {twice}")
+    people = frame["person_id"].tolist()
+    # ``True`` equals 1, so it could otherwise stand for person 1.
+    if not all(
+        isinstance(person, (int, np.integer)) and type(person) is not bool
+        for person in people
+    ):
+        raise InvalidRunRows(
+            f"{year} has a person_id that isn't a whole number"
+        )
+    if len(set(people)) < len(people):
+        raise InvalidRunRows(f"{year} has somebody twice")
     female = frame["sex"].isin(["female"]).to_numpy(dtype=bool)
     male = frame["sex"].isin(["male"]).to_numpy(dtype=bool)
     if not (female | male).all():
@@ -458,6 +507,12 @@ def _people(
     ages = [_whole(age) for age in frame["age"].tolist()]
     if None in ages:
         raise InvalidRunRows(f"{year} has an age that's missing or not whole")
+    try:
+        weights = [_amount(w, "a weight") for w in frame["weight"].tolist()]
+    except (ValueError, OverflowError) as error:
+        raise InvalidRunRows(f"{year}: {error}") from error
+    if min(weights, default=0) < 0:
+        raise InvalidRunRows(f"{year} has a negative weight")
     flagged = None
     if _OUT_OF_DOMAIN in frame:
         flags = frame[_OUT_OF_DOMAIN]
@@ -471,7 +526,7 @@ def _people(
     return (
         female,
         np.asarray(ages, dtype=np.int64),
-        frame["weight"].to_numpy(dtype=np.float64),
+        np.asarray(weights, dtype=np.float64),
         flagged,
     )
 
@@ -480,12 +535,18 @@ def _trace(
     frame: pd.DataFrame,
     events: Sequence[FlowEvent],
     female: np.ndarray,
+    ages: np.ndarray,
     weights: np.ndarray,
     year: int,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Find each birth's mother by position, and whether it's a boy."""
+    """Find each birth's mother by position, and whether it's a boy.
+
+    Those born this year are in the slice too, and none of them is a mother:
+    the year's newborns, and whoever arrived and is 0 on 31 December.
+    """
     rows = {person: i for i, person in enumerate(frame["person_id"].tolist())}
-    links = frame.get("parent_person_id")
+    newborns = {event.person_id for event in events}
+    links = frame.get(_LINK)
     mothers, boys = [], []
     for event in events:
         child = rows.get(event.person_id)
@@ -493,17 +554,21 @@ def _trace(
             raise BirthNotTraceable(
                 f"child {event.person_id} isn't in the slice of {year}"
             )
-        link = None if links is None else links.iat[child]
-        parent = _whole(link)
-        # A join can store links as floats, which round from 2**53 on.
-        if parent is None or (isinstance(link, float) and abs(link) >= 2**53):
+        # A join can store links as floats.
+        parent = None if links is None else _whole(links.iat[child])
+        if parent is None:
             raise BirthNotTraceable(
-                f"child {event.person_id} has no exact parent_person_id"
+                f"child {event.person_id} has no exact {_LINK}"
             )
         mother = rows.get(parent)
         if mother is None or not female[mother]:
             raise BirthNotTraceable(
                 f"{year} has no woman {parent}, mother of {event.person_id}"
+            )
+        if parent in newborns or ages[mother] < 1:
+            raise BirthNotTraceable(
+                f"{parent}, mother of {event.person_id}, was born in the "
+                "same year"
             )
         if weights[mother] != event.weight:
             raise BirthNotTraceable(
