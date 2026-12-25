@@ -481,6 +481,191 @@ def test_a_second_record_is_paid_once():
     assert _by_fund(row) == {"OASI": 600, "DI": 2399}
 
 
+def _late_parents_child(parent):
+    """What the payment rules give a child on one late parent's record."""
+    state = g.RecordState(
+        g.FamilyKind.SURVIVOR,
+        F(1000),
+        F(1500),
+        widow_drc_savings_clause=False,
+    )
+    kit = g.Beneficiary("Kit", g.Role.CHILD)
+    return {f"{parent}'s": g.HouseholdRecord(parent, state, (kit,))}
+
+
+def _spread(payments, families):
+    """Twelve months, of which the first one holds the payments: all of them
+    in one family, or each in a family of its own."""
+    held = {f"F{i}": [] for i in range(families)}
+    for i, payment in enumerate(payments):
+        held[f"F{i % families}"].append(payment)
+    return [
+        FamilyMonth(
+            name, month, F(9), tuple(paid) if month == NOW else (), None
+        )
+        for name, paid in held.items()
+        for month in MONTHS
+    ]
+
+
+@pytest.mark.parametrize("families", (1, 2))
+def test_a_child_isnt_paid_on_the_records_of_two_late_parents(families):
+    both = {**_late_parents_child("Ann"), **_late_parents_child("Bob")}
+    assert _outcome(both).unsupported.reason.value == "combined_family_maximum"
+    # Asked about one record at a time, the payment rules give $750 twice.
+    paid = [
+        payment
+        for parent in ("Ann", "Bob")
+        for payment in _month(
+            _late_parents_child(parent), person_weights={"Kit": F(1)}
+        ).payments
+    ]
+    assert [p.cents for p in paid] == [750_00, 750_00]
+    with pytest.raises(InvalidRowError, match="Ann and Bob"):
+        _build(family_months=_spread(paid, families))
+    (row,) = _build(family_months=_spread(paid[:1], families))
+    assert row.paid_survivor == 750_00
+
+
+TWO_RECORDS = {
+    "two survivor records": [
+        _pay("K", "A", "survivor", 750),
+        _pay("K", "B", "survivor", 750),
+    ],
+    "a spouse and a widow": [
+        _pay("K", "A", "retirement", 600),
+        _pay("K", "B", "survivor", 900),
+    ],
+    "both funds": [
+        _pay("K", "A", "disability", 300),
+        _pay("K", "B", "retirement", 400),
+    ],
+    "one payment of nothing": [
+        _pay("K", "A", "survivor", 0),
+        _pay("K", "B", "survivor", 750),
+    ],
+    "two payments of nothing": [
+        _pay("K", "A", "disability", 0),
+        _pay("K", "B", "retirement", 0),
+    ],
+    "nobody of weight": [
+        _pay("K", "A", "survivor", 750, 0),
+        _pay("K", "B", "survivor", 750, 0),
+    ],
+    # The worker of a survivor record is dead, whatever name it was given.
+    "a survivor under the worker's name": [
+        _pay("B", "A", "survivor", 750),
+        _pay("B", "B", "survivor", 750),
+    ],
+}
+
+
+@pytest.mark.parametrize("families", (1, 2))
+@pytest.mark.parametrize("payments", TWO_RECORDS.values(), ids=TWO_RECORDS)
+def test_nobody_is_family_on_two_records_in_one_month(payments, families):
+    other = [
+        replace(row, family_id="other")
+        for row in _spread([_pay("C", "C", "retirement", 1000)], 1)
+    ]
+    for pair in (payments, payments[::-1]):
+        rows = _spread(pair, families)
+        for ordered in (rows, rows[::-1]):
+            with pytest.raises(InvalidRowError) as caught:
+                _build(family_months=[*ordered, *other])
+            # It names the month and both records, and no amount.
+            assert str(caught.value) == (
+                "a person is paid as a family member or survivor on two "
+                "records in 2029-12: A and B"
+            )
+
+
+@pytest.mark.parametrize("families", (1, 2))
+@pytest.mark.parametrize("kind", ("retirement", "disability", "survivor"))
+def test_an_own_benefit_stays_valid_beside_one_as_family(kind, families):
+    own, family = _pay("K", "K", "disability", 400), _pay("K", "A", kind, 300)
+    for pair in ((own, family), (family, own)):
+        (row,) = _build(family_months=_spread(pair, families))
+        assert row.paid_oasi + row.paid_di == 700_00
+
+
+def test_a_person_can_change_records_from_month_to_month():
+    """A wife until March is a widow on another record from April."""
+    wife = MONTHS[: MONTHS.index(g.YearMonth(2030, 4))]
+    rows = [
+        replace(
+            row,
+            payments=(
+                (_pay("K", "A", "retirement", 600),)
+                if row.benefit_month in wife
+                else (_pay("K", "B", "survivor", 900),)
+            ),
+        )
+        for row in _spread((), 1)
+    ]
+    (row,) = _build(family_months=rows)
+    assert _dollars(row.paid_oasi) == 4 * 600 + 8 * 900
+
+
+def test_withholding_reaches_a_worker_without_family():
+    """600.50 less 100 leaves 500.50, and 500 is paid."""
+    alone = {"wen": _hal_and_wen()["wen"]}
+    row = _month(
+        alone, own_withheld={"wen": F(100)}, person_weights={"Wen": F(2)}
+    )
+    assert [(p.person_id, p.cents) for p in row.payments] == [("Wen", 500_00)]
+
+
+def test_nothing_is_withheld_from_a_worker_without_a_benefit():
+    records = _late_parents_child("Ann")
+    weights = {"Kit": F(1)}
+    (kit,) = _month(records, person_weights=weights).payments
+    assert (kit.person_id, kit.worker_id, kit.cents) == ("Kit", "Ann", 750_00)
+    with pytest.raises(InvalidRowError, match="more is withheld"):
+        _month(records, own_withheld={"Ann's": F(1)}, person_weights=weights)
+
+
+@pytest.mark.parametrize("blank", (" ", "\t", "\u2003"))
+def test_a_record_with_a_blank_name_is_refused(blank):
+    records = {blank: _hal_and_wen()["wen"]}
+    outcome = _outcome(records)
+    # The payment rules answer, so only this module can refuse the name.
+    assert outcome.unsupported is None
+    with pytest.raises(InvalidRowError, match="a key of worker_ids"):
+        _month(
+            records,
+            outcome=outcome,
+            own_withheld={blank: F(100)},
+            person_weights={"Wen": F(2)},
+        )
+
+
+@pytest.mark.parametrize("answer", ("paid", "refused", "not an outcome"))
+@pytest.mark.parametrize("key", ("", " ", "\t", "\u2003", None, 7))
+@pytest.mark.parametrize(
+    "name", ("worker_ids", "own_withheld", "person_weights")
+)
+def test_every_key_of_every_mapping_is_a_name(name, key, answer):
+    records = _hal_and_wen()
+    outcome = _outcome(records)
+    if answer == "refused":
+        kit = (g.Beneficiary("Kit", g.Role.CHILD),)
+        outcome = _outcome(
+            {k: replace_members(r, kit) for k, r in records.items()}
+        )
+        assert outcome.unsupported is not None
+    held = {
+        "worker_ids": {"hal": "Hal", "wen": "Wen"},
+        "own_withheld": {"hal": F(0), "wen": F(0)},
+        "person_weights": {"Hal": F(2), "Wen": F(2)},
+    }
+    # The value is wrong too, so the message shows that keys come first.
+    held[name][key] = None
+    if answer == "not an outcome":
+        outcome = answer
+    with pytest.raises(InvalidRowError, match=f"a key of {name} must be text"):
+        _month(records, outcome=outcome, **held)
+
+
 def test_an_own_benefit_needs_its_record():
     with pytest.raises(OwnRecordMissingError):
         _month(_hal_and_wen(order=("hal",)))
@@ -647,6 +832,27 @@ def test_answers_without_weight_beside_refusals_give_no_amount():
     assert row.payment_coverage.rows == 24
     assert row.payment_coverage.refused_rows == 12
     assert row.payment_coverage.refused_share == 1
+
+
+def test_a_refusal_of_weight_0_is_counted_with_its_reason():
+    """It takes no share, and it stays in the rows and the reasons."""
+    month = FamilyMonth("none", NOW, F(0), (), "no_record")
+    unit = UnitTax("U0", 2030, F(0), None, None, None, "no_record")
+    (row,) = _build(
+        family_months=[*_spread((), 1), month],
+        people=_people()[:1],
+        refused_people=[RefusedPersonYear("P0", 2030, F(0), "no_record")],
+        unit_taxes=[_units()[0], unit],
+    )
+    for covered, rows in (
+        (row.payment_coverage, 13),
+        (row.payroll_coverage, 2),
+        (row.tax_coverage, 2),
+    ):
+        assert (covered.rows, covered.refused_rows) == (rows, 1)
+        assert covered.reasons == (("no_record", 1, F(0)),)
+        assert covered.refused_weight == covered.refused_share == 0
+    assert None not in _amounts(row).values()
 
 
 def test_fractions_of_weights_and_cents_stay_exact():

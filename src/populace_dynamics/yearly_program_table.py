@@ -19,6 +19,10 @@ Funds and rates follow the law:
   on "payments from such payor fund". It doesn't divide the tax of one unit
   that both funds paid, so that tax has a column of its own.
 
+As a rule, 42 U.S.C. 402(k)(2) pays a person one benefit a month at most on
+other people's records. The payment rules answer nobody who has two, but they
+see one household at a time. So the table refuses such a person too.
+
 A month's benefit is paid in the next month, so year Y holds December Y-1 to
 November Y. 42 U.S.C. 909(a) can bring December's payment forward into
 December. For the trust fund ratio 909(c) counts it on its regular day, and so
@@ -109,6 +113,14 @@ def _text(value: object, name: str) -> None:
 def _whole(value: object, name: str) -> None:
     if type(value) is not int or value < 0:
         raise InvalidRowError(f"{name} must be an integer of at least 0")
+
+
+def _named_keys(**mappings: object) -> None:
+    """Require every key to be a name. Anything but a mapping passes."""
+    for name, mapping in mappings.items():
+        if isinstance(mapping, Mapping):
+            for key in mapping:
+                _text(key, f"a key of {name}")
 
 
 def _fraction(value: object, name: str) -> Fraction:
@@ -335,8 +347,10 @@ def family_month(
     whole dollar (42 U.S.C. 415(g)), before the Medicare premium.
 
     ``person_weights`` maps exactly the people whom the outcome pays to their
-    weights, also somebody whose payment comes to $0. It isn't read for a
-    refused outcome.
+    weights, also somebody whose payment comes to $0.
+
+    Every key of the three mappings has to be a name, also for a refused
+    outcome. Nothing else of ``person_weights`` is read then.
 
     The outcome's own weight goes to the month, never to a payment. It's the
     weight by which a month counts as answered or refused: the sum of the
@@ -350,6 +364,11 @@ def family_month(
     pays it. So that record must be among the household's, also for an own
     benefit of $0.
     """
+    _named_keys(
+        worker_ids=worker_ids,
+        own_withheld=own_withheld,
+        person_weights=person_weights,
+    )
     if type(outcome) is not g.FamilyOutcome:
         raise InvalidRowError("outcome must be a FamilyOutcome")
     try:
@@ -449,8 +468,8 @@ def _ordinal(month: g.YearMonth) -> int:
 def _check_families(
     rows: tuple[FamilyMonth, ...], years: tuple[int, ...]
 ) -> None:
-    """Require one record a worker, one weight a person, no skipped month
-    and whole years."""
+    """Require one record a worker, one weight a person, one payment a month
+    as a family member or survivor, no skipped month and whole years."""
     _unique(
         ((row.family_id, _ordinal(row.benefit_month)) for row in rows),
         "a family's month",
@@ -458,6 +477,7 @@ def _check_families(
     family_of: dict[tuple[int, str], tuple[str, str]] = {}
     months: dict[str, list[int]] = defaultdict(list)
     weights: dict[str, Fraction] = {}
+    paid_as_family: dict[tuple[int, str], str] = {}
     for row in rows:
         month = _ordinal(row.benefit_month)
         months[row.family_id].append(month)
@@ -479,6 +499,22 @@ def _check_families(
             held = weights.setdefault(payment.person_id, payment.weight)
             if held != payment.weight:
                 raise InvalidRowError("a person has two weights")
+            # The worker of a survivor record is dead, so nobody has an own
+            # benefit there.
+            if (
+                payment.person_id == payment.worker_id
+                and payment.record_kind != "survivor"
+            ):
+                continue
+            worker = paid_as_family.setdefault(
+                (month, payment.person_id), payment.worker_id
+            )
+            if worker != payment.worker_id:
+                one, two = sorted((worker, payment.worker_id))
+                raise InvalidRowError(
+                    "a person is paid as a family member or survivor on two "
+                    f"records in {row.benefit_month}: {one} and {two}"
+                )
     for ordinals in months.values():
         if max(ordinals) - min(ordinals) + 1 != len(ordinals):
             raise FamilyGapError("a family skips a month")
