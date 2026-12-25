@@ -762,6 +762,15 @@ def test_case_6_an_emigrant_is_no_death():
     di.di_stock_flow(leaver(), death_log={}, emigrants={2026: {1}})
 
 
+def test_an_emigrant_without_disability_is_not_in_the_table():
+    before, after = leaver()
+    both_left = [before, after.iloc[:0]]
+    flows = di.di_stock_flow(
+        both_left, death_log=None, emigrants={2026: [1, 2]}
+    ).iloc[0]
+    assert (flows["emigrations"], flows["deaths"]) == (1, 0)
+
+
 def test_the_emigration_columns_exist_only_when_asked_for():
     plain = di.di_stock_flow(leaver(), death_log=None)
     assert plain["deaths"].tolist() == [1]
