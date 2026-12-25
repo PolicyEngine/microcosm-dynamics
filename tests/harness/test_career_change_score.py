@@ -304,6 +304,59 @@ def test_a_cent_on_ten_million_dollars_is_no_tie():
     assert_cell(cell(score(careers(rows)), "rank_persistence"), 1, 1)
 
 
+def close_pay(step, others=()):
+    """Three women; the first two's log pay is ``step`` apart in 2010.
+
+    Their ranks are 1, 2, 3 at the start and 2, 1, 3 at the end, so the
+    correlation is 0.5. With a tie at the start it's the root of 0.75.
+    """
+    women = [(0, 20_000), (step, 10_000), (1, 30_000)]
+    rows = []
+    for person, (log_pay, end) in enumerate(women):
+        start = 10_000 * math.exp(log_pay)
+        rows.append((person, 2010, 30, "female", start, 1))
+        rows.append((person, 2011, 31, "female", end, 1))
+    return careers([*rows, *others])
+
+
+@pytest.mark.parametrize(
+    ("step", "expected"),
+    [(0.9e-10, math.sqrt(0.75)), (1.1e-10, 0.5)],
+    ids=["below the threshold", "above the threshold"],
+)
+@pytest.mark.parametrize("turned", [False, True], ids=["start", "end"])
+def test_pay_ties_below_the_threshold_only(step, expected, turned):
+    held = close_pay(step)
+    if turned:  # the same pay, with the years changed over
+        rows = held.rows.assign(year=4021 - held.rows["year"], age=30)
+        held = a_set(rows)
+    result = score(held)
+    assert_cell(cell(result, "rank_persistence"), expected, expected)
+
+
+@pytest.mark.parametrize(
+    ("sex", "age", "weight"),
+    [("female", 30, 0), ("male", 30, 1), ("female", 40, 1)],
+    ids=["weight zero", "a man", "another band"],
+)
+def test_nobody_outside_a_cell_ties_its_pay(sex, age, weight):
+    """Someone's pay lies between that of two women who don't tie."""
+    between = 10_000 * math.exp(0.8e-10)
+    other = [
+        ("other", 2010, age, sex, between, weight),
+        ("other", 2011, age + 1, sex, 15_000, weight),
+    ]
+    result = score(
+        close_pay(1.6e-10),
+        close_pay(1.6e-10, other),
+        bands=((25, 34), (35, 44)),
+    )
+    assert_cell(cell(result, "rank_persistence"), 0.5, 0.5)
+    for measure in ("persistence", "growth_mean", "growth_sd"):
+        found = cell(result, measure)
+        assert found["reference"] == found["candidate"]
+
+
 # --- refusals -------------------------------------------------------------
 
 
@@ -393,7 +446,9 @@ def test_copies_of_nobody_known_are_refused(mark):
     assert caught.value.details == {"marks": [mark]}
 
 
-@pytest.mark.parametrize("missing", [None, UNKNOWN, pd.NA, "", b""])
+@pytest.mark.parametrize(
+    "missing", [None, UNKNOWN, pd.NA, "", " \t", b"", b"  "]
+)
 def test_a_missing_respondent_is_refused(missing):
     rows = drawn_careers(respondents=4)
     rows["source_person_id"] = rows["source_person_id"].astype(object)
@@ -559,6 +614,31 @@ def test_a_malformed_row_is_refused(column, value):
     rows[column] = rows[column].astype(object)
     rows.loc[0, column] = value
     assert_plain_value_error(lambda: a_set(rows))
+
+
+@pytest.mark.parametrize("blank", ["", " ", "\t\n", b"", b"  "])
+def test_a_blank_person_is_refused(blank):
+    """Two people without a name would be paired as one."""
+    rows = pd.DataFrame(
+        [
+            (blank, 2010, 30, "female", 10, 1),
+            (blank, 2011, 31, "female", 20, 1),
+            ("B", 2010, 30, "female", 10, 1),
+            ("B", 2011, 31, "female", 20, 1),
+        ],
+        columns=COLUMNS,
+    )
+    with pytest.raises(ValueError, match="person_id") as caught:
+        a_set(rows)
+    assert type(caught.value) is ValueError
+    named = rows.assign(source_person_id=["a", "a", "B", "B"])
+    assert_plain_value_error(lambda: a_set(named))
+
+
+def test_a_blank_person_is_named_before_two_rows_for_one():
+    rows = pd.DataFrame(pairs((10, 20), (20, 10)), columns=COLUMNS)
+    with pytest.raises(ValueError, match="person_id"):
+        a_set(rows.assign(person_id=" "))
 
 
 def test_two_rows_for_a_person_and_year_are_refused():
@@ -740,8 +820,8 @@ def by_dictionary(rows, low, high, sex):
             held = "both" if end > 0 else "stopped"
         x = y = None
         if held == "both":
-            x = round(math.log(r.earnings / DRAWN_INDEX[r.year]), 12)
-            y = round(math.log(end / DRAWN_INDEX[r.year + 2]), 12)
+            x = math.log(r.earnings / DRAWN_INDEX[r.year])
+            y = math.log(end / DRAWN_INDEX[r.year + 2])
         found.append((held, int(r.weight), x, y))
     return found
 
