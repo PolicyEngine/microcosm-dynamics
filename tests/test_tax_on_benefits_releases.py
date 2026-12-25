@@ -676,6 +676,18 @@ def test_the_record_holds_thirteen_units(machine):
     check_record(record)
 
 
+def test_compare_writes_where_it_is_told(machine):
+    old, new = machine.path / "old.json", machine.path / "new.json"
+    machine.run("pinned", old)
+    machine.run("current", new)
+    out = machine.path / "elsewhere.json"
+    c.main(
+        ["compare", "--old", str(old), "--new", str(new), "--out", str(out)]
+    )
+    assert len(json.loads(out.read_text())["compared"]) == 13
+    assert not c.RECORD_PATH.exists()
+
+
 def test_an_unfinished_run_makes_no_record(machine):
     old, new = machine.path / "old.json", machine.path / "new.json"
     machine.run("pinned", old)
