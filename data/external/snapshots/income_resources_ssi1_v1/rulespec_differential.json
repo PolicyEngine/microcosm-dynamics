@@ -1,0 +1,89 @@
+{
+  "schema_version": 2,
+  "generated_utc": "2026-12-23T09:19:45.902203+00:00",
+  "rulespec_us_commit": "fe62a527af2315170d653c413345e27834a5d221",
+  "rulespec_module_sha256": "502268310fe317b035772003201f91a2006fab334630e90ead5b2cc591433048",
+  "parameters_sha256": "def7dcca3fc4ede55e8bb881f728540ec6ac0ad2ce04c6d9c6b650a1f13130f4",
+  "generator_sha256": "0c5a3c2058674124f5a68b2ca2f57f960d29ad7e6628b2d4b7257e385ef2698b",
+  "generated_test_sha256": "f8387c71dc03e57575ed9990c9fc84fc1692590b1d5f4345124747b1274b3ee3",
+  "generated_case_count": 251,
+  "random_seed": 1382,
+  "random_case_count": 240,
+  "engine_commit": "363c6a6c56f7ad130996b63f7a09cfd4c3d9b021",
+  "engine_executable": "axiom-rules-engine",
+  "engine_sha256": "db64f65ee4a064081701b7c9a3bd0bb8707643bb31061fbb65d24cecf7141903",
+  "axiom_encode_commit": "5e9132dc4b3eec9b89d08250bd409b3157b32717",
+  "rulespec_toolchain_engine_commit": "89571cc2a938707fd60a5489b951135345697296",
+  "toolchain_note": "The pinned engine 363c6a6c56f7ad130996b63f7a09cfd4c3d9b021 comes after the engine commit 89571cc2a938707fd60a5489b951135345697296 pinned by rulespec-us. Agreement is diagnostic only.",
+  "credential_environment_removed": true,
+  "encoder_arguments": [
+    "test",
+    "--json",
+    "--root",
+    "rulespec-us/us",
+    "--axiom-rules-engine-path",
+    "/Users/maxghenis/TheAxiomFoundation/_worktrees/nzhub-rules-engine-363c6a6c",
+    "statutes/42/1382f/a.test.yaml"
+  ],
+  "corpus_result": {
+    "return_code": 0,
+    "stdout": "{\n  \"success\": true,\n  \"root\": \"/private/var/folders/9l/_wztzgbx7mgc7l1r0416cy7m0000gn/T/ssi1-rulespec-ckknjxo6/rulespec-us/us\",\n  \"test_files\": 1,\n  \"cases\": 251,\n  \"compiled_programs\": 1,\n  \"failures\": []\n}\n",
+    "stderr": "Bound /Users/maxghenis/TheAxiomFoundation/_worktrees/nzhub-rules-engine-363c6a6c/target/release/axiom-rules-engine without a declared axiom_rules_engine_ref engine pin; binary provenance is unverified (other existing candidates: none)\n",
+    "json": {
+      "success": true,
+      "root": "/private/var/folders/9l/_wztzgbx7mgc7l1r0416cy7m0000gn/T/ssi1-rulespec-ckknjxo6/rulespec-us/us",
+      "test_files": 1,
+      "cases": 251,
+      "compiled_programs": 1,
+      "failures": []
+    }
+  },
+  "negative_control_result": {
+    "return_code": 1,
+    "stdout": "{\n  \"success\": false,\n  \"root\": \"/private/var/folders/9l/_wztzgbx7mgc7l1r0416cy7m0000gn/T/ssi1-rulespec-ckknjxo6/rulespec-us/us\",\n  \"test_files\": 1,\n  \"cases\": 1,\n  \"compiled_programs\": 1,\n  \"failures\": [\n    {\n      \"file\": \"/private/var/folders/9l/_wztzgbx7mgc7l1r0416cy7m0000gn/T/ssi1-rulespec-ckknjxo6/rulespec-us/us/statutes/42/1382f/a.test.yaml\",\n      \"case\": \"INVENTED_carryover\",\n      \"message\": \"us:statutes/42/1382f/a#amount_after_subsection_a_increase: expected 1332, got {'kind': 'scalar', 'name': 'amount_after_subsection_a_increase', 'id': 'us:statutes/42/1382f/a#amount_after_subsection_a_increase', 'dtype': 'decimal', 'unit': 'USD', 'value': {'kind': 'decimal', 'value': '1320'}}\"\n    }\n  ]\n}\n",
+    "stderr": "Bound /Users/maxghenis/TheAxiomFoundation/_worktrees/nzhub-rules-engine-363c6a6c/target/release/axiom-rules-engine without a declared axiom_rules_engine_ref engine pin; binary provenance is unverified (other existing candidates: none)\n",
+    "json": {
+      "success": false,
+      "root": "/private/var/folders/9l/_wztzgbx7mgc7l1r0416cy7m0000gn/T/ssi1-rulespec-ckknjxo6/rulespec-us/us",
+      "test_files": 1,
+      "cases": 1,
+      "compiled_programs": 1,
+      "failures": [
+        {
+          "file": "/private/var/folders/9l/_wztzgbx7mgc7l1r0416cy7m0000gn/T/ssi1-rulespec-ckknjxo6/rulespec-us/us/statutes/42/1382f/a.test.yaml",
+          "case": "INVENTED_carryover",
+          "message": "us:statutes/42/1382f/a#amount_after_subsection_a_increase: expected 1332, got {'kind': 'scalar', 'name': 'amount_after_subsection_a_increase', 'id': 'us:statutes/42/1382f/a#amount_after_subsection_a_increase', 'dtype': 'decimal', 'unit': 'USD', 'value': {'kind': 'decimal', 'value': '1320'}}"
+        }
+      ]
+    },
+    "case_name": "INVENTED_carryover",
+    "generated_test_sha256": "65d0212bb113f256ec60b04e0658e778daf753b2db6479a29247838ddf1466b1",
+    "corrupted_expected_output": 1332,
+    "expected_engine_output": 1320,
+    "engine_value_reported": true
+  },
+  "documented_difference_result": {
+    "return_code": 1,
+    "stdout": "{\n  \"success\": false,\n  \"root\": \"/private/var/folders/9l/_wztzgbx7mgc7l1r0416cy7m0000gn/T/ssi1-rulespec-ckknjxo6/rulespec-us/us\",\n  \"test_files\": 1,\n  \"cases\": 1,\n  \"compiled_programs\": 1,\n  \"failures\": [\n    {\n      \"file\": \"/private/var/folders/9l/_wztzgbx7mgc7l1r0416cy7m0000gn/T/ssi1-rulespec-ckknjxo6/rulespec-us/us/statutes/42/1382f/a.test.yaml\",\n      \"case\": \"INVENTED_zero_wage_positive_cpi\",\n      \"message\": \"us:statutes/42/1382f/a#amount_after_subsection_a_increase: expected 1200, got {'kind': 'scalar', 'name': 'amount_after_subsection_a_increase', 'id': 'us:statutes/42/1382f/a#amount_after_subsection_a_increase', 'dtype': 'decimal', 'unit': 'USD', 'value': {'kind': 'decimal', 'value': '1224'}}\"\n    }\n  ]\n}\n",
+    "stderr": "Bound /Users/maxghenis/TheAxiomFoundation/_worktrees/nzhub-rules-engine-363c6a6c/target/release/axiom-rules-engine without a declared axiom_rules_engine_ref engine pin; binary provenance is unverified (other existing candidates: none)\n",
+    "json": {
+      "success": false,
+      "root": "/private/var/folders/9l/_wztzgbx7mgc7l1r0416cy7m0000gn/T/ssi1-rulespec-ckknjxo6/rulespec-us/us",
+      "test_files": 1,
+      "cases": 1,
+      "compiled_programs": 1,
+      "failures": [
+        {
+          "file": "/private/var/folders/9l/_wztzgbx7mgc7l1r0416cy7m0000gn/T/ssi1-rulespec-ckknjxo6/rulespec-us/us/statutes/42/1382f/a.test.yaml",
+          "case": "INVENTED_zero_wage_positive_cpi",
+          "message": "us:statutes/42/1382f/a#amount_after_subsection_a_increase: expected 1200, got {'kind': 'scalar', 'name': 'amount_after_subsection_a_increase', 'id': 'us:statutes/42/1382f/a#amount_after_subsection_a_increase', 'dtype': 'decimal', 'unit': 'USD', 'value': {'kind': 'decimal', 'value': '1224'}}"
+        }
+      ]
+    },
+    "case_name": "INVENTED_zero_wage_positive_cpi",
+    "generated_test_sha256": "f36b1bf0570e5ef10812aad547a5eb61da5e3e6d2da08df71214106eed90b89c",
+    "ssi1_expected_output": 1200,
+    "expected_engine_output": 1224,
+    "engine_value_reported": true
+  }
+}
