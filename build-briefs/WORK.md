@@ -97,3 +97,7 @@ Two helpers may work on branches that stand on each other. The one above merges 
 - **AM.** 770, 775 and 776.
 - **AN.** 767, 780 and 779.
 - **AO.** 771 and 740.
+- **AP.** 754 and 769.
+- **AQ.** 755 and 766.
+- **AR.** 725, 751 and 707.
+- **AS.** 700 and 702.
