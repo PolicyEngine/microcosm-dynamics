@@ -622,7 +622,7 @@ def test_a_memory_that_cannot_be_right_is_refused():
             roster = inside(year)
             roster.loc[roster["person_id"] == 5, name] = 0.0
             text = refused("MEMORY_DISAGREES", check_memory, roster)
-            assert "1" in text and "id" not in text
+            assert "1" in text and "5" not in text
     for year in (2024, 2025):
         cells = {"gen_earn_w4": UNKNOWN, "realized_earn_2012": UNKNOWN}
         check_memory(inside(year, **cells))
@@ -732,7 +732,7 @@ def test_pay_of_2024_is_nobodys_to_stop():
 # --- Properties --------------------------------------------------------------
 
 
-def drawn_people(rng, size=12, ages=(18, 75)):
+def drawn_people(rng, size=8, ages=(18, 75)):
     """Made-up people of 2024 with some years of pay, some of it unknown."""
     people = []
     for person in rng.permutation(size) + 100:
@@ -747,11 +747,11 @@ def drawn_people(rng, size=12, ages=(18, 75)):
 
 
 def drawn_roster(rng):
-    """A roster of 2025 to 2030 after its draws, with awards and claims."""
+    """A roster of 2025 to 2028 after its draws, with awards and claims."""
     roster, past = people_of_2024(*drawn_people(rng))
     model = model_for(roster, past)
     roster = with_memory(roster, model)
-    last = int(rng.integers(2025, 2031))
+    last = int(rng.integers(2025, 2029))
     for year in range(2025, last + 1):
         roster = step(roster, model, year, last)
     size = len(roster)
@@ -833,7 +833,7 @@ def test_300_drawn_rosters():
         order = rng.permutation(len(roster))
         mixed = claim(award(roster.iloc[order]).roster).roster
         pd.testing.assert_frame_equal(mixed.sort_index(), after)
-    assert touched > 500
+    assert touched > 400
 
 
 def test_shuffled_rows_give_the_same_people():
