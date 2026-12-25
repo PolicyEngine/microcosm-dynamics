@@ -39,6 +39,7 @@ from populace_dynamics.open_population.conventions import (
     ExitTimingConvention,
 )
 from populace_dynamics.open_population.errors import OpenPopulationError
+from populace_dynamics.open_population.events import EventLedger
 from populace_dynamics.open_population.exit_law import (
     AlignedExitLaw,
     ExitCategoryRule,
@@ -313,6 +314,30 @@ def test_a_births_step_that_forgets_the_marriages_stops():
         _run(people, 2027, step, fertility=_unchanged)
 
 
+def test_a_births_step_that_forgets_only_the_link_stops():
+    def old_link(frame, context, marital, rng):
+        out = adopt_marital_state(frame, context, marital, rng)
+        return out.assign(spouse_person_id=frame["spouse_person_id"])
+
+    people = _people([(1, 2), (2, 1)])
+    with pytest.raises(
+        OpenPopulationError, match="MARITAL_RESULT_LOST.*spouse_person_id"
+    ):
+        _run(
+            people,
+            2027,
+            STEPS["recorded"],
+            deaths={1: 2026},
+            fertility=old_link,
+        )
+
+
+def test_a_step_from_an_earlier_run_reads_this_runs_deaths():
+    earlier = ExitAwareMaritalStep(RecordedDeathMaritalStep(EventLedger()))
+    run = _run(_people([(1, 2), (2, 1)]), 2027, earlier, deaths={1: 2026})
+    assert _row(_frames(run)[2027], 2)["widowhood_year"] == 2026
+
+
 # ---------------------------------------------------------------------------
 # What a schedule does with its donors
 # ---------------------------------------------------------------------------
@@ -420,6 +445,15 @@ def test_children_born_in_the_year_of_arrival_leave_the_control():
     assert record["resident_control_thousands"] == {2026: {"all": 100}}
 
 
+def test_infants_take_their_weight_out_of_the_control_not_their_number():
+    # 2 of 10 by weight, 1 of 3 by number.
+    donors = _donors([-1, 10, 40]).assign(weight=[2.0, 3.0, 5.0])
+    schedule = _built(_schedule(donors, 200))
+    assert _thousands(schedule) == pytest.approx(160)
+    record = schedule.provenance["timing_bridge"]
+    assert record["infants_left_out_thousands"][2026] == pytest.approx(40)
+
+
 @pytest.mark.parametrize("ages", [[-1, -1], [-2, 30]])
 def test_a_pool_without_anybody_who_can_enter_is_refused(ages):
     with pytest.raises(OpenPopulationError, match="INVALID_INFLOW_DONOR"):
@@ -470,6 +504,12 @@ def test_leavers_who_are_replaced_and_counted_are_refused():
         )
     )
     assert _thousands(open_to_a_test) - 1000 == pytest.approx(20.41, abs=0.005)
+
+
+@pytest.mark.parametrize("exposure", [0.5, 0.999])
+def test_a_control_counted_partly_on_arrival_is_refused_too(exposure):
+    with pytest.raises(OpenPopulationError, match="NET_MIGRATION_OPEN"):
+        _schedule(_donors([30]), 1000, share=0.5, exposure=exposure, risk=0.02)
 
 
 def test_a_production_schedule_or_another_word_opens_nothing():
@@ -568,6 +608,13 @@ def test_a_run_that_applies_other_exits_than_its_schedule_stops():
     # A law that never runs is a chance of zero.
     with pytest.raises(OpenPopulationError, match="ENTRY_YEAR_EXITS_DIFFER"):
         _arrivals_run(build, None)
+
+
+def test_first_year_exits_may_differ_by_a_millionth_and_no_more():
+    build = _schedule(_donors([30, 31]), 10, share=1.0, risk=0.10)
+    _arrivals_run(build, _constant(0.10 + 0.9e-6))
+    with pytest.raises(OpenPopulationError, match="ENTRY_YEAR_EXITS_DIFFER"):
+        _arrivals_run(build, _constant(0.10 + 1.1e-6))
 
 
 @pytest.mark.parametrize("share", [0.5, 1.0])
