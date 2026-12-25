@@ -524,6 +524,8 @@ def test_a_later_year():
         ("BAD_PAY", {"covered_least": None}),
         ("BAD_PAY", {"covered_least": -1.0, "covered_most": -1.0}),
         ("BAD_PAY", {"covered_least": 1.005}),
+        ("BAD_PAY", {"covered_most": np.inf}),
+        ("BAD_PAY", {"covered_least": np.inf, "covered_most": np.inf}),
         ("BAD_PAY", {"covered_origin": "unknown"}),
         ("BAD_PAY", {"earnings_test": None}),
         ("BAD_PAY", {"labor": None, "labor_origin": "unknown"}),

@@ -284,9 +284,12 @@ def _checked_rows(
             "earnings_test": ("earnings_test",),
         }
         least, most = (table[c].to_numpy() for c in columns["covered"])
+        finite = [
+            np.where(np.isinf(cells), np.nan, cells) for cells in (least, most)
+        ]
         whole = [
-            np.isfinite(cells) & (_to_the_cent(cells) != cells)
-            for cells in (least, most)
+            ~np.isnan(cells) & (_to_the_cent(cells) != cells)
+            for cells in finite
         ]
         faults |= {
             "BAD_PAY (least above most)": least > most,
