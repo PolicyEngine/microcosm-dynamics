@@ -1032,6 +1032,26 @@ def test_the_law_of_a_made_up_panel_pays_the_people_of_the_start():
     pays_the_start(law, wages)
 
 
+def test_the_fit_never_sees_the_seed_of_the_run():
+    wages = todays_law().nawi
+    seeds = []
+
+    def seen(*, seed):
+        seeds.append(seed)
+        return gates(seed=seed)
+
+    law = program.fit_pay_law(wages, run_seed=1, qrf_factory=seen)
+    assert set(seeds) == {program.FIT_SEED}
+    own = program.made_up_panel(wages, seed=program.FIT_SEED)
+    order = ["person_id", "period"]
+    young = own[own["age"] <= 64].sort_values(order, ignore_index=True)
+    found = law.fitted.estimation_panel
+    pd.testing.assert_frame_equal(found[list(young)], young)
+    # The older law takes ages as they are, not a year ahead.
+    old = own[own["age"].between(65, 69) & (own["period"] >= 2008)]
+    assert sum(law.older.counts.values()) == len(old)
+
+
 def test_the_script_with_the_real_fit(tmp_path, capsys):
     pytest.importorskip("populace.fit")
     program.main(["--run-seed", "1", "--out", str(tmp_path / "law")])
