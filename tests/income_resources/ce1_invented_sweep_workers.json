@@ -257,6 +257,26 @@
    "government_level"
   ],
   [
+   "included_and_excluded_service_1968",
+   "more_than_one_half_excluded",
+   "assignment"
+  ],
+  [
+   "included_and_excluded_service_1968",
+   "more_than_one_half_excluded",
+   "month_or_exposure"
+  ],
+  [
+   "included_and_excluded_service_1968",
+   "one_half_or_more_included",
+   "assignment"
+  ],
+  [
+   "included_and_excluded_service_1968",
+   "one_half_or_more_included",
+   "month_or_exposure"
+  ],
+  [
    "newspaper_service_1968",
    "fixed_price_vendor_adult",
    "employee_self_or_mixed"
@@ -350,16 +370,6 @@
    "newspaper_service_1996",
    "under_18_delivery",
    "employee_self_or_mixed"
-  ],
-  [
-   "nonprofit_1968_1977",
-   "cooperative_521_small_remuneration",
-   "amount"
-  ],
-  [
-   "nonprofit_1968_1977",
-   "cooperative_521_small_remuneration",
-   "nonprofit_organization"
   ],
   [
    "nonprofit_1968_1977",
@@ -600,6 +610,61 @@
    "student_nurse_service_1968",
    "student_nurse_beyond_training_open",
    "enrollment"
+  ],
+  [
+   "nonprofit_1968_1977",
+   "deemed_waiver_reached_employee",
+   "nonprofit_coverage_waiver"
+  ],
+  [
+   "nonprofit_1968_1977",
+   "deemed_waiver_reached_employee",
+   "nonprofit_organization"
+  ],
+  [
+   "nonprofit_1968_1977",
+   "deemed_waiver_unreached_employee",
+   "nonprofit_coverage_waiver"
+  ],
+  [
+   "nonprofit_1968_1977",
+   "deemed_waiver_unreached_employee",
+   "nonprofit_organization"
+  ],
+  [
+   "nonprofit_1978_1983",
+   "deemed_waiver_reached_employee",
+   "nonprofit_coverage_waiver"
+  ],
+  [
+   "nonprofit_1978_1983",
+   "deemed_waiver_reached_employee",
+   "nonprofit_organization"
+  ],
+  [
+   "nonprofit_1978_1983",
+   "deemed_waiver_unreached_employee",
+   "nonprofit_coverage_waiver"
+  ],
+  [
+   "nonprofit_1978_1983",
+   "deemed_waiver_unreached_employee",
+   "nonprofit_organization"
+  ],
+  [
+   "nonprofit_1968_1977",
+   "deemed_waiver_reached_employee",
+   "nonprofit_employee_concurrence"
+  ],
+  [
+   "nonprofit_1978_1983",
+   "deemed_waiver_reached_employee",
+   "nonprofit_employee_concurrence"
+  ],
+  [
+   "nonprofit_1968_1977",
+   "deemed_waiver_later_hires_partly_paid",
+   "nonprofit_organization"
   ]
  ],
  "just_miss_stated_limits": {
@@ -6489,7 +6554,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)"
    },
    "expected": "covered_above_threshold",
    "decides": "effective_waiver_concurring_employee"
@@ -6500,7 +6565,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)"
    },
    "expected": "covered_above_threshold",
    "decides": "effective_waiver_concurring_employee"
@@ -6511,21 +6576,21 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)"
    },
    "expected": "covered_above_threshold",
    "decides": "effective_waiver_concurring_employee"
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED: Dev, hired 1970-03-01 by a 501(c)(3) orphanage whose certificate was filed 1970-02-10 effective 1970-04-01 (the quarter after filing, C.3.b). Service 1970 Q2-Q4. Reach: hired after the filing (NPO505, C.4), covered from the effective date.",
+   "worker": "INVENTED: Dev, hired 1970-03-01 by a 501(c)(3) orphanage whose certificate was filed 1970-02-10 effective 1970-04-01, and never listed. Service 1970 Q2-Q4. Hired after the filing day but within its quarter, so not \"after the calendar quarter in which the certificate ... was filed\" (former 410(a)(8)(B)(ii); 26 CFR 31.3121(k)-1(c)(3)(i)).",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later"
    },
-   "expected": "covered_above_threshold",
-   "decides": "effective_waiver_concurring_employee"
+   "expected": "noncovered",
+   "decides": "waiver_nonconcurring_existing_employee"
   },
   {
    "rule_id": "nonprofit_1968_1977",
@@ -6533,7 +6598,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed"
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later"
    },
    "expected": "noncovered",
    "decides": "waiver_nonconcurring_existing_employee"
@@ -6544,7 +6609,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "no actual or deemed certificate in effect for this service: none filed or deemed filed; the service falls before the certificate's effective date (for a deemed certificate, before the first day of the first quarter for which the taxes were paid); a termination took effect before the service; or the only certificate covers another 3121(k)(1)(E) group",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later"
    },
    "expected": "noncovered",
    "decides": "no_effective_waiver"
@@ -6565,8 +6630,8 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": [
-     "certificate deemed filed under 3121(k)(4) (the 1976 amendments' constructive filing), where the organization stopped paying the taxes before October 19, 1976, and the service falls before July 1, 1977, on or after the first day of the deemed certificate's applicable period, in a calendar quarter, after the organization stopped paying the taxes, for which it paid no taxes",
-     "certificate deemed filed under the 1976 amendments' constructive-filing provisions (no refund before 9/9/76), in effect for the service: the service falls on or after the first day of the first quarter for which the taxes were paid (RS 01901.540 C.2); taxes paid while the employer was waiting for an IRS ruling on its 501(c)(3) status do not count toward the constructive filing (RS 01901.540 D.8)"
+     "certificate deemed filed under 3121(k)(4) that reaches the employee and that 3121(k)(4)(C) makes inapplicable to the service: the remuneration was paid before July 1, 1977; the taxes on it remained unpaid on December 20, 1977, or were paid after October 19, 1976, and before December 20, 1977; and either the period for which the organization paid the taxes ended before October 1, 1976, and the remuneration was paid after that period, or the employee was hired after the calendar quarter in which that period began and the organization paid the taxes in that period for no employee hired after that quarter. Or the organization obtained a refund or credit of the taxes on the remuneration after September 8, 1976",
+     "the condition of deemed_waiver_k4c_period or that of deemed_waiver_later_hires_partly_paid: certificate deemed filed under 3121(k)(4) that reaches the employee, remuneration paid before July 1, 1977, and taxes on it unpaid on December 20, 1977, paid after October 19, 1976, and before December 20, 1977, or refunded after September 8, 1976, where the remuneration was paid after a period of tax payments that ended before October 1, 1976, or the employee was hired after the calendar quarter in which that period began"
     ],
     "historical_fica_treatment": "the employee filed a request under Pub. L. 95-216 section 312(c) on or before April 15, 1980, with full payment of the employee taxes (or an installment arrangement under 3121(k)(8))"
    },
@@ -6579,8 +6644,8 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": [
-     "certificate deemed filed under 3121(k)(4) (the 1976 amendments' constructive filing), where the organization stopped paying the taxes before October 19, 1976, and the service falls before July 1, 1977, on or after the first day of the deemed certificate's applicable period, in a calendar quarter, after the organization stopped paying the taxes, for which it paid no taxes",
-     "certificate deemed filed under the 1976 amendments' constructive-filing provisions (no refund before 9/9/76), in effect for the service: the service falls on or after the first day of the first quarter for which the taxes were paid (RS 01901.540 C.2); taxes paid while the employer was waiting for an IRS ruling on its 501(c)(3) status do not count toward the constructive filing (RS 01901.540 D.8)"
+     "certificate deemed filed under 3121(k)(4) that reaches the employee and that 3121(k)(4)(C) makes inapplicable to the service: the remuneration was paid before July 1, 1977; the taxes on it remained unpaid on December 20, 1977, or were paid after October 19, 1976, and before December 20, 1977; and either the period for which the organization paid the taxes ended before October 1, 1976, and the remuneration was paid after that period, or the employee was hired after the calendar quarter in which that period began and the organization paid the taxes in that period for no employee hired after that quarter. Or the organization obtained a refund or credit of the taxes on the remuneration after September 8, 1976",
+     "the condition of deemed_waiver_k4c_period or that of deemed_waiver_later_hires_partly_paid: certificate deemed filed under 3121(k)(4) that reaches the employee, remuneration paid before July 1, 1977, and taxes on it unpaid on December 20, 1977, paid after October 19, 1976, and before December 20, 1977, or refunded after September 8, 1976, where the remuneration was paid after a period of tax payments that ended before October 1, 1976, or the employee was hired after the calendar quarter in which that period began"
     ],
     "historical_fica_treatment": "the employee filed a request under Pub. L. 95-216 section 312(c) on 1980-06-01, after April 15, 1980"
    },
@@ -6589,14 +6654,15 @@
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED: Jo, at Hana's college, worked only 1977 Q3-Q4 and filed a 312(c) request anyway. Just misses the 312(c) case: the note reaches only service before July 1, 1977; the deemed certificate covers her (D.7).",
+   "worker": "INVENTED: Jo, at Hana's college, hired 1977-07-05, worked only 1977 Q3-Q4 and filed a 312(c) request anyway. Just misses the 312(c) case: 3121(k)(4)(C) reaches only pay before July 1, 1977; hired after the filing quarter (1973 Q3), she is covered by the deemed certificate.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
-    "nonprofit_coverage_waiver": "certificate deemed filed under the 1976 amendments' constructive-filing provisions (no refund before 9/9/76), in effect for the service: the service falls on or after the first day of the first quarter for which the taxes were paid (RS 01901.540 C.2); taxes paid while the employer was waiting for an IRS ruling on its 501(c)(3) status do not count toward the constructive filing (RS 01901.540 D.8)",
-    "historical_fica_treatment": "the employee filed a request under Pub. L. 95-216 section 312(c) on or before April 15, 1980, with full payment of the employee taxes (or an installment arrangement under 3121(k)(8))"
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+    "historical_fica_treatment": "the employee filed a request under Pub. L. 95-216 section 312(c) on or before April 15, 1980, with full payment of the employee taxes (or an installment arrangement under 3121(k)(8))",
+    "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate"
    },
    "expected": "covered_above_threshold",
-   "decides": "deemed_waiver_all_employees"
+   "decides": "deemed_waiver_reached_employee"
   },
   {
    "rule_id": "nonprofit_1968_1977",
@@ -6604,8 +6670,8 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": [
-     "certificate deemed filed under 3121(k)(4) (the 1976 amendments' constructive filing), where the organization stopped paying the taxes before October 19, 1976, and the service falls before July 1, 1977, on or after the first day of the deemed certificate's applicable period, in a calendar quarter, after the organization stopped paying the taxes, for which it paid no taxes",
-     "certificate deemed filed under the 1976 amendments' constructive-filing provisions (no refund before 9/9/76), in effect for the service: the service falls on or after the first day of the first quarter for which the taxes were paid (RS 01901.540 C.2); taxes paid while the employer was waiting for an IRS ruling on its 501(c)(3) status do not count toward the constructive filing (RS 01901.540 D.8)"
+     "certificate deemed filed under 3121(k)(4) that reaches the employee and that 3121(k)(4)(C) makes inapplicable to the service: the remuneration was paid before July 1, 1977; the taxes on it remained unpaid on December 20, 1977, or were paid after October 19, 1976, and before December 20, 1977; and either the period for which the organization paid the taxes ended before October 1, 1976, and the remuneration was paid after that period, or the employee was hired after the calendar quarter in which that period began and the organization paid the taxes in that period for no employee hired after that quarter. Or the organization obtained a refund or credit of the taxes on the remuneration after September 8, 1976",
+     "the condition of deemed_waiver_k4c_period or that of deemed_waiver_later_hires_partly_paid: certificate deemed filed under 3121(k)(4) that reaches the employee, remuneration paid before July 1, 1977, and taxes on it unpaid on December 20, 1977, paid after October 19, 1976, and before December 20, 1977, or refunded after September 8, 1976, where the remuneration was paid after a period of tax payments that ended before October 1, 1976, or the employee was hired after the calendar quarter in which that period began"
     ]
    },
    "expected": "noncovered",
@@ -6613,43 +6679,47 @@
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED: Lena, at a 501(c)(3) museum that paid FICA taxes from 1973 Q3 through 1977 without filing and without refund (it never stopped paying). Service 1976. Just misses the K4C case: D.8's forgiveness reaches only employers that stopped paying before 10/19/76.",
+   "worker": "INVENTED: Lena, at a 501(c)(3) museum that paid FICA taxes for all its employees from 1973 Q3 through 1977 without filing and without refund. Service 1976. Just misses the (k)(4)(C) case: the period of payments did not end before October 1, 1976.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
-    "nonprofit_coverage_waiver": "certificate deemed filed under the 1976 amendments' constructive-filing provisions (no refund before 9/9/76), in effect for the service: the service falls on or after the first day of the first quarter for which the taxes were paid (RS 01901.540 C.2); taxes paid while the employer was waiting for an IRS ruling on its 501(c)(3) status do not count toward the constructive filing (RS 01901.540 D.8)"
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+    "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate"
    },
    "expected": "covered_above_threshold",
-   "decides": "deemed_waiver_all_employees"
+   "decides": "deemed_waiver_reached_employee"
   },
   {
    "rule_id": "nonprofit_1968_1977",
    "worker": "INVENTED: Max, at Hana's college, worked only in 1975 Q3-Q4, quarters for which the college paid the taxes. Just misses the K4C case: the service is not after the last paid quarter.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
-    "nonprofit_coverage_waiver": "certificate deemed filed under the 1976 amendments' constructive-filing provisions (no refund before 9/9/76), in effect for the service: the service falls on or after the first day of the first quarter for which the taxes were paid (RS 01901.540 C.2); taxes paid while the employer was waiting for an IRS ruling on its 501(c)(3) status do not count toward the constructive filing (RS 01901.540 D.8)"
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+    "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate"
    },
    "expected": "covered_above_threshold",
-   "decides": "deemed_waiver_all_employees"
+   "decides": "deemed_waiver_reached_employee"
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED: Nia, hired 1975 by a 501(c)(3) settlement house that never filed a certificate but paid FICA taxes every quarter from 1974 Q1 on, with no refund. Service 1976, $1,200 a quarter. Reach: D.7 deemed waiver covering all employees, effective from 1974 Q1 (C.2).",
+   "worker": "INVENTED: Nia, hired 1975 by a 501(c)(3) settlement house that never filed a certificate but paid FICA taxes for all its employees every quarter from 1974 Q1 on, with no refund. Service 1976, $1,200 a quarter. Reach: 3121(k)(4)(A), effective from 1974 Q1.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
-    "nonprofit_coverage_waiver": "certificate deemed filed under the 1976 amendments' constructive-filing provisions (no refund before 9/9/76), in effect for the service: the service falls on or after the first day of the first quarter for which the taxes were paid (RS 01901.540 C.2); taxes paid while the employer was waiting for an IRS ruling on its 501(c)(3) status do not count toward the constructive filing (RS 01901.540 D.8)"
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+    "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate"
    },
    "expected": "covered_above_threshold",
-   "decides": "deemed_waiver_all_employees"
+   "decides": "deemed_waiver_reached_employee"
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED: Omar, at a 501(c)(3) clinic that paid FICA taxes 1974 Q1-1975 Q4, obtained a refund in 1976-05 (before 9/9/76) and never filed an actual certificate. Service 1975. Just misses the deemed case (refund before 9/9/76; D.7).",
+   "worker": "INVENTED: Omar, at a 501(c)(3) clinic that paid FICA taxes for him 1974 Q1-1975 Q4, obtained a refund in 1976-05 (before 9/9/76) and never filed an actual certificate. Service 1975. 3121(k)(5) deems a certificate filed on April 1, 1978, effective from 1974 Q1, with a list of the employees for whom the taxes were paid, refunded or not.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
-    "nonprofit_coverage_waiver": "no actual or deemed certificate in effect for this service: none filed or deemed filed; the service falls before the certificate's effective date (for a deemed certificate, before the first day of the first quarter for which the taxes were paid); a termination took effect before the service; or the only certificate covers another 3121(k)(1)(E) group"
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+    "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate"
    },
-   "expected": "noncovered",
-   "decides": "no_effective_waiver"
+   "expected": "covered_above_threshold",
+   "decides": "deemed_waiver_reached_employee"
   },
   {
    "rule_id": "nonprofit_1968_1977",
@@ -6673,33 +6743,33 @@
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED: Rosa, hired 1973-06-01 by a 501(c)(3) school whose certificate was filed 1975-08-15 (Q3) effective 1972-01-01 (C.3.b; 14 quarters before the filing quarter); she was still employed at the filing and never signed the Form SS-15a or any supplemental list. Service 1974. Reach of the open case (C.4 v. NPO505/NPO506).",
+   "worker": "INVENTED: Rosa, hired 1973-06-01 by a 501(c)(3) school whose certificate was filed 1975-08-15 (Q3) effective 1972-01-01; still employed at the filing, she never signed the Form SS-15a or any supplemental list. Service 1974. The effective date plays no part: hired by the end of the filing quarter and not listed, she stays excluded (NPO505 and NPO506 agree; RS 01901.540 C.4 reads otherwise).",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "hired after the certificate's effective date and on or before its filing date (a certificate effective before it was filed, RS 01901.540 C.3.b), and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed"
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later"
    },
-   "expected": "refuses",
-   "decides": "waiver_retroactive_period_hire_unlisted"
+   "expected": "noncovered",
+   "decides": "waiver_nonconcurring_existing_employee"
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED: Sam, hired 1975-09-01 by Rosa's school, after the 1975-08-15 filing. Service 1976. Just misses the open case: hired after the filing, covered on every source (NPO505, C.4).",
+   "worker": "INVENTED: Sam, hired 1975-10-01 by Rosa's school, the first day after the quarter of the 1975-08-15 filing. Service 1976. Just misses the nonconcurring case.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)"
    },
    "expected": "covered_above_threshold",
    "decides": "effective_waiver_concurring_employee"
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED: Tess, hired 1971-06-01 by Rosa's school (before the 1972-01-01 effective date), employed at the filing, never signed. Service 1974. Just misses the open case: hired before the effective date.",
+   "worker": "INVENTED: Tess, hired 1971-06-01 by Rosa's school (before the 1972-01-01 effective date), employed at the filing, never signed. Service 1974. Reach.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed"
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later"
    },
    "expected": "noncovered",
    "decides": "waiver_nonconcurring_existing_employee"
@@ -6710,21 +6780,21 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed"
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later"
    },
    "expected": "noncovered",
    "decides": "waiver_nonconcurring_existing_employee"
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED: Vic, hired by Uma's library on 1969-05-11, the day after the filing. Service 1972. Just misses the nonconcurring case: hired after the filing.",
+   "worker": "INVENTED: Vic, hired by Uma's library on 1969-05-11, the day after the filing, and never listed. Service 1972. Hired within the filing quarter, he stays excluded.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later"
    },
-   "expected": "covered_above_threshold",
-   "decides": "effective_waiver_concurring_employee"
+   "expected": "noncovered",
+   "decides": "waiver_nonconcurring_existing_employee"
   },
   {
    "rule_id": "nonprofit_1968_1977",
@@ -6742,7 +6812,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "no actual or deemed certificate in effect for this service: none filed or deemed filed; the service falls before the certificate's effective date (for a deemed certificate, before the first day of the first quarter for which the taxes were paid); a termination took effect before the service; or the only certificate covers another 3121(k)(1)(E) group",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)"
    },
    "expected": "noncovered",
    "decides": "no_effective_waiver"
@@ -6753,7 +6823,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)"
    },
    "expected": "covered_above_threshold",
    "decides": "effective_waiver_concurring_employee"
@@ -6778,7 +6848,7 @@
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED: Bea, registrar at a 501(c)(3) museum that paid FICA taxes 1973 Q1-1975 Q4 without filing, obtained a refund in 1976-03 (before 9/9/76), and filed a certificate with a list by 1977-04-17 (D.7; the 180-day (k)(5)(B) deadline), which 3121(k)(5) deems filed; premise: its period begins 1976 Q2. Her 1974-1975 service falls before that period; its taxes were paid and refunded before 9/9/76; premise: it would be employment under a valid certificate effective as 3121(k)(5)(B) provides, with her signature on the list ((k)(5)(B) text uncaptured). She filed a section 3 request on 1979-10-01 with full repayment of her refunded taxes. Pub. L. 94-563 section 3 (as amended by 95-216 section 312(e); kept in force by 98-21 section 102(c)) deems the remuneration wages; 'would constitute employment' keeps the $50 quarterly test. No case carries section 3.",
+   "worker": "INVENTED: Bea, registrar at a 501(c)(3) museum that paid FICA taxes 1973 Q1-1975 Q4 without filing, obtained a refund of them in 1976-03 (before 9/9/76) and filed no certificate: 3121(k)(5) deems one filed on April 1, 1978, effective from July 1, 1973 (26 CFR 31.3121(k)-4(b)(2)). Her service 1973 Q1-Q2 falls before that period. She filed a section 3 request on 1979-10-01 with full repayment of her refunded taxes. Pub. L. 94-563 section 3 (as amended by 95-216 section 312(e); kept in force by 98-21 section 102(c)) deems the remuneration wages; \"would constitute employment\" keeps the $50 quarterly test.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": [
@@ -6792,7 +6862,7 @@
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED: Cy, Bea's colleague, same 1974-1975 service and refund, filed no section 3 request. Neighbour of the section 3 case: the service stays excluded.",
+   "worker": "INVENTED: Cy, Bea's colleague, same 1973 service and refund, filed no section 3 request. Neighbour of the section 3 case: the service stays excluded.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": [
@@ -6805,11 +6875,11 @@
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED: Dot, part-time aide at a 501(c)(4) civic league exempt under 501(a), paid $40 in 1971 Q2 and nothing else that quarter. Former 410(a)(10)(A) (3121(b)(10)(A) before Pub. L. 95-216 section 356(c)) excludes service for any 501(a) organization in a quarter with less than $50; no case carries it, so she falls to the covered residual.",
+   "worker": "INVENTED: Dot, part-time aide at a 501(c)(4) civic league exempt under 501(a), paid $40 for her work in 1971 Q2. Former 410(a)(10)(A) applies the $50 quarterly test.",
    "facts": {
     "nonprofit_organization": [
      "employer is a 501(c)(4) civic league exempt under 501(a), not described in 501(c)(3)",
-     "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3)"
+     "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3), or a farmers' cooperative exempt under section 521"
     ]
    },
    "expected": "covered_above_threshold",
@@ -6821,7 +6891,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed"
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later"
    },
    "expected": "noncovered",
    "decides": "waiver_nonconcurring_existing_employee"
@@ -6833,8 +6903,8 @@
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
     "nonprofit_employee_concurrence": [
-     "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed",
-     "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed"
+     "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later",
+     "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed; and not reached by the certificate for that service"
     ],
     "historical_fica_treatment": "the employee (or a fiduciary acting for the employee or the estate, or a survivor) requested under Pub. L. 86-778 section 105(b), as amended by Pub. L. 89-97 section 316(c), that the remuneration be deemed remuneration for employment, on or after the date the organization filed its certificate; the organization paid the taxes on that remuneration on or before the due date of the tax return for the calendar quarter before the quarter in which it filed the certificate; and no credit or refund of those taxes (other than one that would be allowed if the service were employment) was obtained, or the amount was repaid before January 1, 1968 or, if later, the first day of the third year after the year in which the certificate was filed"
    },
@@ -6843,13 +6913,13 @@
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED: Gil, hired 1972-06 by Flo's agency (after the 1972-01-01 effective date), left 1973-12-31 before the 1974-08-20 filing; taxes paid on time; 105(b) request in 1976. Covered on either reading of waiver_retroactive_period_hire_unlisted (C.4 covers Gil; on the request-date reading 105(b) does). The registry decides section_105b_departed_employee_request, which covers the pay above the threshold.",
+   "worker": "INVENTED: Gil, hired 1972-06 by Flo's agency (after the 1972-01-01 effective date), left 1973-12-31 before the 1974-08-20 filing; taxes paid on time; 105(b) request in 1976. The certificate does not reach him, and the request covers the pay above the threshold.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
     "nonprofit_employee_concurrence": [
-     "hired after the certificate's effective date and on or before its filing date (a certificate effective before it was filed, RS 01901.540 C.3.b), and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed",
-     "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed"
+     "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later",
+     "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed; and not reached by the certificate for that service"
     ],
     "historical_fica_treatment": "the employee (or a fiduciary acting for the employee or the estate, or a survivor) requested under Pub. L. 86-778 section 105(b), as amended by Pub. L. 89-97 section 316(c), that the remuneration be deemed remuneration for employment, on or after the date the organization filed its certificate; the organization paid the taxes on that remuneration on or before the due date of the tax return for the calendar quarter before the quarter in which it filed the certificate; and no credit or refund of those taxes (other than one that would be allowed if the service were employment) was obtained, or the amount was repaid before January 1, 1968 or, if later, the first day of the third year after the year in which the certificate was filed"
    },
@@ -6862,7 +6932,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed"
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later"
    },
    "expected": "noncovered",
    "decides": "waiver_nonconcurring_existing_employee"
@@ -6873,7 +6943,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)"
    },
    "expected": "covered_above_threshold",
    "decides": "effective_waiver_concurring_employee"
@@ -6884,7 +6954,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)"
    },
    "expected": "covered_above_threshold",
    "decides": "effective_waiver_concurring_employee"
@@ -6895,7 +6965,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "no actual or deemed certificate in effect for this service: none filed or deemed filed; the service falls before the certificate's effective date (for a deemed certificate, before the first day of the first quarter for which the taxes were paid); a termination took effect before the service; or the only certificate covers another 3121(k)(1)(E) group",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)"
    },
    "expected": "noncovered",
    "decides": "no_effective_waiver"
@@ -6906,60 +6976,62 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)"
    },
    "expected": "covered_above_threshold",
    "decides": "effective_waiver_concurring_employee"
   },
   {
    "rule_id": "nonprofit_1978_1983",
-   "worker": "INVENTED: Mae, at a 501(c)(3) college that has paid FICA taxes since 1974 Q1 without filing and never sought a refund (deemed certificate). Service 1979. Reach (D.7, C.2).",
+   "worker": "INVENTED: Mae, at a 501(c)(3) college that has paid FICA taxes on her pay since 1974 Q1 without filing and never sought a refund (deemed certificate). Service 1979. Reach: 3121(k)(4)(A).",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
-    "nonprofit_coverage_waiver": "certificate deemed filed under the 1976 amendments' constructive-filing provisions (no refund before 9/9/76), in effect for the service: the service falls on or after the first day of the first quarter for which the taxes were paid (RS 01901.540 C.2); taxes paid while the employer was waiting for an IRS ruling on its 501(c)(3) status do not count toward the constructive filing (RS 01901.540 D.8)"
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+    "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate"
    },
    "expected": "covered_above_threshold",
-   "decides": "deemed_waiver_all_employees"
+   "decides": "deemed_waiver_reached_employee"
   },
   {
    "rule_id": "nonprofit_1978_1983",
-   "worker": "INVENTED: Ned, employed since 1972 at a 501(c)(3) clinic that obtained a refund before 9/9/76 and then filed an actual certificate with a list by 1978-03-31 (D.7, D.8); premise: its period begins 1977-01-01. He chose not to be listed. Service 1979. Just misses the deemed case (refund before 9/9/76).",
+   "worker": "INVENTED: Ned, employed since 1972 at a 501(c)(3) clinic that obtained a refund before 9/9/76 and then filed an actual certificate with a list by 1978-03-31 (D.7, D.8); premise: its period begins 1977-01-01. He chose not to be listed. Service 1979. Just misses the deemed case: a certificate was filed.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed"
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later"
    },
    "expected": "noncovered",
    "decides": "waiver_nonconcurring_existing_employee"
   },
   {
    "rule_id": "nonprofit_1978_1983",
-   "worker": "INVENTED: Ona, at a 501(c)(3) clinic that obtained a refund before 9/9/76 and filed no certificate by 1978-03-31. Service 1979. Just misses the deemed case.",
+   "worker": "INVENTED: Ona, at a 501(c)(3) clinic that paid FICA taxes for her 1974 Q1-1976 Q1, obtained a refund before 9/9/76 and filed no certificate by 1978-03-31. Service 1979. Reach: the certificate that 3121(k)(5) deems filed on April 1, 1978.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
-    "nonprofit_coverage_waiver": "no actual or deemed certificate in effect for this service: none filed or deemed filed; the service falls before the certificate's effective date (for a deemed certificate, before the first day of the first quarter for which the taxes were paid); a termination took effect before the service; or the only certificate covers another 3121(k)(1)(E) group"
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+    "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate"
+   },
+   "expected": "covered_above_threshold",
+   "decides": "deemed_waiver_reached_employee"
+  },
+  {
+   "rule_id": "nonprofit_1978_1983",
+   "worker": "INVENTED: Pat, hired 1980-05 by a 501(c)(3) school whose certificate was filed 1982-04-20 effective 1979-01-01; employed at the filing, never signed. Service 1981. Hired by the end of the filing quarter and not listed: excluded.",
+   "facts": {
+    "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
+    "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later"
    },
    "expected": "noncovered",
-   "decides": "no_effective_waiver"
+   "decides": "waiver_nonconcurring_existing_employee"
   },
   {
    "rule_id": "nonprofit_1978_1983",
-   "worker": "INVENTED: Pat, hired 1980-05 by a 501(c)(3) school whose certificate was filed 1982-04-20 effective 1979-01-01; employed at the filing, never signed. Service 1981. Reach of the open case.",
+   "worker": "INVENTED: Quy, hired 1982-07 by Pat's school, after the filing quarter. Service 1982-1983. Just misses the nonconcurring case.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "hired after the certificate's effective date and on or before its filing date (a certificate effective before it was filed, RS 01901.540 C.3.b), and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed"
-   },
-   "expected": "refuses",
-   "decides": "waiver_retroactive_period_hire_unlisted"
-  },
-  {
-   "rule_id": "nonprofit_1978_1983",
-   "worker": "INVENTED: Quy, hired 1982-07 by Pat's school, after the filing. Service 1982-1983. Just misses the open case.",
-   "facts": {
-    "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
-    "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)"
    },
    "expected": "covered_above_threshold",
    "decides": "effective_waiver_concurring_employee"
@@ -6970,7 +7042,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed"
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later"
    },
    "expected": "noncovered",
    "decides": "waiver_nonconcurring_existing_employee"
@@ -6981,7 +7053,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)"
    },
    "expected": "covered_above_threshold",
    "decides": "effective_waiver_concurring_employee"
@@ -7002,7 +7074,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed, for service on or after the first day of the calendar quarter in which that list was filed; hired after the certificate was filed; or, after the calendar quarter in which the certificate was filed for a 3121(k)(1)(E) group, became a member of that group"
+    "nonprofit_employee_concurrence": "the certificate reaches the employee for the service: listed on the Form SS-15a filed with the certificate; listed on a supplemental list filed on or before the last day of the month following the calendar quarter in which the certificate was filed; listed on a later supplemental list filed before the end of the twenty-fourth month following that quarter, for service on or after the first day of the calendar quarter in which that list was filed; hired or rehired after the calendar quarter in which the certificate was filed, for service from that day; after that quarter, became a member of the 3121(k)(1)(E) group for which the certificate was filed; or treated as listed, or as hired later, on a request under section 403(b) of the Social Security Amendments of 1954 or under Pub. L. 86-778 section 105(b)(5)"
    },
    "expected": "covered_above_threshold",
    "decides": "effective_waiver_concurring_employee"
@@ -7034,7 +7106,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed"
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later"
    },
    "expected": "noncovered",
    "decides": "waiver_nonconcurring_existing_employee"
@@ -7046,8 +7118,8 @@
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
     "nonprofit_employee_concurrence": [
-     "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed",
-     "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed"
+     "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later",
+     "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed; and not reached by the certificate for that service"
     ],
     "historical_fica_treatment": "the employee (or a fiduciary acting for the employee or the estate, or a survivor) requested under Pub. L. 86-778 section 105(b), as amended by Pub. L. 89-97 section 316(c), that the remuneration be deemed remuneration for employment, on or after the date the organization filed its certificate; the organization paid the taxes on that remuneration on or before the due date of the tax return for the calendar quarter before the quarter in which it filed the certificate; and no credit or refund of those taxes (other than one that would be allowed if the service were employment) was obtained, or the amount was repaid before January 1, 1968 or, if later, the first day of the third year after the year in which the certificate was filed"
    },
@@ -7423,8 +7495,8 @@
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
     "nonprofit_employee_concurrence": [
-     "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed",
-     "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed"
+     "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later",
+     "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed; and not reached by the certificate for that service"
     ],
     "historical_fica_treatment": "the employee requested under Pub. L. 86-778 section 105(b) after the filing, but the organization paid the taxes after the due date of the return for the quarter before its filing quarter"
    },
@@ -7437,7 +7509,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed",
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later",
     "historical_fica_treatment": "the employee (or a fiduciary acting for the employee or the estate, or a survivor) requested under Pub. L. 86-778 section 105(b), as amended by Pub. L. 89-97 section 316(c), that the remuneration be deemed remuneration for employment, on or after the date the organization filed its certificate; the organization paid the taxes on that remuneration on or before the due date of the tax return for the calendar quarter before the quarter in which it filed the certificate; and no credit or refund of those taxes (other than one that would be allowed if the service were employment) was obtained, or the amount was repaid before January 1, 1968 or, if later, the first day of the third year after the year in which the certificate was filed"
    },
    "expected": "noncovered",
@@ -7449,7 +7521,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "no actual or deemed certificate in effect for this service: none filed or deemed filed; the service falls before the certificate's effective date (for a deemed certificate, before the first day of the first quarter for which the taxes were paid); a termination took effect before the service; or the only certificate covers another 3121(k)(1)(E) group",
-    "nonprofit_employee_concurrence": "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed",
+    "nonprofit_employee_concurrence": "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed; and not reached by the certificate for that service",
     "historical_fica_treatment": "the employee (or a fiduciary acting for the employee or the estate, or a survivor) requested under Pub. L. 86-778 section 105(b), as amended by Pub. L. 89-97 section 316(c), that the remuneration be deemed remuneration for employment, on or after the date the organization filed its certificate; the organization paid the taxes on that remuneration on or before the due date of the tax return for the calendar quarter before the quarter in which it filed the certificate; and no credit or refund of those taxes (other than one that would be allowed if the service were employment) was obtained, or the amount was repaid before January 1, 1968 or, if later, the first day of the third year after the year in which the certificate was filed"
    },
    "expected": "noncovered",
@@ -7457,7 +7529,7 @@
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED: Lex, Bea's colleague with the same 1974-1975 service, refund and premises, filed his section 3 request on 1980-06-01, after April 15, 1980. Just misses deemed_waiver_k5_request.",
+   "worker": "INVENTED: Lex, Bea's colleague with the same 1973 service and refund, filed his section 3 request on 1980-06-01, after April 15, 1980. Just misses deemed_waiver_k5_request.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": [
@@ -7473,7 +7545,7 @@
    "rule_id": "nonprofit_1968_1977",
    "worker": "INVENTED: Moe, groundskeeper at a 501(c)(7) social club exempt under 501(a), paid $300 in 1974 Q3. Reach of exempt_organization_small_remuneration above the $50 quarterly test (former 3121(b)(10)(A) as the 1977 note describes it).",
    "facts": {
-    "nonprofit_organization": "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3)"
+    "nonprofit_organization": "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3), or a farmers' cooperative exempt under section 521"
    },
    "expected": "covered_above_threshold",
    "decides": "exempt_organization_small_remuneration"
@@ -7484,7 +7556,7 @@
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "hired on or before both the certificate's filing date and its effective date; had become a member of the employees or 3121(k)(1)(E) group the certificate covers by the end of the calendar quarter in which the certificate was filed; and not listed for the service: not on the Form SS-15a filed with the certificate, and not on a supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the calendar quarter in which the certificate was filed",
+    "nonprofit_employee_concurrence": "the certificate does not reach the employee for the service: hired, or for a 3121(k)(1)(E) group a member of it, by the end of the calendar quarter in which the certificate was filed, whatever the certificate's effective date, and for this service not rehired or newly in the group after that quarter; not on the Form SS-15a filed with the certificate nor on a supplemental list filed on or before the last day of the month following that quarter; not on a later supplemental list filed in or before the service's calendar quarter and before the end of the twenty-fourth month following the filing quarter; and not treated on a request as listed or as hired later",
     "historical_fica_treatment": "the employee (or a fiduciary acting for the employee or the estate, or a survivor) requested under Pub. L. 86-778 section 105(b), as amended by Pub. L. 89-97 section 316(c), that the remuneration be deemed remuneration for employment, on or after the date the organization filed its certificate; the organization paid the taxes on that remuneration on or before the due date of the tax return for the calendar quarter before the quarter in which it filed the certificate; and no credit or refund of those taxes (other than one that would be allowed if the service were employment) was obtained, or the amount was repaid before January 1, 1968 or, if later, the first day of the third year after the year in which the certificate was filed"
    },
    "expected": "noncovered",
@@ -16605,7 +16677,7 @@
     "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(5), where the service falls before the period for which that certificate is effective; the taxes paid on its remuneration were refunded or credited before September 9, 1976, otherwise than through a refund or credit that a valid certificate in effect would have allowed; and the service would be employment if the organization had actually filed a valid certificate effective as 3121(k)(5)(B) provides, with the employee's signature on the accompanying list",
     "nonprofit_organization": [
      "employer is a 501(c)(4) civic league exempt under 501(a), not an organization described in 501(c)(3)",
-     "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3)"
+     "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3), or a farmers' cooperative exempt under section 521"
     ]
    },
    "expected": "covered_above_threshold",
@@ -16617,10 +16689,10 @@
    "facts": {
     "historical_fica_treatment": "the employee (or a fiduciary acting for the employee or the estate, or a survivor) requested under Pub. L. 86-778 section 105(b), as amended by Pub. L. 89-97 section 316(c), that the remuneration be deemed remuneration for employment, on or after the date the organization filed its certificate; the organization paid the taxes on that remuneration on or before the due date of the tax return for the calendar quarter before the quarter in which it filed the certificate; and no credit or refund of those taxes (other than one that would be allowed if the service were employment) was obtained, or the amount was repaid before January 1, 1968 or, if later, the first day of the third year after the year in which the certificate was filed",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed",
+    "nonprofit_employee_concurrence": "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed; and not reached by the certificate for that service",
     "nonprofit_organization": [
      "employer is a 501(c)(4) civic league exempt under 501(a), not an organization described in 501(c)(3)",
-     "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3)"
+     "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3), or a farmers' cooperative exempt under section 521"
     ]
    },
    "expected": "covered_above_threshold",
@@ -16632,7 +16704,7 @@
    "facts": {
     "historical_fica_treatment": "the employee (or a fiduciary acting for the employee or the estate, or a survivor) requested under Pub. L. 86-778 section 105(b), as amended by Pub. L. 89-97 section 316(c), that the remuneration be deemed remuneration for employment, on or after the date the organization filed its certificate; the organization paid the taxes on that remuneration on or before the due date of the tax return for the calendar quarter before the quarter in which it filed the certificate; and no credit or refund of those taxes (other than one that would be allowed if the service were employment) was obtained, or the amount was repaid before January 1, 1968 or, if later, the first day of the third year after the year in which the certificate was filed",
     "nonprofit_coverage_waiver": "actual waiver certificate (Form SS-15) in effect for the service: the service falls on or after the certificate's effective date (RS 01901.540 C.3) and before any termination took effect (C.5), and the certificate covers the employee's group where the organization divided its employees under 3121(k)(1)(E)",
-    "nonprofit_employee_concurrence": "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed",
+    "nonprofit_employee_concurrence": "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed; and not reached by the certificate for that service",
     "nonprofit_organization": [
      "employer is a 501(c)(4) civic league exempt under 501(a), not an organization described in 501(c)(3)",
      "employer is an organization exempt from income tax under 501(a) (other than one described in 401(a)) or under 521, and not one described in 501(c)(3)"
@@ -16650,7 +16722,7 @@
      "no actual or deemed certificate in effect for this service: none filed or deemed filed; the service falls before the certificate's effective date (for a deemed certificate, before the first day of the first quarter for which the taxes were paid); a termination took effect before the service; or the only certificate covers another 3121(k)(1)(E) group",
      "the charity's only certificate, filed in 1981 Q2, took effect on 1981-04-01, after the service"
     ],
-    "nonprofit_employee_concurrence": "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed",
+    "nonprofit_employee_concurrence": "not employed by the organization on the date the certificate was filed, for service whose remuneration was paid before the first day of the calendar quarter in which the certificate was filed; and not reached by the certificate for that service",
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
    },
    "expected": "noncovered",
@@ -17014,17 +17086,17 @@
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED (review r6 M-8; review r7 M-8(a)): 1972: an employee of a farmers' cooperative exempt under section 521, paid $30 for a calendar quarter's service: whether former 410(a)(10)'s small-remuneration test reached the cooperative before 1978 is open, so the case refuses.",
+   "worker": "INVENTED: 1972: an employee of a farmers' cooperative exempt under section 521, paid $30 for a calendar quarter's service. 26 CFR 31.3121(b)(10)-1(a) applies the $50 quarterly test to an organization exempt \"under section 521\".",
    "facts": {
-    "nonprofit_organization": "employer is a farmers' cooperative exempt from income tax under section 521",
+    "nonprofit_organization": "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3), or a farmers' cooperative exempt under section 521",
     "amount": "remuneration for service performed in a calendar quarter in the organization's employ less than $50"
    },
-   "expected": "refuses",
-   "decides": "cooperative_521_small_remuneration"
+   "expected": "covered_above_threshold",
+   "decides": "exempt_organization_small_remuneration"
   },
   {
    "rule_id": "nonprofit_1978_1983",
-   "worker": "INVENTED (review r6 M-8, just misses deemed_waiver_all_employees): 1979: a hospital paid FICA for three quarters only while awaiting its 501(c)(3) ruling: POMS RS 01901.540 D.8 says such taxes do not constitute constructive filing, so no certificate is deemed filed.",
+   "worker": "INVENTED (review r6 M-8, just misses deemed_waiver_reached_employee): 1979: a hospital paid FICA for three quarters only while awaiting its 501(c)(3) ruling: POMS RS 01901.540 D.8 says such taxes do not constitute constructive filing, so no certificate is deemed filed.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": [
@@ -17629,17 +17701,17 @@
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED (review r7 M-8(a), just misses cooperative_521_small_remuneration on amount): 1972: the same cooperative's employee paid $60 for a calendar quarter's service: covered whether or not former 410(a)(10) reached the cooperative.",
+   "worker": "INVENTED: 1972: the same cooperative's employee paid $60 for a calendar quarter's service. The $50 quarterly test applies.",
    "facts": {
-    "nonprofit_organization": "employer is a farmers' cooperative exempt from income tax under section 521",
+    "nonprofit_organization": "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3), or a farmers' cooperative exempt under section 521",
     "amount": "remuneration for service performed in a calendar quarter in the organization's employ of $50 or more"
    },
-   "expected": "covered",
-   "decides": "residual"
+   "expected": "covered_above_threshold",
+   "decides": "exempt_organization_small_remuneration"
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED (review r7 M-8(a), just misses cooperative_521_small_remuneration on nonprofit_organization): 1972: a feed store's clerk paid $30 for a calendar quarter's service: no exempt employer, so the residual sends the pay to the other families.",
+   "worker": "INVENTED: 1972: a feed store's clerk paid $30 for a calendar quarter's service: no exempt employer, so the residual sends the pay to the other families.",
    "facts": {
     "nonprofit_organization": "employer is a for-profit business, not exempt from income tax",
     "amount": "remuneration for service performed in a calendar quarter in the organization's employ less than $50"
@@ -17844,12 +17916,12 @@
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED (review r7 M-9, reaches deemed_waiver_k4c_period): Lev, clerk in 1976 Q2 at a private 501(c)(3) college that never filed, paid FICA taxes 1973 Q3-1975 Q2, obtained no refund, stopped paying after 1975 Q2 and resumed in 1977 Q1. 1976 Q2 falls after the stop and its taxes went unpaid, so D.8's forgiveness through 6/30/77 reaches it; he made no 312(c) request.",
+   "worker": "INVENTED: Lev, clerk in 1976 Q2 at a private 501(c)(3) college that never filed, paid FICA taxes 1973 Q3-1975 Q2, obtained no refund and resumed in 1977 Q1. 1976 Q2 falls after a period that ended before October 1, 1976, and its taxes went unpaid (3121(k)(4)(C)(i) and (iii)); he made no 312(c) request.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
     "nonprofit_coverage_waiver": [
-     "certificate deemed filed under 3121(k)(4) (the 1976 amendments' constructive filing), where the organization stopped paying the taxes before October 19, 1976, and the service falls before July 1, 1977, on or after the first day of the deemed certificate's applicable period, in a calendar quarter, after the organization stopped paying the taxes, for which it paid no taxes",
-     "certificate deemed filed under the 1976 amendments' constructive-filing provisions (no refund before 9/9/76), in effect for the service: the service falls on or after the first day of the first quarter for which the taxes were paid (RS 01901.540 C.2); taxes paid while the employer was waiting for an IRS ruling on its 501(c)(3) status do not count toward the constructive filing (RS 01901.540 D.8)"
+     "certificate deemed filed under 3121(k)(4) that reaches the employee and that 3121(k)(4)(C) makes inapplicable to the service: the remuneration was paid before July 1, 1977; the taxes on it remained unpaid on December 20, 1977, or were paid after October 19, 1976, and before December 20, 1977; and either the period for which the organization paid the taxes ended before October 1, 1976, and the remuneration was paid after that period, or the employee was hired after the calendar quarter in which that period began and the organization paid the taxes in that period for no employee hired after that quarter. Or the organization obtained a refund or credit of the taxes on the remuneration after September 8, 1976",
+     "the condition of deemed_waiver_k4c_period or that of deemed_waiver_later_hires_partly_paid: certificate deemed filed under 3121(k)(4) that reaches the employee, remuneration paid before July 1, 1977, and taxes on it unpaid on December 20, 1977, paid after October 19, 1976, and before December 20, 1977, or refunded after September 8, 1976, where the remuneration was paid after a period of tax payments that ended before October 1, 1976, or the employee was hired after the calendar quarter in which that period began"
     ]
    },
    "expected": "noncovered",
@@ -17857,13 +17929,16 @@
   },
   {
    "rule_id": "nonprofit_1968_1977",
-   "worker": "INVENTED (review r7 M-9, just misses deemed_waiver_k4c_period on nonprofit_coverage_waiver): Mae, Lev's colleague, clerk in 1977 Q1, the quarter the college resumed paying the taxes: the quarter's taxes were paid, so no liability is forgiven and the deemed certificate covers her service.",
+   "worker": "INVENTED: Mae, Lev's colleague, clerk in 1977 Q1, the quarter the college resumed paying the taxes. They were paid after October 19, 1976, and before December 20, 1977, so 3121(k)(4)(C) has them refunded, and the certificate does not apply; she made no 312(c) request.",
    "facts": {
     "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded",
-    "nonprofit_coverage_waiver": "certificate deemed filed under the 1976 amendments' constructive-filing provisions (no refund before 9/9/76), in effect for the service: the service falls on or after the first day of the first quarter for which the taxes were paid (RS 01901.540 C.2); taxes paid while the employer was waiting for an IRS ruling on its 501(c)(3) status do not count toward the constructive filing (RS 01901.540 D.8)"
+    "nonprofit_coverage_waiver": [
+     "certificate deemed filed under 3121(k)(4) that reaches the employee and that 3121(k)(4)(C) makes inapplicable to the service: the remuneration was paid before July 1, 1977; the taxes on it remained unpaid on December 20, 1977, or were paid after October 19, 1976, and before December 20, 1977; and either the period for which the organization paid the taxes ended before October 1, 1976, and the remuneration was paid after that period, or the employee was hired after the calendar quarter in which that period began and the organization paid the taxes in that period for no employee hired after that quarter. Or the organization obtained a refund or credit of the taxes on the remuneration after September 8, 1976",
+     "the condition of deemed_waiver_k4c_period or that of deemed_waiver_later_hires_partly_paid: certificate deemed filed under 3121(k)(4) that reaches the employee, remuneration paid before July 1, 1977, and taxes on it unpaid on December 20, 1977, paid after October 19, 1976, and before December 20, 1977, or refunded after September 8, 1976, where the remuneration was paid after a period of tax payments that ended before October 1, 1976, or the employee was hired after the calendar quarter in which that period began"
+    ]
    },
-   "expected": "covered_above_threshold",
-   "decides": "deemed_waiver_all_employees"
+   "expected": "noncovered",
+   "decides": "deemed_waiver_k4c_period"
   },
   {
    "rule_id": "federal_1987_2026",
@@ -17959,6 +18034,281 @@
    },
    "expected": "covered",
    "decides": "residual"
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: a 19-year-old paid every two weeks in 1990 by her father, who spends 6 of 10 workdays in his store and 4 on domestic work in his private home, which 410(a)(3)(B) excludes. 410(b): all 10 days are employment.",
+   "facts": {
+    "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee",
+    "assignment": "mixed service for one employer: the services performed during one-half or more of the pay period constitute employment, and the rest do not"
+   },
+   "expected": "covered",
+   "decides": "one_half_or_more_included"
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: a 1972 worker paid weekly by one employer, with exactly half of the week in employment and half in excluded service. 'one-half or more' includes one-half.",
+   "facts": {
+    "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee",
+    "assignment": "mixed service for one employer: the services performed during one-half or more of the pay period constitute employment, and the rest do not"
+   },
+   "expected": "covered",
+   "decides": "one_half_or_more_included"
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: a 2005 worker paid every two weeks by one employer, with 7 of 10 workdays in excluded service. More than one-half: none of the period's service is employment.",
+   "facts": {
+    "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee",
+    "assignment": "mixed service for one employer: the services performed during more than one-half of the pay period do not constitute employment, and the rest do"
+   },
+   "expected": "noncovered",
+   "decides": "more_than_one_half_excluded"
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: a 1985 worker whose employer pays every two weeks and who spends part of the period in railroad service under 26 U.S.C. 3231 and most of it in other employment. 410(b) does not apply; 410(a)(9) excludes the railroad part alone.",
+   "facts": {
+    "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee",
+    "assignment": "mixed service for one employer: the services performed during one-half or more of the pay period constitute employment, and the rest do not",
+    "railroad_covered_service": "some of the service in the pay period for the same employer is service as an employee or employee representative as defined in 26 U.S.C. 3231"
+   },
+   "expected": "deferred",
+   "decides": "railroad_service_in_pay_period",
+   "defers_to": [
+    "railroad_service"
+   ]
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: the same 1985 employer's worker with most of the period in railroad service: the rest is not pulled out of employment.",
+   "facts": {
+    "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee",
+    "assignment": "mixed service for one employer: the services performed during more than one-half of the pay period do not constitute employment, and the rest do",
+    "railroad_covered_service": "some of the service in the pay period for the same employer is service as an employee or employee representative as defined in 26 U.S.C. 3231"
+   },
+   "expected": "deferred",
+   "decides": "railroad_service_in_pay_period",
+   "defers_to": [
+    "railroad_service"
+   ]
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: JUST MISSES one_half_or_more_included on month_or_exposure: a 1998 caretaker paid every quarter, with two-thirds of the quarter in employment. A quarter is longer than 31 days, so it is no pay period.",
+   "facts": {
+    "month_or_exposure": "the employer ordinarily pays once a quarter",
+    "assignment": "mixed service for one employer: the services performed during one-half or more of the pay period constitute employment, and the rest do not"
+   },
+   "expected": "covered",
+   "decides": "residual"
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: JUST MISSES more_than_one_half_excluded on month_or_exposure: a 1998 caretaker paid every quarter, with two-thirds of the quarter in excluded service. The employment part stays employment.",
+   "facts": {
+    "month_or_exposure": "the employer ordinarily pays once a quarter",
+    "assignment": "mixed service for one employer: the services performed during more than one-half of the pay period do not constitute employment, and the rest do"
+   },
+   "expected": "covered",
+   "decides": "residual"
+  },
+  {
+   "rule_id": "included_and_excluded_service_1968",
+   "worker": "INVENTED: JUST MISSES both mixed cases on assignment: a 2015 clerk paid monthly whose services are all of one kind. 410(b) changes nothing; the other families decide.",
+   "facts": {
+    "month_or_exposure": "a pay period: a period of not more than 31 consecutive days for which the employer ordinarily pays the employee",
+    "assignment": "all the services are of one kind"
+   },
+   "expected": "covered",
+   "decides": "residual"
+  },
+  {
+   "rule_id": "nonprofit_1968_1977",
+   "worker": "INVENTED: 1975: a janitor since 1960 at a charity that has paid FICA taxes since 1970-01-01 for others and never for him. The deemed certificate's list holds the employees \"with respect to whom the taxes ... were paid\" (3121(k)(4)(A)), and he was hired before its filing quarter.",
+   "facts": {
+    "nonprofit_employee_concurrence": "the deemed certificate does not reach the employee for the service: hired by the end of the calendar quarter in which the certificate is deemed filed (the quarter in which the period of tax payments began or, under 3121(k)(5), April to June 1978) and for this service not rehired after it; no taxes paid on the employee's remuneration in that period; and not on a supplemental list, nor newly in the certificate's group, on the terms that hold for a filed certificate",
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+    "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
+   },
+   "expected": "noncovered",
+   "decides": "deemed_waiver_unreached_employee"
+  },
+  {
+   "rule_id": "nonprofit_1968_1977",
+   "worker": "INVENTED: 1975: a cook hired by the same charity in May 1970, after the filing quarter. Reach: 410(a)(8)(B)(ii) and 26 CFR 31.3121(k)-4(a)(2)(iii).",
+   "facts": {
+    "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate",
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+    "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
+   },
+   "expected": "covered_above_threshold",
+   "decides": "deemed_waiver_reached_employee"
+  },
+  {
+   "rule_id": "nonprofit_1968_1977",
+   "worker": "INVENTED: 1975: a clerk for whom a charity paid the taxes, after its deemed certificate was terminated. Just misses deemed_waiver_reached_employee on the certificate.",
+   "facts": {
+    "nonprofit_coverage_waiver": "no actual or deemed certificate in effect for this service: none filed or deemed filed; the service falls before the certificate's effective date (for a deemed certificate, before the first day of the first quarter for which the taxes were paid); a termination took effect before the service; or the only certificate covers another 3121(k)(1)(E) group",
+    "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate",
+    "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
+   },
+   "expected": "noncovered",
+   "decides": "no_effective_waiver"
+  },
+  {
+   "rule_id": "nonprofit_1968_1977",
+   "worker": "INVENTED: 1975: a janitor for whom a charity never paid, after its deemed certificate was terminated. Just misses deemed_waiver_unreached_employee on the certificate.",
+   "facts": {
+    "nonprofit_coverage_waiver": "no actual or deemed certificate in effect for this service: none filed or deemed filed; the service falls before the certificate's effective date (for a deemed certificate, before the first day of the first quarter for which the taxes were paid); a termination took effect before the service; or the only certificate covers another 3121(k)(1)(E) group",
+    "nonprofit_employee_concurrence": "the deemed certificate does not reach the employee for the service: hired by the end of the calendar quarter in which the certificate is deemed filed (the quarter in which the period of tax payments began or, under 3121(k)(5), April to June 1978) and for this service not rehired after it; no taxes paid on the employee's remuneration in that period; and not on a supplemental list, nor newly in the certificate's group, on the terms that hold for a filed certificate",
+    "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
+   },
+   "expected": "noncovered",
+   "decides": "no_effective_waiver"
+  },
+  {
+   "rule_id": "nonprofit_1968_1977",
+   "worker": "INVENTED: 1975: a civic league's clerk with the facts of deemed_waiver_reached_employee: former 410(a)(8)(B) never excluded the league's service, so the small-remuneration test decides.",
+   "facts": {
+    "nonprofit_organization": [
+     "employer is a 501(c)(4) civic league exempt under 501(a), not an organization described in 501(c)(3)",
+     "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3), or a farmers' cooperative exempt under section 521"
+    ],
+    "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate",
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches"
+   },
+   "expected": "covered_above_threshold",
+   "decides": "exempt_organization_small_remuneration"
+  },
+  {
+   "rule_id": "nonprofit_1968_1977",
+   "worker": "INVENTED: 1975: a civic league's janitor with the facts of deemed_waiver_unreached_employee: the small-remuneration test decides.",
+   "facts": {
+    "nonprofit_organization": [
+     "employer is a 501(c)(4) civic league exempt under 501(a), not an organization described in 501(c)(3)",
+     "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3), or a farmers' cooperative exempt under section 521"
+    ],
+    "nonprofit_employee_concurrence": "the deemed certificate does not reach the employee for the service: hired by the end of the calendar quarter in which the certificate is deemed filed (the quarter in which the period of tax payments began or, under 3121(k)(5), April to June 1978) and for this service not rehired after it; no taxes paid on the employee's remuneration in that period; and not on a supplemental list, nor newly in the certificate's group, on the terms that hold for a filed certificate",
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches"
+   },
+   "expected": "covered_above_threshold",
+   "decides": "exempt_organization_small_remuneration"
+  },
+  {
+   "rule_id": "nonprofit_1978_1983",
+   "worker": "INVENTED: 1980: a janitor since 1960 at a charity that has paid FICA taxes since 1970-01-01 for others and never for him. The deemed certificate's list holds the employees \"with respect to whom the taxes ... were paid\" (3121(k)(4)(A)), and he was hired before its filing quarter.",
+   "facts": {
+    "nonprofit_employee_concurrence": "the deemed certificate does not reach the employee for the service: hired by the end of the calendar quarter in which the certificate is deemed filed (the quarter in which the period of tax payments began or, under 3121(k)(5), April to June 1978) and for this service not rehired after it; no taxes paid on the employee's remuneration in that period; and not on a supplemental list, nor newly in the certificate's group, on the terms that hold for a filed certificate",
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+    "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
+   },
+   "expected": "noncovered",
+   "decides": "deemed_waiver_unreached_employee"
+  },
+  {
+   "rule_id": "nonprofit_1978_1983",
+   "worker": "INVENTED: 1980: a cook hired by the same charity in May 1970, after the filing quarter. Reach: 410(a)(8)(B)(ii) and 26 CFR 31.3121(k)-4(a)(2)(iii).",
+   "facts": {
+    "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate",
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches",
+    "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
+   },
+   "expected": "covered_above_threshold",
+   "decides": "deemed_waiver_reached_employee"
+  },
+  {
+   "rule_id": "nonprofit_1978_1983",
+   "worker": "INVENTED: 1980: a clerk for whom a charity paid the taxes, after its deemed certificate was terminated. Just misses deemed_waiver_reached_employee on the certificate.",
+   "facts": {
+    "nonprofit_coverage_waiver": "no actual or deemed certificate in effect for this service: none filed or deemed filed; the service falls before the certificate's effective date (for a deemed certificate, before the first day of the first quarter for which the taxes were paid); a termination took effect before the service; or the only certificate covers another 3121(k)(1)(E) group",
+    "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate",
+    "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
+   },
+   "expected": "noncovered",
+   "decides": "no_effective_waiver"
+  },
+  {
+   "rule_id": "nonprofit_1978_1983",
+   "worker": "INVENTED: 1980: a janitor for whom a charity never paid, after its deemed certificate was terminated. Just misses deemed_waiver_unreached_employee on the certificate.",
+   "facts": {
+    "nonprofit_coverage_waiver": "no actual or deemed certificate in effect for this service: none filed or deemed filed; the service falls before the certificate's effective date (for a deemed certificate, before the first day of the first quarter for which the taxes were paid); a termination took effect before the service; or the only certificate covers another 3121(k)(1)(E) group",
+    "nonprofit_employee_concurrence": "the deemed certificate does not reach the employee for the service: hired by the end of the calendar quarter in which the certificate is deemed filed (the quarter in which the period of tax payments began or, under 3121(k)(5), April to June 1978) and for this service not rehired after it; no taxes paid on the employee's remuneration in that period; and not on a supplemental list, nor newly in the certificate's group, on the terms that hold for a filed certificate",
+    "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
+   },
+   "expected": "noncovered",
+   "decides": "no_effective_waiver"
+  },
+  {
+   "rule_id": "nonprofit_1978_1983",
+   "worker": "INVENTED: 1980: a civic league's clerk with the facts of deemed_waiver_reached_employee: former 410(a)(8)(B) never excluded the league's service, so the small-remuneration test decides.",
+   "facts": {
+    "nonprofit_organization": [
+     "employer is a 501(c)(4) civic league exempt under 501(a), not an organization described in 501(c)(3)",
+     "employer is an organization exempt from income tax under 501(a) (other than one described in 401(a)) or under 521, and not one described in 501(c)(3)"
+    ],
+    "nonprofit_employee_concurrence": "the deemed certificate reaches the employee for the service: the organization paid the taxes on some of the employee's remuneration in the period of tax payments, refunded or not; hired or rehired after the calendar quarter in which the certificate is deemed filed (the quarter in which that period began or, under 3121(k)(5), April to June 1978), for service from that day; or on a supplemental list, or newly in the certificate's group, on the terms that hold for a filed certificate",
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches"
+   },
+   "expected": "covered_above_threshold",
+   "decides": "exempt_organization_small_remuneration"
+  },
+  {
+   "rule_id": "nonprofit_1978_1983",
+   "worker": "INVENTED: 1980: a civic league's janitor with the facts of deemed_waiver_unreached_employee: the small-remuneration test decides.",
+   "facts": {
+    "nonprofit_organization": [
+     "employer is a 501(c)(4) civic league exempt under 501(a), not an organization described in 501(c)(3)",
+     "employer is an organization exempt from income tax under 501(a) (other than one described in 401(a)) or under 521, and not one described in 501(c)(3)"
+    ],
+    "nonprofit_employee_concurrence": "the deemed certificate does not reach the employee for the service: hired by the end of the calendar quarter in which the certificate is deemed filed (the quarter in which the period of tax payments began or, under 3121(k)(5), April to June 1978) and for this service not rehired after it; no taxes paid on the employee's remuneration in that period; and not on a supplemental list, nor newly in the certificate's group, on the terms that hold for a filed certificate",
+    "nonprofit_coverage_waiver": "certificate deemed filed under 3121(k)(4) or (5) (the 1976 amendments' constructive filing) in effect for the service: the service falls on or after the first day of the quarter in which the period of tax payments began or, under 3121(k)(5), of the first quarter whose taxes were refunded or credited (or on or after July 1, 1973, if that is later), and before any termination took effect; and 3121(k)(4)(C) does not make the certificate inapplicable to service of an employee whom it reaches"
+   },
+   "expected": "covered_above_threshold",
+   "decides": "exempt_organization_small_remuneration"
+  },
+  {
+   "rule_id": "nonprofit_1968_1977",
+   "worker": "INVENTED: 1975: a cook hired in 1975 by a charity that has paid FICA taxes since January 1974, for one cook hired in May 1974 and never for this one; no request. Whether 3121(k)(4)(C)(ii) reaches him is open.",
+   "facts": {
+    "nonprofit_coverage_waiver": [
+     "certificate deemed filed under 3121(k)(4) that reaches the employee as one hired after the calendar quarter in which the period of tax payments began: the remuneration was paid before July 1, 1977, and not after a period that ended before October 1, 1976; the taxes on it remained unpaid on December 20, 1977, or were paid after October 19, 1976, and before December 20, 1977; and the organization paid the taxes in that period for some employees hired after that quarter, or for this one for other quarters",
+     "the condition of deemed_waiver_k4c_period or that of deemed_waiver_later_hires_partly_paid: certificate deemed filed under 3121(k)(4) that reaches the employee, remuneration paid before July 1, 1977, and taxes on it unpaid on December 20, 1977, paid after October 19, 1976, and before December 20, 1977, or refunded after September 8, 1976, where the remuneration was paid after a period of tax payments that ended before October 1, 1976, or the employee was hired after the calendar quarter in which that period began"
+    ],
+    "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
+   },
+   "expected": "refuses",
+   "decides": "deemed_waiver_later_hires_partly_paid"
+  },
+  {
+   "rule_id": "nonprofit_1968_1977",
+   "worker": "INVENTED: 1975: the same cook with a 312(c) request of 1979 and full payment of his taxes: covered on both readings.",
+   "facts": {
+    "nonprofit_coverage_waiver": [
+     "certificate deemed filed under 3121(k)(4) that reaches the employee as one hired after the calendar quarter in which the period of tax payments began: the remuneration was paid before July 1, 1977, and not after a period that ended before October 1, 1976; the taxes on it remained unpaid on December 20, 1977, or were paid after October 19, 1976, and before December 20, 1977; and the organization paid the taxes in that period for some employees hired after that quarter, or for this one for other quarters",
+     "the condition of deemed_waiver_k4c_period or that of deemed_waiver_later_hires_partly_paid: certificate deemed filed under 3121(k)(4) that reaches the employee, remuneration paid before July 1, 1977, and taxes on it unpaid on December 20, 1977, paid after October 19, 1976, and before December 20, 1977, or refunded after September 8, 1976, where the remuneration was paid after a period of tax payments that ended before October 1, 1976, or the employee was hired after the calendar quarter in which that period began"
+    ],
+    "historical_fica_treatment": "the employee filed a request under Pub. L. 95-216 section 312(c) on or before April 15, 1980, with full payment of the employee taxes (or an installment arrangement under 3121(k)(8))",
+    "nonprofit_organization": "employer is an organization described in 501(c)(3) and exempt under 501(a), whose service former 410(a)(8)(B) excluded"
+   },
+   "expected": "covered_above_threshold",
+   "decides": "deemed_waiver_section_312c_request"
+  },
+  {
+   "rule_id": "nonprofit_1968_1977",
+   "worker": "INVENTED: 1975: a civic league's cook with the facts of the open case: the small-remuneration test decides.",
+   "facts": {
+    "nonprofit_organization": [
+     "employer is a 501(c)(4) civic league exempt under 501(a), not an organization described in 501(c)(3)",
+     "employer is an organization exempt from income tax under 501(a), other than one described in 401(a) or in 501(c)(3), or a farmers' cooperative exempt under section 521"
+    ],
+    "nonprofit_coverage_waiver": [
+     "certificate deemed filed under 3121(k)(4) that reaches the employee as one hired after the calendar quarter in which the period of tax payments began: the remuneration was paid before July 1, 1977, and not after a period that ended before October 1, 1976; the taxes on it remained unpaid on December 20, 1977, or were paid after October 19, 1976, and before December 20, 1977; and the organization paid the taxes in that period for some employees hired after that quarter, or for this one for other quarters",
+     "the condition of deemed_waiver_k4c_period or that of deemed_waiver_later_hires_partly_paid: certificate deemed filed under 3121(k)(4) that reaches the employee, remuneration paid before July 1, 1977, and taxes on it unpaid on December 20, 1977, paid after October 19, 1976, and before December 20, 1977, or refunded after September 8, 1976, where the remuneration was paid after a period of tax payments that ended before October 1, 1976, or the employee was hired after the calendar quarter in which that period began"
+    ]
+   },
+   "expected": "covered_above_threshold",
+   "decides": "exempt_organization_small_remuneration"
   }
  ]
 }

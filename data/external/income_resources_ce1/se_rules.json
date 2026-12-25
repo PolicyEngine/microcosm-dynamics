@@ -2886,7 +2886,7 @@
         "capture": "lii_26_3121.html",
         "sha256": "f18d8a59469a924b01e3c5d845b12455a0f33512981f828f9dd4d67d0b6f0304",
         "authority": "26 U.S.C. 3121 (LII capture 2026-10-24, text and notes)",
-        "location": "Pub. L. 94-455 section 1207(f)(4)(A) effective-date note",
+        "location": "Pub. L. 94-455 section 1207(f)(4)(A) effective-date note, as amended by Pub. L. 95-600 section 701(z)",
         "quote": "shall apply to taxable years ending after December 31, 1954"
       }
     ],
@@ -2904,7 +2904,7 @@
         "410(a)(11), (12), (15) domestic US citizen service, with the later 410(r) exception",
         "Ministerial/religious 411(c)(4) service",
         "State/local sole-fee uncovered position",
-        "Small-boat fishing under 410(a)(20), for taxable years ending after December 31, 1954 (Pub. L. 94-455 section 1207(f)(4)(A))",
+        "Small-boat fishing under 410(a)(20), for taxable years ending after December 31, 1954 (Pub. L. 94-455 section 1207(f)(4)(A), as amended by Pub. L. 95-600 section 701(z))",
         "Electing church under 410(a)(8)(B) from 1984"
       ],
       "general_rule": "employee_service_excluded_under_411(c)(2)",
@@ -3173,7 +3173,7 @@
           "fishing_catch_share_arrangement": "410(a)(20) catch-share service on a small boat"
         },
         "consequence": "deferred",
-        "description": "411(c)(2)(F). Pub. L. 94-455 section 1207(f)(4)(A) applies the 411 amendment to taxable years ending after December 31, 1954, subject to subparagraph (B); the fishing family decides the arrangement.",
+        "description": "411(c)(2)(F). Pub. L. 94-455 section 1207(f)(4)(A), as amended by Pub. L. 95-600 section 701(z), applies the 411 amendment to taxable years ending after December 31, 1954, subject to subparagraph (B); the fishing family decides the arrangement.",
         "defers_to": [
           "fishing_crew_share_service"
         ]
