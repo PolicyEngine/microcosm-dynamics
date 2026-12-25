@@ -1568,7 +1568,12 @@ _STATE_LINKS = (
     SPOUSE_ABROAD_COLUMN,
     "late_spouse_person_id",
 )
-_ROSTER_LINKS = (*_STATE_LINKS, "parent_person_id", SECOND_PARENT_COLUMN)
+_ROSTER_LINKS = (
+    *_STATE_LINKS,
+    "parent_person_id",
+    SECOND_PARENT_COLUMN,
+    DECEASED_PARENT_COLUMN,
+)
 _STATE_NUMBERS = (
     "person_id",
     "year",
