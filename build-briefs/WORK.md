@@ -98,7 +98,7 @@ Push the changes to `feed.py` and the marks as one draft pull request on top of 
 **A sweep of drafts before their first outside reading:** `SWEEP.md`, one helper for each line.
 - **AF.** 783, 784 and 785.
 - **AG.** 786 and 787.
-- **AH.** 789 and 788. Starts when AB has pushed.
+- **AH.** 789 and 788. Starts when AB has pushed. One more thing for `price_group.py` (issue 794): the widow or widower of a worker who took an early old-age benefit, then got a disability benefit and died before full retirement age. Until the month in which the worker would have reached that age, the limit of 402(e)(2)(D) and (f)(2)(D) is the worker's amount after the early months: basic amount 1,500.00, nine months early, 1,425.00. Test that by hand. **From that month on the limit isn't settled** (two pages of the manual can be read against each other), so refuse those months by a name of their own, with a test, and list it under "Open". The refusal goes only as far as the open question: a worker without an early old-age benefit, or without a disability benefit, is priced as before.
 - **AI.** 773, 774 and 778.
 - **AJ.** 777 and 781.
 - **AK.** 737 and 761.
