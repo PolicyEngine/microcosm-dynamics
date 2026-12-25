@@ -370,9 +370,8 @@ def entrants_from_roster(
     ``birth_year`` is possible; without pay, every year from entry on is
     unknown. A birth enters in its birth year, which an empty ``entry_year``
     leaves to this module, as a citizen without an earlier disability. An
-    immigrant's ``citizenship`` is that column's, where the
-    roster has it: the donor's survey code isn't read. What no column says
-    stays unknown.
+    immigrant's ``citizenship`` is that column's, where the roster has it: the
+    donor's survey code isn't read. What no column says stays unknown.
     """
     mask, ids = _entrants_in(frame)
     columns = [name for name in _ROSTER_COLUMNS if name in frame]

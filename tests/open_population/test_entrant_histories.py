@@ -742,16 +742,14 @@ def test_a_person_is_refused_twice():
         compare((ANA, BEN, ANA), (FULLY,), zero_id=ZERO)
 
 
-def roster_and_domains(frame, person=1):
+def roster_and_domains(frame):
     """Both functions that read a roster, on one frame."""
-    comparison = compare(
-        (replace(ANA, person_id=person),), (FULLY,), zero_id=ZERO
-    )
+    comparison = compare((ANA,), (FULLY,), zero_id=ZERO)
     return (
         lambda: entrants_from_roster(
             frame,
             pay={},
-            months={person: {FULLY: (JUNE_2020,)}},
+            months={1: {FULLY: (JUNE_2020,)}},
             birth_dates={},
         ),
         lambda: domains(frame, comparison, JUNE_2020, convention="zero"),
