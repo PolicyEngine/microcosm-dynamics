@@ -272,6 +272,21 @@ def test_the_generic_model_refuses_bad_inputs():
         pad_to_max_age(np.zeros(MAX_AGE + 2))
 
 
+def test_a_model_keeps_its_own_chances():
+    """Changing the caller's array afterwards changes nothing."""
+    whole = np.full((2, MAX_AGE + 1), 0.2)
+    given = dict(zip(SEXES, whole, strict=True))
+    model = BaselineYearAwareMortality(
+        baseline="INVENTED", qx_by_year={2030: given}, age_footing="exact"
+    )
+    padded = pad_to_max_age(whole[0])
+    whole[:] = 0.9
+    assert all(array.flags.writeable for array in given.values())
+    assert (padded == 0.2).all()
+    for sex in SEXES:
+        assert (model.qx_by_year[2030][sex] == 0.2).all()
+
+
 # ---------------------------------------------------------------------------
 # 2. Fertility
 # ---------------------------------------------------------------------------

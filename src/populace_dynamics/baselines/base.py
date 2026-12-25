@@ -119,14 +119,47 @@ def repo_relative(path: Path) -> str:
 
 
 def _plain(values: object) -> np.ndarray:
-    """``values`` as floats; a masked entry refuses.
+    """A copy of ``values`` as floats; other kinds and masks refuse.
 
     NumPy hands out what stands behind a mask, so a masked chance would
-    count as a known one.
+    count as a known one.  A decimal number just above 1 would turn into 1
+    before anybody checks it, so chances are integers or ordinary floats.
     """
     if np.ma.getmaskarray(values).any():
         raise ValueError("a chance is masked")
-    return np.array(values, dtype=np.float64)
+    given = np.asarray(values)
+    if given.dtype.kind not in "iuf" or given.dtype.itemsize > 8:
+        raise ValueError("chances must be integers or floats")
+    return np.array(given, dtype=np.float64)
+
+
+def _is_number(value: object) -> bool:
+    """Whether ``value`` is an integer or a float, and not a yes or no."""
+    return isinstance(
+        value, (int, float, np.integer, np.floating)
+    ) and not isinstance(value, bool)
+
+
+def _whole_ages(ages: pd.Series) -> np.ndarray:
+    """``ages`` as integers, with 120 for every age from 120 on.
+
+    Text, decimals, yes or no and lengths of time refuse: turned into a
+    float, ``"64.999999999999999"`` would count as 65.
+    """
+    refusal = "mortality ages must be whole numbers, and none missing"
+    if ages.dtype.kind == "O":
+        if not all(map(_is_number, ages)):
+            raise ValueError(refusal)
+        given = np.array([min(age, MAX_AGE) for age in ages], dtype=np.float64)
+    elif ages.dtype.kind in "iuf":
+        given = ages.to_numpy(dtype=np.float64, na_value=np.nan)
+    else:
+        raise ValueError(refusal)
+    if not (np.isfinite(given) & (given == np.floor(given))).all():
+        raise ValueError(refusal)
+    if (given < 0).any():
+        raise ValueError("mortality ages must be non-negative")
+    return np.minimum(given, MAX_AGE).astype(np.int64)
 
 
 def pad_to_max_age(q: np.ndarray) -> np.ndarray:
@@ -386,15 +419,7 @@ class BaselineYearAwareMortality:
                 f"no {self.baseline} mortality for {year}; load the model "
                 "for every projection year"
             ) from error
-        given = frame["age"].to_numpy(dtype=np.float64, na_value=np.nan)
-        if not (np.isfinite(given) & (given == np.floor(given))).all():
-            raise ValueError(
-                "mortality ages must be whole numbers, and none missing"
-            )
-        age = given.astype(np.int64)
-        if (age < 0).any():
-            raise ValueError("mortality ages must be non-negative")
-        index = np.minimum(age, MAX_AGE)
+        index = _whole_ages(frame["age"])
         sex = frame["sex"].astype(str).to_numpy()
         out = np.full(len(frame), np.nan)
         for label in SEXES:

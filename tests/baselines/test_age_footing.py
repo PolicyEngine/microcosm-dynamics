@@ -17,6 +17,7 @@ import csv
 import gzip
 import io
 import json
+from decimal import Decimal
 from functools import cache
 from pathlib import Path
 
@@ -37,6 +38,7 @@ from populace_dynamics.baselines.base import (
     last_birthday_chance,
     pad_to_max_age,
 )
+from populace_dynamics.baselines.common2026 import last_birthday_base_of_2000
 from populace_dynamics.engine.di_entitlement_rates import (
     MAX_AGE,
     NCHS_2000_PATH,
@@ -142,6 +144,55 @@ def test_a_masked_chance_is_refused_whatever_stands_behind_it(hidden):
             qx_by_year={2030: {"female": q.data, "male": q}},
             age_footing="last_birthday",
         )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        Decimal("1.0000000000000001"),
+        Decimal("0.2"),
+        "0.2",
+        True,
+        pd.Timedelta(1),
+    ],
+)
+def test_a_chance_of_another_kind_refuses(bad):
+    """As a float, 1.0000000000000001 would pass as 1."""
+    q = np.full(MAX_AGE + 1, 0.2, dtype=object)
+    q[41] = bad
+    for take in (last_birthday_chance, pad_to_max_age):
+        with pytest.raises(ValueError, match="integers or floats"):
+            take(q)
+
+
+def test_a_study_rate_behind_a_mask_refuses():
+    exact, study = np.full(MAX_AGE + 1, 0.25), np.full(MAX_AGE + 1, 0.3)
+    masked = np.ma.array(study, mask=np.arange(MAX_AGE + 1) == 105)
+    with pytest.raises(ValueError, match="masked"):
+        last_birthday_base_of_2000(exact, masked)
+
+
+@pytest.mark.parametrize(
+    "age",
+    [
+        "64",
+        "64.999999999999999",
+        "-1e-400",
+        Decimal("64.999999999999999"),
+        False,
+        pd.Timedelta(64),
+        64.0001,
+    ],
+)
+def test_an_age_of_another_kind_gets_no_chance(age):
+    """As a float, 64.999999999999999 would count as 65."""
+    model = TR2026Intermediate().population_mortality(range(2030, 2031))
+    for ages in ([age], [64, age]):
+        for kind in (None, object):
+            frame = pd.DataFrame({"age": pd.Series(ages, dtype=kind)})
+            frame["sex"] = "male"
+            with pytest.raises(ValueError, match="whole numbers"):
+                model.probabilities_for_year(frame, 2030)
 
 
 @pytest.mark.parametrize("age", [np.nan, None, pd.NA, 64.5, np.inf])

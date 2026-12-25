@@ -30,6 +30,7 @@ import numpy as np
 
 from populace_dynamics.baselines.asfr import NCHS_ASFR_PATH, NCHS_ASFR_SHA256
 from populace_dynamics.baselines.base import (
+    _plain,
     file_sha256,
     last_birthday_chance,
     repo_relative,
@@ -96,6 +97,7 @@ def last_birthday_base_of_2000(
     disabled over the population stays at its level of that age.
     """
     base = last_birthday_chance(exact)
+    study = _plain(study)
     ages = slice(LAST_BASE_AGE + 1, None)
     base[ages] = base[LAST_BASE_AGE] * study[ages] / study[LAST_BASE_AGE]
     return base
