@@ -10,7 +10,6 @@ by name is found too.
 from __future__ import annotations
 
 import ast
-import functools
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,20 +70,14 @@ def _names(tree: ast.AST) -> set[str]:
     return found
 
 
-@functools.cache
-def _names_by_file() -> dict[str, set[str]]:
-    """One pass over the sources for all tests of this file."""
-    return {
-        path.relative_to(ROOT).as_posix(): _names(
-            ast.parse(path.read_text(encoding="utf-8"))
-        )
-        for base in ("src", "scripts")
-        for path in (ROOT / base).rglob("*.py")
-    }
-
-
 def _users(name: str) -> set[str]:
-    return {path for path, names in _names_by_file().items() if name in names}
+    users = set()
+    for base in ("src", "scripts"):
+        for path in (ROOT / base).rglob("*.py"):
+            text = path.read_text(encoding="utf-8")
+            if name in text and name in _names(ast.parse(text)):
+                users.add(path.relative_to(ROOT).as_posix())
+    return users
 
 
 def _check(name: str, listed: set[str]) -> None:
