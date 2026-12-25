@@ -208,6 +208,26 @@ def test_the_first_average_is_that_of_a_full_record():
     assert out.at[1, "aime"] == expected[0]
 
 
+def test_only_the_married_years_are_shared():
+    # Married from 1980, divorced in 1990: ten years at 25,000 each.
+    careers, persons = _couple()
+    episodes = married((1, 2, 1980), (2, 1, 1980))
+    episodes["episode_end_year"] = 1990
+    episodes["how_ended"] = "divorce"
+    out = average(careers, persons, (episodes, [1, 2]), FLAT)
+    assert list(out["shared"]) == [36_250, 13_750]
+    assert list(out["own"]) == [40_000, 10_000]
+
+
+@pytest.mark.parametrize("years, reason", [(32, None), (31, "coverage")])
+def test_four_fifths_of_the_years_are_just_enough(years, reason):
+    pay = dict.fromkeys(range(1972, 1972 + years), 10_000.0)
+    careers = complete([recorded(1, 1950, pay)], FLAT.nawi)
+    out = average(careers, table({1: 1950}), (married(), [1]), FLAT)
+    assert (out.at[1, "own_reason"] or "").startswith(reason or "")
+    assert math.isnan(out.at[1, "own"]) is (reason is not None)
+
+
 # Refusals ---------------------------------------------------------------------
 
 
@@ -331,6 +351,38 @@ def test_more_unknown_years_never_classify_anybody():
             assert not (open_before & ~open_after).any()
             moved += (open_after & ~open_before).sum()
     assert moved > 10
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_the_averages_agree_with_a_plain_sum(seed):
+    items, persons, (episodes, history) = _population(seed, n=40)
+    careers = complete(items, FLAT.nawi)
+    out = average(careers, persons, (episodes, history), FLAT)
+    spouse = dict(
+        zip(episodes["person_id"], episodes["spouse_person_id"], strict=True)
+    )
+    seen = 0
+    for pid, career in careers.items():
+        if not isinstance(career, cc.Career):
+            assert math.isnan(out.at[pid, "own"])
+            continue
+        own = career.years
+        assert out.at[pid, "own"] == pytest.approx(sum(own.values()) / 40)
+        partner = careers.get(spouse.get(pid))
+        if pid not in history or isinstance(partner, cc.NoCareer):
+            assert math.isnan(out.at[pid, "shared"])
+            continue
+        total = sum(
+            (
+                (own[year] + partner.years[year]) / 2
+                if partner is not None and year >= 1975
+                else own[year]
+            )
+            for year in own
+        )
+        assert out.at[pid, "shared"] == pytest.approx(total / 40)
+        seen += partner is not None
+    assert seen > 5
 
 
 def test_unclassified_people_are_counted_as_respondents():
