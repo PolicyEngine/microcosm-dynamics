@@ -4070,6 +4070,46 @@ def test_a_disabled_survivor_of_two_short_marriages(monkeypatch):
         assert [row[3] for row in rows if row[1] == 8] == found
 
 
+def test_the_months_run_from_her_claim_and_not_from_62(monkeypatch):
+    """402(q)(6)(A)(ii): she's 62 in January 2025 and claims at 64.
+
+    Two former husbands were paid all along. Half of the second one's 1,658.20
+    is 829.10. The 36 months from her claim to 67 cost 25 percent: 621.80.
+    The 60 months from 62 would cost 35 percent: 538.90.
+    """
+    man = (1963, 1), "male", None, None, None, 744
+    woman = (1963, 1), "female", None, None, None, 768
+    full, now = {1: 1000.0, 2: 1593.9}, month(2027, 1)
+    book = former_husbands(monkeypatch, [man, man], woman, full)
+    assert months_of(pay(book, first=now, last=now), 3) == {
+        "2027-01": {2: 621}
+    }
+    assert named(book, now - 1, now + 5) == []
+    case, her_, past = case_at(book, now), 3, no_past()
+    options = pricing.options_for(case, case.people[her_], {1, 2}, now)
+    most = cover.largest(case, case.people[her_], options, past, now)
+    assert most == 621
+    assert set(map(tuple, past.had.values())) == {(now,)}
+
+
+def test_the_readme_calls_the_reduction_months_an_assumption():
+    text = README.read_text()
+    assert (
+        "For comparison we assume that each qualifying record starts accruing"
+        " reduction months when it's first available under our filing rules,"
+        " including months when another record pays more."
+    ) in text
+    for words in (
+        "The statute leaves this open",
+        "404.411(a) and 404.407(e)",
+        "never from 62 (42 U.S.C. 402(q)(6)(A)(ii))",
+        "Who claimed on one record alone doesn't get the other one's benefit",
+    ):
+        assert words in text, words
+    assert "By the law it counts from the first month" not in text
+    assert "(r)(1)" not in text and "402(r)(1)" not in cover.largest.__doc__
+
+
 # Amounts by hand ------------------------------------------------------------
 
 #: The SHA-256 of the file with the 57 questions.

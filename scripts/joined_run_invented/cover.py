@@ -54,7 +54,7 @@ REASONS = {
     3: "a stepchild of a worker who is paid or dead",
     4: "a benefit soon after the wedding",
     5: "a divorced spouse of a worker who hasn't claimed yet",
-    6: "a former spouse of two workers, whom the law pays another amount",
+    6: "a former spouse of two workers, who may be due another amount",
     7: "a widow or widower who married again after 60",
     8: "a former spouse whose marriages to a worker reach ten years only together",
 }
@@ -398,10 +398,12 @@ def largest(
 ) -> float:
     """402(k)(2)(B): the most that one of these records pays.
 
-    ``past`` keeps the months in which each record could pay, used or not.
-    The reduction for age counts from the first of them, as if everybody had
-    claimed each benefit then. 402(r)(1) presumes that for a spouse's one. Of
-    two marriages to the same person the later one counts.
+    ``past`` keeps the months in which each record could pay, used or not. We
+    assume that the reduction for age counts from the first of them, as if
+    everybody had claimed on each record then. The statute leaves that open;
+    20 CFR 404.411(a) and 404.407(e) point to it. A divorced spouse's months
+    start with the claim, never at 62, 402(q)(6)(A)(ii). Of two marriages to
+    the same person the later one counts.
     """
     found = [0]
     for place in {place.worker: place for place in options[::-1]}.values():
