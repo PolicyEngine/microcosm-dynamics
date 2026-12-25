@@ -58,7 +58,7 @@ def invented(
     """Build INVENTED years from two income/cost pairs, denominator and rate."""
     return dict(
         flows=tuple(
-            accounts.AnnualFlow(fund, year, row[index], row[index + 1])
+            accounts.AnnualFlow(fund, year, row[index], row[index + 1], 0)
             for year, row in enumerate(rows, first)
             for fund, index in (("OASI", 0), ("DI", 2))
         ),

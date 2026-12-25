@@ -19,6 +19,7 @@ from populace_dynamics.covered_payroll import (
     EarningsComponent,
     JointOutcome,
     NegativeCoveredWageError,
+    NoWeightError,
     PayrollAmounts,
     PayrollInputError,
     PayrollParameters,
@@ -1060,7 +1061,7 @@ def test_refuse_inconsistent_joint_law_and_duplicate_people():
     with pytest.raises(PayrollInputError, match="duplicate"):
         build_annual_payroll([source, source], {2020: invented_parameters()})
     with pytest.raises(PayrollInputError, match="weight"):
-        replace(source, weight=Fraction(0))
+        replace(source, weight=Fraction(-1, 10**9))
 
 
 @settings(max_examples=12, deadline=None, phases=PHASES)
@@ -1215,3 +1216,77 @@ def assert_wage_differential(rows_by_year, parameters_by_year, proxy):
                 assert reported[field.name] == pytest.approx(
                     value, rel=2e-15, abs=1e-10
                 )
+
+
+def test_a_person_of_weight_zero_keeps_a_row_and_adds_nothing():
+    # INVENTED: three people with 50000 dollars of wages, weights 2, 0, 1.
+    wages = 5_000_000
+    people = [
+        replace(
+            person([component(wages, "covered_wage")]),
+            person_id=name,
+            weight=Fraction(weight),
+        )
+        for name, weight in (("a", 2), ("b", 0), ("c", 1))
+    ]
+    parameters = {people[0].year: invented_parameters()}
+    (annual,) = build_annual_payroll(people, parameters)
+    assert annual.covered_employee_wages_uncapped == 3 * wages
+    assert annual.unweighted_person_year_count == 3
+    assert annual.unweighted_covered_earner_count == 3
+    assert annual.weighted_person_year_count == 3
+    assert annual.weighted_covered_earner_count == 3
+    row = compute_person_year(people[1], invented_parameters())
+    assert row.weight == 0
+    assert row.covered_employee_wages_uncapped == wages
+
+
+def test_a_year_without_any_weight_is_refused_by_name():
+    # INVENTED: one paid person of weight 0 is all that the year holds.
+    source = replace(
+        person([component(100, "covered_wage")]), weight=Fraction(0)
+    )
+    with pytest.raises(NoWeightError, match=str(source.year)):
+        build_annual_payroll([source], {source.year: invented_parameters()})
+
+
+@settings(max_examples=20, deadline=None, phases=PHASES)
+@given(
+    st.lists(
+        st.tuples(st.integers(0, 10**8), st.integers(0, 10)),
+        min_size=1,
+        max_size=5,
+    )
+)
+def test_weights_scale_the_weighted_sums_only(invented_rows):
+    # INVENTED wages in cents and weights; one person always has weight 1.
+    def payroll(factor, extra):
+        people = [
+            replace(
+                person([component(wages, "covered_wage")]),
+                person_id=f"p{index}",
+                weight=Fraction(weight * factor),
+            )
+            for index, (wages, weight) in enumerate(
+                [(1, 1), *invented_rows, *extra]
+            )
+        ]
+        return build_annual_payroll(
+            people, {people[0].year: invented_parameters()}
+        )[0]
+
+    base = payroll(1, [])
+    doubled = payroll(2, [])
+    padded = payroll(1, [(wages, 0) for wages, _ in invented_rows])
+    counts = {
+        "unweighted_person_year_count",
+        "unweighted_covered_earner_count",
+    }
+    for field in fields(base):
+        name = field.name
+        value = getattr(base, name)
+        if name in counts:
+            assert getattr(doubled, name) == value
+        elif name not in ("year", "odd_year_carry_affected"):
+            assert getattr(doubled, name) == 2 * value
+            assert getattr(padded, name) == value
