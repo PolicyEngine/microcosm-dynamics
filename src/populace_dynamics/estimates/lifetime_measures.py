@@ -372,6 +372,9 @@ class ReportEarningsConventions:
     The default requires complete supplied earnings, including each
     married year's spouse earnings. Explicit alternative divisors are
     recorded sensitivities, not the Report's complete measure.
+    ``every_spouse_history`` compares each married year with the marriage
+    history of a spouse without a career too, and reads a spouse in the
+    roster without a marriage as never married.
     """
 
     first_age: int = 22
@@ -381,6 +384,7 @@ class ReportEarningsConventions:
     divisor: AverageDivisor = AverageDivisor.REQUIRE_COMPLETE_AGES
     separated_is_married: bool = True
     missing_spouse: MissingSpousePolicy = MissingSpousePolicy.NOT_COMPUTED
+    every_spouse_history: bool = False
 
 
 _REPORT_RECORD = (
@@ -1329,11 +1333,13 @@ def _shared_amounts(
     spouse_amounts: Mapping[int, Mapping[int, float]],
     marital: _MaritalYears,
     candidate_years: Collection[int],
+    roster: Collection[int] | None = None,
 ) -> tuple[dict[int, float], _ShareCounts]:
     """Per-year amounts with married years shared equally (MINT8 rule).
 
     ``spouse_amounts`` maps a person to that person's amounts by year;
-    a person absent from it has no career (unavailable).
+    a person absent from it has no career (unavailable). ``roster`` lists
+    the people with a marriage history, if every spouse's is compared.
     """
 
     counts = _ShareCounts()
@@ -1348,6 +1354,14 @@ def _shared_amounts(
             spouse_years = (
                 None if spouse is None else spouse_amounts.get(spouse)
             )
+            if (
+                spouse_years is not None and marital.has_history(spouse)
+                if roster is None
+                else marital.has_history(spouse) or spouse in roster
+            ):
+                back_status, back_spouse = marital.state(spouse, year)
+                if back_status != "married" or back_spouse != pid:
+                    counts.married_years_spouse_record_disagrees += 1
             if spouse_years is None:
                 counts.married_years_spouse_unavailable += 1
                 if own_value is not None:
@@ -1357,10 +1371,6 @@ def _shared_amounts(
                 counts.married_years_spouse_year_absent += 1
             if own_value is None:
                 counts.married_years_own_year_absent += 1
-            if marital.has_history(spouse):
-                back_status, back_spouse = marital.state(spouse, year)
-                if back_status != "married" or back_spouse != pid:
-                    counts.married_years_spouse_record_disagrees += 1
             out[year] = (
                 (0.0 if own_value is None else own_value)
                 + spouse_years.get(year, 0.0)
@@ -1751,7 +1761,16 @@ def report_average_indexed_earnings_22_62(
                 else set(own)
             )
             amounts, counts = _shared_amounts(
-                pid, own, spouse_amounts, marital, share_years
+                pid,
+                own,
+                spouse_amounts,
+                marital,
+                share_years,
+                (
+                    (history_ids or ())
+                    if conventions.every_spouse_history
+                    else None
+                ),
             )
             row.update(vars(counts))
             row["marriage_history_absent"] = (
@@ -1841,6 +1860,12 @@ def report_average_indexed_earnings_22_62(
                 "divisor": divisor.value,
                 "separated_is_married": conventions.separated_is_married,
                 "missing_spouse": missing_spouse.value,
+                # Named only if chosen, so that no other record changes.
+                **(
+                    {"every_spouse_history": True}
+                    if conventions.every_spouse_history
+                    else {}
+                ),
             },
             "report_definition_departures": [
                 name
