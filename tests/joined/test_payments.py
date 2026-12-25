@@ -461,6 +461,7 @@ def test_two_laws_are_never_one_sum():
     refuses("TWO_LAWS", add_up, payments, ["paid_year"], **RETIRED)
     sums = add_up(payments, ["law"], **RETIRED)
     assert dollars(sums) == {"lower": 1_080, "today": 1_200}
+    pd.testing.assert_frame_equal(add_up(payments, "law", **RETIRED), sums)
     records = on_record(YEAR, 1, "retirement", 1)
     refuses(
         "TWO_LAWS",
@@ -567,7 +568,7 @@ def test_payment_rows_keeps_every_row_in_its_form():
 
 
 def refuses(code, function, *inputs, **more):
-    """The call is refused with this code, and no id is in the text."""
+    """The call is refused with this code; what it says comes back."""
     with pytest.raises(JoinedRunError) as refusal:
         function(*inputs, **more)
     assert refusal.value.code == code
