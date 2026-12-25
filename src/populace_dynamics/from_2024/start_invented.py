@@ -173,9 +173,11 @@ def first_table(
     on somebody else's record, 402(d) to (f). Such an amount becomes a
     survivor's or a dependent's, and the person has no worker's record.
 
-    A retired worker whose benefit the earnings test may have cut has the
-    file's amount and neither a full benefit nor a claim factor. The year of
-    the first payment has everybody's birthday in July.
+    A retired worker whose own pay may have cut the benefit
+    (``limit_earnings_test``) has the file's amount and neither a full benefit
+    nor a claim factor. A spouse's pay (``spouse_amount_may_be_cut``) takes
+    neither away and is only counted, in the limits. The year of the first
+    payment has everybody's birthday in July.
 
     Partners' records are missing until ``copy_partners`` has run.
     """

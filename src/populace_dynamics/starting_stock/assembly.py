@@ -21,10 +21,18 @@ before full retirement age, 403(b) and (f), and never disability benefits.
 Whoever has such dollars and pay above the limit is flagged. The limit is the
 lowest that any month of birth allows for the row's own source year and age:
 the lower one up to 66, the higher one at 67, none from 68. So too many are
-flagged and never too few. A dependent linked to a flagged worker is flagged
-too, 403(b)(1)(B). A flagged retired worker has no PIA. The cut is never added
-back: in the first year a month without work loses nothing, 20 CFR 404.435,
-and the file has no months.
+flagged and never too few. ``limit_earnings_test`` is about the person's own
+pay and nothing else. A retired worker with it has no PIA. The cut is never
+added back: in the first year a month without work loses nothing, 20 CFR
+404.435, and the file has no months.
+
+A retired worker's excess pay also cuts what others get on that worker's
+record, 403(b)(1)(B), but nobody's benefit on their own record. So whoever has
+a spouse's amount linked to a flagged retired worker has
+``spouse_amount_may_be_cut``: that part may be too low. It takes nothing away.
+The PIA behind such a person's own amount is as sure as the file's split
+between own and spouse's dollars, and that's why ``dual_entitlement_proxy``
+counts retired and disabled workers with two reasons.
 
 **Who has claimed.** ``claimed`` is true for whoever has retirement dollars;
 for a disabled worker who reached full retirement age by the payment year,
@@ -39,7 +47,7 @@ Invariants tested on invented frames in test_assembly_properties.py:
 1. Keep one row per person in order. Monthly amounts times twelve
    reproduce annual amounts to floating-point precision.
 2. At that precision, the payment-year PIA times the claim factor
-   recovers the worker benefit of whoever isn't flagged. The unrounded
+   recovers the worker benefit of whoever has a PIA. The unrounded
    forward rule recovers it from a retired worker's eligibility PIA
    wherever the rule's
    intermediate and returned amounts stay in the domain documented in
@@ -50,8 +58,8 @@ Invariants tested on invented frames in test_assembly_properties.py:
    unflagged ones an eligibility PIA. ``claimed`` is never missing.
    All inferred PIAs are nonnegative.
 4. For fixed inputs and seed, changing the other rows or their order
-   cannot affect a person's draws, or the size of a PIA. Links can change,
-   and with them whether a linked retired worker is flagged and has one.
+   cannot affect a person's draws, ``limit_earnings_test`` or PIAs. Links
+   can change, and with them ``spouse_amount_may_be_cut``.
 5. Repeating a call gives identical tables, limits and provenance.
 6. Preserve spouse ids. Each linked worker is a different person,
    the recipient's spouse, and has a payment-year PIA or is a flagged
@@ -144,8 +152,10 @@ LIMIT_NAMES = (
     "claim_month",
     # Treat conversions as claims, misassigning age, factor and eligibility.
     "disability_conversion",
-    # Pay above the limit: the earnings test may have cut the dollars.
+    # Own pay above the limit: the earnings test may have cut the dollars.
     "earnings_test",
+    # The spouse's pay may have cut a spouse's amount, never the own one.
+    "spouse_amount_may_be_cut",
     # An upper bound: no benefit and pay above the limit, from 62 on. The
     # test may have withheld a whole year's benefit, or nobody has claimed.
     "could_have_been_withheld",
@@ -245,7 +255,8 @@ class StartingStock:
     pandas' default string dtype, as the reader's text columns do: str on
     pandas 3 and object on pandas 2. limit_two_reasons,
     limit_all_four_components, limit_top_coded_age, limit_needs_linked_pia,
-    limit_earnings_test, claimed and claim_at_fra are bool. monthly_retirement, monthly_disability, monthly_survivors,
+    limit_earnings_test, spouse_amount_may_be_cut, claimed and claim_at_fra
+    are bool. monthly_retirement, monthly_disability, monthly_survivors,
     monthly_dependents, claim_factor, pia_at_eligibility, pia_in_payment_year
     and person_weight are float64, with NaN for missing factors and PIAs.
     """
@@ -517,13 +528,12 @@ def _person_rows(
 
 
 def _link_workers(stock: pd.DataFrame) -> None:
-    """Link spouses' amounts, and carry the earnings test across the links.
+    """Link spouses' amounts, and say which the worker's pay may have cut.
 
-    The PIA of a retired worker whom a link flags goes too, although the test
-    on the spouse's pay doesn't cut the worker's own benefit.
+    Only the worker's own pay takes a retired worker's PIA away.
     """
     retired = stock.worker_type == "retired_worker"
-    flagged = stock.loc[retired & stock.limit_earnings_test, "person_id"]
+    cut = retired & stock.limit_earnings_test
     workers = stock.loc[stock.pia_in_payment_year.notna(), "person_id"]
     spouse = stock.spouse_person_id
     linked = spouse.where(
@@ -533,8 +543,9 @@ def _link_workers(stock: pd.DataFrame) -> None:
         & spouse.isin(workers)
     )
     stock["linked_worker_person_id"] = linked
-    stock["limit_earnings_test"] |= linked.isin(flagged).astype(bool)
-    cut = retired & stock.limit_earnings_test
+    stock["spouse_amount_may_be_cut"] = linked.isin(
+        stock.loc[cut, "person_id"]
+    ).astype(bool)
     stock.loc[cut, ["pia_at_eligibility", "pia_in_payment_year"]] = math.nan
 
 
@@ -572,6 +583,7 @@ def _limit_counts(
         "dependents_dollars_above_half": stock.monthly_dependents > half,
         "survivor_without_worker": survivor,
         "earnings_test": stock.limit_earnings_test,
+        "spouse_amount_may_be_cut": stock.spouse_amount_may_be_cut,
         "could_have_been_withheld": stock.could_be_withheld,
         "disability_record_assumed_own": disabled,
         "disability_after_early_claim": disabled & old,

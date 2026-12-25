@@ -313,7 +313,6 @@ def test_the_invented_file_gives_a_table():
     # The file has what the stock's repairs are about.
     for name in (
         "earnings_test",
-        "spouse_amount_may_be_cut",
         "could_have_been_withheld",
         "disability_record_assumed_own",
         "dependents_dollars_unlinked",

@@ -19,8 +19,10 @@ those of :data:`MAY_BE_MISSING` a cell can be missing: nothing is known then.
 * ``full_benefit`` is the own full monthly benefit. It is missing if nothing
   is paid on the own record, for two worker amounts and for a retirement
   amount before 62. ``claim_factor`` is the own amount divided by it.
-* ``cut_by_earnings_test`` marks whoever the earnings test may have cut in
-  the file, on the own record or on another. A retired worker marked so has
+* ``cut_by_earnings_test`` marks whose own pay may have cut their benefits in
+  the file, on the own record or on another. A spouse's pay doesn't count here;
+  the stock's limit ``spouse_amount_may_be_cut`` counts those whose spouse's
+  amount it may have cut. A retired worker marked so has
   neither a full benefit nor a factor, unless the benefit was a disability
   benefit before, which the test doesn't cut.
 * ``claimed``, ``claim_year``, ``claim_age_months`` and ``claim_at_fra`` say
