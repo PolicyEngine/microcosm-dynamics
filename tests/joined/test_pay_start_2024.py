@@ -671,6 +671,30 @@ def test_wrong_words_and_people_are_refused():
     refused("REPEATED_PERSON", pay_after_award, twice, WORK_GOES_ON)
 
 
+def test_unknown_pay_never_becomes_a_known_0():
+    def award(roster):
+        return pay_after_award(roster, NO_PAY_AFTER_THE_AWARD)
+
+    def claim(roster):
+        return pay_after_claim(roster, NO_PAY_AFTER_THE_CLAIM, not_insured=())
+
+    for year in (2025, 2026):
+        cells = {"di_award_year": 2020, "claimed": True}
+        for function in (award, claim, check_memory):
+            for name, cell, code in (
+                ("earnings", UNKNOWN, "EARNINGS_MISSING"),
+                ("earnings", np.inf, "EARNINGS_MISSING"),
+                ("earnings", -1.0, "EARNINGS_NEGATIVE"),
+                ("weight", UNKNOWN, "BAD_WEIGHT"),
+                ("weight", 0.0, "BAD_WEIGHT"),
+                ("year", 2023, "WRONG_YEAR"),
+            ):
+                roster = inside(year, **cells)
+                roster[name] = roster[name].where(name != "year", 2023)
+                roster.loc[0, name] = cell
+                refused(code, function, roster)
+
+
 def test_an_award_of_an_unknown_year_is_refused():
     for cells in (
         {"di_entitled": True},

@@ -348,12 +348,16 @@ def with_memory(
 
 
 def _year_of(roster: pd.DataFrame, columns: Mapping[str, str]) -> int:
-    """The one year of a roster that has these columns."""
+    """The one year of a roster that has these columns and known pay."""
     _check_columns(roster, columns, only=False)
+    year, pay, weight = (roster[n] for n in ("year", "earnings", "weight"))
     _refuse(
         {
-            "WRONG_YEAR": roster["year"] != roster["year"].max(),
+            "WRONG_YEAR": (year != year.max()) | (year < START),
             "REPEATED_PERSON": roster["person_id"].duplicated(),
+            "EARNINGS_MISSING": pay.isna() | (pay == np.inf),
+            "EARNINGS_NEGATIVE": pay < 0,
+            "BAD_WEIGHT": ~(np.isfinite(weight) & (weight > 0)),
         }
     )
     return int(roster["year"].iloc[0]) if len(roster) else START
