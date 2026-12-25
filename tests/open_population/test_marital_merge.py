@@ -365,6 +365,19 @@ def test_the_log_counts_the_women_who_arrive():
     assert abs(len(_birth_years(run)) - 100) <= 50
 
 
+def test_an_arrival_counts_in_her_first_year_only():
+    log = {}
+    _run(
+        _people([(1, "male", 40, pd.NA)]),
+        2027,
+        _live({29: 0.1, 30: 0.1}, share=BOYS, log=log),
+        scheduled_entries={2026: _crowd(10_000, 10, 28, 2025)},
+    )
+    assert log[2026]["arrived_women"] == 10
+    assert log[2027]["arrived_women"] == 0
+    assert log[2027]["arrived_births_too_many"] == 0
+
+
 def test_the_log_shows_both_ends_of_a_stay():
     log = {}
     leavers = _crowd(1, 1_000, 28, START)
