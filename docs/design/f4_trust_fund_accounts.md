@@ -87,8 +87,8 @@ fields. The engine reports depletion for OASI, DI and `OASDI_combined`.
 `year` and `path` and converts the eight money fields to float **cents**.
 This is the sole floating-point boundary. Binary conversion can lose
 precision; an amount outside float's range can raise `OverflowError`.
-The engine applies no cent rounding, decimal rounding or security-yield
-rounding. It needs none for its exact annual arithmetic.
+Account amounts retain exact fractions. The tax function receives the payment
+rounded down to whole cents. The engine rounds no security yields.
 
 ## Named refusals
 
@@ -147,9 +147,10 @@ into the interest definition gives exact zero closing reserves when the
 fund runs short, unless the tax swaps.
 
 I holds the tax on benefits, which depends on P. In a shortfall year the
-engine works out P with the scheduled tax, asks for the tax on P in whole
-cents, and repeats until the tax repeats. If rounding makes it swap between
-two values, the smaller payment holds and the difference stays in the fund.
+engine works out P with the scheduled tax, asks for the tax on P rounded down
+to whole cents, and repeats until the tax repeats. If rounding makes it swap
+between two values, the smaller payment holds and the difference stays in the
+fund. A tax that neither repeats nor swaps within 100 rounds is refused.
 Whenever a round asks about P = C, the answer has to be the scheduled tax.
 
 The engine carries no shortfall to a later year. Positive
@@ -232,6 +233,8 @@ checks a forty-year range.
 | A given function is asked when the scheduled tax is 0; without one, a tax of either fund stops the pooled account | `test_a_function_is_asked_when_the_scheduled_tax_is_zero`; `test_a_tax_of_one_fund_alone_needs_the_function_in_the_pool` |
 | Only paid benefits bring tax, on each account by its own payment | `test_only_paid_benefits_bring_tax`; `test_each_account_asks_for_the_tax_on_its_own_payment`; `test_paid_tax_invariants_and_independent_solution` |
 | If the tax swaps between two values, the smaller payment holds and the difference stays in the fund | `test_a_tax_that_swaps_takes_the_smaller_payment` |
+| A tax that settles in round 100 is accepted, and one that needs more is refused | `test_a_tax_has_100_rounds_to_settle`; `test_a_tax_that_goes_round_three_payments_never_settles` |
+| The function gets the payment rounded down to whole cents | `test_the_function_gets_whole_cents_rounded_down` |
 | Repeat calls and arbitrary input row orders preserve results | `test_determinism_and_row_order` |
 | A separate end-balance recurrence reproduces every exact field for each account and path | `test_path_invariants_and_independent_recomputation` with `independent_path` |
 

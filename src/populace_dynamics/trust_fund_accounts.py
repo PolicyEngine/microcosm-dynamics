@@ -27,6 +27,7 @@ Path = Literal["scheduled", "payable"]
 InterestConvention = Literal["opening_balance", "mid_year_flows"]
 #: ``(fund, year, cost_paid) -> tax``, both amounts in whole cents: the tax
 #: on benefits if only ``cost_paid`` of the year's scheduled cost is paid.
+#: ``cost_paid`` is the payment rounded down to whole cents.
 #: For the whole scheduled cost it has to return the scheduled tax.
 #: ``fund`` is ``"OASI"``, ``"DI"`` or ``"OASDI_combined"``.
 PaidBenefitTax = Callable[[str, int, int], int]
@@ -297,7 +298,10 @@ def account_funds(
     interest_convention: InterestConvention,
     paid_benefit_tax: PaidBenefitTax | None = None,
 ) -> AccountResult:
-    """Compute both paths without projecting flows, rounding, or reading files.
+    """Compute both paths without projecting flows or reading files.
+
+    Account amounts retain exact fractions. The tax function receives the
+    payment rounded down to whole cents.
 
     Reject non-integer flows, reserves and years, and non-Fraction rates.
     Return rows by year, scheduled then payable, OASI then DI then combined.

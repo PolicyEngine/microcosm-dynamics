@@ -6,7 +6,7 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
-from hypothesis import Phase, given, settings
+from hypothesis import Phase, example, given, settings
 from hypothesis import strategies as st
 
 from populace_dynamics import trust_fund_accounts as accounts
@@ -1110,6 +1110,36 @@ def test_refusals_of_the_paid_tax():
         account(case, paid_benefit_tax=on(lambda _: 900_000))
 
 
+@pytest.mark.parametrize("convention", CONVENTIONS)
+def test_a_tax_has_100_rounds_to_settle(convention):
+    # Each round lowers the payment by one cent, from 199 in round 1 to 100
+    # in round 100. There the tax is 0 for the second time.
+    asked = []
+    slow = on(lambda paid: max(0, paid - 101), asked)
+    row = indexed(account(taxed([(100, 200, 99)]), convention, slow))[
+        "OASI", "payable", 8100
+    ]
+    assert (row.cost_paid, row.benefit_tax) == (100, 0)
+    assert row.closing_reserves == 0
+    first = [cents for fund, _, cents in asked if fund == "OASI"]
+    assert first == list(range(199, 99, -1))
+    # From 200 it takes one round more, and that's refused.
+    asked.clear()
+    with pytest.raises(
+        accounts.PaidTaxUnsettledError, match="OASI in 8100.*100 rounds"
+    ):
+        account(taxed([(100, 201, 100)]), convention, slow)
+    assert [cents for _, _, cents in asked] == list(range(200, 100, -1))
+
+
+@pytest.mark.parametrize("convention", CONVENTIONS)
+def test_a_tax_that_goes_round_three_payments_never_settles(convention):
+    # 101 paid brings 2 of tax, 102 brings 3 and 103 brings 1 again.
+    circle = {200: 1, 101: 2, 102: 3, 103: 1}
+    with pytest.raises(accounts.PaidTaxUnsettledError, match="OASI in 8100"):
+        account(taxed([(100, 200, 1)]), convention, on(circle.__getitem__))
+
+
 def test_refusals_of_the_scheduled_tax():
     with pytest.raises(TypeError):
         accounts.AnnualFlow("OASI", 8100, 1, 1)
@@ -1156,13 +1186,38 @@ def taxed_years(draw):
     return case, share
 
 
+def two_rounded_taxes(oasi_income):
+    """15 percent of 1203 rounds to 180 in each fund, and of the pool's 2406
+    to 361. So the pool's tax has to be the sum of two rounded ones."""
+    return (
+        taxed([(oasi_income, 1_203, 180)], [(1_023, 1_203, 180)]),
+        Fraction(15, 100),
+    )
+
+
 @pytest.mark.parametrize("convention", CONVENTIONS)
 @PROPERTY_SETTINGS
-@given(taxed_years())
+@example(drawn=two_rounded_taxes(1_022))
+@example(drawn=two_rounded_taxes(1_021))
+@given(drawn=taxed_years())
 def test_paid_tax_invariants_and_independent_solution(convention, drawn):
     case, share = drawn
     rate = case["interest_rates"][0].rate
-    result = account(case, convention, on(lambda paid: nearest(share * paid)))
+    costs = {
+        (flow.fund, flow.year): flow.scheduled_cost for flow in case["flows"]
+    }
+
+    def tax(fund, year, paid):
+        """Round each fund's tax by itself, in the pool too. The pool pays
+        both funds the same share of their cost, to the cent."""
+        assert type(paid) is int
+        if fund in FUNDS[:2]:
+            return nearest(share * paid)
+        oasi, di = (costs[name, year] for name in FUNDS[:2])
+        first = paid * oasi // (oasi + di)
+        return nearest(share * first) + nearest(share * (paid - first))
+
+    result = account(case, convention, tax)
     rows = indexed(result)
     other = {
         (flow.fund, flow.year): flow.noninterest_income
@@ -1177,6 +1232,8 @@ def test_paid_tax_invariants_and_independent_solution(convention, drawn):
         )
     for (fund, path, year), row in rows.items():
         if path == "scheduled":
+            # The function and the flows agree about full payment.
+            assert tax(fund, year, int(row.cost_paid)) == row.benefit_tax
             continue
         scheduled = rows[fund, "scheduled", year].benefit_tax
         assert row.closing_reserves >= 0
@@ -1209,8 +1266,8 @@ def test_paid_tax_invariants_and_independent_solution(convention, drawn):
                 else:
                     high = middle
             best = low
-        # A tax rounded to the cent moves the payment by less than one.
-        assert abs(row.cost_paid - best) < 1
+        # Each tax rounded to the cent moves the payment by less than one.
+        assert abs(row.cost_paid - best) < len(names)
 
 
 @pytest.mark.parametrize("convention", CONVENTIONS)
