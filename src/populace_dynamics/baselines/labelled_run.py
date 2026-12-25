@@ -29,7 +29,27 @@ increase below zero.  So its :func:`~populace_dynamics.cola_track_a.
 benefits.reference_benefit_rows` runs with a cut of zero, for the
 baseline amounts and the counters, and a subclass of its calculator then
 gives the reformed amounts under the caller's rule.  The second pass
-also works out the baseline amounts, which have to agree.
+also works out the baseline amounts, which have to agree, component by
+component and in total.
+
+**A spouse's or widow(er)'s amount that one law alone pays** stays in the
+comparison, with zero under the other (:class:`~populace_dynamics.
+cola_track_a.benefits.AuxiliaryRule`).  A cut can lower somebody's own
+benefit more than the one it is compared with, and then the excess begins
+with the cut.  Finished runs left such an amount out; this one can't.
+A cut never raises a primary insurance amount, so nobody is paid under
+the cut alone, and the first pass finds everybody that either law pays.
+
+**What stops a run**, beside a missing rule and other deaths:
+
+* an increase below zero, because the law knows none, in any year that a
+  baseline amount can use from ``tr2008_first_rate_year`` on;
+* an amount that isn't a finite number, because every comparison with it
+  is false and it would pass the other checks;
+* a person who appears twice, who is dead and paid, or who is at the start
+  and neither dead nor alive at the end.  Equal totals can hide two such
+  faults.  This refusal gives counts and names nobody, because it can't
+  tell which of the lists is wrong.
 """
 
 from __future__ import annotations
@@ -37,6 +57,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import json
+import math
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -57,6 +78,7 @@ from populace_dynamics.baselines.track_a import (
     track_a_config_for,
 )
 from populace_dynamics.cola_track_a.benefits import (
+    AuxiliaryRule,
     BenefitContext,
     StateLookups,
     _Calculator,
@@ -195,20 +217,35 @@ def _policy(no_increase: Any) -> sb.NegativeRatePolicy:
         ) from error
 
 
+def _refuse_below_zero(cola: sb.COLARateSource, years: Iterable[int]) -> None:
+    below = [
+        year for year in years if cola.rate_for_determination_year(year) < 0
+    ]
+    if below:
+        raise LabelledRunRefusal(
+            "increase_below_zero",
+            "the law knows no increase below zero",
+            years=below,
+        )
+
+
 def increase_years(
     cola: sb.COLARateSource, reform: sb.COLAReform, *, last: int
 ) -> tuple[IncreaseYear, ...]:
     """Each year's increase with and without the cut, through ``last``.
 
     The rates are the ones that ``FLOOR_AT_ZERO`` gives, whatever policy
-    ``reform`` carries.  Nothing carries over to a later year.
+    ``reform`` carries.  Nothing carries over to a later year.  A baseline
+    increase below zero is refused.
     """
 
+    span = range(reform.first_reduced_determination_year, last + 1)
+    _refuse_below_zero(cola, span)
     floored = dataclasses.replace(
         reform, negative_rate_policy=sb.NegativeRatePolicy.FLOOR_AT_ZERO
     )
     out = []
-    for year in range(reform.first_reduced_determination_year, last + 1):
+    for year in span:
         baseline = float(cola.rate_for_determination_year(year))
         if baseline == 0:
             status = IncreaseStatus.NO_INCREASE
@@ -235,6 +272,9 @@ def _increase_years_by_row(
 ) -> dict[str, tuple[IncreaseYear, ...]]:
     """:func:`increase_years` for each row; ``REFUSE`` acts here."""
 
+    _refuse_below_zero(
+        cola, range(config.tr2008_first_rate_year, config.reference_year + 1)
+    )
     out = {}
     for row_id in config.rows:
         reform = sb.COLAReform(
@@ -305,23 +345,32 @@ def _project(
 
 
 class _PolicyCalculator(_Calculator):
-    """The registered calculator under the caller's rule."""
+    """The registered calculator under the caller's rule.
+
+    It keeps every spouse's and widow(er)'s amount that either law pays.
+    """
 
     def __init__(self, *args: Any, policy: sb.NegativeRatePolicy) -> None:
-        super().__init__(*args)
+        super().__init__(
+            *args, auxiliaries=AuxiliaryRule.KEEP_IF_PAID_UNDER_EITHER_LAW
+        )
         self.reform = dataclasses.replace(
             self.reform, negative_rate_policy=policy
         )
 
     def reduced_count(self, eligibility_year: int, exposure_start: int) -> int:
-        """Reduced increases, without the years that brought none."""
+        """Increases that the cut made smaller."""
 
-        rates = self._rates(eligibility_year, exposure_start)[1]
+        before, after = self._rates(eligibility_year, exposure_start)
         return sum(
-            rates.is_reduced(year)
-            and self.ctx.baseline.rate_for_determination_year(year) > 0
+            after.rate_for_determination_year(year)
+            < before.rate_for_determination_year(year)
             for year in range(eligibility_year, self.payment_year)
         )
+
+
+def _finite(amounts: Iterable[float]) -> bool:
+    return all(math.isfinite(amount) for amount in amounts)
 
 
 def _reformed_rows(
@@ -335,6 +384,7 @@ def _reformed_rows(
     final = calculator.lookups.final
     opening = calculator.ctx.cohort.opening
     out = []
+    no_number = []
     different = []
     unpaid = []
     for row in rows:
@@ -346,50 +396,66 @@ def _reformed_rows(
             )
         else:
             components, count = calculator.projected_person(person_id, state)
-        first_pass = {
+        first = {
             name: part["base"]
             for name, part in row["benefit_components"].items()
         }
-        if first_pass != {
-            name: _MONTHS * amounts[0] for name, amounts in components.items()
-        }:
+        second = {
+            name: _MONTHS * base for name, (base, _) in components.items()
+        }
+        base = _MONTHS * sum(base for base, _ in components.values())
+        reform = _MONTHS * sum(reform for _, reform in components.values())
+        if not _finite(
+            (
+                *(row["benefit_base"], base, reform),
+                *first.values(),
+                *(part for pair in components.values() for part in pair),
+            )
+        ):
+            no_number.append(person_id)
+            continue
+        # A component that only the cut brings has no place in the first
+        # pass, and is zero in the second one's baseline.
+        if row["benefit_base"] != base or any(
+            first.get(name, 0.0) != second.get(name, 0.0)
+            for name in first.keys() | second.keys()
+        ):
             different.append(person_id)
             continue
-        reform = sum(amounts[1] for amounts in components.values())
         if reform <= 0:
             unpaid.append(person_id)
         out.append(
             {
                 **row,
-                "benefit_reform": _MONTHS * reform,
+                "benefit_reform": reform,
                 "benefit_components": {
-                    name: {
-                        "base": _MONTHS * amounts[0],
-                        "reform": _MONTHS * amounts[1],
-                    }
-                    for name, amounts in components.items()
+                    name: {"base": second[name], "reform": _MONTHS * amount}
+                    for name, (_, amount) in components.items()
                 },
                 "reduced_increases": count,
             }
         )
-    if different:
-        raise LabelledRunRefusal(
+    for reason, detail, person_ids in (
+        ("amount_not_finite", "an amount isn't a finite number", no_number),
+        (
             "baseline_amount_differs",
             "the two passes give different baseline amounts",
-            row=row_id,
-            person_ids=different,
-        )
-    if unpaid:
-        raise LabelledRunRefusal(
+            different,
+        ),
+        (
             "no_reformed_benefit",
             "a benefit without the cut and none with it",
-            row=row_id,
-            person_ids=unpaid,
-        )
+            unpaid,
+        ),
+    ):
+        if person_ids:
+            raise LabelledRunRefusal(
+                reason, detail, row=row_id, person_ids=person_ids
+            )
     return out
 
 
-def _people(
+def _check_people(
     rows: list[dict[str, Any]],
     *,
     row_id: str,
@@ -397,32 +463,76 @@ def _people(
     alive_ids: Iterable[int],
     death_log: Mapping[int, pd.DataFrame],
 ) -> dict[str, int]:
-    """Counts of one row and draw, if everybody is in one place only."""
+    """Counts of one row and draw, if everybody is in one place only.
 
-    opening, alive = list(opening_ids), set(alive_ids)
-    died = sum(len(frame) for frame in death_log.values())
-    if len(opening) != died + len(alive):
-        raise LabelledRunRefusal(
-            "people_do_not_add_up",
-            f"{len(opening)} at the start, {died} died, {len(alive)} alive",
-            row=row_id,
+    The people at the start are the dead and the living together, each of
+    them once, and a benefit goes to one of the living, once.
+    """
+
+    opening, alive, died, paid = (
+        Counter(int(person_id) for person_id in ids)
+        for ids in (
+            opening_ids,
+            alive_ids,
+            (i for frame in death_log.values() for i in frame["person_id"]),
+            (row["person_id"] for row in rows),
         )
-    paid = [row["person_id"] for row in rows]
-    dead = [person_id for person_id in paid if person_id not in alive]
-    if dead:
+    )
+    faults = {
+        **{
+            f"{what} more than once": sum(n > 1 for n in people.values())
+            for what, people in (
+                ("at the start", opening),
+                ("alive", alive),
+                ("died", died),
+                ("paid", paid),
+            )
+        },
+        "both dead and alive": len(died.keys() & alive.keys()),
+        "at the start and neither dead nor alive": len(
+            opening.keys() - died.keys() - alive.keys()
+        ),
+        "dead or alive and not at the start": len(
+            (died.keys() | alive.keys()) - opening.keys()
+        ),
+        "paid without being alive": len(paid.keys() - alive.keys()),
+    }
+    if any(faults.values()):
         raise LabelledRunRefusal(
             "people_do_not_add_up",
-            "a benefit for somebody who isn't alive",
+            f"{opening.total()} at the start, {died.total()} died, "
+            f"{alive.total()} alive, {paid.total()} paid; "
+            + ", ".join(f"{n} {what}" for what, n in faults.items() if n),
             row=row_id,
-            person_ids=dead,
         )
     return {
         "opening": len(opening),
-        "died": died,
+        "died": len(died),
         "alive": len(alive),
         "with_benefit": len(paid),
         "without_benefit": len(alive) - len(paid),
     }
+
+
+def _paid_people(
+    rows: list[dict[str, Any]], selected: Iterable[str]
+) -> dict[str, int]:
+    """People in the row's table, and those with an amount of one law only.
+
+    ``with_benefit`` counts everybody with a benefit.  ``in_row`` counts
+    those with one of the row's own components, whom the table shows.
+    """
+
+    selected = set(selected)
+    in_row = one_law = 0
+    for row in rows:
+        paid = {
+            name: (part["base"] > 0, part["reform"] > 0)
+            for name, part in row["benefit_components"].items()
+        }
+        in_row += any(any(paid[name]) for name in paid.keys() & selected)
+        one_law += any(base != reform for base, reform in paid.values())
+    return {"in_row": in_row, "paid_by_one_law_only": one_law}
 
 
 def _run_inputs(
@@ -474,7 +584,7 @@ def _run_inputs(
                     lookups=lookups,
                 )
                 counters[row_id].update(counted)
-                people[row_id][draw] = _people(
+                counts = _check_people(
                     made,
                     row_id=row_id,
                     opening_ids=result.slices[0]["person_id"],
@@ -489,9 +599,12 @@ def _run_inputs(
                     pia_cache,
                     policy=policy,
                 )
-                rows[row_id].extend(
-                    _reformed_rows(made, calculator, row_id=row_id)
-                )
+                reformed = _reformed_rows(made, calculator, row_id=row_id)
+                people[row_id][draw] = {
+                    **counts,
+                    **_paid_people(reformed, row.components),
+                }
+                rows[row_id].extend(reformed)
     for made in rows.values():
         for item in made:
             item["age_reference"] = config.reference_year - item["birth_year"]

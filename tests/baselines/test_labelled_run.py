@@ -8,8 +8,10 @@ The baselines' own committed inputs are read through their accessors.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import inspect
 import json
+import re
 from collections import Counter
 from fractions import Fraction
 from functools import cache, wraps
@@ -36,7 +38,14 @@ from populace_dynamics.baselines.labelled_run import (
     run_labelled,
 )
 from populace_dynamics.cola_track_a import run_track_a
-from populace_dynamics.cola_track_a.benefits import BenefitContext, PiaRecord
+from populace_dynamics.cola_track_a.benefits import (
+    AuxiliaryRule,
+    BenefitContext,
+    PiaRecord,
+    StateLookups,
+    _Calculator,
+    reference_benefit_rows,
+)
 from populace_dynamics.cola_track_a.config import (
     INVENTED_COHORT_LABEL,
     REGISTERED_ROWS,
@@ -156,6 +165,41 @@ def test_refuse_names_the_row_and_its_years(cut, years):
     assert (error.row, error.years) == ("R0", years)
 
 
+@pytest.mark.parametrize("first", [2020, 2021])
+def test_an_increase_below_zero_is_refused(first):
+    """The law knows none, so the baseline that gives one is wrong."""
+    rates = {2020: 0.02, 2021: -0.01, 2022: 0.0, 2023: -0.001}
+    source = SimpleNamespace(rate_for_determination_year=rates.__getitem__)
+    reform = sb.COLAReform(
+        first_reduced_determination_year=first, negative_rate_policy=FLOOR
+    )
+    error = refused(
+        lambda: increase_years(source, reform, last=2023),
+        "increase_below_zero",
+    )
+    assert error.years == (2021, 2023)
+
+
+def test_an_increase_below_zero_before_the_first_cut_is_refused():
+    """2008's is paid in every baseline amount, though no row cuts it."""
+    baseline, config, inputs = built(TR2026)
+    cola = inputs.baseline
+
+    def rate(year):
+        return (
+            -0.01 if year == 2008 else cola.rate_for_determination_year(year)
+        )
+
+    changed = dataclasses.replace(
+        inputs, baseline=SimpleNamespace(rate_for_determination_year=rate)
+    )
+    error = refused(
+        lambda: labelled_run._run_inputs(baseline, changed, config, FLOOR),
+        "increase_below_zero",
+    )
+    assert error.years == (2008,)
+
+
 @pytest.mark.parametrize("rule", [None, "", "floor", 0, True, ["refuse"]])
 def test_the_rule_for_no_increase_has_to_be_named(rule):
     refused(
@@ -204,6 +248,131 @@ def test_one_benefit_by_hand():
 
 def test_reduced_count_leaves_out_years_without_an_increase():
     assert calculator(cola_2026()).reduced_count(2009, 2009) == 18
+
+
+@pytest.mark.parametrize("policy", [REFUSE, FLOOR])
+def test_a_cut_of_zero_reduces_no_increase(policy):
+    made = calculator(cola_2026(), policy, cut=0.0)
+    assert made.reduced_count(2009, 2009) == 0
+
+
+# --- a spouse's or widow(er)'s amount that only one law pays ----------------
+
+
+def married_or_widowed(own, other, status, make):
+    """The components of person 1, born 1944, beside person 2.
+
+    One increase, 10 percent for 2010, which a cut of 5 points halves.
+    So in 2012 a worker eligible in 2009 has 1.10 times the first amount,
+    or 1.05 times with the cut, and one eligible in 2011 has it unchanged.
+    From 66 on nothing is taken off for age.
+    """
+    records = {1: own, 2: other}
+    context = BenefitContext(
+        cohort=SimpleNamespace(
+            persons_by_id=pd.DataFrame({"birth_year": {1: 1944, 2: 1944}}),
+            roster_ids={1, 2},
+        ),
+        params=invented_base_params(),
+        baseline=SimpleNamespace(
+            rate_for_determination_year=lambda year: 0.1 * (year == 2010)
+        ),
+        config=TrackAConfig(reference_year=2012, annual_reduction=0.05),
+    )
+    lookups = SimpleNamespace(
+        final=pd.DataFrame({"person_id": {1: 1, 2: 2}}),
+        alive=lambda person_id: True,
+        death_year=lambda person_id: 2011,
+    )
+    made = make(context, REGISTERED_ROWS["R0"], lookups, Counter(), {})
+    made.worker_record = lambda person_id, state: records[person_id]
+    made.deceased_record = records.__getitem__
+    state = {
+        "marital_status": status,
+        "spouse_person_id": 2,
+        "late_spouse_person_id": 2,
+        "widowhood_year": 2011,
+    }
+    components, _ = made.projected_person(1, state)
+    return {
+        name: tuple(round(amount, 6) for amount in amounts)
+        for name, amounts in components.items()
+    }
+
+
+def labelled_calculator(*args):
+    return labelled_run._PolicyCalculator(*args, policy=FLOOR)
+
+
+def registered_calculator(*args):
+    """The registered calculator, which years without an increase stop."""
+    made = _Calculator(*args)
+    made.reform = dataclasses.replace(made.reform, negative_rate_policy=FLOOR)
+    return made
+
+
+#: Own and other worker's record, and the amounts of 2012 by hand.
+ONE_LAW_CASES = {
+    "spouse_only_without_the_cut": (
+        "married",
+        pia_record(2011, 540.0),
+        pia_record(2009, 1000.0),
+        {"retired_worker": (540.0, 540.0), "spouse": (10.0, 0.0)},
+    ),
+    "spouse_only_with_the_cut": (
+        "married",
+        pia_record(2009, 500.0),
+        pia_record(2011, 1080.0),
+        {"retired_worker": (550.0, 525.0), "spouse": (0.0, 15.0)},
+    ),
+    "widow_only_without_the_cut": (
+        "widowed",
+        pia_record(2011, 1060.0),
+        pia_record(2009, 1000.0),
+        {"retired_worker": (1060.0, 1060.0), "aged_widow": (40.0, 0.0)},
+    ),
+    "widow_only_with_the_cut": (
+        "widowed",
+        pia_record(2009, 1000.0),
+        pia_record(2011, 1080.0),
+        {"retired_worker": (1100.0, 1050.0), "aged_widow": (0.0, 30.0)},
+    ),
+}
+
+
+@pytest.mark.parametrize("case", ONE_LAW_CASES)
+def test_an_amount_that_one_law_pays_is_kept(case):
+    status, own, other, expected = ONE_LAW_CASES[case]
+    assert (
+        married_or_widowed(own, other, status, labelled_calculator) == expected
+    )
+
+
+@pytest.mark.parametrize("case", ONE_LAW_CASES)
+def test_the_registered_calculator_drops_what_only_the_cut_pays(case):
+    """The fault stays the default: finished runs were computed with it."""
+    status, own, other, expected = ONE_LAW_CASES[case]
+    kept = {name: pair for name, pair in expected.items() if pair[0] > 0}
+    assert (
+        married_or_widowed(own, other, status, registered_calculator) == kept
+    )
+
+
+def test_the_labelled_run_offers_no_other_rule_for_spouses():
+    for call in (run_labelled, labelled_run._run_inputs):
+        assert not any(
+            "auxiliar" in name for name in inspect.signature(call).parameters
+        )
+    with pytest.raises(TypeError):
+        labelled_run._PolicyCalculator(
+            None,
+            None,
+            None,
+            None,
+            None,
+            policy=FLOOR,
+            auxiliaries=AuxiliaryRule.DROP_IF_ZERO_WITHOUT_THE_REFORM,
+        )
 
 
 def drawn_series(rng, rates, years):
@@ -470,11 +639,85 @@ def test_everybody_is_counted_once():
         *("reduced_increases", "age_reference"),
     ]
     assert (rows["age_reference"] == 2030 - rows["birth_year"]).all()
+    opening = rows[rows["basis"] == "opening_stock"]
+    assert set(opening["reduced_increases"]) == {18}
     for row in rows.itertuples():
         for side in ("base", "reform"):
             assert sum(
                 part[side] for part in row.benefit_components.values()
             ) == pytest.approx(getattr(row, f"benefit_{side}"))
+
+
+def one_law_people(rows):
+    return {
+        row.person_id
+        for row in rows.itertuples()
+        for part in row.benefit_components.values()
+        if (part["base"] > 0) != (part["reform"] > 0)
+    }
+
+
+def test_benefits_that_begin_only_with_the_cut_are_paid():
+    """The outside review's three people under the entitlement clock."""
+    run = evaluated(TR2026, rows=("R2",))
+    rows = run.rows["R2"].set_index("person_id")
+    amounts = {109602: 22113.6, 102102: 20041.2, 113001: 13280.4}
+    for person_id, amount in amounts.items():
+        assert rows.at[person_id, "benefit_reform"] == pytest.approx(amount)
+    parts = rows["benefit_components"]
+    # By hand: 1,842.80 for the widow(er), who has 1,687.40 of their own;
+    # half of 2,766.00, less 1,381.40, for the spouse.
+    widow = parts[109602]["aged_widow"]
+    assert widow["base"] == 0
+    assert widow["reform"] == pytest.approx(12 * (1842.8 - 1687.4))
+    spouse = parts[113001]["spouse"]
+    assert spouse["base"] == 0
+    assert spouse["reform"] == pytest.approx(12 * 1.6)
+    one_law = one_law_people(run.rows["R2"])
+    assert set(amounts) <= one_law
+    counts = run.record["people"]["R2"]["0"]
+    assert counts["paid_by_one_law_only"] == len(one_law)
+
+
+def test_nobody_is_paid_for_the_cut_alone():
+    """So the people of the first pass are everybody that either law pays."""
+    _, config, inputs = built(TR2026, rows=("R2",))
+    run = evaluated(TR2026, rows=("R2",))
+    result = labelled_run._project(inputs, config, draw_index=0, death_log={})[
+        2011
+    ]
+    lookups = StateLookups(result, 2030)
+    made = labelled_calculator(
+        BenefitContext(
+            cohort=inputs.cohorts_by_wave()[2011],
+            params=inputs.params,
+            baseline=inputs.baseline,
+            config=config,
+        ),
+        REGISTERED_ROWS["R2"],
+        lookups,
+        Counter(),
+        {},
+    )
+    others = set(lookups.final.index) - set(run.rows["R2"]["person_id"])
+    assert len(others) > 10
+    for person_id in others:
+        parts, _ = made.projected_person(
+            person_id, lookups.final.loc[person_id]
+        )
+        assert sum(reform for _, reform in parts.values()) == 0
+
+
+def test_a_row_of_workers_counts_its_own_people():
+    counts = evaluated(TR2026, rows=("R0", "R5")).record["people"]
+    assert counts["R0"]["0"]["in_row"] == counts["R0"]["0"]["with_benefit"]
+    workers = counts["R5"]["0"]
+    assert (workers["with_benefit"], workers["in_row"]) == (114, 101)
+
+
+def test_a_cut_of_zero_reports_no_reduced_increase():
+    rows = evaluated(TR2026, cut=0.0).rows["R0"]
+    assert set(rows["reduced_increases"]) == {0}
 
 
 def test_the_entry_point_gives_the_private_steps_result():
@@ -534,19 +777,133 @@ def test_everybody_without_a_reformed_benefit_is_named(monkeypatch):
     assert (error.row, error.person_ids) == ("R0", everybody)
 
 
-def test_a_lost_death_is_refused(monkeypatch):
+def changed_first_pass(monkeypatch, change):
+    """Let ``change`` alter the first pass's list of rows in place."""
+    original = labelled_run.reference_benefit_rows
+
+    def changed(*args, **options):
+        rows, counters = original(*args, **options)
+        change(rows)
+        return rows, counters
+
+    monkeypatch.setattr(labelled_run, "reference_benefit_rows", changed)
+
+
+def total(rows):
+    rows[0]["benefit_base"] -= 120
+
+
+def component(rows):
+    next(iter(rows[0]["benefit_components"].values()))["base"] -= 120
+
+
+def missing_component(rows):
+    rows[0]["benefit_components"].clear()
+
+
+@pytest.mark.parametrize("change", [total, component, missing_component])
+def test_components_and_totals_both_have_to_agree(monkeypatch, change):
+    first = int(evaluated(TR2026).rows["R0"]["person_id"].iloc[0])
+    changed_first_pass(monkeypatch, change)
+    error = refused(run_built, "baseline_amount_differs")
+    assert error.person_ids == (first,)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+@pytest.mark.parametrize("side", [0, 1])
+def test_a_second_pass_amount_that_is_no_number_is_refused(
+    monkeypatch, bad, side
+):
+    everybody = openers()
+
+    def change(*amounts):
+        return tuple(
+            bad if at == side else amount for at, amount in enumerate(amounts)
+        )
+
+    changed_opening(monkeypatch, change)
+    error = refused(run_built, "amount_not_finite")
+    assert (error.row, error.person_ids) == ("R0", everybody)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+@pytest.mark.parametrize("where", ["total", "component"])
+def test_a_first_pass_amount_that_is_no_number_is_refused(
+    monkeypatch, bad, where
+):
+    first = int(evaluated(TR2026).rows["R0"]["person_id"].iloc[0])
+
+    def change(rows):
+        if where == "total":
+            rows[0]["benefit_base"] = bad
+        else:
+            next(iter(rows[0]["benefit_components"].values()))["base"] = bad
+
+    changed_first_pass(monkeypatch, change)
+    error = refused(run_built, "amount_not_finite")
+    assert error.person_ids == (first,)
+
+
+def people_refused(call):
+    """The refusal gives counts, and nobody's number."""
+    error = refused(call, "people_do_not_add_up")
+    assert error.row == "R0"
+    assert error.person_ids == ()
+    _, _, inputs = built(TR2026)
+    numbers = {str(i) for i in inputs.cohort.initial_slice["person_id"]}
+    assert not numbers & set(re.findall(r"\d+", str(error)))
+    return str(error)
+
+
+def changed_deaths(monkeypatch, change):
+    """Let ``change`` replace the death log's frames of the first wave."""
     project = labelled_run.project_track_a
 
     @wraps(project)
-    def losing(*args, death_log, **options):
+    def changing(*args, death_log, **options):
         results = project(*args, death_log=death_log, **options)
-        year = next(y for y, frame in death_log[2011].items() if len(frame))
-        death_log[2011][year] = death_log[2011][year].iloc[1:]
+        change(death_log[2011])
         return results
 
-    monkeypatch.setattr(labelled_run, "project_track_a", losing)
-    error = refused(run_built, "people_do_not_add_up")
-    assert error.row == "R0"
+    monkeypatch.setattr(labelled_run, "project_track_a", changing)
+
+
+def years_with_deaths(log):
+    return [year for year, frame in log.items() if len(frame)]
+
+
+def lose(log):
+    year = years_with_deaths(log)[0]
+    log[year] = log[year].iloc[1:]
+
+
+def swap_for_a_survivor(log):
+    year = years_with_deaths(log)[0]
+    log[year] = log[year].copy()
+    log[year].iloc[0, log[year].columns.get_loc("person_id")] = 109602
+
+
+def swap_for_a_stranger(log):
+    year = years_with_deaths(log)[0]
+    log[year] = log[year].copy()
+    log[year].iloc[0, log[year].columns.get_loc("person_id")] = 987654
+
+
+def die_twice(log):
+    first, second = years_with_deaths(log)[:2]
+    log[second] = log[second].copy()
+    column = log[second].columns.get_loc("person_id")
+    log[second].iloc[0, column] = log[first].iloc[0, column]
+
+
+@pytest.mark.parametrize(
+    "change", [lose, swap_for_a_survivor, swap_for_a_stranger, die_twice]
+)
+def test_everybody_at_the_start_died_or_lives_once(monkeypatch, change):
+    _, _, inputs = built(TR2026)
+    changed_deaths(monkeypatch, change)
+    text = people_refused(run_built)
+    assert f"{len(inputs.cohort.initial_slice)} at the start" in text
 
 
 def test_a_benefit_for_somebody_dead_is_refused(monkeypatch):
@@ -556,18 +913,31 @@ def test_a_benefit_for_somebody_dead_is_refused(monkeypatch):
         for frame in run.death_logs[0][2011].values()
         if len(frame)
     )
-    original = labelled_run.reference_benefit_rows
-
-    def with_a_dead_person(*args, **options):
-        rows, counters = original(*args, **options)
-        rows[0]["person_id"] = dead
-        return rows, counters
-
-    monkeypatch.setattr(
-        labelled_run, "reference_benefit_rows", with_a_dead_person
+    changed_first_pass(
+        monkeypatch, lambda rows: rows[0].update(person_id=dead)
     )
-    error = refused(run_built, "people_do_not_add_up")
-    assert error.person_ids == (dead,)
+    assert "1 paid without being alive" in people_refused(run_built)
+
+
+def test_a_person_paid_twice_is_refused(monkeypatch):
+    changed_first_pass(monkeypatch, lambda rows: rows.append(dict(rows[3])))
+    assert "1 paid more than once" in people_refused(run_built)
+
+
+@pytest.mark.parametrize("twice", ["opening_ids", "alive_ids"])
+def test_a_person_listed_twice_is_refused(twice):
+    """Two faults that leave the totals alone don't hide each other."""
+    people = {"opening_ids": [1, 2, 3], "alive_ids": [2, 3]}
+    log = {2012: pd.DataFrame({"person_id": [1]})}
+
+    def check(lists):
+        labelled_run._check_people(
+            [{"person_id": 2}], row_id="R0", death_log=log, **lists
+        )
+
+    check(people)
+    people[twice] = [*people[twice][:-1], people[twice][0]]
+    refused(lambda: check(people), "people_do_not_add_up")
 
 
 # --- the 2008 baseline stays as it is --------------------------------------
@@ -585,17 +955,97 @@ def registered_run():
     return run_track_a(inputs, config=config)
 
 
+#: Rows of the registered calculator, to the cent, as 367a0efc gave them:
+#: people, and the start of the hash of their amounts and the counters.
+REGISTERED_AMOUNTS = {
+    ("R0", 0): (113, "ae1f6913c08b9872"),
+    ("R1", 0): (113, "2b971d867e53fa8e"),
+    ("R2", 0): (113, "b1eda035e2ee04d1"),
+    ("R6", 0): (110, "7d7daecd3d27a006"),
+    ("R0", 1): (100, "b28660f1b82241d5"),
+    ("R1", 1): (100, "f9998948e3b3bbc1"),
+    ("R2", 1): (100, "6729a08d9b281ab8"),
+    ("R6", 1): (97, "ba22c2c4f00bd280"),
+}
+
+
+def test_the_registered_calculator_computes_what_it_did():
+    _, config, inputs = built(**LEGACY)
+    found = {}
+    for draw in config.draw_indices:
+        results = labelled_run._project(
+            inputs, config, draw_index=draw, death_log={}
+        )
+        for wave, result in results.items():
+            context = BenefitContext(
+                cohort=inputs.cohorts_by_wave()[wave],
+                params=inputs.params,
+                baseline=inputs.baseline,
+                config=config,
+            )
+            for row_id in config.rows_for_wave(wave):
+                rows, counters = reference_benefit_rows(
+                    result,
+                    draw=draw,
+                    row=REGISTERED_ROWS[row_id],
+                    context=context,
+                )
+                amounts = [
+                    [
+                        row["person_id"],
+                        row["basis"],
+                        row["reduced_increases"],
+                        {
+                            name: [
+                                round(part["base"], 2),
+                                round(part["reform"], 2),
+                            ]
+                            for name, part in row["benefit_components"].items()
+                        },
+                    ]
+                    for row in rows
+                ]
+                text = json.dumps([amounts, counters], sort_keys=True)
+                digest = hashlib.sha256(text.encode()).hexdigest()
+                found[row_id, draw] = (len(rows), digest[:16])
+    assert found == REGISTERED_AMOUNTS
+
+
+def without_what_only_the_cut_pays(rows):
+    """The registered calculator's rows: it drops those components."""
+    out = rows.copy()
+    out["benefit_components"] = [
+        {name: part for name, part in parts.items() if part["base"] > 0}
+        for parts in rows["benefit_components"]
+    ]
+    changed = [
+        len(kept) < len(parts)
+        for kept, parts in zip(
+            out["benefit_components"], rows["benefit_components"], strict=True
+        )
+    ]
+    out.loc[changed, "benefit_reform"] = [
+        sum(part["reform"] for part in parts.values())
+        for parts in out.loc[changed, "benefit_components"]
+    ]
+    return out, sum(changed)
+
+
 @pytest.mark.parametrize("policy", [REFUSE, FLOOR])
 def test_the_2008_baseline_gives_the_registered_tables(policy):
     _, config, _ = built(**LEGACY)
     run = evaluated(**LEGACY, policy=policy)
     expected = registered_run()["rows"]
+    dropped = {}
     assert set(run.rows) == set(config.rows)
     for row_id in config.rows:
         row = REGISTERED_ROWS[row_id]
         population = row.population
+        rows, dropped[row_id] = without_what_only_the_cut_pays(
+            run.rows[row_id]
+        )
         tabulation = tabulate_cola_age_profile(
-            run.rows[row_id],
+            rows,
             data_provenance="invented",
             config=ColaAgeProfileConfig(
                 reference_year=config.reference_year,
@@ -635,6 +1085,9 @@ def test_the_2008_baseline_gives_the_registered_tables(policy):
         assert (
             dict(run.counters[row_id]) == expected[row_id]["benefit_counters"]
         )
+    # On these draws an excess begins with the cut under R2's clock only.
+    assert dropped.pop("R2") > 0
+    assert set(dropped.values()) == {0}
     assert run.record["config_not_used"] == {}
     assert run.record["config"] == json.loads(json.dumps(config.as_dict()))
 
