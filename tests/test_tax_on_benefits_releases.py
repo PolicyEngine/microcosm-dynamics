@@ -11,7 +11,7 @@ import subprocess
 import sys
 from dataclasses import FrozenInstanceError, asdict, replace
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -284,6 +284,73 @@ def test_a_failed_unit_is_not_unchanged(monkeypatch):
     assert [row.result for row in rows] == ["NOT_COMPARED"]
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"status": "ok"},
+        {"name": "niit"},
+        {"values": {}},
+        {"values": {"primary.hi": Decimal(1)}},
+        {"status": "ENGINE_FAILED"},
+        *(
+            {"add": {name: value}}
+            for name in ("primary.hi", "current.income_tax")
+            for value in (
+                *map(Decimal, ("NaN", "sNaN", "Infinity", "-Infinity")),
+                *(1.0, True, None),
+            )
+        ),
+        {"add": {"primary.other": Decimal(1)}},
+    ],
+)
+def test_an_outcome_must_fit_its_status(change):
+    (good,) = drawn_outcomes(1).values()
+    change = dict(change)
+    if "add" in change:
+        change["values"] = good.values | change.pop("add")
+    bad = replace(good, **change)
+    for old, new in ((good, bad), (bad, good)):
+        with pytest.raises(c.ReleaseRecordError):
+            c.compare({"unit-0": old}, {"unit-0": new})
+
+
+def test_the_callers_decimal_context_changes_nothing():
+    old = c.UnitOutcome(
+        "unit", "OK", "", dict.fromkeys(c.VALUE_NAMES, Decimal("41234.56"))
+    )
+    moved = {"netted.hi": Decimal("12345.67")}
+    new = replace(old, values=old.values | moved)
+    values = {
+        f"{label}.{name}": Decimal(amount)
+        for label, tax in zip(STATES, (41_234, 41_236, 41_238), strict=True)
+        for name, amount in state(tax, credit=17, niit=912).items()
+    } | {"pe_us.tob_revenue_total": Decimal(4)}
+    # Just beyond the tolerance of 0.015625, which three digits would hide.
+    apart = {
+        f"{label}.{name}": Decimal(amount)
+        for label, tax in zip(
+            STATES, ("40000", "40000", "40000.0156251"), strict=True
+        )
+        for name, amount in state(Decimal(tax)).items()
+    } | {"pe_us.tob_revenue_total": Decimal(4)}
+
+    def asked():
+        rows = c.compare({"unit": old}, {"unit": new})
+        return (
+            changed(rows),
+            c.settle(values),
+            c.settle(apart),
+            c.tolerance(old.values),
+        )
+
+    usual = asked()
+    assert usual[0] == {"netted.hi": Decimal("-28888.89")}
+    assert usual[1] == usual[2] == ("OK", "")
+    with localcontext() as context:
+        context.prec = 3
+        assert asked() == usual
+
+
 def test_both_releases_must_have_answered_the_same_units():
     unit = c.UnitOutcome("base", "OK", "", {})
     with pytest.raises(c.ReleaseRecordError):
@@ -405,6 +472,9 @@ def test_tolerance_grows_with_the_largest_liability():
     assert c.tolerance(small) == Decimal("0.01")
     # float32 values lie 1/64 apart from 131,072 to 262,144.
     assert c.tolerance(small, large) == Decimal("0.0625")
+    # A negative liability counts by its size.
+    refund = {"current.income_tax": Decimal(-200_000)}
+    assert c.tolerance(small, refund) == Decimal("0.0625")
     # Benefits aren't liabilities.
     assert c.tolerance({"pe_us.taxable_ss_magi": Decimal(200_000)}) == Decimal(
         "0.01"
@@ -487,6 +557,10 @@ def test_current_release_file(tmp_path):
         {"wheel_sha256": "g" * 64},
         {"wheel_sha256": "1" * 65},
         {"version": "2.238.4"},
+        # Another text for a release would count as another release.
+        {"version": "2.238.05"},
+        {"version": "٢.٢٣٨.٥"},
+        {"version": "2.238.5\n"},
         # As text it would sort after 2.238.5.
         {"version": "2.61.0"},
         {"version": "2.239.0rc1"},
@@ -503,6 +577,38 @@ def test_release_fields_must_be_there(tmp_path, name):
     content = {key: value for key, value in GOOD.items() if key != name}
     with pytest.raises(c.ReleaseRecordError):
         c.read_release(_written(tmp_path / "r.json", content))
+
+
+def test_a_damaged_file_is_refused_by_name(tmp_path):
+    path = tmp_path / "file.json"
+    unit = {"status": "OK", "message": "", "values": {"primary.hi": "1"}}
+
+    def refused(text, *readers):
+        path.write_text(text if isinstance(text, str) else json.dumps(text))
+        for reader in readers:
+            with pytest.raises(c.ReleaseRecordError):
+                reader(path)
+
+    for text in ("", "{", "[]", "null", '{"version": "1", "version": "2"}'):
+        refused(text, c.read_release, c.read_run)
+    run = {"release": GOOD, "outcomes": {"base": unit}}
+    assert c.read_run(_written(path, run))[1]["base"].status == "OK"
+    twice = json.dumps(run)[:-2] + f', "base": {json.dumps(unit)}' + "}}"
+    assert json.loads(twice) == run
+    refused(twice, c.read_run)
+    for change in (
+        {"release": None},
+        {"outcomes": None},
+        {"outcomes": []},
+        {"outcomes": {"base": None}},
+        *({"outcomes": {"base": unit | {key: None}}} for key in unit),
+        {"outcomes": {"base": unit | {"status": "ok"}}},
+        *(
+            {"outcomes": {"base": unit | {"values": {"primary.hi": amount}}}}
+            for amount in ("NaN", "Infinity", "many", "", 0.1, None, True)
+        ),
+    ):
+        refused(run | change, c.read_run)
 
 
 @pytest.fixture
@@ -655,7 +761,45 @@ def test_swapped_files_are_refused(machine):
     assert not c.RECORD_PATH.exists()
 
 
-def test_the_record_holds_thirteen_units(machine):
+def test_an_older_release_is_not_the_new_one(machine):
+    # Both are current, so only their order tells that they're swapped.
+    paths = []
+    for version in ("2.250.0", "2.249.12"):
+        _written(c.CURRENT_RELEASE_PATH, GOOD | {"version": version})
+        paths.append(machine.path / f"{version}.json")
+        machine.run("current", paths[-1])
+    with pytest.raises(c.ReleaseRecordError, match="swapped"):
+        _compare(*paths)
+    assert not c.RECORD_PATH.exists()
+    _compare(*reversed(paths))
+    assert c.RECORD_PATH.exists()
+
+
+def test_the_record_replaces_no_run_file(machine, monkeypatch):
+    old, new = machine.path / "old.json", machine.path / "new.json"
+    machine.run("pinned", old)
+    machine.run("current", new)
+    before = old.read_bytes(), new.read_bytes()
+    for path in (old, new):
+        monkeypatch.setattr(c, "RECORD_PATH", path)
+        with pytest.raises(c.ReleaseRecordError, match="is a run file"):
+            _compare(old, new)
+    assert (old.read_bytes(), new.read_bytes()) == before
+
+
+def test_a_run_file_with_a_value_missing_makes_no_record(machine):
+    old, new = machine.path / "old.json", machine.path / "new.json"
+    machine.run("pinned", old)
+    machine.run("current", new)
+    content = json.loads(new.read_text())
+    del content["outcomes"]["eitc"]["values"]["primary.hi"]
+    _written(new, content)
+    with pytest.raises(c.ReleaseRecordError, match="eitc"):
+        _compare(old, new)
+    assert not c.RECORD_PATH.exists()
+
+
+def test_the_record_holds_thirteen_units(machine, capsys):
     old, new = machine.path / "old.json", machine.path / "new.json"
     machine.run("pinned", old)
     machine.statuses = {"niit": "ENGINE_FAILED"}
@@ -663,6 +807,9 @@ def test_the_record_holds_thirteen_units(machine):
     began = date.today()
     _compare(old, new)
     record = json.loads(c.RECORD_PATH.read_text())
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"12 units compared, 1 not; {len(record['changed'])} values changed"
+    )
     assert record["compared"] == [name for name in UNITS if name != "niit"]
     assert record["not_compared"] == ["niit"]
     assert record["releases"]["old"] == asdict(c.PINNED)

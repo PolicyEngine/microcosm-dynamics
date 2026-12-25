@@ -33,7 +33,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, fields
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +48,7 @@ from populace_dynamics.bridge.policyengine_us import (  # noqa: E402
     float32_step,
     inspect_installation,
 )
+from populace_dynamics.section86 import exact_decimal_context  # noqa: E402
 
 CURRENT_RELEASE_PATH = (
     ROOT / "docs" / "design" / "tax_on_benefits_current_release.json"
@@ -77,6 +78,10 @@ VALUE_NAMES = (
     *(f"pe_us.{name}" for name in tob.TAXABILITY_VARIABLES),
 )
 
+#: Statuses that keep their values, and those of a unit without any.
+_WITH_VALUES = ("OK", "DEFINITION_DRIFT", "INCLUSION_IGNORED")
+_WITHOUT_VALUES = ("SECTION_86_MISMATCH", "TIMED_OUT", "ENGINE_FAILED")
+
 #: Each identity's result, then its terms. The last one is subtracted.
 FIRST_IDENTITY = (
     "income_tax_before_refundable_credits",
@@ -103,7 +108,9 @@ class CoreVersionError(RuntimeError):
 
 
 def _version_numbers(version: str) -> tuple[int, ...]:
-    if re.fullmatch(r"\d+\.\d+\.\d+", version) is None:
+    # Plain digits without a leading zero, so that one release has one text.
+    number = r"(?:0|[1-9][0-9]*)"
+    if re.fullmatch(rf"{number}\.{number}\.{number}", version) is None:
         raise ReleaseRecordError(f"{version!r} isn't a published version")
     return tuple(int(part) for part in version.split("."))
 
@@ -138,7 +145,27 @@ PINNED = EngineRelease(
 )
 
 
-def _release_from(content: Mapping[str, Any]) -> EngineRelease:
+def _read_json(path: Path) -> dict[str, Any]:
+    """The object in a file; a name that stands twice is refused."""
+
+    def once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        content = dict(pairs)
+        if len(content) != len(pairs):
+            raise ReleaseRecordError(f"{path} holds a name twice")
+        return content
+
+    try:
+        content = json.loads(Path(path).read_text(), object_pairs_hook=once)
+    except json.JSONDecodeError as error:
+        raise ReleaseRecordError(f"{path} isn't JSON: {error}") from error
+    if not isinstance(content, dict):
+        raise ReleaseRecordError(f"{path} holds no JSON object")
+    return content
+
+
+def _release_from(content: Any) -> EngineRelease:
+    if not isinstance(content, Mapping):
+        raise ReleaseRecordError("the release is missing")
     return EngineRelease(
         **{field.name: content.get(field.name) for field in fields(PINNED)}
     )
@@ -153,7 +180,7 @@ def _require_current(release: EngineRelease) -> None:
 
 def read_release(path: Path) -> EngineRelease:
     """The current release, as committed before the first run."""
-    release = _release_from(json.loads(Path(path).read_text()))
+    release = _release_from(_read_json(path))
     _require_current(release)
     return release
 
@@ -311,6 +338,29 @@ class UnitOutcome:
     values: Mapping[str, Decimal]
 
 
+def _check_values(outcome: UnitOutcome) -> None:
+    """Refuse an outcome whose values don't fit its status.
+
+    ``NaN`` compares as false, so it could count as no change.
+    """
+    if outcome.status not in (*_WITH_VALUES, *_WITHOUT_VALUES):
+        raise ReleaseRecordError(
+            f"{outcome.name}: {outcome.status!r} is no status"
+        )
+    expected = VALUE_NAMES if outcome.status in _WITH_VALUES else ()
+    if set(outcome.values) != set(expected):
+        raise ReleaseRecordError(
+            f"{outcome.name}: {outcome.status} needs {len(expected)} values, "
+            f"and these are missing or too many: "
+            f"{sorted(set(outcome.values) ^ set(expected))}"
+        )
+    for name, amount in outcome.values.items():
+        if not isinstance(amount, Decimal) or not amount.is_finite():
+            raise ReleaseRecordError(
+                f"{outcome.name}: {name} isn't a finite decimal"
+            )
+
+
 def tolerance(*sides: Mapping[str, Decimal]) -> Decimal:
     """What float32 rounding can explain, from the largest liability.
 
@@ -326,7 +376,7 @@ def tolerance(*sides: Mapping[str, Decimal]) -> Decimal:
 
 
 def _allowance(liabilities: Iterator[Decimal]) -> Decimal:
-    largest = max((abs(amount) for amount in liabilities), default=0)
+    largest = max((amount.copy_abs() for amount in liabilities), default=0)
     return max(Decimal("0.01"), Decimal(4 * float32_step(float(largest))))
 
 
@@ -341,12 +391,14 @@ def definition_gaps(components: Mapping[str, Any]) -> tuple[str, ...]:
         name: Decimal(str(components[name]))
         for name in tob.LIABILITY_VARIABLES
     }
-    allowed = _allowance(iter(amounts.values()))
     gaps = []
-    for total, *added, subtracted in (FIRST_IDENTITY, SECOND_IDENTITY):
-        expected = sum(amounts[name] for name in added) - amounts[subtracted]
-        if abs(amounts[total] - expected) > allowed:
-            gaps.append(total)
+    # Exact, whatever the caller's decimal context rounds to.
+    with localcontext(exact_decimal_context(*amounts.values())):
+        allowed = _allowance(iter(amounts.values()))
+        for total, *added, less in (FIRST_IDENTITY, SECOND_IDENTITY):
+            expected = sum(amounts[name] for name in added) - amounts[less]
+            if abs(amounts[total] - expected) > allowed:
+                gaps.append(total)
     return tuple(gaps)
 
 
@@ -367,7 +419,9 @@ def settle(values: Mapping[str, Decimal]) -> tuple[str, str]:
     taxes = [values[f"{state}.income_tax"] for state in STATES]
     allowed = tolerance(values)
     native = values["pe_us.tob_revenue_total"]
-    if max(taxes) - min(taxes) <= allowed < abs(native):
+    with localcontext(exact_decimal_context(*taxes)):
+        spread = max(taxes) - min(taxes)
+    if spread <= allowed < native.copy_abs():
         return (
             "INCLUSION_IGNORED",
             "income_tax is the same with and without taxable benefits, but "
@@ -455,6 +509,10 @@ def compare(
     rows = []
     for unit, before in old.items():
         after = new[unit]
+        if not before.name == after.name == unit:
+            raise ReleaseRecordError(f"{unit} holds another unit's outcome")
+        _check_values(before)
+        _check_values(after)
         if not before.status == after.status == "OK":
             rows.append(
                 ComparisonRow(
@@ -463,8 +521,11 @@ def compare(
             )
             continue
         allowed = tolerance(before.values, after.values)
+        exact = exact_decimal_context(
+            *before.values.values(), *after.values.values()
+        )
         for name in VALUE_NAMES:
-            change = after.values[name] - before.values[name]
+            change = exact.subtract(after.values[name], before.values[name])
             rows.append(
                 ComparisonRow(
                     unit,
@@ -473,7 +534,7 @@ def compare(
                     before.values[name],
                     after.values[name],
                     change,
-                    "CHANGED" if abs(change) > allowed else "SAME",
+                    "CHANGED" if change.copy_abs() > allowed else "SAME",
                 )
             )
     return rows
@@ -490,26 +551,48 @@ def _as_json(outcomes: Mapping[str, UnitOutcome]) -> dict[str, Any]:
     }
 
 
+def _amount(text: Any, label: str) -> Decimal:
+    try:
+        amount = Decimal(text) if isinstance(text, str) else None
+    except InvalidOperation:
+        amount = None
+    if amount is None or not amount.is_finite():
+        raise ReleaseRecordError(f"{label} isn't a finite decimal as text")
+    return amount
+
+
 def read_outcomes(content: Mapping[str, Any]) -> dict[str, UnitOutcome]:
     """Outcomes from a run file or the record."""
-    return {
-        name: UnitOutcome(
+    outcomes = {}
+    for name, one in content.items():
+        if (
+            not isinstance(one, Mapping)
+            or one.get("status") not in (*_WITH_VALUES, *_WITHOUT_VALUES)
+            or not isinstance(one.get("message"), str)
+            or not isinstance(one.get("values"), Mapping)
+        ):
+            raise ReleaseRecordError(
+                f"{name} lacks a known status, a message or its values"
+            )
+        outcomes[name] = UnitOutcome(
             name,
             one["status"],
             one["message"],
-            {key: Decimal(text) for key, text in one["values"].items()},
+            {
+                key: _amount(text, f"{name}: {key}")
+                for key, text in one["values"].items()
+            },
         )
-        for name, one in content.items()
-    }
+    return outcomes
 
 
 def read_run(path: Path) -> tuple[EngineRelease, dict[str, UnitOutcome]]:
     """The release and the outcomes of a run file."""
-    content = json.loads(Path(path).read_text())
-    return (
-        _release_from(content["release"]),
-        read_outcomes(content["outcomes"]),
-    )
+    content = _read_json(path)
+    outcomes = content.get("outcomes")
+    if not isinstance(outcomes, Mapping):
+        raise ReleaseRecordError(f"{path} holds no outcomes")
+    return _release_from(content.get("release")), read_outcomes(outcomes)
 
 
 def _write(path: Path, content: Mapping[str, Any]) -> None:
@@ -564,11 +647,20 @@ def _finished_run(path: Path) -> tuple[EngineRelease, dict[str, UnitOutcome]]:
 
 
 def _write_record(old_path: Path, new_path: Path, out: Path) -> None:
+    if out.resolve() in (old_path.resolve(), new_path.resolve()):
+        raise ReleaseRecordError(f"{out} is a run file, not the record")
     old_release, old = _finished_run(old_path)
     new_release, new = _finished_run(new_path)
     if old_release.version == new_release.version:
         raise ReleaseRecordError(f"both files come from {old_release.version}")
     _require_current(new_release)
+    if _version_numbers(new_release.version) < _version_numbers(
+        old_release.version
+    ):
+        raise ReleaseRecordError(
+            f"{old_release.version} is newer than {new_release.version}: "
+            "the two files are swapped"
+        )
     rows = compare(old, new)
     left_out = [row.unit for row in rows if row.result == "NOT_COMPARED"]
     commit = subprocess.run(
