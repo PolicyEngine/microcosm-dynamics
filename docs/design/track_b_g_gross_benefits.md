@@ -501,7 +501,8 @@ most `840 - FRA` months.
 
 - The window is 60 months for births 1917-1937 (FRA 65), and 58 down to 50
   months for 1938-1942. It is 48 for 1943-1954, 46 down to 38 for
-  1955-1959, and 36 from 1960.
+  1955-1959, and 36 from 1960. These are the windows under the 416(l)
+  schedule. A schedule with a higher FRA shortens the window (next section).
 - `test_delayed_credit_window_matches_the_poms_chart_for_every_cohort`
   reads the RS 00615.692E chart from its capture. For every birth year from
   1917 to 1960 it checks the FRA, the monthly rate, the window, and that G
@@ -528,6 +529,82 @@ most `840 - FRA` months.
   spouse's own RIB can reach the refusal.
 - Birth years follow SSA's bands, which run from January 2 to January 1. A
   person born on January 1 takes the previous year.
+
+## Limits on the retirement age and months early
+
+G reads each cohort's full retirement age (FRA) from
+`SSAParameters.fra_months_by_birth_year`. The schedule can hold today's law or
+a law with an FRA of up to 70.
+
+| Constant | Months | Source | What it bounds |
+|---|---|---|---|
+| `_MAX_FRA_MONTHS` | 840 (age 70) | Delayed credits stop before the month of attaining 70 (402(w)(2)(A)) | Every FRA in the schedule |
+| `_MAX_REDUCTION_MONTHS` | 96 = 840 − 744 | Derived: age 70 less age 62, the earliest entitlement (20 CFR 404.310(a), .330(c), .331(d)); 402(q)(6) ends the period before the FRA month | A worker's or spouse's months early in a declaration with a birth year |
+| `_MAX_UNDATED_REDUCTION_MONTHS` | 60 | Today's longest FRA, 67, less 62 | A worker's or spouse's months early without a birth year, under every schedule |
+| `_MAX_BRACKET_MONTHS` | 60 | A range check; `statutory_rates` requires 36 (402(q)(9)(A)) | `worker_bracket_months` and `spouse_bracket_months` in `StatutoryRates` |
+| `_MAX_DELAYED_CREDIT_MONTHS` | 84 | The longest window on the RS 00615.692E chart (births before 02/02/12, FRA 65) | Delayed-credit months before the cohort's window is known |
+| `_SURVIVOR_PERIODS` | 60, 62, ..., 84 | RS 00615.301B.2 | A widow(er)'s reduction period |
+
+**The person's own FRA decides.** With a birth year, months early can't exceed
+the cohort's FRA less 744. That is 60 for an FRA of 67, 84 for 69 and 96 for 70.
+More is `InvalidFamilyInput`. If the record also holds a birth year before the
+first one in the schedule, the `KeyError` for that year can come first.
+402(q)(9)(A) reduces the benefit by "five-twelfths of 1 percent for any
+additional months" after the first 36, so the rates need no change. At a PIA of
+$1,000, a claim at 62 pays:
+
+| FRA | Months early | Worker | Spouse, from an original benefit of $500 |
+|---|---|---|---|
+| 67 | 60 | $700 | $325 |
+| 69 | 84 | $600 | $275 |
+| 70 | 96 | $550 | $250 |
+
+**Constructors read no parameters.** `OwnBenefit`, `WorkerRecord` and a spouse's
+`Beneficiary` accept up to 96 months with a birth year and 60 without. Each
+function that computes from them applies the cohort's limit before any coverage
+refusal or payment. `check_household_records` can do without the parameters. It
+then takes at most 60 months early from a worker or spouse, so a household with
+more needs them. In both cases it raises that input error before it
+refuses a household. It doesn't check a widow(er)'s months.
+
+**An own benefit needs its own birth year above 60 months.** A spouse's
+`Beneficiary` can take the year from its own benefit. The reverse fails, because
+the own benefit's constructor runs before the spouse's year can reach it. A year
+that only the person's worker record holds comes too late for either one.
+Positive delayed credits already work this way.
+
+**Three functions take an optional birth year.** `worker_reduction_fraction`,
+`spouse_reduction_fraction` and `spouse_age_reduced` accept `birth_year`. Without
+one, their limit is 60.
+
+**Delayed credits.** The window is 12 months at an FRA of 69 and zero at 70. The
+lowest FRA that G accepts is 756 months, so no schedule gives a window longer
+than 84.
+
+**What the code keeps at today's ages.** Retirement eligibility still starts no
+later than the year of attaining 62. A widow(er)'s period still comes from the
+date of birth, in G and in R3, and is 60 to 84 months long. The Act ends it at the
+retirement age as well (402(q)(6)(B)). So the widow(er)s' amounts hold only under a
+law that leaves survivors' retirement ages as they are. A law that raises them
+needs a change here first: today a longer period is an input error.
+`insured_status.py` has today's ages written into its code. Under a higher FRA it
+rejects a period of disability or a disability benefit that falls between today's
+age and the higher one, and it ends the date last insured by today's age. The
+earnings test uses the old-age FRA for every role, survivors included
+(203(f)(9); RS 02501.021B.3; 20 CFR 404.435(a)(3)). It never charges the own
+earnings of a widow(er) entitled before 60 (203(f)(1)(D)). R2 reads that from
+the declared type, so the caller keeps `DWB` until the old-age FRA, also after
+the survivor FRA. A higher old-age FRA makes that stretch longer. The
+disabled role can't hold such a person if no reduction month is left at the
+survivor FRA; the R2 note says what to do then. When a G context gives the
+birth year, R2 checks the declared FRA month against the schedule.
+
+`test_track_b_gross_benefits_retirement_age_limits.py` lists every function that
+takes months early. It checks each worker's or spouse's function that also takes
+parameters at FRAs of 67, 69 and 70.
+
+`GROSS_BENEFITS_VERSION` becomes `track-b-g-v4`, because G now computes families
+whose FRA is above 67.
 
 ## Disability-maximum rounding
 
@@ -597,6 +674,8 @@ Input errors are raised before any coverage refusal, in the household and
 in every record's family. Input errors include:
 
 - delayed-credit months past 70;
+- a worker's or spouse's months early beyond the cohort's FRA less 744, or
+  beyond 60 without a birth year;
 - a missing entitlement order;
 - a payment month before the record's eligibility year or first DIB
   entitlement;
@@ -610,10 +689,14 @@ in every record's family. Input errors include:
 - `child_in_care` that does not name an entitled child on this record for
   the payment month.
 
-This ordering means `evaluate_family` can never count an invalid row as a
-coverage gap. `InvalidFamilyInput` propagates out of `evaluate_family` by
-design. The aggregate stops, with no outcome to drop or half-count, and a
-household with one bad record returns nothing at all.
+This ordering means that `evaluate_family` never counts as a coverage gap a row
+that `family_benefits` or `household_benefits` rejects. `check_household_records`
+doesn't run the family checks, such as the limit on delayed credits or a
+widow(er)'s period, so its refusal can come before those errors. Without
+parameters it holds each worker and spouse to 60 months early, also in a cohort
+with a lower limit. `InvalidFamilyInput` propagates out of
+`evaluate_family` by design. The aggregate stops, with no outcome to drop or
+half-count, and a household with one bad record returns nothing at all.
 
 ## 403(a)(5)
 
@@ -961,13 +1044,13 @@ pins an accurate diagnostic, the 1929 control pins the exact payments, and
     exercise this diagnostic invariant using an injected earlier note.
 20. **One person, one cohort.** Supplying the cohort in the beneficiary
     field, the own-benefit field, the person's worker record, or any equal
-    combination gives the same result or
-    input error. Conflicting supplied cohorts raise before every refusal.
-    That cohort bounds own-RIB and spouse reduction months at FRA minus
-    744, and fixes the widow auxiliary period. Validation and computation
-    use immutable normalized copies, preserving caller inputs. The direct,
-    built, household, evaluated and guarded entry points agree exactly;
-    invalid input leaves all monthly guards unchanged. The round-5
+    combination gives the same result or input error, except as the end of
+    this rule says. Conflicting supplied cohorts raise before every
+    refusal. That cohort bounds own-RIB and spouse reduction months at FRA
+    minus 744, and fixes the widow auxiliary period. Validation and
+    computation use immutable normalized copies, preserving caller inputs.
+    The direct, built, household, evaluated and guarded entry points agree
+    exactly; invalid input leaves all monthly guards unchanged. The round-5
     `test_review_rf37_is_invalid_before_any_refusal`, RF36 controls and
     Hypothesis `test_property_cohort_placement_has_identical_outcome`,
     `test_property_conflicting_cohorts_are_input_errors` and
@@ -1004,6 +1087,10 @@ pins an accurate diagnostic, the 1929 control pins the exact payments, and
     metadata placements and conflicting years, and
     `test_property_unclaimed_cohort_conflicts_precede_refusals` exercises
     conflict priority across construction styles and record orders.
+    Two inputs need the year in a given place. Above 60 months early, a
+    spouse's `Beneficiary` needs it in its own field or in its own benefit.
+    Above 60 months early or with delayed credits, an `OwnBenefit` or
+    `WorkerRecord` needs the year itself.
 21. **Historical own-RIB scope.** Positive reductions of a positive own
     PIA for known cohorts before 1916 always refuse with
     `own_rib_history_before_1978`; each row and weight remains in its
@@ -1403,6 +1490,12 @@ The caller answers for what the inputs don't show:
   the person attains 62, the caller leaves credited months in the count.
 - From 62 to full retirement age, at most the 24 months at 60 and 61 can have
   been credited. G doesn't check that.
+- The earnings test can need a disabled role after the survivors' full retirement
+  age. From that month, `reduction_months` leaves out every credited month,
+  those from 62 on included (402(q)(1)(B)(ii)(II); RS 00615.340). Declaring
+  neither field then states that no month at all was credited. A person with no
+  month left can't take the role (`docs/design/track_b_r2_ret_ledger.md`,
+  "Reading taken: own-work age exemptions follow the declared type").
 - G bounds the missing months by the earliest birthday in the cohort. Without a
   birth year, it doesn't bound them.
 
@@ -1489,7 +1582,7 @@ household (GN 02603.050D.1).
 | With no child in care, deductions move money only inside the maximum | `test_a_deduction_moves_money_only_inside_the_maximum` |
 | A child's deduction can raise the child-in-care minimum | `test_a_childs_deduction_can_raise_the_care_minimum`; `test_ret_a_childs_excess_can_raise_the_care_minimum` |
 
-`GROSS_BENEFITS_VERSION` is `track-b-g-v3`. The version moves when G begins
+`GROSS_BENEFITS_VERSION` became `track-b-g-v3` here. The version moves when G begins
 to compute a configuration that it used to refuse or couldn't express.
 
 
