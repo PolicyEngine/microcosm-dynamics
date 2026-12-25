@@ -8,8 +8,10 @@ import sys
 from collections import Counter
 from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -143,14 +145,21 @@ def drawn_of(people):
     ]
 
 
-def merged(people=None, *, table=None, drawn=None, **more):
+def merged(
+    people=None, *, table=None, drawn=None, dropped=0, source=None, **more
+):
     people = SIX if people is None else people
+    if source is None:
+        source = {p["number"]: f"INV{p['number']}" for p in people}
+    elif isinstance(source, list):  # A series keeps every kind of label.
+        labels = pd.Index([label for label, _ in source], dtype="object")
+        source = pd.Series([text for _, text in source], index=labels)
     options = {"law": LAW, "seed": SEED, "plans_through": 2027} | more
     return start.merge_opening(
         table_of(people) if table is None else table,
-        0,
+        dropped,
         drawn_of(people) if drawn is None else drawn,
-        {p["number"]: f"INV{p['number']}" for p in people},
+        source,
         **options,
     )
 
@@ -250,8 +259,10 @@ def test_pay_of_2022_is_raised_to_dollars_of_2024():
     assert last["labor_origin"] == "reported"
     assert "PAY_TO_2024_BY_WAGE_INDEX" in last["labor_note"]
     assert row(opening.first_table, 2)["earnings"] == 50_000
-    assert opening.first_table is before
     pd.testing.assert_frame_equal(before, table_of(SIX))
+    pd.testing.assert_frame_equal(opening.first_table, before)
+    before.loc[:, "earnings"] = 1.0
+    pd.testing.assert_frame_equal(opening.first_table, table_of(SIX))
     assert left_out(opening)[start.RAISED_PAY] == 1
 
 
@@ -589,6 +600,304 @@ def test_short_plans_and_missing_wage_indexes_are_refused():
 
 def test_a_file_from_after_the_start_is_refused():
     refusal("SOURCE_YEAR_AFTER_START", changed(2, source_year=2025))
+
+
+def one_drawn(number, /, **cells):
+    """The six as drawn, with other cells for one of them."""
+    drawn = drawn_of(SIX)
+    drawn[number - 1] = drawn[number - 1]._replace(**cells)
+    return drawn
+
+
+NOT_AN_ID = [True, 1.0, "1", float("nan"), pd.NA, -1, np.timedelta64(1, "D")]
+
+
+@pytest.mark.parametrize("value", NOT_AN_ID)
+def test_what_is_not_a_persons_number_is_refused_with_a_count(value):
+    ids = {p["number"]: "INV" for p in SIX if p["number"] != 1}
+    for text in (
+        refusal("NOT_A_PERSON", drawn=one_drawn(1, number=value)),
+        refusal("NOT_A_PERSON", drawn=one_drawn(1, partner=value)),
+        refusal("NOT_A_PERSON", source=[*ids.items(), (value, "INV")]),
+    ):
+        assert text.endswith(": 1")
+    with pytest.raises(JoinedRunError, match="NOT_A_PERSON: 1 people"):
+        start.later_pay(merged(), 2025, {value: 1.0, 4: 1.0})
+
+
+def test_numpys_narrow_numbers_give_the_same_start():
+    plain = merged(law=replace(LAW, nawi={2022: 30_000, 2024: 32_000}))
+    drawn = [
+        p._replace(
+            number=np.int16(p.number),
+            home=np.int8(p.home),
+            born=np.int16(p.born),
+            partner=None if p.partner is None else np.int8(p.partner),
+        )
+        for p in drawn_of(SIX)
+    ]
+    narrow = merged(
+        drawn=drawn,
+        seed=np.int8(SEED),
+        plans_through=np.int16(2027),
+        law=replace(
+            LAW, nawi={2022: np.int16(30_000), 2024: np.int16(32_000)}
+        ),
+    )
+    for name in (*TABLES, "left_out"):
+        pd.testing.assert_frame_equal(
+            getattr(plain, name), getattr(narrow, name)
+        )
+    assert row(narrow.facts, 2)["earnings"] == 50_000 * (32 / 30)
+
+
+@pytest.mark.parametrize("value", ["", " ", "\t", None, float("nan"), 5])
+def test_a_blank_source_number_is_refused(value):
+    source = {p["number"]: "INV" for p in SIX} | {4: value}
+    assert "people: 1" in refusal("SOURCE_ID_MISSING", source=source)
+
+
+def test_source_numbers_of_somebody_else_or_twice_are_refused():
+    source = pd.Series({p["number"]: "INV" for p in SIX})
+    more = pd.concat([source, pd.Series({7: "INV"})])
+    text = refusal("OTHER_PEOPLE", source=more)
+    assert "only among the source ids: 1" in text
+    twice = pd.concat([source, pd.Series({6: "other"})])
+    text = refusal("OTHER_PEOPLE", source=twice)
+    assert "with two source ids: 1" in text
+
+
+@pytest.mark.parametrize("value", [True, 7.0, "7", None])
+def test_a_seed_or_a_count_that_is_no_whole_number_is_refused(value):
+    refusal("NOT_A_WHOLE_NUMBER", seed=value)
+    refusal("NOT_A_WHOLE_NUMBER", dropped=value)
+    refusal("NOT_A_WHOLE_NUMBER", plans_through=value)
+    for households, seed in ((value, 1), (3, value)):
+        with pytest.raises(JoinedRunError, match="NOT_A_WHOLE_NUMBER"):
+            start.invented_opening(households, seed, LAW, plans_through=2027)
+
+
+def test_counts_below_zero_are_refused():
+    refusal("BAD_COUNT", dropped=-1)
+    with pytest.raises(JoinedRunError, match="BAD_COUNT"):
+        start.invented_opening(-1, 1, LAW, plans_through=2027)
+
+
+@pytest.mark.parametrize("name", start._READ)
+def test_a_column_missing_twice_or_of_another_type_is_refused(name):
+    table = table_of(SIX)
+    other = "float64" if start.COLUMNS[name] != "float64" else "object"
+    if start.COLUMNS[name] == "object":
+        other = "category"
+    for wrong in (
+        table.drop(columns=name),
+        pd.concat([table, table[[name]]], axis=1),
+        table.astype({name: other}),
+    ):
+        assert name in refusal("WRONG_COLUMNS", table=wrong)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -1.0])
+@pytest.mark.parametrize(
+    "kind", ["retirement", "disability", "survivors", "dependents"]
+)
+def test_an_amount_that_is_no_amount_is_refused(kind, value):
+    table = table_of(SIX)
+    table.loc[2, f"monthly_{kind}"] = value
+    text = refusal("AMOUNT_MISSING", table=table)
+    assert f"monthly_{kind}: 1" in text
+
+
+@pytest.mark.parametrize(
+    ("cells", "names"),
+    [
+        ({"di_entitled": True}, ["di_entitled"]),
+        ({"monthly_disability": 9.0}, ["worker_type", "di_entitled"]),
+        ({"worker_type": "disabled_worker"}, ["worker_type"]),
+        ({"worker_type": "two_worker_amounts"}, ["worker_type"]),
+        ({"worker_type": "retired_worker"}, ["worker_type"]),
+        ({"worker_type": "retirement_before_62"}, ["worker_type"]),
+        ({"monthly_retirement": 9.0}, ["worker_type"]),
+        ({"family_role": "adult"}, ["family_role"]),
+        ({"monthly_survivors": 9.0}, ["family_role"]),
+        ({"monthly_dependents": 9.0}, ["family_role"]),
+    ],
+)
+def test_words_that_disagree_with_the_amounts_are_refused(cells, names):
+    table = table_of(SIX)
+    for name, value in cells.items():
+        table.loc[2, name] = value
+    text = refusal("AMOUNTS_DISAGREE", table=table)
+    assert text == "AMOUNTS_DISAGREE: " + "; ".join(f"{n}: 1" for n in names)
+
+
+@pytest.mark.parametrize(
+    ("kind", "cells", "what"),
+    [
+        (
+            "two_worker_amounts",
+            {"retired": False},
+            "a retirement benefit in the first table alone",
+        ),
+        (
+            "disabled_worker",
+            {"disabled": False},
+            "a disability benefit in one of the two alone",
+        ),
+        (
+            "none",
+            {"disabled": True},
+            "a disability benefit in one of the two alone",
+        ),
+    ],
+)
+def test_benefits_that_one_program_alone_knows_are_refused(kind, cells, what):
+    people = changed(3, worker_type=kind)
+    drawn = drawn_of(people)
+    drawn[2] = drawn[2]._replace(**cells)
+    assert f"{what}: 1" in refusal("OTHER_PEOPLE", people, drawn=drawn)
+
+
+def test_a_retired_worker_under_62_is_refused():
+    people = changed(1, worker_type="retired_worker", first_paid_year=2024)
+    assert "1" in refusal("CLAIM_BEFORE_62", people)
+    # At 62 the claim can only be of this year.
+    first = person(9, 9, "male", (1962, 12), "divorced", first_paid_year=2024)
+    opening = merged([first | {"worker_type": "retired_worker"}])
+    assert row(opening.roster, 9)["claim_age_months"] == 744
+
+
+@pytest.mark.parametrize(
+    ("code", "people"),
+    [
+        ("LINK_TO_SELF", changed(6, partner=6, status="married")),
+        ("LINK_TO_NOBODY", changed(6, partner=99, status="married")),
+        ("ONE_SIDED_LINK", changed(1, partner=None)),
+        ("ONE_SIDED_LINK", changed(6, partner=1, status="married")),
+        ("NOT_ONE_COUPLE_IN_A_HOME", changed(1, home=9)),
+        ("NOT_ONE_COUPLE_IN_A_HOME", changed(1, born=12 * 2007)),
+        (
+            "NOT_ONE_COUPLE_IN_A_HOME",
+            [
+                *SIX,
+                person(7, 1, "male", (1960, 1), "married", partner=8),
+                person(8, 1, "female", (1960, 1), "married", partner=7),
+            ],
+        ),
+        (
+            # Two adults with a partner in each home, but no couple.
+            "NOT_ONE_COUPLE_IN_A_HOME",
+            [
+                person(1, 1, "female", (1970, 1), "married", partner=3),
+                person(2, 1, "male", (1970, 1), "married", partner=4),
+                person(3, 2, "male", (1970, 1), "married", partner=1),
+                person(4, 2, "female", (1970, 1), "married", partner=2),
+            ],
+        ),
+    ],
+)
+def test_links_that_are_no_couple_of_a_home_are_refused(code, people):
+    refusal(code, people)
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [{"home": None}, {"born": 1.5}, {"retired": None}, {"disabled": 1}],
+)
+def test_drawn_cells_of_another_kind_are_refused(cells):
+    name = next(iter(cells))
+    assert f"{name}: 1" in refusal("BAD_DRAWN", drawn=one_drawn(3, **cells))
+
+
+@pytest.mark.parametrize(
+    "level", [0, -1, None, "5", True, float("nan"), float("inf")]
+)
+def test_a_wage_index_that_is_no_number_above_zero_is_refused(level):
+    for year in (2022, 2024):
+        nawi = {2022: 1.0, 2024: 2.0} | {year: level}
+        text = refusal("BAD_INDEX", law=replace(LAW, nawi=nawi))
+        assert str(year) in text
+
+
+@pytest.mark.parametrize(
+    ("code", "dollars"),
+    [
+        ("EARNINGS_NOT_A_NUMBER", True),
+        ("EARNINGS_NOT_A_NUMBER", "5"),
+        ("EARNINGS_NOT_A_NUMBER", np.timedelta64(5, "D")),
+        ("EARNINGS_NOT_A_NUMBER", np.float32(0.1)),
+        ("EARNINGS_NOT_A_NUMBER", 1j),
+        ("EARNINGS_MISSING", pd.NA),
+        ("EARNINGS_MISSING", float("inf")),
+        ("EARNINGS_NEGATIVE", float("-inf")),
+    ],
+)
+def test_later_pay_refuses_other_kinds_of_pay(code, dollars):
+    # Also for somebody whose pay would become 0.
+    with pytest.raises(JoinedRunError) as caught:
+        start.later_pay(merged(without_a_claim_month()), 2025, {3: dollars})
+    assert caught.value.code == code
+
+
+def test_later_pay_reads_other_numbers_exactly_and_wants_a_mapping():
+    opening = merged()
+    later = start.later_pay(opening, np.int16(2025), {4: Decimal(5), 9: 7})
+    assert later["labor"].tolist() == [5.0, 7.0]
+    assert start.later_pay(opening, 2025, {}).empty
+    for code, year, pay in (
+        ("NOT_A_MAPPING", 2025, pd.Series({4: 1.0})),
+        ("NOT_A_MONTH", 10**30, {4: 1.0}),
+        ("NOT_A_WHOLE_NUMBER", 2025.0, {4: 1.0}),
+    ):
+        with pytest.raises(JoinedRunError) as caught:
+            start.later_pay(opening, year, pay)
+        assert caught.value.code == code
+
+
+@pytest.mark.parametrize(("age", "people"), [(21, 1), (22, 0)])
+def test_pay_before_22_and_pay_of_2024_are_counted_apart(age, people):
+    out = left_out(
+        merged(changed(4, born=month_index(2024 - age, 1), pay=9e3))
+    )
+    assert out[start.YOUNG_PAY] == people
+    # The man with pay of 2022 alone, not she with pay of 2024.
+    assert out[start.RAISED_PAY] == 1
+
+
+def test_later_pay_changes_neither_the_start_nor_the_callers_pay():
+    opening, pay = merged(without_a_claim_month()), {4: 5.0, 3: 6.0}
+    before = {name: getattr(opening, name).copy() for name in TABLES}
+    start.later_pay(opening, 2025, pay)
+    assert list(pay.items()) == [(4, 5.0), (3, 6.0)]
+    for name, table in before.items():
+        pd.testing.assert_frame_equal(getattr(opening, name), table)
+
+
+def test_pay_in_the_first_table_that_is_no_amount_is_refused():
+    for code, value in (("MISSING", float("nan")), ("NEGATIVE", -1.0)):
+        table = table_of(SIX)
+        table.loc[3, "earnings"] = value
+        refusal(f"EARNINGS_{code}", table=table)
+
+
+def test_an_index_with_one_label_for_all_changes_nothing():
+    same = merged(table=table_of(SIX).set_axis([0] * len(SIX)))
+    for name in (*TABLES, "left_out"):
+        pd.testing.assert_frame_equal(
+            getattr(same, name), getattr(merged(), name)
+        )
+
+
+def test_nobody_at_all_gives_empty_tables():
+    opening = merged([])
+    for name in TABLES:
+        assert getattr(opening, name).empty
+    assert (opening.left_out["people"] == 0).all()
+
+
+def test_a_huge_int_of_pay_is_refused_by_name():
+    with pytest.raises(JoinedRunError, match="EARNINGS_NOT_A_NUMBER"):
+        start.later_pay(merged(), 2025, {4: 10**400})
 
 
 # The invented file

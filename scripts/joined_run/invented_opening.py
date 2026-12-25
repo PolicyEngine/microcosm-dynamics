@@ -18,7 +18,10 @@ import math
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
+from numbers import Real
 
+import numpy as np
 import pandas as pd
 from joined_run_invented.opening import (
     CLAIM_AGES,
@@ -34,12 +37,13 @@ from joined_run_invented.opening import (
 )
 
 from populace_dynamics.frame_start.invented import draw_invented_frame
-from populace_dynamics.from_2024.columns import CODES
+from populace_dynamics.from_2024.columns import CODES, COLUMNS
 from populace_dynamics.from_2024.start_invented import invented_start
 from populace_dynamics.joined.run_calendar import (
     JoinedRunError,
     cohort_year,
     month_index,
+    person_text,
     plain_int,
 )
 from populace_dynamics.joined.yearly_table import (
@@ -84,12 +88,36 @@ RAISED_PAY = "pay raised from an earlier year"
 MOVED_AWARD = "first month of benefits moved to November 2024"
 NO_CLAIM_MONTH = "claimed in a month that nobody knows, so past pay goes on"
 
+#: What is read here from the first table. The roster takes more from it, and
+#: ``roster_from_2024`` asks for that itself.
+_READ = (
+    "person_id",
+    "household_id",
+    "age",
+    "birth_year",
+    "sex",
+    "weight",
+    "earnings",
+    "marital_status",
+    "spouse_person_id",
+    "monthly_retirement",
+    "monthly_disability",
+    "monthly_survivors",
+    "monthly_dependents",
+    "family_role",
+    "worker_type",
+    "first_paid_year",
+    "di_entitled",
+    "source_year",
+)
+_TEXT = ("object", "str", "string")
+
 
 @dataclass(frozen=True)
 class InventedOpening:
     """The start, in the tables of the joined run.
 
-    ``first_table`` is what ``invented_start`` returned, unchanged: its pay
+    ``first_table`` is a copy of what ``invented_start`` returned: its pay
     still has the dollars of the source year. ``left_out`` counts the people,
     with their weight, about whom the start doesn't say everything. For claims
     without a month, ``years`` adds up the years with pay from the one of 62
@@ -114,6 +142,9 @@ def invented_opening(
     Everybody who reaches 62 by the end of ``plans_through`` gets a plan for
     the claim.
     """
+    households, seed = plain_int(households, "households"), _seed(seed)
+    if households < 0:
+        raise JoinedRunError("BAD_COUNT", "households are below 0")
     first_table, links_dropped = invented_start(households, seed, law)
     tables = draw_invented_frame(n_households=households, seed=seed)
     source = person_table(tables).set_index("person_id")["source_person_id"]
@@ -141,15 +172,22 @@ def merge_opening(
     """The start from what the two programs say about the same people.
 
     ``source_ids`` gives the file's own text for each ``person_id``. The order
-    of the rows doesn't count, and ``first_table`` isn't changed.
+    of the rows doesn't count, and no input is changed.
     """
+    seed, links_dropped = _seed(seed), plain_int(links_dropped, "dropped")
+    if links_dropped < 0:
+        raise JoinedRunError("BAD_COUNT", "links dropped are below 0")
     plans_through = plain_int(plans_through, "plans_through")
     if plans_through < START:
         raise JoinedRunError(
             "PLANS_TOO_SHORT", f"plans through {plans_through}, before {START}"
         )
-    drawn, source_ids = list(drawn), dict(source_ids)
+    first_table = first_table.copy()
+    _check_first_table(first_table)
+    drawn = _checked_drawn(drawn)
+    source_ids = _checked_source_ids(source_ids)
     _same_people(first_table, drawn, source_ids)
+    _check_links(drawn)
     drawn.sort(key=lambda person: person.number)
     rows = {row.person_id: row for row in first_table.itertuples(index=False)}
     pay = _pay_of_2024(rows, law)
@@ -277,17 +315,30 @@ def later_pay(
 
     Whoever has claimed in a month that nobody knows gets 0, with the reason
     :data:`CLAIMED_MONTH_UNKNOWN`. Everybody else keeps what the caller gives:
-    a claim or an award with a known month is the caller's to look at.
+    a claim or an award with a known month is the caller's to look at, and so
+    is somebody whom the start doesn't know, such as a child born later.
     """
-    if plain_int(year, "year") <= START:
+    year = month_index(year, 1) // 12
+    if year <= START:
         raise JoinedRunError("WRONG_YEAR", f"{year} is not after {START}")
+    if not isinstance(pay, Mapping):
+        raise JoinedRunError(
+            "NOT_A_MAPPING",
+            f"pay must be filed under the people, not a {type(pay).__name__}",
+        )
+    pay = dict(pay)
+    wrong = sum(not _is_person(person) for person in pay)
+    if wrong:
+        raise JoinedRunError("NOT_A_PERSON", f"{wrong} people in {year}")
     for code, wrong in (
+        ("EARNINGS_NOT_A_NUMBER", _is_no_number),
         ("EARNINGS_MISSING", lambda each: pd.isna(each) or each == math.inf),
         ("EARNINGS_NEGATIVE", lambda each: each < 0),
     ):
         people = sum(bool(wrong(each)) for each in pay.values())
         if people:
             raise JoinedRunError(code, f"{people} people in {year}")
+    pay = {plain_int(i): float(dollars) for i, dollars in pay.items()}
     facts = opening.facts
     stopped = facts["claim_plan"].eq("file") & facts["claim_age_months"].isna()
     stopped = set(facts.loc[stopped, "person_id"])
@@ -334,13 +385,209 @@ def _count(
     ).astype({"years": "Int64"})
 
 
+def _seed(seed: object) -> int:
+    """The seed as Python's whole number: the hashes take its text."""
+    return plain_int(seed, "seed")
+
+
+def _is_person(value: object) -> bool:
+    try:
+        person_text(value)
+    except JoinedRunError:
+        return False
+    return True
+
+
+def _is_no_number(value: object) -> bool:
+    """Whether it's something else than a number or a missing one.
+
+    A ``numpy.float32`` counts as something else, as in ``exact_number``,
+    because widening it changes its decimal.
+    """
+    if value is None or value is pd.NA or value is pd.NaT:
+        return False
+    if isinstance(value, (bool, np.timedelta64, np.float32, np.float16)):
+        return True
+    if not isinstance(value, (Real, Decimal)):
+        return True
+    try:
+        float(value)
+    except OverflowError:  # A whole number beyond every float.
+        return True
+    return False
+
+
+def _refuse(code: str, faults: Mapping[str, int]) -> None:
+    """Stop with ``code`` if a fault has people, and say how many."""
+    found = [f"{what}: {n}" for what, n in faults.items() if n]
+    if found:
+        raise JoinedRunError(code, "; ".join(found))
+
+
+def _check_first_table(table: pd.DataFrame) -> None:
+    """Refuse a first table whose cells can't be read or don't agree.
+
+    Its pay is left to ``check_year``, which sees it in the roster.
+    """
+    names = list(table.columns)
+    kinds = dict(zip(names, map(str, table.dtypes), strict=True))
+    wrong = [
+        name
+        for name in _READ
+        if names.count(name) != 1
+        or kinds[name]
+        not in (_TEXT if COLUMNS[name] == "object" else (COLUMNS[name],))
+    ]
+    if wrong:
+        raise JoinedRunError(
+            "WRONG_COLUMNS",
+            "missing, twice or of another type in the first table: "
+            + ", ".join(wrong),
+        )
+    amounts = [name for name in _READ if name.startswith("monthly_")]
+    _refuse(
+        "AMOUNT_MISSING",
+        {
+            name: int((~(np.isfinite(table[name]) & (table[name] >= 0))).sum())
+            for name in amounts
+        },
+    )
+    # The roster has neither column, so ``check_year`` doesn't see them.
+    _refuse(
+        "BAD_WORD",
+        {
+            name: int((~table[name].isin(CODES[name])).sum())
+            for name in ("worker_type", "family_role")
+        },
+    )
+    retired, disabled, survivor, dependent = (
+        table[name] > 0 for name in amounts
+    )
+    kind = table["worker_type"]
+    fits = (
+        (kind.eq("none") & ~retired & ~disabled)
+        | (kind.eq("disabled_worker") & ~retired & disabled)
+        | (kind.eq("two_worker_amounts") & (retired | disabled))
+        | (
+            kind.isin(["retired_worker", "retirement_before_62"])
+            & retired
+            & ~disabled
+        )
+    )
+    alone = table["family_role"].eq("none")
+    _refuse(
+        "AMOUNTS_DISAGREE",
+        {
+            "worker_type": int((~fits).sum()),
+            "di_entitled": int((table["di_entitled"] != disabled).sum()),
+            "family_role": int((alone == (survivor | dependent)).sum()),
+        },
+    )
+    early = kind.eq("retired_worker") & (START - table["birth_year"] < 62)
+    _refuse("CLAIM_BEFORE_62", {"retired workers": int(early.sum())})
+
+
+def _checked_drawn(drawn: Iterable[Drawn]) -> list[Drawn]:
+    """The drawn people with Python's own numbers, or a refusal."""
+    drawn = list(drawn)
+    _refuse(
+        "NOT_A_PERSON",
+        {
+            "number of the drawn": sum(
+                not _is_person(p.number) for p in drawn
+            ),
+            "partner of the drawn": sum(
+                p.partner is not None and not _is_person(p.partner)
+                for p in drawn
+            ),
+        },
+    )
+
+    def is_whole(value: object) -> bool:
+        try:
+            plain_int(value)
+        except JoinedRunError:
+            return False
+        return True
+
+    _refuse(
+        "BAD_DRAWN",
+        {
+            "home": sum(not is_whole(p.home) for p in drawn),
+            "born": sum(not is_whole(p.born) for p in drawn),
+            **{
+                name: sum(
+                    not isinstance(getattr(p, name), (bool, np.bool_))
+                    for p in drawn
+                )
+                for name in ("retired", "disabled")
+            },
+        },
+    )
+    return [
+        p._replace(
+            number=plain_int(p.number),
+            home=plain_int(p.home),
+            born=plain_int(p.born),
+            partner=None if p.partner is None else plain_int(p.partner),
+        )
+        for p in drawn
+    ]
+
+
+def _checked_source_ids(source_ids: Mapping | pd.Series) -> dict[int, str]:
+    """The file's own text for each person, or a refusal."""
+    items = list(source_ids.items())
+    _refuse(
+        "NOT_A_PERSON",
+        {"with a source_person_id": sum(not _is_person(i) for i, _ in items)},
+    )
+    found = {plain_int(i): text for i, text in items}
+    _refuse("OTHER_PEOPLE", {"with two source ids": len(items) - len(found)})
+    _refuse(
+        "SOURCE_ID_MISSING",
+        {
+            "people": sum(
+                not isinstance(text, str) or not text.strip()
+                for text in found.values()
+            )
+        },
+    )
+    return found
+
+
+def _check_links(drawn: list[Drawn]) -> None:
+    """Refuse links that don't join two people, and other homes than theirs.
+
+    ``parents_at_home`` takes the two partnered adults of a home for a couple,
+    so they have to be one. The names are those of ``check_year``.
+    """
+    by_number = {p.number: p for p in drawn}
+    linked = [p for p in drawn if p.partner is not None]
+    for code, wrong in (
+        ("LINK_TO_SELF", lambda p: p.partner == p.number),
+        ("LINK_TO_NOBODY", lambda p: p.partner not in by_number),
+        (
+            "ONE_SIDED_LINK",
+            lambda p: by_number[p.partner].partner != p.number,
+        ),
+    ):
+        _refuse(code, {"people": sum(wrong(p) for p in linked)})
+    homes: dict[int, list[Drawn]] = {}
+    for person in linked:
+        if person.age >= 18:
+            homes.setdefault(person.home, []).append(person)
+    wrong = sum(
+        len(members) != 2 or members[0].partner != members[1].number
+        for members in homes.values()
+    )
+    _refuse("NOT_ONE_COUPLE_IN_A_HOME", {"homes": wrong})
+
+
 def _same_people(
     first_table: pd.DataFrame, drawn: list[Drawn], source_ids: Mapping
 ) -> None:
-    """Refuse two programs that don't speak of the same people.
-
-    Also a word that the first table doesn't know.
-    """
+    """Refuse two programs that don't speak of the same people."""
     names = [
         "sex",
         "weight",
@@ -365,26 +612,29 @@ def _same_people(
         "only in the first table": len(ours.keys() - theirs.keys()),
         "only among the drawn": len(theirs.keys() - ours.keys()),
         "without a source_person_id": len(ours.keys() - source_ids.keys()),
+        "only among the source ids": len(source_ids.keys() - ours.keys()),
     }
     # It would make somebody claim whom the first table doesn't pay.
     paid = first_table["monthly_retirement"] > 0
     paid = set(first_table.loc[paid, "person_id"])
+    known = [p for p in drawn if p.number in both]
     differ["a retirement benefit among the drawn alone"] = sum(
-        p.retired and p.number not in paid for p in drawn if p.number in both
+        bool(p.retired) and p.number not in paid for p in known
+    )
+    # The reverse is right for a disability benefit that became a retirement
+    # benefit: only the first table converts it.
+    differ["a retirement benefit in the first table alone"] = sum(
+        p.number in paid and not (p.retired or p.disabled) for p in known
+    )
+    disabled = set(first_table.loc[first_table["di_entitled"], "person_id"])
+    differ["a disability benefit in one of the two alone"] = sum(
+        bool(p.disabled) != (p.number in disabled)
+        and not (p.disabled and p.number in paid)
+        for p in known
     )
     for place, name in enumerate(names):
         differ[name] = sum(ours[i][place] != theirs[i][place] for i in both)
-    found = [f"{what}: {n}" for what, n in differ.items() if n]
-    if found:
-        raise JoinedRunError("OTHER_PEOPLE", "; ".join(found))
-    # The roster has neither column, so ``check_year`` doesn't see them.
-    unknown = {
-        name: int((~first_table[name].isin(CODES[name])).sum())
-        for name in ("worker_type", "family_role")
-    }
-    found = [f"{name}: {n}" for name, n in unknown.items() if n]
-    if found:
-        raise JoinedRunError("BAD_WORD", "; ".join(found))
+    _refuse("OTHER_PEOPLE", differ)
 
 
 def _pay_of_2024(rows: Mapping, law: SSAParameters) -> dict[int, float]:
@@ -399,7 +649,19 @@ def _pay_of_2024(rows: Mapping, law: SSAParameters) -> dict[int, float]:
     missing = sorted(needed - law.nawi.keys())
     if missing:
         raise JoinedRunError("INDEX_MISSING", f"no wage index for {missing}")
-    factors = {y: law.nawi[START] / law.nawi[y] for y in earlier} | {START: 1}
+    index = {year: law.nawi[year] for year in sorted(needed)}
+    wrong = [
+        year
+        for year, level in index.items()
+        if _is_no_number(level) or pd.isna(level) or not 0 < level < math.inf
+    ]
+    if wrong:
+        raise JoinedRunError(
+            "BAD_INDEX", f"the wage index isn't a number above 0 for {wrong}"
+        )
+    # Python's floats, because NumPy's narrow numbers round their ratio.
+    index = {year: float(level) for year, level in index.items()}
+    factors = {y: index[START] / index[y] for y in earlier} | {START: 1}
     return {
         person: float(row.earnings * factors[int(row.source_year)])
         for person, row in rows.items()
