@@ -13,7 +13,9 @@ size. Two rules pick the threshold:
     alone, with the row for 65 and over for one or two people.
 
 People whose status can't be told stay in the output as ``unresolved``,
-and in the rates' counts and weights.
+and in the rates' counts and weights. Statuses and rates name the income
+definition, the rule and the source of the thresholds, so that an extended
+threshold can't pass for a published one.
 """
 
 from __future__ import annotations
@@ -57,6 +59,9 @@ __all__ = [
 
 RULES = ("matrix", "weighted_average_65_plus")
 STATUSES = ("poor", "not_poor", "unresolved")
+
+#: What a status or a rate says about how it was made.
+_MADE_BY = ("definition", "rule", "threshold_source")
 
 _LARGER = ("three", "four", "five", "six", "seven", "eight", "nine_plus")
 
@@ -281,7 +286,9 @@ def poverty_status(
 
     ``incomes`` is what ``add_up_income`` returned for the same people
     under a family definition. The result keeps the order of ``people``.
-    ``family_size`` and ``children`` are blank where they can't be told.
+    ``family_size`` and ``children`` are blank where they can't be told. The
+    last columns name the income definition, the rule and the thresholds'
+    source.
     """
     if rule not in RULES:
         raise ValueError(f"rule is {rule!r}, not one of {', '.join(RULES)}")
@@ -290,6 +297,7 @@ def poverty_status(
         _require_year(thresholds, year)
     lists = {name: who[name].tolist() for name in who.columns}
     matched = _match_incomes(lists, incomes)
+    definition = incomes["definition"].iloc[0] if len(incomes) else None
 
     families: dict[tuple[int, Any], list[int]] = {}
     for row, known in enumerate(lists["family_known"]):
@@ -328,6 +336,11 @@ def poverty_status(
             "threshold": pd.Series([one[2] for one in judged], dtype=float),
             "status": pd.Series(statuses, dtype=object),
             "reason": pd.Series(reasons, dtype=object),
+            "definition": pd.Series(definition, index=who.index, dtype=object),
+            "rule": pd.Series(rule, index=who.index, dtype=object),
+            "threshold_source": pd.Series(
+                thresholds.source, index=who.index, dtype=object
+            ),
         }
     )
 
@@ -336,9 +349,13 @@ def poverty_rates(status: pd.DataFrame) -> pd.DataFrame:
     """Yearly poverty rates, with everybody left unresolved in view.
 
     ``rate`` is the weight of the poor over the weight of everybody whose
-    status is known, and NaN where nobody's is.
+    status is known, and NaN where nobody's is. A year has one income
+    definition, one rule and one source of thresholds, which its row names.
+    A year with two of any raises ``ValueError``.
     """
-    _require_columns(status, ("person_id", "year", "weight", "status"))
+    _require_columns(
+        status, ("person_id", "year", "weight", "status", *_MADE_BY)
+    )
     years = [year for year, _ in _person_years(status)]
     weights = _numbers(status, "weight")
     if not all(weight >= 0 for weight in weights):
@@ -351,6 +368,17 @@ def poverty_rates(status: pd.DataFrame) -> pd.DataFrame:
             raise ValueError(f"status {word!r} isn't one of {STATUSES}")
         group = groups.setdefault(year, {name: [] for name in STATUSES})
         group[word].append(weight)
+    made_by: dict[int, dict[str, Any]] = {year: {} for year in groups}
+    for name in _MADE_BY:
+        for year, word in zip(years, status[name].tolist(), strict=True):
+            if _given(word) is None:
+                raise ValueError(f"{name} is missing in some row")
+            first = made_by[year].setdefault(name, word)
+            if word != first:
+                raise ValueError(
+                    f"{year} holds more than one {name}: {first!r} and "
+                    f"{word!r}"
+                )
 
     rows = []
     for year in sorted(groups):
@@ -365,6 +393,7 @@ def poverty_rates(status: pd.DataFrame) -> pd.DataFrame:
                 "weight_unresolved": math.fsum(unresolved),
                 "weight_poor": math.fsum(poor),
                 "rate": math.fsum(poor) / resolved if resolved else math.nan,
+                **made_by[year],
             }
         )
     return pd.DataFrame(
@@ -377,5 +406,6 @@ def poverty_rates(status: pd.DataFrame) -> pd.DataFrame:
             "weight_unresolved",
             "weight_poor",
             "rate",
+            *_MADE_BY,
         ],
     )

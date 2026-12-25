@@ -66,6 +66,12 @@ _COUNTED = {
 FAMILY_DEFINITIONS = ("money_income", "annuitized_assets")
 HOUSEHOLD_DEFINITIONS = ("mint8_household", "dynasim3_total")
 
+#: How a family definition reads the family's assets.
+_FAMILY_READING = {
+    "money_income": "assets as received",
+    "annuitized_assets": "annuity for every relative",
+}
+
 #: The two amounts that can be a loss.
 _MAY_BE_NEGATIVE = {"earnings", "asset_income"}
 
@@ -298,8 +304,12 @@ def add_up_income(
     one person, NaN is an unknown amount and 0 none. A household definition
     needs ``co_resident_assets``: ``"annuity"`` counts the annuity on a
     co-resident's assets, and ``"received"`` the income received from them.
+    ``retirement_account_income`` holds what the caller puts there. The
+    module can't tell a regular payment from a one-time withdrawal, so the
+    caller says which ones count.
 
-    The result keeps the order of ``people``. ``counted_`` columns hold the
+    The result keeps the order of ``people``. ``reading`` says how the
+    definition took everybody's assets. ``counted_`` columns hold the
     person's own part, or the whole family's under a family definition;
     ``not_counted`` holds the unit's other amounts. An unknown counted
     amount makes ``income`` and the sum that it belongs to NaN.
@@ -313,6 +323,10 @@ def add_up_income(
         counted_of_others = (counted - {*_ANNUITY}) | {*_RECEIVED}
 
     by_family = definition in FAMILY_DEFINITIONS
+    if by_family:
+        reading = _FAMILY_READING[definition]
+    else:
+        reading = f"annuity; co-residents: {co_resident_assets}"
     ids = who["family" if by_family else "household"].tolist()
     known = who["family_known"].tolist()
     years = who["year"].tolist()
@@ -352,6 +366,7 @@ def add_up_income(
             "person_id": people["person_id"].reset_index(drop=True),
             "year": who["year"],
             "definition": pd.Series(definition, index=who.index, dtype=object),
+            "reading": pd.Series(reading, index=who.index, dtype=object),
             "unit_id": people[
                 "family_id" if by_family else "household_id"
             ].reset_index(drop=True),

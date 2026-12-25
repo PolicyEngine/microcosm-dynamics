@@ -35,6 +35,11 @@ from tests.income_resources.test_income_concepts import (
 
 RULES = ["matrix", "weighted_average_65_plus"]
 WEIGHTED = "weighted_average_65_plus"
+MADE_BY = {
+    "definition": "money_income",
+    "rule": "matrix",
+    "threshold_source": "invented",
+}
 
 
 @pytest.fixture(scope="module")
@@ -112,6 +117,7 @@ def test_rates_keep_the_unresolved_in_view():
             "year": 2012,
             "weight": [1.0, 2.0, 3.0, 4.0],
             "status": ["poor", "not_poor", "not_poor", "unresolved"],
+            **MADE_BY,
         }
     )
     rates = poverty_rates(status)
@@ -124,8 +130,96 @@ def test_rates_keep_the_unresolved_in_view():
             "weight_unresolved": 4,
             "weight_poor": 1,
             "rate": 1 / 6,
+            **MADE_BY,
         }
     ]
+
+
+@pytest.mark.parametrize("rule", RULES)
+@pytest.mark.parametrize("definition", ["money_income", "annuitized_assets"])
+def test_statuses_and_rates_say_how_they_were_made(table, rule, definition):
+    result = judge(three_people(), table, rule=rule, definition=definition)
+    assert list(result.columns) == [
+        *("person_id", "year", "weight", "income", "family_size", "children"),
+        *("threshold", "status", "reason"),
+        *("definition", "rule", "threshold_source"),
+    ]
+    rates = poverty_rates(result)
+    assert list(rates.columns) == [
+        *("year", "people", "people_unresolved", "weight"),
+        *("weight_unresolved", "weight_poor", "rate"),
+        *("definition", "rule", "threshold_source"),
+    ]
+    for name, word in (
+        ("definition", definition),
+        ("rule", rule),
+        ("threshold_source", table.source),
+    ):
+        assert result[name].tolist() == [word] * 3
+        assert rates[name].tolist() == [word]
+
+
+def test_an_extended_threshold_cannot_pass_for_a_published_one(table):
+    moved = extend_thresholds(
+        table,
+        base_year=2022,
+        years=[2030],
+        price_index={2022: 100.0, 2030: 120.0},
+        index_name="invented",
+    )
+    result = judge(family(2, year=2030), moved)
+    rates = poverty_rates(result)
+    for source in (*result["threshold_source"], *rates["threshold_source"]):
+        assert source.endswith("; 2022 moved by invented")
+    assert len(rates) == 1
+
+
+def one_family_each(first, **second):
+    """Two people of 2012 who live apart, the second judged in another way."""
+    people = frame(person(1), person(2, household=2, family=2))
+    second = {"table": first} | second
+    results = judge(people, first), judge(people, **second)
+    return pd.concat([results[0].iloc[[0]], results[1].iloc[[1]]])
+
+
+def test_rates_refuse_a_year_judged_in_two_ways(table):
+    moved = extend_thresholds(
+        table,
+        base_year=2022,
+        years=[2012],
+        price_index={2022: 100.0, 2012: 80.0},
+        index_name="invented",
+    )
+    assert poverty_rates(one_family_each(table))["people"].tolist() == [2]
+    for name, second in (
+        ("rule", {"rule": WEIGHTED}),
+        ("definition", {"definition": "annuitized_assets"}),
+        ("threshold_source", {"table": moved}),
+    ):
+        blend = one_family_each(table, **second)
+        for order in (blend, blend.iloc[::-1]):
+            with pytest.raises(ValueError, match=f"2012 .* one {name}:"):
+                poverty_rates(order)
+
+
+def test_each_year_names_its_own_rule(table):
+    people = frame(person(1, year=2011), person(1, year=2012))
+    result = pd.concat(
+        [
+            judge(people, table).iloc[[0]],
+            judge(people, table, rule=WEIGHTED).iloc[[1]],
+        ]
+    )
+    assert poverty_rates(result)["rule"].tolist() == RULES
+
+
+@pytest.mark.parametrize("name", list(MADE_BY))
+def test_rates_need_to_know_how_a_status_was_made(table, name):
+    result = judge(three_people(), table)
+    with pytest.raises(ValueError, match=name):
+        poverty_rates(result.drop(columns=name))
+    with pytest.raises(ValueError, match=f"{name} is missing"):
+        poverty_rates(result.assign(**{name: [None, "a", "a"]}))
 
 
 def test_rates_refuse_a_person_counted_twice(table):
@@ -148,6 +242,7 @@ def test_rate_with_nobody_resolved_is_unknown():
             "year": [2011, 2012],
             "weight": [1.0, 2.0],
             "status": ["unresolved", "poor"],
+            **MADE_BY,
         }
     )
     rates = poverty_rates(status)

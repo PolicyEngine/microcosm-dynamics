@@ -168,6 +168,7 @@ def test_columns():
         "person_id",
         "year",
         "definition",
+        "reading",
         "unit_id",
         *(f"counted_{name}" for name in AMOUNTS),
         "co_resident_income",
@@ -176,6 +177,23 @@ def test_columns():
         "status",
         "reason",
     ]
+
+
+@pytest.mark.parametrize(
+    ("definition", "choice", "reading"),
+    [
+        ("money_income", None, "assets as received"),
+        ("annuitized_assets", None, "annuity for every relative"),
+        ("mint8_household", "annuity", "annuity; co-residents: annuity"),
+        ("mint8_household", "received", "annuity; co-residents: received"),
+        ("dynasim3_total", "annuity", "annuity; co-residents: annuity"),
+        ("dynasim3_total", "received", "annuity; co-residents: received"),
+    ],
+)
+def test_each_result_names_its_reading_of_assets(definition, choice, reading):
+    # Nobody lives with this couple, so the amounts can't show the choice.
+    result = add_up_income(couple(), definition, co_resident_assets=choice)
+    assert result["reading"].tolist() == [reading] * 2
 
 
 def test_lodger_is_another_family():
