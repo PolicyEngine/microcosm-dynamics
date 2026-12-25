@@ -752,6 +752,11 @@ def test_what_the_projections_tables_need():
         ("MARRIAGES_DISAGREE", [("divorce", 2025, 1, 8)]),
         ("MARRIAGES_DISAGREE", [("wedding", 2025, 8, 1)]),
         ("MARRIAGES_DISAGREE", [("partner_death", 2025, 1)]),
+        # Her husband's own death has ended this marriage already.
+        (
+            "MARRIAGES_DISAGREE",
+            [("death", 2025, 2), ("partner_death", 2025, 1)],
+        ),
     ],
 )
 def test_an_event_that_cannot_be(code, events):
@@ -867,6 +872,8 @@ START = {"marriages": couple_rows(1, 2, WEDDING), "awards": [(7, MARCH_2019)]}
         ("UNKNOWN_PERSON", {"awards": [(77, MARCH_2019)]}),
         ("UNKNOWN_PERSON", {"pay": [(77, 2020, 1.0, "filled", None)]}),
         ("YEAR_ORDER", {"pay": [(5, 2025, 1.0, "filled", None)]}),
+        ("EARNINGS_NEGATIVE", {"pay": [(5, 2020, -1.0, "filled", None)]}),
+        ("EARNINGS_MISSING", {"pay": [(5, 2020, 1e999, "filled", None)]}),
         ("UNKNOWN_PERSON", {"marriages": couple_rows(3, 77, WEDDING)}),
         ("MARRIAGES_DISAGREE", {"marriages": []}),
         ("MARRIAGES_DISAGREE", {"marriages": START["marriages"][:1]}),
@@ -1114,6 +1121,16 @@ def test_rosters_that_gives_back_cannot_read():
     refused("WRONG_COLUMNS", gives_back, book, [last.drop(columns="sex")])
     refused("BOOK_DISAGREES", gives_back, book, {2027: last.iloc[:0]})
     refused("BOOK_DISAGREES", gives_back, book, [last.iloc[1:]])
+
+
+def test_a_book_with_an_event_without_a_month():
+    rosters, book, _ = three_years()
+    tables = {name: getattr(book, name) for name in BOOKS}
+    more = (2025, None, "partner_death", 3, None, "drawn")
+    tables["events"] = pd.concat([book.events, rows("events", more)])
+    wrong = Book(**tables, known_through=book.known_through)
+    message = refused("BOOK_DISAGREES", gives_back, wrong, rosters)
+    assert "1 event(s) without a month" in message
 
 
 def test_the_book_and_its_digest():
