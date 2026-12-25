@@ -585,6 +585,7 @@ case or removed from a denominator.
 | Waived or disadvantageous recomputation | `recompute_waived_or_disadvantageous`; CFR .287, RS 00605.407. A higher PIA does not prove higher total family payment |
 | Special earnings credits | `recompute_special_earnings_credits`; 415(f)(6) requires additional evidence |
 | Death before FRA | `recompute_death_before_fra_415f5`; separate formula under 415(f)(5). Missing FRA is an input error |
+| Pay above the last listed contribution and benefit base, in a later year | `recompute_wage_base_not_listed`; the base for that year isn't in the parameters. Pay up to the last listed base counts in full, because a base never falls (42 U.S.C. 430(b)) |
 
 ## Shared result and denominator contract
 
