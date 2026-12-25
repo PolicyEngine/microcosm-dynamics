@@ -164,11 +164,19 @@ def test_the_first_full_month_by_dates_alone():
         assert as_date(first_full_month(born, months)) == day
 
 
+def test_an_age_of_0_months():
+    born = date(1964, 5, 2)
+    assert month_reached(born, 0) == month_index(1964, 5)
+    assert first_full_month(born, 0) == month_index(1964, 5)
+
+
 @pytest.mark.parametrize("function", [month_reached, first_full_month])
 def test_wrong_ages(function):
     born = date(1964, 5, 1)
-    for months in (-1, 744.0, True, None):
+    for months in (0.5, -1.0, 744.0, True, None):
         refused("NOT_A_WHOLE_NUMBER", function, born, months)
+    for months in (-1, -12, np.int64(-1)):
+        refused("AGE_BELOW_ZERO", function, born, months)
     for wrong in (
         datetime(1964, 5, 1),
         pd.Timestamp(1964, 5, 1),
@@ -290,3 +298,5 @@ def test_the_increase_of_each_december():
     assert "2024" in message
     assert "2023" not in message
     refused("YEARS_REVERSED", december_percents, listed, 2025, 2023)
+    refused("YEARS_REVERSED", december_percents, listed, 2025, 2024)
+    assert december_percents(listed, 2024, 2024) == {2024: Fraction(5, 2)}
