@@ -530,8 +530,7 @@ class Opening:
         _refuse(
             {
                 "PLACE_WITHOUT_A_RECORD": ~places["worker_id"].isin(workers),
-                "WRONG_RECORD": (records["kind"] == "survivor")
-                | (records["insured"] == "no")
+                "WRONG_RECORD": (records["insured"] == "no")
                 | (records["first_month"] > START),
                 "WRONG_PLACE": (places["worker_id"] == places["person_id"])
                 | (places["reduction_months"] < 0)
@@ -1222,10 +1221,14 @@ class _Group:
                 spell = self.dates[one].spell(START)
                 kind = FamilyKind(row["kind"])
                 disabled = kind is FamilyKind.DISABILITY
-                if disabled and not spell and START < self.dates[one].full_age:
+                young = START < self.dates[one].full_age
+                alive = self.people[one].lives(START)
+                if (disabled and spell is None and young) or alive == (
+                    kind is FamilyKind.SURVIVOR
+                ):
                     raise JoinedRunError(
                         "OPENING_DISAGREES",
-                        "a disability record without a period in the book",
+                        "the book has no such disability or death",
                     )
                 self.records[one] = _Record(
                     one,

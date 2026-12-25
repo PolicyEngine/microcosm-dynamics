@@ -1298,7 +1298,6 @@ def test_a_good_opening():
             ({"records": [record(1, 2_000, **cells)]}, "WRONG_RECORD")
             for cells in (
                 {"first": (2025, 1), "eligible": 2012},
-                {"first": (2016, 3), "eligible": 2012, "kind": "survivor"},
                 {"first": (2016, 3), "eligible": 2012, "insured": "no"},
             )
         ),
@@ -1311,6 +1310,18 @@ def test_a_good_opening():
         ),
         ({"places": [(1, 1, "spouse", 0, None, None, None)]}, "WRONG_PLACE"),
         # These don't fit the book.
+        (
+            {
+                "records": [
+                    record(
+                        *(1, 2_000, (2016, 3)),
+                        eligible=2012,
+                        kind="survivor",
+                    )
+                ]
+            },
+            "OPENING_DISAGREES",
+        ),
         ({"amounts": [survivor(9, 500)]}, "UNKNOWN_PERSON"),
         ({"closed": [(1, 9, "child")]}, "UNKNOWN_PERSON"),
         (
@@ -1320,12 +1331,13 @@ def test_a_good_opening():
         (
             {
                 "records": [
+                    record(1, 2_000, (2016, 3), eligible=2012),
                     record(
-                        *(1, 2_000, (2016, 3)),
-                        **{"eligible": 2012, "kind": "disability"},
-                        aime=3_000,
-                        disabled=(2016, 3),
-                    )
+                        *(3, 500, (2024, 3)),
+                        **{"eligible": 2023, "kind": "disability"},
+                        aime=700,
+                        disabled=(2024, 3),
+                    ),
                 ]
             },
             "OPENING_DISAGREES",
