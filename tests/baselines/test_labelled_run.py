@@ -513,6 +513,7 @@ def test_the_record_names_its_rules_under_every_baseline(name):
     assert run.record["rules"] == {
         "claiming": "old_whole_ages",
         "benefits": "reference_benefit_rows",
+        "auxiliaries": "keep_if_paid_under_either_law",
     }
     assert run.record["no_increase"]["next_increase_from"] == "published_base"
 
@@ -1088,6 +1089,14 @@ def test_the_2008_baseline_gives_the_registered_tables(policy):
     # On these draws an excess begins with the cut under R2's clock only.
     assert dropped.pop("R2") > 0
     assert set(dropped.values()) == {0}
+    # Both directions count: in draw 1 an excess of R0 ends with the cut.
+    counted = {}
+    for row_id, rows in run.rows.items():
+        for draw, people in run.record["people"][row_id].items():
+            counted[row_id, draw] = people["paid_by_one_law_only"]
+            in_draw = rows[rows["draw"] == int(draw)]
+            assert counted[row_id, draw] == len(one_law_people(in_draw))
+    assert counted["R0", "1"] == 1
     assert run.record["config_not_used"] == {}
     assert run.record["config"] == json.loads(json.dumps(config.as_dict()))
 

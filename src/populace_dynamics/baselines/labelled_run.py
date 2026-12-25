@@ -109,7 +109,12 @@ _MONTHS = 12
 #: People start in 2008 and 2010, before the claim tables' first quiet row,
 #: so claiming by month can't serve them.
 _CLAIMING = "old_whole_ages"
-_RULES = {"claiming": _CLAIMING, "benefits": "reference_benefit_rows"}
+_AUXILIARIES = AuxiliaryRule.KEEP_IF_PAID_UNDER_EITHER_LAW
+_RULES = {
+    "claiming": _CLAIMING,
+    "benefits": "reference_benefit_rows",
+    "auxiliaries": _AUXILIARIES,
+}
 #: Each published increase, less the cut, counts from the published base.
 _NEXT_INCREASE_FROM = "published_base"
 _LABELS = (
@@ -351,9 +356,7 @@ class _PolicyCalculator(_Calculator):
     """
 
     def __init__(self, *args: Any, policy: sb.NegativeRatePolicy) -> None:
-        super().__init__(
-            *args, auxiliaries=AuxiliaryRule.KEEP_IF_PAID_UNDER_EITHER_LAW
-        )
+        super().__init__(*args, auxiliaries=_AUXILIARIES)
         self.reform = dataclasses.replace(
             self.reform, negative_rate_policy=policy
         )
