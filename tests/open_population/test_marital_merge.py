@@ -62,6 +62,7 @@ from populace_dynamics.open_population.newborn import (
     append_newborn_packet,
 )
 from populace_dynamics.open_population.relational import ExitAwareMaritalStep
+from tests.open_population.recorded import recorded
 
 START = 2024
 HE, SHE = 1, 2
@@ -195,8 +196,9 @@ def _run(
         ),
         GateRunRequest(end),
         emigration_hazard=hazard if moves else None,
-        reserved_real_ids=(),
-        **kwargs,
+        # Nobody here has a spouse who arrives later.
+        marital_step_handles_arrivals=True,
+        **{"reserved_real_ids": (), **kwargs},
     )
 
 
@@ -401,7 +403,10 @@ def test_a_leaver_whom_nobody_can_find_is_refused():
         2026,
         step,
         moves={10_000: 2026},
-        scheduled_entries={2026: entrants},
+        schedule_builder=recorded(
+            {2026: entrants}, {10_000: 1.0, 10_001: 0.0}
+        ),
+        reserved_real_ids=[9_999],
     )
     with pytest.raises(ValueError, match="1 people who left in 2026"):
         step.log_leavers(run.projection.slices, run.events)

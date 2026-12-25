@@ -2713,7 +2713,8 @@ def _gate_with_births(initial, marital, allocators, **kwargs):
         initial,
         modules,
         GateRunRequest(horizon=YEAR + 1, draw_index=0),
-        **kwargs,
+        **{"reserved_real_ids": (), **kwargs},
+        marital_step_handles_arrivals=True,
     )
 
 
@@ -2911,6 +2912,7 @@ def test_matching_unsigned_ids_survive_scheduling_and_birth(dtype, entrant):
         GateRunRequest(horizon=YEAR, draw_index=0),
         scheduled_entries={YEAR: cohort},
         reserved_real_ids=(),
+        marital_step_handles_arrivals=True,
     )
     closing = result.projection.slices[-1]
     assert [int(person) for person in closing["person_id"]] == [
@@ -2979,6 +2981,7 @@ def test_like_signed_cohorts_before_and_after_a_birth_stay_exact(dtype):
         GateRunRequest(horizon=YEAR + 1, draw_index=0),
         scheduled_entries=entries,
         reserved_real_ids=(),
+        marital_step_handles_arrivals=True,
     )
     panel = result.projection.panel
     assert not panel.duplicated(["person_id", "year"]).any()
@@ -3034,6 +3037,7 @@ def test_unsigned_scheduled_entrant_and_birth_refuse_promoted_ids(dtype):
             GateRunRequest(horizon=YEAR, draw_index=0),
             scheduled_entries={YEAR: cohort},
             reserved_real_ids=(),
+            marital_step_handles_arrivals=True,
         )
     assert [allocator.next_id for allocator in allocators] == [67]
 

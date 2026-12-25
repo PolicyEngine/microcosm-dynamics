@@ -426,12 +426,28 @@ def _keeping_marriages(step: Callable) -> Callable:
     return checked
 
 
-def _entry_year_check(record: Mapping[str, Any] | None) -> Callable:
-    """Compare applied first-year exits with those that sized the cohort."""
+def _entry_year_check(
+    record: Mapping[str, Any] | None, cohorts: Mapping[int, pd.DataFrame]
+) -> Callable:
+    """Compare applied first-year exits with those that sized the cohort.
+
+    Only scheduled people count. The opening roster may hold somebody with
+    the same entry year, whom no control sized.
+    """
     bridge = (record or {}).get("timing_bridge") or {}
     by_year = bridge.get("entry_year_exit_by_donor") or {}
 
     def check(arrived: pd.DataFrame, applied: np.ndarray, year: int) -> None:
+        if year not in cohorts:
+            return
+        ours = (
+            arrived["person_id"]
+            .isin(cohorts[year]["person_id"])
+            .to_numpy(dtype=bool)
+        )
+        if not ours.any():
+            return
+        arrived, applied = arrived.loc[ours], applied[ours]
         named = by_year.get(year)
         if named is None or "donor_person_id" not in arrived:
             assumed = np.full(len(arrived), np.nan)
@@ -605,7 +621,7 @@ def _project(
         modules.mortality,
         ledger,
         emigration_hazard,
-        _entry_year_check(record),
+        _entry_year_check(record, shared[SCHEDULED_ENTRIES_KEY]),
     )
     marital_core = _bound(modules.marital_core, ledger)
     fertility = modules.fertility

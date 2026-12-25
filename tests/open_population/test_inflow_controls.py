@@ -1300,6 +1300,7 @@ def test_codes_keep_values_on_schedule_and_closing_roster(code, offset):
             _modules(_unchanged),
             GateRunRequest(YEAR),
             schedule_builder=builder,
+            reserved_real_ids=(),
         )
         closing = result.projection.slices[-1].iloc[1:]
         for frame in (scheduled, closing):
@@ -1730,6 +1731,7 @@ def test_integer_columns_survive_both_gate_joins(first):
         _modules(_unchanged),
         GateRunRequest(years[-1]),
         schedule_builder=builder,
+        reserved_real_ids=(),
     )
     expected = {
         "birth_year": [year - 2 for year in years],

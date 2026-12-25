@@ -103,6 +103,7 @@ from populace_dynamics.open_population.harness import (
 )
 from populace_dynamics.open_population.streams import DirectRNGStreams
 from populace_dynamics.person_identity import PersonIdentity, PersonIdentityMap
+from tests.open_population.recorded import recorded
 
 ROOT = Path(__file__).resolve().parents[2]
 START = 2025
@@ -5218,18 +5219,23 @@ def test_pinned_sealed_check_refuses_a_direct_op1_run_loudly():
 
     modules = replace(_modules(), mortality=observed, fertility=_unchanged)
     request = GateRunRequest(START + 2)
-    result = run_gate(frame, modules, request, rng_streams="registry")
+    result = run_gate(
+        frame, modules, request, rng_streams="registry", reserved_real_ids=()
+    )
     assert result.rng_stream_class == REGISTRY_CLASS
     assert len(result.accounting.periods) == 2
     assert draws == [START + 1, START + 2]
     draws.clear()
     with pytest.raises(IdOrStreamCollision) as refused:
-        run_gate(frame, modules, request)
+        run_gate(frame, modules, request, reserved_real_ids=())
     _assert_observer_refusal(refused)
     assert draws == [START + 1]
     with pytest.raises(IdOrStreamCollision) as refused:
         run_production(
-            frame, modules, ProductionRequest("tr2026_intermediate")
+            frame,
+            modules,
+            ProductionRequest("tr2026_intermediate"),
+            reserved_real_ids=(),
         )
     _assert_observer_refusal(refused)
     assert draws == [START + 1, START + 1]
@@ -5329,6 +5335,8 @@ _FRESH_PROCESS_RUN = textwrap.dedent("""
         modules,
         ProductionRequest("tr2026_intermediate"),
         emigration_hazard=hazard,
+        reserved_real_ids=(),
+        invented_sources=True,
     )
     classes = [production.rng_stream_class]
     for streams in ("registry", "direct"):
@@ -5337,6 +5345,7 @@ _FRESH_PROCESS_RUN = textwrap.dedent("""
             modules,
             GateRunRequest(2027),
             emigration_hazard=hazard,
+            reserved_real_ids=(),
             rng_streams=streams,
         )
         classes.append(gate.rng_stream_class)
@@ -5494,6 +5503,7 @@ def test_each_period_gives_every_slot_one_context_and_the_loop_generators(
         modules,
         GateRunRequest(end, draw_index=draw),
         rng_streams=mode,
+        reserved_real_ids=(),
     )
     loop_streams = ProjectionRNGRegistry(draw, end - START)
     assert len(calls) == 8 * (end - START)
@@ -5570,7 +5580,11 @@ def test_unknown_stream_modes_are_refused_before_any_adapter(value):
     modules = replace(_modules(), initialize=refuses, mortality=refuses)
     with pytest.raises(ValueError, match="rng_streams must be one of"):
         run_gate(
-            _roster(2), modules, GateRunRequest(START + 1), rng_streams=value
+            _roster(2),
+            modules,
+            GateRunRequest(START + 1),
+            rng_streams=value,
+            reserved_real_ids=(),
         )
     with pytest.raises(ValueError, match="rng_streams must be one of"):
         run_production(
@@ -5578,6 +5592,7 @@ def test_unknown_stream_modes_are_refused_before_any_adapter(value):
             modules,
             ProductionRequest("tr2026_intermediate"),
             rng_streams=value,
+            reserved_real_ids=(),
         )
 
 
@@ -5597,6 +5612,7 @@ def test_emigration_draws_stay_direct_in_both_modes(mode, monkeypatch):
         GateRunRequest(START + 2, draw_index=1),
         emigration_hazard=lambda frame, context: np.full(len(frame), 0.3),
         rng_streams=mode,
+        reserved_real_ids=(),
     )
     assert built == [(1, 2), (1, 2)]
 
@@ -5621,6 +5637,7 @@ def test_a_direct_run_patches_no_sealed_module_attribute():
         _modules(),
         GateRunRequest(START + 2),
         emigration_hazard=lambda frame, context: np.full(len(frame), 0.05),
+        reserved_real_ids=(),
     )
     assert result.rng_stream_class == DIRECT_CLASS
     assert snapshot() == before
@@ -5690,7 +5707,8 @@ def _run(size, draw, horizon, mode, *, death=0.05, birth=0.1, emigrate=0.05):
     midpoint = START + 1 + (horizon - START - 1) // 2
     entrant_years = sorted({START + 1, midpoint, horizon})
     keywords = dict(
-        scheduled_entries=_entrants(entrant_years),
+        schedule_builder=recorded(_entrants(entrant_years), emigrate),
+        reserved_real_ids=[10_000],
         emigration_hazard=lambda frame, context: np.full(len(frame), emigrate),
         rng_streams=mode,
     )
@@ -5702,6 +5720,8 @@ def _run(size, draw, horizon, mode, *, death=0.05, birth=0.1, emigrate=0.05):
                 "tr2026_intermediate", draw_index=draw, start_year=START
             ),
             **keywords,
+            families="none",
+            invented_sources=True,
         )
     else:
         result = run_gate(
