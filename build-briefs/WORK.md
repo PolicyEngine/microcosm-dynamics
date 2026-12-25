@@ -67,3 +67,13 @@ Two helpers may work on branches that stand on each other. The one above merges 
 **X. The price of a family group for a year:** `joined-price-group.md`. Waits for T and piece B's repair of 740.
 
 **Y. What's paid, and from which fund:** `joined-payments.md`. Can start when X has pushed its class `GroupYear`, and stands on 705.
+
+**Pieces A to Y are done** (25 December, 12:10 UTC). What's left:
+
+**Z. Which pay counts, for the joined run:** `joined-covered-pay.md`. Stands on 783, 755, 746, 696 and 705. Merge the newest version of each.
+
+**AA. Pay from 2024 on for the people of the start file:** `joined-pay-start-2024.md`. Stands on 783 and 751. Its page asks who fits an earnings law whose last year is 2024. That's this piece too: a small script that fits it on a made-up panel with a seed of its own, never on the run's own people, with one test that the two seeds differ.
+
+**AB. The first joined run:** `joined-joined-run.md`. Stands on 788 and everything under it (789, 786, 783), on 777, 778 and 781, and on 742. It gets the strongest helper and starts at once. 742 gets a repair today: merge its newest version at the very end, and run everything once more. If the run stops because of a difference that no reason explains, that's a result: write the smallest case that shows it into the pull request, under "Open", and don't widen a limit to get past it.
+
+**AC. A second look at the chain from end to end.** Starts when AB is pushed, with a helper who built or checked none of it. Take 60 and 400 made-up homes and four seeds, two laws, 2025 to 2027. Follow ten people of different kinds by hand from the start file to the last payment, with the law's own rules. Then plant ten faults across the modules, one at a time, and see whether the run stops or its tests fail. Write what you find into AB's pull request, repair nothing in the other branches, and list each fault with its place.
