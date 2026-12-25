@@ -27,8 +27,9 @@ whose words are the high ones, with the same words, and they would claim too
 late.
 
 That claims at FRA move on to 67 for births from 1960 is an assumption
-(``PILE_AT_67_ASSUMED``), and so are the weights of the months within an
-age, which the caller chooses.
+(``PILE_AT_67_ASSUMED``). So are the weights of the months within an age and
+the split of the table's column for 67 to 69, which the caller chooses. The
+table counts only people who claimed (``EVERYONE_CLAIMS_BY_70``).
 """
 
 from __future__ import annotations

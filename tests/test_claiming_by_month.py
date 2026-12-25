@@ -48,6 +48,7 @@ def months():
             table.row(sex, year)["raw"],
             EVEN,
             first_age=744,
+            late_ages=m.EVEN_LATE_AGES,
             source=f"6.B5.1, {sex}, {year}",
         )
         for sex in ("male", "female")
@@ -236,7 +237,13 @@ def invented_rows():
         )
         raw |= {"age67_69": 0.0, "age70plus": 0.0}
         raw |= {"age62": at_62, "age63": at_63, "age64": at_64}
-        return m.quiet_months(raw, EVEN, first_age=744, source="invented")
+        return m.quiet_months(
+            raw,
+            EVEN,
+            first_age=744,
+            late_ages=m.EVEN_LATE_AGES,
+            source="invented",
+        )
 
     return {
         ("male", 2025): row(0.5, 0.25, 0.25),
@@ -365,6 +372,7 @@ def test_rows_for_the_later_first_month_serve_only_them(months):
             table.row("male", year)["raw"],
             EVEN,
             first_age=745,
+            late_ages=m.EVEN_LATE_AGES,
             source="6.B5.1",
         )
         for year in range(2009, 2021)
@@ -490,6 +498,20 @@ def test_somebody_who_converts_needs_no_plan_any_more(month):
         assert seen["claim_plan"].isna().all()
         assert not seen["claim_at_fra"].any()
     assert log[2027]["drawn_again"]["people"] == 0
+
+
+def test_the_log_carries_the_assumptions_behind_the_plans(months):
+    everyone, pile = m.EVERYONE_CLAIMS_BY_70, m.PILE_AT_67_ASSUMED
+    for born, labels in (
+        (date(1958, 8, 15), [everyone]),
+        (date(1961, 6, 15), [everyone, pile]),
+    ):
+        log = {}
+        out = step(people(born, 2025), 2025, months, claim_log=log)
+        assert log[2025]["labels"] == labels
+        # Nobody draws a second plan, so the next year has nothing to say.
+        step(out.assign(year=2026), 2026, months, claim_log=log)
+        assert log[2026]["labels"] == []
 
 
 def test_the_step_works_behind_the_entrant_adapter(months):

@@ -13,7 +13,12 @@ from populace_dynamics.baselines import (
     project_track_a,
     track_a_config_for,
 )
-from populace_dynamics.claim_months import EVEN_11, EVEN_12, quiet_months
+from populace_dynamics.claim_months import (
+    EVEN_11,
+    EVEN_12,
+    EVEN_LATE_AGES,
+    quiet_months,
+)
 from populace_dynamics.claim_table_tests import load_2026_table
 from populace_dynamics.claiming_by_month import (
     ClaimingPlanError,
@@ -59,6 +64,7 @@ def monthly():
             table.row(sex, year)["raw"],
             EVEN,
             first_age=744,
+            late_ages=EVEN_LATE_AGES,
             source=f"6.B5.1, {sex}, {year}",
         )
         for sex in ("male", "female")
