@@ -153,6 +153,10 @@ def years(*spans):
 
 # --- The table of the law's cases ----------------------------------------
 
+# Somebody born on 1 January 1996 reaches 21 and 31 on 31 December. By the
+# birthday instead, 19 of 39 quarters would do. 31 alone can't show it: in its
+# quarter 40 quarters have passed since 21, and half of them are 20 of 40.
+
 B1985, P1985 = date(1985, 3, 10), years((2006, 2009), (2026, 2040))
 B1980, P1980 = date(1980, 5, 5), years((2002, 2005), (2021, 2025))
 B2000 = date(2000, 6, 10)
@@ -729,16 +733,12 @@ def test_closed_years_are_kept_and_the_new_one_is_added():
 
 
 def test_the_year_of_the_month_may_still_change():
-    before = career(B1980, 2030, years((2012, 2016)))
-    after = career(B1980, 2030, [*years((2012, 2016)), 2030])
-    book = Book({7: before})
+    book = Book({7: career(B1980, 2030, [2029])})
     asked = InsuredQuestion(book, {7: somebody(B1980)}, AMOUNTS)
     month = month_index(2030, 12)
     assert asked.insured(7, CURRENTLY, month) is False
-    book.careers[7] = career(B1980, 2030, [2028, *years((2030, 2030))])
-    assert asked.insured(7, CURRENTLY, month) is False
-    book.careers[7] = after
-    assert asked.insured(7, FULLY, month) is False  # 24 of 28
+    book.careers[7] = career(B1980, 2030, [2029, 2030])
+    assert asked.insured(7, CURRENTLY, month) is True
 
 
 # --- Counts and those whom December misses -------------------------------

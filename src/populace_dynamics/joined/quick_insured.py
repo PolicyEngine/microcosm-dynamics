@@ -307,7 +307,7 @@ def _check_years(bounds: Bounds, born: date, month: int) -> None:
 def quick_answer(
     bounds: Bounds, person: Person, test: InsuredTest, month: int
 ) -> str:
-    """ "yes" or "no" if the rule can't say anything else, otherwise "ask".
+    """Say "yes" or "no" if the rule can't differ, otherwise "ask".
 
     ``bounds`` are those of :func:`quarter_bounds` for every year from birth,
     or 1937 if later, up to that of ``month``.
