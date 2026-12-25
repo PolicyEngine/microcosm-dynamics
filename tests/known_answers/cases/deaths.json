@@ -1,0 +1,849 @@
+{
+ "part": 1,
+ "title": "Deaths and survivors",
+ "module": "tests/known_answers/test_deaths.py",
+ "status_words": {
+  "pass": "today's code should give the answer",
+  "fail": "today's code gives another answer: mark the test as an expected failure with the fault's number",
+  "waits": "nothing can take the check yet, or another check shows the same: skip it with the reason"
+ },
+ "shared": {
+  "start": "31 December 2025",
+  "first_projected_year": 2026,
+  "alive_in_a_year": "alive on 31 December",
+  "weights": 1,
+  "switched_off_unless_named": ["births", "arrivals", "departures", "marriages", "divorces", "new disability", "recoveries"],
+  "q": "the chance that somebody who reaches exact age x dies before x + 1; sexes, years and ages as named, ages to 120",
+  "from_table_to_calendar_year": "the share that lives through a year is L(x+1)/L(x) = (1 - q(x))(1 - q(x+1)/2)/(1 - q(x)/2), x the age on 31 December before",
+  "two_fair_readings": "deaths spread evenly between birthdays, or a constant force of death; every tolerance covers both, except in 1.5",
+  "tolerance_rule": "z(n) standard errors for n comparisons, z(n) the two-sided normal point at 0.0001/n",
+  "smaller": "divide people and expected counts by c, tolerances by the square root of c"
+ },
+ "cases": [
+  {
+   "id": "1.1",
+   "name": "twenty_people_and_certain_deaths",
+   "title": "Twenty people and certain deaths",
+   "people": {
+    "columns": ["id", "sex", "born", "status", "spouse", "former_spouse", "parents", "widowed_in"],
+    "rows": [
+     [1, "male", 1950, "married", 2, null, null, null],
+     [2, "female", 1955, "married", 1, null, null, null],
+     [3, "male", 1950, "married", 4, null, null, null],
+     [4, "female", 1932, "married", 3, null, null, null],
+     [5, "male", 1970, "married", 6, null, null, null],
+     [6, "female", 1930, "married", 5, null, null, null],
+     [7, "male", 1965, "married", 8, null, null, null],
+     [8, "female", 1967, "married", 7, null, null, null],
+     [9, "male", 1948, "married", 10, null, null, null],
+     [10, "female", 1941, "married", 9, null, null, null],
+     [11, "male", 1952, "married", 12, null, null, null],
+     [12, "male", 1975, "married", 11, null, null, null],
+     [13, "male", 1946, "divorced", null, 14, null, null],
+     [14, "female", 1950, "divorced", null, 13, null, null],
+     [15, "female", 1951, "widowed", null, null, null, 2019],
+     [16, "male", 1945, "never_married", null, null, null, null],
+     [17, "male", 1953, "married", 18, null, null, null],
+     [18, "female", 1972, "married", 17, null, null, null],
+     [19, "female", 2012, "never_married", null, null, [17, 18], null],
+     [20, "male", 2009, "never_married", null, null, [17, 18], null]
+    ]
+   },
+   "tables": {
+    "q": [
+     {"sex": "female", "year": 2026, "ages": [90, 120], "q": 1},
+     {"sex": "female", "year": 2027, "ages": [80, 120], "q": 1},
+     {"sex": "male", "year": 2027, "ages": [70, 120], "q": 1}
+    ],
+    "q_elsewhere": 0,
+    "if_the_code_cannot_take_1": 0.999999
+   },
+   "expected": {
+    "by_year": {
+     "columns": ["count", 2025, 2026, 2027, 2028, 2029, 2030],
+     "rows": [
+      ["deaths", null, 2, 8, 0, 0, 0],
+      ["alive", 20, 18, 10, 10, 10, 10],
+      ["newly_widowed_alive", null, 2, 3, 0, 0, 0],
+      ["widowed", 1, 3, 5, 5, 5, 5],
+      ["married", 14, 10, 2, 2, 2, 2],
+      ["divorced", 2, 2, 1, 1, 1, 1],
+      ["never_married", 3, 3, 2, 2, 2, 2]
+     ]
+    },
+    "die": {"2026": [4, 6], "2027": [1, 3, 9, 10, 11, 13, 16, 17]},
+    "newly_widowed_alive": {"2026": [3, 5], "2027": [2, 12, 18]},
+    "widowhood_year_in_2030": {"2": 2027, "5": 2026, "12": 2027, "15": 2019, "18": 2027},
+    "still_divorced_in_2030": [14],
+    "never_among_the_living_widowed": [9, 10],
+    "current_marriages_to_a_dead_person": 0,
+    "families_arrive": {
+     "arrive_in": 2026,
+     "ids": [1, 2, 17, 18, 19, 20],
+     "at_the_start": {"alive": 14, "married": 10, "divorced": 2, "widowed": 1, "never_married": 1},
+     "from_2026_on": "every number as in by_year"
+    }
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "1.1a",
+     "step": 2,
+     "compares": "the whole table and the named people, births off",
+     "feed": "closed run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "widows go by the link and an earlier year of widowhood stays"
+    },
+    {
+     "id": "1.1b",
+     "step": 2,
+     "compares": "the same with births on and every birth rate 0",
+     "feed": "closed run, births step without a marital reader",
+     "today": "fail",
+     "fault": [5],
+     "new": [],
+     "because": "2, 5, 12 and 18 stay married, and 3 until he dies"
+    },
+    {
+     "id": "1.1c",
+     "step": 2,
+     "compares": "the same when 1, 2, 17, 18, 19 and 20 arrive together in 2026",
+     "feed": "closed run, arrivals; roster_ids holds only the people of the start",
+     "today": "fail",
+     "fault": [10],
+     "new": [],
+     "because": "2 and 18 stay married"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the first projected year is skipped", "gives": {"alive_2026": 20}},
+    {"mistake": "widowed people stay married", "gives": {"married_2030": 6}}
+   ],
+   "misses": "a death rate of the wrong size; the order of months within a year",
+   "why": "2026: women of 90 and over are 4 and 6. 2027: men of 70 and over are 1, 3, 9, 11, 13, 16, 17, and 10 is the only woman of 80 and over left. Nobody stands within a year of a limit, so the way ages are counted doesn't matter. A former wife is a surviving divorced wife, not a widow.",
+   "law": ["42 USC 402(e)(1)"]
+  },
+  {
+   "id": "1.2",
+   "name": "dying_starts_at_seventy",
+   "title": "Dying starts at the seventieth birthday",
+   "people": {
+    "groups": [
+     {
+      "count": 6000,
+      "sex": "male",
+      "born": 1960,
+      "status": "never_married",
+      "birth_months": "500 in each month, mid-month"
+     },
+     {
+      "count": 6000,
+      "sex": "female",
+      "born": 1960,
+      "status": "never_married",
+      "birth_months": "500 in each month, mid-month"
+     }
+    ]
+   },
+   "tables": {"q": [{"sex": "both", "year": "all", "ages": [70, 120], "q": 0.1}], "q_elsewhere": 0},
+   "expected": {
+    "alive": {"2029": 12000, "2030": 11400, "2031": 10260, "2032": 9234, "2033": 8310.6, "2034": 7479.5},
+    "alive_constant_force": {"2030": 11389.5, "2031": 10250.5, "2032": 9225.5, "2033": 8302.9, "2034": 7472.6},
+    "deaths_2030_by_birth_month": {"january_to_june": 450, "july_to_december": 150}
+   },
+   "tolerance": {
+    "alive": {"2029": 0, "2030": 115, "2031": 177, "2032": 209, "2033": 228, "2034": 238},
+    "deaths_2030_by_birth_month": {"january_to_june": 94, "july_to_december": 58},
+    "comparisons": 7
+   },
+   "size": {"use": 3000, "divide_by": 4},
+   "checks": [
+    {
+     "id": "1.2a",
+     "step": 2,
+     "compares": "alive at the end of 2029 to 2034",
+     "feed": "closed run",
+     "today": "fail",
+     "fault": [2],
+     "new": [],
+     "because": "the chance is read at the age of 31 December before, so nobody dies in 2030",
+     "gives_today": {"alive": {"2030": 12000, "2031": 10800, "2032": 9720, "2033": 8748, "2034": 7873}}
+    },
+    {
+     "id": "1.2b",
+     "step": null,
+     "compares": "deaths in 2030 by half of the birth year",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "the death step reads no month of birth"
+    }
+   ],
+   "wrong_models": [
+    {
+     "mistake": "half a year too young",
+     "gives": {"alive": {"2030": 12000, "2031": 10800, "2032": 9720, "2033": 8748, "2034": 7873}}
+    },
+    {
+     "mistake": "half a year too old",
+     "gives": {"alive": {"2030": 10800, "2031": 9720, "2032": 8748, "2033": 7873, "2034": 7086}}
+    }
+   ],
+   "misses": "anything about sex; the table's calendar year",
+   "why": "2030: a person is exposed only after the birthday, half a year on average, so L(70)/L(69) = 0.95. After that 0.90 a year.",
+   "law": ["NCHS, United States Life Tables 2023, NVSR 74-6, Table 2: L(65) is the mean of l(65) and l(66)"]
+  },
+  {
+   "id": "1.3",
+   "name": "couples_at_constant_rates",
+   "title": "Twenty thousand couples at constant rates",
+   "people": {
+    "groups": [
+     {
+      "families": 20000,
+      "members": {
+       "columns": ["role", "sex", "born", "status"],
+       "rows": [
+        ["husband", "male", 1960, "married"],
+        ["wife", "female", 1960, "married"],
+        ["daughter", "female", 2010, "never_married"]
+       ]
+      },
+      "married_since": 1990
+     }
+    ]
+   },
+   "tables": {
+    "q": [
+     {"sex": "male", "year": "all", "ages": [40, 120], "q": 0.1},
+     {"sex": "female", "year": "all", "ages": [40, 120], "q": 0.04}
+    ],
+    "q_elsewhere": 0
+   },
+   "expected": {
+    "years": [2026, 2027, 2028, 2029, 2030],
+    "couples_intact": [17280, 14929.9, 12899.5, 11145.1, 9629.4],
+    "widows": [1920, 3502.1, 4795.3, 5841.8, 6678.1],
+    "widowers": [720, 1270.1, 1680.5, 1976.9, 2180.4],
+    "neither_alive": [80, 297.9, 624.7, 1036.2, 1512.1],
+    "newly_widowed_women": [1920, 1658.9, 1433.3, 1238.3, 1069.9],
+    "newly_widowed_men": [720, 622.1, 537.5, 464.4, 401.2],
+    "exact_in_every_run": ["couples_intact + widows + widowers + neither_alive = the number of couples", "widows at the end = widows at the start + newly widowed women - widows who died", "each person is widowed at most once", "daughters whose father alone is dead = widows; whose mother alone is dead = widowers; orphans = neither_alive; no daughter dies"]
+   },
+   "tolerance": {
+    "years": [2026, 2027, 2028, 2029, 2030],
+    "couples_intact": [226, 287, 315, 327, 329],
+    "widows": [194, 250, 281, 299, 311],
+    "widowers": [123, 161, 183, 197, 205],
+    "neither_alive": [42, 80, 115, 146, 174],
+    "newly_widowed_women": [194, 182, 170, 159, 148],
+    "newly_widowed_men": [123, 115, 107, 100, 93],
+    "comparisons": 30
+   },
+   "size": {"use": 2000, "unit": "families", "divide_by": 10},
+   "checks": [
+    {
+     "id": "1.3a",
+     "step": 2,
+     "compares": "all six rows and the four exact rules, births off",
+     "feed": "closed run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "links and status come from the same year"
+    },
+    {
+     "id": "1.3b",
+     "step": 2,
+     "compares": "the same with births on and every birth rate 0",
+     "feed": "closed run, births step without a marital reader",
+     "today": "fail",
+     "fault": [5],
+     "new": [],
+     "because": "no widow among the living"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the first year done twice", "gives": {"couples_intact_2026": 14930}},
+    {"mistake": "one random number for husband and wife", "gives": {"neither_alive_2026": 800}},
+    {"mistake": "widows stay married", "gives": {"widows": 0}}
+   ],
+   "misses": "half a year or a whole year of age, since the rates don't change with age",
+   "why": "With a = 0.90 and b = 0.96, after k years both live with chance (ab)^k, the wife alone with b^k(1 - a^k), the husband alone with a^k(1 - b^k).",
+   "law": [],
+   "corrected": ["widowers in 2028: 1,680.5 (the page has 1,680.6)"]
+  },
+  {
+   "id": "1.4",
+   "name": "disabled_and_others_add_up",
+   "title": "Disabled workers' deaths and the others' add up to the table's",
+   "people": {
+    "groups": [
+     {"count": 5000, "sex": "half of each", "born": 1975, "status": "never_married", "disabled_since": 2020},
+     {"count": 45000, "sex": "half of each", "born": 1975, "status": "never_married"}
+    ],
+    "weighted_form": "10,000 records of weight 0.5 stand for the 5,000 disabled workers; the others keep weight 1"
+   },
+   "tables": {
+    "q": [{"sex": "both", "year": "all", "ages": [40, 120], "q": 0.02}],
+    "q_elsewhere": 0,
+    "disabled_workers_q": 0.08,
+    "awards": 0,
+    "recoveries": 0
+   },
+   "expected": {
+    "years": [2026, 2027, 2028, 2029, 2030],
+    "all_deaths": [1000, 980, 960.4, 941.2, 922.4],
+    "disabled_workers": [400, 368, 338.6, 311.5, 286.6],
+    "others": [600, 612, 621.8, 629.7, 635.8],
+    "others_rate": [0.013333, 0.013784, 0.014201, 0.014588, 0.014947],
+    "five_years": {"all_deaths": 4804.0, "disabled_workers": 1704.6, "others": 3099.4},
+    "others_rate_rule": "(0.02 (D + O) - 0.08 D) / O with this run's own D and O at the start of the year",
+    "half_disabled": "the others' rate would be -0.04, so the run must stop or report by how much its deaths exceed the table's"
+   },
+   "tolerance": {
+    "years": [2026, 2027, 2028, 2029, 2030],
+    "all_deaths": [140, 139, 137, 136, 135],
+    "disabled_workers": [87, 83, 80, 77, 74],
+    "others": [110, 111, 112, 113, 113],
+    "others_rate": 1e-06,
+    "comparisons": 15
+   },
+   "size": {"use": 25000, "divide_by": 2},
+   "checks": [
+    {
+     "id": "1.4a",
+     "step": 2,
+     "compares": "deaths by group and year, and the others' rate each year",
+     "feed": "closed run, read death_log and cell_log",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the others' factor is worked out again each year"
+    },
+    {
+     "id": "1.4b",
+     "step": 2,
+     "compares": "the same in the weighted form (weighted deaths)",
+     "feed": "closed run, weight_column 'weight'",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the shares are weighted"
+    },
+    {
+     "id": "1.4c",
+     "step": 2,
+     "compares": "half of the people disabled: a warning or a refusal",
+     "feed": "closed run, expect the RuntimeWarning",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "the step warns and marks the cell infeasible"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the whole table's rate for the others too", "gives": {"all_deaths_2026": 1300}},
+    {"mistake": "disabled workers die at the ordinary rate", "gives": {"disabled_workers_2026": 100}},
+    {"mistake": "disabled workers drawn twice", "gives": {"disabled_workers_2026": 492}},
+    {"mistake": "shares by head count in the weighted form", "gives": {"others_2026": 300}}
+   ],
+   "misses": "a share that is never renewed (five years give 4,626 for all; the rate shows it); people who leave the rolls at full retirement age",
+   "why": "2026: 0.02 x 50,000 = 1,000 and 0.08 x 5,000 = 400, so the others have 600 of 45,000.",
+   "law": ["SSA, Actuarial Study 118 (June 2005), printed page 23: rates of workers on the rolls"]
+  },
+  {
+   "id": "1.5",
+   "name": "straight_lives_to_the_last_death",
+   "title": "Straight lives: 11,310 couples to the last death",
+   "people": {
+    "groups": [
+     {
+      "families": 11310,
+      "members": {
+       "columns": ["role", "sex", "born", "status"],
+       "rows": [["husband", "male", 1940, "married"], ["wife", "female", 1945, "married"]]
+      },
+      "married_since": 1970
+     }
+    ]
+   },
+   "tables": {
+    "q_formula": {"sex": "both", "year": "all", "ages": [0, 98], "q": "1/(100 - x)"},
+    "q": [{"sex": "both", "year": "all", "ages": [99, 120], "q": 1}],
+    "last_year": 2045
+   },
+   "expected": {
+    "husbands_deaths": {"each_year_2026_to_2039": 780, "2040": 390, "after": 0},
+    "wives_deaths": {"each_year_2026_to_2044": 580, "2045": 290, "after": 0},
+    "widows_made": 6810,
+    "widowers_made": 3920,
+    "both_in_one_year": 580,
+    "widows_alive": {"2030": 2900, "2035": 3800, "2040": 2610, "2045": 0},
+    "to_read_only": {
+     "columns": ["count", 2026, 2030, 2035, 2039, 2040, 2041, 2044, 2045],
+     "rows": [
+      ["couples_intact", 9990, 5510, 1710, 110, 0, 0, 0, 0],
+      ["widows_alive", 740, 2900, 3800, 3080, 2610, 2030, 290, 0],
+      ["widowers_alive", 540, 1900, 1800, 280, 0, 0, 0, 0]
+     ]
+    },
+    "exact_in_every_run": ["no husband lives after 2040 and no wife after 2045", "nobody dies at 100 or older", "each marriage ends once"]
+   },
+   "tolerance": {
+    "husbands_deaths": {"each_year_2026_to_2039": 128, "2040": 92, "after": 0},
+    "wives_deaths": {"each_year_2026_to_2044": 111, "2045": 80, "after": 0},
+    "widows_made": 246,
+    "widowers_made": 239,
+    "both_in_one_year": 111,
+    "widows_alive": {"2030": 219, "2035": 237, "2040": 212, "2045": 0},
+    "comparisons": 41
+   },
+   "size": {
+    "use": 3770,
+    "unit": "families",
+    "divide_by": 3,
+    "note": "a tenth of the families is too few: 1.5b would then pass by luck in about one seed in 14"
+   },
+   "checks": [
+    {
+     "id": "1.5a",
+     "step": 2,
+     "compares": "husbands' deaths to 2039, wives' to 2044, the three sums, widows alive in 2030 and 2035",
+     "feed": "closed run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "754 and 565.5 a year lie inside the tolerance"
+    },
+    {
+     "id": "1.5b",
+     "step": 2,
+     "compares": "deaths in 2040 and 2045, widows alive in 2040",
+     "feed": "closed run",
+     "today": "fail",
+     "fault": [2],
+     "new": [],
+     "because": "754 husbands die in 2040 and 565.5 wives in 2045",
+     "gives_today": {"husbands_deaths_2040": 754, "wives_deaths_2045": 565.5}
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "half a year too old", "gives": {"husbands_deaths_a_year": 808, "husbands_deaths_2040": 0}},
+    {"mistake": "half a year too young", "gives": {"husbands_deaths_a_year": 754, "husbands_deaths_2040": 754}}
+   ],
+   "misses": "small faults in the first 14 years; the sexes swapped, since both have one table",
+   "why": "L(x) = 99.5 - x. Of the husbands 1/14.5 die in each of 14 years and half a share in 2040; of the wives 1/19.5 in each of 19 years and half a share in 2045. 11,310/(14.5 x 19.5) = 40. For the repair of fault 2: L(x+1)/L(x) is 0/0 past 100; (1 - q(x))(1 - q(x+1)/2)/(1 - q(x)/2) gives 0. A model with a constant force of death compares only the years before the last two.",
+   "law": []
+  },
+  {
+   "id": "1.6",
+   "name": "closed_population_of_all_ages",
+   "title": "A closed population of all ages",
+   "people": {
+    "groups": [
+     {
+      "count_formula": "10 x (99.5 - x) at each age x from 0 to 99 on 31 December 2025",
+      "sex": "male",
+      "sum": 50000,
+      "status": "never_married"
+     },
+     {
+      "count_formula": "10 x (109.5 - x) at each age x from 0 to 109 on 31 December 2025",
+      "sex": "female",
+      "sum": 60500,
+      "status": "never_married"
+     }
+    ]
+   },
+   "tables": {
+    "q_formula": {"male": "1/(100 - x) for x = 0 to 98, 1 from 99 on", "female": "1/(110 - x) for x = 0 to 108, 1 from 109 on"}
+   },
+   "expected": {
+    "years": [2026, 2027, 2028, 2029, 2030],
+    "men_alive": [49005, 48020, 47045, 46080, 45125],
+    "men_deaths": [995, 985, 975, 965, 955],
+    "women_alive": [59405, 58320, 57245, 56180, 55125],
+    "women_deaths": [1095, 1085, 1075, 1065, 1055],
+    "deaths_of_five_years_by_age_at_the_start_of_the_year": {
+     "columns": ["sex", "0-9", "each ten years from 10-19 to 80-89", "90-99", "100-109", "sum"],
+     "rows": [["male", 400, 500, 475, null, 4875], ["female", 400, 500, 500, 475, 5375]]
+    },
+    "chance": {"male": "1/(99.5 - x)", "female": "1/(109.5 - x)", "last_age": 1},
+    "exact_in_every_run": ["alive at the end = alive at the start - deaths, for each sex", "nobody is born", "no man is alive at 100 or older"]
+   },
+   "tolerance": {
+    "years": [2026, 2027, 2028, 2029, 2030],
+    "men_alive": [144, 198, 238, 269, 295],
+    "women_alive": [151, 209, 251, 284, 312],
+    "deaths_of_five_years_by_age_at_the_start_of_the_year": {
+     "columns": ["sex", "0-9", "each ten years from 10-19 to 80-89", "90-99", "100-109"],
+     "rows": [["male", 93, 104, 57, null], ["female", 93, 104, 101, 57]]
+    },
+    "chance": 0.0005,
+    "chance_up_to_age": {"male": 90, "female": 100},
+    "comparisons": 31
+   },
+   "size": {"use": 11050, "divide_by": 10},
+   "checks": [
+    {
+     "id": "1.6a",
+     "step": 2,
+     "compares": "people alive and deaths by age group",
+     "feed": "closed run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "half a year too young gives 455 at 90-99, inside the tolerance"
+    },
+    {
+     "id": "1.6b",
+     "step": 1,
+     "compares": "each person's chance",
+     "feed": "population_mortality(...).probabilities_for_year(people, year)",
+     "today": "fail",
+     "fault": [2],
+     "new": [],
+     "because": "1/(100 - x), 0.1000 at 90 where 0.1053 is right"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the sexes swapped", "gives": "men who live past 100"},
+    {"mistake": "half a year too young", "gives": {"men_deaths_90_99": 455}}
+   ],
+   "misses": "half a year too young, if only the counts are compared",
+   "why": "The group has the shape of the table's own L(x), so 10 die out of each age every year and 5 out of the last. After k years 5(w - k)^2 are alive, w = 100 or 110.",
+   "law": [],
+   "corrected": ["the tolerance of the last ten ages is 57 (the page has 86)"]
+  },
+  {
+   "id": "1.7",
+   "name": "month_of_death_and_that_years_payments",
+   "title": "The month of death and that year's payments",
+   "people": {
+    "groups": [
+     {
+      "families": 24000,
+      "members": {
+       "columns": ["role", "sex", "born", "claimed", "monthly_benefit"],
+       "rows": [["husband", "male", 1950, 2016, 2000], ["wife", "female", 1950, 2016, 1000]]
+      },
+      "married_since": 1975,
+      "note": "both claimed at full retirement age, 66; the wife has no record of her own"
+     }
+    ]
+   },
+   "tables": {"q": [{"sex": "male", "year": 2027, "ages": [70, 79], "q": 0.1}], "q_elsewhere": 0, "increases": 0},
+   "expected": {
+    "one_couple": {
+     "year_of_death": "23,000 + 1,000 m dollars if the husband dies in month m",
+     "january": 24000,
+     "june": 29000,
+     "december": 35000,
+     "husband": "2,000 (m - 1)",
+     "wife": "1,000 (m - 1)",
+     "widow": "2,000 (13 - m)",
+     "2026": 36000,
+     "2028": 24000
+    },
+    "deaths_2027": 2400,
+    "mean_year_of_a_couple_whose_husband_died": 29500,
+    "million_dollars_by_month_due": {
+     "columns": ["benefit", 2026, 2027, 2028],
+     "rows": [
+      ["husbands", 576.0, 544.8, 518.4],
+      ["wives", 288.0, 272.4, 259.2],
+      ["widows", 0, 31.2, 57.6],
+      ["all", 864.0, 848.4, 835.2]
+     ]
+    },
+    "constant_force_2027": {"husbands": 544.3, "wives": 272.15, "widows": 31.7, "all": 848.15},
+    "all_2027_if_each_month_is_paid_in_the_next": 850.8
+   },
+   "tolerance": {
+    "one_couple": 0,
+    "deaths_2027": 203,
+    "mean_year_of_a_couple_whose_husband_died": 420,
+    "million_dollars_by_month_due": {
+     "columns": ["benefit", 2026, 2027, 2028],
+     "rows": [["husbands", 0, 3.6, 4.9], ["wives", 0, 1.8, 2.4], ["widows", 0, 3.6, 4.9], ["all", 0, 1.8, 2.4]]
+    },
+    "comparisons": 8
+   },
+   "size": {"use": 2400, "unit": "families", "divide_by": 10},
+   "checks": [
+    {
+     "id": "1.7a",
+     "step": null,
+     "compares": "one couple for each month of death",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no month of death in the yearly loop"
+    },
+    {
+     "id": "1.7b",
+     "step": null,
+     "compares": "the group's sums by kind and year",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "the benefit reader pays only people alive on 31 December: 835.2 for 2027",
+     "gives_today": {"all_2027": 835.2}
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "the husband paid for the whole year", "gives": {"all_2027": 864.0}},
+    {"mistake": "nothing for him, a whole year for the widow", "gives": {"all_2027": 835.2}},
+    {"mistake": "the month of death paid to him too", "gives": "4.8 million more"}
+   ],
+   "misses": "a widow's reduction for age (4.3 has it); months that fall unevenly but average 6.5",
+   "why": "His benefit and the wife's end with the month before he dies; the widow's starts with the month of death, without a claim, since she had the wife's benefit and is past full retirement age. The lump sum of 255 dollars isn't counted.",
+   "law": ["42 USC 402(a), (b)(1)(F), (e)(1)(C)(ii)(I), (e)(1)(E), (e)(2)(A)", "20 CFR 404.337(a)"],
+   "corrected": ["tolerances for 2027: 3.6, 1.8, 3.6 and 1.8 million (the page has 3.0, 1.5, 3.0 and 1.5, which leave out a constant force of death)"]
+  },
+  {
+   "id": "1.8",
+   "name": "the_trustees_table_four_groups",
+   "title": "The Trustees' 2026 table, four groups",
+   "people": {
+    "groups": [
+     {"name": "men_75", "count": 40000, "sex": "male", "born": 1950, "status": "never_married"},
+     {"name": "women_75", "count": 40000, "sex": "female", "born": 1950, "status": "never_married"},
+     {"name": "men_85", "count": 40000, "sex": "male", "born": 1940, "status": "never_married"},
+     {"name": "women_85", "count": 40000, "sex": "female", "born": 1940, "status": "never_married"}
+    ]
+   },
+   "tables": {
+    "years": [2026, 2027, 2028, 2029, 2030],
+    "q_at_the_age_on_31_december_before_and_one_higher": {
+     "men_75": [[0.032657, 0.035762], [0.035436, 0.039062], [0.038713, 0.042927], [0.042553, 0.047216], [0.046811, 0.051842]],
+     "women_75": [[0.022874, 0.025417], [0.025202, 0.028116], [0.027886, 0.031233], [0.030984, 0.034721], [0.034447, 0.038599]],
+     "men_85": [[0.089887, 0.100183], [0.099466, 0.111139], [0.110387, 0.123526], [0.122724, 0.137299], [0.136429, 0.152221]],
+     "women_85": [[0.070012, 0.078687], [0.078224, 0.088126], [0.087623, 0.098772], [0.098213, 0.110562], [0.109933, 0.123435]]
+    },
+    "q_elsewhere": "copy no other cell; the four groups need only these"
+   },
+   "expected": {
+    "years": [2026, 2027, 2028, 2029, 2030],
+    "chance": {
+     "men_75": [0.034184, 0.037216, 0.040778, 0.044834, 0.049266],
+     "women_75": [0.024131, 0.02664, 0.029536, 0.032823, 0.036487],
+     "men_85": [0.094793, 0.104997, 0.116573, 0.129535, 0.143747],
+     "women_85": [0.074192, 0.082973, 0.092942, 0.104069, 0.116291]
+    },
+    "alive": {
+     "men_75": [38632.7, 37194.9, 35678.1, 34078.6, 32399.6],
+     "women_75": [39034.8, 37994.9, 36872.7, 35662.4, 34361.2],
+     "men_85": [36208.3, 32406.5, 28628.8, 24920.4, 21338.1],
+     "women_85": [37032.3, 33959.6, 30803.3, 27597.7, 24388.3]
+    },
+    "all_alive_2030": 112487
+   },
+   "tolerance": {
+    "chance": {"men_75": 0.0003, "women_75": 0.0003, "men_85": 0.001, "women_85": 0.001},
+    "alive": {
+     "order": ["men_75", "women_75", "men_85", "women_85"],
+     "2026": [168, 142, 279, 247],
+     "2030": [366, 323, 503, 481]
+    },
+    "all_alive_2030": 900,
+    "comparisons": 21
+   },
+   "size": {"use": 160000, "divide_by": 1},
+   "checks": [
+    {
+     "id": "1.8a",
+     "step": 1,
+     "compares": "the twenty average chances",
+     "feed": "population_mortality(...).probabilities_for_year(people, year)",
+     "today": "fail",
+     "fault": [2],
+     "new": [],
+     "because": "0.032657 for men of 75 in 2026",
+     "also": "CBO2026LongTerm has the same fault; its own table would need forty cells of its own"
+    },
+    {
+     "id": "1.8b",
+     "step": null,
+     "compares": "people alive",
+     "feed": null,
+     "today": "waits",
+     "fault": [2],
+     "new": [],
+     "because": "160,000 people are slow, and 1.8a shows the same fault without a draw; by reading, 114,602 would be alive in 2030",
+     "gives_today": {"all_alive_2030": 114602}
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "half a year too young", "gives": {"all_alive_2030": 114602}},
+    {"mistake": "half a year too old", "gives": {"all_alive_2030": 110227}},
+    {"mistake": "the calendar year read one too late", "gives": {"men_85_alive_2030": 21433}}
+   ],
+   "misses": "if only counts are compared, the calendar year read one too late (1.1 sees that)",
+   "why": "Chance = 1 - (1 - q(x))(1 - q(x+1)/2)/(1 - q(x)/2), with both cells from the year's own row.",
+   "law": ["SSA, 2026 Trustees Report, intermediate: DeathProbsE_M_Alt2_TR2026.csv and DeathProbsE_F_Alt2_TR2026.csv, rows 2026 to 2030"]
+  },
+  {
+   "id": "1.9",
+   "name": "the_last_row_of_the_table",
+   "title": "The last row of the table",
+   "people": {
+    "groups": [
+     {"name": "A", "count": 10000, "born": 1925, "sex": "half of each"},
+     {"name": "B", "count": 10000, "born": 1926, "sex": "half of each"},
+     {"name": "C", "count": 10000, "born": 1906, "sex": "half of each", "table": "second"}
+    ]
+   },
+   "tables": {
+    "first": "one-year rows 0 to 99 with q = 0, and a last row '100 and older' with q = 1.0 and e(100) = 2.0 years",
+    "first_until_there_is_a_rule_for_an_open_row": {"sex": "both", "year": "all", "ages": [100, 120], "q": 0.4},
+    "second": {"rows": [0, 119], "q_119": 0.966, "note": "nothing is said about age 120"}
+   },
+   "expected": {
+    "years": [2026, 2027, 2028, 2029, 2030],
+    "group_a": {"constant_rate": [6065.3, 3678.8, 2231.3, 1353.4, 820.8], "even_deaths": [6000, 3600, 2160, 1296, 777.6]},
+    "group_b": {"constant_rate": [7869.4, 4773.0, 2895.0, 1755.9, 1065.0], "even_deaths": [8000, 4800, 2880, 1728, 1036.8]},
+    "a_count_passes": "between the two readings, widened by the tolerance",
+    "with_q_0.40": "the even_deaths rows",
+    "group_c": {
+     "alive_2026_at_most": 421,
+     "alive_2030_at_most": 1,
+     "or": "all dead at 120",
+     "the_run": "goes on without an error"
+    }
+   },
+   "tolerance": {
+    "years": [2026, 2027, 2028, 2029, 2030],
+    "group_a": [217, 215, 185, 152, 122],
+    "group_b": [182, 222, 202, 169, 137],
+    "comparisons": 11
+   },
+   "size": {"use": 1000, "divide_by": 10, "groups": ["A", "B"], "group_c": 10000},
+   "checks": [
+    {
+     "id": "1.9a",
+     "step": 2,
+     "compares": "group A with q = 0.40 from 100 on",
+     "feed": "closed run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "no age step is needed"
+    },
+    {
+     "id": "1.9b",
+     "step": 2,
+     "compares": "group B with the same",
+     "feed": "closed run",
+     "today": "fail",
+     "fault": [2],
+     "new": [],
+     "because": "nobody of B dies in 2026",
+     "gives_today": {"alive_2026": 10000}
+    },
+    {
+     "id": "1.9c",
+     "step": null,
+     "compares": "both groups with the open last row itself",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no baseline has a rule for an open last row"
+    },
+    {
+     "id": "1.9d",
+     "step": 2,
+     "compares": "group C on the baseline",
+     "feed": "closed run",
+     "today": "pass",
+     "fault": [],
+     "new": [],
+     "because": "age 120 repeats age 119: 340, then 11.6"
+    },
+    {
+     "id": "1.9e",
+     "step": 2,
+     "compares": "group C under the banded survey law",
+     "feed": "closed run with AgeSexMortalityModel (engine/steps.py)",
+     "today": "fail",
+     "fault": [54],
+     "new": [],
+     "because": "nobody over 120 dies, and about 12 live on"
+    }
+   ],
+   "wrong_models": [
+    {"mistake": "everybody dies in the year after the 100th birthday", "gives": {"group_a_2026": 0}},
+    {"mistake": "nobody dies past the last row", "gives": {"alive": 10000}}
+   ],
+   "misses": "a wrong e(100), since the test hands it in",
+   "why": "The yearly rate past 100 is 1 over the years left, 0.5: 1 - e^-0.5 = 0.393469 die in a year, or 0.40 with even deaths. Group B is exposed half a year in 2026: 0.213061, or 0.20. Group C: 0.034 of 10,000 live on.",
+   "law": ["NCHS, NVSR 74-6, Tables 2 and 3, row '100 and older'", "the Trustees' files as in 1.8, column 119"]
+  },
+  {
+   "id": "1.10",
+   "name": "widowed_twice",
+   "title": "Widowed twice",
+   "people": {
+    "groups": [
+     {
+      "families": 100,
+      "members": {
+       "columns": ["role", "sex", "born", "status"],
+       "rows": [["husband", "male", 1943, "married"], ["wife", "female", 1955, "married"]]
+      },
+      "married_since": 1980
+     },
+     {"count": 100, "sex": "male", "born": 1952, "status": "never_married"}
+    ]
+   },
+   "tables": {
+    "q": [
+     {"sex": "male", "year": 2027, "ages": [80, 120], "q": 1},
+     {"sex": "male", "year": 2030, "ages": [75, 120], "q": 1}
+    ],
+    "q_elsewhere": 0,
+    "marriage": "every widow marries in 2028 with chance 1; all other chances 0"
+   },
+   "expected": {
+    "by_year": {
+     "columns": ["count", 2025, 2026, 2027, 2028, 2029, 2030, 2031],
+     "rows": [
+      ["alive", 300, 300, 200, 200, 200, 100, 100],
+      ["couples", 100, 100, 0, 100, 100, 0, 0],
+      ["marriages", null, 0, 0, 100, 0, 0, 0],
+      ["widowed_in_the_year", null, 0, 100, 0, 0, 100, 0],
+      ["widows_alive", 0, 0, 100, 0, 0, 100, 100]
+     ]
+    },
+    "each_woman_in_2031": "two marriages ended by death, in 2027 and 2030, with two different husbands",
+    "men_with_two_wives_at_once": 0,
+    "different_people": 300,
+    "dead": 200
+   },
+   "tolerance": "exact",
+   "checks": [
+    {
+     "id": "1.10a",
+     "step": null,
+     "compares": "the whole table",
+     "feed": null,
+     "today": "waits",
+     "fault": [],
+     "new": [],
+     "because": "no step pairs two people who are in the file"
+    }
+   ],
+   "wrong_models": [{"mistake": "widowed people can't marry", "gives": {"couples_2028": 0}}],
+   "misses": "marriage and widowhood within one year; the choice of partners by age",
+   "why": "The first husbands turn 84 in 2027 and die; the single men turn 75 that year and live, marry in 2028, and die in 2030 at 78.",
+   "law": ["42 USC 402(e)(3)(A)"]
+  }
+ ]
+}
