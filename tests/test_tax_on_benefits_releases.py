@@ -298,6 +298,16 @@ def test_each_run_asks_for_its_own_release(monkeypatch):
     assert asked == [pinned] * 2 + [("2.300.0", "a" * 64)] * 2
 
 
+def test_a_unit_runs_for_its_own_year_on_the_given_engine(monkeypatch):
+    for name, year in (("base", 2026), ("eitc", 2024)):
+        seen = []
+        run = engine(20_000, 30_000, SINGLE, seen=seen)
+        answer(monkeypatch, name, run)
+        assert [(one["year"], one["python"]) for one in seen] == [
+            (year, "python")
+        ] * 2
+
+
 def test_the_release_is_restored_after_an_error():
     before = tob.PE_US_VERSION, tob.PE_US_PACKAGE_RECORD_DIGEST
     with pytest.raises(RuntimeError):
