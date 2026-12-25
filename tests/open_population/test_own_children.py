@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 from functools import cache
 from types import SimpleNamespace
 
@@ -38,8 +38,8 @@ from populace_dynamics.open_population.own_children import (
 )
 
 SOURCE = ConventionSource("invented rule", ConventionStatus.INVENTED)
-PARENT_ONLY = OwnChildrenRule(CoupleChildren.RECORDED_PARENT_ONLY, SOURCE)
-OF_THE_COUPLE = OwnChildrenRule(CoupleChildren.WOMAN_OF_THE_COUPLE, SOURCE)
+PARENT_ONLY = OwnChildrenRule(CoupleChildren.RECORDED_PARENT_ONLY, SOURCE, 49)
+OF_THE_COUPLE = OwnChildrenRule(CoupleChildren.WOMAN_OF_THE_COUPLE, SOURCE, 49)
 ROLES = {
     "R": "reference_person",
     "S": "spouse",
@@ -163,6 +163,53 @@ def test_two_women_stay_unknown_if_one_is_recorded_as_never_married(rule):
     assert named(counts, "two_possible_mothers") == {"E1", "E2"}
 
 
+@pytest.mark.parametrize(
+    ("rule", "counts_to", "left", "weights"),
+    [
+        (PARENT_ONLY, 40, {"C1", "J3", "G1"}, {"45_49": 89}),
+        # Of these, B2 is 41 and weighs 50.
+        (
+            OF_THE_COUPLE,
+            40,
+            {"B2", "C1", "J3", "G1"},
+            {"40_44": 50, "45_49": 89},
+        ),
+        # G1 is exactly 45, C1 and J3 are 48.
+        (PARENT_ONLY, 45, {"C1", "J3"}, {"45_49": 74}),
+    ],
+)
+def test_children_at_home_count_only_up_to_the_rule_s_age(
+    rule, counts_to, left, weights
+):
+    whole = count_own_children(*cases(), rule)
+    counts = count_own_children(*cases(), replace(rule, counts_to=counts_to))
+    assert named(counts, "children_may_have_left") == left
+    assert left <= named(whole, "counted")
+    assert known(counts) == {
+        name: number
+        for name, number in known(whole).items()
+        if name not in left
+    }
+    # Nobody else changes.
+    others = ~by_name(whole).index.isin(left)
+    pd.testing.assert_frame_equal(
+        by_name(counts)[others], by_name(whole)[others]
+    )
+    rows = coverage(counts).set_index("status").loc["children_may_have_left"]
+    assert rows["weighted_children"].isna().all()
+    assert rows["women"].sum() == len(left)
+    found = rows[rows["women"] > 0].set_index("age_group")["weight"]
+    assert found.to_dict() == weights
+
+
+def test_an_older_woman_keeps_the_reason_that_she_has_already():
+    rule = replace(OF_THE_COUPLE, counts_to=40)
+    counts = count("Z1 R M50 1 Z2 O F48 1 Z3 C F9 1", rule)
+    assert named(counts, "possible_child") == {"Z2"}
+    counts = count("Z1 R M50 1 Z2 O F48 1", rule)
+    assert named(counts, "children_may_have_left") == {"Z2"}
+
+
 def test_ties_that_are_no_earlier_births():
     people = by_name(count_own_children(*cases(), OF_THE_COUPLE))
     unborn = people["ties_not_yet_born"].dropna()
@@ -257,7 +304,7 @@ def test_coverage_has_every_cell_and_never_reads_an_unknown_as_zero():
     statuses = [
         *("not_yet_born", "past_birth_ages", "under_birth_ages"),
         *("group_quarters", "two_possible_mothers", "possible_child"),
-        "counted",
+        *("children_may_have_left", "counted"),
     ]
     groups = [
         *("unborn", "under_15", "15_19", "20_24", "25_29", "30_34"),
@@ -307,19 +354,16 @@ def identifiers(without=("A4", "G3")):
     return table, names, persons, ages
 
 
-def test_seed_lets_live_fertility_draw_the_next_birth():
+def seeded_births(rule, outside=()):
+    """The seed by name, and birth orders if every woman has a birth.
+
+    ``outside`` are the women whom live fertility has to leave out.
+    """
     table, names, persons, ages = identifiers()
-    seed = own_children_seed(
-        count_own_children(persons, ages, OF_THE_COUPLE), table
-    )
+    seed = own_children_seed(count_own_children(persons, ages, rule), table)
     assert seed.method == "own_children_in_household"
     assert seed.source is SOURCE
     name_of = dict(zip(table["person_id"], names, strict=True))
-    assert {name_of[key]: value for key, value in seed.parity.items()} == {
-        **{"A1": 2, "B2": 1, "C1": 1, "J3": 1, "G1": 0, "J2": 0, "K2": 0},
-        **{"A3": 0, "C3": 0},
-    }
-
     here = table["person_id"].notna().to_numpy()
     roster = seed.seed(
         pd.DataFrame(
@@ -350,23 +394,38 @@ def test_seed_lets_live_fertility_draw_the_next_birth():
         rng_registry=None,
         person_ordinals={},
     )
-    with pytest.raises(ParitySeedMissing):
-        step.generate_events(roster, context)
-
-    outside = roster["person_id"].map(name_of)
-    roster[OUT_OF_DOMAIN_COLUMNS["fertility"]] = outside.isin(
-        ["C2", "D2", "E1", "E2", "F1"]
-    )
-    _, births = step.generate_events(roster, context)
-    orders = dict(
-        zip(
-            births["parent_person_id"].map(name_of),
-            births["birth_order"],
-            strict=True,
+    parity = {name_of[key]: value for key, value in seed.parity.items()}
+    if outside:
+        roster[OUT_OF_DOMAIN_COLUMNS["fertility"]] = (
+            roster["person_id"].map(name_of).isin(outside)
         )
+    _, births = step.generate_events(roster, context)
+    mothers = births["parent_person_id"].map(name_of)
+    return parity, dict(zip(mothers, births["birth_order"], strict=True))
+
+
+def test_seed_lets_live_fertility_draw_the_next_birth():
+    with pytest.raises(ParitySeedMissing):
+        seeded_births(OF_THE_COUPLE)
+    parity, orders = seeded_births(
+        OF_THE_COUPLE, ["C2", "D2", "E1", "E2", "F1"]
     )
+    assert parity == {
+        **{"A1": 2, "B2": 1, "C1": 1, "J3": 1, "G1": 0, "J2": 0, "K2": 0},
+        **{"A3": 0, "C3": 0},
+    }
     second = dict.fromkeys(("B2", "C1", "J3"), 2)
     assert orders == {"A1": 3, **second, "G1": 1, "J2": 1, "K2": 1}
+
+
+def test_live_fertility_stops_for_women_above_the_rule_s_age():
+    rule = replace(OF_THE_COUPLE, counts_to=40)
+    unknown = ["C2", "D2", "E1", "E2", "F1", "B2", "C1", "J3"]
+    with pytest.raises(ParitySeedMissing):
+        seeded_births(rule, unknown)  # G1 is still in.
+    parity, orders = seeded_births(rule, [*unknown, "G1"])
+    assert parity == {"A1": 2, "J2": 0, "K2": 0, "A3": 0, "C3": 0}
+    assert orders == {"A1": 3, "J2": 1, "K2": 1}
 
 
 def test_seed_refuses_people_it_cannot_place():
@@ -390,7 +449,7 @@ def test_seed_refuses_people_it_cannot_place():
 # --- refusals ----------------------------------------------------------------
 
 
-def test_rule_needs_both_parts():
+def test_rule_needs_all_three_parts():
     for couples, source in (
         ("recorded_parent_only", SOURCE),
         (None, SOURCE),
@@ -398,9 +457,16 @@ def test_rule_needs_both_parts():
         (CoupleChildren.WOMAN_OF_THE_COUPLE, None),
     ):
         with pytest.raises(InvalidOwnChildrenRule):
-            OwnChildrenRule(couples, source)
+            OwnChildrenRule(couples, source, 49)
+    for counts_to in (14, 50, 40.0, "40", True, None):
+        with pytest.raises(InvalidOwnChildrenRule):
+            OwnChildrenRule(
+                CoupleChildren.WOMAN_OF_THE_COUPLE, SOURCE, counts_to
+            )
+    for counts_to in (15, 49):
+        assert replace(PARENT_ONLY, counts_to=counts_to).counts_to == counts_to
     with pytest.raises(TypeError):
-        OwnChildrenRule()
+        OwnChildrenRule(CoupleChildren.WOMAN_OF_THE_COUPLE, SOURCE)
     with pytest.raises(InvalidOwnChildrenRule):
         count_own_children(*cases(), "woman_of_the_couple")
     assert issubclass(InvalidOwnChildrenRule, OpenPopulationError)
@@ -526,6 +592,23 @@ def test_a_count_known_without_the_couple_rule_stays_the_same():
         )
         settled += int(second["own_children"].notna().sum() - has.sum())
     assert settled > 50
+
+
+@pytest.mark.parametrize("rule", [PARENT_ONLY, OF_THE_COUPLE])
+def test_a_lower_age_only_opens_the_older_women_s_counts(rule):
+    opened = 0
+    for number, (persons, ages) in enumerate(drawn_files()):
+        counts_to = 15 + number % 35
+        whole = count_own_children(persons, ages, rule).people
+        part = count_own_children(
+            persons, ages, replace(rule, counts_to=counts_to)
+        ).people
+        older = (whole["status"] == "counted") & (ages > counts_to)
+        assert (part.loc[older, "status"] == "children_may_have_left").all()
+        assert part.loc[older, "own_children"].isna().all()
+        pd.testing.assert_frame_equal(part[~older], whole[~older])
+        opened += int(older.sum())
+    assert opened > 100
 
 
 def test_counts_never_exceed_the_people_with_a_linked_parent():

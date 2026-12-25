@@ -15,7 +15,9 @@ and so settle whose child it is.
 Pass a whole survey year, before anybody is dropped, with the start ages
 that build the roster, by position. An immigrant's child born here is hers
 too. The count is of children at home, never of children ever born: ``gaps``
-names what it misses and in which direction, without sizes.
+names what it misses and in which direction, without sizes. The rule names
+the last age up to which it stands for all births so far. Above that age a
+woman's children may have left home, so her number is unknown.
 """
 
 from __future__ import annotations
@@ -74,6 +76,7 @@ _WOMENS_STATUSES = (
     "group_quarters",
     "two_possible_mothers",
     "possible_child",
+    "children_may_have_left",
     "counted",
 )
 _WITH_COUNT = ("under_birth_ages", "counted")
@@ -87,7 +90,7 @@ _AGE_GROUP_STARTS = (0, *range(15, 51, 5))
 
 
 class InvalidOwnChildrenRule(OpenPopulationError):
-    """Reject a rule without a couple convention or its source."""
+    """Reject a rule without a couple convention, a last age or a source."""
 
     code = "INVALID_OWN_CHILDREN_RULE"
 
@@ -109,16 +112,28 @@ class CoupleChildren(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class OwnChildrenRule:
-    """Record the convention for couples and where it comes from."""
+    """Record the convention for couples, the last age and their source.
+
+    ``counts_to`` is the last age, from 15 to 49, up to which a woman's
+    children at home stand for all her births so far.
+    """
 
     couples: CoupleChildren
     source: ConventionSource
+    counts_to: int
 
     def __post_init__(self) -> None:
         if type(self.couples) is not CoupleChildren:
             raise InvalidOwnChildrenRule("supply a CoupleChildren")
         if type(self.source) is not ConventionSource:
             raise InvalidOwnChildrenRule("supply a ConventionSource")
+        if type(self.counts_to) is not int or not (
+            FERTILITY_AGE_LO <= self.counts_to <= FERTILITY_AGE_HI
+        ):
+            raise InvalidOwnChildrenRule(
+                f"counts_to is a whole number from {FERTILITY_AGE_LO} to "
+                f"{FERTILITY_AGE_HI}"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -405,6 +420,7 @@ def count_own_children(
             ~in_household,
             two,
             possible,
+            age > rule.counts_to,
         ],
         [
             "male",
@@ -414,6 +430,7 @@ def count_own_children(
             "group_quarters",
             "two_possible_mothers",
             "possible_child",
+            "children_may_have_left",
         ],
         default="counted",
     ).astype(object)
